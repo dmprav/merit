@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, globSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { readChangedFiles, touchedPaths } from "./verification-record.ts";
 
 export type WorkspacePackage = {
   name: string;
@@ -263,11 +264,9 @@ export const classifyChangedFiles = (input: {
   workspacePackages: WorkspacePackage[];
 }): ChangeClassification => toWorkflowOutputs(planChangedChecks(input));
 
-const diffFiles = (repoRoot: string, diffRange: string) =>
-  execFileSync("git", ["diff", "--name-only", diffRange], { cwd: repoRoot, encoding: "utf8" })
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+// A rename lists the path it left as well as the one it reached, so both packages are affected.
+export const diffFiles = (repoRoot: string, diffRange: string) =>
+  touchedPaths(readChangedFiles(repoRoot, diffRange));
 
 // git reports a commit this checkout lacks as an invalid range, a bad object or an unknown
 // revision. The changes job runs before dependencies install, so this uses no schema library.

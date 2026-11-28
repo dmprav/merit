@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 
 import { z } from "zod";
 
+import { runGit } from "../git.ts";
 import type { AgentLabel, IssueCommentRecord } from "../verification/agent-policy.ts";
 
 /** Runs `gh` with the given arguments and returns its standard output. */
@@ -87,10 +88,7 @@ const parseGitHubRepoSpec = (spec: string): RepoIdentity | null => {
 };
 
 const repoFromOrigin = (repoRoot: string): RepoIdentity => {
-  const remoteUrl = execFileSync("git", ["remote", "get-url", "origin"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  }).trim();
+  const remoteUrl = runGit(repoRoot, ["remote", "get-url", "origin"]).trim();
   const parsed = parseGitHubRemote(remoteUrl);
   if (!parsed) {
     throw new Error(`Could not determine GitHub owner/repo from origin remote "${remoteUrl}".`);

@@ -457,6 +457,10 @@ describe("pr-screenshots", () => {
         PR_HEAD_SHA: "head",
       }),
     ).toMatchObject({ baseRef: "base", headRef: "head", stats: "s.json", maxStories: 3 });
+    expect(parseSelectArgs([], { PR_BASE_SHA: "", PR_HEAD_SHA: "" })).toMatchObject({
+      baseRef: "origin/main",
+      headRef: "HEAD",
+    });
     expect(() => parseSelectArgs(["--max", "3.5"], {})).toThrow("--max must be a whole number");
 
     const publishArgs = [

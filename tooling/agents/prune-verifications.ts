@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-// state-marker.ts imports nothing, so this file still runs before dependencies are installed.
+// git.ts and state-marker.ts import only Node built-ins, so this file runs before dependencies are installed.
+import { runGit } from "../git.ts";
 import {
   readLegacyRecordsLastPrNumber,
   readStateFileRecordsLastPrNumber,
@@ -188,14 +189,7 @@ const listTrackedVerificationRecords = (
   repoRoot: string,
   ref: string,
 ): VerificationRecordEntry[] => {
-  const tracked = execFileSync(
-    "git",
-    ["ls-tree", "-r", "--name-only", ref, "--", "verifications"],
-    {
-      cwd: repoRoot,
-      encoding: "utf8",
-    },
-  )
+  const tracked = runGit(repoRoot, ["ls-tree", "-r", "--name-only", ref, "--", "verifications"])
     .split(/\r?\n/)
     .filter(Boolean);
 
@@ -206,14 +200,14 @@ const listTrackedVerificationRecords = (
       continue;
     }
     const prNumber = Number.parseInt(match[1], 10);
-    const epochSecondsRaw = execFileSync(
-      "git",
-      ["log", "-1", "--format=%ct", ref, "--", filePath],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-      },
-    ).trim();
+    const epochSecondsRaw = runGit(repoRoot, [
+      "log",
+      "-1",
+      "--format=%ct",
+      ref,
+      "--",
+      filePath,
+    ]).trim();
     const epochSeconds = Number.parseInt(epochSecondsRaw, 10);
     if (!Number.isSafeInteger(epochSeconds) || epochSeconds <= 0) {
       continue;

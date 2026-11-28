@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -15,8 +14,9 @@ import { basename, dirname, join, posix, resolve } from "node:path";
 import { z } from "zod";
 
 import { errorMessage, normalizeRepoPath, parseCliArgs, parseWholeNumber } from "../cli.ts";
+import { runGit as runSharedGit } from "../git.ts";
 import { REPO_ROOT } from "../paths.ts";
-import { parseNameStatusZ } from "./verification-record.ts";
+import { readChangedFiles, resolvePrRange } from "./verification-record.ts";
 
 export const SCREENSHOT_BRANCH = "ci/pr-screenshots";
 export const MAX_SCREENSHOT_STORIES = 8;
@@ -280,18 +280,12 @@ export const buildScreenshotRawUrl = ({
 }): string =>
   `https://raw.githubusercontent.com/${repo}/${commitSha}/pr-${prNumber}/${encodeURIComponent(filename)}`;
 
+// Screenshot branches can hold many images, so git output may exceed Node's 1 MiB default.
 const runGit = (
   cwd: string,
   args: readonly string[],
-  extraEnv?: Readonly<Record<string, string>>,
-): string =>
-  execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
-  });
+  options: Parameters<typeof runSharedGit>[2] = {},
+) => runSharedGit(cwd, args, { maxBuffer: 32 * 1024 * 1024, ...options });
 
 const tryGit = (
   cwd: string,
@@ -299,7 +293,7 @@ const tryGit = (
   extraEnv?: Readonly<Record<string, string>>,
 ): boolean => {
   try {
-    runGit(cwd, args, extraEnv);
+    runGit(cwd, args, { env: extraEnv });
     return true;
   } catch {
     return false;
@@ -354,7 +348,9 @@ const inspectRemoteBranchSha = (
   branch: string,
   extraEnv?: Readonly<Record<string, string>>,
 ): string | null => {
-  const output = runGit(cwd, ["ls-remote", "--heads", remoteUrl, `refs/heads/${branch}`], extraEnv);
+  const output = runGit(cwd, ["ls-remote", "--heads", remoteUrl, `refs/heads/${branch}`], {
+    env: extraEnv,
+  });
   const firstLine = output
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -412,7 +408,7 @@ const checkoutRemoteBranch = (
 
   const remoteSha = inspectRemoteBranchSha(existingDir, remoteUrl, branch, authEnv);
   if (remoteSha) {
-    runGit(existingDir, ["fetch", "--depth=1", "origin", remoteSha], authEnv);
+    runGit(existingDir, ["fetch", "--depth=1", "origin", remoteSha], { env: authEnv });
     runGit(existingDir, ["checkout", "--quiet", "FETCH_HEAD"]);
   }
   return { existingDir, remoteSha, authEnv };
@@ -568,9 +564,10 @@ export const parseSelectArgs = (args: readonly string[], env: NodeJS.ProcessEnv 
     },
     usage: SELECT_USAGE,
   });
+  const { base, head } = resolvePrRange(env, values);
   return {
-    baseRef: values.base ?? env.PR_BASE_SHA ?? "origin/main",
-    headRef: values.head ?? env.PR_HEAD_SHA ?? "HEAD",
+    baseRef: base,
+    headRef: head,
     index: values.index ?? DEFAULT_STORYBOOK_INDEX,
     stats: values.stats ?? DEFAULT_PREVIEW_STATS,
     maxStories:
@@ -584,15 +581,7 @@ const runSelectCli = (repoRoot: string, args: readonly string[]) => {
   const statsPath = resolve(repoRoot, stats);
 
   const mergeBase = runGit(repoRoot, ["merge-base", baseRef, headRef]).trim();
-  const changedFiles = parseNameStatusZ(
-    runGit(repoRoot, [
-      "diff",
-      "--name-status",
-      "--find-renames",
-      "-z",
-      `${mergeBase}...${headRef}`,
-    ]),
-  );
+  const changedFiles = readChangedFiles(repoRoot, `${mergeBase}...${headRef}`);
   const parsedIndex = storybookIndexSchema.parse(JSON.parse(readFileSync(indexPath, "utf8")));
   const parsedStats = previewStatsSchema.parse(JSON.parse(readFileSync(statsPath, "utf8")));
   const result = selectStoriesForPr({

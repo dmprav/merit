@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-
+import { runGit } from "../../git.ts";
 import type { RunCursor } from "./state.ts";
 
 /** The branch a scout run scans; its tip is the commit `advance` records. */
@@ -216,20 +215,13 @@ export const assertCheckoutAt = (git: Pick<GitPort, "checkoutState">, scanTipSha
   );
 };
 
-/** A week of per-path line counts outgrows Node's 1 MiB default output buffer. */
-const GIT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
-
 /** Reads history with the `git` command line in `repoRoot`. */
 export const createGitPort = (repoRoot: string): GitPort => {
-  const git = (args: readonly string[]) =>
-    execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", maxBuffer: GIT_MAX_BUFFER_BYTES });
+  const git = (args: readonly string[]) => runGit(repoRoot, args);
 
   const isAncestor = (sha: string, ref: string): boolean => {
     try {
-      execFileSync("git", ["merge-base", "--is-ancestor", sha, ref], {
-        cwd: repoRoot,
-        stdio: "ignore",
-      });
+      git(["merge-base", "--is-ancestor", sha, ref]);
       return true;
     } catch {
       return false;

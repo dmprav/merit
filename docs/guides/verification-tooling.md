@@ -26,6 +26,12 @@ package. Shared compiler options stay in `tooling/react-compiler.ts`, and
 argument and path helpers shared by tooling CLIs stay in [`tooling/cli.ts`](../../tooling/cli.ts).
 Find the repository root with `REPO_ROOT` from [`tooling/paths.ts`](../../tooling/paths.ts)
 rather than counting `..` segments from each script.
+Run git with `runGit` from [`tooling/git.ts`](../../tooling/git.ts) rather than a private
+`execFileSync` wrapper.
+List a pull request's changed files with `readChangedFiles` and
+`resolvePrRange` from `verification/verification-record.ts`, which reports a rename's old and new
+path; CI runs it before installing dependencies and copies it with `agent-policy.ts` from the base
+commit, so it imports only Node built-ins.
 Parse a CLI's arguments with `parseCliArgs` from `cli.ts`, a strict `util.parseArgs` wrapper:
 declare every option, and unknown flags, missing values, and unexpected positionals
 fail with the command's usage before any side effect. Read issue numbers, counts,
