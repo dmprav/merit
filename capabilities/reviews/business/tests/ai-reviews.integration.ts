@@ -1033,6 +1033,33 @@ const holdApplication = async (
 /** The save connects on its own, which a loaded machine can take longer than the default second to do. */
 const lockWait = { timeout: 15_000 };
 
+/**
+ * Wait until the save is blocked behind the holder's transaction. If it never gets there, release
+ * the holder and let the run settle before failing, so teardown does not wait on a held lock.
+ */
+const waitForBlockedSave = async (
+  holder: { query: <Row>(text: string, values?: unknown[]) => Promise<{ rows: Row[] }> },
+  held: () => number | undefined,
+  result: Promise<unknown>,
+) => {
+  try {
+    await vi.waitFor(async () => {
+      expect(held()).toBeDefined();
+      // Inside a transaction the activity view is a snapshot of its first read, so read it afresh.
+      await holder.query("SELECT pg_stat_clear_snapshot()");
+      const waiting = await holder.query<{ count: string }>(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))",
+        [held()],
+      );
+      expect(Number(waiting.rows[0]?.count)).toBe(1);
+    }, lockWait);
+  } catch (error) {
+    await holder.query("ROLLBACK").catch(() => undefined);
+    await result.catch(() => undefined);
+    throw error;
+  }
+};
+
 it("saves nothing and reports a stopped run when Stop arrives while the save waits for the application", async ({
   aiReviewSetup,
   database,
@@ -1050,16 +1077,7 @@ it("saves nothing and reports a stopped run when Stop arrives while the save wai
   });
 
   const result = run({ ...reviewer, signal: stopped.signal }, { onSaved });
-  await vi.waitFor(async () => {
-    expect(held).toBeDefined();
-    // Inside a transaction the activity view is a snapshot of its first read, so read it afresh.
-    await holder.query("SELECT pg_stat_clear_snapshot()");
-    const waiting = await holder.query<{ count: string }>(
-      "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))",
-      [held],
-    );
-    expect(Number(waiting.rows[0]?.count)).toBe(1);
-  }, lockWait);
+  await waitForBlockedSave(holder, () => held, result);
   stopped.abort();
   await holder.query("COMMIT");
 
@@ -1092,16 +1110,7 @@ it("stamps a run when it is inserted after the case lock, so history order is co
       return validReply(request);
     }).reviewer,
   );
-  await vi.waitFor(async () => {
-    expect(held).toBeDefined();
-    // Inside a transaction the activity view is a snapshot of its first read, so read it afresh.
-    await holder.query("SELECT pg_stat_clear_snapshot()");
-    const waiting = await holder.query<{ count: string }>(
-      "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))",
-      [held],
-    );
-    expect(Number(waiting.rows[0]?.count)).toBe(1);
-  }, lockWait);
+  await waitForBlockedSave(holder, () => held, result);
   const releasedAt = (await holder.query<{ at: string }>("SELECT clock_timestamp()::text AS at"))
     .rows[0]?.at;
   await holder.query("COMMIT");
