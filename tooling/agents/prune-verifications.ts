@@ -4,12 +4,14 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { runGit } from "../git.ts";
+import {
+  findStateMarkerJson,
+  SCOUT_STATE_ISSUE_NUMBER,
+  SCOUT_STATE_ISSUE_TITLE,
+} from "./scout/state-marker.ts";
 
-export const SCOUT_STATE_ISSUE_NUMBER = 219;
-export const SCOUT_STATE_ISSUE_TITLE = "chore: agent scout state";
 export const RETENTION_DAYS = 30;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
-const STATE_MARKER_PATTERN = /<!--\s*merit-scout-state:\s*(\{[\s\S]*?\})\s*-->/;
 const VERIFICATION_FILE_PATTERN = /^verifications\/(\d+)\.md$/;
 
 export type VerificationRecordEntry = {
@@ -68,12 +70,12 @@ export const parsePruneCliArgs = (args: readonly string[]): PruneCliOptions => {
 
 /** Extracts `verification-flakes.lastPrNumber` from issue #219, failing closed to `null`. */
 export const extractVerificationFlakesLastPr = (issueBody: string): number | null => {
-  const match = STATE_MARKER_PATTERN.exec(issueBody);
-  if (!match?.[1]) {
+  const markerJson = findStateMarkerJson(issueBody);
+  if (markerJson === null) {
     return null;
   }
   try {
-    const parsed: unknown = JSON.parse(match[1]);
+    const parsed: unknown = JSON.parse(markerJson);
     if (!isPlainRecord(parsed)) {
       return null;
     }

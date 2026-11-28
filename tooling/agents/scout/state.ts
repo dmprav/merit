@@ -1,11 +1,10 @@
 import { z } from "zod";
 
 import { SCOUT_LENSES, type ScoutLens } from "../proposal.ts";
+import { findStateMarkerJson, STATE_MARKER_PATTERN } from "./state-marker.ts";
 
-export const SCOUT_STATE_ISSUE_NUMBER = 219;
-export const SCOUT_STATE_ISSUE_TITLE = "chore: agent scout state";
+export { SCOUT_STATE_ISSUE_NUMBER, SCOUT_STATE_ISSUE_TITLE } from "./state-marker.ts";
 
-const STATE_MARKER_PATTERN = /<!--\s*merit-scout-state:\s*(\{[\s\S]*?\})\s*-->/;
 const STATE_MARKER_PREFIX_PATTERN = /<!--\s*merit-scout-state:/;
 
 const lensCursorSchema = z.object({
@@ -36,15 +35,15 @@ type MarkerRead =
 
 /** Reads the marker's JSON object as it is stored, before any lens cursor is validated. */
 const readMarker = (issueBody: string): MarkerRead => {
-  const match = STATE_MARKER_PATTERN.exec(issueBody);
-  if (!match?.[1]) {
+  const markerJson = findStateMarkerJson(issueBody);
+  if (markerJson === null) {
     return STATE_MARKER_PREFIX_PATTERN.test(issueBody)
       ? { kind: "corrupt", error: "the marker is not closed by a JSON object and -->" }
       : { kind: "absent" };
   }
   let raw: unknown;
   try {
-    raw = JSON.parse(match[1]);
+    raw = JSON.parse(markerJson);
   } catch (error) {
     return {
       kind: "corrupt",

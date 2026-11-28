@@ -145,6 +145,13 @@ export const resolveRepoIdentity = (
   return owner && name ? { owner, name } : repoFromOrigin(repoRoot);
 };
 
+/** An issue or pull request comment with the identity needed to find and edit it later. */
+type RestIssueCommentEntry = {
+  id: number;
+  body: string;
+  authorLogin: string | null;
+};
+
 export type RestCheckRun = {
   id: number;
   name: string;
@@ -208,6 +215,14 @@ const restCommentSchema = z.object({
   body: z.string().nullable().default(""),
   author_association: z.string().default(""),
 });
+
+const restCommentEntrySchema = z.object({
+  id: z.number(),
+  body: z.string().nullable().default(""),
+  user: z.object({ login: z.string() }).nullable().default(null),
+});
+
+const restCreatedCommentSchema = z.object({ id: z.number() });
 
 const restIssueSchema = z.object({
   number: z.number(),
@@ -378,6 +393,21 @@ const listRestIssueComments = (
       authorAssociation: comment.author_association,
     }));
 
+const listRestIssueCommentEntries = (
+  { endpoint, paginate }: RestContext,
+  number: number,
+): RestIssueCommentEntry[] =>
+  paginate(
+    endpoint(`issues/${number}/comments?per_page=${REST_PAGE_SIZE}`),
+    z.array(restCommentEntrySchema),
+  )
+    .flat()
+    .map((comment) => ({
+      id: comment.id,
+      body: comment.body ?? "",
+      authorLogin: comment.user?.login ?? null,
+    }));
+
 const restIssueOperations = (context: RestContext) => ({
   getIssue: (number: number): RestIssue => getRestIssue(context, number),
 
@@ -388,8 +418,18 @@ const restIssueOperations = (context: RestContext) => ({
   listIssueComments: (number: number): IssueCommentRecord[] =>
     listRestIssueComments(context, number),
 
-  postIssueComment: (number: number, body: string) => {
-    context.send("POST", context.endpoint(`issues/${number}/comments`), [`body=${body}`]);
+  /** Lists every comment on an issue or pull request, oldest first, with its id and author. */
+  listIssueCommentEntries: (number: number): RestIssueCommentEntry[] =>
+    listRestIssueCommentEntries(context, number),
+
+  /** Posts a comment and returns its id, or undefined when GitHub's response carries none. */
+  postIssueComment: (number: number, body: string): number | undefined =>
+    restCreatedCommentSchema.safeParse(
+      context.send("POST", context.endpoint(`issues/${number}/comments`), [`body=${body}`]),
+    ).data?.id,
+
+  updateIssueComment: (commentId: number, body: string) => {
+    context.send("PATCH", context.endpoint(`issues/comments/${commentId}`), [`body=${body}`]);
   },
 
   addLabels: (number: number, labels: readonly AgentLabel[]) => {

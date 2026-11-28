@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { describe, expect, test } from "vite-plus/test";
 
@@ -7,30 +7,71 @@ import {
   extractVerificationFlakesLastPr,
   parsePruneCliArgs,
   RETENTION_DAYS,
-  SCOUT_STATE_ISSUE_NUMBER as PRUNE_STATE_ISSUE_NUMBER,
-  SCOUT_STATE_ISSUE_TITLE as PRUNE_STATE_ISSUE_TITLE,
   selectPrunableVerifications,
 } from "./prune-verifications.ts";
-import { SCOUT_STATE_ISSUE_NUMBER, SCOUT_STATE_ISSUE_TITLE } from "./scout/state.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const importSpecifiers = (source: string) =>
+  [
+    ...source.matchAll(
+      /^(?:import|export)\s(?:[^;"']*?\sfrom\s)?["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)|\brequire\s*\(\s*["']([^"']+)/gm,
+    ),
+  ].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
+
+/** Walks relative imports from `entry` and lists each specifier that needs installed dependencies. */
+const findNonBuiltinImports = (entry: string) => {
+  const visited = new Set<string>();
+  const violations: string[] = [];
+  const pending = [entry];
+  for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+    if (visited.has(path)) {
+      continue;
+    }
+    visited.add(path);
+    for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
+      if (specifier.startsWith("node:")) {
+        continue;
+      }
+      const target = specifier.startsWith(".")
+        ? fileURLToPath(new URL(specifier, pathToFileURL(path)))
+        : null;
+      if (target === null) {
+        violations.push(`${path}: ${specifier}`);
+      } else if (!existsSync(target)) {
+        violations.push(`${path}: ${specifier} (unresolvable without a bundler)`);
+      } else {
+        pending.push(target);
+      }
+    }
+  }
+  return { visited, violations };
+};
+
 describe("prune-verifications", () => {
-  test("uses only Node built-ins so the monthly workflow runs without pnpm install and shares issue #219", () => {
-    const source = readFileSync(
+  test("reaches only Node built-ins so the monthly workflow runs without pnpm install", () => {
+    const { visited, violations } = findNonBuiltinImports(
       fileURLToPath(new URL("./prune-verifications.ts", import.meta.url)),
-      "utf8",
-    );
-    const specifiers = [...source.matchAll(/^\s*import\s+[\s\S]*?from\s+["']([^"']+)["'];/gm)].map(
-      (match) => match[1],
     );
 
-    expect(specifiers.length).toBeGreaterThan(0);
-    for (const specifier of specifiers) {
-      expect(specifier).toMatch(/^(node:|\.\.\/git\.ts$)/);
-    }
-    expect(PRUNE_STATE_ISSUE_NUMBER).toBe(SCOUT_STATE_ISSUE_NUMBER);
-    expect(PRUNE_STATE_ISSUE_TITLE).toBe(SCOUT_STATE_ISSUE_TITLE);
+    expect(visited.size).toBeGreaterThan(1);
+    expect(violations).toEqual([]);
+  });
+
+  test("collects static, side-effect, re-export, and dynamic imports", () => {
+    expect(
+      importSpecifiers(
+        [
+          'import { a } from "node:fs";',
+          'import "zod";',
+          'import "./side.ts";',
+          'import type { B } from "./b.ts";',
+          'export { c } from "./c.ts";',
+          'const d = await import("dep");',
+          'const e = require("legacy");',
+        ].join("\n"),
+      ),
+    ).toEqual(["node:fs", "zod", "./side.ts", "./b.ts", "./c.ts", "dep", "legacy"]);
   });
 
   test("validates CLI arguments strictly and rejects malformed values or unknown flags", () => {
