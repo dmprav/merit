@@ -94,7 +94,7 @@ export const materialVersions = pgTable(
     version: integer().notNull(),
     title: text().notNull(),
     requestedMinorUnits: moneyMinorUnits("requested_minor_units"),
-    requestedCurrency: text("requested_currency"),
+    requestedCurrency: text("requested_currency").$type<"EUR">(),
     submissionVersion: integer("submission_version"),
     applicantOrganization: text("applicant_organization"),
     submittedOn: date("submitted_on"),

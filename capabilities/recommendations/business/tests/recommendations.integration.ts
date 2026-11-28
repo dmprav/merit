@@ -575,4 +575,14 @@ describe("persisted recommendations", () => {
     ).rejects.toMatchObject({ code: "23514" });
     expect(await read(db, scenario.selected)).toEqual(before);
   });
+
+  it("rejects an allocation in another currency", async ({ database, scenario }) => {
+    await expect(
+      database.client.query(
+        `INSERT INTO recommendation_versions (case_id, revision, position, allocation_minor_units, allocation_currency, reasoning)
+         VALUES ($1, 99, 'Fund', 5000, 'USD', 'Allocated in dollars')`,
+        [scenario.selected.publicId],
+      ),
+    ).rejects.toMatchObject({ code: "23514", constraint: "recommendation_allocation_check" });
+  });
 });

@@ -29,7 +29,7 @@ export const committeeDecisionVersions = pgTable(
     revision: integer().notNull(),
     outcome: text({ enum: decisionOutcomes }).notNull(),
     amountMinorUnits: moneyMinorUnits("amount_minor_units").notNull(),
-    amountCurrency: text("amount_currency").notNull().default("EUR"),
+    amountCurrency: text("amount_currency").$type<"EUR">().notNull().default("EUR"),
     conditions: text(),
     reason: text().notNull(),
     decidedBy: text("decided_by").notNull(),
