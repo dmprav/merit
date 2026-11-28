@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import { requestedMoneyData, roundWithdrawnCount } from "@merit/applications/scope";
-import type { Provenance } from "@merit/auth";
+import { encodeProvenanceColumns, type Provenance } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 import { decodeMoney } from "@merit/money";
 import { fundingRounds } from "@merit/rounds/schema";
@@ -87,6 +87,7 @@ export const decisionColumns = (
   recorder: { userId: string | null; provenance: Provenance | null },
 ) => {
   const content = decisionDataSchema.parse(encodeDecision(decision));
+  const provenance = encodeProvenanceColumns(recorder.provenance);
   return {
     outcome: content.outcome,
     amountMinorUnits: content.amount.minorUnits,
@@ -100,9 +101,8 @@ export const decisionColumns = (
     applicationVersion: content.applicationVersion,
     actorUserId: recorder.userId,
     actorName: content.recorder.name,
-    provenanceInterface: recorder.provenance?.interface ?? null,
-    provenanceClientId:
-      recorder.provenance?.interface === "mcp" ? recorder.provenance.clientId : null,
+    provenanceInterface: provenance.interfaceValue,
+    provenanceClientId: provenance.clientId,
   };
 };
 

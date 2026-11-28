@@ -576,6 +576,65 @@ describe("persisted recommendations", () => {
     expect(await read(db, scenario.selected)).toEqual(before);
   });
 
+  const recorder = "recommendation_provenance_check";
+  const author = "recommendation_author_provenance_check";
+  const brokenProvenance: [string, Record<string, unknown>, string][] = [
+    ["a client without an interface", { provenance_client_id: "claude" }, recorder],
+    ["a client-less MCP interface", { provenance_interface: "mcp" }, recorder],
+    ["a blank MCP client", { provenance_interface: "mcp", provenance_client_id: " " }, recorder],
+    [
+      "a tab-only MCP client",
+      { provenance_interface: "mcp", provenance_client_id: "\t" },
+      recorder,
+    ],
+    [
+      "a newline-only MCP client",
+      { provenance_interface: "mcp", provenance_client_id: "\n" },
+      recorder,
+    ],
+    [
+      "a Unicode-whitespace MCP client",
+      { provenance_interface: "mcp", provenance_client_id: "\u00a0\ufeff" },
+      recorder,
+    ],
+    [
+      "a client on the web interface",
+      { provenance_interface: "web", provenance_client_id: "x" },
+      recorder,
+    ],
+    [
+      "an author client without an interface",
+      { author_name: "Dana Reed", author_provenance_client_id: "claude" },
+      author,
+    ],
+    [
+      "a client-less MCP author",
+      { author_name: "Dana Reed", author_provenance_interface: "mcp" },
+      author,
+    ],
+  ];
+  it.for(brokenProvenance)(
+    "rejects a stored row with %s",
+    async ([, overrides, constraint], { database, scenario }) => {
+      const row = {
+        case_id: scenario.selected.publicId,
+        revision: 99,
+        position: "Fund",
+        allocation_minor_units: 1,
+        reasoning: "Reasoned.",
+        ...overrides,
+      };
+      const columns = Object.keys(row);
+      const placeholders = columns.map((_, index) => `$${index + 1}`).join(", ");
+      await expect(
+        database.client.query(
+          `INSERT INTO recommendation_versions (${columns.join(", ")}) VALUES (${placeholders})`,
+          Object.values(row),
+        ),
+      ).rejects.toMatchObject({ code: "23514", constraint });
+    },
+  );
+
   it("rejects an allocation in another currency", async ({ database, scenario }) => {
     await expect(
       database.client.query(
