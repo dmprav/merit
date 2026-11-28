@@ -93,9 +93,21 @@ export type StateChange<T> = {
 };
 
 /**
+ * Whether the branch holds `commit`: it points there, or at a later commit built on it. A later
+ * commit is another writer's change computed from the state `commit` wrote, so it keeps that write.
+ */
+const branchHolds = (ports: StatePorts, commit: string): boolean => {
+  const head = ports.stateBranch.getBranchHead(SCOUT_STATE_BRANCH);
+  return (
+    head !== null &&
+    (head === commit || ports.stateBranch.isAncestor({ ancestor: commit, descendant: head }))
+  );
+};
+
+/**
  * Points the state branch at `commit`, creating it when `head` is null. Returns false when another
  * writer moved the branch first. When the request fails without an answer, the branch is read back:
- * if it already points at `commit`, the write landed and its response was lost, so it counts.
+ * if it holds `commit`, the write landed and its response was lost, so it counts.
  */
 const moveBranch = (ports: StatePorts, head: string | null, commit: string): boolean => {
   try {
@@ -105,7 +117,7 @@ const moveBranch = (ports: StatePorts, head: string | null, commit: string): boo
         : ports.stateBranch.fastForwardBranch(SCOUT_STATE_BRANCH, commit);
     return outcome === "created" || outcome === "updated";
   } catch (error) {
-    if (ports.stateBranch.getBranchHead(SCOUT_STATE_BRANCH) === commit) {
+    if (branchHolds(ports, commit)) {
       return true;
     }
     throw error;

@@ -583,6 +583,7 @@ export type GitHubGitDataClient = ReturnType<typeof createGitHubGitDataClient>;
 
 const restRefSchema = z.object({ object: z.object({ sha: z.string() }) });
 const restShaSchema = z.object({ sha: z.string() });
+const restCompareSchema = z.object({ status: z.string() });
 const restFileContentSchema = z.object({ content: z.string(), encoding: z.literal("base64") });
 
 /** The message and output of a failed `gh` call, where GitHub's error text appears. */
@@ -693,6 +694,14 @@ export const createGitHubGitDataClient = (options: ClientOptions) => {
           ...(parent === null ? [] : [`parents[]=${parent}`]),
         ]),
       ).sha;
+    },
+
+    /** Whether `descendant` is `ancestor` or has it in its history, by GitHub's compare of the two. */
+    isAncestor: ({ ancestor, descendant }: { ancestor: string; descendant: string }): boolean => {
+      const { status } = restCompareSchema.parse(
+        api([endpoint(`compare/${ancestor}...${descendant}`)]),
+      );
+      return status === "identical" || status === "ahead";
     },
 
     /** Points a new `branch` at `commitSha`; "exists" when another writer created it first. */

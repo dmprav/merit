@@ -78,6 +78,8 @@ type FakeRepo = {
   failNext?: "createCommitWithFile" | "createBranch" | "fastForwardBranch";
   /** Makes the next named branch update apply, then fail as if its response were lost. */
   loseResponseOf?: "createBranch" | "fastForwardBranch";
+  /** Runs once after a lost response, before the session reads the branch back. */
+  afterLostResponse?: () => void;
 };
 
 let commitCount = 0;
@@ -162,6 +164,9 @@ const createFakePorts = ({
   const loseResponse = (operation: NonNullable<FakeRepo["loseResponseOf"]>) => {
     if (repo.loseResponseOf === operation) {
       repo.loseResponseOf = undefined;
+      const afterLostResponse = repo.afterLostResponse;
+      repo.afterLostResponse = undefined;
+      afterLostResponse?.();
       throw serverError();
     }
   };
@@ -230,6 +235,16 @@ const createFakePorts = ({
         writes.push(parseScoutStateFile(repo.commits.get(sha)?.content ?? ""));
         loseResponse("fastForwardBranch");
         return "updated";
+      },
+      isAncestor: ({ ancestor, descendant }) => {
+        calls.push("branch.isAncestor");
+        for (let sha: string | null = descendant; sha !== null;) {
+          if (sha === ancestor) {
+            return true;
+          }
+          sha = repo.commits.get(sha)?.parent ?? null;
+        }
+        return false;
       },
     },
     fallow: {
@@ -1073,6 +1088,34 @@ describe("starting runs", () => {
         expect(fake.writes).toHaveLength(1);
       },
     );
+
+    test.each(["fastForwardBranch", "createBranch"] as const)(
+      "returns the claims when %s applies, its response is lost, and another writer builds on it",
+      (operation) => {
+        const repo = createRepo(
+          operation === "fastForwardBranch" ? { state: { "change-batch": batchCursor } } : {},
+        );
+        const fake = createFakePorts({ repo });
+        repo.loseResponseOf = operation;
+        repo.afterLostResponse = () => competingWrite(repo);
+
+        const started = start(fake.ports, [AREA]);
+
+        expect(started.runs.map(({ id }) => id)).toEqual([AREA]);
+        expect(stateOf(repo)[AREA]).toMatchObject({ claim: started.runs[0]?.claim });
+        expect(stateOf(repo).records).toBeDefined();
+      },
+    );
+
+    test("still fails when another writer's unrelated commit is on the branch after a lost request", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.interleave = () => competingWrite(repo);
+      repo.failNext = "fastForwardBranch";
+
+      expect(() => start(fake.ports, [AREA])).toThrow(/HTTP 500/);
+      expect(stateOf(repo)[AREA]).toBeUndefined();
+    });
 
     test("still fails when the branch did not move to the written commit", () => {
       const repo = createRepo({ state: { "change-batch": batchCursor } });
