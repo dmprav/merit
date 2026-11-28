@@ -37,7 +37,8 @@ Grantmaking's [queries](src/server/queries) assemble round and application views
 owned projections. Independent queries use a read-only, repeatable-read transaction.
 Inside an existing transaction, they preserve its mode and rollback behavior.
 Shared schema, SQL projections, locks, and stored encoding remain independent of
-command and query handlers.
+command and query handlers. New query handlers read through `grantRead` in
+`src/server/queries/read.ts` and keep their access check explicit in the handler.
 
 For application overviews, join the named facts from Recommendations and Reviews
 through their `/scope` exports. Grantmaking combines these facts into work filters.

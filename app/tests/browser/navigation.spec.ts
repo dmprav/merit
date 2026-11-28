@@ -459,7 +459,8 @@ test("application list preserves search, filter, sort, and position when returni
   if (testInfo.project.name === "mobile") {
     await page.getByRole("button", { name: /Sort applications/ }).click();
     await page.getByRole("option", { name: "Requested (descending)", exact: true }).click();
-    // The menu takes a moment to close; Tab before focus returns to its button starts from the page top.
+    // The select returns focus to its button only after its popover has closed; until then focus
+    // sits on the option or the page body, and Tab would start from there.
     await expect(page.getByRole("button", { name: /Sort applications/ })).toBeFocused();
   } else {
     await page.getByRole("button", { name: "Requested", exact: true }).click();
