@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { runGit } from "../git.ts";
+
 export const SCOUT_STATE_ISSUE_NUMBER = 219;
 export const SCOUT_STATE_ISSUE_TITLE = "chore: agent scout state";
 export const RETENTION_DAYS = 30;
@@ -160,14 +162,7 @@ const listTrackedVerificationRecords = (
   repoRoot: string,
   ref: string,
 ): VerificationRecordEntry[] => {
-  const tracked = execFileSync(
-    "git",
-    ["ls-tree", "-r", "--name-only", ref, "--", "verifications"],
-    {
-      cwd: repoRoot,
-      encoding: "utf8",
-    },
-  )
+  const tracked = runGit(repoRoot, ["ls-tree", "-r", "--name-only", ref, "--", "verifications"])
     .split(/\r?\n/)
     .filter(Boolean);
 
@@ -178,14 +173,14 @@ const listTrackedVerificationRecords = (
       continue;
     }
     const prNumber = Number.parseInt(match[1], 10);
-    const epochSecondsRaw = execFileSync(
-      "git",
-      ["log", "-1", "--format=%ct", ref, "--", filePath],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-      },
-    ).trim();
+    const epochSecondsRaw = runGit(repoRoot, [
+      "log",
+      "-1",
+      "--format=%ct",
+      ref,
+      "--",
+      filePath,
+    ]).trim();
     const epochSeconds = Number.parseInt(epochSecondsRaw, 10);
     if (!Number.isSafeInteger(epochSeconds) || epochSeconds <= 0) {
       continue;

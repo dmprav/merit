@@ -1,10 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { z } from "zod";
 
 import { normalizeRepoPath, parseCliArgs, parseWholeNumber } from "../cli.ts";
+import { runGit } from "../git.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { findProtectedPaths } from "./agent-policy.ts";
 import { classifyChangedPaths, type MatchedMechanism } from "./architecture/mechanisms.ts";
@@ -923,11 +923,7 @@ export const upsertReviewPacketComment = async ({
 };
 
 const gitRead = (repoRoot: string, args: readonly string[]): string =>
-  execFileSync("git", args, {
-    cwd: repoRoot,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  });
+  runGit(repoRoot, args, { maxBuffer: 32 * 1024 * 1024 });
 
 const readGitFileOrEmpty = (repoRoot: string, ref: string, path: string): string => {
   try {

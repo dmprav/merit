@@ -27,7 +27,7 @@ describe("prune-verifications", () => {
 
     expect(specifiers.length).toBeGreaterThan(0);
     for (const specifier of specifiers) {
-      expect(specifier).toMatch(/^node:/);
+      expect(specifier).toMatch(/^(node:|\.\.\/git\.ts$)/);
     }
     expect(PRUNE_STATE_ISSUE_NUMBER).toBe(SCOUT_STATE_ISSUE_NUMBER);
     expect(PRUNE_STATE_ISSUE_TITLE).toBe(SCOUT_STATE_ISSUE_TITLE);
