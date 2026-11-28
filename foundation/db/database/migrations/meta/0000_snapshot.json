@@ -297,6 +297,196 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.application_pdfs": {
+      "name": "application_pdfs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "round_id": {
+          "name": "round_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "case_id": {
+          "name": "case_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "uploader_id": {
+          "name": "uploader_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "filename": {
+          "name": "filename",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "byte_length": {
+          "name": "byte_length",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "attached_at": {
+          "name": "attached_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "application_pdfs_round_idx": {
+          "name": "application_pdfs_round_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "round_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "application_pdfs_case_idx": {
+          "name": "application_pdfs_case_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "application_pdfs_uploader_idx": {
+          "name": "application_pdfs_uploader_idx",
+          "columns": [
+            {
+              "expression": "uploader_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "application_pdfs_uploader_id_app_users_id_fk": {
+          "name": "application_pdfs_uploader_id_app_users_id_fk",
+          "tableFrom": "application_pdfs",
+          "tableTo": "app_users",
+          "columnsFrom": ["uploader_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "application_pdfs_organization_id_round_id_funding_rounds_organization_id_id_fk": {
+          "name": "application_pdfs_organization_id_round_id_funding_rounds_organization_id_id_fk",
+          "tableFrom": "application_pdfs",
+          "tableTo": "funding_rounds",
+          "columnsFrom": ["organization_id", "round_id"],
+          "columnsTo": ["organization_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "application_pdfs_organization_id_case_id_application_cases_organization_id_id_fk": {
+          "name": "application_pdfs_organization_id_case_id_application_cases_organization_id_id_fk",
+          "tableFrom": "application_pdfs",
+          "tableTo": "application_cases",
+          "columnsFrom": ["organization_id", "case_id"],
+          "columnsTo": ["organization_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "application_pdfs_object_key_unique": {
+          "name": "application_pdfs_object_key_unique",
+          "nullsNotDistinct": false,
+          "columns": ["object_key"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "application_pdfs_filename_check": {
+          "name": "application_pdfs_filename_check",
+          "value": "length(btrim(\"application_pdfs\".\"filename\")) BETWEEN 1 AND 255"
+        },
+        "application_pdfs_size_check": {
+          "name": "application_pdfs_size_check",
+          "value": "\"application_pdfs\".\"byte_length\" BETWEEN 1 AND 25000000"
+        },
+        "application_pdfs_digest_check": {
+          "name": "application_pdfs_digest_check",
+          "value": "\"application_pdfs\".\"sha256\" ~ '^[a-f0-9]{64}$'"
+        },
+        "application_pdfs_attachment_check": {
+          "name": "application_pdfs_attachment_check",
+          "value": "\"application_pdfs\".\"attached_at\" IS NULL OR \"application_pdfs\".\"case_id\" IS NOT NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.material_draft_answers": {
       "name": "material_draft_answers",
       "schema": "",
@@ -423,6 +613,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "pdfs": {
+          "name": "pdfs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         }
       },
       "indexes": {
@@ -483,6 +680,10 @@
         "material_drafts_revision_check": {
           "name": "material_drafts_revision_check",
           "value": "\"material_drafts\".\"revision\" >= 0"
+        },
+        "material_drafts_pdfs_check": {
+          "name": "material_drafts_pdfs_check",
+          "value": "jsonb_typeof(\"material_drafts\".\"pdfs\") = 'array' AND jsonb_array_length(\"material_drafts\".\"pdfs\") <= 5"
         }
       },
       "isRLSEnabled": false
@@ -718,6 +919,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "pdfs": {
+          "name": "pdfs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         }
       },
       "indexes": {
@@ -785,6 +993,10 @@
         "material_source_kind_check": {
           "name": "material_source_kind_check",
           "value": "\"material_versions\".\"source_kind\" IN ('recorded_external', 'fictional_example')"
+        },
+        "material_versions_pdfs_check": {
+          "name": "material_versions_pdfs_check",
+          "value": "jsonb_typeof(\"material_versions\".\"pdfs\") = 'array' AND jsonb_array_length(\"material_versions\".\"pdfs\") <= 5"
         }
       },
       "isRLSEnabled": false
