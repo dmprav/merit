@@ -15,7 +15,8 @@ import {
   type MechanismClassification,
 } from "../verification/architecture/mechanisms.ts";
 import { createGitHubIssueClient, type GitHubIssueClient } from "./github.ts";
-import { areaForPath, hasRunIdForm } from "./scout/runs.ts";
+import { areaForPath } from "./scout/runs.ts";
+import { hasRunIdForm } from "./scout/state-marker.ts";
 
 /** A pull request proposal at most this many steps from a scout finding is ready for a work session. */
 export const MAX_READY_DEPTH = 2;

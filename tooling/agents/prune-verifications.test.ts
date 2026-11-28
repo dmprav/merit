@@ -170,6 +170,15 @@ describe("prune-verifications", () => {
       ["a fractional pull request", file({ records: cursor(2.5) })],
       ["a string pull request", file({ records: cursor("260") })],
       ["a records cursor that is not an object", file({ records: 260 })],
+      [
+        "another run's cursor that is not an object",
+        file({ records: cursor(260), "area:docs": 7 }),
+      ],
+      [
+        "another run's cursor without lastRunAt or startedAt",
+        file({ records: cursor(260), "change-batch": { lastCommitSha: "abcdef12" } }),
+      ],
+      ["a key that is not a run id", file({ records: cursor(260), docs: cursor(1) })],
     ])("ignores %s", (_name, text) => {
       expect(readStateFileRecordsLastPrNumber(text)).toBeNull();
     });
@@ -234,6 +243,12 @@ describe("prune-verifications", () => {
 
     test("ignores an invalid records cursor on the branch without falling back to the legacy body", () => {
       const { gh, calls } = fakeGh(stateFile({ records: { lastPrNumber: 260 } }));
+      expect(readLastScoutedPr(gh)).toBeNull();
+      expect(calls.some((call) => call.startsWith("issue"))).toBe(false);
+    });
+
+    test("ignores the branch file when another run's cursor is invalid, without falling back to the legacy body", () => {
+      const { gh, calls } = fakeGh(stateFile({ records: cursor, "area:docs": 7 }));
       expect(readLastScoutedPr(gh)).toBeNull();
       expect(calls.some((call) => call.startsWith("issue"))).toBe(false);
     });

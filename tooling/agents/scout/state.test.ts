@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { isValidRunCursor } from "./state-marker.ts";
+import { isValidRunCursor, readStateFileRecordsLastPrNumber } from "./state-marker.ts";
 import {
   formatScoutStateFile,
   nextRunCursor,
@@ -160,6 +160,35 @@ describe("prune's import-free cursor check", () => {
       expect(isValidRunCursor(entry)).toBe(runCursorSchema.safeParse(entry).success);
     },
   );
+});
+
+describe("prune's import-free state file check", () => {
+  const records = { lastPrNumber: 240, lastRunAt: "2026-11-22T00:00:00Z" };
+
+  const file = (runs: unknown) => JSON.stringify({ version: 1, runs });
+
+  const files = [
+    file({ records }),
+    file({ records, "change-batch": batchCursor, "mechanism:audit-trail": areaCursor }),
+    file({ records, "area:docs": 7 }),
+    file({ records, "area:docs": { lastCommitSha: "abcdef12" } }),
+    file({ records, docs: batchCursor }),
+    file({ records, "area:": batchCursor }),
+    file({ records, "verification-flakes": batchCursor }),
+    file([records]),
+  ];
+
+  test.each(files.map((text) => [text]))("refuses %s exactly when the scout does", (text) => {
+    const scoutReads = (() => {
+      try {
+        parseScoutStateFile(text);
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    expect(readStateFileRecordsLastPrNumber(text) !== null).toBe(scoutReads);
+  });
 });
 
 describe("next run cursor", () => {

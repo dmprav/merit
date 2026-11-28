@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { hasRunIdForm } from "./runs.ts";
 import {
+  hasRunIdForm,
   LEGACY_RECORDS_KEY,
   type MarkerEntries,
   RECORDS_RUN_ID,
