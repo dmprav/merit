@@ -29,6 +29,7 @@ import {
 } from "../persistence/queries/pages";
 import { readRoundPageTotals } from "../persistence/queries/round-totals";
 import { readApplicationHistory, readWorkingRevisionStart } from "./history-records";
+import { grantReadOr } from "./read";
 
 export const listFundingRounds = async (db: Database, actor: Actor, workspaceSlug: string) => {
   return readWorkspace(db, actor.userId, workspaceSlug, async (tx) => {
@@ -56,47 +57,50 @@ export const getFundingRoundPage = async (
   actor: Actor,
   input: PublicRoundRequest,
 ) => {
-  return readWorkspace(db, actor.userId, input?.workspaceSlug, async (tx) => {
-    const parsed = publicRoundRequestSchema.safeParse(input);
-    if (!parsed.success) {
-      return null;
-    }
-    const row = await readPublicRound(tx, actor.userId, parsed.data);
-    if (!row) {
-      return null;
-    }
+  return grantReadOr(
+    db,
+    actor,
+    input,
+    publicRoundRequestSchema,
+    async (tx, request) => {
+      const row = await readPublicRound(tx, actor.userId, request);
+      if (!row) {
+        return null;
+      }
 
-    const properties = decodeRound(row.snapshot);
-    const totals = await readRoundPageTotals(tx, row.organizationId, properties);
-    const proposed = fromMinorUnits(BigInt(totals.proposed));
-    const committed = fromMinorUnits(BigInt(totals.committed));
-    const round = {
-      ...properties,
-      applicationCount: totals.applicationCount,
-      criteriaImpact: totals.criteriaImpact,
-      totals: {
-        requested: fromMinorUnits(BigInt(totals.requested)),
-        ...roundBalances(properties.budget, proposed, committed),
-        unknownRequests: totals.unknownRequests,
-        withdrawnApplications: totals.withdrawnApplications,
-        reviews: { ...totals.reviews, ...reviewProgress(totals.reviews) },
-      },
-    };
-    const [managers, history] = await Promise.all([
-      readManagerCandidates(tx, row.organizationId),
-      readRoundBudgetHistory(tx, row.organizationId, round.id),
-    ]);
+      const properties = decodeRound(row.snapshot);
+      const totals = await readRoundPageTotals(tx, row.organizationId, properties);
+      const proposed = fromMinorUnits(BigInt(totals.proposed));
+      const committed = fromMinorUnits(BigInt(totals.committed));
+      const round = {
+        ...properties,
+        applicationCount: totals.applicationCount,
+        criteriaImpact: totals.criteriaImpact,
+        totals: {
+          requested: fromMinorUnits(BigInt(totals.requested)),
+          ...roundBalances(properties.budget, proposed, committed),
+          unknownRequests: totals.unknownRequests,
+          withdrawnApplications: totals.withdrawnApplications,
+          reviews: { ...totals.reviews, ...reviewProgress(totals.reviews) },
+        },
+      };
+      const [managers, history] = await Promise.all([
+        readManagerCandidates(tx, row.organizationId),
+        readRoundBudgetHistory(tx, row.organizationId, round.id),
+      ]);
 
-    return {
-      round,
-      workspaceSlug: row.workspaceSlug,
-      preparation: {
-        revision: row.revision,
-        managers,
-        budgetHistory: history.entries,
-      } satisfies PreparationState,
-    };
-  });
+      return {
+        round,
+        workspaceSlug: row.workspaceSlug,
+        preparation: {
+          revision: row.revision,
+          managers,
+          budgetHistory: history.entries,
+        } satisfies PreparationState,
+      };
+    },
+    () => null,
+  );
 };
 
 export const getFundingApplicationPage = async (
@@ -104,50 +108,53 @@ export const getFundingApplicationPage = async (
   actor: Actor,
   input: ApplicationRequest,
 ) => {
-  return readWorkspace(db, actor.userId, input?.workspaceSlug, async (tx) => {
-    const parsed = applicationRequestSchema.safeParse(input);
-    if (!parsed.success) {
-      return null;
-    }
-    const row = await readApplicationDetail(tx, actor.userId, parsed.data);
-    if (!row) {
-      return null;
-    }
+  return grantReadOr(
+    db,
+    actor,
+    input,
+    applicationRequestSchema,
+    async (tx, request) => {
+      const row = await readApplicationDetail(tx, actor.userId, request);
+      if (!row) {
+        return null;
+      }
 
-    const [history, workingRevisionStart] = await Promise.all([
-      readApplicationHistory(tx, row.organizationId, row.publicId),
-      row.workingRevision
-        ? readWorkingRevisionStart(tx, row.organizationId, row.publicId)
-        : undefined,
-    ]);
-    const round = decodeApplicationContext(
-      row.round,
-      row.allocations,
-      row.commitments,
-      row.withdrawnApplications,
-    );
+      const [history, workingRevisionStart] = await Promise.all([
+        readApplicationHistory(tx, row.organizationId, row.publicId),
+        row.workingRevision
+          ? readWorkingRevisionStart(tx, row.organizationId, row.publicId)
+          : undefined,
+      ]);
+      const round = decodeApplicationContext(
+        row.round,
+        row.allocations,
+        row.commitments,
+        row.withdrawnApplications,
+      );
 
-    return {
-      intake: {
-        materialVersions: row.materialVersions.map((version) =>
-          materialVersionSchema.parse(version),
+      return {
+        intake: {
+          materialVersions: row.materialVersions.map((version) =>
+            materialVersionSchema.parse(version),
+          ),
+          revision: row.intakeRevision,
+          workingRevisionStart,
+          workingRevision:
+            row.workingRevision === null ? null : workingRevisionSchema.parse(row.workingRevision),
+          history: history.entries,
+          decisions: decisionUsage(row.decision.versions[0]?.decision.outcome),
+        } satisfies IntakeState,
+        application: applicationView(
+          decodeApplication(row.application),
+          round.criteria,
+          round.criteriaVersion,
         ),
-        revision: row.intakeRevision,
-        workingRevisionStart,
-        workingRevision:
-          row.workingRevision === null ? null : workingRevisionSchema.parse(row.workingRevision),
-        history: history.entries,
-        decisions: decisionUsage(row.decision.versions[0]?.decision.outcome),
-      } satisfies IntakeState,
-      application: applicationView(
-        decodeApplication(row.application),
-        round.criteria,
-        round.criteriaVersion,
-      ),
-      round,
-      workspaceSlug: row.workspaceSlug,
-      recommendationVersion: row.recommendationVersion,
-      decision: row.decision,
-    };
-  });
+        round,
+        workspaceSlug: row.workspaceSlug,
+        recommendationVersion: row.recommendationVersion,
+        decision: row.decision,
+      };
+    },
+    () => null,
+  );
 };

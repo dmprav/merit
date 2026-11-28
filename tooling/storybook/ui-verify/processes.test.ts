@@ -48,6 +48,12 @@ const readGroupMembers = (pgid: number): Array<{ pid: number; stat: ProcessStat 
       : [];
   });
 
+/** Whether `pid` is running in a process group other than `pgid`. */
+const hasLeftGroup = (pid: number, pgid: number): boolean => {
+  const reading = readProcessStat(pid);
+  return reading.kind === "read" && reading.stat.processGroup !== pgid;
+};
+
 const waitForValue = async <T>(read: () => T | undefined, description: string): Promise<T> => {
   for (let attempt = 0; attempt < 250; attempt += 1) {
     const value = read();
@@ -288,19 +294,31 @@ describe("stopProcessGroup", () => {
   it.skipIf(process.platform !== "linux")(
     "treats a group whose only member is an unreaped zombie as stopped",
     async () => {
-      // The inner shell starts a member that exits at once, then becomes a session leader
-      // outside the group that never reaps it, so the member stays in the group as a zombie.
+      // The inner shell starts a member, then becomes a session leader outside the group that
+      // never reaps it, so the member stays in the group as a zombie. The member exits only once
+      // the shell has been replaced: a shell reaps a child that exits before its `exec`, and a
+      // loaded runner can hold the shell back that long.
+      const innerShell = [
+        "read -r shell < /proc/$$/comm",
+        'while read -r name < /proc/$$/comm && [ "$name" = "$shell" ]; do :; done & exec setsid sleep 30',
+      ].join("; ");
       const managed = spawnManagedProcess(
         "sh",
-        ["-c", 'sh -c "sleep 0 & exec setsid sleep 30" & wait'],
+        ["-c", `sh -c '${innerShell}' & wait`],
         unannounced,
       );
       const pgid = managed.child.pid!;
       let holderPid: number | undefined;
       try {
+        // The zombie's parent is the inner shell until it execs `setsid`, which moves it out of
+        // the group. Killing the group before then also kills the parent, and init reaps the
+        // orphaned zombie, leaving the group empty. Wait until the parent has left the group.
         const zombie = await waitForValue(
-          () => readGroupMembers(pgid).find(({ stat }) => hasProcessExited(stat)),
-          "a zombie member",
+          () =>
+            readGroupMembers(pgid).find(
+              ({ stat }) => hasProcessExited(stat) && hasLeftGroup(stat.parentPid, pgid),
+            ),
+          "a zombie member whose parent left the group",
         );
         holderPid = zombie.stat.parentPid;
         const leaderExit = new Promise((resolveExit) => managed.child.once("exit", resolveExit));
