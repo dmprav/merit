@@ -294,56 +294,37 @@ test("CI uploads every Playwright suite's output directory from the job that run
   }
 });
 
-test("a review label change reruns only the agent policy and cannot hide a failed suite", async () => {
-  const workflow = await readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
-  const labelOnly = "github.event.action == 'labeled' || github.event.action == 'unlabeled'";
-  const notLabelOnly = "github.event.action != 'labeled' && github.event.action != 'unlabeled'";
+test("a review label change reruns only the agent policy, loaded from the base revision", async () => {
+  const workflow = await readFile(`${REPO_ROOT}/.github/workflows/agent-policy.yml`, "utf8");
+  const verify = await readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
+  const lines = workflow.split(/\r?\n/).map((line) => line.replace(/#.*$/, "").trimEnd());
 
-  const job = (name: string) => {
-    const start = workflow.indexOf(`\n  ${name}:\n`);
-    const next = workflow.slice(start + 1).search(/\n {2}[a-z][a-z0-9-]*:\n/);
+  expect(workflow).toContain("on:\n  pull_request:\n    types: [labeled, unlabeled]\n\n");
+  expect(verify).not.toMatch(/\b(?:un)?labeled\b/);
+
+  // Only the agent-policy job, with read-only access under an empty top-level grant.
+  expect(lines.filter((line) => line.startsWith("permissions:"))).toEqual(["permissions: {}"]);
+  const jobs = lines.slice(lines.indexOf("jobs:") + 1);
+  expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(["  agent-policy:"]);
+  const permissions = lines.slice(lines.indexOf("    permissions:") + 1);
+  expect(permissions.slice(0, 4)).toEqual([
+    "      contents: read",
+    "      issues: read",
+    "      pull-requests: read",
+    "    steps:",
+  ]);
+  expect(workflow).toContain("persist-credentials: false");
+
+  // The same policy step as verify.yml's verification-record job, which loads it from the base.
+  const step = (text: string) => {
+    const start = text.indexOf("      - name: Check autonomous agent policy\n");
     expect(start).toBeGreaterThan(-1);
-    return next === -1 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
+    const end = text.indexOf("\n\n", start);
+    return end === -1 ? text.slice(start).trimEnd() : text.slice(start, end);
   };
 
-  expect(workflow).toContain(
-    "  pull_request:\n    # A label change reruns only the agent policy, which reads the review labels.\n    types: [opened, synchronize, reopened, labeled, unlabeled]\n",
-  );
-  // A label-only run must not cancel the full run of the same pull request.
-  expect(workflow).toContain(`${labelOnly}) && '-labels' || '' }}`);
-
-  // The policy job runs on every pull request event and still loads the policy from the base.
-  const policyJob = job("verification-record");
-  expect(policyJob).toContain("if: github.event_name == 'pull_request'\n");
-  expect(policyJob).toContain(
+  expect(step(workflow)).toBe(step(verify));
+  expect(step(workflow)).toContain(
     'git show "${PR_BASE_SHA}:tooling/verification/agent-policy.ts" > "$trusted_dir/agent-policy.ts"',
-  );
-  expect(policyJob).not.toContain("needs:");
-
-  // Every suite job depends on `changes`, which a label-only run skips.
-  expect(job("changes")).toContain(`if: ${notLabelOnly}\n`);
-  for (const [name, body] of [
-    ...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/\n {2}([a-z][a-z0-9-]*):\n/g),
-  ].map(([, name]) => [name ?? "", name ? job(name) : ""] as const)) {
-    if (!["changes", "verification-record", "verify"].includes(name)) {
-      expect(body, name).toMatch(
-        /\n {4}needs: (?:\[[^\]]*\b(?:changes|build)\b|(?:changes|build)\n)/,
-      );
-    }
-  }
-
-  // The verify check of a label-only run carries the policy result and the newest full run's verify.
-  const verifyJob = job("verify");
-  expect(verifyJob).toContain(
-    `      - name: Carry the full run's outcome into a label-only run\n        if: ${labelOnly}\n`,
-  );
-  expect(verifyJob).toContain("POLICY_RESULT: ${{ needs.verification-record.result }}");
-  expect(verifyJob).toContain("check-runs?filter=all");
-  // Only a run whose `changes` job ran is a full run, and an unfinished one fails the label run.
-  expect(verifyJob).toContain('select(.name == "changes" and .conclusion != "skipped")');
-  expect(verifyJob).toContain('if . == null or .status != "completed" then "pending"');
-  expect(verifyJob).toContain("checks: read");
-  expect(verifyJob).toContain(
-    `      - name: Summarize verification outcome\n        if: ${notLabelOnly}\n`,
   );
 });

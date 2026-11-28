@@ -31,7 +31,8 @@ Run git with `runGit` from [`tooling/git.ts`](../../tooling/git.ts) rather than 
 List a pull request's changed files with `readChangedFiles` and
 `resolvePrRange` from `verification/verification-record.ts`, which reports a rename's old and new
 path; CI runs it before installing dependencies and copies it with `agent-policy.ts` from the base
-commit, so it imports only Node built-ins.
+commit, so it imports only Node built-ins. A label change reruns only the policy, in the
+[`agent-policy`](../../.github/workflows/agent-policy.yml) check.
 Parse a CLI's arguments with `parseCliArgs` from `cli.ts`, a strict `util.parseArgs` wrapper:
 declare every option, and unknown flags, missing values, and unexpected positionals
 fail with the command's usage before any side effect. Read issue numbers, counts,

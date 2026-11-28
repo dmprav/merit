@@ -39,8 +39,9 @@ off-limits.
 During the pilot the maintainer merges every agent pull request. The authoring
 session applies `agent:read` itself, so the label is a review-effort hint, not
 proof of maintainer review; that is safe only because the maintainer merges every
-pull request. Before Tier 1 merges automatically, a GitHub branch rule must require
-maintainer review of changes to protected paths. Tier 1 merges
+pull request. A label change reruns the agent policy in its own `agent-policy`
+check. Before Tier 1 merges automatically, a GitHub branch rule must require
+maintainer review of changes to protected paths and require that check. Tier 1 merges
 automatically once at least 90% of ten or more `agent:skim` pull requests merged
 without a maintainer change, and none needed a revert or a fix.
 
