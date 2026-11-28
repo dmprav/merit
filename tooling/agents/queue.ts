@@ -393,6 +393,16 @@ const rejectIssue = (
       ? `${reason}\n\nPull request #${rejectingPr.number} was closed without merging.`
       : `${CLOSED_WITHOUT_MERGE} (pull request #${rejectingPr.number}).`,
   );
+  if (apply) {
+    // A maintainer may have reopened or merged the pull request since the sweep listed it, so read
+    // it again just before the first write. It can still be reopened between this read and the
+    // writes below; the issue is then closed while its pull request is open, and reopening the
+    // issue is left to the maintainer who reopened the pull request.
+    const current = client.getPull(rejectingPr.number);
+    if (current.state.toUpperCase() === "OPEN" || current.mergedAt !== null) {
+      return;
+    }
+  }
   report.rejected.push({
     number: issue.number,
     pullRequest: rejectingPr.number,

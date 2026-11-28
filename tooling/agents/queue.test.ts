@@ -853,6 +853,29 @@ describe("sweepDispatches", () => {
     expect(writes).toEqual([]);
   });
 
+  test.each([
+    { change: "reopened", now: { state: "open" as const } },
+    { change: "merged", now: { mergedAt: hoursAgo(0) } },
+  ])("writes nothing when the PR was $change after the sweep listed it", ({ now }) => {
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    let reads = 0;
+    const raced = guarded({
+      ...client,
+      getPull: (number) => {
+        reads += 1;
+        const pr = client.getPull(number);
+        // The first read lists the PR as closed; the next, just before writing, sees the change.
+        return reads === 1 ? pr : { ...pr, ...now };
+      },
+    });
+
+    expect(sweepDispatches(raced, { apply: true, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
   test("does not post the rejection comment twice after an interrupted sweep", () => {
     const comment = agentText("Closed without merging (pull request #50).");
     const { client, writes } = fakeRepository(
