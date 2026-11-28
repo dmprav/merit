@@ -340,7 +340,8 @@ describe("committee decisions", () => {
     ).rejects.toMatchObject({ code: "23514" });
   });
 
-  const brokenRows: [string, Record<string, unknown>][] = [
+  const provenanceCheck = "committee_decision_provenance_check";
+  const brokenRows: [string, Record<string, unknown>, string?][] = [
     ["a funded outcome with no amount", { outcome: "Fund", amount_minor_units: 0 }],
     ["a deferral that reserves funding", { outcome: "Defer", amount_minor_units: 1 }],
     ["a decline that reserves funding", { outcome: "Decline", amount_minor_units: 1 }],
@@ -351,15 +352,19 @@ describe("committee decisions", () => {
     ["an explanation on the first version", { change_explanation: "Why." }],
     ["a later version without an explanation", { revision: 2 }],
     ["a later version with a blank explanation", { revision: 2, change_explanation: " " }],
-    ["a client-less MCP recorder", { provenance_interface: "mcp" }],
-    ["a client without an interface", { provenance_client_id: "claude" }],
-    ["a blank MCP client", { provenance_interface: "mcp", provenance_client_id: " " }],
+    ["a client-less MCP recorder", { provenance_interface: "mcp" }, provenanceCheck],
+    ["a client without an interface", { provenance_client_id: "claude" }, provenanceCheck],
+    [
+      "a blank MCP client",
+      { provenance_interface: "mcp", provenance_client_id: " " },
+      provenanceCheck,
+    ],
     ["a funded amount that is not a number", { outcome: "Fund", amount_minor_units: "NaN" }],
     ["an unknown outcome", { outcome: "Approve" }],
     ["another currency", { amount_currency: "USD" }],
     ["a revision of zero", { revision: 0 }],
   ];
-  for (const [name, overrides] of brokenRows) {
+  for (const [name, overrides, constraint] of brokenRows) {
     it(`rejects a stored row with ${name}`, async ({ database, scenario: s }) => {
       const row = {
         case_id: s.first.publicId,
@@ -384,7 +389,7 @@ describe("committee decisions", () => {
           `INSERT INTO committee_decision_versions (${columns.join(", ")}) VALUES (${placeholders})`,
           Object.values(row),
         ),
-      ).rejects.toMatchObject({ code: "23514" });
+      ).rejects.toMatchObject({ code: "23514", ...(constraint ? { constraint } : {}) });
     });
   }
 
