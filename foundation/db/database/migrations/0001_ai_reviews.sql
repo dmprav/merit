@@ -7,7 +7,7 @@ CREATE TABLE "ai_review_citations" (
 	"ordinal" integer NOT NULL,
 	"source" text NOT NULL,
 	"quote" text NOT NULL,
-	CONSTRAINT "ai_review_citations_ai_review_id_section_ordinal_item_ordinal_ordinal_pk" PRIMARY KEY("ai_review_id","section_ordinal","item_ordinal","ordinal"),
+	CONSTRAINT "ai_review_citations_organization_id_ai_review_id_section_ordinal_item_ordinal_ordinal_pk" PRIMARY KEY("organization_id","ai_review_id","section_ordinal","item_ordinal","ordinal"),
 	CONSTRAINT "ai_review_citations_kind_check" CHECK ("ai_review_citations"."kind" IN ('claim')),
 	CONSTRAINT "ai_review_citations_ordinal_check" CHECK ("ai_review_citations"."ordinal" >= 0),
 	CONSTRAINT "ai_review_citations_source_check" CHECK (length(btrim("ai_review_citations"."source")) > 0),
@@ -22,7 +22,7 @@ CREATE TABLE "ai_review_items" (
 	"kind" text NOT NULL,
 	"ordinal" integer NOT NULL,
 	"text" text NOT NULL,
-	CONSTRAINT "ai_review_items_ai_review_id_section_ordinal_kind_ordinal_pk" PRIMARY KEY("ai_review_id","section_ordinal","kind","ordinal"),
+	CONSTRAINT "ai_review_items_organization_id_ai_review_id_section_ordinal_kind_ordinal_pk" PRIMARY KEY("organization_id","ai_review_id","section_ordinal","kind","ordinal"),
 	CONSTRAINT "ai_review_items_kind_check" CHECK ("ai_review_items"."kind" IN ('claim', 'gap', 'strength', 'weakness', 'concern')),
 	CONSTRAINT "ai_review_items_ordinal_check" CHECK ("ai_review_items"."ordinal" >= 0),
 	CONSTRAINT "ai_review_items_text_check" CHECK (length(btrim("ai_review_items"."text")) > 0),
@@ -34,7 +34,7 @@ CREATE TABLE "ai_review_questions" (
 	"ai_review_id" uuid NOT NULL,
 	"ordinal" integer NOT NULL,
 	"text" text NOT NULL,
-	CONSTRAINT "ai_review_questions_ai_review_id_ordinal_pk" PRIMARY KEY("ai_review_id","ordinal"),
+	CONSTRAINT "ai_review_questions_organization_id_ai_review_id_ordinal_pk" PRIMARY KEY("organization_id","ai_review_id","ordinal"),
 	CONSTRAINT "ai_review_questions_ordinal_check" CHECK ("ai_review_questions"."ordinal" >= 0),
 	CONSTRAINT "ai_review_questions_text_check" CHECK (length(btrim("ai_review_questions"."text")) > 0),
 	CONSTRAINT "ai_review_questions_text_length_check" CHECK (length("ai_review_questions"."text") <= 2000)
@@ -46,7 +46,7 @@ CREATE TABLE "ai_review_sections" (
 	"ordinal" integer NOT NULL,
 	"criterion_id" uuid,
 	"criterion_title" text NOT NULL,
-	CONSTRAINT "ai_review_sections_ai_review_id_ordinal_pk" PRIMARY KEY("ai_review_id","ordinal"),
+	CONSTRAINT "ai_review_sections_organization_id_ai_review_id_ordinal_pk" PRIMARY KEY("organization_id","ai_review_id","ordinal"),
 	CONSTRAINT "ai_review_sections_ordinal_check" CHECK ("ai_review_sections"."ordinal" >= 0),
 	CONSTRAINT "ai_review_sections_title_check" CHECK (length(btrim("ai_review_sections"."criterion_title")) > 0),
 	CONSTRAINT "ai_review_sections_title_length_check" CHECK (length("ai_review_sections"."criterion_title") <= 200)
@@ -72,6 +72,7 @@ CREATE TABLE "ai_reviews" (
 	"amount_currency" text NOT NULL,
 	"reasoning" text NOT NULL,
 	CONSTRAINT "ai_reviews_run_key" UNIQUE("organization_id","run_id"),
+	CONSTRAINT "ai_reviews_organization_id_id_key" UNIQUE("organization_id","id"),
 	CONSTRAINT "ai_reviews_application_version_check" CHECK ("ai_reviews"."application_version" > 0),
 	CONSTRAINT "ai_reviews_criteria_version_check" CHECK ("ai_reviews"."criteria_version" > 0),
 	CONSTRAINT "ai_reviews_provider_check" CHECK (length(btrim("ai_reviews"."provider")) > 0),
@@ -83,15 +84,15 @@ CREATE TABLE "ai_reviews" (
 	CONSTRAINT "ai_reviews_provenance_check" CHECK (("ai_reviews"."provenance_interface" = 'web' and "ai_reviews"."provenance_client_id" is null) or ("ai_reviews"."provenance_interface" = 'mcp' and "ai_reviews"."provenance_client_id" is not null and length(btrim("ai_reviews"."provenance_client_id")) > 0))
 );
 --> statement-breakpoint
-ALTER TABLE "ai_review_citations" ADD CONSTRAINT "ai_review_citations_ai_review_id_section_ordinal_kind_item_ordinal_ai_review_items_ai_review_id_section_ordinal_kind_ordinal_fk" FOREIGN KEY ("ai_review_id","section_ordinal","kind","item_ordinal") REFERENCES "public"."ai_review_items"("ai_review_id","section_ordinal","kind","ordinal") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "ai_review_items" ADD CONSTRAINT "ai_review_items_ai_review_id_section_ordinal_ai_review_sections_ai_review_id_ordinal_fk" FOREIGN KEY ("ai_review_id","section_ordinal") REFERENCES "public"."ai_review_sections"("ai_review_id","ordinal") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "ai_review_questions" ADD CONSTRAINT "ai_review_questions_ai_review_id_ai_reviews_id_fk" FOREIGN KEY ("ai_review_id") REFERENCES "public"."ai_reviews"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "ai_review_sections" ADD CONSTRAINT "ai_review_sections_ai_review_id_ai_reviews_id_fk" FOREIGN KEY ("ai_review_id") REFERENCES "public"."ai_reviews"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_citations" ADD CONSTRAINT "ai_review_citations_item_fk" FOREIGN KEY ("organization_id","ai_review_id","section_ordinal","kind","item_ordinal") REFERENCES "public"."ai_review_items"("organization_id","ai_review_id","section_ordinal","kind","ordinal") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_items" ADD CONSTRAINT "ai_review_items_section_fk" FOREIGN KEY ("organization_id","ai_review_id","section_ordinal") REFERENCES "public"."ai_review_sections"("organization_id","ai_review_id","ordinal") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_questions" ADD CONSTRAINT "ai_review_questions_review_fk" FOREIGN KEY ("organization_id","ai_review_id") REFERENCES "public"."ai_reviews"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_sections" ADD CONSTRAINT "ai_review_sections_review_fk" FOREIGN KEY ("organization_id","ai_review_id") REFERENCES "public"."ai_reviews"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_case_id_application_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","application_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_round_id_criteria_version_criteria_versions_round_id_version_fk" FOREIGN KEY ("round_id","criteria_version") REFERENCES "public"."criteria_versions"("round_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "ai_review_citations_claim_idx" ON "ai_review_citations" USING btree ("ai_review_id","section_ordinal","kind","item_ordinal");--> statement-breakpoint
+CREATE INDEX "ai_review_citations_claim_idx" ON "ai_review_citations" USING btree ("organization_id","ai_review_id","section_ordinal","kind","item_ordinal");--> statement-breakpoint
 CREATE INDEX "ai_reviews_case_idx" ON "ai_reviews" USING btree ("organization_id","case_id","recorded_at" DESC NULLS LAST);--> statement-breakpoint
 CREATE INDEX "ai_reviews_round_idx" ON "ai_reviews" USING btree ("organization_id","round_id");--> statement-breakpoint
 CREATE INDEX "ai_reviews_application_idx" ON "ai_reviews" USING btree ("case_id","application_version");--> statement-breakpoint
@@ -104,7 +105,12 @@ DECLARE
   owner_exists boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    IF EXISTS (SELECT 1 FROM ai_reviews WHERE id = NEW.ai_review_id AND age(xmin) > 0) THEN
+    -- Only the transaction that inserted the run may add children, so a run committed by anyone
+    -- else, however recently, is sealed. (age(xmin) cannot tell: an older writer sees a newer
+    -- commit with a negative age.)
+    IF NOT EXISTS (
+      SELECT 1 FROM ai_reviews WHERE id = NEW.ai_review_id AND xmin = pg_current_xact_id()::xid
+    ) THEN
       RAISE EXCEPTION 'Recorded AI reviews cannot be changed while their application exists' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;

@@ -1,5 +1,5 @@
 {
-  "id": "ed9d73b7-38b7-4cac-971d-f059db2b1a26",
+  "id": "958dd652-bf9e-4553-b70d-8980dbf5f9c0",
   "prevId": "bd0d76b0-a79e-4c71-89f5-f9bb6305d0cf",
   "version": "7",
   "dialect": "postgresql",
@@ -3293,6 +3293,12 @@
           "name": "ai_review_citations_claim_idx",
           "columns": [
             {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
               "expression": "ai_review_id",
               "isExpression": false,
               "asc": true,
@@ -3324,20 +3330,32 @@
         }
       },
       "foreignKeys": {
-        "ai_review_citations_ai_review_id_section_ordinal_kind_item_ordinal_ai_review_items_ai_review_id_section_ordinal_kind_ordinal_fk": {
-          "name": "ai_review_citations_ai_review_id_section_ordinal_kind_item_ordinal_ai_review_items_ai_review_id_section_ordinal_kind_ordinal_fk",
+        "ai_review_citations_item_fk": {
+          "name": "ai_review_citations_item_fk",
           "tableFrom": "ai_review_citations",
           "tableTo": "ai_review_items",
-          "columnsFrom": ["ai_review_id", "section_ordinal", "kind", "item_ordinal"],
-          "columnsTo": ["ai_review_id", "section_ordinal", "kind", "ordinal"],
+          "columnsFrom": [
+            "organization_id",
+            "ai_review_id",
+            "section_ordinal",
+            "kind",
+            "item_ordinal"
+          ],
+          "columnsTo": ["organization_id", "ai_review_id", "section_ordinal", "kind", "ordinal"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "ai_review_citations_ai_review_id_section_ordinal_item_ordinal_ordinal_pk": {
-          "name": "ai_review_citations_ai_review_id_section_ordinal_item_ordinal_ordinal_pk",
-          "columns": ["ai_review_id", "section_ordinal", "item_ordinal", "ordinal"]
+        "ai_review_citations_organization_id_ai_review_id_section_ordinal_item_ordinal_ordinal_pk": {
+          "name": "ai_review_citations_organization_id_ai_review_id_section_ordinal_item_ordinal_ordinal_pk",
+          "columns": [
+            "organization_id",
+            "ai_review_id",
+            "section_ordinal",
+            "item_ordinal",
+            "ordinal"
+          ]
         }
       },
       "uniqueConstraints": {},
@@ -3409,20 +3427,20 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "ai_review_items_ai_review_id_section_ordinal_ai_review_sections_ai_review_id_ordinal_fk": {
-          "name": "ai_review_items_ai_review_id_section_ordinal_ai_review_sections_ai_review_id_ordinal_fk",
+        "ai_review_items_section_fk": {
+          "name": "ai_review_items_section_fk",
           "tableFrom": "ai_review_items",
           "tableTo": "ai_review_sections",
-          "columnsFrom": ["ai_review_id", "section_ordinal"],
-          "columnsTo": ["ai_review_id", "ordinal"],
+          "columnsFrom": ["organization_id", "ai_review_id", "section_ordinal"],
+          "columnsTo": ["organization_id", "ai_review_id", "ordinal"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "ai_review_items_ai_review_id_section_ordinal_kind_ordinal_pk": {
-          "name": "ai_review_items_ai_review_id_section_ordinal_kind_ordinal_pk",
-          "columns": ["ai_review_id", "section_ordinal", "kind", "ordinal"]
+        "ai_review_items_organization_id_ai_review_id_section_ordinal_kind_ordinal_pk": {
+          "name": "ai_review_items_organization_id_ai_review_id_section_ordinal_kind_ordinal_pk",
+          "columns": ["organization_id", "ai_review_id", "section_ordinal", "kind", "ordinal"]
         }
       },
       "uniqueConstraints": {},
@@ -3478,20 +3496,20 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "ai_review_questions_ai_review_id_ai_reviews_id_fk": {
-          "name": "ai_review_questions_ai_review_id_ai_reviews_id_fk",
+        "ai_review_questions_review_fk": {
+          "name": "ai_review_questions_review_fk",
           "tableFrom": "ai_review_questions",
           "tableTo": "ai_reviews",
-          "columnsFrom": ["ai_review_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["organization_id", "ai_review_id"],
+          "columnsTo": ["organization_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "ai_review_questions_ai_review_id_ordinal_pk": {
-          "name": "ai_review_questions_ai_review_id_ordinal_pk",
-          "columns": ["ai_review_id", "ordinal"]
+        "ai_review_questions_organization_id_ai_review_id_ordinal_pk": {
+          "name": "ai_review_questions_organization_id_ai_review_id_ordinal_pk",
+          "columns": ["organization_id", "ai_review_id", "ordinal"]
         }
       },
       "uniqueConstraints": {},
@@ -3549,20 +3567,20 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "ai_review_sections_ai_review_id_ai_reviews_id_fk": {
-          "name": "ai_review_sections_ai_review_id_ai_reviews_id_fk",
+        "ai_review_sections_review_fk": {
+          "name": "ai_review_sections_review_fk",
           "tableFrom": "ai_review_sections",
           "tableTo": "ai_reviews",
-          "columnsFrom": ["ai_review_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["organization_id", "ai_review_id"],
+          "columnsTo": ["organization_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "ai_review_sections_ai_review_id_ordinal_pk": {
-          "name": "ai_review_sections_ai_review_id_ordinal_pk",
-          "columns": ["ai_review_id", "ordinal"]
+        "ai_review_sections_organization_id_ai_review_id_ordinal_pk": {
+          "name": "ai_review_sections_organization_id_ai_review_id_ordinal_pk",
+          "columns": ["organization_id", "ai_review_id", "ordinal"]
         }
       },
       "uniqueConstraints": {},
@@ -3834,6 +3852,11 @@
           "name": "ai_reviews_run_key",
           "nullsNotDistinct": false,
           "columns": ["organization_id", "run_id"]
+        },
+        "ai_reviews_organization_id_id_key": {
+          "name": "ai_reviews_organization_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": ["organization_id", "id"]
         }
       },
       "policies": {},

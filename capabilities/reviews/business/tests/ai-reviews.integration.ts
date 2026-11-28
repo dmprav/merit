@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
+import { Client } from "pg";
 import { assert, expect, vi } from "vite-plus/test";
 
 import { createFundingApplication } from "@merit/applications/server";
@@ -594,6 +595,79 @@ it("keeps a saved run immutable, removing it only with its application", async (
     "ai_review_questions",
   ]) {
     expect((await database.client.query(`SELECT 1 FROM ${table}`)).rowCount).toBe(0);
+  }
+});
+
+/** Copies the saved run under a new identity, returning the new run's id. */
+const copyRun = `INSERT INTO ai_reviews (run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+     run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units, amount_currency, reasoning)
+   SELECT gen_random_uuid(), organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+     run_by_user_id, run_by_name, provenance_interface, position, amount_minor_units, amount_currency, reasoning
+   FROM ai_reviews LIMIT 1 RETURNING id`;
+
+const lateQuestion = (id: string) =>
+  `INSERT INTO ai_review_questions (organization_id, ai_review_id, ordinal, text) VALUES ('alder', '${id}', 9, 'Late')`;
+
+it("lets only the transaction that inserted a run write its children", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { run } = await aiReviewSetup();
+  const saved = await run(stub().reviewer);
+  assert(saved.status === "ok");
+  const other = new Client({ connectionString: database.connectionString });
+  await other.connect();
+
+  try {
+    // A writer that began before the run committed holds an older transaction than the run's, and
+    // still must not add to it.
+    await other.query("BEGIN");
+    await other.query("SELECT pg_current_xact_id()");
+    const { rows } = await database.client.query<{ id: string }>(copyRun);
+    await expect(other.query(lateQuestion(rows[0]?.id ?? ""))).rejects.toMatchObject({
+      code: "23514",
+    });
+    await other.query("ROLLBACK");
+
+    // So does a writer whose snapshot predates the commit.
+    await other.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+    await other.query("SELECT 1");
+    const later = await database.client.query<{ id: string }>(copyRun);
+    await expect(other.query(lateQuestion(later.rows[0]?.id ?? ""))).rejects.toMatchObject({
+      code: "23514",
+    });
+    await other.query("ROLLBACK");
+
+    // The transaction that inserts the run writes its children.
+    await other.query("BEGIN");
+    const own = await other.query<{ id: string }>(copyRun);
+    await other.query(lateQuestion(own.rows[0]?.id ?? ""));
+    await other.query("COMMIT");
+  } finally {
+    await other.end();
+  }
+});
+
+it("keeps every child within its run's workspace", async ({ aiReviewSetup, database }) => {
+  const { run } = await aiReviewSetup();
+  const saved = await run(stub().reviewer);
+  assert(saved.status === "ok");
+
+  const insertSection = (workspace: string, reviewId: string) =>
+    `INSERT INTO ai_review_sections (organization_id, ai_review_id, ordinal, criterion_title) VALUES ('${workspace}', '${reviewId}', 5, 'Elsewhere')`;
+
+  await database.client.query("BEGIN");
+  try {
+    const { rows } = await database.client.query<{ id: string }>(copyRun);
+    const id = rows[0]?.id ?? "";
+    await database.client.query("SAVEPOINT own");
+    await expect(database.client.query(insertSection("elsewhere", id))).rejects.toMatchObject({
+      code: "23503",
+    });
+    await database.client.query("ROLLBACK TO own");
+    await database.client.query(insertSection("alder", id));
+  } finally {
+    await database.client.query("ROLLBACK");
   }
 });
 

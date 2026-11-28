@@ -304,6 +304,8 @@ export const aiReviews = pgTable(
       foreignColumns: [criteriaVersions.roundPublicId, criteriaVersions.version],
     }),
     unique("ai_reviews_run_key").on(t.organizationId, t.runId),
+    // The target of the children's tenant-scoped foreign keys.
+    unique("ai_reviews_organization_id_id_key").on(t.organizationId, t.id),
     index("ai_reviews_case_idx").on(t.organizationId, t.caseId, t.recordedAt.desc()),
     index("ai_reviews_round_idx").on(t.organizationId, t.roundId),
     index("ai_reviews_application_idx").on(t.caseId, t.applicationVersion),
@@ -348,10 +350,11 @@ export const aiReviewSections = pgTable(
     criterionTitle: text("criterion_title").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.aiReviewId, t.ordinal] }),
+    primaryKey({ columns: [t.organizationId, t.aiReviewId, t.ordinal] }),
     foreignKey({
-      columns: [t.aiReviewId],
-      foreignColumns: [aiReviews.id],
+      name: "ai_review_sections_review_fk",
+      columns: [t.organizationId, t.aiReviewId],
+      foreignColumns: [aiReviews.organizationId, aiReviews.id],
     }).onDelete("cascade"),
     nonNegativeCheck("ai_review_sections_ordinal_check", t.ordinal),
     nonBlankCheck("ai_review_sections_title_check", t.criterionTitle),
@@ -372,10 +375,15 @@ export const aiReviewItems = pgTable(
     text: text().notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.aiReviewId, t.sectionOrdinal, t.kind, t.ordinal] }),
+    primaryKey({ columns: [t.organizationId, t.aiReviewId, t.sectionOrdinal, t.kind, t.ordinal] }),
     foreignKey({
-      columns: [t.aiReviewId, t.sectionOrdinal],
-      foreignColumns: [aiReviewSections.aiReviewId, aiReviewSections.ordinal],
+      name: "ai_review_items_section_fk",
+      columns: [t.organizationId, t.aiReviewId, t.sectionOrdinal],
+      foreignColumns: [
+        aiReviewSections.organizationId,
+        aiReviewSections.aiReviewId,
+        aiReviewSections.ordinal,
+      ],
     }).onDelete("cascade"),
     enumCheck("ai_review_items_kind_check", t.kind, itemKinds),
     nonNegativeCheck("ai_review_items_ordinal_check", t.ordinal),
@@ -400,10 +408,14 @@ export const aiReviewCitations = pgTable(
     quote: text().notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.aiReviewId, t.sectionOrdinal, t.itemOrdinal, t.ordinal] }),
+    primaryKey({
+      columns: [t.organizationId, t.aiReviewId, t.sectionOrdinal, t.itemOrdinal, t.ordinal],
+    }),
     foreignKey({
-      columns: [t.aiReviewId, t.sectionOrdinal, t.kind, t.itemOrdinal],
+      name: "ai_review_citations_item_fk",
+      columns: [t.organizationId, t.aiReviewId, t.sectionOrdinal, t.kind, t.itemOrdinal],
       foreignColumns: [
+        aiReviewItems.organizationId,
         aiReviewItems.aiReviewId,
         aiReviewItems.sectionOrdinal,
         aiReviewItems.kind,
@@ -411,6 +423,7 @@ export const aiReviewCitations = pgTable(
       ],
     }).onDelete("cascade"),
     index("ai_review_citations_claim_idx").on(
+      t.organizationId,
       t.aiReviewId,
       t.sectionOrdinal,
       t.kind,
@@ -433,10 +446,11 @@ export const aiReviewQuestions = pgTable(
     text: text().notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.aiReviewId, t.ordinal] }),
+    primaryKey({ columns: [t.organizationId, t.aiReviewId, t.ordinal] }),
     foreignKey({
-      columns: [t.aiReviewId],
-      foreignColumns: [aiReviews.id],
+      name: "ai_review_questions_review_fk",
+      columns: [t.organizationId, t.aiReviewId],
+      foreignColumns: [aiReviews.organizationId, aiReviews.id],
     }).onDelete("cascade"),
     nonNegativeCheck("ai_review_questions_ordinal_check", t.ordinal),
     nonBlankCheck("ai_review_questions_text_check", t.text),
