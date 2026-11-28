@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
 import { activeCase } from "@merit/applications/scope";
-import type { Provenance } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth";
 import type { Database } from "@merit/db";
 
 import { commitsFunding } from "../../domain/decision-outcome";
@@ -11,21 +11,8 @@ import { committeeDecisionVersions } from "./schema";
 
 type DecisionRow = typeof committeeDecisionVersions.$inferSelect;
 
-const decodeProvenance = (
-  interfaceValue: string | null,
-  clientId: string | null,
-): Provenance | undefined => {
-  if (interfaceValue === "web") {
-    return { interface: "web" };
-  }
-  if (interfaceValue === "mcp" && clientId) {
-    return { interface: "mcp", clientId };
-  }
-  return undefined;
-};
-
 const assembleDecisionRecord = (row: DecisionRow) => {
-  const provenance = decodeProvenance(row.provenanceInterface, row.provenanceClientId);
+  const provenance = decodeProvenanceColumns(row.provenanceInterface, row.provenanceClientId);
   return {
     outcome: row.outcome,
     amount: { minorUnits: row.amountMinorUnits, currency: row.amountCurrency },
