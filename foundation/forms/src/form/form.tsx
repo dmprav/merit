@@ -29,15 +29,7 @@ export const FormDialog = ({
   ...props
 }: Pick<
   ComponentProps<typeof ModalDialog>,
-  | "title"
-  | "context"
-  | "contextLabel"
-  | "closeLabel"
-  | "trigger"
-  | "isOpen"
-  | "defaultOpen"
-  | "onOpenChange"
-  | "isDismissDisabled"
+  "title" | "context" | "contextLabel" | "trigger" | "isOpen" | "onOpenChange" | "isDismissDisabled"
 > & {
   children: ReactNode;
 }) => (

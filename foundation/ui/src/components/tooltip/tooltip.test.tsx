@@ -55,7 +55,7 @@ it("dismisses an external tooltip when focus enters a popover dialog so Escape c
         <Tooltip content="External control hint">
           <Button>External trigger</Button>
         </Tooltip>
-        <PopoverDialog title="Overflow items" closeLabel="Close" trigger={<Button>Open</Button>}>
+        <PopoverDialog title="Overflow items" trigger={<Button>Open</Button>}>
           <p>Inside dialog</p>
         </PopoverDialog>
       </div>,
