@@ -195,6 +195,9 @@ const harness = (runtime: Runtime, sendEmail: EmailSender, aiReviewer?: AiReview
   // Several drives of one conversation can overlap (a wake while an earlier drive still runs), so
   // each keeps its own controller until it ends, and Stop aborts every one that is still running.
   const cancellations = new Map<string, Set<AbortController>>();
+  // Background polling stops while a test settles a claim itself, and the steps it has in flight.
+  let paused = false;
+  const inflight = new Set<Promise<unknown>>();
 
   const drive = async (...address: Parameters<typeof driver.turns.advance>) => {
     const cancellation = new AbortController();
@@ -202,11 +205,18 @@ const harness = (runtime: Runtime, sendEmail: EmailSender, aiReviewer?: AiReview
     running.add(cancellation);
     cancellations.set(address[2], running);
     try {
-      while (
-        !ending &&
-        (await driver.turns.advance(address[0], address[1], address[2], cancellation.signal)) !==
-          "finished"
-      ) {
+      while (!ending && !paused) {
+        const advancing = driver.turns.advance(
+          address[0],
+          address[1],
+          address[2],
+          cancellation.signal,
+        );
+        inflight.add(advancing);
+        const outcome = await advancing.finally(() => inflight.delete(advancing));
+        if (outcome === "finished") {
+          break;
+        }
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     } catch (error) {
@@ -248,12 +258,29 @@ const harness = (runtime: Runtime, sendEmail: EmailSender, aiReviewer?: AiReview
   /** One step by a second worker, as another activity would run it. */
   const step = (id: string) => driver.turns.advance(actor, workspaceSlug, id);
 
+  /**
+   * Stop background polling, so only the test's own `step` can settle a claim it expires. Steps
+   * already polling return at once; one parked in a provider call that never answers is left.
+   */
+  const pause = async () => {
+    paused = true;
+    await Promise.race([
+      Promise.allSettled(inflight),
+      new Promise((resolve) => setTimeout(resolve, 300)),
+    ]);
+  };
+
+  /** Let new drives poll again, for the part of a test that needs the conversation to move on its own. */
+  const resume = () => {
+    paused = false;
+  };
+
   /** The worker dies: whatever it was doing reports nothing, and nothing it left behind is an error. */
   const crash = () => {
     ending = true;
   };
 
-  return { command, step, crash };
+  return { command, step, crash, pause, resume };
 };
 
 it(
@@ -733,11 +760,14 @@ it(
     // finding about the run and not a view the probe cannot see.
     const parked = new PgClient({ connectionString: runtime });
     await parked.connect();
-    await parked.query("begin");
-    await parked.query("select 1");
-    expect(await openRuntimeTransactions(database.client)).toBeGreaterThanOrEqual(1);
-    await parked.query("rollback");
-    await parked.end();
+    try {
+      await parked.query("begin");
+      await parked.query("select 1");
+      expect(await openRuntimeTransactions(database.client)).toBeGreaterThanOrEqual(1);
+      await parked.query("rollback");
+    } finally {
+      await parked.end();
+    }
 
     // The conversation row is free: nothing holds its lock, and no backend waits in a transaction.
     await database.client.query("begin");
@@ -987,7 +1017,7 @@ it(
     // The provider ignores Stop and its gate stays closed: the run is still under way, so no worker
     // reports back and only the claim's expiry can settle the action.
     const provider = slowReviewer(reviewOutput, false);
-    const { command, step } = harness(runtime, async () => {}, provider.reviewer);
+    const { command, step, pause } = harness(runtime, async () => {}, provider.reviewer);
     const { id, read } = await approvedRun(database, command, applicationId);
     await provider.begun;
     expect((await command({ action: "stop", id })).status).toBe(200);
@@ -999,6 +1029,7 @@ it(
     expect(await step(id)).toBe("waiting");
 
     // The claim lapses with the worker gone: the action is settled, still stopped, with no review.
+    await pause();
     await database.client.query(
       "update assistant_conversations set state = jsonb_set(state, '{groups,0,actions,0,executing,until}', '0') where id = $1",
       [id],
@@ -1008,6 +1039,105 @@ it(
     expect(settled.rows[0]?.until).toBeNull();
     expect((await read()).groups[0]?.actions[0]).toMatchObject({ status: "stopped" });
     expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
+    expect(provider.review).toHaveBeenCalledOnce();
+  },
+);
+
+it(
+  "records a stopped action as succeeded when its claim expires while the review is still committing",
+  { timeout: 30_000 },
+  async ({ database, runtime, committee: { applicationId } }) => {
+    const provider = slowReviewer(reviewOutput);
+    const { command, step, pause } = harness(runtime, async () => {}, provider.reviewer);
+    const { id, group, read } = await approvedRun(database, command, applicationId);
+    await provider.begun;
+    // The run is past its last check for Stop and holds the application, but cannot finish
+    // writing: another transaction holds the table its content goes into.
+    const holder = new PgClient({ connectionString: database.connectionString });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("lock table ai_review_sections in access exclusive mode");
+      const { rows } = await holder.query<{ pid: number }>("select pg_backend_pid() as pid");
+      provider.release();
+      await waitBlockedBy(database.client, rows[0]?.pid, 1);
+
+      expect((await command({ action: "stop", id })).status).toBe(200);
+      await pause();
+      await database.client.query(
+        "update assistant_conversations set state = jsonb_set(state, '{groups,0,actions,0,executing,until}', '0') where id = $1",
+        [id],
+      );
+      // Recovery looks for the review while it is committing. It waits for the application, as the
+      // save does, so it finds the review instead of settling the action as stopped without one.
+      const recovering = step(id);
+      await waitBlockedBy(database.client, rows[0]?.pid, 2);
+      await holder.query("commit");
+      await recovering;
+    } finally {
+      await holder.end();
+    }
+
+    await vi.waitFor(
+      async () =>
+        expect((await read()).groups[0]?.actions[0]).toMatchObject({
+          status: "succeeded",
+          canRetry: false,
+        }),
+      { timeout: 10_000, interval: 50 },
+    );
+    expect((await database.client.query("select id from ai_reviews")).rows).toHaveLength(1);
+    const [action] = group.actions;
+    assert(action);
+    expect(
+      (await command({ action: "retry", id, previewId: group.id, actionId: action.id })).status,
+    ).toBe(409);
+    expect(provider.review).toHaveBeenCalledOnce();
+  },
+);
+
+it(
+  "records an action as succeeded when its review commits after the stopped action's claim was settled",
+  { timeout: 30_000 },
+  async ({ database, runtime, committee: { applicationId } }) => {
+    const provider = slowReviewer(reviewOutput, false);
+    const { command, step, pause } = harness(runtime, async () => {}, provider.reviewer);
+    const { id, group, read } = await approvedRun(database, command, applicationId);
+    await provider.begun;
+    // Stop is recorded but never reaches the worker, so the run still goes on to save.
+    await database.client.query(
+      `update assistant_conversations
+       set status = 'stopped', revision = revision + 1,
+           state = jsonb_set(state, '{groups,0,actions,0,status}', '"stopped"')
+       where id = $1`,
+      [id],
+    );
+    await pause();
+    await database.client.query(
+      "update assistant_conversations set state = jsonb_set(state, '{groups,0,actions,0,executing,until}', '0') where id = $1",
+      [id],
+    );
+    // The claim lapses before the review exists: the action is settled as stopped.
+    expect(await step(id)).toBe("progressed");
+    expect((await read()).groups[0]?.actions[0]).toMatchObject({ status: "stopped" });
+    expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
+
+    // Then the run commits. Both orders agree: the review exists, so the action succeeded.
+    provider.release();
+    await vi.waitFor(
+      async () =>
+        expect((await read()).groups[0]?.actions[0]).toMatchObject({
+          status: "succeeded",
+          canRetry: false,
+        }),
+      { timeout: 10_000, interval: 50 },
+    );
+    expect((await database.client.query("select id from ai_reviews")).rows).toHaveLength(1);
+    const [action] = group.actions;
+    assert(action);
+    expect(
+      (await command({ action: "retry", id, previewId: group.id, actionId: action.id })).status,
+    ).toBe(409);
     expect(provider.review).toHaveBeenCalledOnce();
   },
 );
@@ -1047,10 +1177,11 @@ it(
   { timeout: 30_000 },
   async ({ database, runtime, committee: { applicationId } }) => {
     const crashed = slowReviewer(reviewOutput);
-    const { command, step } = harness(runtime, async () => {}, crashed.reviewer);
+    const { command, step, pause, resume } = harness(runtime, async () => {}, crashed.reviewer);
     const { id, group, read } = await approvedRun(database, command, applicationId);
     await crashed.begun;
     // The worker dies mid-run: its claim lapses and its request never reports back.
+    await pause();
     await database.client.query(
       "update assistant_conversations set state = jsonb_set(state, '{groups,0,actions,0,executing,until}', '0') where id = $1",
       [id],
@@ -1063,6 +1194,7 @@ it(
     expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
 
     // Retrying asks for a fresh approval before anything is sent again.
+    resume();
     await vi.waitFor(
       async () => {
         await step(id);
@@ -1126,7 +1258,7 @@ it(
   { timeout: 30_000 },
   async ({ database, runtime, committee: { applicationId } }) => {
     const crashed = slowReviewer(reviewOutput, false);
-    const { command, step } = harness(runtime, async () => {}, crashed.reviewer);
+    const { command, step, pause } = harness(runtime, async () => {}, crashed.reviewer);
     const { id, read } = await approvedRun(database, command, applicationId);
     await crashed.begun;
     const [started] = (await read()).groups[0]?.actions ?? [];
@@ -1134,6 +1266,7 @@ it(
     // The worker saved the review under the action's run identity, then died before it could say so.
     const saved = await savedByDeadWorker(runtime, applicationId, started);
     assert(saved.status === "ok");
+    await pause();
     await database.client.query(
       "update assistant_conversations set state = jsonb_set(state, '{groups,0,actions,0,executing,until}', '0') where id = $1",
       [id],
@@ -1164,10 +1297,11 @@ it(
   { timeout: 30_000 },
   async ({ database, runtime, committee: { applicationId } }) => {
     const provider = slowReviewer(reviewOutput, false);
-    const { command, step } = harness(runtime, async () => {}, provider.reviewer);
+    const { command, step, pause, resume } = harness(runtime, async () => {}, provider.reviewer);
     const { id, group, read } = await approvedRun(database, command, applicationId);
     await provider.begun;
     // The claim lapses while the run is still under way, so the conversation reports it failed.
+    await pause();
     await database.client.query(
       "update assistant_conversations set state = jsonb_set(state, '{groups,0,actions,0,executing,until}', '0') where id = $1",
       [id],
@@ -1189,6 +1323,7 @@ it(
     expect((await database.client.query("select id from ai_reviews")).rows).toHaveLength(1);
     expect((await read()).groups[0]?.actions[0]?.status).toBe("failed");
 
+    resume();
     expect(
       (await command({ action: "retry", id, previewId: group.id, actionId: failed.id })).status,
     ).toBe(202);

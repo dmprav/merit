@@ -1,11 +1,16 @@
 import { lockApplicationCase } from "@merit/applications/locks";
 import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
-import type { DatabaseRunner, Transaction } from "@merit/db";
+import type { Database, DatabaseRunner, Transaction } from "@merit/db";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 
-import { aiReviewRunRequestSchema, type AiReviewRunRequest } from "../../api/commands/ai-reviews";
+import {
+  aiReviewRunLookupSchema,
+  aiReviewRunRequestSchema,
+  type AiReviewRunLookup,
+  type AiReviewRunRequest,
+} from "../../api/commands/ai-reviews";
 import {
   aiReviewAvailability,
   aiReviewEntry,
@@ -319,3 +324,29 @@ export const runAiReview = async (
     }),
   );
 };
+
+/**
+ * The review a run with this identity saved for this application, with its freshness now. It runs
+ * nothing: the assistant uses it to learn whether a run whose claim expired had already saved.
+ * It takes the application's case lock, as saving does, so a save still committing is waited for
+ * and its review found, never missed.
+ */
+export const recoverAiReviewRun = (db: Database, actor: Actor, input: AiReviewRunLookup) =>
+  writeWorkspace(db, actor.userId, input?.workspaceSlug, async (tx) => {
+    const parsed = aiReviewRunLookupSchema.safeParse(input);
+    if (!parsed.success) {
+      return { status: "not_found" } as const;
+    }
+    const request = parsed.data;
+    const access = await lockApplicationCase(tx, actor.userId, request);
+    const saved = access && (await readAiReviewByRun(tx, access.organizationId, request.runId));
+    const current =
+      access && (await readCurrentAiReviewBasis(tx, access.organizationId, request.publicId));
+    if (!access || !current || saved?.caseId !== request.publicId) {
+      return { status: "not_found" } as const;
+    }
+    const record = await readAiReviewRecord(tx, access.organizationId, request.publicId, saved.id);
+    return record
+      ? ({ status: "ok", review: aiReviewEntry(record, current) } as const)
+      : ({ status: "not_found" } as const);
+  });

@@ -23,10 +23,31 @@ const claimed = (state: ConversationState, claim: string) => {
 };
 
 /**
+ * The stopped action of this run identity whose claim was already settled. A review its run
+ * saved after that settlement belongs to it, so the outcome is not lost.
+ */
+const settledStopped = (state: ConversationState, runId: unknown) => {
+  for (const group of state.groups) {
+    const action = group.actions.find(
+      (item) =>
+        item.status === "stopped" &&
+        !item.executing &&
+        item.preview.name === "run_ai_review" &&
+        item.preview.input.runId === runId,
+    );
+    if (action) {
+      return { group, action };
+    }
+  }
+  return null;
+};
+
+/**
  * Apply the outcome of a claimed run under a short lock. The claim decides: an action Stop
  * stopped keeps its place, but a review that committed before Stop took effect is a success, so
  * its receipt is recorded and a retry cannot save it twice. A stopped action whose run saved
- * nothing stays stopped.
+ * nothing stays stopped. The same holds when the claim was settled first and the review committed
+ * afterwards: both orders end with the action succeeded.
  */
 const applyOutcome = async (
   state: ConversationState,
@@ -34,8 +55,13 @@ const applyOutcome = async (
   claim: string,
   status: Stored["status"],
   receipt?: Receipt,
+  runId?: unknown,
 ) => {
-  const found = claimed(state, claim);
+  // Recovery may have settled the claim of a stopped action before its run committed; the review
+  // that run saved still makes the action succeeded.
+  const found =
+    claimed(state, claim) ??
+    (receipt?.result.status === "ok" && runId !== undefined ? settledStopped(state, runId) : null);
   if (!found) {
     return change(state, status);
   }
@@ -70,15 +96,20 @@ const applyOutcome = async (
  * The outcome of a run the database already holds must reach the conversation even when it moved
  * on meanwhile, so read it again after a lost revision race.
  */
-const record = async (access: Access, claim: string, receipt?: Receipt) => {
+const record = async (access: Access, claim: string, runId: unknown, receipt?: Receipt) => {
   for (;;) {
     const row = await access.read();
-    if (!row || !claimed(conversationState.parse(row.state), claim)) {
+    const state = row && conversationState.parse(row.state);
+    if (
+      !row ||
+      !state ||
+      !(claimed(state, claim) || (receipt?.result.status === "ok" && settledStopped(state, runId)))
+    ) {
       return false;
     }
     if (
-      await access.locked(row, (state, tools) =>
-        applyOutcome(state, tools, claim, row.status, receipt),
+      await access.locked(row, (current, tools) =>
+        applyOutcome(current, tools, claim, row.status, receipt, runId),
       )
     ) {
       return true;
@@ -185,7 +216,7 @@ export const executeSlow = async (access: Access, row: Stored, cancellation?: Ab
         return false;
       }
     }
-    return await record(access, claim, receipt);
+    return await record(access, claim, current.action.preview.input.runId, receipt);
   } finally {
     endModelRequest(row.id, claim);
   }
