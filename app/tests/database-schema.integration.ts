@@ -230,10 +230,13 @@ it("stores committed money as constrained numeric(30,0) minor units and checks c
     ORDER BY c.relname, a.attname
   `);
 
+  // Matches a quoted three-letter currency code other than EUR in a constraint definition.
+  const otherCurrencyCode = String.raw`'(?!EUR')[A-Z]{3}'`;
   const nonEuroCurrencyChecks = await database.client.query<{
     table_name: string;
     column_name: string;
-  }>(`
+  }>(
+    `
     SELECT c.relname AS table_name, a.attname AS column_name
     FROM pg_attribute a
     JOIN pg_class c ON c.oid = a.attrelid
@@ -249,14 +252,23 @@ it("stores committed money as constrained numeric(30,0) minor units and checks c
         WHERE con.conrelid = c.oid
           AND con.contype = 'c'
           AND a.attnum = ANY(con.conkey)
-          AND pg_get_constraintdef(con.oid) LIKE '%''EUR''%'
+          -- The check must pin this column to EUR and admit no other currency code.
+          AND pg_get_constraintdef(con.oid) ~ ('\\m' || a.attname || ' = ''EUR''::text')
+          AND pg_get_constraintdef(con.oid) !~ $1
       )
     ORDER BY c.relname, a.attname
-  `);
+  `,
+    [otherCurrencyCode],
+  );
+  const admitsUsd = await database.client.query<{ matches: boolean }>(
+    `SELECT 'CHECK ((amount_currency = ANY (ARRAY[''EUR''::text, ''USD''::text])))' ~ $1 AS matches`,
+    [otherCurrencyCode],
+  );
 
   expect(invalidMoneyColumns.rows).toEqual([]);
   expect(uncheckedCurrencyColumns.rows).toEqual([]);
   expect(nonEuroCurrencyChecks.rows).toEqual([]);
+  expect(admitsUsd.rows).toEqual([{ matches: true }]);
 });
 
 it("enables row-level security with at least one policy on every tenant-scoped table", async ({
