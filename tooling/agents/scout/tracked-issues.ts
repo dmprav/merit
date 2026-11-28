@@ -3,6 +3,7 @@ import { matchesGlob } from "node:path";
 import { normalizeRepoPath } from "../../cli.ts";
 import {
   parseProposalMarker,
+  stripAgentFooter,
   TRUSTED_AUTHOR_ASSOCIATIONS,
 } from "../../verification/agent-policy.ts";
 import type { IssueListItem } from "../github.ts";
@@ -44,9 +45,9 @@ const ELLIPSIS = "...";
 const truncate = (text: string, maxLength: number): string =>
   text.length > maxLength ? `${text.slice(0, maxLength - ELLIPSIS.length)}${ELLIPSIS}` : text;
 
-/** Collapses a comment body to one line without HTML comments such as bot markers. */
+/** Collapses a comment body to one line without HTML comments such as bot markers or the agent footer. */
 const compactCommentBody = (body: string): string =>
-  body
+  stripAgentFooter(body)
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/\s+/g, " ")
     .trim();
