@@ -67,7 +67,7 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
       actor,
       workspace,
       {
-        ...toolOperations(services, { workspaceHomeOrigin: dependencies.invitationOrigin }),
+        ...toolOperations(services, { linkBase: dependencies.invitationOrigin }),
         readWorkspace: services.organizations.readWorkspace,
       },
       dependencies.invitationOrigin,

@@ -71,7 +71,7 @@ export const createTransport = (
   };
 
   const mcpOperations = {
-    ...toolOperations(applicationServices, { workspaceHomeOrigin: endpoint.href }),
+    ...toolOperations(applicationServices, { linkBase: endpoint.href }),
     demo: createAccountDemoServices(async (operation) => operation(db), "integration"),
   } satisfies Omit<Parameters<typeof handleWorkspaceMcp>[2], "authenticate">;
 

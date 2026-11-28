@@ -42,7 +42,7 @@ export const handleMcp = (
   return handleWorkspaceMcp(request, config.resource, {
     captureMcpToolFinished: dependencies.analytics?.captureMcpToolFinished,
     authenticate: () => authenticateMcp(request, config, dependencies.database),
-    ...toolOperations(services, { workspaceHomeOrigin: config.resource }),
+    ...toolOperations(services, { linkBase: config.resource }),
     demo: createAccountDemoServices(dependencies.database, dependencies.networkAddress),
   });
 };

@@ -207,10 +207,13 @@ export const toolIdentity: OrganizationIdentity = {
   displayName: async () => null,
 };
 
-/** The operations the MCP and assistant tools run, selected from the application services. */
+/**
+ * The operations the MCP and assistant tools run, selected from the application services.
+ * `linkBase` is the URL that product links, such as a workspace home, resolve against.
+ */
 export const toolOperations = (
   services: ReturnType<typeof createApplicationServices>,
-  { workspaceHomeOrigin }: { workspaceHomeOrigin: string },
+  { linkBase }: { linkBase: string },
 ) => ({
   rounds: services.rounds,
   applications: services.applications,
@@ -224,6 +227,6 @@ export const toolOperations = (
     workspacesPage: services.organizations.workspacesPage,
     membersPage: services.organizations.membersPage,
     workspaceHomeUrl: (workspace: Parameters<typeof productLinks.workspaceHome>[0]) =>
-      new URL(productLinks.workspaceHome(workspace), workspaceHomeOrigin).href,
+      new URL(productLinks.workspaceHome(workspace), linkBase).href,
   },
 });
