@@ -413,6 +413,14 @@ None.
     // A `</details>` inside the SQL does not count as closing the disclosure.
     const quoted = nested.replace("    line 0", "    '</details>'");
     expect(fitCommentBody(quoted, 300)).toContain("\n    ````\n</details>\n");
+    // Nor does one in an inline access statement's code span.
+    const inline = [
+      "- <details><summary>x</summary>",
+      "  - `+` `CREATE POLICY p ON t USING (note <> '</details>')`",
+      ...Array.from({ length: 50 }, (_, index) => `  - line ${index}`),
+      "</details>",
+    ].join("\n");
+    expect(fitCommentBody(inline, 300)).toMatch(/<\/details>\n\n_/u);
 
     // Without a job summary that holds it all, the note says the rest is cut instead.
     expect(fitCommentBody(packet, 260, { summaryHasAll: false })).toMatch(

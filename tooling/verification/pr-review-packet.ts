@@ -864,8 +864,10 @@ const openBlocks = (markdown: string): { fence: string; details: number } => {
       continue;
     }
     if (!active) {
+      // Tags inside a code span are SQL text, not markup.
+      const markup = line.replaceAll(/(`+).*?\1/gu, "");
       details +=
-        (line.match(/<details>/gu)?.length ?? 0) - (line.match(/<\/details>/gu)?.length ?? 0);
+        (markup.match(/<details>/gu)?.length ?? 0) - (markup.match(/<\/details>/gu)?.length ?? 0);
     }
   }
   return { fence: active ? `${active.indent}${active.run}` : "", details: Math.max(0, details) };
