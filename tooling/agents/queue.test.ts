@@ -748,6 +748,33 @@ describe("sweepDispatches", () => {
     ]);
   });
 
+  test("waits out the grace period after the close, then rejects with the reason posted in it", () => {
+    const closedAtMs = NOW - 2 * 60_000;
+    const lateReason = {
+      ...commentAgo(0, "Superseded by #77."),
+      createdAt: new Date(closedAtMs + 3 * 60_000).toISOString(),
+    };
+    const { client, writes } = fakeRepository(
+      // Dispatched long ago, so the issue would otherwise be released as timed out.
+      [
+        inProgress(11, [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)]),
+        closedPr(50, "Closes #11", [lateReason]),
+      ],
+      { 50: { closedAt: new Date(closedAtMs).toISOString() } },
+    );
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW })).toMatchObject({
+      released: [],
+      rejected: [],
+    });
+    expect(writes).toEqual([]);
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW + 10 * 60_000 }).rejected).toEqual([
+      { number: 11, pullRequest: 50, reason: "Superseded by #77." },
+    ]);
+    expect(writes).toContain("close 11 not_planned");
+  });
+
   test("gives a generic reason when no maintainer commented on the closed PR", () => {
     const { client, writes } = fakeRepository(
       [

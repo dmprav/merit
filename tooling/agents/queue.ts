@@ -436,7 +436,9 @@ const releaseIssue = (
 
 /**
  * Settles one marked issue that no open pull request covers: rejects it when its pull request was
- * closed unmerged, releases it when the dispatch timed out, and otherwise leaves it.
+ * closed unmerged, releases it when the dispatch timed out, and otherwise leaves it. A pull request
+ * closed within `REJECTION_COMMENT_GRACE_MS` is left for a later sweep, so a closing reason the
+ * maintainer posts just after closing is the one recorded.
  */
 const settleUncoveredIssue = (
   client: GitHubRestClient,
@@ -446,7 +448,9 @@ const settleUncoveredIssue = (
 ): void => {
   const rejectingPr = findRejectingPr(client, issue, closedPrs);
   if (rejectingPr) {
-    rejectIssue(client, issue, rejectingPr, context);
+    if (context.nowMs - rejectingPr.closedAtMs >= REJECTION_COMMENT_GRACE_MS) {
+      rejectIssue(client, issue, rejectingPr, context);
+    }
   } else if (context.nowMs - issue.takenAtMs > DISPATCH_TIMEOUT_MS) {
     releaseIssue(client, issue, context);
   }
