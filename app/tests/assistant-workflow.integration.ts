@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 
 import { Client as PgClient } from "pg";
@@ -162,6 +163,9 @@ const snapshot = z.object({
 
 type Runtime = Parameters<typeof withDatabase>[0];
 
+/** One drive step in flight, and whether it has reached the AI reviewer. */
+type StepEntry = { reachedProvider: boolean };
+
 /** The assistant host over a runtime connection, with its turns driven in process. */
 const harness = (runtime: Runtime, sendEmail: EmailSender, aiReviewer?: AiReviewer) => {
   const database_ = <T>(operation: (db: Database) => Promise<T>) =>
@@ -174,10 +178,37 @@ const harness = (runtime: Runtime, sendEmail: EmailSender, aiReviewer?: AiReview
       sendEmail,
     }),
   );
+  // A drive's step that reaches the provider is the run itself, which `pause` leaves alone; every
+  // other step is polling. The step carries its entry through async context to the provider call.
+  const stepOfRun = new AsyncLocalStorage<StepEntry>();
+
+  let notify = () => {};
+
+  let changed = new Promise<void>((resolve) => {
+    notify = resolve;
+  });
+
+  const signalChange = () => {
+    notify();
+    changed = new Promise<void>((resolve) => {
+      notify = resolve;
+    });
+  };
+
   const dependencies = {
     database: database_,
     invitationOrigin: "https://merit.test",
-    aiReviewer,
+    aiReviewer: aiReviewer && {
+      ...aiReviewer,
+      review: (request: Parameters<AiReviewer["review"]>[0]) => {
+        const entry = stepOfRun.getStore();
+        if (entry) {
+          entry.reachedProvider = true;
+          signalChange();
+        }
+        return aiReviewer.review(request);
+      },
+    },
     startReviewerMessage: deliverInline,
     startOrganizationInvitation: async () => true,
   };
@@ -197,7 +228,7 @@ const harness = (runtime: Runtime, sendEmail: EmailSender, aiReviewer?: AiReview
   const cancellations = new Map<string, Set<AbortController>>();
   // Background polling stops while a test settles a claim itself, and the steps it has in flight.
   let paused = false;
-  const inflight = new Set<Promise<unknown>>();
+  const inflight = new Set<StepEntry>();
 
   const drive = async (...address: Parameters<typeof driver.turns.advance>) => {
     const cancellation = new AbortController();
@@ -206,14 +237,16 @@ const harness = (runtime: Runtime, sendEmail: EmailSender, aiReviewer?: AiReview
     cancellations.set(address[2], running);
     try {
       while (!ending && !paused) {
-        const advancing = driver.turns.advance(
-          address[0],
-          address[1],
-          address[2],
-          cancellation.signal,
-        );
-        inflight.add(advancing);
-        const outcome = await advancing.finally(() => inflight.delete(advancing));
+        const entry: StepEntry = { reachedProvider: false };
+        inflight.add(entry);
+        const outcome = await stepOfRun
+          .run(entry, () =>
+            driver.turns.advance(address[0], address[1], address[2], cancellation.signal),
+          )
+          .finally(() => {
+            inflight.delete(entry);
+            signalChange();
+          });
         if (outcome === "finished") {
           break;
         }
@@ -259,15 +292,16 @@ const harness = (runtime: Runtime, sendEmail: EmailSender, aiReviewer?: AiReview
   const step = (id: string) => driver.turns.advance(actor, workspaceSlug, id);
 
   /**
-   * Stop background polling, so only the test's own `step` can settle a claim it expires. Steps
-   * already polling return at once; one parked in a provider call that never answers is left.
+   * Stop background polling, so only the test's own `step` can settle a claim it expires. Returns
+   * once no polling step is still in flight: each has finished or has reached the provider call,
+   * which makes it the run itself. The run may stay parked there (or on what follows) indefinitely,
+   * so it is not awaited.
    */
   const pause = async () => {
     paused = true;
-    await Promise.race([
-      Promise.allSettled(inflight),
-      new Promise((resolve) => setTimeout(resolve, 300)),
-    ]);
+    while ([...inflight].some((entry) => !entry.reachedProvider)) {
+      await changed;
+    }
   };
 
   /** Let new drives poll again, for the part of a test that needs the conversation to move on its own. */
