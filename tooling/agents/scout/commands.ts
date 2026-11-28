@@ -16,15 +16,16 @@ import {
 } from "./runs.ts";
 import { RECORDS_RUN_ID } from "./state-marker.ts";
 import {
-  advanceScoutStateBody,
+  assertLegacyReadableFor,
+  formatCursorComment,
   nextRunCursor,
-  parseScoutState,
   type RunCursor,
-  type ScoutState,
   SCOUT_STATE_ISSUE_NUMBER,
   SCOUT_STATE_ISSUE_TITLE,
+  type ScoutStateSnapshot,
   scoutStateForReading,
-  startScoutStateBody,
+  snapshotScoutState,
+  startedRunCursor,
 } from "./state.ts";
 import { collectStructuralTelemetry } from "./telemetry.ts";
 import {
@@ -43,10 +44,14 @@ const fetchScoutStateIssue = (issues: Pick<IssuePort, "viewIssue">) => {
   return issue;
 };
 
-const readScoutState = (ports: Pick<ScoutPorts, "issues" | "warn">) => {
-  const stateIssue = fetchScoutStateIssue(ports.issues);
-  return scoutStateForReading(parseScoutState(stateIssue.body), stateIssue.number, ports.warn);
+/** Reads the state issue and its comments once: every run's cursor comes from that one listing. */
+const readScoutStateSnapshot = (issues: IssuePort): ScoutStateSnapshot => {
+  const issue = fetchScoutStateIssue(issues);
+  return snapshotScoutState(issue.body, issues.listComments(issue.number));
 };
+
+const readScoutState = (ports: Pick<ScoutPorts, "issues" | "warn">) =>
+  scoutStateForReading(readScoutStateSnapshot(ports.issues), SCOUT_STATE_ISSUE_NUMBER, ports.warn);
 
 export type DueReport =
   | { status: "due"; scanTipSha: string; runs: DueRun[]; deferred?: number }
@@ -71,34 +76,109 @@ export const buildDue = (ports: ScoutPorts): DueReport => {
   return { status: "due", scanTipSha, runs, ...(deferred > 0 ? { deferred } : {}) };
 };
 
+type StateWrite<T> = {
+  /** The cursor to write for each run the write touches, or null when there is nothing to write. */
+  cursors: Record<string, RunCursor> | null;
+  result: T;
+};
+
 /**
- * Writes the state issue body that `compute` derives from the body it is given, then reads the issue
- * back and checks `holds`. The issue has no compare-and-swap, so a concurrent writer can overwrite
- * the edit; on a miss the change is applied once more to the fresh body, and a second miss fails.
- * `compute` returns a null body when there is nothing to write.
+ * Writes each touched run's cursor to that run's own comments on the state issue, then reads the
+ * state back and checks `holds`. Runs never share a written object, so a session working on one
+ * run cannot overwrite another's cursor.
+ *
+ * A run's current state is its latest-created cursor comment, and claims are append-only:
+ * - `create` appends a new comment per run and never edits one, so a start cannot be overwritten by
+ *   a stale session that read the run earlier. Once the new comments are read back, the runs'
+ *   older comments are deleted on a best-effort basis; readers already ignore them.
+ * - `edit` rewrites only the run's current comment. If a newer start lands after `compute` checked
+ *   the claim, the write goes to what is now an older comment that readers ignore, and the
+ *   read-back then fails the claim check as superseded. A run with no comment (legacy state) gets
+ *   one created, which is deleted again if another session created one for the run meanwhile.
+ *
+ * Without compare-and-swap, a miss is computed again from the fresh state and written once more,
+ * and a second miss fails.
  */
-const writeStateVerified = <T>(
-  issues: IssuePort,
-  compute: (body: string, state: ScoutState) => { body: string | null; result: T },
-  holds: (state: ScoutState, result: T) => boolean,
-): T => {
-  let issue = fetchScoutStateIssue(issues);
+const writeCursorsVerified = <T>({
+  issues,
+  verb,
+  mode,
+  runIds,
+  compute,
+  holds,
+}: {
+  issues: IssuePort;
+  verb: string;
+  mode: "create" | "edit";
+  /** The runs the write may touch; none is written while one's legacy cursor is unreadable. */
+  runIds: readonly string[];
+  compute: (snapshot: ScoutStateSnapshot) => StateWrite<T>;
+  holds: (snapshot: ScoutStateSnapshot, result: T) => boolean;
+}): T => {
+  const issueNumber = SCOUT_STATE_ISSUE_NUMBER;
+
+  /** Re-runs the checks on fresh state so a lost race reports as superseded, not as a raw failure. */
+  const recheck = () => compute(readScoutStateSnapshot(issues));
+
+  let snapshot = readScoutStateSnapshot(issues);
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const read = parseScoutState(issue.body);
-    const { body, result } = compute(issue.body, read.kind === "parsed" ? read.state : {});
-    if (body === null) {
+    assertLegacyReadableFor({ snapshot, issueNumber, runIds, verb });
+    const { cursors, result } = compute(snapshot);
+    if (cursors === null) {
       return result;
     }
-    issues.editIssueBody(issue.number, body);
-    issue = fetchScoutStateIssue(issues);
-    const written = parseScoutState(issue.body);
-    if (written.kind === "parsed" && holds(written.state, result)) {
+    for (const [runId, cursor] of Object.entries(cursors)) {
+      const body = formatCursorComment(runId, cursor);
+      const commentId = snapshot.commentIds.get(runId);
+      if (mode === "edit" && commentId !== undefined) {
+        try {
+          issues.updateComment(commentId, body);
+        } catch (error) {
+          recheck();
+          throw error;
+        }
+        continue;
+      }
+      const created = issues.createComment(issueNumber, body);
+      if (mode === "edit") {
+        const raced = readScoutStateSnapshot(issues).olderCommentIds.get(runId) ?? [];
+        if (raced.length > 0) {
+          issues.deleteComment(created.id);
+          recheck();
+          throw new Error(
+            `Run "${runId}" was written by another session while this one wrote it. Nothing of this session's was kept; rerun the command.`,
+          );
+        }
+      }
+    }
+    snapshot = readScoutStateSnapshot(issues);
+    if (holds(snapshot, result)) {
+      if (mode === "create") {
+        deleteOlderCursorComments(issues, snapshot, Object.keys(cursors));
+      }
       return result;
     }
   }
   throw new Error(
-    `Scout state issue #${SCOUT_STATE_ISSUE_NUMBER} did not keep the written cursors after a retry; another writer may be overwriting it. Rerun the command.`,
+    `Scout state issue #${issueNumber} did not keep the written cursors after a retry; another writer may be overwriting them. Rerun the command.`,
   );
+};
+
+/** Removes the cursor comments a start superseded; a failure is harmless because readers ignore them. */
+const deleteOlderCursorComments = (
+  issues: IssuePort,
+  snapshot: ScoutStateSnapshot,
+  runIds: readonly string[],
+): void => {
+  for (const runId of runIds) {
+    for (const commentId of snapshot.olderCommentIds.get(runId) ?? []) {
+      try {
+        issues.deleteComment(commentId);
+      } catch {
+        // Best effort: the comment is already ignored, and the next start tries again.
+      }
+    }
+  }
 };
 
 const filtersPaths = ({ kind }: ScoutRunTarget): boolean => kind === "area" || kind === "mechanism";
@@ -217,7 +297,8 @@ const supersededError = (runId: string, stored: string | undefined): Error =>
   );
 
 /**
- * Records a finished run's audited commit, and for `records` its pull request, on the state issue.
+ * Records a finished run's audited commit, and for `records` its pull request, in the run's cursor
+ * comment on the state issue, and only if that comment is still the run's current one.
  * Only the session holding the run's current claim may advance it; any other writes nothing and
  * fails, so a session that timed out or was overlapped cannot overwrite a newer start or cursor.
  * The area is checked against the files at the audited commit, not the current scan tip.
@@ -232,37 +313,34 @@ export const advanceRun = (
   }
   const resolvedSha = ports.git.verifyCommit(commitSha);
   requireKnownArea(target, runId, ports.git.trackedFiles(resolvedSha));
-  const cursor = writeStateVerified(
-    ports.issues,
-    (issueBody) => {
-      const { body, cursor: next } = advanceScoutStateBody({
-        issueNumber: SCOUT_STATE_ISSUE_NUMBER,
-        issueBody,
-        runId,
-        nextCursor: (previous) => {
-          if (previous?.claim !== claim) {
-            throw supersededError(runId, previous?.claim);
-          }
-          return nextRunCursor({
-            previous,
-            commitSha: resolvedSha,
-            commitDate: ports.git.commitDate(resolvedSha),
-            prNumber,
-            runAt: ports.now(),
-          });
-        },
+  const cursor = writeCursorsVerified({
+    issues: ports.issues,
+    verb: "advance",
+    mode: "edit",
+    runIds: [runId],
+    compute: ({ state }) => {
+      const previous = state[runId];
+      if (previous?.claim !== claim) {
+        throw supersededError(runId, previous?.claim);
+      }
+      const next = nextRunCursor({
+        previous,
+        commitSha: resolvedSha,
+        commitDate: ports.git.commitDate(resolvedSha),
+        prNumber,
+        runAt: ports.now(),
       });
-      return { body, result: next };
+      return { cursors: { [runId]: next }, result: next };
     },
-    (state, next) => sameCursor(state[runId], next),
-  );
+    holds: ({ state }, next) => sameCursor(state[runId], next),
+  });
   return { status: "advanced", run: runId, cursor };
 };
 
 export type StartedRun = { id: string; claim: string };
 
 /**
- * Records that sessions were started for `runIds` on the state issue in one edit, so the next check
+ * Records that sessions were started for `runIds` in a new cursor comment per run on the state issue, so the next check
  * does not list them again until they advance or time out. Each started run gets a claim id that its
  * session must pass to `advance`; a later start replaces it, which supersedes the earlier session.
  * Validates every run id before writing. Runs already in flight are reported as `alreadyStarted`
@@ -282,9 +360,12 @@ export const startRuns = (
   const { maxRunsInFlight } = SCOUT_RUN_POLICY.check;
   const claims = Object.fromEntries(unique.map((runId) => [runId, newClaim()]));
 
-  const { runs, alreadyStarted } = writeStateVerified(
-    ports.issues,
-    (issueBody, state) => {
+  const { runs, alreadyStarted } = writeCursorsVerified({
+    issues: ports.issues,
+    verb: "start",
+    mode: "create",
+    runIds: unique,
+    compute: ({ state }) => {
       const alreadyStarted = unique.filter((runId) => isInFlight(state[runId], startedAt));
       const runs = unique.filter((runId) => !alreadyStarted.includes(runId));
       const inFlight = countInFlight(state, startedAt);
@@ -294,22 +375,22 @@ export const startRuns = (
         );
       }
       if (runs.length === 0) {
-        return { body: null, result: { runs, alreadyStarted } };
+        return { cursors: null, result: { runs, alreadyStarted } };
       }
-      const { body } = startScoutStateBody({
-        issueNumber: SCOUT_STATE_ISSUE_NUMBER,
-        issueBody,
-        claims: Object.fromEntries(runs.map((runId) => [runId, claims[runId] ?? ""])),
-        startedAt,
-      });
-      return { body, result: { runs, alreadyStarted } };
+      const cursors = Object.fromEntries(
+        runs.map((runId) => [
+          runId,
+          startedRunCursor({ previous: state[runId], startedAt, claim: claims[runId] ?? "" }),
+        ]),
+      );
+      return { cursors, result: { runs, alreadyStarted } };
     },
-    (state, result) =>
+    holds: ({ state }, result) =>
       result.runs.every(
         (runId) =>
           state[runId]?.startedAt === startedAtIso && state[runId]?.claim === claims[runId],
       ),
-  );
+  });
   return {
     status: "started",
     runs: runs.map((id) => ({ id, claim: claims[id] ?? "" })),

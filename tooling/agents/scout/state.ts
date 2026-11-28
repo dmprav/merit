@@ -2,18 +2,20 @@ import { z } from "zod";
 
 import { hasRunIdForm } from "./runs.ts";
 import {
-  formatScoutStateBody,
   LEGACY_RECORDS_KEY,
   type MarkerEntries,
   RECORDS_RUN_ID,
   readLastPrNumber,
   readMarker,
+  type StateComment,
+  selectCursorComments,
 } from "./state-marker.ts";
 
 export {
-  formatScoutStateBody,
+  formatCursorComment,
   SCOUT_STATE_ISSUE_NUMBER,
   SCOUT_STATE_ISSUE_TITLE,
+  type StateComment,
 } from "./state-marker.ts";
 
 const runCursorSchema = z
@@ -56,7 +58,7 @@ const seedRecordsCursor = (entries: MarkerEntries): RunCursor | undefined => {
 };
 
 /**
- * Reads the state marker from the state issue body. A marker that is missing reads as `absent`; one
+ * Reads the legacy state marker from the state issue body. A marker that is missing reads as `absent`; one
  * that is present but unreadable reads as `corrupt` so callers never mistake it for empty state.
  * Cursors inside a readable marker are parsed independently, so one corrupt entry is dropped
  * without wiping its siblings, and keys that are not run ids (the old lens names) are ignored.
@@ -80,123 +82,115 @@ export const parseScoutState = (issueBody: string): ScoutStateRead => {
   return { kind: "parsed", state };
 };
 
-const describeCorruptScoutState = (issueNumber: number, error: string): string =>
-  `Scout state marker in issue #${issueNumber} is corrupt (${error}). ` +
-  `Repair the "<!-- merit-scout-state: {...} -->" marker with \`gh issue edit ${issueNumber}\` ` +
-  "so it holds one JSON object of run cursors, or delete the marker to reset every run.";
+/** Every run's cursor as the state issue holds it, with what a write to a run needs to know. */
+export type ScoutStateSnapshot = {
+  /** Each run's cursor: its cursor comment, else the legacy body marker. */
+  state: ScoutState;
+  /** Each run's current cursor comment, its latest-created one, including one whose cursor is unreadable. */
+  commentIds: ReadonlyMap<string, number>;
+  /** Each run's older cursor comments, which readers ignore and `start` may delete. */
+  olderCommentIds: ReadonlyMap<string, readonly number[]>;
+  /** The runs whose cursor came from a cursor comment, not the legacy body marker. */
+  commented: ReadonlySet<string>;
+  /** What the legacy body marker held; it is read only for runs that have no cursor comment. */
+  legacy: ScoutStateRead;
+  /** Runs with more than one trusted cursor comment, where the latest-created one is used. */
+  duplicateRuns: readonly string[];
+};
 
-/** Returns the recorded cursors for read-only use, warning instead of failing when the marker is corrupt. */
+/**
+ * Reads every run's cursor from the comments on the state issue, falling back to the legacy body
+ * marker for a run with no readable cursor comment. Comments from untrusted authors are ignored,
+ * and when a run has several the latest-created wins, so an older claim never fails a read.
+ */
+export const snapshotScoutState = (
+  issueBody: string,
+  comments: readonly StateComment[],
+): ScoutStateSnapshot => {
+  const legacy = parseScoutState(issueBody);
+  const state: ScoutState = legacy.kind === "parsed" ? { ...legacy.state } : {};
+  const { byRun, older } = selectCursorComments(comments);
+  const commentIds = new Map<string, number>();
+  const olderCommentIds = new Map<string, readonly number[]>();
+  const commented = new Set<string>();
+  for (const [runId, found] of byRun) {
+    if (!hasRunIdForm(runId)) {
+      continue;
+    }
+    commentIds.set(runId, found.comment.id);
+    olderCommentIds.set(
+      runId,
+      (older.get(runId) ?? []).map(({ comment }) => comment.id),
+    );
+    const cursor = runCursorSchema.safeParse(found.entry);
+    if (cursor.success) {
+      state[runId] = cursor.data;
+      commented.add(runId);
+    }
+  }
+  const duplicateRuns = [...older.keys()].filter((runId) => commentIds.has(runId)).toSorted();
+  return { state, commentIds, olderCommentIds, commented, legacy, duplicateRuns };
+};
+
+const describeCorruptScoutState = (issueNumber: number, error: string): string =>
+  `Scout state marker in the body of issue #${issueNumber} is corrupt (${error}). ` +
+  `Repair the "<!-- merit-scout-state: {...} -->" marker with \`gh issue edit ${issueNumber}\` ` +
+  "so it holds one JSON object of run cursors, or delete the marker to reset every run that has no cursor comment.";
+
+/** Returns the recorded cursors for read-only use, warning instead of failing on problems it can read past. */
 export const scoutStateForReading = (
-  read: ScoutStateRead,
+  snapshot: ScoutStateSnapshot,
   issueNumber: number,
   warn: (message: string) => void,
 ): ScoutState => {
-  if (read.kind === "corrupt") {
+  if (snapshot.legacy.kind === "corrupt") {
     warn(
-      `Warning: ${describeCorruptScoutState(issueNumber, read.error)} Treating every run as having no cursor.`,
+      `Warning: ${describeCorruptScoutState(issueNumber, snapshot.legacy.error)} Treating every run without a cursor comment as having no cursor.`,
     );
   }
-  return read.kind === "parsed" ? read.state : {};
+  for (const runId of snapshot.duplicateRuns) {
+    warn(
+      `Warning: run "${runId}" has more than one cursor comment on issue #${issueNumber}; using the latest-created one. Delete the others.`,
+    );
+  }
+  return snapshot.state;
 };
 
 /**
- * Computes the state issue body after `update` rewrites the cursors of `runIds`. Entries under
- * run-id keys stay exactly as stored, even when they fail validation, except that a missing or
- * invalid `records` entry is replaced by the cursor seeded from the old `verification-flakes` one
- * when that exists; entries under any other key, such as the old lens cursors, are dropped. Refuses
- * before computing any cursor when the marker is corrupt, because rewriting it would erase the
- * cursors it still holds.
+ * Refuses to write cursors for `runIds` when one has no cursor comment and the legacy marker that
+ * would hold its earlier cursor is corrupt, because creating its comment would silently reset it.
  */
-const rewriteScoutStateBody = ({
+export const assertLegacyReadableFor = ({
+  snapshot,
   issueNumber,
-  issueBody,
   runIds,
   verb,
-  update,
 }: {
+  snapshot: ScoutStateSnapshot;
   issueNumber: number;
-  issueBody: string;
   runIds: readonly string[];
   verb: string;
-  update: (previous: RunCursor | undefined, runId: string) => RunCursor;
-}): { body: string; cursors: Record<string, RunCursor> } => {
-  const read = readMarker(issueBody);
-  if (read.kind === "corrupt") {
+}): void => {
+  if (
+    snapshot.legacy.kind === "corrupt" &&
+    runIds.some((runId) => !snapshot.commented.has(runId))
+  ) {
     throw new Error(
-      `Refusing to ${verb}: ${describeCorruptScoutState(issueNumber, read.error)} Then rerun ${verb}.`,
+      `Refusing to ${verb}: ${describeCorruptScoutState(issueNumber, snapshot.legacy.error)} Then rerun ${verb}.`,
     );
   }
-  const stored = read.kind === "parsed" ? read.entries : {};
-  const entries: MarkerEntries = Object.fromEntries(
-    Object.entries(stored).filter(([key]) => hasRunIdForm(key)),
-  );
-  if (!runCursorSchema.safeParse(entries[RECORDS_RUN_ID]).success) {
-    const seeded = seedRecordsCursor(stored);
-    if (seeded) {
-      entries[RECORDS_RUN_ID] = seeded;
-    }
-  }
-  const cursors: Record<string, RunCursor> = {};
-  for (const runId of runIds) {
-    const previous = runCursorSchema.safeParse(entries[runId]);
-    cursors[runId] = update(previous.success ? previous.data : undefined, runId);
-  }
-  return { body: formatScoutStateBody(issueBody, { ...entries, ...cursors }), cursors };
 };
 
-/** Computes the state issue body that records the next cursor for `runId`. */
-export const advanceScoutStateBody = ({
-  issueNumber,
-  issueBody,
-  runId,
-  nextCursor,
-}: {
-  issueNumber: number;
-  issueBody: string;
-  runId: string;
-  nextCursor: (previous: RunCursor | undefined) => RunCursor;
-}): { body: string; cursor: RunCursor } => {
-  const { body, cursors } = rewriteScoutStateBody({
-    issueNumber,
-    issueBody,
-    runIds: [runId],
-    verb: "advance",
-    update: nextCursor,
-  });
-  const cursor = cursors[runId];
-  if (!cursor) {
-    throw new Error(`No cursor computed for run "${runId}".`);
-  }
-  return { body, cursor };
-};
-
-/**
- * Computes the state issue body that marks each run in `claims` as started at `startedAt` under its
- * claim id, replacing any earlier claim, creating a cursor that holds only `startedAt` and the claim
- * where a run has none, and keeping every other field.
- */
-export const startScoutStateBody = ({
-  issueNumber,
-  issueBody,
-  claims,
+/** Marks a run as started at `startedAt` under `claim`, keeping every other field of its cursor. */
+export const startedRunCursor = ({
+  previous,
   startedAt,
+  claim,
 }: {
-  issueNumber: number;
-  issueBody: string;
-  claims: Readonly<Record<string, string>>;
+  previous: RunCursor | undefined;
   startedAt: Date;
-}): { body: string; cursors: Record<string, RunCursor> } =>
-  rewriteScoutStateBody({
-    issueNumber,
-    issueBody,
-    runIds: Object.keys(claims),
-    verb: "start",
-    update: (previous, runId) => ({
-      ...previous,
-      startedAt: startedAt.toISOString(),
-      claim: claims[runId],
-    }),
-  });
+  claim: string;
+}): RunCursor => ({ ...previous, startedAt: startedAt.toISOString(), claim });
 
 /** Records a finished run at `commitSha`; the pull request number carries over unless this run passes a new one. */
 export const nextRunCursor = ({

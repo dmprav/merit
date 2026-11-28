@@ -31,17 +31,17 @@ const hoursAgo = (hours: number) => new Date(NOW - hours * HOUR).toISOString();
 const proposalBody = (paths: string[]) =>
   `Brief.\n\n<!-- merit-proposal: ${JSON.stringify({ paths, kind: "pr" })} -->`;
 
+let commentIds = 0;
+
 /** A comment that arrived `hours` ago; the maintainer's unless told otherwise. */
 const commentAgo = (
   hours: number,
   body: string,
   { authorAssociation = "OWNER", isBot = false } = {},
-): IssueComment => ({
-  authorAssociation,
-  body,
-  createdAt: hoursAgo(hours),
-  isBot,
-});
+): IssueComment => {
+  commentIds += 1;
+  return { id: commentIds, authorAssociation, body, createdAt: hoursAgo(hours), isBot };
+};
 
 const dispatchComment = (hours: number, authorAssociation = "OWNER"): IssueComment =>
   commentAgo(hours, formatDispatchComment(NOW - hours * HOUR), { authorAssociation });
