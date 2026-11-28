@@ -32,6 +32,8 @@ describe("schema-delta", () => {
         CREATE TABLE "semi;colon" (id uuid);
         CREATE TABLE café$tag$ (id uuid);
         ALTER TABLE café$tag$ ENABLE ROW LEVEL SECURITY;
+        CREATE TABLE cafe\u0301$tag$ (id uuid);
+        ALTER TABLE cafe\u0301$tag$ ENABLE ROW LEVEL SECURITY;
       `),
     ).toEqual([
       "CREATE TABLE audit$tag$ (id uuid)",
@@ -40,6 +42,8 @@ describe("schema-delta", () => {
       'CREATE TABLE "semi;colon" (id uuid)',
       "CREATE TABLE café$tag$ (id uuid)",
       "ALTER TABLE café$tag$ ENABLE ROW LEVEL SECURITY",
+      "CREATE TABLE cafe\u0301$tag$ (id uuid)",
+      "ALTER TABLE cafe\u0301$tag$ ENABLE ROW LEVEL SECURITY",
     ]);
   });
 
@@ -157,6 +161,18 @@ describe("schema-delta", () => {
       headSql: "CREATE POLICY p ON t USING (name = 'a\n  b');",
     });
     expect(policy.slice(4, 6)).toEqual(["    CREATE POLICY p ON t USING (name = 'a", "      b')"]);
+  });
+
+  test("hides a single-quoted routine body too", () => {
+    expect(
+      renderSchemaDelta({
+        baseSql: "",
+        headSql: "CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';",
+      }),
+    ).toEqual([
+      "- **Access:**",
+      "  - `+` `CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER AS …`",
+    ]);
   });
 
   test("reads SECURITY DEFINER from a routine's declaration, not its body", () => {

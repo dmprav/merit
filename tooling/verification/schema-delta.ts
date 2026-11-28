@@ -41,8 +41,9 @@ const quotedLiteralEnd = (sql: string, index: number): number => {
   if (sql[index] === "'") {
     return quotedEnd(sql, index, "'");
   }
-  // A `$` inside an identifier such as `audit$tag$` does not open a dollar quote.
-  const inWord = index > 0 && /[\p{L}\p{N}_$]/u.test(sql[index - 1] ?? "");
+  // A `$` inside an identifier such as `audit$tag$` does not open a dollar quote. PostgreSQL
+  // allows any non-ASCII character in an unquoted identifier, combining marks included.
+  const inWord = index > 0 && /[\w$]|\P{ASCII}/u.test(sql[index - 1] ?? "");
   const tag =
     sql[index] === "$" && !inWord ? /^\$[A-Za-z_0-9]*\$/u.exec(sql.slice(index))?.[0] : undefined;
   if (!tag) {
@@ -157,14 +158,17 @@ const accessSummary = (statement: string): string => {
   if (!ROUTINE.test(statement)) {
     return normalizeSqlForComparison(statement);
   }
-  // Clauses may follow the body (`AS $$ … $$ LANGUAGE sql SECURITY DEFINER`), so only it goes.
+  // Clauses may follow the body (`AS $$ … $$ LANGUAGE sql SECURITY DEFINER`), so only the body
+  // goes: the first literal after `AS`, dollar-quoted or single-quoted.
   let replaced = false;
+  let code = "";
   const declaration = readSqlPieces(statement, { comments: false })
     .map((piece) => {
-      if (!replaced && piece.kind === "literal" && piece.text.startsWith("$")) {
+      if (!replaced && piece.kind === "literal" && /\bAS\s*$/iu.test(code)) {
         replaced = true;
         return "…";
       }
+      code += piece.kind === "literal" ? " " : piece.text;
       return piece.text;
     })
     .join("");

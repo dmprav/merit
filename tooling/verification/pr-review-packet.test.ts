@@ -375,6 +375,8 @@ None.
       "    </details>",
     ].join("\n");
     expect(fitCommentBody(nested, 140)).toContain("\n    ````\n</details>\n");
+    // A single line longer than the limit is cut at the limit, not kept whole.
+    expect(fitCommentBody(`## Review Packet ${"x".repeat(500)}`, 100).length).toBeLessThan(300);
   });
 
   test("names a few paths and counts many by folder", () => {

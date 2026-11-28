@@ -862,7 +862,9 @@ export const fitCommentBody = (markdown: string, limit = MAX_COMMENT_LENGTH): st
   if (markdown.length <= limit) {
     return markdown;
   }
-  const kept = markdown.slice(0, markdown.lastIndexOf("\n", limit));
+  // Cut at the last line break before the limit, or at the limit when one line is longer.
+  const lineEnd = markdown.lastIndexOf("\n", limit);
+  const kept = markdown.slice(0, lineEnd > 0 ? lineEnd : limit);
   const fence = openFence(kept);
   const opened =
     (kept.match(/<details>/gu)?.length ?? 0) - (kept.match(/<\/details>/gu)?.length ?? 0);
