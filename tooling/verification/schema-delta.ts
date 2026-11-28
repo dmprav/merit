@@ -326,37 +326,53 @@ const sharedPrefix = (a: readonly string[], b: readonly string[]): number => {
 const unmatchedInOrder = (a: readonly string[], b: readonly string[]) => {
   const start = sharedPrefix(a, b);
   const end = sharedPrefix(a.slice(start).reverse(), b.slice(start).reverse());
-  const n = a.length - start - end;
-  const m = b.length - start - end;
-  const width = m + 1;
-  // lengths[i * width + j] is the common subsequence length of a[start + i..] and b[start + j..].
-  const lengths = new Uint32Array((n + 1) * width);
-  for (let i = n - 1; i >= 0; i -= 1) {
-    for (let j = m - 1; j >= 0; j -= 1) {
+  const { onlyA, onlyB } = unmatchedInMiddle(
+    a.slice(start, a.length - end),
+    b.slice(start, b.length - end),
+  );
+  return { onlyA: onlyA.map((i) => start + i), onlyB: onlyB.map((j) => start + j) };
+};
+
+/** Common subsequence lengths, where `at(i, j)` covers `a[i..]` and `b[j..]`. */
+const commonLengths = (a: readonly string[], b: readonly string[]) => {
+  const width = b.length + 1;
+  const lengths = new Uint32Array((a.length + 1) * width);
+
+  const at = (i: number, j: number) => lengths[i * width + j] ?? 0;
+
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) {
       lengths[i * width + j] =
-        a[start + i] === b[start + j]
-          ? (lengths[(i + 1) * width + j + 1] ?? 0) + 1
-          : Math.max(lengths[(i + 1) * width + j] ?? 0, lengths[i * width + j + 1] ?? 0);
+        a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
     }
   }
+  return at;
+};
+
+/** Walks the common subsequence of `a` and `b`, collecting the indexes it skips on each side. */
+const unmatchedInMiddle = (a: readonly string[], b: readonly string[]) => {
+  const at = commonLengths(a, b);
   const onlyA: number[] = [];
   const onlyB: number[] = [];
   let i = 0;
   let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && a[start + i] === b[start + j]) {
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
       i += 1;
       j += 1;
-    } else if (
-      j >= m ||
-      (i < n && (lengths[(i + 1) * width + j] ?? 0) >= (lengths[i * width + j + 1] ?? 0))
-    ) {
-      onlyA.push(start + i);
+    } else if (at(i + 1, j) >= at(i, j + 1)) {
+      onlyA.push(i);
       i += 1;
     } else {
-      onlyB.push(start + j);
+      onlyB.push(j);
       j += 1;
     }
+  }
+  for (; i < a.length; i += 1) {
+    onlyA.push(i);
+  }
+  for (; j < b.length; j += 1) {
+    onlyB.push(j);
   }
   return { onlyA, onlyB };
 };
