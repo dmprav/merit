@@ -37,8 +37,14 @@ export const enumCheck = (
   );
 
 /**
+ * JavaScript's `\s` set as PostgreSQL regex escapes. PostgreSQL's own `\s` follows the database
+ * locale, so spelling the set out keeps the CHECK and the provenance schema's `\S` in agreement.
+ */
+const javaScriptWhitespace = String.raw`\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff`;
+
+/**
  * Valid provenance column pairs are (NULL, NULL), ('web', NULL) and ('mcp', a client id with a
- * non-whitespace character; `btrim` strips only spaces, so a regex matches the schema's `\S`).
+ * character outside JavaScript's whitespace set, as the provenance schema requires).
  * With `user`, any recorded provenance also requires that user column to be set.
  * The `IS TRUE` wrapper makes an unknown (NULL) result reject the row instead of passing the CHECK.
  */
@@ -48,7 +54,7 @@ export const provenanceCheck = (
   clientIdColumn: AnyColumn,
   options: { user?: AnyColumn } = {},
 ) => {
-  const recorded = sql`((${interfaceColumn} = 'web' AND ${clientIdColumn} IS NULL) OR (${interfaceColumn} = 'mcp' AND ${clientIdColumn} ~ '\\S'))`;
+  const recorded = sql`((${interfaceColumn} = 'web' AND ${clientIdColumn} IS NULL) OR (${interfaceColumn} = 'mcp' AND ${clientIdColumn} ~ ${sql.raw(`'[^${javaScriptWhitespace}]'`)}))`;
   return check(
     name,
     sql`((${interfaceColumn} IS NULL AND ${clientIdColumn} IS NULL) OR (${options.user ? sql`${options.user} IS NOT NULL AND ` : sql``}${recorded})) IS TRUE`,

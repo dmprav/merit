@@ -9,6 +9,6 @@ it("keeps an MCP client id exactly as given", () => {
   });
 });
 
-it.each(["", " ", "\t\n"])("rejects the blank MCP client id %j", (clientId) => {
+it.each(["", " ", "\t\n", "\u00a0\ufeff"])("rejects the blank MCP client id %j", (clientId) => {
   expect(provenanceSchema.safeParse({ interface: "mcp", clientId }).success).toBe(false);
 });

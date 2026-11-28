@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
 
+import { MessagesProvider } from "@merit/i18n";
+
 import { ActionMenu } from "../../components/action-menu/action-menu";
 import { Badge } from "../../components/badge/badge";
 import { Button } from "../../components/button/button";
@@ -35,6 +37,13 @@ const meta = {
   title: "Patterns/Page composition",
   component: PageHeader,
   subcomponents: { SectionHeader, PropertiesLayout },
+  decorators: [
+    (Story) => (
+      <MessagesProvider messages={{}}>
+        <Story />
+      </MessagesProvider>
+    ),
+  ],
   tags: ["!autodocs"],
   parameters: { controls: { disable: true } },
   args: { title: "Local Connections" },
@@ -326,7 +335,6 @@ const AwardAmendmentExample = () => {
           <ConfirmationDialog
             title="Approve the award amendment?"
             description="Increase the award from €18,000 to €22,000 for venue hire. This commits an additional €4,000 and leaves €8,000 available in the round."
-            closeLabel="Close approval"
             cancelLabel="Keep reviewing"
             confirmLabel="Approve additional €4,000"
             isOpen={open}

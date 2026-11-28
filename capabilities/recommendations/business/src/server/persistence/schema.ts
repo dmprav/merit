@@ -31,7 +31,7 @@ export const recommendationVersions = pgTable(
     recordedDate: date("recorded_date"),
     position: text({ enum: ["Fund", "Fund with a condition", "Defer"] }).notNull(),
     allocationMinorUnits: moneyMinorUnits("allocation_minor_units").notNull(),
-    allocationCurrency: text("allocation_currency").notNull().default("EUR"),
+    allocationCurrency: text("allocation_currency").$type<"EUR">().notNull().default("EUR"),
     reasoning: text().notNull(),
     authorUserId: text("author_user_id"),
     authorName: text("author_name"),

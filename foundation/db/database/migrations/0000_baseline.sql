@@ -49,6 +49,25 @@ CREATE TABLE "application_creation_receipts" (
 	CONSTRAINT "application_creation_receipts_organization_id_request_id_pk" PRIMARY KEY("organization_id","request_id")
 );
 --> statement-breakpoint
+CREATE TABLE "application_pdfs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" text NOT NULL,
+	"round_id" text NOT NULL,
+	"case_id" text,
+	"uploader_id" text NOT NULL,
+	"filename" text NOT NULL,
+	"object_key" text NOT NULL,
+	"byte_length" integer NOT NULL,
+	"sha256" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"attached_at" timestamp with time zone,
+	CONSTRAINT "application_pdfs_object_key_unique" UNIQUE("object_key"),
+	CONSTRAINT "application_pdfs_filename_check" CHECK (length(btrim("application_pdfs"."filename")) BETWEEN 1 AND 255),
+	CONSTRAINT "application_pdfs_size_check" CHECK ("application_pdfs"."byte_length" BETWEEN 1 AND 25000000),
+	CONSTRAINT "application_pdfs_digest_check" CHECK ("application_pdfs"."sha256" ~ '^[a-f0-9]{64}$'),
+	CONSTRAINT "application_pdfs_attachment_check" CHECK ("application_pdfs"."attached_at" IS NULL OR "application_pdfs"."case_id" IS NOT NULL)
+);
+--> statement-breakpoint
 CREATE TABLE "material_draft_answers" (
 	"case_id" text NOT NULL,
 	"position" integer NOT NULL,
@@ -67,12 +86,14 @@ CREATE TABLE "material_drafts" (
 	"title" text NOT NULL,
 	"applicant" text NOT NULL,
 	"project_period" text,
+	"pdfs" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"requested" text NOT NULL,
 	"reason" text NOT NULL,
 	"revision" integer NOT NULL,
 	CONSTRAINT "material_drafts_base_material_version_check" CHECK ("material_drafts"."base_material_version" > 0),
 	CONSTRAINT "material_drafts_kind_check" CHECK ("material_drafts"."kind" IN ('correction', 'revision')),
-	CONSTRAINT "material_drafts_revision_check" CHECK ("material_drafts"."revision" >= 0)
+	CONSTRAINT "material_drafts_revision_check" CHECK ("material_drafts"."revision" >= 0),
+	CONSTRAINT "material_drafts_pdfs_check" CHECK (jsonb_typeof("material_drafts"."pdfs") = 'array' AND jsonb_array_length("material_drafts"."pdfs") <= 5)
 );
 --> statement-breakpoint
 CREATE TABLE "material_version_answers" (
@@ -108,6 +129,7 @@ CREATE TABLE "material_versions" (
 	"applicant_organization" text,
 	"submitted_on" date,
 	"project_period" text,
+	"pdfs" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"change_kind" text NOT NULL,
 	"source_kind" text DEFAULT 'recorded_external' NOT NULL,
 	"reason" text,
@@ -118,7 +140,8 @@ CREATE TABLE "material_versions" (
 	CONSTRAINT "material_requested_check" CHECK (("material_versions"."requested_minor_units" IS NULL) = ("material_versions"."requested_currency" IS NULL) AND ("material_versions"."requested_minor_units" IS NULL OR ("material_versions"."requested_minor_units" >= 0 AND "material_versions"."requested_currency" = 'EUR'))),
 	CONSTRAINT "material_submission_check" CHECK (("material_versions"."submission_version" IS NULL AND "material_versions"."applicant_organization" IS NULL AND "material_versions"."submitted_on" IS NULL AND "material_versions"."project_period" IS NULL) OR ("material_versions"."submission_version" IS NOT NULL AND "material_versions"."submission_version" > 0)),
 	CONSTRAINT "material_versions_change_kind_check" CHECK ("material_versions"."change_kind" IN ('initial', 'recorded', 'save_content', 'correction', 'revision')),
-	CONSTRAINT "material_source_kind_check" CHECK ("material_versions"."source_kind" IN ('recorded_external', 'fictional_example'))
+	CONSTRAINT "material_source_kind_check" CHECK ("material_versions"."source_kind" IN ('recorded_external', 'fictional_example')),
+	CONSTRAINT "material_versions_pdfs_check" CHECK (jsonb_typeof("material_versions"."pdfs") = 'array' AND jsonb_array_length("material_versions"."pdfs") <= 5)
 );
 --> statement-breakpoint
 CREATE TABLE "audit_events" (
@@ -179,7 +202,7 @@ CREATE TABLE "committee_decision_versions" (
 	CONSTRAINT "committee_decision_reason_check" CHECK (length(btrim("committee_decision_versions"."reason")) > 0),
 	CONSTRAINT "committee_decision_decided_by_check" CHECK (length(btrim("committee_decision_versions"."decided_by")) > 0),
 	CONSTRAINT "committee_decision_explanation_check" CHECK (("committee_decision_versions"."revision" = 1) = ("committee_decision_versions"."change_explanation" IS NULL) AND ("committee_decision_versions"."change_explanation" IS NULL OR length(btrim("committee_decision_versions"."change_explanation")) > 0)),
-	CONSTRAINT "committee_decision_provenance_check" CHECK ((("committee_decision_versions"."provenance_interface" IS NULL AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ("committee_decision_versions"."provenance_interface" = 'web' AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ("committee_decision_versions"."provenance_interface" = 'mcp' AND "committee_decision_versions"."provenance_client_id" IS NOT NULL AND length("committee_decision_versions"."provenance_client_id") > 0)) IS TRUE)
+	CONSTRAINT "committee_decision_provenance_check" CHECK ((("committee_decision_versions"."provenance_interface" IS NULL AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ((("committee_decision_versions"."provenance_interface" = 'web' AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ("committee_decision_versions"."provenance_interface" = 'mcp' AND "committee_decision_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
 CREATE TABLE "grant_navigation_pins" (
@@ -291,8 +314,8 @@ CREATE TABLE "recommendation_versions" (
 	CONSTRAINT "recommendation_reasoning_check" CHECK (length(btrim("recommendation_versions"."reasoning")) > 0),
 	CONSTRAINT "recommendation_recorded_check" CHECK (("recommendation_versions"."recorded_date" IS NULL) = ("recommendation_versions"."material_version" IS NULL)),
 	CONSTRAINT "recommendation_author_check" CHECK ("recommendation_versions"."author_name" IS NOT NULL OR ("recommendation_versions"."author_user_id" IS NULL AND "recommendation_versions"."author_provenance_interface" IS NULL AND "recommendation_versions"."author_provenance_client_id" IS NULL)),
-	CONSTRAINT "recommendation_author_provenance_check" CHECK (("recommendation_versions"."author_provenance_interface" IS NULL AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ("recommendation_versions"."author_provenance_interface" = 'web' AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ("recommendation_versions"."author_provenance_interface" = 'mcp' AND "recommendation_versions"."author_provenance_client_id" IS NOT NULL AND length("recommendation_versions"."author_provenance_client_id") > 0)),
-	CONSTRAINT "recommendation_provenance_check" CHECK (("recommendation_versions"."provenance_interface" IS NULL AND "recommendation_versions"."provenance_client_id" IS NULL) OR ("recommendation_versions"."provenance_interface" = 'web' AND "recommendation_versions"."provenance_client_id" IS NULL) OR ("recommendation_versions"."provenance_interface" = 'mcp' AND "recommendation_versions"."provenance_client_id" IS NOT NULL AND length("recommendation_versions"."provenance_client_id") > 0))
+	CONSTRAINT "recommendation_author_provenance_check" CHECK ((("recommendation_versions"."author_provenance_interface" IS NULL AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ((("recommendation_versions"."author_provenance_interface" = 'web' AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ("recommendation_versions"."author_provenance_interface" = 'mcp' AND "recommendation_versions"."author_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
+	CONSTRAINT "recommendation_provenance_check" CHECK ((("recommendation_versions"."provenance_interface" IS NULL AND "recommendation_versions"."provenance_client_id" IS NULL) OR ((("recommendation_versions"."provenance_interface" = 'web' AND "recommendation_versions"."provenance_client_id" IS NULL) OR ("recommendation_versions"."provenance_interface" = 'mcp' AND "recommendation_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
 CREATE TABLE "review_assignments" (
@@ -413,7 +436,7 @@ CREATE TABLE "assessment_versions" (
 	CONSTRAINT "assessment_versions_reasoning_check" CHECK (length(btrim("assessment_versions"."reasoning")) > 0 and length("assessment_versions"."reasoning") <= 20000),
 	CONSTRAINT "assessment_versions_note_check" CHECK (length("assessment_versions"."note") <= 2000),
 	CONSTRAINT "assessment_versions_recorder_check" CHECK ((("assessment_versions"."recorder_user_id" is null) = ("assessment_versions"."recorder_name" is null)) and (("assessment_versions"."recorder_user_id" is null) = ("assessment_versions"."recorder_recorded_at" is null))),
-	CONSTRAINT "assessment_versions_recorder_provenance_check" CHECK (("assessment_versions"."recorder_provenance_interface" is null and "assessment_versions"."recorder_provenance_client_id" is null) or ("assessment_versions"."recorder_user_id" is not null and (("assessment_versions"."recorder_provenance_interface" = 'web' and "assessment_versions"."recorder_provenance_client_id" is null) or ("assessment_versions"."recorder_provenance_interface" = 'mcp' and "assessment_versions"."recorder_provenance_client_id" is not null and length(btrim("assessment_versions"."recorder_provenance_client_id")) > 0))))
+	CONSTRAINT "assessment_versions_recorder_provenance_check" CHECK ((("assessment_versions"."recorder_provenance_interface" IS NULL AND "assessment_versions"."recorder_provenance_client_id" IS NULL) OR ("assessment_versions"."recorder_user_id" IS NOT NULL AND (("assessment_versions"."recorder_provenance_interface" = 'web' AND "assessment_versions"."recorder_provenance_client_id" IS NULL) OR ("assessment_versions"."recorder_provenance_interface" = 'mcp' AND "assessment_versions"."recorder_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
 CREATE TABLE "assessments" (
@@ -457,9 +480,9 @@ CREATE TABLE "review_requests" (
 	CONSTRAINT "review_requests_status_check" CHECK ("review_requests"."status" IN ('outstanding', 'received', 'cancelled')),
 	CONSTRAINT "review_requests_position_check" CHECK ("review_requests"."position" >= 0),
 	CONSTRAINT "review_requests_recorder_check" CHECK ((("review_requests"."recorder_user_id" is null) = ("review_requests"."recorder_name" is null)) and (("review_requests"."recorder_user_id" is null) = ("review_requests"."recorder_recorded_at" is null))),
-	CONSTRAINT "review_requests_recorder_provenance_check" CHECK (("review_requests"."recorder_provenance_interface" is null and "review_requests"."recorder_provenance_client_id" is null) or ("review_requests"."recorder_user_id" is not null and (("review_requests"."recorder_provenance_interface" = 'web' and "review_requests"."recorder_provenance_client_id" is null) or ("review_requests"."recorder_provenance_interface" = 'mcp' and "review_requests"."recorder_provenance_client_id" is not null and length(btrim("review_requests"."recorder_provenance_client_id")) > 0)))),
+	CONSTRAINT "review_requests_recorder_provenance_check" CHECK ((("review_requests"."recorder_provenance_interface" IS NULL AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_user_id" IS NOT NULL AND (("review_requests"."recorder_provenance_interface" = 'web' AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_provenance_interface" = 'mcp' AND "review_requests"."recorder_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
 	CONSTRAINT "review_requests_closed_by_check" CHECK ((("review_requests"."closed_by_user_id" is null) = ("review_requests"."closed_by_name" is null)) and (("review_requests"."closed_by_user_id" is null) = ("review_requests"."closed_by_recorded_at" is null))),
-	CONSTRAINT "review_requests_closed_by_provenance_check" CHECK (("review_requests"."closed_by_provenance_interface" is null and "review_requests"."closed_by_provenance_client_id" is null) or ("review_requests"."closed_by_user_id" is not null and (("review_requests"."closed_by_provenance_interface" = 'web' and "review_requests"."closed_by_provenance_client_id" is null) or ("review_requests"."closed_by_provenance_interface" = 'mcp' and "review_requests"."closed_by_provenance_client_id" is not null and length(btrim("review_requests"."closed_by_provenance_client_id")) > 0)))),
+	CONSTRAINT "review_requests_closed_by_provenance_check" CHECK ((("review_requests"."closed_by_provenance_interface" IS NULL AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_user_id" IS NOT NULL AND (("review_requests"."closed_by_provenance_interface" = 'web' AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_provenance_interface" = 'mcp' AND "review_requests"."closed_by_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
 	CONSTRAINT "review_requests_closed_cause_check" CHECK ("review_requests"."closed_cause" is null or ("review_requests"."closed_by_user_id" is not null and "review_requests"."closed_cause" = 'application_withdrawn'))
 );
 --> statement-breakpoint
@@ -538,6 +561,9 @@ ALTER TABLE "application_cases" ADD CONSTRAINT "application_cases_organization_i
 ALTER TABLE "application_cases" ADD CONSTRAINT "application_cases_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_cases" ADD CONSTRAINT "application_cases_organization_id_contact_id_contacts_organization_id_id_fk" FOREIGN KEY ("organization_id","contact_id") REFERENCES "public"."contacts"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_creation_receipts" ADD CONSTRAINT "application_creation_receipts_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_uploader_id_app_users_id_fk" FOREIGN KEY ("uploader_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "material_draft_answers" ADD CONSTRAINT "material_draft_answers_case_id_material_drafts_case_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."material_drafts"("case_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "material_drafts" ADD CONSTRAINT "material_drafts_case_id_application_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."application_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "material_drafts" ADD CONSTRAINT "material_drafts_case_id_base_material_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","base_material_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -596,6 +622,9 @@ ALTER TABLE "round_creation_receipts" ADD CONSTRAINT "round_creation_receipts_or
 ALTER TABLE "guest_sessions" ADD CONSTRAINT "guest_sessions_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "application_cases_contact_idx" ON "application_cases" USING btree ("organization_id","contact_id");--> statement-breakpoint
 CREATE INDEX "application_cases_current_material_idx" ON "application_cases" USING btree ("id","material_version");--> statement-breakpoint
+CREATE INDEX "application_pdfs_round_idx" ON "application_pdfs" USING btree ("organization_id","round_id");--> statement-breakpoint
+CREATE INDEX "application_pdfs_case_idx" ON "application_pdfs" USING btree ("organization_id","case_id");--> statement-breakpoint
+CREATE INDEX "application_pdfs_uploader_idx" ON "application_pdfs" USING btree ("uploader_id");--> statement-breakpoint
 CREATE INDEX "material_drafts_base_material_idx" ON "material_drafts" USING btree ("case_id","base_material_version");--> statement-breakpoint
 CREATE INDEX "material_versions_recorded_by_idx" ON "material_versions" USING btree ("recorded_by_user_id");--> statement-breakpoint
 CREATE INDEX "audit_events_workspace_time_idx" ON "audit_events" USING btree ("organization_id","recorded_at","id");--> statement-breakpoint
@@ -819,6 +848,14 @@ BEGIN
       ((SELECT merit_scope()->>''kind'') IN (''workspace'', ''assignment'') AND %s)', entry.name, entry.predicate);
   END LOOP;
 END $policies$;
+--> statement-breakpoint
+ALTER TABLE application_pdfs ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY workspace_read ON application_pdfs FOR SELECT USING
+  (organization_id IN (SELECT merit_workspace_ids()));
+--> statement-breakpoint
+CREATE POLICY workspace_write ON application_pdfs FOR ALL USING
+  ((SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids()));
 --> statement-breakpoint
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 CREATE POLICY organization_access ON organizations USING

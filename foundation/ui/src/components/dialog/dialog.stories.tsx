@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, waitFor, within } from "storybook/test";
 
+import { MessagesProvider } from "@merit/i18n";
+
 import { ChoiceList } from "../../patterns/editing/choice-list";
 import { Button } from "../button/button";
 import { Inline } from "../layout/layout";
@@ -19,13 +21,7 @@ import storyStyles from "./dialog.stories.module.css";
 const PopoverExample = (args: ComponentProps<typeof ModalDialog>) => {
   const [open, setOpen] = useState(false);
   return (
-    <PopoverDialog
-      title={args.title}
-      closeLabel={args.closeLabel}
-      trigger={args.trigger}
-      isOpen={open}
-      onOpenChange={setOpen}
-    >
+    <PopoverDialog title={args.title} trigger={args.trigger} isOpen={open} onOpenChange={setOpen}>
       {args.children}
     </PopoverDialog>
   );
@@ -56,6 +52,13 @@ const meta = {
     DialogContent,
     DialogSection,
   },
+  decorators: [
+    (Story) => (
+      <MessagesProvider messages={{}}>
+        <Story />
+      </MessagesProvider>
+    ),
+  ],
   tags: ["!autodocs"],
   argTypes: {
     trigger: { control: false },
@@ -63,7 +66,6 @@ const meta = {
   },
   args: {
     title: "Review guidance",
-    closeLabel: "Close dialog",
     trigger: <Button variant="secondary">Open dialog</Button>,
     children: (
       <DialogContent>
@@ -338,7 +340,6 @@ export const KeyboardFocusContained: Story = {
 /** Backdrop presses leave the dialog open; Escape and the close control still dismiss it. */
 export const BackdropDismissalDisabled: Story = {
   args: {
-    isDismissable: false,
     title: "An example dialog",
     children: (
       <DialogContent>

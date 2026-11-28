@@ -369,6 +369,11 @@ describe("committee decisions", () => {
       { provenance_interface: "mcp", provenance_client_id: "\n" },
       provenanceCheck,
     ],
+    [
+      "a Unicode-whitespace MCP client",
+      { provenance_interface: "mcp", provenance_client_id: "\u00a0\ufeff" },
+      provenanceCheck,
+    ],
     ["a funded amount that is not a number", { outcome: "Fund", amount_minor_units: "NaN" }],
     ["an unknown outcome", { outcome: "Approve" }],
     ["another currency", { amount_currency: "USD" }],

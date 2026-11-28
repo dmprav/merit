@@ -43,9 +43,6 @@ export const en = {
       "This replaces your entire demo workspace with a fresh example. Your other workspaces stay unchanged.",
     resetError: "We couldn’t reset the demo. Please try again in a moment.",
   },
-  account: {
-    defaultName: "Your account",
-  },
   signIn: {
     title: "Sign in to Merit",
     description: "Continue to your workspace and funding rounds.",

@@ -593,6 +593,11 @@ describe("persisted recommendations", () => {
       recorder,
     ],
     [
+      "a Unicode-whitespace MCP client",
+      { provenance_interface: "mcp", provenance_client_id: "\u00a0\ufeff" },
+      recorder,
+    ],
+    [
       "a client on the web interface",
       { provenance_interface: "web", provenance_client_id: "x" },
       recorder,
@@ -629,4 +634,14 @@ describe("persisted recommendations", () => {
       ).rejects.toMatchObject({ code: "23514", constraint });
     },
   );
+
+  it("rejects an allocation in another currency", async ({ database, scenario }) => {
+    await expect(
+      database.client.query(
+        `INSERT INTO recommendation_versions (case_id, revision, position, allocation_minor_units, allocation_currency, reasoning)
+         VALUES ($1, 99, 'Fund', 5000, 'USD', 'Allocated in dollars')`,
+        [scenario.selected.publicId],
+      ),
+    ).rejects.toMatchObject({ code: "23514", constraint: "recommendation_allocation_check" });
+  });
 });

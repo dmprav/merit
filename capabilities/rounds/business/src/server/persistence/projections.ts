@@ -13,7 +13,7 @@ export type CriterionRecord = { id: string; title: string; description?: string 
 
 export type CriteriaHistoryEntry = { version: number; criteria: CriterionRecord[] };
 
-export const toMoneyData = (minorUnits: string | null, currency = "EUR") =>
+export const toMoneyData = (minorUnits: string | null, currency: "EUR") =>
   minorUnits === null ? null : { minorUnits, currency };
 
 export const criteriaVersionKey = (roundId: string, version: number) => `${roundId}:${version}`;

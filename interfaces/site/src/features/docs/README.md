@@ -25,8 +25,9 @@ is composed into the site catalog; navigation and route metadata use the same
 titles and descriptions.
 
 For a new topic, add it to [docs-navigation.ts](docs-navigation.ts) and create a
-route in `../../routes`. Wrap the guide in `DocsLayout` so the translation provider
-surrounds its content. The [round guide](round-guide.tsx) and its
+route in `../../routes`. Set `head` with [`docsHead`](docs-head.ts) and keep
+`component` inline so each guide stays code-split. Wrap the guide in `DocsLayout`
+so the translation provider surrounds its content. The [round guide](round-guide.tsx) and its
 [route](../../routes/docs.rounds.tsx) demonstrate the arrangement. Choose a useful
 next topic rather than requiring readers to return to the index.
 
