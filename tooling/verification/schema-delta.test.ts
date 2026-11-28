@@ -118,6 +118,8 @@ describe("schema-delta", () => {
       ALTER TABLE reviews DISABLE TRIGGER reviews_immutable;
       ALTER TABLE reviews ENABLE REPLICA TRIGGER reviews_authored;
       ALTER TABLE reviews ENABLE TRIGGER reviews_audited;
+      ALTER TABLE review_summaries SET (security_invoker = false);
+      ALTER VIEW review_totals RESET (security_barrier);
       DROP TRIGGER reviews_immutable ON reviews;
       GRANT SELECT ON audit_events TO :"runtime_role" WITH GRANT OPTION;
       REVOKE SELECT ON reviews FROM app CASCADE;
@@ -138,6 +140,8 @@ describe("schema-delta", () => {
       "  - `+` `ALTER TABLE reviews DISABLE TRIGGER reviews_immutable`",
       "  - `+` `ALTER TABLE reviews ENABLE REPLICA TRIGGER reviews_authored`",
       "  - `+` `ALTER TABLE reviews ENABLE TRIGGER reviews_audited`",
+      "  - `+` `ALTER TABLE review_summaries SET (security_invoker = false)`",
+      "  - `+` `ALTER VIEW review_totals RESET (security_barrier)`",
       "  - `+` `DROP TRIGGER reviews_immutable ON reviews`",
       '  - `+` `GRANT SELECT ON audit_events TO :"runtime_role" WITH GRANT OPTION`',
       "  - `+` `REVOKE SELECT ON reviews FROM app CASCADE`",
