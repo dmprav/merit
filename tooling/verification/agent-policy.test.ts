@@ -226,6 +226,8 @@ describe("agent-policy", () => {
 
   test("extracts linked issue numbers and imports only Node built-ins and sibling verification-record", () => {
     expect(extractLinkedIssueNumbers("Closes #42, fixes #17, and resolves #42")).toEqual([17, 42]);
+    expect(extractLinkedIssueNumbers("Closes: #130 and FIXES:  #7")).toEqual([7, 130]);
+    expect(extractLinkedIssueNumbers("Closes #")).toEqual([]);
     expect(parseProposalMarker("no marker here")).toBeNull();
     expect(parseProposalMarker("<!-- merit-proposal: {invalid json} -->")).toBeNull();
 

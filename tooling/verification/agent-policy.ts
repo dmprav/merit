@@ -70,7 +70,8 @@ export const PROTECTED_DIR_PREFIXES = [
 export const PROTECTED_EXACT_FILES = new Set([".fallowrc.jsonc", "vite.config.ts"]);
 
 const MIGRATION_DIR_PREFIX = "foundation/db/database/migrations/";
-const LINKED_ISSUE_PATTERN = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
+// GitHub also links an issue written with a colon after the keyword, as in `Closes: #130`.
+const LINKED_ISSUE_PATTERN = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b/gi;
 const PROPOSAL_MARKER_GLOBAL = /<!--\s*merit-proposal:\s*(\{[\s\S]*?\})\s*-->/g;
 
 /** What a filed proposal's marker records about where it came from and how it was proven. */
