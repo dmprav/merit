@@ -132,8 +132,9 @@ not remain.
 The packet's schema section comes from
 [`schema-delta.ts`](../../tooling/verification/schema-delta.ts), which compares
 the combined migrations and runtime grants at the base and head statement by
-statement, so squashed migrations report only their net change and a statement
-edited in place shows as removed and added. It sorts statements by their opening
+statement in apply order, as a line diff does, so squashed migrations report only
+their net change, and a statement edited in place or moved past another shows as
+removed and added. It sorts statements by their opening
 words and interprets nothing else, so it can be noisy but never reports less than
 the SQL changed. Statements that change who can read, write, or run something
 (policies, row-level security, grants and revocations, roles, views, ownership,

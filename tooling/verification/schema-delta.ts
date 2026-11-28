@@ -309,43 +309,74 @@ const classifySqlStatement = (
   return [{ action, kind: "other", summary }];
 };
 
-/** Counts statements by their comparison form, so repeated statements match one for one. */
-const countByComparisonKey = (statements: readonly string[]): Map<string, number> => {
-  const counts = new Map<string, number>();
-  for (const statement of statements) {
-    const key = normalizeSqlForComparison(statement);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+/** Length of the shared run at the start of two lists. */
+const sharedPrefix = (a: readonly string[], b: readonly string[]): number => {
+  let length = 0;
+  while (length < a.length && length < b.length && a[length] === b[length]) {
+    length += 1;
   }
-  return counts;
-};
-
-/** Classifies the statements that have no remaining equal statement on the other side. */
-const unmatchedDdl = (
-  statements: readonly string[],
-  counterpart: readonly string[],
-  action: SqlDdlChange["action"],
-): SqlDdlChange[] => {
-  const remaining = countByComparisonKey(counterpart);
-  const changes: SqlDdlChange[] = [];
-  for (const statement of statements) {
-    const key = normalizeSqlForComparison(statement);
-    const count = remaining.get(key) ?? 0;
-    remaining.set(key, count - 1);
-    if (count <= 0) {
-      changes.push(...classifySqlStatement(statement, action));
-    }
-  }
-  return changes;
+  return length;
 };
 
 /**
- * Compares combined base vs. head SQL so squashed migrations report only actual DDL changes.
- * A statement edited in place is one removed and one added statement.
+ * Indexes of `a` and `b` left out of their longest common subsequence: a line diff, so a
+ * statement that keeps its place in the apply order matches and one that moves past another
+ * shows as removed and added. Shared ends are trimmed first, so appending migrations stays cheap.
+ */
+const unmatchedInOrder = (a: readonly string[], b: readonly string[]) => {
+  const start = sharedPrefix(a, b);
+  const end = sharedPrefix(a.slice(start).reverse(), b.slice(start).reverse());
+  const n = a.length - start - end;
+  const m = b.length - start - end;
+  const width = m + 1;
+  // lengths[i * width + j] is the common subsequence length of a[start + i..] and b[start + j..].
+  const lengths = new Uint32Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      lengths[i * width + j] =
+        a[start + i] === b[start + j]
+          ? (lengths[(i + 1) * width + j + 1] ?? 0) + 1
+          : Math.max(lengths[(i + 1) * width + j] ?? 0, lengths[i * width + j + 1] ?? 0);
+    }
+  }
+  const onlyA: number[] = [];
+  const onlyB: number[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[start + i] === b[start + j]) {
+      i += 1;
+      j += 1;
+    } else if (
+      j >= m ||
+      (i < n && (lengths[(i + 1) * width + j] ?? 0) >= (lengths[i * width + j + 1] ?? 0))
+    ) {
+      onlyA.push(start + i);
+      i += 1;
+    } else {
+      onlyB.push(start + j);
+      j += 1;
+    }
+  }
+  return { onlyA, onlyB };
+};
+
+/**
+ * Compares base and head SQL in apply order, as a line diff does, so squashed migrations report
+ * only their net change while a statement that now runs before or after another still shows.
+ * A statement edited in place or moved past another is one removed and one added statement.
  */
 export const extractSqlDdlDelta = (baseSql: string, headSql: string): SqlDdlChange[] => {
   const base = splitSqlStatements(baseSql);
   const head = splitSqlStatements(headSql);
-  return [...unmatchedDdl(head, base, "added"), ...unmatchedDdl(base, head, "removed")];
+  const { onlyA, onlyB } = unmatchedInOrder(
+    base.map(normalizeSqlForComparison),
+    head.map(normalizeSqlForComparison),
+  );
+  return [
+    ...onlyB.flatMap((index) => classifySqlStatement(head[index] ?? "", "added")),
+    ...onlyA.flatMap((index) => classifySqlStatement(base[index] ?? "", "removed")),
+  ];
 };
 
 /** A Markdown code span that stays whole however many backticks the SQL contains. */

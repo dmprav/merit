@@ -359,6 +359,26 @@ None.
     expect(markdown).toContain("- No net SQL DDL changes detected.");
   });
 
+  test("reports a grant that moves past a revoke into the runtime grants", () => {
+    const grant = 'GRANT SELECT ON reviews TO :"runtime_role";';
+    const revoke = 'REVOKE SELECT ON reviews FROM :"runtime_role";';
+    const markdown = renderReviewPacket({
+      changedFiles: [
+        { status: "modified", path: "foundation/db/database/migrations/0000_baseline.sql" },
+        { status: "modified", path: "foundation/db/database/runtime-grants.sql" },
+      ],
+      numstat: [],
+      addedLines: [],
+      baseMigrationSql: `${grant} ${revoke}`,
+      headMigrationSql: revoke,
+      baseRuntimeGrantsSql: "",
+      headRuntimeGrantsSql: grant,
+    });
+    // The runtime grants apply after the migration, so the grant now outlasts the revoke.
+    expect(markdown).toContain('- `+` `GRANT SELECT ON reviews TO :"runtime_role"`');
+    expect(markdown).toContain('- `-` `GRANT SELECT ON reviews TO :"runtime_role"`');
+  });
+
   test("trims a packet too long for a comment and closes what it left open", () => {
     const packet = [
       "## Review Packet",
