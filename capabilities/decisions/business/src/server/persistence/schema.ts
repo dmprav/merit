@@ -12,7 +12,13 @@ import {
 
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck, moneyMinorUnits, positiveCheck, recordedAt } from "@merit/db/schema";
+import {
+  enumCheck,
+  moneyMinorUnits,
+  positiveCheck,
+  provenanceCheck,
+  recordedAt,
+} from "@merit/db/schema";
 
 import { commitsFunding, decisionOutcomes } from "../../domain/decision-outcome";
 
@@ -29,7 +35,7 @@ export const committeeDecisionVersions = pgTable(
     revision: integer().notNull(),
     outcome: text({ enum: decisionOutcomes }).notNull(),
     amountMinorUnits: moneyMinorUnits("amount_minor_units").notNull(),
-    amountCurrency: text("amount_currency").notNull().default("EUR"),
+    amountCurrency: text("amount_currency").$type<"EUR">().notNull().default("EUR"),
     conditions: text(),
     reason: text().notNull(),
     decidedBy: text("decided_by").notNull(),
@@ -66,9 +72,10 @@ export const committeeDecisionVersions = pgTable(
       "committee_decision_explanation_check",
       sql`(${t.revision} = 1) = (${t.changeExplanation} IS NULL) AND (${t.changeExplanation} IS NULL OR length(btrim(${t.changeExplanation})) > 0)`,
     ),
-    check(
+    provenanceCheck(
       "committee_decision_provenance_check",
-      sql`((${t.provenanceInterface} IS NULL AND ${t.provenanceClientId} IS NULL) OR (${t.provenanceInterface} = 'web' AND ${t.provenanceClientId} IS NULL) OR (${t.provenanceInterface} = 'mcp' AND ${t.provenanceClientId} IS NOT NULL AND length(${t.provenanceClientId}) > 0)) IS TRUE`,
+      t.provenanceInterface,
+      t.provenanceClientId,
     ),
   ],
 );

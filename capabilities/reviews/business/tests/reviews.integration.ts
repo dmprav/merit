@@ -569,3 +569,69 @@ it("protects each recorded assessment version and its observations", async ({
   ).rejects.toMatchObject({ code: "23514" });
   expect(await read()).toEqual(before);
 });
+
+it.for([
+  ["a client without an interface", [null, "claude"]],
+  ["a client-less MCP interface", ["mcp", null]],
+  ["a blank MCP client", ["mcp", " "]],
+  ["a tab-only MCP client", ["mcp", "\t"]],
+  ["a newline-only MCP client", ["mcp", "\n"]],
+  ["a Unicode-whitespace MCP client", ["mcp", "\u00a0\ufeff"]],
+] as const)(
+  "rejects a recorded request with %s",
+  async ([, [provenanceInterface, clientId]], { db, database, reviewCase: { review } }) => {
+    const sam = await contact(db);
+    expect(
+      await review({ action: "request", id: randomUUID(), contactId: sam.id, replacesId: null }),
+    ).toMatchObject({ status: "ok" });
+
+    await expect(
+      database.client.query(
+        "UPDATE review_requests SET recorder_provenance_interface = $1, recorder_provenance_client_id = $2",
+        [provenanceInterface, clientId],
+      ),
+    ).rejects.toMatchObject({
+      code: "23514",
+      constraint: "review_requests_recorder_provenance_check",
+    });
+  },
+);
+
+it("rejects provenance on a request that nobody closed", async ({
+  db,
+  database,
+  reviewCase: { review },
+}) => {
+  const sam = await contact(db);
+  expect(
+    await review({ action: "request", id: randomUUID(), contactId: sam.id, replacesId: null }),
+  ).toMatchObject({ status: "ok" });
+
+  await expect(
+    database.client.query("UPDATE review_requests SET closed_by_provenance_interface = 'web'"),
+  ).rejects.toMatchObject({
+    code: "23514",
+    constraint: "review_requests_closed_by_provenance_check",
+  });
+});
+
+it("rejects an assessed amount in another currency", async ({ db, database, reviewCase }) => {
+  const { review } = reviewCase;
+  const sam = await contact(db);
+  expect(
+    await review({
+      action: "record",
+      id: randomUUID(),
+      contactId: sam.id,
+      requestId: null,
+      previousId: null,
+      content: assessmentEntrySchema.parse({ ...content, position: null, amount: null }),
+    }),
+  ).toMatchObject({ status: "ok" });
+  await expect(
+    database.client.query(
+      `INSERT INTO assessment_versions (organization_id, case_id, assessment_id, version, reasoning, note, amount_minor_units, amount_currency)
+       SELECT organization_id, case_id, assessment_id, 99, reasoning, note, 100, 'USD' FROM assessment_versions LIMIT 1`,
+    ),
+  ).rejects.toMatchObject({ code: "23514", constraint: "assessment_versions_amount_check" });
+});

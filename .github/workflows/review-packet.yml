@@ -71,6 +71,22 @@ jobs:
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
 
+      # The Playwright image has no GitHub CLI, which the Review Packet posts through.
+      - name: Install GitHub CLI
+        env:
+          GH_CLI_VERSION: 2.95.0
+          GH_CLI_SHA256: 25d1e4729e8808c9ed3d613e96ebd3f3e44446f2d368c89d878a71a36ddb3d8c
+        run: |
+          set -euo pipefail
+          work_dir="$(mktemp -d)"
+          trap 'rm -rf "$work_dir"' EXIT
+          archive="gh_${GH_CLI_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$work_dir/$archive" "https://github.com/cli/cli/releases/download/v${GH_CLI_VERSION}/$archive"
+          echo "$GH_CLI_SHA256  $work_dir/$archive" | sha256sum -c -
+          tar -xzf "$work_dir/$archive" -C "$work_dir"
+          install -m 0755 "$work_dir/gh_${GH_CLI_VERSION}_linux_amd64/bin/gh" /usr/local/bin/gh
+          gh --version
+
       - name: Build Storybook
         run: vp run --no-cache @merit/storybook#build
 

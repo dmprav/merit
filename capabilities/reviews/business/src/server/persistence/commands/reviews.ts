@@ -3,12 +3,13 @@ import { and, eq } from "drizzle-orm";
 import { materialVersionSchema } from "@merit/applications/domain";
 import type { LockedApplicationCase } from "@merit/applications/locks";
 import { applicationCases, materialVersions } from "@merit/applications/schema";
+import { encodeProvenanceColumns } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 import { fundingRoundSchema } from "@merit/rounds/domain";
 import { readRoundCriteria } from "@merit/rounds/scope";
 
 import { reviewStateSchema, type ReviewState } from "../../../domain/reviews";
-import { provenanceColumns, readReviewsByCasesMap } from "../projections";
+import { readReviewsByCasesMap } from "../projections";
 import {
   assessments,
   assessmentVersionObservations,
@@ -31,7 +32,7 @@ const recorderValues = (recorder: ReviewRecorder) => {
       provenanceClientId: null,
     };
   }
-  const provenance = provenanceColumns(recorder.provenance);
+  const provenance = encodeProvenanceColumns(recorder.provenance);
   return {
     userId: recorder.userId,
     name: recorder.name,

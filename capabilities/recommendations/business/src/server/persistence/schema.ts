@@ -12,7 +12,13 @@ import {
 
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck, moneyMinorUnits, positiveCheck, recordedAt } from "@merit/db/schema";
+import {
+  enumCheck,
+  moneyMinorUnits,
+  positiveCheck,
+  provenanceCheck,
+  recordedAt,
+} from "@merit/db/schema";
 
 export const recommendationVersions = pgTable(
   "recommendation_versions",
@@ -25,7 +31,7 @@ export const recommendationVersions = pgTable(
     recordedDate: date("recorded_date"),
     position: text({ enum: ["Fund", "Fund with a condition", "Defer"] }).notNull(),
     allocationMinorUnits: moneyMinorUnits("allocation_minor_units").notNull(),
-    allocationCurrency: text("allocation_currency").notNull().default("EUR"),
+    allocationCurrency: text("allocation_currency").$type<"EUR">().notNull().default("EUR"),
     reasoning: text().notNull(),
     authorUserId: text("author_user_id"),
     authorName: text("author_name"),
@@ -63,13 +69,11 @@ export const recommendationVersions = pgTable(
       "recommendation_author_check",
       sql`${t.authorName} IS NOT NULL OR (${t.authorUserId} IS NULL AND ${t.authorProvenanceInterface} IS NULL AND ${t.authorProvenanceClientId} IS NULL)`,
     ),
-    check(
+    provenanceCheck(
       "recommendation_author_provenance_check",
-      sql`(${t.authorProvenanceInterface} IS NULL AND ${t.authorProvenanceClientId} IS NULL) OR (${t.authorProvenanceInterface} = 'web' AND ${t.authorProvenanceClientId} IS NULL) OR (${t.authorProvenanceInterface} = 'mcp' AND ${t.authorProvenanceClientId} IS NOT NULL AND length(${t.authorProvenanceClientId}) > 0)`,
+      t.authorProvenanceInterface,
+      t.authorProvenanceClientId,
     ),
-    check(
-      "recommendation_provenance_check",
-      sql`(${t.provenanceInterface} IS NULL AND ${t.provenanceClientId} IS NULL) OR (${t.provenanceInterface} = 'web' AND ${t.provenanceClientId} IS NULL) OR (${t.provenanceInterface} = 'mcp' AND ${t.provenanceClientId} IS NOT NULL AND length(${t.provenanceClientId}) > 0)`,
-    ),
+    provenanceCheck("recommendation_provenance_check", t.provenanceInterface, t.provenanceClientId),
   ],
 );

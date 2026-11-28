@@ -1,14 +1,21 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render as renderBase, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ReactNode, ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { MessagesProvider } from "@merit/i18n";
 import { Button } from "@merit/ui/button";
 import { ModalDialog } from "@merit/ui/dialog";
 
 import { Form, FormActions, FormDialog, FormSelect, FormTextField, useForm } from "../index";
+
+// The default close label comes from the shared common messages.
+const render = (ui: ReactElement) =>
+  renderBase(ui, {
+    wrapper: ({ children }) => <MessagesProvider messages={{}}>{children}</MessagesProvider>,
+  });
 
 const Example = ({
   save,
@@ -26,7 +33,6 @@ const Example = ({
   return (
     <FormDialog
       title="Write a review"
-      closeLabel="Close editor"
       trigger={<Button>Write</Button>}
       isDismissDisabled={submission.isSubmitting}
     >
@@ -90,7 +96,7 @@ it("keeps a pending dialog open and preserves the draft and recovery after failu
   await user.keyboard("{Escape}");
 
   expect(screen.getByRole("dialog", { name: "Write a review" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Close editor" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Close dialog" })).toBeDisabled();
   expect(screen.getByRole("textbox")).toBeDisabled();
 
   await act(async () => finish("Try again."));
@@ -100,7 +106,7 @@ it("keeps a pending dialog open and preserves the draft and recovery after failu
   expect(alert.closest("[data-dialog-feedback]")).not.toBeNull();
   expect(alert.closest("[data-dialog-footer]")).toBeNull();
   expect(screen.getByRole("textbox")).toHaveValue("Keep this draft");
-  await user.click(screen.getByRole("button", { name: "Close editor" }));
+  await user.click(screen.getByRole("button", { name: "Close dialog" }));
   await waitFor(() => expect(trigger).toHaveFocus());
 });
 
@@ -110,11 +116,7 @@ it("keeps a portaled child form's layout and submission separate from its parent
   const saveContact = vi.fn(async () => {});
   render(
     <Example save={saveReview}>
-      <ModalDialog
-        title="Contact"
-        closeLabel="Close contact"
-        trigger={<Button>Edit contact</Button>}
-      >
+      <ModalDialog title="Contact" trigger={<Button>Edit contact</Button>}>
         <Form
           label="Contact"
           submission={{ submit: saveContact, isSubmitting: false, error: null }}

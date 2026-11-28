@@ -7,7 +7,6 @@ import type { Database } from "@merit/db";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
 import { handleWorkspaceMcp, mcpScopes } from "@merit/mcp";
 import { inlineInvitationDelivery } from "@merit/organizations/server/testing";
-import { productLinks } from "@merit/product/links";
 import { inlineReviewerDelivery } from "@merit/reviews/testing";
 
 import { createAccountDemoServices } from "../../src/server/demo-workspace.server";
@@ -16,6 +15,8 @@ import {
   createApplicationServices,
   organizationInvitationDelivery,
   reviewerMessageDelivery,
+  toolIdentity,
+  toolOperations,
 } from "../../src/server/services.server";
 
 const session = vi.hoisted(() => ({ userId: "seed_alder" as string | null }));
@@ -27,25 +28,11 @@ export const endpoint = new URL("http://localhost:3000/mcp/workspace");
 
 export const createTransport = (
   db: Database,
-  identity: Parameters<typeof createApplicationServices>[0]["identity"] = {
-    isOperator: async () => false,
-    verifiedEmails: async () => [],
-    displayName: async () => null,
-  },
+  identity: Parameters<typeof createApplicationServices>[0]["identity"] = toolIdentity,
   sendEmail: EmailSender = async () => {},
   analytics?: Parameters<typeof createApplicationServices>[0]["analytics"],
 ) => {
-  const {
-    grantmaking,
-    rounds,
-    applications,
-    recommendations,
-    decisions,
-    reviews,
-    contacts,
-    organizations: team,
-    reviewer,
-  } = createApplicationServices({
+  const applicationServices = createApplicationServices({
     database: async (operation) => operation(db),
     identity,
     analytics,
@@ -66,6 +53,7 @@ export const createTransport = (
     deliveryWait: { timeoutMs: 0, intervalMs: 0 },
     networkAddress: "integration",
   });
+  const { grantmaking, organizations: team, reviewer } = applicationServices;
   const services = {
     ...grantmaking,
     readWorkspace: team.readWorkspace,
@@ -83,19 +71,7 @@ export const createTransport = (
   };
 
   const mcpOperations = {
-    rounds,
-    applications,
-    reviews,
-    reviewer,
-    recommendations,
-    decisions,
-    grantmaking,
-    contacts,
-    organizations: {
-      ...team,
-      workspaceHomeUrl: (workspace) =>
-        new URL(productLinks.workspaceHome(workspace), endpoint).href,
-    },
+    ...toolOperations(applicationServices, { linkBase: endpoint.href }),
     demo: createAccountDemoServices(async (operation) => operation(db), "integration"),
   } satisfies Omit<Parameters<typeof handleWorkspaceMcp>[2], "authenticate">;
 

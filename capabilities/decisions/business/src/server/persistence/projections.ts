@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
 import { activeCase } from "@merit/applications/scope";
-import type { Provenance } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth";
 import type { Database } from "@merit/db";
 
 import { commitsFunding } from "../../domain/decision-outcome";
@@ -11,31 +11,11 @@ import { committeeDecisionVersions } from "./schema";
 
 type DecisionRow = typeof committeeDecisionVersions.$inferSelect;
 
-const decodeProvenance = (
-  interfaceValue: string | null,
-  clientId: string | null,
-): Provenance | undefined => {
-  if (interfaceValue === "web") {
-    return { interface: "web" };
-  }
-  if (interfaceValue === "mcp" && clientId) {
-    return { interface: "mcp", clientId };
-  }
-  return undefined;
-};
-
-const euroCurrency = (currency: string): "EUR" => {
-  if (currency !== "EUR") {
-    throw new Error(`Unsupported currency: ${currency}`);
-  }
-  return currency;
-};
-
 const assembleDecisionRecord = (row: DecisionRow) => {
-  const provenance = decodeProvenance(row.provenanceInterface, row.provenanceClientId);
+  const provenance = decodeProvenanceColumns(row.provenanceInterface, row.provenanceClientId);
   return {
     outcome: row.outcome,
-    amount: { minorUnits: row.amountMinorUnits, currency: euroCurrency(row.amountCurrency) },
+    amount: { minorUnits: row.amountMinorUnits, currency: row.amountCurrency },
     conditions: row.conditions ?? "",
     reason: row.reason,
     decidedBy: row.decidedBy,
@@ -119,7 +99,7 @@ export const readRoundCommitments = async (
     .orderBy(committeeDecisionVersions.caseId, desc(committeeDecisionVersions.revision));
   return rows
     .filter((row) => commitsFunding(row.outcome))
-    .map((row) => ({ minorUnits: row.minorUnits, currency: euroCurrency(row.currency) }));
+    .map((row) => ({ minorUnits: row.minorUnits, currency: row.currency }));
 };
 
 export const hasDecision = (caseId: string) => sql<boolean>`exists (

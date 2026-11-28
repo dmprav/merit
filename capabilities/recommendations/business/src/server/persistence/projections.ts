@@ -2,32 +2,12 @@ import { and, desc, eq, inArray, lte, ne, or, sql, type SQL, type SQLWrapper } f
 
 import { applicationCases } from "@merit/applications/schema";
 import { activeCase } from "@merit/applications/scope";
-import type { Provenance } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth";
 import type { Database } from "@merit/db";
 
 import { recommendationVersions } from "./schema";
 
 type RecommendationRow = typeof recommendationVersions.$inferSelect;
-
-const decodeProvenanceColumns = (
-  interfaceValue: string | null,
-  clientId: string | null,
-): Provenance | undefined => {
-  if (interfaceValue === "web") {
-    return { interface: "web" };
-  }
-  if (interfaceValue === "mcp" && clientId) {
-    return { interface: "mcp", clientId };
-  }
-  return undefined;
-};
-
-const euroCurrency = (currency: string): "EUR" => {
-  if (currency !== "EUR") {
-    throw new Error(`Unsupported currency: ${currency}`);
-  }
-  return currency;
-};
 
 const assembleRecommendationRecord = (row: RecommendationRow) => {
   const provenance = decodeProvenanceColumns(
@@ -38,7 +18,7 @@ const assembleRecommendationRecord = (row: RecommendationRow) => {
     position: row.position,
     allocation: {
       minorUnits: row.allocationMinorUnits,
-      currency: euroCurrency(row.allocationCurrency),
+      currency: row.allocationCurrency,
     },
     reasoning: row.reasoning,
     ...(row.authorName !== null
@@ -129,10 +109,7 @@ export const readRoundAllocations = async (
       ),
     )
     .orderBy(recommendationVersions.caseId, desc(recommendationVersions.revision));
-  return rows.map((row) => ({
-    minorUnits: row.minorUnits,
-    currency: euroCurrency(row.currency),
-  }));
+  return rows;
 };
 
 export const hasRecommendation = (caseId: string) => sql<boolean>`exists (
