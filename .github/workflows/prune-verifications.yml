@@ -34,7 +34,8 @@ jobs:
           run-install: false
 
       # A record is scouted once the `records` run's cursor on pinned issue #219 has passed its pull
-      # request number (falling back to the old `verification-flakes` cursor before the first run).
+      # request number. The cursor is read from the run's comment, else the legacy body marker, else
+      # the old `verification-flakes` cursor.
       - name: Prune scouted verification records older than 30 days
         shell: bash
         env:

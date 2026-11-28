@@ -18,13 +18,14 @@ failing-test finding on the session's own branch. Start with
 A scheduled task runs the check; it audits nothing itself.
 
 1. `git fetch origin main`.
-2. `vpx tooling/agents/scout.ts due`. It reads `origin/main` and `#219`, so the
-   checkout need not be at the scan tip.
+2. `vpx tooling/agents/scout.ts due`. It reads `origin/main` and the comments on
+   `#219`, so the checkout need not be at the scan tip.
 3. `{"status": "idle"}`: exit.
 4. `{"status": "due", "runs": [...]}`: run
    `vpx tooling/agents/scout.ts start --run <id> [--run <id> ...]` for exactly the
-   listed runs. It records each run as in flight on `#219` in one edit, so the next
-   check does not start it again while its session works, and gives each a claim id.
+   listed runs. It records each run as in flight in that run's own cursor comment on
+   `#219`, so the next check does not start it again while its session works, and
+   gives each a claim id.
    It prints the runs it started as `{id, claim}` and, as `alreadyStarted`, any it
    found already in flight. Create one cloud session with `create_session` in the
    same environment for each run in the `runs` it printed and for no other, then
@@ -42,13 +43,36 @@ check. A run is in flight while its cursor holds `startedAt` within
 until its session runs `advance` or the timeout passes, which retries a crashed
 session. Both live in `SCOUT_RUN_POLICY`.
 
-Only one check may run at a time. The state issue has no compare-and-swap, so two
-overlapping checks can each read the same cursors, and the later `start` overwrites
-the earlier one's claims. The in-flight limit bounds what that costs. A session
-whose claim was overwritten, or replaced by a later start after a timeout, is
-superseded: `advance` verifies the run's current claim, writes nothing, and fails,
-so a stale session cannot corrupt a cursor. The worst outcome of an overlap is a
-duplicate audit of the same run.
+Each run's cursor lives in comments on `#219`, one run per comment, each holding a
+`<!-- merit-scout-cursor: {"run": "<run id>", ...} -->` marker and a one-line summary.
+A run's current cursor is its latest-created comment from an owner, member, or
+collaborator; comments by anyone else, and the run's older comments, are ignored.
+`due`, `context`, `start`, and `advance` read every run from one listing of the
+comments, and a run with more than one cursor comment produces a warning naming it.
+Sessions working on different runs never write the same object, so they cannot lose
+each other's cursors.
+
+Claims are append-only. `start` creates a new comment for each run it starts, copying
+the run's latest cursor fields and adding the new claim and `startedAt`; it never edits
+a comment. Afterwards it deletes the run's older comments, ignoring failures, because
+readers already skip them. `advance` checks that the run's latest comment holds its
+claim, edits only that comment, and reads the state back. If a later `start` lands
+between the check and the write, the write goes to a comment that is now older, readers
+ignore it, and the read-back finds the newer claim and fails as superseded; it cannot
+overwrite the newer claim. `advance` that finds another claim writes nothing and fails.
+
+The marker in the body of `#219` (`<!-- merit-scout-state: ... -->`) is legacy. It is
+read only for a run that has no cursor comment, including seeding `records` from the
+old `verification-flakes` cursor, and it is never written or removed; the first
+`start` for a run writes its comment. A corrupt legacy marker is reported and treated
+as no cursors, and `start` and `advance` refuse to touch a run that has no comment
+until it is repaired or deleted.
+
+Overlapping checks can still read the same cursors and start the same run twice; each
+creates a comment, the later one wins, and the earlier session's claim is superseded.
+The in-flight limit bounds what that costs, and the worst outcome is a duplicate audit
+of the same run. Do not rely on running one check at a time for correctness of
+cursor writes.
 
 `due` lists the runs in descending `metric / threshold`. Each kind has one
 threshold, tuned in `SCOUT_RUN_POLICY` in
