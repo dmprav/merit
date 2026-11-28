@@ -75,7 +75,7 @@ describe("schema-delta", () => {
     );
     expect(changes.map(({ action, summary }) => [action, summary])).toEqual([
       ["added", "CREATE POLICY p ON t USING (name = 'a b')"],
-      ["removed", "CREATE POLICY p ON t USING (name = 'a b')"],
+      ["removed", "CREATE POLICY p ON t USING (name = 'a  b')"],
     ]);
   });
 
@@ -150,6 +150,35 @@ describe("schema-delta", () => {
       "    ```",
       "",
       "    </details>",
+    ]);
+  });
+
+  test("keeps a routine's clauses that follow its body", () => {
+    const lines = renderSchemaDelta({
+      baseSql: "",
+      headSql:
+        "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql SECURITY DEFINER SET search_path = public;",
+    });
+    expect(lines).toEqual([
+      "- **Access:**",
+      "  - `+` `CREATE FUNCTION f() RETURNS int AS … LANGUAGE sql SECURITY DEFINER SET search_path = public`",
+    ]);
+  });
+
+  test("keeps schema-qualified and comma-bearing table names whole", () => {
+    expect(
+      renderSchemaDelta({
+        baseSql: "",
+        headSql:
+          'CREATE TABLE "public"."a" (id int); CREATE TABLE public . b (id int); CREATE TABLE "audit,logs" (id int); DROP TABLE x, "y,z";',
+      }),
+    ).toEqual([
+      "- **Tables:**",
+      '  - `"y,z"`: DROP TABLE +1',
+      "  - `x`: DROP TABLE +1",
+      '  - `"audit,logs"`: CREATE TABLE +1',
+      "  - `public.a`: CREATE TABLE +1",
+      "  - `public.b`: CREATE TABLE +1",
     ]);
   });
 

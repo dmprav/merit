@@ -863,17 +863,38 @@ export const fitCommentBody = (markdown: string, limit = MAX_COMMENT_LENGTH): st
     return markdown;
   }
   const kept = markdown.slice(0, markdown.lastIndexOf("\n", limit));
-  const fences = kept.match(/^\s*`{3,}/gmu)?.length ?? 0;
+  const fence = openFence(kept);
   const opened =
     (kept.match(/<details>/gu)?.length ?? 0) - (kept.match(/<\/details>/gu)?.length ?? 0);
   return [
     kept,
-    ...(fences % 2 === 1 ? ["```"] : []),
+    ...(fence ? [fence] : []),
     ...Array.from({ length: Math.max(0, opened) }, () => "</details>"),
     "",
     `_The packet is ${markdown.length} characters, more than a comment holds; the Review Packet job summary has all of it._`,
     "",
   ].join("\n");
+};
+
+/**
+ * The line that closes a code fence still open at the end of `markdown`, or "". Follows
+ * CommonMark: a fence closes with the same character, at least as many of it, and nothing else.
+ */
+const openFence = (markdown: string): string => {
+  let active: { indent: string; run: string } | undefined;
+  for (const line of markdown.split("\n")) {
+    const match = /^(\s*)(`{3,}|~{3,})(.*)$/u.exec(line);
+    if (!match) {
+      continue;
+    }
+    const [, indent = "", run = "", rest = ""] = match;
+    if (!active) {
+      active = { indent, run };
+    } else if (run[0] === active.run[0] && run.length >= active.run.length && !rest.trim()) {
+      active = undefined;
+    }
+  }
+  return active ? `${active.indent}${active.run}` : "";
 };
 
 const postReviewPacket = async (

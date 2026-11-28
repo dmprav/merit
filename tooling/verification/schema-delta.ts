@@ -152,21 +152,23 @@ const ACCESS_STATEMENT =
 
 const ROUTINE = /^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/iu;
 
-/** A routine's declaration without its body, which the diff shows; the rest is quoted whole. */
+/** A routine's declaration with its body replaced by `…`; anything else is quoted whole. */
 const accessSummary = (statement: string): string => {
   if (!ROUTINE.test(statement)) {
-    return normalizeSqlSummary(statement);
+    return normalizeSqlForComparison(statement);
   }
-  const pieces = readSqlPieces(statement, { comments: false });
-  const body = pieces.findIndex((piece) => piece.kind === "literal" && piece.text.startsWith("$"));
-  return body === -1
-    ? normalizeSqlSummary(statement)
-    : `${normalizeSqlSummary(
-        pieces
-          .slice(0, body)
-          .map((piece) => piece.text)
-          .join(""),
-      )} …`;
+  // Clauses may follow the body (`AS $$ … $$ LANGUAGE sql SECURITY DEFINER`), so only it goes.
+  let replaced = false;
+  const declaration = readSqlPieces(statement, { comments: false })
+    .map((piece) => {
+      if (!replaced && piece.kind === "literal" && piece.text.startsWith("$")) {
+        replaced = true;
+        return "…";
+      }
+      return piece.text;
+    })
+    .join("");
+  return normalizeSqlForComparison(declaration);
 };
 
 /** Removes the indentation every line after the first shares, keeping the statement's layout. */
@@ -179,7 +181,22 @@ const dedent = (statement: string): string => {
   return [first, ...rest.map((line) => line.slice(shared))].join("\n").trimEnd();
 };
 
-const IDENTIFIER = String.raw`(?:"(?:[^"]|"")+"|[^\s(),;"]+)`;
+const NAME_PART = String.raw`(?:"(?:[^"]|"")+"|[^\s(),;".]+)`;
+/** A table name, optionally schema-qualified, with quoted or unquoted parts. */
+const IDENTIFIER = String.raw`${NAME_PART}(?:\s*\.\s*${NAME_PART})*`;
+
+/** Splits a list of names at commas outside quoted identifiers. */
+const splitNames = (names: string): string[] => {
+  const parts = [""];
+  for (const piece of readSqlPieces(names, { comments: false })) {
+    if (piece.kind === "char" && piece.text === ",") {
+      parts.push("");
+    } else {
+      parts[parts.length - 1] += piece.text;
+    }
+  }
+  return parts.map((part) => part.trim()).filter(Boolean);
+};
 
 /**
  * Spells a table name as PostgreSQL resolves it: unquoted names fold to lowercase, and quoted
@@ -188,7 +205,8 @@ const IDENTIFIER = String.raw`(?:"(?:[^"]|"")+"|[^\s(),;"]+)`;
 const tableName = (name: string): string =>
   name
     .split(/\.(?=(?:[^"]*"[^"]*")*[^"]*$)/u)
-    .map((part) => {
+    .map((raw) => {
+      const part = raw.trim();
       if (!part.startsWith('"')) {
         return part.toLowerCase();
       }
@@ -250,13 +268,18 @@ const classifySqlStatement = (
     const text = ROUTINE.test(code) ? summary : dedent(statement);
     return [{ action, kind: "access", summary, text }];
   }
-  const flat = normalizeSqlSummary(statement);
+  // Whitespace inside literals is content, so only whitespace in code collapses.
+  const flat = normalizeSqlForComparison(statement);
   for (const { verb, pattern } of TABLE_STATEMENTS) {
     const names = pattern.exec(flat)?.[1];
     if (names) {
-      return names
-        .split(new RegExp(String.raw`\s*,\s*(?=${IDENTIFIER})`, "u"))
-        .map((name) => ({ action, kind: "table", summary: verb, table: tableName(name), verb }));
+      return splitNames(names).map((name) => ({
+        action,
+        kind: "table",
+        summary: verb,
+        table: tableName(name),
+        verb,
+      }));
     }
   }
   const summary =
@@ -318,13 +341,14 @@ const LABEL_LENGTH = 80;
  * words with the statement in a SQL block, so a long policy loop or grant keeps its layout.
  */
 const accessItem = (change: SqlDdlChange): string[] => {
-  if (change.summary.length <= MAX_INLINE_ACCESS) {
+  // A line break inside a literal would break the list, so such statements collapse too.
+  if (change.summary.length <= MAX_INLINE_ACCESS && !change.summary.includes("\n")) {
     return [`  - ${mark(change)} ${codeSpan(change.summary)}`];
   }
   const text = change.text ?? change.summary;
   const longest = Math.max(0, ...[...text.matchAll(/`+/gu)].map((run) => run[0].length));
   const fence = "`".repeat(Math.max(3, longest + 1));
-  const label = escapeHtml(`${change.summary.slice(0, LABEL_LENGTH)}…`);
+  const label = escapeHtml(`${normalizeSqlSummary(change.summary).slice(0, LABEL_LENGTH)}…`);
   return [
     `  - ${mark(change)} <details><summary><code>${label}</code> (${change.summary.length} characters)</summary>`,
     "",

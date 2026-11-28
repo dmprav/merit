@@ -362,6 +362,19 @@ None.
     expect(trimmed).toMatch(
       /\n```\n<\/details>\n\n_The packet is \d+ characters, more than a comment holds; the Review Packet job summary has all of it\._\n$/u,
     );
+
+    // A fence opened with four backticks inside a list item closes with the same run and indent.
+    const nested = [
+      "- <details><summary>x</summary>",
+      "",
+      "    ````sql",
+      "    ```",
+      ...Array.from({ length: 50 }, (_, index) => `    line ${index}`),
+      "    ````",
+      "",
+      "    </details>",
+    ].join("\n");
+    expect(fitCommentBody(nested, 140)).toContain("\n    ````\n</details>\n");
   });
 
   test("names a few paths and counts many by folder", () => {
