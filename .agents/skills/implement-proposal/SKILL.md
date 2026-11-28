@@ -45,7 +45,10 @@ exit without opening a pull request.
 
 ## 2. Prepare a clean branch
 
-Start from latest `origin/main` on a clean branch (use the cloud session's
+Build on the session's own branch. When the work session cherry-picked the issue's
+failing-test evidence commit, that branch carries it and is the branch the build uses;
+never create a fresh branch from `origin/main`, which would drop the evidence.
+Otherwise start from latest `origin/main` on a clean branch (use the cloud session's
 assigned `claude/*` branch if provided, otherwise `claude/issue-<issue-number>`).
 When isolating from an active checkout or running concurrent sessions, create a
 dedicated worktree with
@@ -59,6 +62,8 @@ a dirty worktree or an unrelated branch.
 Start the [feature-builder](../../../.claude/agents/feature-builder.md) subagent
 with **only**:
 
+- the failing test's path and the command that runs it, when the issue has an evidence
+  commit (the builder must see it fail, then pass),
 - the issue's brief (the **Implementer brief**, or a maintainer issue's body, plus
   any trusted maintainer steering overrides from step 1.4, its `paths` scope when it
   has one, and the issue number),
