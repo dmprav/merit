@@ -857,12 +857,23 @@ describe("GitHub git data client", () => {
     ]);
   });
 
+  test("rethrows a 422 that is not a ref race, such as a validation failure", () => {
+    const invalid = failingGh(422, "Validation Failed");
+    const client = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec: invalid.exec });
+    expect(() => client.fastForwardBranch("scout-state", "next1")).toThrow(/Command failed/);
+    expect(() => client.createBranch("scout-state", "next1")).toThrow(/Command failed/);
+  });
+
   test("reports a refused fast-forward or an existing branch, and rethrows other failures", () => {
     const refused = failingGh(422, "Update is not a fast forward");
     const client = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec: refused.exec });
     expect(client.fastForwardBranch("scout-state", "next1")).toBe("rejected");
-    expect(client.createBranch("scout-state", "next1")).toBe("exists");
-    expect(refused.calls[1]).toEqual([
+    expect(() => client.createBranch("scout-state", "next1")).toThrow(/Command failed/);
+    const exists = failingGh(422, "Reference already exists");
+    const created = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec: exists.exec });
+    expect(created.createBranch("scout-state", "next1")).toBe("exists");
+    expect(() => created.fastForwardBranch("scout-state", "next1")).toThrow(/Command failed/);
+    expect(exists.calls[0]).toEqual([
       ...prefix,
       "repos/dmprav/merit/git/refs",
       "-X",

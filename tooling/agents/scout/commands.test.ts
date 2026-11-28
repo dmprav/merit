@@ -1199,13 +1199,22 @@ describe("migrating from the legacy body marker", () => {
 });
 
 describe("reading the state branch", () => {
-  test("reads the branch head and its file once per command", () => {
-    const { ports, calls } = createFakePorts({
-      state: { "change-batch": batchCursor, records: batchCursor },
+  test("reads one snapshot: the file at the head it read, even if the branch moves meanwhile", () => {
+    const AREA = "area:tooling/agents";
+    const { ports, repo } = createFakePorts({
+      state: { [AREA]: { startedAt: STARTED_AT, claim: CLAIM } },
     });
-    buildDue(ports);
-    expect(calls.filter((call) => call === "branch.getBranchHead")).toHaveLength(1);
-    expect(calls.filter((call) => call === "branch.readFileAtCommit")).toHaveLength(1);
+    const readHead = ports.stateBranch.getBranchHead;
+    ports.stateBranch.getBranchHead = (branch) => {
+      const head = readHead(branch);
+      // Another writer finishes the run right after the head was read.
+      landCommit(repo, { [AREA]: batchCursor });
+      return head;
+    };
+
+    // At the head that was read the area is still in flight, so due does not list it.
+    const due = buildDue(ports);
+    expect(due.status === "due" ? due.runs.map(({ id }) => id) : []).not.toContain(AREA);
   });
 
   test("fails loudly on a corrupt state file instead of reading it as empty", () => {
