@@ -3,11 +3,10 @@ import { verifyClerkOAuth } from "@merit/auth/clerk-oauth";
 import { resolveAccountUser } from "@merit/auth/server";
 import type { DatabaseRunner } from "@merit/db";
 import { handleWorkspaceMcp } from "@merit/mcp";
-import { productLinks } from "@merit/product/links";
 import { setSpanAttributes, withSpan } from "@merit/telemetry";
 
 import { createAccountDemoServices } from "./demo-workspace.server";
-import { createApplicationServices } from "./services.server";
+import { createApplicationServices, toolIdentity, toolOperations } from "./services.server";
 
 type McpConfig = Parameters<typeof verifyClerkOAuth>[1];
 
@@ -37,30 +36,13 @@ export const handleMcp = (
   const services = createApplicationServices({
     ...dependencies,
     // MCP uses workspace and member reads. Organization provisioning and invitations use web identity.
-    identity: {
-      isOperator: async () => false,
-      verifiedEmails: async () => [],
-      displayName: async () => null,
-    },
+    identity: toolIdentity,
   });
 
   return handleWorkspaceMcp(request, config.resource, {
     captureMcpToolFinished: dependencies.analytics?.captureMcpToolFinished,
     authenticate: () => authenticateMcp(request, config, dependencies.database),
-    rounds: services.rounds,
-    applications: services.applications,
-    reviews: services.reviews,
-    reviewer: services.reviewer,
-    recommendations: services.recommendations,
-    decisions: services.decisions,
-    grantmaking: services.grantmaking,
-    contacts: services.contacts,
-    organizations: {
-      workspacesPage: services.organizations.workspacesPage,
-      membersPage: services.organizations.membersPage,
-      workspaceHomeUrl: (workspace) =>
-        new URL(productLinks.workspaceHome(workspace), config.resource).href,
-    },
+    ...toolOperations(services, { workspaceHomeOrigin: config.resource }),
     demo: createAccountDemoServices(dependencies.database, dependencies.networkAddress),
   });
 };
