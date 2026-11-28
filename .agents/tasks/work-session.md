@@ -92,6 +92,12 @@ ownership check in [Open](#open) step 1 first, before anything that opens one.
 Handle each CI and review event until the pull request merges or closes. Read review
 threads and reply to them with the GitHub tools you have.
 
+Before every reply and every push, confirm you still own the pull request: run
+`queue.ts issue <pr>` on the pull request. A session started for an issue owns it only
+while that shows no takeover `dispatchedAt`; a takeover session owns it only while the
+`dispatchedAt` matches its prompt. Otherwise another session took the pull request
+over: stop, and do not reply or push.
+
 - **Fix** valid CI failures and review findings, run the smallest covering checks per
   the [verification guide](../../docs/guides/verification.md), update
   `verifications/<pr>.md`, and commit. Then, before each push, run the same
