@@ -15,6 +15,7 @@ const invitationDraftSchema = teamAccess.extend({ email: z.string(), requestId: 
 export type InviteDraft = z.infer<typeof invitationDraftSchema>;
 
 const accessDraftSchema = z.object({
+  mixedBasis: z.literal(true).optional(),
   value: teamAccess,
   expectedMembershipId: z.string(),
   expectedVersion: z.number(),
@@ -168,7 +169,8 @@ const hasMemberAccessConflict = (
   return (
     saved.expectedMembershipId !== member.membershipId ||
     saved.expectedVersion > member.version ||
-    (saved.expectedVersion < member.version && !matchesMemberAccess(saved.value, member)) ||
+    ((saved.mixedBasis || saved.expectedVersion < member.version) &&
+      !matchesMemberAccess(saved.value, member)) ||
     (revokesIssuedInvitations(member.administration, saved.value.administration) &&
       !sameIdSet(saved.expectedInvitationIds, baseline.expectedInvitationIds))
   );

@@ -1673,3 +1673,50 @@ test("demo visitors have independent saved work and reset replaces only the curr
     await otherContext.close();
   }
 });
+
+for (const action of ["Save recommendation", "Discard changes"] as const) {
+  test(`retains both recommendation copies when recovery fails and the user chooses ${action}`, async ({
+    page,
+  }) => {
+    await openDemoApplication(page, "Workshop Saturdays", true);
+    const edit = /^(Edit|Resume editing) recommendation for Workshop Saturdays$/;
+    const peerWriting = "Writing from the first tab.";
+    const localWriting = "Writing entered during the outage.";
+    await page.getByRole("button", { name: edit }).click();
+    await page.getByRole("textbox", { name: "Reasoning" }).fill(peerWriting);
+    await expect.poll(() => localRecovery(page)).toContain(peerWriting);
+
+    const local = await page.context().newPage();
+    await local.addInitScript(() => {
+      // oxlint-disable-next-line typescript/unbound-method -- The wrapper forwards the original store receiver with call.
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (key) {
+        if (this.name === "scopes" && !sessionStorage.getItem("restore-storage")) {
+          throw new DOMException("Simulated unavailable storage", "UnknownError");
+        }
+        return get.call(this, key);
+      };
+    });
+    await local.goto(page.url());
+    await expect(
+      local.getByText(/Draft recovery is unavailable in this browser/).first(),
+    ).toBeVisible();
+    await local.getByRole("button", { name: edit }).click();
+    const text = local.getByRole("textbox", { name: "Reasoning" });
+    await text.fill("Editing");
+    await local.evaluate(() => sessionStorage.setItem("restore-storage", "yes"));
+    await text.fill(localWriting);
+    await expect(local.getByText(/Your edits remain here. Save or discard/)).toBeVisible();
+    await expect(text).toHaveValue(localWriting);
+    await expect(page.getByRole("textbox", { name: "Reasoning" })).toHaveValue(peerWriting);
+
+    await local.getByRole("button", { name: action, exact: true }).click();
+    if (action === "Save recommendation") {
+      await expect(local.getByText(localWriting, { exact: true }).first()).toBeVisible();
+    }
+    await local.getByRole("button", { name: /Resume editing recommendation/ }).click();
+    await expect(text).toHaveValue(peerWriting);
+    await expect.poll(() => localRecovery(page)).toContain(peerWriting);
+    await local.close();
+  });
+}

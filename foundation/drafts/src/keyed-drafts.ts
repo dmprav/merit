@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { sameDraftValue } from "./same-draft-value";
 import { useDrafts } from "./use-drafts";
 
-type Stored<Draft, Baseline> = { value: Draft; baseline: Baseline };
+type Stored<Draft, Baseline> = { value: Draft; baseline: Baseline; mixedBasis?: true };
 
 type KeyedDraftContext<Draft, Baseline> = {
   ready: boolean;
@@ -57,6 +57,7 @@ export const createKeyedDrafts = <Draft, Baseline>(
                 ...current,
                 [key]: value
                   ? {
+                      ...(replaceBaseline ? undefined : current[key]),
                       value,
                       baseline: replaceBaseline ? baseline : (current[key]?.baseline ?? baseline),
                     }

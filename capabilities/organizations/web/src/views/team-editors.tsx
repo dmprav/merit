@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
@@ -211,12 +211,20 @@ export const EditForm = ({
   const { t, administrationItems, roleItems } = useAccessChoices();
   const allowed = memberActions(team.subject, member);
 
+  const [submitted, setSubmitted] = useState<Access>();
+  const currentAccess = useMemo(() => memberAccessValues(member), [member]);
   const { form, submission } = useForm<Access>({
-    defaultValues: draft ?? memberAccessValues(member),
-    syncValues: Boolean(draft),
+    defaultValues: draft ?? submitted ?? currentAccess,
+    syncValues: true,
     schema: useTranslatedSchema(teamAccess),
     onChange,
-    onSubmit: onSave,
+    onSubmit: async (values) => {
+      if (conflict) {
+        return t("errors.conflict");
+      }
+      setSubmitted(values);
+      return onSave(values).finally(() => setSubmitted(undefined));
+    },
     submitErrorMessage: t("errors.unavailable"),
   });
 

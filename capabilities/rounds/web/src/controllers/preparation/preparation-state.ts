@@ -124,6 +124,7 @@ export const hasPreparationChanges = (draft: PreparationDraft) =>
   );
 
 export const hasPreparationDraft = (draft: PreparationDraft) =>
+  Boolean(draft.mixedBasis) ||
   hasPreparationChanges(draft) ||
   (draft.section === "budget" && Boolean(draft.value.reason.trim()));
 
@@ -143,7 +144,7 @@ export const rebasePreparationDraft = <D extends PreparationDraft>(
   revision: number,
 ): D => {
   const latest = preparationDraft(draft.section, round, revision);
-  return { ...draft, revision, baseline: latest.baseline };
+  return { ...draft, revision, baseline: latest.baseline, mixedBasis: undefined };
 };
 
 export const draftChange = (draft: PreparationDraft): RoundChange => {

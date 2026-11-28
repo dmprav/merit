@@ -44,6 +44,9 @@ const preparePreparationFormDraft = ({
   updateDraft: (draft: PreparationDraft) => void;
   onAlreadyApplied: (draft: PreparationDraft) => void;
 }) => {
+  if (draft.mixedBasis) {
+    return { current: draft, problem: { status: "conflict" as const } };
+  }
   if (!hasPreparationChanges(draft)) {
     return null;
   }
@@ -291,7 +294,7 @@ export const useRoundPreparation = ({
 
   const keepDraft = (section: PreparationSection) => {
     const draft = draftFor(section);
-    if (draft && draft.revision !== data.state.revision) {
+    if (draft && (draft.mixedBasis || draft.revision !== data.state.revision)) {
       updateDraft(rebasePreparationDraft(draft, round, data.state.revision));
     }
     setError(null);

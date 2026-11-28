@@ -41,13 +41,15 @@ const show = () => {
   const setEdit =
     vi.fn<(key: string, value: SetStateAction<PreparationDraft | undefined>) => void>();
 
-  const page = (ready: boolean, stored = true) => (
+  let stored: Record<string, PreparationDraft | undefined> = {};
+
+  const page = (ready: boolean) => (
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
         <DraftContext
           value={{
             ready,
-            edits: ready && stored ? { "round/purpose": recovered } : {},
+            edits: stored,
 
             setEdit,
           }}
@@ -69,11 +71,20 @@ const show = () => {
   );
 
   const view = render(page(false));
+
+  const publish = (edits: typeof stored) => {
+    stored = edits;
+    view.rerender(page(true));
+  };
+
+  setEdit.mockImplementation((key, next) => {
+    publish({ ...stored, [key]: typeof next === "function" ? next(stored[key]) : next });
+  });
   return {
     data,
     setEdit,
-    recover: () => view.rerender(page(true)),
-    clear: () => view.rerender(page(true, false)),
+    recover: (draft: PreparationDraft = recovered) => publish({ "round/purpose": draft }),
+    clear: () => publish({}),
   };
 };
 
@@ -316,25 +327,32 @@ it("sends requireCurrentRevision on Undo while keeping ordinary quick saves last
   });
 });
 
-it("retains the submitted purpose when a peer clears it during a failed save", async () => {
-  const user = userEvent.setup();
-  const { data, setEdit, recover, clear } = show();
-  let resolve!: (value: { status: "unavailable" }) => void;
-  const promise = new Promise<{ status: "unavailable" }>((done) => {
-    resolve = done;
-  });
-  vi.mocked(data.save).mockReturnValue(promise);
-  recover();
-  await user.click(screen.getByRole("button", { name: "Continue editing purpose" }));
-  await user.click(screen.getByRole("button", { name: "Save changes" }));
-  await waitFor(() => expect(data.save).toHaveBeenCalledOnce());
-  clear();
-  expect(screen.getByRole("textbox", { name: "Purpose" })).toHaveValue("Unfinished purpose");
-  await act(async () => resolve({ status: "unavailable" }));
-  const restore = setEdit.mock.lastCall?.[1];
-  if (typeof restore !== "function") {
-    throw new Error("Expected a conditional draft restore");
-  }
-  expect(restore(undefined)).toMatchObject({ value: recovered.value, revision: 2 });
-  expect(restore(recovered)).toBe(recovered);
-});
+it.each([false, true])(
+  "resumes the preserved purpose after a failed save (later peer edit: %s)",
+  async (peerEdited) => {
+    const user = userEvent.setup();
+    const { data, recover, clear } = show();
+    let resolve!: (value: { status: "unavailable" }) => void;
+    const promise = new Promise<{ status: "unavailable" }>((done) => {
+      resolve = done;
+    });
+    vi.mocked(data.save).mockReturnValue(promise);
+    recover();
+    await user.click(screen.getByRole("button", { name: "Continue editing purpose" }));
+    await act(async () => {
+      screen.getByRole("button", { name: "Save changes" }).click();
+      await vi.waitFor(() => expect(data.save).toHaveBeenCalledOnce());
+    });
+    clear();
+    expect(screen.getByRole("textbox", { name: "Purpose" })).toHaveValue("Unfinished purpose");
+    const latestPurpose = peerEdited ? "A later purpose from another tab" : recovered.value.purpose;
+    if (peerEdited) {
+      recover({ ...recovered, value: { purpose: latestPurpose } });
+    }
+    await act(async () => resolve({ status: "unavailable" }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Continue editing purpose" }));
+    expect(screen.getByRole("textbox", { name: "Purpose" })).toHaveValue(latestPurpose);
+  },
+);

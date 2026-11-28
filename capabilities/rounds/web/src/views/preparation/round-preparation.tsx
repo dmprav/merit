@@ -173,7 +173,8 @@ export const RoundEditor = ({
   }
 
   const isConflict =
-    draft.revision !== preparation.revision && hasPreparationSectionConflict(draft, round);
+    draft.mixedBasis ||
+    (draft.revision !== preparation.revision && hasPreparationSectionConflict(draft, round));
 
   return (
     <>
@@ -194,6 +195,7 @@ export const RoundEditor = ({
           }
           isConflict={isConflict}
           isPending={preparation.pending}
+          saveError={preparationError(t, preparation.error, money)}
           beforeFields={
             isConflict && (
               <RoundConflictBanner

@@ -13,10 +13,15 @@ export const useDecision = (applicationKey: string, data: DecisionData) => {
   const [unchanged, setUnchanged] = useState(0);
   const draft = drafts[applicationKey];
   const baseline = { expectedRevision: data.revision };
-  const serverConflict = draft ? draft.baseline.expectedRevision !== data.revision : false;
+  const serverConflict = draft
+    ? draft.mixedBasis || draft.baseline.expectedRevision !== data.revision
+    : false;
   const conflict: DecisionConflict | null = serverConflict ? "record_changed" : null;
 
   const save = async (value: DecisionInput): Promise<DecisionFailure | null> => {
+    if (draft?.mixedBasis) {
+      return { status: "conflict" };
+    }
     try {
       const response = await data.save(value, draft?.baseline ?? baseline);
       if (response.status === "ok") {

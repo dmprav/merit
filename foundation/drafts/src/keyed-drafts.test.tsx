@@ -179,3 +179,30 @@ it("keeps an explicit revert after a failed write when a peer edited the same fi
     expect(other.result.current.value.drafts.a?.value.text).toBe("old");
   });
 });
+
+it("preserves both copies when retrying an unchanged first write that failed", async () => {
+  const local = mount();
+  const peer = mount();
+  await waitFor(() => expect(local.result.current.ready && peer.result.current.ready).toBe(true));
+  const baseline = { expectedRevision: 1 };
+  const localValue = { text: "Writing recovered after a failed save" };
+  const peerValue = { text: "Written elsewhere" };
+
+  const blocked = vi.spyOn(database.drafts, "put").mockRejectedValueOnce(new Error("Unavailable"));
+  try {
+    act(() => local.result.current.value.setDraft("a", localValue, baseline));
+    await waitFor(() => expect(local.result.current.status).toBe("unavailable"));
+  } finally {
+    blocked.mockRestore();
+  }
+  act(() => peer.result.current.value.setDraft("a", peerValue, baseline));
+  await waitFor(() => expect(peer.result.current.status).toBe("saved"));
+  act(() => local.result.current.value.setDraft("a", localValue, baseline));
+  await waitFor(() => expect(local.result.current.status).toBe("conflict"));
+  expect(local.result.current.value.drafts.a?.value).toEqual(localValue);
+  expect(peer.result.current.value.drafts.a?.value).toEqual(peerValue);
+
+  act(() => local.result.current.value.setDraft("a", undefined, baseline));
+  await waitFor(() => expect(local.result.current.status).toBe("saved"));
+  expect(local.result.current.value.drafts.a?.value).toEqual(peerValue);
+});

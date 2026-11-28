@@ -269,11 +269,7 @@ export class DraftStore<T> {
       );
       const result = await this.persistence.write(
         this.recovery.epoch,
-        writable.map((change) => ({
-          ...change,
-          ...(this.failedEdits.has(change.key) ? this.accumulateEdits(change) : {}),
-          token: this.recovery.tokens.get(change.key),
-        })),
+        writable.map((change) => this.writeWithToken(change)),
       );
       if (!this.isCleared()) {
         this.acceptWrite(writable, result);
@@ -286,15 +282,31 @@ export class DraftStore<T> {
     await this.finishWrite();
   }
 
+  private writeWithToken(change: DraftWrite): DraftWrite {
+    const token = this.recovery.tokens.get(change.key);
+    if (!this.failedEdits.has(change.key)) {
+      return { ...change, token };
+    }
+    const edits = this.accumulateEdits(change);
+    if (edits.previous === undefined) {
+      // An unchanged first write has no field delta. Compare its token so a collision
+      // preserves both the submitted writing in this tab and the unseen stored copy.
+      return { key: change.key, value: change.value, token };
+    }
+    return { ...change, ...edits, token };
+  }
+
   private accumulateEdits(change: DraftWrite) {
     const pending = this.failedEdits.get(change.key);
-    return {
-      previous: pending?.previous ?? change.previous ?? change.value,
-      editedFields: new Set([
-        ...(pending?.editedFields ?? []),
-        ...changedDraftFields(change.previous, change.value),
-      ]),
-    };
+    const editedFields = new Set([
+      ...(pending?.editedFields ?? []),
+      ...changedDraftFields(change.previous, change.value),
+    ]);
+    // Once the user edits a field after a failed seed, its displayed value supplies
+    // the baseline. An unchanged retry has no such evidence.
+    const previous =
+      pending && !editedFields.size ? pending.previous : (pending?.previous ?? change.previous);
+    return { previous, editedFields };
   }
 
   private retainFailedWrites(changes: DraftWrite[]) {

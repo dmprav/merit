@@ -156,6 +156,14 @@ it("accepts an already-applied access change only for the same membership and a 
   }));
   const { result, rerender } = show();
   expect(result.current.memberEditor(member).conflict).toBe(false);
+  Object.assign(draft, { expectedVersion: member.version, mixedBasis: true });
+  rerender({ scope: "account" });
+  expect(result.current.memberEditor(member).conflict).toBe(false);
+  draft.value.role = member.role === "reviewer" ? "member" : "reviewer";
+  rerender({ scope: "account" });
+  expect(result.current.memberEditor(member).conflict).toBe(true);
+  Object.assign(draft, { mixedBasis: undefined });
+  draft.value.role = member.role;
   draft.expectedVersion = member.version + 1;
   rerender({ scope: "account" });
   expect(result.current.memberEditor(member).conflict).toBe(true);

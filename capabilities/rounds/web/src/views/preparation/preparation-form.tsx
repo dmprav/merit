@@ -42,6 +42,7 @@ type FormProps = {
   afterFields?: ReactNode;
   isConflict?: boolean;
   isPending?: boolean;
+  saveError?: string | null;
   budgetPreviouslySet?: boolean;
 };
 
@@ -56,7 +57,7 @@ const usePreparationForm = <S extends FormSection>(
 ) => {
   const { t } = useTranslation("roundPreparation");
 
-  return useForm<PreparationValues[S]>({
+  const { form, submission } = useForm<PreparationValues[S]>({
     defaultValues: props.draft.value,
     syncValues: true,
     schema: useTranslatedSchema(schema),
@@ -67,6 +68,14 @@ const usePreparationForm = <S extends FormSection>(
         : props.onSave(buildDraft(value)),
     submitErrorMessage: t("preparation.saveError"),
   });
+  return {
+    form,
+    submission: {
+      ...submission,
+      isSubmitting: submission.isSubmitting || Boolean(props.isPending),
+      error: submission.error ?? props.saveError ?? null,
+    },
+  };
 };
 
 // Purpose shows no draft status. Other sections keep the status region mounted (null) so the
@@ -95,18 +104,16 @@ const PreparationFrame = ({
 }) => {
   const { t } = useTranslation("roundPreparation");
   const changed = hasPreparationDraft(draft);
-  const effectiveSubmission = isPending ? { ...submission, isSubmitting: true } : submission;
-
   return (
     <div className={styles.formFrame}>
       <Form
-        submission={effectiveSubmission}
+        submission={submission}
         label={t(`preparation.edit.${draft.section}`)}
         scrollFields={!inline}
         submitOnModEnter
         actions={
           <FormActions
-            submission={effectiveSubmission}
+            submission={submission}
             discard={
               changed && onDiscard
                 ? { label: t("preparation.discard"), onPress: onDiscard }
@@ -156,7 +163,7 @@ const PurposeForm = (props: SectionProps<"purpose">) => {
             multiline
             rows={10}
             autoFocus
-            isReadOnly={submission.isSubmitting || props.isPending}
+            isReadOnly={submission.isSubmitting}
             maxLength={roundPreparationLimits.purposeLength}
           />
         )}
@@ -198,10 +205,7 @@ const CriteriaForm = (props: SectionProps<"criteria">) => {
 
   return (
     <PreparationFrame {...props} submission={submission}>
-      <CriteriaFields
-        form={form}
-        isSubmitting={submission.isSubmitting || Boolean(props.isPending)}
-      />
+      <CriteriaFields form={form} isSubmitting={submission.isSubmitting} />
     </PreparationFrame>
   );
 };
@@ -263,7 +267,7 @@ const BudgetForm = (props: SectionProps<"budget">) => {
                 isHidden: !field.state.value.trim(),
               }}
               autoFocus
-              isReadOnly={submission.isSubmitting || props.isPending}
+              isReadOnly={submission.isSubmitting}
               maxLength={roundPreparationLimits.amountLength}
               placeholder={t("preparation.notSet")}
             />
@@ -288,7 +292,7 @@ const BudgetForm = (props: SectionProps<"budget">) => {
                       multiline
                       rows={3}
                       isRequired={reasonRequired}
-                      isReadOnly={submission.isSubmitting || props.isPending}
+                      isReadOnly={submission.isSubmitting}
                       maxLength={roundPreparationLimits.budgetReasonLength}
                     />
                   )}

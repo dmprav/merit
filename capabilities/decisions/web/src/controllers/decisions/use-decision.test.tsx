@@ -31,7 +31,7 @@ const setup = ({
   drafts = { application: { value: draft, baseline } },
   revision = 2,
 }: {
-  drafts?: Record<string, { value: DecisionDraft; baseline: typeof baseline }>;
+  drafts?: Record<string, { value: DecisionDraft; baseline: typeof baseline; mixedBasis?: true }>;
   revision?: number;
 } = {}) => {
   const save = vi.fn<DecisionData["save"]>();
@@ -180,4 +180,17 @@ it("updates the draft against the current revision", () => {
     { expectedRevision: 6 },
     false,
   );
+});
+
+it("requires reaffirmation when current decision fields came from different revisions", async () => {
+  const { result, save } = setup({
+    drafts: { application: { value: draft, baseline, mixedBasis: true } },
+  });
+  expect(result.current.conflict).toBe("record_changed");
+  await act(async () =>
+    expect(await result.current.save(decision)).toEqual({ status: "conflict" }),
+  );
+  expect(save).not.toHaveBeenCalled();
+  act(() => result.current.keepDraft());
+  expect(result.current.conflict).toBeNull();
 });

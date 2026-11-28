@@ -9,6 +9,7 @@ const format = {
   version: 1,
   syncFields: true,
   schema: z.object({
+    mixedBasis: z.literal(true).optional(),
     baseline: z.number(),
     value: z.object({ text: z.string(), optional: z.string().optional() }),
   }),
@@ -55,6 +56,16 @@ it("does not recreate a discarded draft or replace data written in an incompatib
   await database.drafts.update(["me", "notes", "note"], { version: 2, value: original });
   await expect(write(edited, original, firstToken)).rejects.toThrow("Unsupported draft format");
   expect((await database.drafts.get(["me", "notes", "note"]))?.version).toBe(2);
+});
+
+it("keeps a concurrent edit in the same draft lifetime after a first-write retry", async () => {
+  const { epoch } = await restoreDrafts("me", "notes", format);
+  // The retried first write compares tokens because it has no reliable prior value.
+  await writeDrafts("me", "notes", epoch, format, [{ key: "note", value: original }]);
+  await writeDrafts("me", "notes", epoch, format, [
+    { key: "note", value: edited, previous: original },
+  ]);
+  expect((await restoreDrafts("me", "notes", format)).drafts.note).toEqual(edited);
 });
 
 const start = async () => {
@@ -108,8 +119,9 @@ it("retains the stale basis on both sides of a race until the combined writing i
   const otherField = { ...reaffirmed, value: { ...reaffirmed.value, optional: "another edit" } };
   const mixed = await write(otherField, reaffirmed, current);
   const expectMixed = { baseline: 1, value: { text: "mine", optional: "another edit" } };
-  expect(await read()).toEqual(expectMixed);
-  await write({ ...expectMixed, baseline: 2 }, expectMixed, mixed);
+  const reviewed = { ...expectMixed, mixedBasis: true };
+  expect(await read()).toEqual(reviewed);
+  await write({ ...expectMixed, baseline: 2 }, reviewed, mixed);
   expect(await read()).toEqual({ ...expectMixed, baseline: 2 });
 });
 
@@ -118,4 +130,20 @@ it("clears a restored draft when its stored property order differs from its deco
   const saved = await write({ value: original.value, baseline: original.baseline });
   await write(undefined, original, saved);
   expect(await read()).toBeUndefined();
+});
+
+it("requires review when a current edit meets stored writing from an older basis", async () => {
+  const { write, read } = await start();
+  const token = await write(edited);
+  const current = { ...original, baseline: 2 };
+  const latest = { ...current, value: { ...current.value, optional: "current edit" } };
+  const mixed = await write(latest, current, token);
+  const merged = await read();
+  expect(merged).toEqual({
+    baseline: 2,
+    mixedBasis: true,
+    value: { text: "mine", optional: "current edit" },
+  });
+  await write({ ...latest, value: merged!.value }, merged, mixed);
+  expect(await read()).toEqual({ ...latest, value: merged!.value });
 });

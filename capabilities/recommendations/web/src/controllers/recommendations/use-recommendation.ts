@@ -27,12 +27,15 @@ export const useRecommendation = (
   const conflict: RecommendationConflict | null = draft
     ? draft.baseline.expectedApplicationVersion !== applicationVersion
       ? "basis_changed"
-      : draft.baseline.expectedRevision !== data.revision
+      : draft.mixedBasis || draft.baseline.expectedRevision !== data.revision
         ? "record_changed"
         : null
     : null;
 
   const save = async (value: Recommendation): Promise<RecommendationFailure | null> => {
+    if (draft?.mixedBasis) {
+      return { status: "conflict" };
+    }
     try {
       const response = await data.save(value, draft?.baseline ?? baseline);
       if (response.status === "ok") {

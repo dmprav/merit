@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
+import { seedDraftStorage } from "@merit/drafts/testing";
 import { fromMinorUnits } from "@merit/money";
 import type { Recommendation } from "@merit/recommendations/domain";
 
@@ -92,7 +93,7 @@ it("saves a recommendation without a retained draft against the current revision
   });
 });
 
-const renderStoredRecommendation = async (storageScope: string) => {
+const renderStoredRecommendation = async (storageScope: string, seed = true) => {
   const save = vi.fn<RecommendationData["save"]>().mockResolvedValue({ status: "ok" });
 
   const Store = ({ children }: { children: ReactNode }) => (
@@ -104,7 +105,9 @@ const renderStoredRecommendation = async (storageScope: string) => {
     { initialProps: { revision: 5, version: applicationVersion }, wrapper: Store },
   );
   await waitFor(() => expect(hook.result.current.ready).toBe(true));
-  act(() => hook.result.current.updateDraft(draft));
+  if (seed) {
+    act(() => hook.result.current.updateDraft(draft));
+  }
   return { ...hook, save };
 };
 
@@ -161,4 +164,28 @@ it("replaces the draft with the displayed saved recommendation on its current ba
 
   expect(result.current.conflict).toBeNull();
   expect(result.current.draft).toEqual(latest);
+});
+
+it("requires reaffirmation of a restored mixed draft even on the current revision", async () => {
+  const scope = "mixed-current-recommendation";
+  const current = { expectedRevision: 5, expectedApplicationVersion: 1 };
+  await seedDraftStorage(scope, "recommendations", {
+    application: { baseline: current, value: draft, mixedBasis: true },
+  });
+  const first = await renderStoredRecommendation(scope, false);
+  expect(first.result.current.conflict).toBe("record_changed");
+  await act(async () =>
+    expect(await first.result.current.save(recommendation)).toEqual({ status: "conflict" }),
+  );
+  expect(first.save).not.toHaveBeenCalled();
+
+  act(() => first.result.current.keepDraft());
+  expect(first.result.current.conflict).toBeNull();
+  first.unmount();
+
+  const reopened = await renderStoredRecommendation(scope, false);
+  expect(reopened.result.current.draft).toEqual(draft);
+  expect(reopened.result.current.conflict).toBeNull();
+  await act(async () => expect(await reopened.result.current.save(recommendation)).toBeNull());
+  expect(reopened.save).toHaveBeenCalledExactlyOnceWith(recommendation, current);
 });

@@ -92,16 +92,25 @@ const clearReviewedCopy = <T>(
   };
 };
 
+const writeReviewedToken = (
+  current: StoredDraft | undefined,
+  change: DraftWrite,
+  syncFields?: boolean,
+) => {
+  if (current?.token !== change.token) {
+    return change.value === undefined ? "skip" : "conflict";
+  }
+  const token = syncFields && change.value !== undefined ? nextToken(current) : crypto.randomUUID();
+  return { value: change.value, token };
+};
+
 const prepareWrite = <T>(
   current: StoredDraft | undefined,
   change: DraftWrite,
   format: DraftFormat<T>,
 ) => {
   if (!("previous" in change)) {
-    if (current?.token !== change.token) {
-      return change.value === undefined ? "skip" : "conflict";
-    }
-    return { value: change.value, token: crypto.randomUUID() };
+    return writeReviewedToken(current, change, format.syncFields);
   }
   if (change.value === undefined) {
     return clearReviewedCopy(current, change, format);

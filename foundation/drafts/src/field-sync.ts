@@ -43,11 +43,12 @@ export const mergeDraftFields = (
   const { value: _storedFields, ...storedBaseline } = stored;
   return {
     value: { ...(mixedBasis ? storedBaseline : nextBaseline), value: fields },
-    mixedBasis: mixedBasis || !sameDraftValue(storedBaseline, nextBaseline),
+    mixedBasis:
+      mixedBasis || Boolean(next.mixedBasis) || !sameDraftValue(storedBaseline, nextBaseline),
   };
 };
 
-const isEnvelope = (item: unknown): item is { value: Record<string, unknown> } =>
+const isEnvelope = (item: unknown): item is { value: Record<string, unknown>; mixedBasis?: true } =>
   typeof item === "object" &&
   item !== null &&
   "value" in item &&
