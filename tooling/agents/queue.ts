@@ -536,7 +536,12 @@ const rejectIssue = (
   );
   const recorded = issue.comments.some((existing) => existing.body.trim() === comment.trim());
   if (reopened && recorded) {
-    // The maintainer reopened an issue this sweep already rejected for this pull request.
+    // The maintainer reopened an issue this sweep already rejected for this pull request. It stays
+    // open, but a rejection that failed to release it left `agent:in-progress`, which would block
+    // dispatch and count against the pilot cap.
+    if (apply) {
+      client.removeLabel(issue.number, AGENT_LABELS.inProgress);
+    }
     return;
   }
   if (apply) {
@@ -619,7 +624,8 @@ const settleUncoveredIssue = (
  * released so `ready` lists it again. One with no dispatch marker is only reported. A rejected
  * issue that closed but kept `agent:in-progress`, because a sweep stopped after closing it, loses
  * the label. A rejected issue the maintainer reopened (`state_reason` `reopened`) that already holds
- * the rejection comment for that pull request is not rejected again. Without `apply`, only reports
+ * the rejection comment for that pull request is not rejected again; it stays open and only loses
+ * `agent:in-progress`. Without `apply`, only reports
  * what it would do.
  */
 export const sweepDispatches = (

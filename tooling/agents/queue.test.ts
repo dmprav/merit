@@ -408,6 +408,7 @@ type FakeItem = {
   title?: string;
   body?: string;
   state?: "open" | "closed";
+  stateReason?: string | null;
   labels?: string[];
   isPullRequest?: boolean;
   comments?: IssueComment[];
@@ -440,13 +441,20 @@ type FakePull = {
 const fakeRepository = (
   items: FakeItem[],
   pulls: Record<number, FakePull> = {},
-): { client: GitHubRestClient; writes: string[]; reads: string[] } => {
+): {
+  client: GitHubRestClient;
+  writes: string[];
+  reads: string[];
+  /** Reopens an issue as the maintainer would, outside the client. */
+  reopen: (number: number) => void;
+} => {
   const writes: string[] = [];
   const reads: string[] = [];
   const store = items.map((entry) => ({
     title: `Item ${entry.number}`,
     body: "",
     state: "open" as "open" | "closed",
+    stateReason: null as string | null,
     labels: [] as string[],
     isPullRequest: false,
     comments: [] as IssueComment[],
@@ -482,6 +490,7 @@ const fakeRepository = (
     labels: entry.labels,
     commentCount: entry.comments.length,
     isPullRequest: entry.isPullRequest,
+    stateReason: entry.stateReason,
   });
 
   const client: Partial<GitHubRestClient> = {
@@ -566,7 +575,12 @@ const fakeRepository = (
       find(number).state = "closed";
     },
   };
-  return { client: guarded(client), writes, reads };
+
+  const reopen = (number: number) => {
+    Object.assign(find(number), { state: "open", stateReason: "reopened" });
+  };
+
+  return { client: guarded(client), writes, reads, reopen };
 };
 
 /** Fails the test on any operation the fake does not implement, instead of returning undefined. */
@@ -1163,7 +1177,33 @@ describe("sweepDispatches", () => {
     });
 
     expect(sweepDispatches(reopened, { apply: true, nowMs: NOW }).rejected).toEqual([]);
-    expect(writes).toEqual([]);
+    expect(writes).toEqual(["unlabel 11 agent:in-progress"]);
+  });
+
+  test("releases a reopened rejection whose sweep failed to remove agent:in-progress", () => {
+    const { client, writes, reopen } = fakeRepository(
+      [inProgress(11, [dispatchComment(5)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    let unlabelFails = true;
+    const flaky = guarded({
+      ...client,
+      removeLabel: (number, label) => {
+        if (unlabelFails) {
+          throw new Error("unlabel failed");
+        }
+        client.removeLabel(number, label);
+      },
+    });
+    expect(() => sweepDispatches(flaky, { apply: true, nowMs: NOW })).toThrow("unlabel failed");
+
+    reopen(11);
+    unlabelFails = false;
+    expect(sweepDispatches(flaky, { apply: true, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes.slice(3)).toEqual(["unlabel 11 agent:in-progress"]);
+    const issue = client.getIssue(11);
+    expect(issue.state).toBe("open");
+    expect(issue.labels).not.toContain(AGENT_LABELS.inProgress);
   });
 
   test("a dry run skips a reopened rejection as an applied sweep would", () => {
