@@ -93,6 +93,26 @@ export type StateChange<T> = {
 };
 
 /**
+ * Points the state branch at `commit`, creating it when `head` is null. Returns false when another
+ * writer moved the branch first. When the request fails without an answer, the branch is read back:
+ * if it already points at `commit`, the write landed and its response was lost, so it counts.
+ */
+const moveBranch = (ports: StatePorts, head: string | null, commit: string): boolean => {
+  try {
+    const outcome =
+      head === null
+        ? ports.stateBranch.createBranch(SCOUT_STATE_BRANCH, commit)
+        : ports.stateBranch.fastForwardBranch(SCOUT_STATE_BRANCH, commit);
+    return outcome === "created" || outcome === "updated";
+  } catch (error) {
+    if (ports.stateBranch.getBranchHead(SCOUT_STATE_BRANCH) === commit) {
+      return true;
+    }
+    throw error;
+  }
+};
+
+/**
  * Changes the state by compare-and-swap. Each attempt reads the state at one commit, computes the
  * change from that state alone, commits the new file with that commit as its parent, and moves the
  * branch with a fast-forward-only update. GitHub refuses the update when anyone committed after the
@@ -122,11 +142,7 @@ export const updateScoutState = <T>(
       message: `chore(scout): ${verb} ${Object.keys(cursors).toSorted().join(", ")}`,
       parent: head,
     });
-    const outcome =
-      head === null
-        ? ports.stateBranch.createBranch(SCOUT_STATE_BRANCH, commit)
-        : ports.stateBranch.fastForwardBranch(SCOUT_STATE_BRANCH, commit);
-    if (outcome === "created" || outcome === "updated") {
+    if (moveBranch(ports, head, commit)) {
       return result;
     }
     if (attempt < MAX_STATE_WRITE_ATTEMPTS) {
