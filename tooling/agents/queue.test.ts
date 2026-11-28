@@ -444,7 +444,7 @@ const fakeRepository = (
   const store = items.map((entry) => ({
     title: `Item ${entry.number}`,
     body: "",
-    state: "open" as const,
+    state: "open" as "open" | "closed",
     labels: [] as string[],
     isPullRequest: false,
     comments: [] as IssueComment[],
@@ -540,12 +540,19 @@ const fakeRepository = (
     },
     addLabels: (number, labels) => {
       writes.push(`label ${number} ${labels.join(",")}`);
+      const entry = store.find((candidate) => candidate.number === number);
+      entry?.labels.push(...labels.filter((label) => !entry.labels.includes(label)));
     },
     removeLabel: (number, label) => {
       writes.push(`unlabel ${number} ${label}`);
+      const entry = store.find((candidate) => candidate.number === number);
+      if (entry) {
+        entry.labels = entry.labels.filter((existing) => existing !== label);
+      }
     },
     closeIssueAsNotPlanned: (number) => {
       writes.push(`close ${number} not_planned`);
+      find(number).state = "closed";
     },
   };
   return { client: guarded(client), writes, reads };
@@ -739,7 +746,10 @@ describe("sweepDispatches", () => {
       rejected: [{ number: 11, pullRequest: 50, reason: "Not worth the churn." }],
       unmarked: [],
     });
-    expect(reads).toEqual([`listClosedIssues agent:pr since ${hoursAgo(5)}`]);
+    expect(reads).toEqual([
+      `listClosedIssues agent:in-progress since ${hoursAgo(7 * 24)}`,
+      `listClosedIssues agent:pr since ${hoursAgo(5)}`,
+    ]);
     expect(writes).toEqual([
       "label 11 wontfix",
       `comment 11 ${agentText("Not worth the churn.\n\nPull request #50 was closed without merging.")}`,
@@ -901,6 +911,39 @@ describe("sweepDispatches", () => {
 
     expect(sweepDispatches(raced, { apply: true, nowMs: NOW }).rejected).toEqual([]);
     expect(writes).toEqual([]);
+  });
+
+  test("releases a rejected issue on the next sweep when the last one stopped after closing it", () => {
+    const { client, writes } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(5)]),
+        closedPr(50, "Closes #11"),
+        // Closed without a rejection: a merged issue keeps its label, as before.
+        { number: 12, state: "closed", labels: [AGENT_LABELS.inProgress] },
+      ],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    let unlabelFails = true;
+    const flaky = guarded({
+      ...client,
+      removeLabel: (number, label) => {
+        if (unlabelFails) {
+          throw new Error("unlabel failed");
+        }
+        client.removeLabel(number, label);
+      },
+    });
+
+    expect(() => sweepDispatches(flaky, { apply: true, nowMs: NOW })).toThrow("unlabel failed");
+    expect(writes).toEqual([
+      "label 11 wontfix",
+      `comment 11 ${agentText("Closed without merging (pull request #50).")}`,
+      "close 11 not_planned",
+    ]);
+
+    unlabelFails = false;
+    expect(sweepDispatches(flaky, { apply: true, nowMs: NOW })).toMatchObject({ rejected: [] });
+    expect(writes.slice(3)).toEqual(["unlabel 11 agent:in-progress"]);
   });
 
   test("does not post the rejection comment twice after an interrupted sweep", () => {

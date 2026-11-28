@@ -23,7 +23,7 @@ import {
   type RestCommitStatus,
 } from "./github.ts";
 import { classifyProposalTier } from "./proposal.ts";
-import { areaForPath, MS_PER_HOUR } from "./scout/runs.ts";
+import { areaForPath, MS_PER_DAY, MS_PER_HOUR } from "./scout/runs.ts";
 import { extractLatestTrustedRejectionReason } from "./scout/tracked-issues.ts";
 
 /** Open `agent:pr` pull requests, plus sessions yet to open one, that the pilot allows at once. */
@@ -316,6 +316,23 @@ export type SweepReport = {
 
 const CLOSED_WITHOUT_MERGE = "Closed without merging";
 
+/** How far back a sweep looks for rejected issues that closed still labeled `agent:in-progress`. */
+const CLOSED_IN_PROGRESS_LOOKBACK_MS = 7 * MS_PER_DAY;
+
+/**
+ * Finishes rejections that closed an issue but failed to release it: a rejected (`wontfix`) issue
+ * closed within the lookback that still carries `agent:in-progress` loses it. Later sweeps list only
+ * open issues, so without this the label would stay.
+ */
+const releaseClosedRejections = (client: GitHubRestClient, nowMs: number): void => {
+  const since = new Date(nowMs - CLOSED_IN_PROGRESS_LOOKBACK_MS).toISOString();
+  for (const issue of notPullRequests(client.listClosedIssues(AGENT_LABELS.inProgress, since))) {
+    if (issue.labels.includes(AGENT_LABELS.wontfix)) {
+      client.removeLabel(issue.number, AGENT_LABELS.inProgress);
+    }
+  }
+};
+
 type InProgressIssue = {
   number: number;
   takenAtMs: number | null;
@@ -462,13 +479,17 @@ const settleUncoveredIssue = (
  * comment as its reason, closed as not planned, and only then released from `agent:in-progress`,
  * so an interrupted sweep leaves an issue the next sweep finishes. An in-progress issue with no
  * open pull request linking it, whose latest dispatch is older than `DISPATCH_TIMEOUT_HOURS`, is
- * released so `ready` lists it again. One with no dispatch marker is only reported. Without
- * `apply`, only reports what it would do.
+ * released so `ready` lists it again. One with no dispatch marker is only reported. A rejected
+ * issue that closed but kept `agent:in-progress`, because a sweep stopped after closing it, loses
+ * the label. Without `apply`, only reports what it would do.
  */
 export const sweepDispatches = (
   client: GitHubRestClient,
   { apply, nowMs }: { apply: boolean; nowMs: number },
 ): SweepReport => {
+  if (apply) {
+    releaseClosedRejections(client, nowMs);
+  }
   const inProgress = loadInProgressIssues(client);
   const report: SweepReport = { applied: apply, released: [], rejected: [], unmarked: [] };
   if (inProgress.length === 0) {

@@ -18,7 +18,8 @@ with `create_session` in this session's environment.
    never opened a pull request, and closes an issue whose pull request was closed
    without merging, as not planned with the maintainer's reason; a pull request
    closed in the last five minutes waits for a later sweep, so a reason posted just
-   after closing is the one recorded. It lists, as
+   after closing is the one recorded, and a rejected issue a failed sweep closed but
+   left labeled `agent:in-progress` loses the label. It lists, as
    `unmarked`, issues labeled `agent:in-progress` that carry no dispatch marker; it
    leaves them alone, so name them in the final summary for the maintainer. If
    `sweep` fails, carry on with the later steps, because the next check repeats it,
