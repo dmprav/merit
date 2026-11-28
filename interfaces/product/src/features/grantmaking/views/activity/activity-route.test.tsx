@@ -1,4 +1,4 @@
-import "../../../../../tests/local-request-cookies";
+import "@merit/test-support/ui/start-request-cookies";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

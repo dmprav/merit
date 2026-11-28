@@ -38,6 +38,8 @@
   "supportEntry": [
     // The release image starts its HTTP server through app/runtime/start.
     "app/scripts/serve.ts",
+    // Node resolves this worker through the application package import map.
+    "app/src/server/application-pdfs/validate.worker.ts",
     "app/tests/browser/workspace.playwright.config.ts",
     // The MCP eval CLI supplies its Vitest config and suite explicitly.
     "app/vitest.eval.config.ts",
@@ -59,6 +61,8 @@
     "app/src/worker/workflows.workflow.ts",
     // Stylelint loads this plugin from a path in stylelint.config.mjs.
     "tooling/stylelint/icon-size.mjs",
+    // Agent runbooks and the pruning workflow run these CLIs by path.
+    "tooling/agents/{scout,proposal,queue,prune-verifications}.ts",
     // Checkly discovers config and synthetic checks by file pattern.
     "tooling/checkly/checkly.config.ts",
     "tooling/checkly/tests/**/*.check.ts",

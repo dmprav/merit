@@ -1,16 +1,17 @@
-import { useEffect, useState } from "react";
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getCookie } from "@tanstack/react-start/server";
 import { useTranslation } from "react-i18next";
 
-import { localPersona, readLocalPersonCookie } from "@merit/auth/local-personas";
+import { localPersona, localPersonCookie, readLocalPersonCookie } from "@merit/auth/local-personas";
 import { ApplicationAccount } from "@merit/ui/application-shell";
+
+const readPerson = createIsomorphicFn()
+  .server(() => getCookie(localPersonCookie))
+  .client(() => readLocalPersonCookie(document.cookie));
 
 export const LocalAccount = () => {
   const { t } = useTranslation("common");
-  const [name, setName] = useState<string | null>(null);
-
-  useEffect(() => {
-    setName(localPersona(readLocalPersonCookie(document.cookie)).name);
-  }, []);
+  const { name } = localPersona(readPerson());
 
   return (
     <ApplicationAccount

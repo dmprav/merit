@@ -21,7 +21,7 @@ const AuthenticatedAccount = () => {
           ? user.fullName ||
             user.username ||
             user.primaryEmailAddress?.emailAddress ||
-            t("accountMenu")
+            t("defaultAccountName")
           : null
       }
       loadingLabel={t("loadingAccount")}

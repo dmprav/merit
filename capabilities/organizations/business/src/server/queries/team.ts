@@ -3,6 +3,7 @@ import { z } from "zod";
 import { permits } from "@merit/access";
 import { readAuditHistory } from "@merit/audit/server/read";
 import type { Database, Transaction } from "@merit/db";
+import { pageOf } from "@merit/db/paging";
 
 import type { Team } from "../../api/queries";
 import * as persistence from "../persistence/queries/team";
@@ -52,12 +53,8 @@ export const readMemberPage = (
   readWorkspace(db, actor, input.workspaceSlug, async (tx) => {
     const { organization } = await workspace(tx, input.workspaceSlug, actor);
     const rows = await persistence.readMembers(tx, organization.id, input);
-    const members = rows.slice(0, input.limit);
-    const last = members.at(-1);
-    return {
-      members,
-      nextCursor: rows.length > input.limit && last ? last.membershipId : null,
-    };
+    const { entries: members, next } = pageOf(rows, input.limit, (row) => row.membershipId);
+    return { members, nextCursor: next };
   });
 
 export const readInvitationPage = (
@@ -71,11 +68,9 @@ export const readInvitationPage = (
       fail("forbidden");
     }
     const rows = await persistence.readPendingInvitations(tx, organization.id, input);
-    const invitations = rows
-      .slice(0, input.limit)
-      .map((row) => ({ ...row, expiresAt: row.expiresAt.toISOString() }));
-    const last = invitations.at(-1);
-    return { invitations, nextCursor: rows.length > input.limit && last ? last.id : null };
+    const { entries, next } = pageOf(rows, input.limit, (row) => row.id);
+    const invitations = entries.map((row) => ({ ...row, expiresAt: row.expiresAt.toISOString() }));
+    return { invitations, nextCursor: next };
   });
 
 export const readHistoryPage = (

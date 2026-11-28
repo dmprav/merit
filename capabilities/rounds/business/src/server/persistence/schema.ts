@@ -37,7 +37,7 @@ export const fundingRounds = pgTable(
     managerName: text("manager_name").notNull(),
     title: text().notNull(),
     purpose: text().notNull(),
-    currency: text().notNull().default("EUR"),
+    currency: text().$type<"EUR">().notNull().default("EUR"),
     budgetEstablished: boolean("budget_established").notNull().default(false),
     budgetMinorUnits: moneyMinorUnits("budget_minor_units"),
     meetingDate: date("meeting_date"),
