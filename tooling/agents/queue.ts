@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { z } from "zod";
@@ -8,41 +7,48 @@ import { REPO_ROOT } from "../paths.ts";
 import {
   AGENT_LABELS,
   extractLinkedIssueNumbers,
+  findAppliedMigrationEdits,
+  parseProposalMarker,
   TRUSTED_AUTHOR_ASSOCIATIONS,
   type IssueCommentRecord,
 } from "../verification/agent-policy.ts";
+import { readChangedFiles, type ChangedFile } from "../verification/verification-record.ts";
 import {
   createGitHubRestClient,
   type GitHubRestClient,
   type RestCheckRun,
   type RestCommitStatus,
-  type RestPullReviewComment,
 } from "./github.ts";
+import { classifyProposalTier } from "./proposal.ts";
+import { areaForPath, MS_PER_HOUR } from "./scout/runs.ts";
+import { extractLatestTrustedRejectionReason } from "./scout/tracked-issues.ts";
 
-export const MAX_OPEN_AGENT_PRS = 2;
-export const MAX_SHEPHERD_ROUNDS = 2;
-export const CLAIM_TTL_MS = 2 * 60 * 60 * 1000;
-export const ADDRESSED_THREAD_MARKER = "<!-- merit-addressed -->";
+/** Open `agent:pr` pull requests, plus sessions yet to open one, that the pilot allows at once. */
+export const MAX_OPEN_AGENT_PRS = 5;
 
-const CLAIM_MARKER_PATTERN = /<!--\s*merit-claim:\s*(\{[\s\S]*?\})\s*-->/;
-const AGENT_PR_MARKER_PATTERN = /<!--\s*merit-agent:\s*(\{[\s\S]*?\})\s*-->/;
+/**
+ * How long a dispatched issue may go without an open pull request, and a pull request without a
+ * new head commit, before the dispatcher treats its session as gone.
+ */
+export const DISPATCH_TIMEOUT_HOURS = 6;
 
-export const claimMarkerSchema = z.object({
-  runId: z.string().min(1),
-  claimedAt: z.string().min(10),
-  expiresAt: z.string().min(10),
-});
+const DISPATCH_TIMEOUT_MS = DISPATCH_TIMEOUT_HOURS * MS_PER_HOUR;
 
-export type ClaimMarker = z.infer<typeof claimMarkerSchema>;
+const DISPATCH_MARKER_PATTERN = /<!--\s*merit-dispatch:\s*(\{[\s\S]*?\})\s*-->/;
 
-export const agentPrStateSchema = z.object({
-  issueNumber: z.number().int().positive().optional(),
-  shepherdRounds: z.number().int().min(0).default(0),
-  lastHeadSha: z.string().min(7).optional(),
-  flakeReruns: z.number().int().min(0).default(0),
-});
+const dispatchMarkerSchema = z.object({ takenAt: z.string().min(10) });
 
-export type AgentPrState = z.infer<typeof agentPrStateSchema>;
+/** The check that aggregates every required CI job on a pull request. */
+const VERIFY_CHECK_NAME = "verify";
+
+/** Labels that keep an `agent:ready` issue from being dispatched. */
+const NOT_DISPATCHABLE_LABELS = [
+  AGENT_LABELS.inProgress,
+  AGENT_LABELS.needsHuman,
+  AGENT_LABELS.design,
+  AGENT_LABELS.proposed,
+  AGENT_LABELS.wontfix,
+] as const;
 
 export type PrCheckStatus = {
   name: string;
@@ -58,195 +64,36 @@ export type RawStatusCheckEntry = {
   conclusion?: string | null;
 };
 
-export type ReviewThreadSummary = {
-  id: string;
-  path: string;
-  line: number | null;
-  author: string;
-  body: string;
-};
-
-export type FailedVerifyRun = {
-  databaseId: number;
-  attempt: number;
-};
-
-export type OpenAgentPr = {
+/** What the dispatcher reads of an issue or pull request from a label listing. */
+type ListedItem = {
   number: number;
   title: string;
   body: string;
-  headRefName: string;
-  headSha: string;
-  isDraft: boolean;
-  /** Whether a trusted `merit-agent` state comment has been recorded on the PR. */
-  stateInitialized: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-  labels: string[];
-  checks: PrCheckStatus[];
-  unresolvedThreads: ReviewThreadSummary[];
-  state: AgentPrState;
-  failedVerifyRun?: FailedVerifyRun | null;
+  labels: readonly string[];
 };
 
-export type ReadyIssueCandidate = {
-  number: number;
-  title: string;
-  labels: string[];
-  comments: IssueCommentRecord[];
-};
+export const formatDispatchComment = (takenAtMs: number): string =>
+  `Dispatched to a work session.\n\n<!-- merit-dispatch: ${JSON.stringify({ takenAt: new Date(takenAtMs).toISOString() })} -->`;
 
-export type QueueWorkOrder =
-  | {
-      kind: "rerun_flake";
-      prNumber: number;
-      runId: number;
-      headRefName: string;
-      headSha: string;
-      failedChecks: string[];
-      state: AgentPrState;
-    }
-  | {
-      kind: "escalate";
-      prNumber: number;
-      headRefName: string;
-      reason: string;
-      failedChecks: string[];
-      unresolvedThreadCount: number;
-    }
-  | {
-      kind: "shepherd";
-      prNumber: number;
-      headRefName: string;
-      headSha: string;
-      issueNumber: number | null;
-      nextRound: number;
-      failedChecks: string[];
-      unresolvedThreads: ReviewThreadSummary[];
-    }
-  | {
-      kind: "implement";
-      issueNumber: number;
-      title: string;
-      branchSuggestion: string;
-    }
-  | {
-      kind: "idle";
-      reason: "wip_limit_reached" | "no_work" | "waiting_for_checks";
-      openAgentPrCount: number;
-    };
-
-/**
- * Yields each valid `pattern` marker, in comment order, from comments written by trusted repository
- * authors. Markers from other commenters, or whose JSON does not satisfy `schema`, are skipped.
- */
-const trustedMarkers = function* <T extends z.ZodType>(
-  comments: readonly IssueCommentRecord[],
-  pattern: RegExp,
-  schema: T,
-): Generator<z.output<T>> {
-  for (const comment of comments) {
-    if (!TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation)) {
-      continue;
-    }
-    const raw = pattern.exec(comment.body)?.[1];
+/** The latest `takenAt` of any dispatch marker a trusted repository author wrote, or null. */
+export const latestDispatchMs = (comments: readonly IssueCommentRecord[]): number | null => {
+  const times = comments.flatMap((comment) => {
+    const raw = TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation)
+      ? DISPATCH_MARKER_PATTERN.exec(comment.body)?.[1]
+      : undefined;
     if (!raw) {
-      continue;
+      return [];
     }
-    let json: unknown;
     try {
-      json = JSON.parse(raw);
+      const parsed = dispatchMarkerSchema.safeParse(JSON.parse(raw));
+      const takenAtMs = parsed.success ? Date.parse(parsed.data.takenAt) : Number.NaN;
+      return Number.isNaN(takenAtMs) ? [] : [takenAtMs];
     } catch {
-      continue;
+      return [];
     }
-    const parsed = schema.safeParse(json);
-    if (parsed.success) {
-      yield parsed.data;
-    }
-  }
-};
-
-export const formatClaimComment = (claim: ClaimMarker): string =>
-  `Claimed for autonomous implementation until ${claim.expiresAt}.\n\n<!-- merit-claim: ${JSON.stringify(claim)} -->`;
-
-export const formatAddressedReplyBody = (summary: string): string => {
-  const trimmed = summary.trim();
-  if (trimmed.includes(ADDRESSED_THREAD_MARKER)) {
-    return trimmed;
-  }
-  return `${trimmed}\n\n${ADDRESSED_THREAD_MARKER}`;
-};
-
-/** Returns the runId of the earliest active claim from a trusted repo author, clamping TTL to `claimedAt + CLAIM_TTL_MS`. */
-export const findEarliestActiveClaimRunId = (
-  comments: readonly IssueCommentRecord[],
-  nowMs: number,
-): string | null => {
-  const latestExpiryByRunId = new Map<string, number>();
-  for (const marker of trustedMarkers(comments, CLAIM_MARKER_PATTERN, claimMarkerSchema)) {
-    const claimedMs = Date.parse(marker.claimedAt);
-    const expiresMs = Date.parse(marker.expiresAt);
-    if (Number.isNaN(claimedMs) || Number.isNaN(expiresMs)) {
-      continue;
-    }
-    const clampedExpiryMs = Math.min(expiresMs, claimedMs + CLAIM_TTL_MS);
-    const previous = latestExpiryByRunId.get(marker.runId) ?? 0;
-    if (clampedExpiryMs > previous) {
-      latestExpiryByRunId.set(marker.runId, clampedExpiryMs);
-    }
-  }
-  for (const [runId, expiryMs] of latestExpiryByRunId) {
-    if (expiryMs > nowMs) {
-      return runId;
-    }
-  }
-  return null;
-};
-
-/** Checks for an active claim from a trusted repo author, clamping TTL to `claimedAt + CLAIM_TTL_MS`. */
-export const hasActiveClaim = (comments: readonly IssueCommentRecord[], nowMs: number): boolean =>
-  findEarliestActiveClaimRunId(comments, nowMs) !== null;
-
-/** Returns true when a draft or uninitialized `agent:pr` has been stranded longer than `CLAIM_TTL_MS`. */
-export const isStaleDraftPr = (pr: OpenAgentPr, nowMs: number): boolean => {
-  const pendingInit = pr.isDraft || !pr.stateInitialized;
-  if (!pendingInit || pr.labels.includes(AGENT_LABELS.needsHuman)) {
-    return false;
-  }
-  const referenceTimestamp = pr.isDraft ? pr.updatedAt : (pr.createdAt ?? pr.updatedAt);
-  if (!referenceTimestamp) {
-    return false;
-  }
-  const referenceMs = Date.parse(referenceTimestamp);
-  return Number.isFinite(referenceMs) && nowMs - referenceMs >= CLAIM_TTL_MS;
-};
-
-/** Returns true when a PR has at least one valid `merit-agent` state comment from a trusted writer. */
-export const hasAgentPrState = (comments: readonly IssueCommentRecord[]): boolean =>
-  !trustedMarkers(comments, AGENT_PR_MARKER_PATTERN, agentPrStateSchema).next().done;
-
-/** Parses the latest agent state comment authored by a trusted repository writer. */
-export const parseAgentPrState = (comments: readonly IssueCommentRecord[]): AgentPrState =>
-  [...trustedMarkers(comments, AGENT_PR_MARKER_PATTERN, agentPrStateSchema)].at(-1) ?? {
-    shepherdRounds: 0,
-    flakeReruns: 0,
-  };
-
-export const mergeAgentPrState = (
-  previous: AgentPrState,
-  updates: Partial<AgentPrState>,
-): AgentPrState =>
-  agentPrStateSchema.parse({
-    ...previous,
-    ...updates,
-    shepherdRounds: Math.max(
-      previous.shepherdRounds,
-      updates.shepherdRounds ?? previous.shepherdRounds,
-    ),
   });
-
-export const formatAgentPrStateComment = (state: AgentPrState): string =>
-  `Agent status: shepherd rounds ${state.shepherdRounds}/${MAX_SHEPHERD_ROUNDS}.\n\n<!-- merit-agent: ${JSON.stringify(state)} -->`;
+  return times.length > 0 ? Math.max(...times) : null;
+};
 
 export const normalizeStatusCheckRollup = (
   rollup: readonly RawStatusCheckEntry[] | null | undefined,
@@ -300,319 +147,406 @@ export const normalizeRestChecks = ({
   return normalizeStatusCheckRollup(entries);
 };
 
-/** Groups PR review comments into threads keyed by their root comment, each in comment order. */
-const groupReviewThreads = (
-  comments: readonly RestPullReviewComment[],
-): RestPullReviewComment[][] => {
-  const threadsByRootId = new Map<number, RestPullReviewComment[]>();
-  for (const comment of [...comments].sort((a, b) => a.id - b.id)) {
-    const rootId = comment.in_reply_to_id ?? comment.id;
-    const thread = threadsByRootId.get(rootId) ?? [];
-    thread.push(comment);
-    threadsByRootId.set(rootId, thread);
-  }
-  return [...threadsByRootId.values()];
-};
-
-const isTrustedAddressedReply = (comment: RestPullReviewComment) =>
-  TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.author_association) &&
-  comment.body.includes(ADDRESSED_THREAD_MARKER);
-
-const reviewAuthor = (comment: RestPullReviewComment) => comment.user?.login ?? "unknown";
-
-/**
- * Summarizes a thread whose latest comment is not a trusted addressed reply, or returns null.
- * Comments after the last addressed reply are appended to the root as follow-ups.
- */
-const summarizeUnaddressedThread = (
-  thread: readonly RestPullReviewComment[],
-): ReviewThreadSummary | null => {
-  const root = thread[0];
-  if (!root) {
-    return null;
-  }
-  const lastAddressedIndex = thread.findLastIndex(isTrustedAddressedReply);
-  if (lastAddressedIndex === thread.length - 1) {
-    return null;
-  }
-  const followUps = lastAddressedIndex >= 0 ? thread.slice(lastAddressedIndex + 1) : [];
-  return {
-    id: String(root.id),
-    path: root.path,
-    line: root.line ?? root.original_line ?? null,
-    author: reviewAuthor(root),
-    body: [
-      root.body,
-      ...followUps.map((comment) => `Follow-up (${reviewAuthor(comment)}): ${comment.body}`),
-    ].join("\n\n---\n\n"),
-  };
-};
-
-/** Extracts PR inline review threads whose latest comment is not a trusted `<!-- merit-addressed -->` reply. */
-export const extractUnaddressedReviewThreads = (
-  comments: readonly RestPullReviewComment[],
-): ReviewThreadSummary[] =>
-  groupReviewThreads(comments)
-    .map(summarizeUnaddressedThread)
-    .filter((summary) => summary !== null);
-
-/** The aggregate CI check that must complete before the queue acts on a pull request. */
-const VERIFY_CHECK_NAME = "verify";
-/** Browser test jobs, whose failures alone may be flakes worth one automatic rerun. */
-const BROWSER_CHECK_PREFIX = "browser-";
-const ISSUE_BRANCH_PREFIX = "claude/issue-";
-/** Automatic flake reruns the queue records for one pull request before it shepherds instead. */
-const MAX_FLAKE_RERUNS = 1;
-/** A verify run GitHub has already re-attempted is not rerun again as a flake. */
-const MAX_RERUNNABLE_RUN_ATTEMPT = 1;
-const CLAIM_TTL_HOURS = CLAIM_TTL_MS / (60 * 60 * 1000);
-
 const isPassingConclusion = (conclusion: string | null) =>
   conclusion === "SUCCESS" || conclusion === "SKIPPED" || conclusion === "NEUTRAL";
 
-export type PrCheckInspection = {
-  /** No checks reported yet, verify is missing, or any check has not completed. */
-  hasPending: boolean;
-  failedChecks: string[];
-  /** Every failure other than the verify aggregate is a browser job, and there is at least one. */
-  onlyBrowserFailures: boolean;
-};
+/** Whether the aggregate required check finished and did not pass. */
+export const hasFailedRequiredCheck = (checks: readonly PrCheckStatus[]): boolean =>
+  checks.some(
+    (check) =>
+      check.name === VERIFY_CHECK_NAME &&
+      check.status === "COMPLETED" &&
+      !isPassingConclusion(check.conclusion),
+  );
 
-export const inspectPrChecks = (checks: readonly PrCheckStatus[]): PrCheckInspection => {
-  const verifyCheck = checks.find((check) => check.name === VERIFY_CHECK_NAME);
-  const hasPending =
-    checks.length === 0 ||
-    !verifyCheck ||
-    verifyCheck.status !== "COMPLETED" ||
-    checks.some((check) => check.status !== "COMPLETED");
-  const failedChecks = checks
-    .filter((check) => check.status === "COMPLETED" && !isPassingConclusion(check.conclusion))
-    .map((check) => check.name);
-  const nonAggregatorFailures = failedChecks.filter((name) => name !== VERIFY_CHECK_NAME);
-  const onlyBrowserFailures =
-    nonAggregatorFailures.length > 0 &&
-    nonAggregatorFailures.every((name) => name.startsWith(BROWSER_CHECK_PREFIX));
+const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
-  return { hasPending, failedChecks, onlyBrowserFailures };
-};
+/** The scout areas of the paths an issue's proposal marker names; an issue without a marker has none. */
+export const areasOfIssue = (issueBody: string): string[] =>
+  unique((parseProposalMarker(issueBody)?.paths ?? []).map(areaForPath)).sort();
 
-/** What one open agent PR needs: a work order, a wait for running checks, or nothing from the queue. */
-export type PrTriage = QueueWorkOrder | "waiting" | "skip";
+/** Whether an issue is open, `agent:ready`, and free of every label that holds it back. */
+export const isDispatchable = (issue: {
+  state: string;
+  labels: readonly string[];
+  isPullRequest?: boolean;
+}): boolean =>
+  issue.state.toUpperCase() === "OPEN" &&
+  !issue.isPullRequest &&
+  issue.labels.includes(AGENT_LABELS.ready) &&
+  !NOT_DISPATCHABLE_LABELS.some((label) => issue.labels.includes(label));
 
-const escalateStrandedPr = (pr: OpenAgentPr): QueueWorkOrder => ({
-  kind: "escalate",
-  prNumber: pr.number,
-  headRefName: pr.headRefName,
-  reason: pr.isDraft
-    ? `Draft agent PR was not marked ready within ${CLAIM_TTL_HOURS} hours; needs human check or cleanup.`
-    : `Agent PR was not initialized with initial state within ${CLAIM_TTL_HOURS} hours; needs human check or cleanup.`,
-  failedChecks: [],
-  unresolvedThreadCount: 0,
-});
+const linkedIssueNumbers = (prs: readonly Pick<ListedItem, "body">[]): Set<number> =>
+  new Set(prs.flatMap((pr) => extractLinkedIssueNumbers(pr.body)));
 
-/** Returns the failed verify run to rerun when browser-only failures may be a first-attempt flake. */
-const rerunnableFlakeRun = (pr: OpenAgentPr): FailedVerifyRun | null => {
-  const run = pr.failedVerifyRun;
-  const rerunnable =
-    run != null &&
-    run.attempt <= MAX_RERUNNABLE_RUN_ATTEMPT &&
-    pr.state.flakeReruns < MAX_FLAKE_RERUNS &&
-    pr.unresolvedThreads.length === 0;
-  return rerunnable ? run : null;
-};
+export type DispatchableIssue = { number: number; title: string; areas: string[] };
 
-const shepherdOrder = (pr: OpenAgentPr, failedChecks: string[]): QueueWorkOrder => {
-  if (pr.state.shepherdRounds >= MAX_SHEPHERD_ROUNDS) {
-    return {
-      kind: "escalate",
-      prNumber: pr.number,
-      headRefName: pr.headRefName,
-      reason: `Reached max ${MAX_SHEPHERD_ROUNDS} shepherd rounds.`,
-      failedChecks,
-      unresolvedThreadCount: pr.unresolvedThreads.length,
-    };
+export type ReadyReport =
+  | { status: "ready"; issues: DispatchableIssue[] }
+  | { status: "idle"; reason: "pilot_cap" | "nothing_dispatchable" };
+
+/**
+ * Lists the `agent:ready` issues a work session may start now, oldest first. The pilot allows
+ * `MAX_OPEN_AGENT_PRS` open agent pull requests plus sessions yet to open one; an issue waits while
+ * an open agent pull request changes a file in one of its areas, or while another in-progress
+ * issue, or an issue listed before it, holds one of them.
+ */
+export const selectDispatchableIssues = ({
+  ready,
+  inProgress,
+  openPrs,
+  filesOfPr,
+}: {
+  ready: readonly ListedItem[];
+  inProgress: readonly ListedItem[];
+  openPrs: readonly ListedItem[];
+  filesOfPr: (prNumber: number) => readonly string[];
+}): ReadyReport => {
+  const covered = linkedIssueNumbers(openPrs);
+  const sessionsWithoutPr = inProgress.filter((issue) => !covered.has(issue.number)).length;
+  const room = MAX_OPEN_AGENT_PRS - openPrs.length - sessionsWithoutPr;
+  if (room <= 0) {
+    return { status: "idle", reason: "pilot_cap" };
   }
-  return {
-    kind: "shepherd",
-    prNumber: pr.number,
-    headRefName: pr.headRefName,
-    headSha: pr.headSha,
-    issueNumber: pr.state.issueNumber ?? extractLinkedIssueNumbers(pr.body)[0] ?? null,
-    nextRound: pr.state.shepherdRounds + 1,
-    failedChecks,
-    unresolvedThreads: pr.unresolvedThreads,
-  };
+
+  const busyAreas = new Set([
+    ...openPrs.flatMap((pr) => filesOfPr(pr.number).map(areaForPath)),
+    ...inProgress.flatMap((issue) => areasOfIssue(issue.body)),
+  ]);
+  const issues: DispatchableIssue[] = [];
+  for (const issue of ready.toSorted((a, b) => a.number - b.number)) {
+    const areas = areasOfIssue(issue.body);
+    if (
+      issues.length < room &&
+      isDispatchable({ state: "open", labels: issue.labels }) &&
+      !areas.some((area) => busyAreas.has(area))
+    ) {
+      issues.push({ number: issue.number, title: issue.title, areas });
+      areas.forEach((area) => busyAreas.add(area));
+    }
+  }
+  return issues.length > 0
+    ? { status: "ready", issues }
+    : { status: "idle", reason: "nothing_dispatchable" };
+};
+
+const notPullRequests = <T extends { isPullRequest: boolean }>(items: readonly T[]) =>
+  items.filter((item) => !item.isPullRequest);
+
+const onlyPullRequests = <T extends { isPullRequest: boolean }>(items: readonly T[]) =>
+  items.filter((item) => item.isPullRequest);
+
+const buildReadyReport = (client: GitHubRestClient): ReadyReport =>
+  selectDispatchableIssues({
+    ready: notPullRequests(client.listOpenIssues(AGENT_LABELS.ready)),
+    inProgress: notPullRequests(client.listOpenIssues(AGENT_LABELS.inProgress)),
+    openPrs: onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr)),
+    filesOfPr: (prNumber) => client.listPullFiles(prNumber),
+  });
+
+export type TakeReport = {
+  taken: number[];
+  skipped: Array<{ number: number; reason: string }>;
 };
 
 /**
- * Decides what one open agent PR needs. PRs handed to a human, fresh drafts or uninitialized PRs,
- * and green PRs without open threads need nothing; stranded ones escalate. Browser-only failures
- * get one flake rerun before other failures or open threads are shepherded.
+ * Marks each issue as dispatched, after reading its labels again so an issue another check took,
+ * or a maintainer held back, since `ready` listed it is skipped. The marker comment goes first: an
+ * interrupted take then leaves an issue that is still ready, never one in progress without a time.
  */
-export const triagePr = (pr: OpenAgentPr, nowMs: number): PrTriage => {
-  if (pr.labels.includes(AGENT_LABELS.needsHuman)) {
-    return "skip";
-  }
-  if (pr.isDraft || !pr.stateInitialized) {
-    return isStaleDraftPr(pr, nowMs) ? escalateStrandedPr(pr) : "skip";
-  }
-  const { hasPending, failedChecks, onlyBrowserFailures } = inspectPrChecks(pr.checks);
-  if (hasPending) {
-    return "waiting";
-  }
-  const flakeRun = onlyBrowserFailures ? rerunnableFlakeRun(pr) : null;
-  if (flakeRun) {
-    return {
-      kind: "rerun_flake",
-      prNumber: pr.number,
-      runId: flakeRun.databaseId,
-      headRefName: pr.headRefName,
-      headSha: pr.headSha,
-      failedChecks,
-      state: pr.state,
-    };
-  }
-  if (failedChecks.length === 0 && pr.unresolvedThreads.length === 0) {
-    return "skip";
-  }
-  return shepherdOrder(pr, failedChecks);
-};
-
-const linkedIssueNumbers = (prs: readonly OpenAgentPr[]): Set<number> =>
-  new Set(
-    prs.flatMap((pr) => [
-      ...(pr.state.issueNumber ? [pr.state.issueNumber] : []),
-      ...extractLinkedIssueNumbers(pr.body),
-    ]),
-  );
-
-/** Picks the lowest-numbered ready issue that no open agent PR covers and no active claim holds. */
-export const pickNextIssue = (
-  readyIssues: readonly ReadyIssueCandidate[],
-  openAgentPrs: readonly OpenAgentPr[],
+export const takeIssues = (
+  client: Pick<GitHubRestClient, "getIssue" | "postIssueComment" | "addLabels">,
+  numbers: readonly number[],
   nowMs: number,
-): ReadyIssueCandidate | undefined => {
-  const covered = linkedIssueNumbers(openAgentPrs);
-  return readyIssues
-    .toSorted((a, b) => a.number - b.number)
-    .find(
-      (issue) =>
-        !issue.labels.includes(AGENT_LABELS.needsHuman) &&
-        !issue.labels.includes(AGENT_LABELS.design) &&
-        !covered.has(issue.number) &&
-        !hasActiveClaim(issue.comments, nowMs),
-    );
+): TakeReport => {
+  const report: TakeReport = { taken: [], skipped: [] };
+  for (const number of unique(numbers)) {
+    if (isDispatchable(client.getIssue(number))) {
+      client.postIssueComment(number, formatDispatchComment(nowMs));
+      client.addLabels(number, [AGENT_LABELS.inProgress]);
+      report.taken.push(number);
+    } else {
+      report.skipped.push({ number, reason: "not dispatchable" });
+    }
+  }
+  return report;
 };
 
-/** Chooses the queue's next action: the first PR needing work, else a new issue within the WIP cap. */
-export const selectNextWork = ({
-  openAgentPrs,
-  readyIssues,
-  nowMs = Date.now(),
-}: {
-  openAgentPrs: readonly OpenAgentPr[];
-  readyIssues: readonly ReadyIssueCandidate[];
-  nowMs?: number;
-}): QueueWorkOrder => {
-  const triages = openAgentPrs
+export type SweepReport = {
+  /** Whether the changes were written, or only reported. */
+  applied: boolean;
+  /** Issues released because no pull request appeared before the timeout. */
+  released: Array<{ number: number; takenAt: string }>;
+  /** Issues rejected because their pull request was closed without merging. */
+  rejected: Array<{ number: number; pullRequest: number; reason: string }>;
+};
+
+const CLOSED_WITHOUT_MERGE = "Closed without merging";
+
+type InProgressIssue = { number: number; takenAtMs: number | null };
+
+/** The closed, unmerged pull request that rejected the issue's current dispatch, if any. */
+const findRejectingPr = (
+  client: Pick<GitHubRestClient, "getPull">,
+  issue: InProgressIssue,
+  closedPrs: readonly ListedItem[],
+): { number: number } | null => {
+  if (issue.takenAtMs === null) {
+    return null;
+  }
+  const rejections = closedPrs
+    .filter((pr) => extractLinkedIssueNumbers(pr.body).includes(issue.number))
+    .map((pr) => client.getPull(pr.number))
+    .filter((pr) => pr.mergedAt === null && pr.closedAt !== null)
+    .map((pr) => ({ number: pr.number, closedAtMs: Date.parse(pr.closedAt ?? "") }))
+    .filter(({ closedAtMs }) => closedAtMs >= (issue.takenAtMs ?? 0));
+  return rejections.toSorted((a, b) => b.closedAtMs - a.closedAtMs)[0] ?? null;
+};
+
+/**
+ * Settles dispatched issues whose session cannot finish them. An issue whose pull request was
+ * closed without merging since it was taken is labeled `wontfix`, given the maintainer's closing
+ * comment as its reason, and closed as not planned. An in-progress issue with no open pull request
+ * linking it, whose latest dispatch is older than `DISPATCH_TIMEOUT_HOURS`, is released so `ready`
+ * lists it again. Without `apply`, only reports what it would do.
+ */
+export const sweepDispatches = (
+  client: GitHubRestClient,
+  { apply, nowMs }: { apply: boolean; nowMs: number },
+): SweepReport => {
+  const inProgress: InProgressIssue[] = notPullRequests(
+    client.listOpenIssues(AGENT_LABELS.inProgress),
+  ).map((issue) => ({
+    number: issue.number,
+    takenAtMs: latestDispatchMs(client.listIssueComments(issue.number)),
+  }));
+  const report: SweepReport = { applied: apply, released: [], rejected: [] };
+  if (inProgress.length === 0) {
+    return report;
+  }
+
+  const openPrs = onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr));
+  const covered = linkedIssueNumbers(openPrs);
+  const firstTakenAtMs = Math.min(...inProgress.map((issue) => issue.takenAtMs ?? Infinity));
+  const closedPrs = Number.isFinite(firstTakenAtMs)
+    ? onlyPullRequests(
+        client.listClosedIssues(AGENT_LABELS.pr, new Date(firstTakenAtMs).toISOString()),
+      )
+    : [];
+
+  for (const issue of inProgress) {
+    const rejectingPr = covered.has(issue.number)
+      ? null
+      : findRejectingPr(client, issue, closedPrs);
+    if (rejectingPr) {
+      const reason = extractLatestTrustedRejectionReason(
+        client.listIssueComments(rejectingPr.number),
+      );
+      const comment = reason
+        ? `${reason}\n\nPull request #${rejectingPr.number} was closed without merging.`
+        : `${CLOSED_WITHOUT_MERGE} (pull request #${rejectingPr.number}).`;
+      report.rejected.push({
+        number: issue.number,
+        pullRequest: rejectingPr.number,
+        reason: reason ?? CLOSED_WITHOUT_MERGE,
+      });
+      if (apply) {
+        client.addLabels(issue.number, [AGENT_LABELS.wontfix]);
+        client.postIssueComment(issue.number, comment);
+        client.removeLabel(issue.number, AGENT_LABELS.inProgress);
+        client.closeIssueAsNotPlanned(issue.number);
+      }
+    } else if (
+      !covered.has(issue.number) &&
+      issue.takenAtMs !== null &&
+      nowMs - issue.takenAtMs > DISPATCH_TIMEOUT_MS
+    ) {
+      report.released.push({
+        number: issue.number,
+        takenAt: new Date(issue.takenAtMs).toISOString(),
+      });
+      if (apply) {
+        client.removeLabel(issue.number, AGENT_LABELS.inProgress);
+      }
+    }
+  }
+  return report;
+};
+
+export type StalePr = {
+  number: number;
+  headRefName: string;
+  issueNumber: number | null;
+  reason: string;
+};
+
+/** A review or review comment by someone other than the pull request's author, after `sinceMs`. */
+const hasReviewActivityAfter = (
+  client: Pick<GitHubRestClient, "listReviews" | "listReviewComments">,
+  pr: { number: number; author: string | null },
+  sinceMs: number,
+): boolean => {
+  const arrivedAfter = (at: string | null | undefined, author: string | null | undefined) =>
+    author !== pr.author && Date.parse(at ?? "") > sinceMs;
+
+  return (
+    client
+      .listReviews(pr.number)
+      .some((review) => arrivedAfter(review.submittedAt, review.author)) ||
+    client
+      .listReviewComments(pr.number)
+      .some((comment) => arrivedAfter(comment.created_at, comment.user?.login))
+  );
+};
+
+/**
+ * Lists open agent pull requests whose session looks gone: the head commit is older than
+ * `DISPATCH_TIMEOUT_HOURS` and the required check failed on it, or a review arrived after it. A
+ * pull request handed to a human, or one a takeover session marked as dispatched within that time,
+ * is left alone. Reads only.
+ */
+export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[] =>
+  onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr))
     .toSorted((a, b) => a.number - b.number)
-    .map((pr) => triagePr(pr, nowMs));
-  const prOrder = triages.find((triage) => typeof triage === "object");
-  if (prOrder) {
-    return prOrder;
+    .filter((item) => !item.labels.includes(AGENT_LABELS.needsHuman))
+    .flatMap((item): StalePr[] => {
+      const pr = client.getPull(item.number);
+      const headMs = Date.parse(client.getCommitDate(pr.headSha));
+      const takeoverMs = latestDispatchMs(client.listIssueComments(pr.number));
+      if (
+        nowMs - headMs <= DISPATCH_TIMEOUT_MS ||
+        (takeoverMs !== null && nowMs - takeoverMs <= DISPATCH_TIMEOUT_MS)
+      ) {
+        return [];
+      }
+      const reason = hasFailedRequiredCheck(
+        normalizeRestChecks(client.listCommitChecks(pr.headSha)),
+      )
+        ? `${VERIFY_CHECK_NAME} failed on ${pr.headSha.slice(0, 7)}`
+        : hasReviewActivityAfter(client, pr, headMs)
+          ? "review activity after the head commit"
+          : null;
+      return reason
+        ? [
+            {
+              number: pr.number,
+              headRefName: pr.headRefName,
+              issueNumber: extractLinkedIssueNumbers(pr.body)[0] ?? null,
+              reason,
+            },
+          ]
+        : [];
+    });
+
+/**
+ * The label that tells the maintainer how to review a pull request: `agent:skim` when its diff is
+ * a Tier 1 change, and `agent:read` otherwise, always for a diff that touches a protected path.
+ */
+export const reviewLabelFor = (paths: readonly string[]) =>
+  classifyProposalTier({ paths, ambiguous: false }).tier === 1
+    ? AGENT_LABELS.skim
+    : AGENT_LABELS.read;
+
+export type OpenPrOutcome = {
+  status: "reused" | "created";
+  number: number;
+  url: string;
+  headRefName: string;
+  reviewLabel: typeof AGENT_LABELS.skim | typeof AGENT_LABELS.read;
+};
+
+/**
+ * Reuses the open pull request from `head` into `base`, or creates one, then labels it `agent:pr`
+ * and for the review effort its diff needs. Refuses a body that closes no issue and a diff that
+ * edits an applied migration. A pull request left unlabeled is reported through `warn` before the
+ * labeling error is rethrown, because the dispatcher would otherwise never see it.
+ */
+export const openAgentPr = (
+  client: Pick<
+    GitHubRestClient,
+    "findOpenPull" | "createPull" | "addLabels" | "removeLabel" | "getPull"
+  >,
+  pull: { title: string; head: string; base: string; body: string },
+  changedFiles: readonly ChangedFile[],
+  warn: (line: string) => void,
+): OpenPrOutcome => {
+  if (extractLinkedIssueNumbers(pull.body).length === 0) {
+    throw new Error("The pull request body must link its issue with `Closes #<issue-number>`.");
   }
-  const openAgentPrCount = openAgentPrs.length;
-  const waitingForChecks = triages.includes("waiting");
-  if (openAgentPrCount >= MAX_OPEN_AGENT_PRS) {
-    return {
-      kind: "idle",
-      reason: waitingForChecks ? "waiting_for_checks" : "wip_limit_reached",
-      openAgentPrCount,
-    };
+  const migrationEdits = findAppliedMigrationEdits(changedFiles);
+  if (migrationEdits.length > 0) {
+    throw new Error(`Refusing to open a pull request.\n${migrationEdits.join("\n")}`);
   }
-  const nextIssue = pickNextIssue(readyIssues, openAgentPrs, nowMs);
-  if (nextIssue) {
-    return {
-      kind: "implement",
-      issueNumber: nextIssue.number,
-      title: nextIssue.title,
-      branchSuggestion: `${ISSUE_BRANCH_PREFIX}${nextIssue.number}`,
-    };
+  const reviewLabel = reviewLabelFor(changedFiles.map((file) => file.path));
+  const existingPr = client.findOpenPull(pull);
+  const pr = existingPr ?? client.createPull(pull);
+  try {
+    client.addLabels(pr.number, [AGENT_LABELS.pr, reviewLabel]);
+  } catch (error) {
+    warn(
+      JSON.stringify({
+        status: "created_unlabeled",
+        number: pr.number,
+        url: pr.url,
+        headRefName: pr.headRefName,
+      }),
+    );
+    throw error;
+  }
+  const otherLabel = reviewLabel === AGENT_LABELS.skim ? AGENT_LABELS.read : AGENT_LABELS.skim;
+  if (existingPr && client.getPull(pr.number).labels.includes(otherLabel)) {
+    client.removeLabel(pr.number, otherLabel);
   }
   return {
-    kind: "idle",
-    reason: waitingForChecks ? "waiting_for_checks" : "no_work",
-    openAgentPrCount,
+    status: existingPr ? "reused" : "created",
+    number: pr.number,
+    url: pr.url,
+    headRefName: pr.headRefName,
+    reviewLabel,
   };
 };
 
-const fetchUnaddressedThreads = (client: GitHubRestClient, prNumber: number) =>
-  extractUnaddressedReviewThreads(client.listReviewComments(prNumber));
-
-const fetchCommitChecks = (client: GitHubRestClient, headSha: string): PrCheckStatus[] =>
-  normalizeRestChecks(client.listCommitChecks(headSha));
-
-const fetchLatestFailedVerifyRun = (
-  client: GitHubRestClient,
-  headSha: string,
-): FailedVerifyRun | null => {
-  const failedRun = client
-    .listWorkflowRuns("verify.yml", headSha)
-    .find((run) => run.conclusion === "failure");
-  return failedRun ? { databaseId: failedRun.id, attempt: failedRun.attempt } : null;
+const escalate = (client: GitHubRestClient, number: number, reason: string) => {
+  client.addLabels(number, [AGENT_LABELS.needsHuman]);
+  client.postIssueComment(number, `Escalating to human: ${reason}`);
 };
 
-const fetchOpenAgentPrs = (client: GitHubRestClient): OpenAgentPr[] =>
-  client
-    .listOpenIssues(AGENT_LABELS.pr)
-    .filter((item) => item.isPullRequest)
-    .map((item) => {
-      const pr = client.getPull(item.number);
-      const comments = client.listIssueComments(pr.number);
-      const checks = fetchCommitChecks(client, pr.headSha);
-      const { hasPending, onlyBrowserFailures } = inspectPrChecks(checks);
-      const failedVerifyRun =
-        !hasPending && onlyBrowserFailures ? fetchLatestFailedVerifyRun(client, pr.headSha) : null;
-      return {
-        number: pr.number,
-        title: pr.title,
-        body: pr.body,
-        headRefName: pr.headRefName,
-        headSha: pr.headSha,
-        isDraft: pr.draft,
-        stateInitialized: hasAgentPrState(comments),
-        createdAt: pr.createdAt,
-        updatedAt: pr.updatedAt,
-        labels: pr.labels,
-        checks,
-        unresolvedThreads: fetchUnaddressedThreads(client, pr.number),
-        state: parseAgentPrState(comments),
-        failedVerifyRun,
-      };
-    });
-
-const fetchReadyIssues = (client: GitHubRestClient): ReadyIssueCandidate[] =>
-  client
-    .listOpenIssues(AGENT_LABELS.ready)
-    .filter((item) => !item.isPullRequest)
-    .map((item) => ({
-      number: item.number,
-      title: item.title,
-      labels: item.labels,
-      comments: item.commentCount > 0 ? client.listIssueComments(item.number) : [],
-    }));
-
-const RECORD_SHEPHERD_USAGE =
-  "Usage: queue.ts record-shepherd <pr-number> --round <n> [--sha <sha>] [--issue <n>] [--flake-reruns <n>] [--if-uninitialized]";
-
-export type RecordShepherdOptions = {
-  prNumber: number;
-  round: number;
-  sha?: string;
-  issueNumber?: number;
-  flakeReruns?: number;
-  ifUninitialized: boolean;
+const readIssue = (client: GitHubRestClient, issueNumber: number) => {
+  const issue = client.getIssue(issueNumber);
+  return {
+    number: issue.number,
+    state: issue.state.toUpperCase(),
+    title: issue.title,
+    body: issue.body,
+    labels: issue.labels,
+    comments: issue.commentCount > 0 ? client.listIssueComments(issueNumber) : [],
+  };
 };
+
+type QueueCommandOptions = {
+  issue: { issueNumber: number };
+  ready: Record<never, never>;
+  take: { issueNumbers: number[] };
+  sweep: { apply: boolean };
+  stale: Record<never, never>;
+  "open-pr": { title: string; head: string; base: string; bodyFile?: string; body: string };
+  escalate: { targetNumber: number; reason: string };
+};
+
+export type QueueCommandName = keyof QueueCommandOptions;
+
+type QueueCommandOf<C extends QueueCommandName> = { command: C } & QueueCommandOptions[C];
+
+export type QueueCommand = { [C in QueueCommandName]: QueueCommandOf<C> }[QueueCommandName];
+
+const ISSUE_USAGE = "Usage: queue.ts issue <issue-number>";
+const READY_USAGE = "Usage: queue.ts ready";
+const TAKE_USAGE = "Usage: queue.ts take <issue-number> [<issue-number>...]";
+const SWEEP_USAGE = "Usage: queue.ts sweep [--apply]";
+const STALE_USAGE = "Usage: queue.ts stale";
+const OPEN_PR_USAGE =
+  "Usage: queue.ts open-pr --title <title> --head <branch> [--base main] (--body-file <path> | --body <text>)";
+const ESCALATE_USAGE = "Usage: queue.ts escalate <issue-or-pr-number> --reason <text>";
 
 /** Reads the command's single positional as a whole number, so "12abc" is an error rather than #12. */
 const readNumberPositional = (positionals: readonly string[], name: string, usage: string) => {
@@ -623,76 +557,18 @@ const readNumberPositional = (positionals: readonly string[], name: string, usag
   return parseWholeNumber(raw, `<${name}>`);
 };
 
-/** Validates `record-shepherd` arguments before any GitHub call, so bad input records nothing. */
-export const parseRecordShepherdArgs = (args: readonly string[]): RecordShepherdOptions => {
-  const { values, positionals } = parseCliArgs(args, {
-    options: {
-      round: { type: "string" },
-      sha: { type: "string" },
-      issue: { type: "string" },
-      "flake-reruns": { type: "string" },
-      "if-uninitialized": { type: "boolean" },
-    },
-    usage: RECORD_SHEPHERD_USAGE,
+const parseTakeArgs = (args: readonly string[]): QueueCommand => {
+  const { positionals } = parseCliArgs(args, {
+    options: {},
+    usage: TAKE_USAGE,
     allowPositionals: true,
   });
-  const prNumber = readNumberPositional(positionals, "pr-number", RECORD_SHEPHERD_USAGE);
-  if (values.round === undefined) {
-    throw new Error(RECORD_SHEPHERD_USAGE);
+  if (positionals.length === 0) {
+    throw new Error(TAKE_USAGE);
   }
   return {
-    prNumber,
-    round: parseWholeNumber(values.round, "--round", 0),
-    ...(values.sha !== undefined ? { sha: values.sha } : {}),
-    ...(values.issue !== undefined
-      ? { issueNumber: parseWholeNumber(values.issue, "--issue") }
-      : {}),
-    ...(values["flake-reruns"] !== undefined
-      ? { flakeReruns: parseWholeNumber(values["flake-reruns"], "--flake-reruns", 0) }
-      : {}),
-    ifUninitialized: values["if-uninitialized"] ?? false,
-  };
-};
-
-type QueueCommandOptions = {
-  next: { apply: boolean };
-  issue: { issueNumber: number };
-  claim: { issueNumber: number; renewRunId?: string };
-  "open-pr": { title: string; head: string; base: string; bodyFile?: string; body: string };
-  escalate: { targetNumber: number; reason: string };
-  "record-shepherd": RecordShepherdOptions;
-  threads: { prNumber: number };
-  "reply-thread": { prNumber: number; commentId: number; body: string };
-};
-
-export type QueueCommandName = keyof QueueCommandOptions;
-
-type QueueCommandOf<C extends QueueCommandName> = { command: C } & QueueCommandOptions[C];
-
-export type QueueCommand = { [C in QueueCommandName]: QueueCommandOf<C> }[QueueCommandName];
-
-const ISSUE_USAGE = "Usage: queue.ts issue <issue-number>";
-const CLAIM_USAGE = "Usage: queue.ts claim <issue-number> [--renew <runId>]";
-const OPEN_PR_USAGE =
-  "Usage: queue.ts open-pr --title <title> --head <branch> [--base main] (--body-file <path> | --body <text>)";
-const ESCALATE_USAGE = "Usage: queue.ts escalate <issue-or-pr-number> --reason <text>";
-const THREADS_USAGE = "Usage: queue.ts threads <pr-number>";
-const REPLY_THREAD_USAGE = "Usage: queue.ts reply-thread <pr-number> <comment-id> --body <summary>";
-
-const parseClaimArgs = (args: readonly string[]): QueueCommand => {
-  const { values, positionals } = parseCliArgs(args, {
-    options: { renew: { type: "string" } },
-    usage: CLAIM_USAGE,
-    allowPositionals: true,
-  });
-  const issueNumber = readNumberPositional(positionals, "issue-number", CLAIM_USAGE);
-  if (values.renew !== undefined && !values.renew.trim()) {
-    throw new Error("--renew requires a non-empty runId.");
-  }
-  return {
-    command: "claim",
-    issueNumber,
-    ...(values.renew !== undefined ? { renewRunId: values.renew } : {}),
+    command: "take",
+    issueNumbers: positionals.map((raw) => parseWholeNumber(raw, "<issue-number>")),
   };
 };
 
@@ -737,35 +613,10 @@ const parseEscalateArgs = (args: readonly string[]): QueueCommand => {
   return { command: "escalate", targetNumber, reason };
 };
 
-const parseReplyThreadArgs = (args: readonly string[]): QueueCommand => {
-  const { values, positionals } = parseCliArgs(args, {
-    options: { body: { type: "string" } },
-    usage: REPLY_THREAD_USAGE,
-    allowPositionals: true,
-  });
-  const [prRaw, commentRaw, ...extra] = positionals;
-  if (prRaw === undefined || commentRaw === undefined || extra.length > 0 || !values.body?.trim()) {
-    throw new Error(REPLY_THREAD_USAGE);
-  }
-  return {
-    command: "reply-thread",
-    prNumber: parseWholeNumber(prRaw, "<pr-number>"),
-    commentId: parseWholeNumber(commentRaw, "<comment-id>"),
-    body: values.body,
-  };
-};
-
 /** Validates a queue command line before any GitHub call, so a typo acts on nothing. */
 export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
   const [command, ...rest] = stripLeadingSeparator(args);
   switch (command) {
-    case "next": {
-      const { values } = parseCliArgs(rest, {
-        options: { apply: { type: "boolean" } },
-        usage: "Usage: queue.ts next [--apply]",
-      });
-      return { command, apply: values.apply ?? false };
-    }
     case "issue": {
       const { positionals } = parseCliArgs(rest, {
         options: {},
@@ -777,27 +628,28 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
         issueNumber: readNumberPositional(positionals, "issue-number", ISSUE_USAGE),
       };
     }
-    case "claim":
-      return parseClaimArgs(rest);
+    case "ready":
+      parseCliArgs(rest, { options: {}, usage: READY_USAGE });
+      return { command };
+    case "take":
+      return parseTakeArgs(rest);
+    case "sweep": {
+      const { values } = parseCliArgs(rest, {
+        options: { apply: { type: "boolean" } },
+        usage: SWEEP_USAGE,
+      });
+      return { command, apply: values.apply ?? false };
+    }
+    case "stale":
+      parseCliArgs(rest, { options: {}, usage: STALE_USAGE });
+      return { command };
     case "open-pr":
       return parseOpenPrArgs(rest);
     case "escalate":
       return parseEscalateArgs(rest);
-    case "record-shepherd":
-      return { command, ...parseRecordShepherdArgs(rest) };
-    case "threads": {
-      const { positionals } = parseCliArgs(rest, {
-        options: {},
-        usage: THREADS_USAGE,
-        allowPositionals: true,
-      });
-      return { command, prNumber: readNumberPositional(positionals, "pr-number", THREADS_USAGE) };
-    }
-    case "reply-thread":
-      return parseReplyThreadArgs(rest);
     default:
       throw new Error(
-        `Unknown queue command "${command ?? ""}". Expected "next", "issue", "claim", "open-pr", "escalate", "record-shepherd", "threads", or "reply-thread".`,
+        `Unknown queue command "${command ?? ""}". Expected "issue", "ready", "take", "sweep", "stale", "open-pr", or "escalate".`,
       );
   }
 };
@@ -806,146 +658,11 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
 export type QueueDeps = {
   client: GitHubRestClient;
   now: () => number;
-  newRunId: () => string;
   readFile: (path: string) => string;
+  /** Lists what the checked-out branch changes relative to `origin/<base>`. */
+  changedFiles: (base: string) => ChangedFile[];
   /** Writes a diagnostic line to standard error. */
   warn: (line: string) => void;
-};
-
-export type ClaimOutcome =
-  | { status: "claimed" | "renewed"; issueNumber: number; claim: ClaimMarker }
-  | { status: "already_claimed"; issueNumber: number; winningRunId: string }
-  | { status: "lost_race"; issueNumber: number; winningRunId: string }
-  | { status: "lost_race"; issueNumber: number; claim: ClaimMarker; winningRunId: string | null };
-
-/**
- * Claims an issue for this run, or renews `renewRunId`'s claim. GitHub cannot write a comment
- * conditionally, so the claim is posted and the comments re-read: when another run's earlier claim
- * is active after the write, this run lost the race and must not implement the issue.
- */
-export const claimIssue = (
-  client: Pick<GitHubRestClient, "listIssueComments" | "postIssueComment">,
-  issueNumber: number,
-  { renewRunId, now, newRunId }: { renewRunId?: string; now: () => number; newRunId: () => string },
-): ClaimOutcome => {
-  const claimedAt = now();
-  const existingOwner = findEarliestActiveClaimRunId(
-    client.listIssueComments(issueNumber),
-    claimedAt,
-  );
-  if (existingOwner !== null && renewRunId === undefined) {
-    return { status: "already_claimed", issueNumber, winningRunId: existingOwner };
-  }
-  if (existingOwner !== null && existingOwner !== renewRunId) {
-    return { status: "lost_race", issueNumber, winningRunId: existingOwner };
-  }
-
-  const claim = claimMarkerSchema.parse({
-    runId: renewRunId ?? newRunId(),
-    claimedAt: new Date(claimedAt).toISOString(),
-    expiresAt: new Date(claimedAt + CLAIM_TTL_MS).toISOString(),
-  });
-  client.postIssueComment(issueNumber, formatClaimComment(claim));
-
-  const winnerAfterWrite = findEarliestActiveClaimRunId(
-    client.listIssueComments(issueNumber),
-    now(),
-  );
-  if (winnerAfterWrite !== claim.runId) {
-    return { status: "lost_race", issueNumber, claim, winningRunId: winnerAfterWrite };
-  }
-  return { status: renewRunId !== undefined ? "renewed" : "claimed", issueNumber, claim };
-};
-
-export type OpenPrOutcome = {
-  status: "reused" | "created";
-  number: number;
-  url: string;
-  headRefName: string;
-};
-
-/**
- * Reuses the open pull request from `head` into `base`, or creates one, then labels it `agent:pr`.
- * A pull request left unlabeled is reported through `warn` before the labeling error is rethrown,
- * because the queue would otherwise never see it.
- */
-export const openAgentPr = (
-  client: Pick<GitHubRestClient, "findOpenPull" | "createPull" | "addLabels">,
-  pull: { title: string; head: string; base: string; body: string },
-  warn: (line: string) => void,
-): OpenPrOutcome => {
-  const existingPr = client.findOpenPull(pull);
-  const pr = existingPr ?? client.createPull(pull);
-  try {
-    client.addLabels(pr.number, [AGENT_LABELS.pr]);
-  } catch (error) {
-    warn(
-      JSON.stringify({
-        status: "created_unlabeled",
-        number: pr.number,
-        url: pr.url,
-        headRefName: pr.headRefName,
-      }),
-    );
-    throw error;
-  }
-  return {
-    status: existingPr ? "reused" : "created",
-    number: pr.number,
-    url: pr.url,
-    headRefName: pr.headRefName,
-  };
-};
-
-const escalate = (client: GitHubRestClient, number: number, reason: string) => {
-  client.addLabels(number, [AGENT_LABELS.needsHuman]);
-  client.postIssueComment(number, `Escalating to human: ${reason}`);
-};
-
-const applyQueueOrder = (client: GitHubRestClient, order: QueueWorkOrder) => {
-  if (order.kind === "escalate") {
-    escalate(client, order.prNumber, order.reason);
-    return;
-  }
-  if (order.kind === "rerun_flake") {
-    client.rerunFailedJobs(order.runId);
-    const nextState = mergeAgentPrState(order.state, {
-      lastHeadSha: order.headSha,
-      flakeReruns: order.state.flakeReruns + 1,
-    });
-    client.postIssueComment(order.prNumber, formatAgentPrStateComment(nextState));
-  }
-};
-
-const readIssue = (client: GitHubRestClient, issueNumber: number) => {
-  const issue = client.getIssue(issueNumber);
-  return {
-    number: issue.number,
-    state: issue.state.toUpperCase(),
-    title: issue.title,
-    body: issue.body,
-    labels: issue.labels,
-    comments: issue.commentCount > 0 ? client.listIssueComments(issueNumber) : [],
-  };
-};
-
-const recordShepherd = (
-  client: GitHubRestClient,
-  { prNumber, ifUninitialized, round, sha, issueNumber, flakeReruns }: RecordShepherdOptions,
-) => {
-  const comments = client.listIssueComments(prNumber);
-  const previous = parseAgentPrState(comments);
-  if (ifUninitialized && hasAgentPrState(comments)) {
-    return { status: "already_initialized", prNumber, state: previous };
-  }
-  const state = mergeAgentPrState(previous, {
-    shepherdRounds: round,
-    ...(flakeReruns !== undefined ? { flakeReruns } : {}),
-    ...(sha ? { lastHeadSha: sha } : {}),
-    ...(issueNumber !== undefined ? { issueNumber } : {}),
-  });
-  client.postIssueComment(prNumber, formatAgentPrStateComment(state));
-  return { status: "recorded", prNumber, state };
 };
 
 type QueueCommandHandler<C extends QueueCommandName> = {
@@ -955,48 +672,32 @@ type QueueCommandHandler<C extends QueueCommandName> = {
 };
 
 const QUEUE_COMMANDS: { [C in QueueCommandName]: QueueCommandHandler<C> } = {
-  next: {
-    pretty: true,
-    run: ({ apply }, { client, now }) => {
-      const order = selectNextWork({
-        openAgentPrs: fetchOpenAgentPrs(client),
-        readyIssues: fetchReadyIssues(client),
-        nowMs: now(),
-      });
-      if (apply) {
-        applyQueueOrder(client, order);
-      }
-      return order;
-    },
-  },
   issue: { pretty: true, run: ({ issueNumber }, { client }) => readIssue(client, issueNumber) },
-  claim: {
-    run: ({ issueNumber, renewRunId }, { client, now, newRunId }) =>
-      claimIssue(client, issueNumber, {
-        ...(renewRunId !== undefined ? { renewRunId } : {}),
-        now,
-        newRunId,
-      }),
+  ready: { pretty: true, run: (_command, { client }) => buildReadyReport(client) },
+  take: {
+    run: ({ issueNumbers }, { client, now }) => takeIssues(client, issueNumbers, now()),
+  },
+  sweep: {
+    pretty: true,
+    run: ({ apply }, { client, now }) => sweepDispatches(client, { apply, nowMs: now() }),
+  },
+  stale: {
+    pretty: true,
+    run: (_command, { client, now }) => ({ prs: findStalePrs(client, now()) }),
   },
   "open-pr": {
-    run: ({ title, head, base, bodyFile, body }, { client, readFile, warn }) =>
-      openAgentPr(client, { title, head, base, body: bodyFile ? readFile(bodyFile) : body }, warn),
+    run: ({ title, head, base, bodyFile, body }, { client, readFile, changedFiles, warn }) =>
+      openAgentPr(
+        client,
+        { title, head, base, body: bodyFile ? readFile(bodyFile) : body },
+        changedFiles(base),
+        warn,
+      ),
   },
   escalate: {
     run: ({ targetNumber, reason }, { client }) => {
       escalate(client, targetNumber, reason);
       return { status: "escalated", number: targetNumber };
-    },
-  },
-  "record-shepherd": { run: (options, { client }) => recordShepherd(client, options) },
-  threads: {
-    pretty: true,
-    run: ({ prNumber }, { client }) => fetchUnaddressedThreads(client, prNumber),
-  },
-  "reply-thread": {
-    run: ({ prNumber, commentId, body }, { client }) => {
-      client.replyToReviewComment(prNumber, commentId, formatAddressedReplyBody(body));
-      return { status: "replied", prNumber, commentId };
     },
   },
 };
@@ -1016,8 +717,8 @@ const runCli = () => {
   const output = runQueueCommand(command, {
     client: createGitHubRestClient({ repoRoot: REPO_ROOT }),
     now: Date.now,
-    newRunId: randomUUID,
     readFile: (path) => readFileSync(path, "utf8"),
+    changedFiles: (base) => readChangedFiles(REPO_ROOT, `origin/${base}...HEAD`),
     warn: console.error,
   });
   console.log(output);

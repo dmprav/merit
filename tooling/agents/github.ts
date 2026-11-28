@@ -132,7 +132,7 @@ export type RestCommitStatus = {
   state: string;
 };
 
-export type RestPullReviewComment = {
+type RestPullReviewComment = {
   id: number;
   in_reply_to_id?: number | null;
   path: string;
@@ -141,6 +141,14 @@ export type RestPullReviewComment = {
   author_association: string;
   user: { login: string } | null;
   body: string;
+  created_at: string;
+};
+
+type RestPullReview = {
+  /** The reviewer's login; null for a deleted account. */
+  author: string | null;
+  /** When the review was submitted, or null while it is still pending. */
+  submittedAt: string | null;
 };
 
 type RestIssue = {
@@ -157,18 +165,14 @@ type RestPull = {
   number: number;
   title: string;
   body: string;
-  draft: boolean;
-  createdAt: string;
-  updatedAt: string;
+  /** The login that opened the pull request; null for a deleted account. */
+  author: string | null;
+  state: string;
+  mergedAt: string | null;
+  closedAt: string | null;
   labels: string[];
   headRefName: string;
   headSha: string;
-};
-
-type RestWorkflowRun = {
-  id: number;
-  attempt: number;
-  conclusion: string | null;
 };
 
 type RestOpenedPull = {
@@ -198,9 +202,10 @@ const restPullSchema = z.object({
   number: z.number(),
   title: z.string(),
   body: z.string().nullable().default(""),
-  draft: z.boolean().default(false),
-  created_at: z.string(),
-  updated_at: z.string(),
+  user: z.object({ login: z.string() }).nullable().default(null),
+  state: z.string(),
+  merged_at: z.string().nullable().default(null),
+  closed_at: z.string().nullable().default(null),
   labels: z.array(restLabelSchema),
   head: z.object({
     ref: z.string(),
@@ -237,16 +242,21 @@ const restPullReviewCommentSchema = z.object({
   author_association: z.string().default(""),
   user: z.object({ login: z.string() }).nullable(),
   body: z.string(),
+  created_at: z.string(),
 });
 
-const restWorkflowRunsSchema = z.object({
-  workflow_runs: z.array(
-    z.object({
-      id: z.number(),
-      run_attempt: z.number().int().positive(),
-      conclusion: z.string().nullable(),
-    }),
-  ),
+const restPullReviewSchema = z.object({
+  user: z.object({ login: z.string() }).nullable(),
+  submitted_at: z.string().nullable().default(null),
+});
+
+const restPullFileSchema = z.object({
+  filename: z.string(),
+  previous_filename: z.string().optional(),
+});
+
+const restCommitSchema = z.object({
+  commit: z.object({ committer: z.object({ date: z.string() }) }),
 });
 
 const restOpenedPullSchema = z.object({
@@ -277,9 +287,10 @@ const toRestPull = (pr: z.output<typeof restPullSchema>): RestPull => ({
   number: pr.number,
   title: pr.title,
   body: pr.body ?? "",
-  draft: pr.draft,
-  createdAt: pr.created_at,
-  updatedAt: pr.updated_at,
+  author: pr.user?.login ?? null,
+  state: pr.state,
+  mergedAt: pr.merged_at,
+  closedAt: pr.closed_at,
   labels: labelNames(pr.labels),
   headRefName: pr.head.ref,
   headSha: pr.head.sha,
@@ -296,7 +307,11 @@ type RestContext = {
   /** Fetches every page of `endpoint`, validating each page against `pageSchema`. */
   paginate: <T extends z.ZodType>(endpoint: string, pageSchema: T) => z.output<T>[];
   /** Sends `fields` as `-f` form fields to `endpoint` with the given method. */
-  send: (method: "POST" | "PATCH", endpoint: string, fields?: readonly string[]) => unknown;
+  send: (
+    method: "POST" | "PATCH" | "DELETE",
+    endpoint: string,
+    fields?: readonly string[],
+  ) => unknown;
 };
 
 const createRestContext = (resolveRepo: () => RepoIdentity, exec: GhExec): RestContext => {
@@ -322,14 +337,20 @@ const createRestContext = (resolveRepo: () => RepoIdentity, exec: GhExec): RestC
 
 type IssueState = "open" | "closed";
 
-/** Lists issues and pull requests in `state`, optionally only those carrying `label`. */
+/**
+ * Lists issues and pull requests in `state`, optionally only those carrying `label` and only those
+ * updated at or after `since` (an ISO timestamp).
+ */
 const listRestIssues = (
   { endpoint, paginate }: RestContext,
-  { state, label }: { state: IssueState; label?: AgentLabel },
+  { state, label, since }: { state: IssueState; label?: AgentLabel; since?: string },
 ): RestIssue[] => {
   const query = new URLSearchParams({ state, per_page: String(REST_PAGE_SIZE) });
   if (label) {
     query.set("labels", label);
+  }
+  if (since) {
+    query.set("since", since);
   }
   return paginate(endpoint(`issues?${query.toString()}`), z.array(restIssueSchema)).flatMap(
     (page) => page.map(toRestIssue),
@@ -360,6 +381,10 @@ const restIssueOperations = (context: RestContext) => ({
   listOpenIssues: (label: AgentLabel): RestIssue[] =>
     listRestIssues(context, { state: "open", label }),
 
+  /** Lists closed issues and pull requests carrying `label` that were updated at or after `since`. */
+  listClosedIssues: (label: AgentLabel, since: string): RestIssue[] =>
+    listRestIssues(context, { state: "closed", label, since }),
+
   listIssueComments: (number: number): IssueCommentRecord[] =>
     listRestIssueComments(context, number),
 
@@ -373,6 +398,21 @@ const restIssueOperations = (context: RestContext) => ({
       context.endpoint(`issues/${number}/labels`),
       labels.map((label) => `labels[]=${label}`),
     );
+  },
+
+  removeLabel: (number: number, label: AgentLabel) => {
+    context.send(
+      "DELETE",
+      context.endpoint(`issues/${number}/labels/${encodeURIComponent(label)}`),
+    );
+  },
+
+  /** Closes an issue as not planned, the reason GitHub shows for a rejected request. */
+  closeIssueAsNotPlanned: (number: number) => {
+    context.send("PATCH", context.endpoint(`issues/${number}`), [
+      "state=closed",
+      "state_reason=not_planned",
+    ]);
   },
 });
 
@@ -411,12 +451,28 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
       ),
     ),
 
-  replyToReviewComment: (prNumber: number, commentId: number, body: string) => {
-    send("POST", endpoint(`pulls/${prNumber}/comments/${commentId}/replies`), [`body=${body}`]);
-  },
+  /** Lists the submitted reviews of a pull request; a review still pending has no `submittedAt`. */
+  listReviews: (prNumber: number): RestPullReview[] =>
+    paginate(
+      endpoint(`pulls/${prNumber}/reviews?per_page=${REST_PAGE_SIZE}`),
+      z.array(restPullReviewSchema),
+    )
+      .flat()
+      .map((review) => ({ author: review.user?.login ?? null, submittedAt: review.submitted_at })),
+
+  /** Lists the paths a pull request changes, including the old path of each renamed file. */
+  listPullFiles: (prNumber: number): string[] =>
+    paginate(
+      endpoint(`pulls/${prNumber}/files?per_page=${REST_PAGE_SIZE}`),
+      z.array(restPullFileSchema),
+    )
+      .flat()
+      .flatMap((file) =>
+        file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
+      ),
 });
 
-const restCheckOperations = ({ endpoint, api, paginate, send }: RestContext) => ({
+const restCheckOperations = ({ endpoint, api, paginate }: RestContext) => ({
   /** Lists every check run and commit status reported for `sha`, including superseded reruns. */
   listCommitChecks: (sha: string): { checkRuns: RestCheckRun[]; statuses: RestCommitStatus[] } => ({
     checkRuns: paginate(
@@ -429,25 +485,9 @@ const restCheckOperations = ({ endpoint, api, paginate, send }: RestContext) => 
     ).flatMap((page) => page.statuses),
   }),
 
-  /** Lists the ten most recent runs of `workflowFile` for `headSha`. */
-  listWorkflowRuns: (workflowFile: string, headSha: string): RestWorkflowRun[] =>
-    restWorkflowRunsSchema
-      .parse(
-        api([
-          endpoint(
-            `actions/workflows/${workflowFile}/runs?head_sha=${encodeURIComponent(headSha)}&per_page=10`,
-          ),
-        ]),
-      )
-      .workflow_runs.map((run) => ({
-        id: run.id,
-        attempt: run.run_attempt,
-        conclusion: run.conclusion,
-      })),
-
-  rerunFailedJobs: (runId: number) => {
-    send("POST", endpoint(`actions/runs/${runId}/rerun-failed-jobs`));
-  },
+  /** The date a commit was committed, as an ISO timestamp. */
+  getCommitDate: (sha: string): string =>
+    restCommitSchema.parse(api([endpoint(`commits/${sha}`)])).commit.committer.date,
 });
 
 /** How a client finds its repository and runs `gh`; tests replace any of them. */
