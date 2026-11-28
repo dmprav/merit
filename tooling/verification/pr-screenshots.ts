@@ -14,7 +14,7 @@ import { basename, dirname, join, posix, resolve } from "node:path";
 import { z } from "zod";
 
 import { errorMessage, normalizeRepoPath, parseCliArgs, parseWholeNumber } from "../cli.ts";
-import { runGit } from "../git.ts";
+import { runGit as runSharedGit } from "../git.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { readChangedFiles, resolvePrRange } from "./verification-record.ts";
 
@@ -279,6 +279,13 @@ export const buildScreenshotRawUrl = ({
   filename: string;
 }): string =>
   `https://raw.githubusercontent.com/${repo}/${commitSha}/pr-${prNumber}/${encodeURIComponent(filename)}`;
+
+// Screenshot branches can hold many images, so git output may exceed Node's 1 MiB default.
+const runGit = (
+  cwd: string,
+  args: readonly string[],
+  options: Parameters<typeof runSharedGit>[2] = {},
+) => runSharedGit(cwd, args, { maxBuffer: 32 * 1024 * 1024, ...options });
 
 const tryGit = (
   cwd: string,
