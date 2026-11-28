@@ -2,7 +2,6 @@ import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
 import { createAssistantCatalog } from "@merit/mcp/assistant";
 import { AssistantStoreError, createAssistantStore } from "@merit/organizations/server/assistant";
-import { productLinks } from "@merit/product/links";
 import {
   deliverCommittedReviewerMessage,
   retryReviewerDelivery,
@@ -10,7 +9,7 @@ import {
 } from "@merit/reviews/server/delivery";
 import { reportError } from "@merit/telemetry/errors";
 
-import { createApplicationServices } from "../services.server";
+import { createApplicationServices, toolIdentity, toolOperations } from "../services.server";
 import type { AssistantWork } from "./conversation-work";
 import { assistantJson, type AssistantCommand } from "./http.server";
 import { createOpenAiAssistantModel } from "./openai.server";
@@ -62,22 +61,13 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
             ticket = pending;
           }
         : undefined,
-      identity: {
-        isOperator: async () => false,
-        verifiedEmails: async () => [],
-        displayName: async () => null,
-      },
+      identity: toolIdentity,
     });
     const tools = createAssistantCatalog(
       actor,
       workspace,
       {
-        ...services,
-        organizations: {
-          ...services.organizations,
-          workspaceHomeUrl: (slug) =>
-            new URL(productLinks.workspaceHome(slug), dependencies.invitationOrigin).href,
-        },
+        ...toolOperations(services, { linkBase: dependencies.invitationOrigin }),
         readWorkspace: services.organizations.readWorkspace,
       },
       dependencies.invitationOrigin,

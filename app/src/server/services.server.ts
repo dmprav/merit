@@ -219,3 +219,34 @@ export const createApplicationServices = ({
     organizations,
   };
 };
+
+/** The identity of surfaces that only read workspaces and members, never provision or invite. */
+export const toolIdentity: OrganizationIdentity = {
+  isOperator: async () => false,
+  verifiedEmails: async () => [],
+  displayName: async () => null,
+};
+
+/**
+ * The operations the MCP and assistant tools run, selected from the application services.
+ * `linkBase` is the URL that product links, such as a workspace home, resolve against.
+ */
+export const toolOperations = (
+  services: ReturnType<typeof createApplicationServices>,
+  { linkBase }: { linkBase: string },
+) => ({
+  rounds: services.rounds,
+  applications: services.applications,
+  reviews: services.reviews,
+  reviewer: services.reviewer,
+  recommendations: services.recommendations,
+  decisions: services.decisions,
+  grantmaking: services.grantmaking,
+  contacts: services.contacts,
+  organizations: {
+    workspacesPage: services.organizations.workspacesPage,
+    membersPage: services.organizations.membersPage,
+    workspaceHomeUrl: (workspace: Parameters<typeof productLinks.workspaceHome>[0]) =>
+      new URL(productLinks.workspaceHome(workspace), linkBase).href,
+  },
+});
