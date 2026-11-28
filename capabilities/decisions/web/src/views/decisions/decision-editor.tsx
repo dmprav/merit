@@ -126,7 +126,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     <EditorClose
       label={t("editor.close")}
       onClose={() => void editor.close()}
-      autoFocus={!ready || !draft}
+      autoFocus={!ready || !editor.draft}
       isDisabled={editor.isSaving}
       iconOnly
     />
@@ -135,7 +135,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     isOpen: editor.isOpen,
     withdrawn,
     ready,
-    draft,
+    draft: editor.draft,
     conflict,
     application,
     round,

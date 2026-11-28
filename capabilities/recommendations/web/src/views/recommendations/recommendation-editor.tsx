@@ -125,7 +125,7 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
     <EditorClose
       label={t("editor.close")}
       onClose={() => void editor.close()}
-      autoFocus={!ready || !draft}
+      autoFocus={!ready || !editor.draft}
       isDisabled={editor.isSaving}
       iconOnly
     />
@@ -134,7 +134,7 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
     isOpen: editor.isOpen,
     withdrawn,
     ready,
-    draft,
+    draft: editor.draft,
     conflict,
     application,
     round,

@@ -158,6 +158,7 @@ export const useRoundPreparation = ({
   const [editing, setEditing] = useState<PreparationSection | null>(null);
   const [error, setError] = useState<PreparationProblem | null>(null);
   const [pending, setPending] = useState(false);
+  const [submitted, setSubmitted] = useState<PreparationDraft>();
   const busyRef = useRef(false);
   const [undo, setUndo] = useState<{ revision: number; draft: PreparationDraft } | null>(null);
   const [feedback, setFeedback] = useState<{ event: number; outcome: "saved" | "undone" | null }>({
@@ -172,12 +173,21 @@ export const useRoundPreparation = ({
 
   const draftFor = (section: PreparationSection) => {
     const entry = edits[key(section)];
-    return entry?.section === section ? entry : undefined;
+    return entry?.section === section
+      ? entry
+      : submitted?.section === section
+        ? submitted
+        : undefined;
   };
 
   const waitingForRecovery = useRef(false);
   useEffect(() => {
-    if (ready && editing && !edits[`${data.draftKey}/${editing}`]) {
+    if (
+      ready &&
+      editing &&
+      submitted?.section !== editing &&
+      !edits[`${data.draftKey}/${editing}`]
+    ) {
       if (!waitingForRecovery.current) {
         setEditing(null);
         onRestoreFocus(editing);
@@ -191,7 +201,17 @@ export const useRoundPreparation = ({
     if (ready) {
       waitingForRecovery.current = false;
     }
-  }, [ready, editing, edits, setEdit, data.draftKey, round, data.state.revision, onRestoreFocus]);
+  }, [
+    ready,
+    editing,
+    submitted,
+    edits,
+    setEdit,
+    data.draftKey,
+    round,
+    data.state.revision,
+    onRestoreFocus,
+  ]);
 
   const updateDraft = (draft: PreparationDraft) => setEdit(key(draft.section), draft);
 
@@ -338,12 +358,17 @@ export const useRoundPreparation = ({
         return prepared.problem;
       }
       current = prepared.current;
+      setSubmitted(current);
     }
 
     busyRef.current = true;
     setPending(true);
     setError(null);
     const saveError = await commitPreparationDraft(current, mode);
+    if (saveError && mode === "form") {
+      setEdit(key(current.section), (latest) => latest ?? current);
+    }
+    setSubmitted(undefined);
     busyRef.current = false;
     setPending(false);
     if (!saveError) {

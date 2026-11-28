@@ -278,6 +278,10 @@ const buildMemberEditor = ({
       });
       if (!problem) {
         clear();
+      } else if (saved) {
+        updateAccess((current) =>
+          current[draftScopeKey] ? current : { ...current, [draftScopeKey]: saved },
+        );
       }
       return problem;
     },

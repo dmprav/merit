@@ -6,7 +6,10 @@ import { useDrafts } from "@merit/drafts";
 import { teamFixture } from "../../tests/team.fixtures";
 import { useTeamEditors } from "./editors";
 
-vi.mock("@merit/drafts", () => ({ useDrafts: vi.fn() }));
+vi.mock(import("@merit/drafts"), async (original) => ({
+  ...(await original()),
+  useDrafts: vi.fn(),
+}));
 
 const update = vi.fn<ReturnType<typeof useDrafts>["update"]>();
 let ready = false;

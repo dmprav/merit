@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { expect, it, vi } from "vite-plus/test";
 
+import { deferred } from "../tests/deferred";
 import { useDraftEditor } from "./index";
 
 type Draft = { text: string };
@@ -113,4 +114,28 @@ it("closes an open editor when its shared draft is cleared elsewhere", () => {
   expect(view.result.current.isOpen).toBe(false);
   expect(onClose).toHaveBeenCalledOnce();
   expect(onDraftChange).not.toHaveBeenCalled();
+});
+
+it("retains the submitted writing when a peer clears it during a failed save", async () => {
+  const { promise, reject } = deferred<null>();
+  const draft = { text: "Submitted writing" };
+  const { view, onClose, onDraftChange } = setup({ onSave: () => promise });
+  view.rerender({ draft });
+  act(() => view.result.current.open());
+  let pending!: Promise<unknown>;
+  act(() => {
+    pending = view.result.current.save(draft.text);
+  });
+  view.rerender({});
+  expect(view.result.current.isOpen).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(view.result.current.draft).toEqual(draft);
+
+  await act(async () => {
+    reject(new Error("offline"));
+    expect(await pending).toEqual({ status: "unavailable" });
+    view.rerender({ draft });
+  });
+  expect(onDraftChange).toHaveBeenCalledWith(draft);
+  expect(view.result.current.isOpen).toBe(true);
 });

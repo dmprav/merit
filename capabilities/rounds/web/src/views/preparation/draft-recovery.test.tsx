@@ -38,7 +38,8 @@ const dataFixture = (): PreparationData => ({
 const show = () => {
   const data = dataFixture();
   const client = createQueryClient();
-  const setEdit = vi.fn();
+  const setEdit =
+    vi.fn<(key: string, value: SetStateAction<PreparationDraft | undefined>) => void>();
 
   const page = (ready: boolean, stored = true) => (
     <QueryClientProvider client={client}>
@@ -313,4 +314,27 @@ it("sends requireCurrentRevision on Undo while keeping ordinary quick saves last
   expect(data.save).toHaveBeenLastCalledWith({ section: "details", title: "Saved round" }, 3, {
     requireCurrentRevision: true,
   });
+});
+
+it("retains the submitted purpose when a peer clears it during a failed save", async () => {
+  const user = userEvent.setup();
+  const { data, setEdit, recover, clear } = show();
+  let resolve!: (value: { status: "unavailable" }) => void;
+  const promise = new Promise<{ status: "unavailable" }>((done) => {
+    resolve = done;
+  });
+  vi.mocked(data.save).mockReturnValue(promise);
+  recover();
+  await user.click(screen.getByRole("button", { name: "Continue editing purpose" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(data.save).toHaveBeenCalledOnce());
+  clear();
+  expect(screen.getByRole("textbox", { name: "Purpose" })).toHaveValue("Unfinished purpose");
+  await act(async () => resolve({ status: "unavailable" }));
+  const restore = setEdit.mock.lastCall?.[1];
+  if (typeof restore !== "function") {
+    throw new Error("Expected a conditional draft restore");
+  }
+  expect(restore(undefined)).toMatchObject({ value: recovered.value, revision: 2 });
+  expect(restore(recovered)).toBe(recovered);
 });

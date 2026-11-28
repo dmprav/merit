@@ -25,14 +25,14 @@ export const useDraftEditor = <Draft, Input, Failure>({
   onClose: () => void | Promise<void>;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [saving, setSaving] = useState<{ draft: Draft | undefined } | null>(null);
   // The latest draft, so cleanup after an awaited close sees writing entered since.
   const latestDraft = useRef(draft);
 
   useLayoutEffect(() => {
     const previous = latestDraft.current;
     latestDraft.current = draft;
-    if (isOpen && ready && !draft) {
+    if (isOpen && ready && !draft && !saving) {
       if (previous) {
         // Discard or save in another tab closed the shared draft.
         setIsOpen(false);
@@ -41,7 +41,7 @@ export const useDraftEditor = <Draft, Input, Failure>({
         onDraftChange(initialDraft);
       }
     }
-  }, [isOpen, ready, draft, onClose, onDraftChange, initialDraft]);
+  }, [isOpen, ready, draft, saving, onClose, onDraftChange, initialDraft]);
 
   const close = async (discard = false) => {
     const closing = draft;
@@ -60,21 +60,25 @@ export const useDraftEditor = <Draft, Input, Failure>({
   };
 
   const save = async (value: Input) => {
-    setIsSaving(true);
+    setSaving({ draft });
     let failure: Failure | Unavailable | null;
     try {
       failure = await onSave(value);
     } catch {
       failure = { status: "unavailable" };
     }
-    setIsSaving(false);
+    if (failure && draft && !latestDraft.current) {
+      onDraftChange(draft);
+    }
+    setSaving(null);
     return failure;
   };
 
   return {
     initialDraft,
     isOpen,
-    isSaving,
+    isSaving: Boolean(saving),
+    draft: draft ?? saving?.draft,
     canResume: Boolean(draft) && !isOpen && !sameDraftValue(draft, initialDraft),
     close,
     save,

@@ -211,23 +211,23 @@ export const EditForm = ({
   const { t, administrationItems, roleItems } = useAccessChoices();
   const allowed = memberActions(team.subject, member);
 
-  const hadDraft = useRef(Boolean(draft));
-  useLayoutEffect(() => {
-    const cleared = hadDraft.current && !draft;
-    hadDraft.current = Boolean(draft);
-    if (cleared) {
-      onCancel();
-    }
-  }, [draft, onCancel]);
-
   const { form, submission } = useForm<Access>({
     defaultValues: draft ?? memberAccessValues(member),
-    syncValues: true,
+    syncValues: Boolean(draft),
     schema: useTranslatedSchema(teamAccess),
     onChange,
     onSubmit: onSave,
     submitErrorMessage: t("errors.unavailable"),
   });
+
+  const hadDraft = useRef(Boolean(draft));
+  useLayoutEffect(() => {
+    const cleared = hadDraft.current && !draft;
+    hadDraft.current = Boolean(draft);
+    if (cleared && !submission.isSubmitting) {
+      onCancel();
+    }
+  }, [draft, onCancel, submission.isSubmitting]);
 
   return (
     <Form
