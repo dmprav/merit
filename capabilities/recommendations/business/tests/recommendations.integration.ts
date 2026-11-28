@@ -575,4 +575,34 @@ describe("persisted recommendations", () => {
     ).rejects.toMatchObject({ code: "23514" });
     expect(await read(db, scenario.selected)).toEqual(before);
   });
+
+  const brokenProvenance: [string, Record<string, unknown>][] = [
+    ["a client without an interface", { provenance_client_id: "claude" }],
+    ["a client-less MCP interface", { provenance_interface: "mcp" }],
+    ["a blank MCP client", { provenance_interface: "mcp", provenance_client_id: " " }],
+    ["a client on the web interface", { provenance_interface: "web", provenance_client_id: "x" }],
+    ["an author client without an interface", { author_provenance_client_id: "claude" }],
+    ["a client-less MCP author", { author_provenance_interface: "mcp" }],
+  ];
+  it.for(brokenProvenance)(
+    "rejects a stored row with %s",
+    async ([, overrides], { database, scenario }) => {
+      const row = {
+        case_id: scenario.selected.publicId,
+        revision: 99,
+        position: "Fund",
+        allocation_minor_units: 1,
+        reasoning: "Reasoned.",
+        ...overrides,
+      };
+      const columns = Object.keys(row);
+      const placeholders = columns.map((_, index) => `$${index + 1}`).join(", ");
+      await expect(
+        database.client.query(
+          `INSERT INTO recommendation_versions (${columns.join(", ")}) VALUES (${placeholders})`,
+          Object.values(row),
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+    },
+  );
 });

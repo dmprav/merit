@@ -569,3 +569,24 @@ it("protects each recorded assessment version and its observations", async ({
   ).rejects.toMatchObject({ code: "23514" });
   expect(await read()).toEqual(before);
 });
+
+it.for([
+  ["a client without an interface", [null, "claude"]],
+  ["a client-less MCP interface", ["mcp", null]],
+  ["a blank MCP client", ["mcp", " "]],
+] as const)(
+  "rejects a recorded request with %s",
+  async ([, [provenanceInterface, clientId]], { db, database, reviewCase: { review } }) => {
+    const sam = await contact(db);
+    expect(
+      await review({ action: "request", id: randomUUID(), contactId: sam.id, replacesId: null }),
+    ).toMatchObject({ status: "ok" });
+
+    await expect(
+      database.client.query(
+        "UPDATE review_requests SET recorder_provenance_interface = $1, recorder_provenance_client_id = $2",
+        [provenanceInterface, clientId],
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+  },
+);

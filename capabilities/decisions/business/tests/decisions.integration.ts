@@ -353,6 +353,7 @@ describe("committee decisions", () => {
     ["a later version with a blank explanation", { revision: 2, change_explanation: " " }],
     ["a client-less MCP recorder", { provenance_interface: "mcp" }],
     ["a client without an interface", { provenance_client_id: "claude" }],
+    ["a blank MCP client", { provenance_interface: "mcp", provenance_client_id: " " }],
     ["a funded amount that is not a number", { outcome: "Fund", amount_minor_units: "NaN" }],
     ["an unknown outcome", { outcome: "Approve" }],
     ["another currency", { amount_currency: "USD" }],
