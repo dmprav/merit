@@ -1033,28 +1033,59 @@ const holdApplication = async (
 /** The save connects on its own, which a loaded machine can take longer than the default second to do. */
 const lockWait = { timeout: 15_000 };
 
+type Holder = { query: <Row>(text: string, values?: unknown[]) => Promise<{ rows: Row[] }> };
+
+/**
+ * A writer that holds the application while the provider answers, so the save waits for it.
+ * Once released it takes no lock, and release waits for a hold already being set up, so cleanup
+ * can never leave the lock held behind it.
+ */
+const applicationHolder = (holder: Holder, caseId: string) => {
+  let released = false;
+  let setup: Promise<void> | undefined;
+  let pid: number | undefined;
+  return {
+    hold: async () => {
+      if (released) {
+        return;
+      }
+      setup = (async () => {
+        await holdApplication(holder, caseId);
+        pid = (await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+      })();
+      await setup;
+    },
+    pid: () => pid,
+    release: async () => {
+      released = true;
+      await setup?.catch(() => undefined);
+      await holder.query("ROLLBACK").catch(() => undefined);
+    },
+  };
+};
+
 /**
  * Wait until the save is blocked behind the holder's transaction. If it never gets there, release
  * the holder and let the run settle before failing, so teardown does not wait on a held lock.
  */
 const waitForBlockedSave = async (
-  holder: { query: <Row>(text: string, values?: unknown[]) => Promise<{ rows: Row[] }> },
-  held: () => number | undefined,
+  holder: Holder,
+  held: ReturnType<typeof applicationHolder>,
   result: Promise<unknown>,
 ) => {
   try {
     await vi.waitFor(async () => {
-      expect(held()).toBeDefined();
+      expect(held.pid()).toBeDefined();
       // Inside a transaction the activity view is a snapshot of its first read, so read it afresh.
       await holder.query("SELECT pg_stat_clear_snapshot()");
       const waiting = await holder.query<{ count: string }>(
         "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))",
-        [held()],
+        [held.pid()],
       );
       expect(Number(waiting.rows[0]?.count)).toBe(1);
     }, lockWait);
   } catch (error) {
-    await holder.query("ROLLBACK").catch(() => undefined);
+    await held.release();
     await result.catch(() => undefined);
     throw error;
   }
@@ -1068,16 +1099,14 @@ it("saves nothing and reports a stopped run when Stop arrives while the save wai
   const stopped = new AbortController();
   const holder = database.client;
   const onSaved = vi.fn();
-  let held: number | undefined;
-  // Another writer holds the application while the provider answers, so the save waits for it.
+  const held = applicationHolder(holder, address.publicId);
   const { reviewer } = stub(async (request) => {
-    await holdApplication(holder, address.publicId);
-    held = (await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+    await held.hold();
     return validReply(request);
   });
 
   const result = run({ ...reviewer, signal: stopped.signal }, { onSaved });
-  await waitForBlockedSave(holder, () => held, result);
+  await waitForBlockedSave(holder, held, result);
   stopped.abort();
   await holder.query("COMMIT");
 
@@ -1100,17 +1129,15 @@ it("stamps a run when it is inserted after the case lock, so history order is co
   database,
 }) => {
   const { run, address } = await aiReviewSetup();
-  // Another writer holds the application while the provider answers, so the save waits for it.
   const holder = database.client;
-  let held: number | undefined;
+  const held = applicationHolder(holder, address.publicId);
   const result = run(
     stub(async (request) => {
-      await holdApplication(holder, address.publicId);
-      held = (await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+      await held.hold();
       return validReply(request);
     }).reviewer,
   );
-  await waitForBlockedSave(holder, () => held, result);
+  await waitForBlockedSave(holder, held, result);
   const releasedAt = (await holder.query<{ at: string }>("SELECT clock_timestamp()::text AS at"))
     .rows[0]?.at;
   await holder.query("COMMIT");
