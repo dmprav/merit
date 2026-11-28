@@ -32,6 +32,10 @@ so storage rejects invalid writes regardless of caller.**
   values (such as `status`, `kind`, `role`, `administration`, `purpose`,
   `delivery`, `intake_status`, or `change_kind`) must carry an explicit SQL
   `CHECK` constraint via `enumCheck(...)`, not only a TypeScript Drizzle enum.
+- **Provenance pairs:** An (`interface`, `client_id`) column pair must carry
+  `provenanceCheck(...)`, passing `user` where the table has a recorder user
+  column, and be encoded and decoded with `encodeProvenanceColumns` and
+  `decodeProvenanceColumns` from `@merit/auth`.
 - **Bounds and non-blank labels:** Version numbers must check `> 0`, optimistic
   revisions and list positions must check `>= 0`, and free-form status labels
   such as `decision_status` must check `length(btrim(...)) > 0`.
@@ -65,8 +69,8 @@ tenant-scoped joins from sequential-scanning child tables.
 redefining local builders inside each capability.**
 
 Use relational columns for attributes used to filter, sort, join, or constrain
-queries. Audit event payloads and provenance use `jsonb` backed by domain
-schemas. A private assistant conversation also stores its runtime checkpoint in
+queries. Audit event payloads, including their provenance, use `jsonb` backed by
+domain schemas. A private assistant conversation also stores its runtime checkpoint in
 `jsonb` so its ordered turns, permission receipts, and pending approvals can
 advance in one revision. Workspace, owner, membership lifetime, status, and
 revision are indexed or constrained relational columns.

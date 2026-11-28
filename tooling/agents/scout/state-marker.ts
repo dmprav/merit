@@ -17,6 +17,17 @@ export const SCOUT_STATE_VERSION = 1;
 export const RECORDS_RUN_ID = "records";
 export const LEGACY_RECORDS_KEY = "verification-flakes";
 
+export const CHANGE_BATCH_RUN_ID = "change-batch";
+export const AREA_PREFIX = "area:";
+export const MECHANISM_PREFIX = "mechanism:";
+
+/** Whether `key` has the shape of a run id, without checking that its area or mechanism exists. */
+export const hasRunIdForm = (key: string): boolean =>
+  key === CHANGE_BATCH_RUN_ID ||
+  key === RECORDS_RUN_ID ||
+  (key.startsWith(AREA_PREFIX) && key.length > AREA_PREFIX.length) ||
+  (key.startsWith(MECHANISM_PREFIX) && key.length > MECHANISM_PREFIX.length);
+
 const STATE_MARKER_PATTERN = /<!--\s*merit-scout-state:\s*(\{[\s\S]*?\})\s*-->/;
 const STATE_MARKER_PREFIX_PATTERN = /<!--\s*merit-scout-state:/;
 
@@ -81,7 +92,8 @@ export const isValidRunCursor = (entry: unknown): boolean =>
 
 /**
  * The `records` run's last read pull request in the text of `scout-state.json`, or null when the
- * file, its version, or the cursor is not readable. A cursor the scout would reject is not trusted.
+ * scout would refuse the file: its JSON, its version, a key that is not a run id, or any cursor it
+ * would reject. The scout refuses such a file as a whole, so no cursor in it is trusted.
  */
 export const readStateFileRecordsLastPrNumber = (text: string): number | null => {
   let parsed: unknown;
@@ -97,8 +109,10 @@ export const readStateFileRecordsLastPrNumber = (text: string): number | null =>
   ) {
     return null;
   }
-  const cursor = parsed.runs[RECORDS_RUN_ID];
-  return isValidRunCursor(cursor) ? (readLastPrNumber(cursor) ?? null) : null;
+  const readable = Object.entries(parsed.runs).every(
+    ([runId, cursor]) => hasRunIdForm(runId) && isValidRunCursor(cursor),
+  );
+  return readable ? (readLastPrNumber(parsed.runs[RECORDS_RUN_ID]) ?? null) : null;
 };
 
 /**

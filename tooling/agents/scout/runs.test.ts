@@ -5,13 +5,13 @@ import {
   areaForPath,
   CONCERNS_BY_KIND,
   describeRunTarget,
-  hasRunIdForm,
   isChurnExcludedPath,
   isPathInTarget,
   listAreas,
   measuresEntryWeights,
   resolveRunTarget,
 } from "./runs.ts";
+import { hasRunIdForm } from "./state-marker.ts";
 
 describe("areas", () => {
   test.each([

@@ -355,7 +355,10 @@ describe("listing due runs", () => {
       const { ports } = crowd();
       const churn = ports.git.churnSince;
       ports.git.churnSince = (query) => churn(query).slice(0, maxRunsInFlight);
-      expect(buildDue(ports)).not.toHaveProperty("deferred");
+      const report = buildDue(ports);
+      expect(report.status).toBe("due");
+      expect(listed(report)).toEqual(ids.slice(0, maxRunsInFlight));
+      expect(report).not.toHaveProperty("deferred");
     });
 
     test("lists only as many runs as the runs in flight leave room for", () => {
@@ -592,15 +595,34 @@ describe("building scout context", () => {
   });
 
   test("lists open and maintainer-rejected issues for every run", () => {
-    const { ports, calls } = createFakePorts({
-      issues: [
-        { number: 7, title: "Open one", state: "OPEN", body: "", labels: ["a"], comments: [] },
-      ],
-    });
+    const { ports } = createFakePorts();
+    const open: IssueListItem = {
+      number: 7,
+      title: "Open one",
+      state: "OPEN",
+      body: "",
+      labels: ["a"],
+      comments: [],
+    };
+    const rejected: IssueListItem = {
+      number: 9,
+      title: "Rejected one",
+      state: "CLOSED",
+      body: "",
+      labels: ["wontfix"],
+      comments: [{ authorAssociation: "MEMBER", body: "Not worth the churn." }],
+    };
+    ports.issues.listIssues = ({ state, label }) => {
+      if (state === "closed" && label === "wontfix") {
+        return [rejected];
+      }
+      return state === "open" && label === undefined ? [open] : [];
+    };
     const context = buildContext(ports, "change-batch");
     expect(context.openIssues).toEqual([{ number: 7, title: "Open one", labels: ["a"] }]);
-    expect(calls).toContain("issues.listIssues open");
-    expect(calls).toContain("issues.listIssues closed wontfix");
+    expect(context.wontfixIssues).toEqual([
+      { number: 9, title: "Rejected one", reason: "Not worth the churn." },
+    ]);
   });
 
   test("refuses a state issue that is not the open pinned scout state issue", () => {
@@ -1124,6 +1146,52 @@ describe("starting runs", () => {
       expect(() => start(fake.ports, [AREA])).toThrow(/HTTP 500/);
       expect(stateOf(repo)).toEqual({ "change-batch": batchCursor });
     });
+
+    test.each(["getBranchHead", "isAncestor"] as const)(
+      "reports an unknown outcome with both errors when the write fails and so does reading the branch back with %s",
+      (failing) => {
+        const repo = createRepo({ state: { "change-batch": batchCursor } });
+        const fake = createFakePorts({ repo });
+        const { getBranchHead, isAncestor } = fake.ports.stateBranch;
+        let readBackFails = false;
+
+        const failReadBack = (operation: typeof failing) => {
+          if (readBackFails && operation === failing) {
+            throw new Error("gh: Bad Gateway (HTTP 502)");
+          }
+        };
+
+        fake.ports.stateBranch.getBranchHead = (branch) => {
+          failReadBack("getBranchHead");
+          return getBranchHead(branch);
+        };
+        fake.ports.stateBranch.isAncestor = (query) => {
+          failReadBack("isAncestor");
+          return isAncestor(query);
+        };
+        repo.interleave = () => {
+          // Another writer moves the branch, so the read-back must ask whether it builds on the write.
+          if (failing === "isAncestor") {
+            competingWrite(repo);
+          }
+          readBackFails = true;
+        };
+        repo.failNext = "fastForwardBranch";
+
+        let thrown: unknown;
+        try {
+          start(fake.ports, [AREA]);
+        } catch (error) {
+          thrown = error;
+        }
+
+        expect(thrown).toBeInstanceOf(AggregateError);
+        expect(thrown instanceof Error ? thrown.message : "").toMatch(
+          /HTTP 500.*HTTP 502.*whether the write landed is unknown/,
+        );
+        expect(thrown instanceof AggregateError ? thrown.errors.length : 0).toBe(2);
+      },
+    );
 
     test("leaves no claim when creating the branch fails", () => {
       const repo = createRepo();

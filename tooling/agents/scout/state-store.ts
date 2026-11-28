@@ -42,6 +42,9 @@ const describeCorruptLegacyMarker = (error: string): string =>
   `Repair the "<!-- merit-scout-state: {...} -->" marker with \`gh issue edit ${SCOUT_STATE_ISSUE_NUMBER}\` ` +
   `so it holds one JSON object of run cursors, or delete the marker to start every run without a cursor.`;
 
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
 const readBranchState = (ports: StatePorts, head: string): ScoutState => {
   const text = ports.stateBranch.readFileAtCommit({ path: SCOUT_STATE_FILE, commitSha: head });
   if (text === null) {
@@ -53,7 +56,7 @@ const readBranchState = (ports: StatePorts, head: string): ScoutState => {
     return parseScoutStateFile(text);
   } catch (error) {
     throw new Error(
-      `${SCOUT_STATE_FILE} on branch "${SCOUT_STATE_BRANCH}" at ${head} is corrupt (${error instanceof Error ? error.message : String(error)}). ` +
+      `${SCOUT_STATE_FILE} on branch "${SCOUT_STATE_BRANCH}" at ${head} is corrupt (${errorMessage(error)}). ` +
         "Restore it from an earlier commit of the branch.",
       { cause: error },
     );
@@ -104,6 +107,19 @@ const branchHolds = (ports: StatePorts, commit: string): boolean => {
   );
 };
 
+/** Reads the branch back after a failed write; when that fails too, the write's outcome is unknown. */
+const writeLanded = (ports: StatePorts, commit: string, writeError: unknown): boolean => {
+  try {
+    return branchHolds(ports, commit);
+  } catch (readError) {
+    throw new AggregateError(
+      [writeError, readError],
+      `Moving branch "${SCOUT_STATE_BRANCH}" to ${commit} failed (${errorMessage(writeError)}), and reading the branch back failed too (${errorMessage(readError)}), so whether the write landed is unknown. ` +
+        `Check whether the branch holds ${commit} before rerunning.`,
+    );
+  }
+};
+
 /**
  * Points the state branch at `commit`, creating it when `head` is null. Returns false when another
  * writer moved the branch first. When the request fails without an answer, the branch is read back:
@@ -117,7 +133,7 @@ const moveBranch = (ports: StatePorts, head: string | null, commit: string): boo
         : ports.stateBranch.fastForwardBranch(SCOUT_STATE_BRANCH, commit);
     return outcome === "created" || outcome === "updated";
   } catch (error) {
-    if (branchHolds(ports, commit)) {
+    if (writeLanded(ports, commit, error)) {
       return true;
     }
     throw error;

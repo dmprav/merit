@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { isValidRunCursor } from "./state-marker.ts";
+import { isValidRunCursor, readStateFileRecordsLastPrNumber } from "./state-marker.ts";
 import {
   formatScoutStateFile,
   nextRunCursor,
@@ -72,6 +72,16 @@ describe("scout state marker", () => {
     expect(
       parseScoutState(bodyWith({ "verification-flakes": { lastRunAt: "2026-11-20T00:00:00Z" } })),
     ).toEqual({ kind: "parsed", state: {} });
+  });
+
+  test("seeds a records cursor that survives a write from a legacy cursor that was only started", () => {
+    const legacy = { lastPrNumber: 223, startedAt: "2026-11-20T00:00:00Z" };
+    const read = parseScoutState(bodyWith({ "verification-flakes": legacy }));
+    const seeded = { records: { lastPrNumber: 223, lastRunAt: "1970-01-01T00:00:00.000Z" } };
+    expect(read).toEqual({ kind: "parsed", state: seeded });
+    expect(
+      parseScoutStateFile(formatScoutStateFile(read.kind === "parsed" ? read.state : {})),
+    ).toEqual(seeded);
   });
 
   test("reads a corrupt marker as corrupt, naming the JSON error", () => {
@@ -150,6 +160,35 @@ describe("prune's import-free cursor check", () => {
       expect(isValidRunCursor(entry)).toBe(runCursorSchema.safeParse(entry).success);
     },
   );
+});
+
+describe("prune's import-free state file check", () => {
+  const records = { lastPrNumber: 240, lastRunAt: "2026-11-22T00:00:00Z" };
+
+  const file = (runs: unknown) => JSON.stringify({ version: 1, runs });
+
+  const files = [
+    file({ records }),
+    file({ records, "change-batch": batchCursor, "mechanism:audit-trail": areaCursor }),
+    file({ records, "area:docs": 7 }),
+    file({ records, "area:docs": { lastCommitSha: "abcdef12" } }),
+    file({ records, docs: batchCursor }),
+    file({ records, "area:": batchCursor }),
+    file({ records, "verification-flakes": batchCursor }),
+    file([records]),
+  ];
+
+  test.each(files.map((text) => [text]))("refuses %s exactly when the scout does", (text) => {
+    const scoutReads = (() => {
+      try {
+        parseScoutStateFile(text);
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    expect(readStateFileRecordsLastPrNumber(text) !== null).toBe(scoutReads);
+  });
 });
 
 describe("next run cursor", () => {

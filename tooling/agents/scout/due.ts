@@ -5,7 +5,6 @@ import { collectUnreadVerifications } from "./repo-paths.ts";
 import {
   areaForPath,
   areaRunId,
-  CHANGE_BATCH_RUN_ID,
   describeRunTarget,
   FIRST_SCAN_LOOKBACK_DAYS,
   isChurnExcludedPath,
@@ -17,7 +16,7 @@ import {
   SCOUT_RUN_POLICY,
   resolveRunTarget,
 } from "./runs.ts";
-import { RECORDS_RUN_ID } from "./state-marker.ts";
+import { CHANGE_BATCH_RUN_ID, RECORDS_RUN_ID } from "./state-marker.ts";
 import type { RunCursor, ScoutState } from "./state.ts";
 
 /** A run whose measured activity reached its threshold. */

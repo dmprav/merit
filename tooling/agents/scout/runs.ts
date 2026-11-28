@@ -1,7 +1,13 @@
 import { normalizeRepoPath } from "../../cli.ts";
 import { type Mechanism, MECHANISMS } from "../../verification/architecture/mechanisms.config.ts";
 import { classifyChangedPaths } from "../../verification/architecture/mechanisms.ts";
-import { RECORDS_RUN_ID } from "./state-marker.ts";
+import {
+  AREA_PREFIX,
+  CHANGE_BATCH_RUN_ID,
+  hasRunIdForm,
+  MECHANISM_PREFIX,
+  RECORDS_RUN_ID,
+} from "./state-marker.ts";
 
 export const MS_PER_HOUR = 60 * 60 * 1000;
 export const MS_PER_DAY = 24 * MS_PER_HOUR;
@@ -37,23 +43,12 @@ export type ScoutRunTarget =
   | { kind: "mechanism"; mechanism: Mechanism }
   | { kind: "records" };
 
-export const CHANGE_BATCH_RUN_ID = "change-batch";
-const AREA_PREFIX = "area:";
-const MECHANISM_PREFIX = "mechanism:";
-
 export const areaRunId = (area: string) => `${AREA_PREFIX}${area}`;
 
 export const mechanismRunId = (mechanismId: string) => `${MECHANISM_PREFIX}${mechanismId}`;
 
 /** The id forms a run id may take, for error messages. */
 const RUN_ID_FORMS = `"${CHANGE_BATCH_RUN_ID}", "area:<area>", "mechanism:<mechanism id>", or "${RECORDS_RUN_ID}"`;
-
-/** Whether `key` has the shape of a run id, without checking that its area or mechanism exists. */
-export const hasRunIdForm = (key: string): boolean =>
-  key === CHANGE_BATCH_RUN_ID ||
-  key === RECORDS_RUN_ID ||
-  (key.startsWith(AREA_PREFIX) && key.length > AREA_PREFIX.length) ||
-  (key.startsWith(MECHANISM_PREFIX) && key.length > MECHANISM_PREFIX.length);
 
 /** Names a run's kind and target for the context and the due list. */
 export const describeRunTarget = (target: ScoutRunTarget): string => {
