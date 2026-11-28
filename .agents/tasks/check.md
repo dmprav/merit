@@ -41,7 +41,10 @@ with `create_session` in this session's environment.
      prompt `Follow .agents/tasks/work-session.md for issue #<n>`; start none for
      `skipped` or `failed` issues, and name each failed issue and its error in the
      final summary. If `take` itself fails, start none. `ready` and `take` skip an
-     issue any open pull request closes, labeled or not.
+     issue any open pull request closes, labeled or not. `take` reserves each issue
+     with a dispatch marker and keeps it only when its marker is the first since the
+     issue was last released, so of two checks taking the same issue one takes it and
+     the other reports it as `skipped`.
 5. Run the [scout check](#scout-check).
 6. Exit. Do not build, review, file, or advance anything yourself.
 

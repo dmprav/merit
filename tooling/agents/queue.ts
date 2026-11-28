@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { z } from "zod";
@@ -42,7 +43,11 @@ const REJECTION_COMMENT_GRACE_MS = 5 * 60 * 1000;
 
 const DISPATCH_MARKER_PATTERN = /<!--\s*merit-dispatch:\s*(\{[\s\S]*?\})\s*-->/;
 
-const dispatchMarkerSchema = z.object({ takenAt: z.string().min(10) });
+const dispatchMarkerSchema = z.object({
+  takenAt: z.string().min(10),
+  /** Which take wrote the marker; a takeover's marker, written by hand, has none. */
+  token: z.string().min(1).optional(),
+});
 
 /** The check that aggregates every required CI job on a pull request. */
 const VERIFY_CHECK_NAME = "verify";
@@ -78,29 +83,51 @@ type ListedItem = {
   labels: readonly string[];
 };
 
-export const formatDispatchComment = (takenAtMs: number): string =>
+export const formatDispatchComment = (takenAtMs: number, token?: string): string =>
   withAgentFooter(
-    `Dispatched to a work session.\n\n<!-- merit-dispatch: ${JSON.stringify({ takenAt: new Date(takenAtMs).toISOString() })} -->`,
+    `Dispatched to a work session.\n\n<!-- merit-dispatch: ${JSON.stringify({ takenAt: new Date(takenAtMs).toISOString(), ...(token ? { token } : {}) })} -->`,
   );
+
+type DispatchMarker = { takenAtMs: number; token: string | null };
+
+/** The dispatch marker a trusted repository author wrote in a comment, or null. */
+const readDispatchMarker = (comment: IssueCommentRecord): DispatchMarker | null => {
+  const raw = TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation)
+    ? DISPATCH_MARKER_PATTERN.exec(comment.body)?.[1]
+    : undefined;
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = dispatchMarkerSchema.safeParse(JSON.parse(raw));
+    const takenAtMs = parsed.success ? Date.parse(parsed.data.takenAt) : Number.NaN;
+    return Number.isNaN(takenAtMs) ? null : { takenAtMs, token: parsed.data?.token ?? null };
+  } catch {
+    return null;
+  }
+};
 
 /** The latest `takenAt` of any dispatch marker a trusted repository author wrote, or null. */
 export const latestDispatchMs = (comments: readonly IssueCommentRecord[]): number | null => {
-  const times = comments.flatMap((comment) => {
-    const raw = TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation)
-      ? DISPATCH_MARKER_PATTERN.exec(comment.body)?.[1]
-      : undefined;
-    if (!raw) {
-      return [];
-    }
-    try {
-      const parsed = dispatchMarkerSchema.safeParse(JSON.parse(raw));
-      const takenAtMs = parsed.success ? Date.parse(parsed.data.takenAt) : Number.NaN;
-      return Number.isNaN(takenAtMs) ? [] : [takenAtMs];
-    } catch {
-      return [];
-    }
-  });
+  const times = comments.flatMap((comment) => readDispatchMarker(comment)?.takenAtMs ?? []);
   return times.length > 0 ? Math.max(...times) : null;
+};
+
+/**
+ * The dispatch that holds an issue: the first trusted marker, in the order GitHub stored them, of
+ * the latest round. A marker more than `DISPATCH_TIMEOUT_HOURS` after the holder's starts a new
+ * round, because by then the holder expired and `sweep` released it. A marker within that window is
+ * a rival take's that read the issue before the holder's landed, and it loses.
+ */
+export const currentDispatch = (comments: readonly IssueComment[]): DispatchMarker | null => {
+  let holder: DispatchMarker | null = null;
+  for (const comment of comments.toSorted((a, b) => a.id - b.id)) {
+    const marker = readDispatchMarker(comment);
+    if (marker && (!holder || marker.takenAtMs - holder.takenAtMs > DISPATCH_TIMEOUT_MS)) {
+      holder = marker;
+    }
+  }
+  return holder;
 };
 
 export const normalizeStatusCheckRollup = (
@@ -271,30 +298,82 @@ export type TakeReport = {
   failed: Array<{ number: number; error: string }>;
 };
 
+type TakeClient = Pick<
+  GitHubRestClient,
+  "getIssue" | "listIssueComments" | "postIssueComment" | "addLabels" | "listOpenPulls"
+>;
+
+const RESERVED_ELSEWHERE = "another take reserved it";
+
+/** Why an issue cannot be taken now, or null when it can. */
+const whyNotTakeable = (
+  client: TakeClient,
+  number: number,
+  linked: ReadonlySet<number>,
+): string | null => {
+  if (linked.has(number)) {
+    return "an open pull request closes it";
+  }
+  return isDispatchable(client.getIssue(number)) ? null : "not dispatchable";
+};
+
 /**
- * Marks each issue as dispatched, after reading its labels again so an issue another check took,
- * a maintainer held back, or an open pull request already closes, since `ready` listed it, is
- * skipped. The marker comment goes first: an interrupted take then leaves an issue that is still
- * ready, never one in progress without a time. One issue's failure is reported in `failed` and does
- * not hide the issues taken before or after it.
+ * Takes one issue: checks it, reserves it with a dispatch marker carrying `token`, then reads it
+ * again and keeps it only if that marker holds the issue (`currentDispatch`) and the issue is still
+ * dispatchable with no open pull request closing it. Only the holder labels it `agent:in-progress`.
+ * A take that loses the reservation leaves the holder's label alone. A reservation never labeled,
+ * because its take failed or the issue stopped being dispatchable, blocks other takes until it is
+ * `DISPATCH_TIMEOUT_HOURS` old, as `sweep` releases a labeled one. The pilot cap and area limit come
+ * from `ready` and are not checked again here.
+ */
+const takeIssue = (
+  client: TakeClient,
+  number: number,
+  { nowMs, token, linked }: { nowMs: number; token: string; linked: ReadonlySet<number> },
+): string | null => {
+  const before = whyNotTakeable(client, number, linked);
+  if (before) {
+    return before;
+  }
+  const holder = currentDispatch(client.listIssueComments(number));
+  if (holder && nowMs - holder.takenAtMs <= DISPATCH_TIMEOUT_MS) {
+    return RESERVED_ELSEWHERE;
+  }
+  client.postIssueComment(number, formatDispatchComment(nowMs, token));
+  if (currentDispatch(client.listIssueComments(number))?.token !== token) {
+    return RESERVED_ELSEWHERE;
+  }
+  const after = whyNotTakeable(client, number, linkedIssueNumbers(client.listOpenPulls()));
+  if (after) {
+    return after;
+  }
+  client.addLabels(number, [AGENT_LABELS.inProgress]);
+  return null;
+};
+
+/**
+ * Marks each issue as dispatched, so that of two checks taking the same issue at once only one
+ * takes it (see `takeIssue`). An issue another check took, a maintainer held back, or an open pull
+ * request already closes, since `ready` listed it, is skipped. The marker comment goes before the
+ * label: an interrupted take then leaves an issue that is still ready, never one in progress without
+ * a time. One issue's failure is reported in `failed` and does not hide the issues taken before or
+ * after it.
  */
 export const takeIssues = (
-  client: Pick<GitHubRestClient, "getIssue" | "postIssueComment" | "addLabels" | "listOpenPulls">,
+  client: TakeClient,
   numbers: readonly number[],
   nowMs: number,
+  newToken: () => string = randomUUID,
 ): TakeReport => {
   const report: TakeReport = { taken: [], skipped: [], failed: [] };
   const linked = linkedIssueNumbers(client.listOpenPulls());
   for (const number of unique(numbers)) {
     try {
-      if (linked.has(number)) {
-        report.skipped.push({ number, reason: "an open pull request closes it" });
-      } else if (isDispatchable(client.getIssue(number))) {
-        client.postIssueComment(number, formatDispatchComment(nowMs));
-        client.addLabels(number, [AGENT_LABELS.inProgress]);
-        report.taken.push(number);
+      const skipped = takeIssue(client, number, { nowMs, token: newToken(), linked });
+      if (skipped) {
+        report.skipped.push({ number, reason: skipped });
       } else {
-        report.skipped.push({ number, reason: "not dispatchable" });
+        report.taken.push(number);
       }
     } catch (error) {
       report.failed.push({ number, error: error instanceof Error ? error.message : String(error) });
@@ -378,7 +457,11 @@ export const rejectionReasonFor = (
 const loadInProgressIssues = (client: GitHubRestClient): InProgressIssue[] =>
   notPullRequests(client.listOpenIssues(AGENT_LABELS.inProgress)).map((issue) => {
     const comments = client.listIssueComments(issue.number);
-    return { number: issue.number, takenAtMs: latestDispatchMs(comments), comments };
+    return {
+      number: issue.number,
+      takenAtMs: currentDispatch(comments)?.takenAtMs ?? null,
+      comments,
+    };
   });
 
 /** Pull requests closed since the earliest dispatch; none when no issue has a dispatch marker. */
@@ -640,7 +723,7 @@ const readIssue = (
 ) => {
   const issue = client.getIssue(issueNumber);
   const comments = issue.commentCount > 0 ? client.listIssueComments(issueNumber) : [];
-  const dispatchedAtMs = latestDispatchMs(comments);
+  const dispatchedAtMs = currentDispatch(comments)?.takenAtMs ?? null;
   return {
     number: issue.number,
     state: issue.state.toUpperCase(),

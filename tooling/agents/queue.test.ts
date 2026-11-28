@@ -537,6 +537,15 @@ const fakeRepository = (
       })),
     postIssueComment: (number, body) => {
       writes.push(`comment ${number} ${body}`);
+      commentIds += 1;
+      find(number).comments.push({
+        id: commentIds,
+        authorAssociation: "OWNER",
+        body,
+        createdAt: hoursAgo(0),
+        isBot: false,
+      });
+      return commentIds;
     },
     addLabels: (number, labels) => {
       writes.push(`label ${number} ${labels.join(",")}`);
@@ -577,22 +586,24 @@ const ready = (number: number, extra: Partial<FakeItem> = {}): FakeItem => ({
 });
 
 describe("takeIssues", () => {
+  const token = () => "t";
+
   test("marks each dispatchable issue with a timed comment before labeling it in progress", () => {
     const { client, writes } = fakeRepository([ready(11), ready(12)]);
 
-    expect(takeIssues(client, [11, 12, 11], NOW)).toEqual({
+    expect(takeIssues(client, [11, 12, 11], NOW, token)).toEqual({
       taken: [11, 12],
       skipped: [],
       failed: [],
     });
     expect(writes).toEqual([
-      `comment 11 ${formatDispatchComment(NOW)}`,
+      `comment 11 ${formatDispatchComment(NOW, "t")}`,
       "label 11 agent:in-progress",
-      `comment 12 ${formatDispatchComment(NOW)}`,
+      `comment 12 ${formatDispatchComment(NOW, "t")}`,
       "label 12 agent:in-progress",
     ]);
-    expect(formatDispatchComment(NOW)).toContain(
-      '<!-- merit-dispatch: {"takenAt":"2026-11-28T12:00:00.000Z"} -->',
+    expect(formatDispatchComment(NOW, "t")).toContain(
+      '<!-- merit-dispatch: {"takenAt":"2026-11-28T12:00:00.000Z","token":"t"} -->',
     );
   });
 
@@ -605,13 +616,13 @@ describe("takeIssues", () => {
       ready(15),
     ]);
 
-    expect(takeIssues(client, [11, 12, 13, 14, 15], NOW)).toEqual({
+    expect(takeIssues(client, [11, 12, 13, 14, 15], NOW, token)).toEqual({
       taken: [15],
       skipped: [11, 12, 13, 14].map((number) => ({ number, reason: "not dispatchable" })),
       failed: [],
     });
     expect(writes).toEqual([
-      `comment 15 ${formatDispatchComment(NOW)}`,
+      `comment 15 ${formatDispatchComment(NOW, "t")}`,
       "label 15 agent:in-progress",
     ]);
   });
@@ -623,15 +634,118 @@ describe("takeIssues", () => {
       { number: 70, body: "Closes #11", isPullRequest: true },
     ]);
 
-    expect(takeIssues(client, [11, 12], NOW)).toEqual({
+    expect(takeIssues(client, [11, 12], NOW, token)).toEqual({
       taken: [12],
       skipped: [{ number: 11, reason: "an open pull request closes it" }],
       failed: [],
     });
     expect(writes).toEqual([
-      `comment 12 ${formatDispatchComment(NOW)}`,
+      `comment 12 ${formatDispatchComment(NOW, "t")}`,
       "label 12 agent:in-progress",
     ]);
+  });
+
+  describe("with a rival take of the same issue", () => {
+    const takes = (labels = [AGENT_LABELS.ready]) => {
+      const repository = fakeRepository([ready(11, { labels })]);
+
+      const labeled = () => repository.writes.filter((write) => write.startsWith("label"));
+
+      return { ...repository, labeled };
+    };
+
+    test("keeps the issue for the rival whose marker landed first", () => {
+      const { client, writes, labeled } = takes();
+      let rival: ReturnType<typeof takeIssues> | undefined;
+      // The rival read, reserved, and labeled the issue after this take read it, before it posted.
+      const late = guarded({
+        ...client,
+        postIssueComment: (number, body) => {
+          rival ??= takeIssues(client, [number], NOW, () => "rival");
+          return client.postIssueComment(number, body);
+        },
+      });
+
+      expect(takeIssues(late, [11], NOW, () => "mine")).toEqual({
+        taken: [],
+        skipped: [{ number: 11, reason: "another take reserved it" }],
+        failed: [],
+      });
+      expect(rival).toEqual({ taken: [11], skipped: [], failed: [] });
+      expect(labeled()).toEqual(["label 11 agent:in-progress"]);
+      expect(writes.at(-1)).toBe(`comment 11 ${formatDispatchComment(NOW, "mine")}`);
+    });
+
+    test("loses to a marker that landed after its own read of the issue", () => {
+      const { client, labeled } = takes();
+      expect(takeIssues(client, [11], NOW, () => "first").taken).toEqual([11]);
+
+      // This take read the issue before the first take's marker and label landed.
+      const stale = fakeRepository([ready(11)]).client;
+      let staleReads = 2;
+      const lagging = guarded({
+        ...client,
+        getIssue: (number) => (staleReads-- > 0 ? stale.getIssue(number) : client.getIssue(number)),
+        listIssueComments: (number) =>
+          staleReads-- > 0 ? stale.listIssueComments(number) : client.listIssueComments(number),
+      });
+
+      expect(takeIssues(lagging, [11], NOW, () => "second")).toMatchObject({
+        taken: [],
+        skipped: [{ number: 11, reason: "another take reserved it" }],
+      });
+      expect(labeled()).toEqual(["label 11 agent:in-progress"]);
+    });
+
+    test("does not post again while an unlabeled reservation is live, and takes it once expired", () => {
+      const orphan = (hours: number) =>
+        ready(11, {
+          comments: [commentAgo(hours, formatDispatchComment(NOW - hours * HOUR, "failed-take"))],
+        });
+
+      const live = fakeRepository([orphan(DISPATCH_TIMEOUT_HOURS - 1)]);
+      expect(takeIssues(live.client, [11], NOW, token).skipped).toEqual([
+        { number: 11, reason: "another take reserved it" },
+      ]);
+      expect(live.writes).toEqual([]);
+
+      const expired = fakeRepository([orphan(DISPATCH_TIMEOUT_HOURS + 1)]);
+      expect(takeIssues(expired.client, [11], NOW, token).taken).toEqual([11]);
+      expect(expired.writes).toEqual([
+        `comment 11 ${formatDispatchComment(NOW, "t")}`,
+        "label 11 agent:in-progress",
+      ]);
+    });
+
+    test.each([
+      { change: "is held back", heldBack: true, reason: "not dispatchable" },
+      {
+        change: "gets an open PR that closes it",
+        heldBack: false,
+        reason: "an open pull request closes it",
+      },
+    ])("does not label an issue that $change while it is reserved", ({ heldBack, reason }) => {
+      const { client, writes } = fakeRepository([
+        ready(11),
+        { number: 70, body: "Closes #11", isPullRequest: true, state: "closed" },
+      ]);
+      let reserved = false;
+      const changing = guarded({
+        ...client,
+        postIssueComment: (number, body) => {
+          reserved = true;
+          if (heldBack) {
+            client.addLabels(number, [AGENT_LABELS.needsHuman]);
+          }
+          return client.postIssueComment(number, body);
+        },
+        listOpenPulls: () =>
+          reserved && !heldBack ? [{ ...client.getPull(70), state: "open" }] : [],
+      });
+
+      expect(takeIssues(changing, [11], NOW, token).skipped).toEqual([{ number: 11, reason }]);
+      expect(writes.filter((write) => write.includes("agent:in-progress"))).toEqual([]);
+    });
   });
 
   test("reports the issue whose take failed and still takes the others", () => {
@@ -646,7 +760,7 @@ describe("takeIssues", () => {
       },
     });
 
-    expect(takeIssues(flaky, [11, 12, 13], NOW)).toEqual({
+    expect(takeIssues(flaky, [11, 12, 13], NOW, token)).toEqual({
       taken: [11, 13],
       skipped: [],
       failed: [{ number: 12, error: "label failed" }],
@@ -1539,6 +1653,15 @@ describe("openAgentPr", () => {
     }
   });
 
+  test("creates the pull request when a rival take's losing marker came after this dispatch", () => {
+    const { client, created } = fakePullClient({
+      issue: { comments: [dispatchComment(1), dispatchComment(0.9)] },
+    });
+
+    expect(openAgentPr(client, owned, docsChange, () => {}).status).toBe("created");
+    expect(created).toHaveLength(1);
+  });
+
   test("reuses an open pull request without a noted dispatch, as a takeover session reruns it", () => {
     const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
     const { client } = fakePullClient({ existing, issue: { labels: [], comments: [] } });
@@ -1632,7 +1755,9 @@ describe("runQueueCommand", () => {
       '{"taken":[12],"skipped":[{"number":13,"reason":"not dispatchable"}],"failed":[]}',
     );
     expect(writes).toEqual([
-      `comment 12 ${formatDispatchComment(NOW)}`,
+      expect.stringMatching(
+        /^comment 12 Dispatched[\s\S]*merit-dispatch: \{"takenAt":"2026-11-28T12:00:00.000Z","token":"[0-9a-f-]{36}"\}/,
+      ),
       "label 12 agent:in-progress",
     ]);
   });

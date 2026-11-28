@@ -41,7 +41,7 @@ pull request needs an owner.
 ## Evidence
 
 Read the issue with `queue.ts issue <n>`. Its marker names the evidence. Note its
-`dispatchedAt`, the time of the latest dispatch marker, which is this session's.
+`dispatchedAt`, the time of the dispatch that holds the issue, which is this session's.
 
 - **A failing-test evidence branch and commit:** `git fetch origin <branch> && git cherry-pick <commit>`
   before anything else, on the session's branch. That branch, with the evidence
