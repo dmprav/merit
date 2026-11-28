@@ -262,7 +262,7 @@ export const reviewStates = pgTable(
   (t) => [nonNegativeCheck("review_states_revision_check", t.revision)],
 );
 
-/** A saved AI review run. Immutable: runs are never edited or deleted, only removed with their workspace. */
+/** A saved AI review run. Immutable: runs are never edited, and removed only with their application (when an in-preparation application is deleted) or their workspace. */
 export const aiReviews = pgTable(
   "ai_reviews",
   {

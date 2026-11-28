@@ -30,7 +30,8 @@ cancellations, reviewer participation transitions, and assessments are recorded 
 are not audited.
 
 An [AI review](../../../docs/decisions/0018-ai-review.md) is a separate immutable
-record (`ai_reviews` with its sections, items, citations and questions), never an
+record (`ai_reviews` with its sections, items, citations and questions), removed only with
+their application (an in-preparation application can be deleted) or their workspace, never an
 assessment, so it joins no review summary, status or budget total. The
 [run command](src/server/commands/ai-reviews.ts) checks `work_on_grants` through
 the application case lock, then consent, withdrawal, demo and provider availability

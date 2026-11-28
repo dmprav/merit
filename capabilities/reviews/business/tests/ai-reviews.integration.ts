@@ -4,12 +4,14 @@ import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { assert, expect, vi } from "vite-plus/test";
 
-import { createFundingApplication } from "@merit/applications/server";
+import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
+import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
 import type { DatabaseRunner } from "@merit/db";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
 import { readApplicationAiReviews } from "@merit/reviews/server";
+import { applicationReviewWork } from "@merit/reviews/server/integrations";
 
 import {
   aiReviewTest as it,
@@ -668,6 +670,55 @@ it("keeps every child within its run's workspace", async ({ aiReviewSetup, datab
     await database.client.query(insertSection("alder", id));
   } finally {
     await database.client.query("ROLLBACK");
+  }
+});
+
+it("deletes an in-preparation application with its AI reviews, and refuses one with human review activity", async ({
+  db,
+  aiReviewSetup,
+  reviewerScenario,
+  database,
+}) => {
+  const { address, run } = await aiReviewSetup();
+  assert((await run(stub().reviewer)).status === "ok");
+  const work = { ...noApplicationWork, reviews: applicationReviewWork };
+
+  const remove = async (target: { workspaceSlug: string; publicId: string }) => {
+    const { rows } = await database.client.query<{ revision: number }>(
+      "SELECT revision FROM application_cases WHERE id = $1",
+      [target.publicId],
+    );
+    return editFundingApplication(
+      db,
+      actor,
+      { ...target, expectedRevision: rows[0]?.revision ?? 0, change: { action: "delete" } },
+      work,
+    );
+  };
+
+  // An application with a request out to a reviewer is in use and stays.
+  expect(await remove(reviewerScenario.address)).toEqual({
+    status: "invalid",
+    error: "application_in_use",
+  });
+
+  // An AI review is not human review activity: the application goes and takes its AI reviews along.
+  expect(await remove(address)).toMatchObject({ status: "ok" });
+  expect(
+    (
+      await database.client.query("SELECT 1 FROM application_cases WHERE id = $1", [
+        address.publicId,
+      ])
+    ).rowCount,
+  ).toBe(0);
+  for (const table of [
+    "ai_reviews",
+    "ai_review_sections",
+    "ai_review_items",
+    "ai_review_citations",
+    "ai_review_questions",
+  ]) {
+    expect((await database.client.query(`SELECT 1 FROM ${table}`)).rowCount).toBe(0);
   }
 });
 

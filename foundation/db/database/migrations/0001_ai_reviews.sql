@@ -99,7 +99,8 @@ CREATE INDEX "ai_reviews_application_idx" ON "ai_reviews" USING btree ("case_id"
 CREATE INDEX "ai_reviews_criteria_idx" ON "ai_reviews" USING btree ("round_id","criteria_version");
 --> statement-breakpoint
 -- A saved run and everything under it is immutable while its application exists. Children are
--- written with their run and never later; removal happens only with the workspace's applications.
+-- written with their run and never later; removal happens only with their application (an
+-- in-preparation application deleted) or their workspace.
 CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   owner_exists boolean;

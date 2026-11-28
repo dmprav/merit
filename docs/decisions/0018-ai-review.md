@@ -54,7 +54,10 @@ The model call happens outside any database transaction or row lock. Permission,
 consent and withdrawal are checked before the call and again when saving. The
 result is saved against the application and criteria versions read before the
 call, even if the application changed meanwhile, so freshness then reports the
-change. Two runs started together both save. Saved reviews are immutable.
+change. Two runs started together both save. Saved reviews are immutable. They are removed only
+with their application, when an application still in preparation is deleted (AI review is
+not human review activity, so it does not make the application in use), or with their
+workspace.
 
 Every run has an identity, unique within the workspace and stored with the review,
 so a retry of one run never saves a second review. A run whose identity is already

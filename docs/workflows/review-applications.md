@@ -128,7 +128,7 @@ output that does not validate, **nothing is saved** and the manager can try agai
 Permission, consent and withdrawal are checked again when saving. The saved review
 records the application and criteria versions read when the run started, the
 provider and model, who ran it and through which interface. Saved reviews are
-immutable and are removed only with their workspace. Turning consent off blocks
+immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace. Turning consent off blocks
 new runs; saved reviews stay readable.
 
 Freshness follows the [review basis policy](#review-basis-and-freshness-policy)
