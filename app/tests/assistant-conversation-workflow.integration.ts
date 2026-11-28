@@ -857,6 +857,52 @@ it(
 );
 
 it(
+  "settles a stopped action's lapsed claim through reconciliation after the workflow gave up",
+  { timeout: 40_000 },
+  async ({ scenario: s, database }) => {
+    const { id, requests, answered } = await runningAiReview(s, false);
+    // The database is unreachable to the worker from Stop onward, so the workflow gives up with
+    // the stopped action still holding its claim.
+    const advance = current.advance;
+    current.advance = () => Promise.reject(new Error("The database is down."));
+    expect((await s.command({ action: "stop", id })).status).toBe(200);
+    await vi.waitFor(() => expect(requests[0]?.aborted).toBe(true), {
+      timeout: 10_000,
+      interval: 50,
+    });
+    await s.closed(id);
+
+    const claim =
+      "select state #> '{groups,0,actions,0,executing,until}' as until from assistant_conversations where id = $1";
+    const held = await database.client.query<{ until: number | null }>(claim, [id]);
+    expect(held.rows[0]?.until).not.toBeNull();
+    await database.client.query(
+      "update assistant_conversations set state = jsonb_set(state, '{groups,0,actions,0,executing,until}', '0') where id = $1",
+      [id],
+    );
+
+    // Nothing wakes a stopped chat except the sweep, which now reaches the one with a claim.
+    current.advance = advance;
+    await worker.client.workflow.execute("reconcile", {
+      taskQueue: queues.main,
+      workflowId: uniqueName("reconcile"),
+    });
+    await vi.waitFor(
+      async () =>
+        expect(
+          (await database.client.query<{ until: number | null }>(claim, [id])).rows[0],
+        ).toEqual({ until: null }),
+      { timeout: 15_000, interval: 50 },
+    );
+    await s.closed(id);
+    expect((await s.open(id)).groups[0]?.actions[0]?.status).toBe("stopped");
+    expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
+    expect(requests).toHaveLength(1);
+    answered.resolve();
+  },
+);
+
+it(
   "saves nothing when the provider answers after Stop reached the worker, even if it ignores the abort",
   { timeout: 40_000 },
   async ({ scenario: s, database }) => {

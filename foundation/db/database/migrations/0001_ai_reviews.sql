@@ -153,3 +153,20 @@ BEGIN
     EXECUTE format('CREATE POLICY manager_write ON %I FOR ALL USING (%s)', relation, predicate);
   END LOOP;
 END $policies$;
+--> statement-breakpoint
+-- Background recovery also reaches a stopped chat whose slow action still holds a claim: its worker
+-- may have died, and only a worker that looks at the chat again settles the claim once it lapses.
+-- A stopped chat with no such claim has nothing left to drive.
+CREATE OR REPLACE FUNCTION merit_running_assistant_conversations(batch_size integer, after_id text)
+RETURNS TABLE ("userId" text, "workspaceSlug" text, id text, revision integer)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT c.user_id, o.slug, c.id, c.revision FROM public.assistant_conversations c
+  JOIN public.assistant_consents consent ON consent.organization_id = c.organization_id
+  JOIN public.organizations o ON o.id = c.organization_id
+  JOIN public.memberships m ON m.id = c.membership_id AND m.user_id = c.user_id AND m.organization_id = c.organization_id
+  JOIN public.app_users u ON u.id = c.user_id
+  WHERE (c.status = 'running' OR (c.status = 'stopped' AND jsonb_path_exists(c.state,
+      '$.groups[*].actions[*] ? (@.status == "stopped" && exists(@.executing))')))
+    AND c.id > after_id AND u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
+  ORDER BY c.id LIMIT greatest(0, least(batch_size, 100))
+$$;

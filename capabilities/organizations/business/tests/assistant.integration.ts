@@ -108,6 +108,27 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
   expect(await store.read(actor, "birch", chat.id)).toBeNull();
 });
 
+it("lists a stopped chat for recovery only while a stopped action still holds a claim", async ({
+  store,
+}) => {
+  await store.setConsent(admin, "birch", true);
+
+  const stopped = (executing?: { id: string; until: number }) => ({
+    status: "stopped" as const,
+    state: { groups: [{ actions: [{ status: "stopped", ...(executing ? { executing } : {}) }] }] },
+  });
+
+  const claimed = await store.create(admin, "birch", stopped({ id: "claim", until: 1 }));
+  await store.create(admin, "birch", stopped());
+  await store.create(admin, "birch", {
+    status: "stopped",
+    // A claim on an action that is not stopped belongs to a run still under way.
+    state: { groups: [{ actions: [{ status: "approved", executing: { id: "live", until: 1 } }] }] },
+  });
+
+  expect((await store.running()).map(({ id }) => id)).toEqual([claimed.id]);
+});
+
 it("tells only an administrator which running chats of their workspace consent withdrawal ends", async ({
   db,
   store,
