@@ -57,17 +57,21 @@ Read the issue with `queue.ts issue <n>`. Its marker names the evidence. Note it
 
 Follow [implement-proposal](../skills/implement-proposal/SKILL.md) for the brief, the
 builder and reviewer subagents, and the checks, building on the branch you are on.
-Applied SQL migrations are never modified.
+Applied SQL migrations are never modified. Its step 5 opens the pull request; run the
+ownership check in [Open](#open) step 1 first, before anything that opens one.
 
 ## Open
 
 1. Run `queue.ts issue <n>` again. If its `dispatchedAt` is not the one you noted, or
-   the issue is closed or lost `agent:in-progress`, another session owns it: stop
-   without opening a pull request.
-2. `vpx tooling/agents/queue.ts open-pr --title "<type>(<scope>): <summary>" --head "$(git branch --show-current)" --body-file <path>`.
+   the issue is closed or lost `agent:in-progress`, your dispatch expired and the issue
+   was released or went to another session: stop without opening a pull request.
+2. `vpx tooling/agents/queue.ts open-pr --title "<type>(<scope>): <summary>" --head "$(git branch --show-current)" --body-file <path> --dispatched-at "<dispatchedAt you noted>"`.
    It labels the pull request `agent:pr` and, from its actual diff, `agent:skim` or
    `agent:read`; it refuses a body without `Closes #<issue>` and a diff that edits an
-   applied migration. It also puts `agent:in-progress` back on the linked issue.
+   applied migration. Before creating a pull request it repeats the ownership check and
+   refuses unless the issue is open, `agent:in-progress`, and its current dispatch is
+   the one you pass; it also refuses to reuse an open pull request that closes another
+   issue. It puts `agent:in-progress` back on the linked issue.
 3. Add `verifications/<pr>.md` following
    [record verification](../../docs/guides/verification.md#record-verification), then
    commit and push.

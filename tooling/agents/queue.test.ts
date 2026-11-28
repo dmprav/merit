@@ -383,6 +383,12 @@ describe("queue arguments", () => {
     expect(() => parseQueueArgs(args)).toThrow(error);
   });
 
+  test("passes the dispatch a session noted to open-pr", () => {
+    expect(
+      parseQueueArgs(["open-pr", "--title", "T", "--head", "b", "--body=", "--dispatched-at", "x"]),
+    ).toMatchObject({ command: "open-pr", dispatchedAt: "x" });
+  });
+
   test("accepts an explicitly empty inline pull request body", () => {
     expect(parseQueueArgs(["open-pr", "--title", "T", "--head", "b", "--body="])).toEqual({
       command: "open-pr",
@@ -1260,15 +1266,27 @@ describe("review label", () => {
 });
 
 describe("openAgentPr", () => {
+  /** The dispatch the session noted when it started: an hour ago. */
+  const DISPATCHED_AT = hoursAgo(1);
+
   const fakePullClient = ({
     existing = null,
     existingLabels = [] as string[],
+    existingBody = "Closes #130",
     failLabel = false,
+    issue = {},
   }: {
     existing?: { number: number; url: string; headRefName: string } | null;
     existingLabels?: string[];
+    existingBody?: string;
     failLabel?: boolean;
+    issue?: { state?: string; labels?: string[]; comments?: IssueComment[] };
   } = {}) => {
+    const {
+      state = "open",
+      labels = [AGENT_LABELS.ready, AGENT_LABELS.inProgress],
+      comments = [dispatchComment(1)],
+    } = issue;
     const created: Array<{ title: string; head: string; base: string; body: string }> = [];
     const calls: string[] = [];
     const client = {
@@ -1286,7 +1304,18 @@ describe("openAgentPr", () => {
       removeLabel: (number: number, label: string) => {
         calls.push(`unlabel ${number} ${label}`);
       },
-      getPull: () => ({ labels: existingLabels }) as ReturnType<GitHubRestClient["getPull"]>,
+      getPull: () =>
+        ({ labels: existingLabels, body: existingBody }) as ReturnType<GitHubRestClient["getPull"]>,
+      getIssue: (number: number) => ({
+        number,
+        state,
+        title: "T",
+        body: "",
+        labels,
+        commentCount: comments.length,
+        isPullRequest: false,
+      }),
+      listIssueComments: () => comments,
     };
     return { client, created, calls };
   };
@@ -1297,13 +1326,15 @@ describe("openAgentPr", () => {
     base: "main",
     body: "Closes #130",
   };
+  /** What a session that still owns the issue passes. */
+  const owned = { ...pullRequest, dispatchedAt: DISPATCHED_AT };
   const docsChange: ChangedFile[] = [{ status: "modified", path: "docs/guides/testing.md" }];
   const codeChange: ChangedFile[] = [{ status: "modified", path: "app/src/main.ts" }];
 
   test("creates a pull request labeled agent:pr and agent:skim for a Tier 1 diff", () => {
     const { client, created, calls } = fakePullClient();
 
-    expect(openAgentPr(client, pullRequest, docsChange, () => {})).toEqual({
+    expect(openAgentPr(client, owned, docsChange, () => {})).toEqual({
       status: "created",
       number: 301,
       url: "https://github.com/pr/301",
@@ -1317,7 +1348,7 @@ describe("openAgentPr", () => {
   test("labels everything else agent:read", () => {
     const { client, calls } = fakePullClient();
 
-    expect(openAgentPr(client, pullRequest, codeChange, () => {}).reviewLabel).toBe("agent:read");
+    expect(openAgentPr(client, owned, codeChange, () => {}).reviewLabel).toBe("agent:read");
     expect(calls).toEqual(["label 301 agent:pr,agent:read", "label 130 agent:in-progress"]);
   });
 
@@ -1326,7 +1357,7 @@ describe("openAgentPr", () => {
 
     openAgentPr(
       client,
-      pullRequest,
+      owned,
       [{ status: "modified", path: "tooling/agents/README.md" }],
       () => {},
     );
@@ -1348,7 +1379,7 @@ describe("openAgentPr", () => {
       expect(() =>
         openAgentPr(
           client,
-          pullRequest,
+          owned,
           [{ status, path: "foundation/db/database/migrations/0000_initial.sql" }],
           () => {},
         ),
@@ -1360,7 +1391,7 @@ describe("openAgentPr", () => {
     expect(
       openAgentPr(
         client,
-        pullRequest,
+        owned,
         [{ status: "added", path: "foundation/db/database/migrations/0099_new.sql" }],
         () => {},
       ).reviewLabel,
@@ -1374,7 +1405,7 @@ describe("openAgentPr", () => {
       existingLabels: ["agent:pr", "agent:skim"],
     });
 
-    expect(openAgentPr(client, pullRequest, codeChange, () => {})).toEqual({
+    expect(openAgentPr(client, owned, codeChange, () => {})).toEqual({
       status: "reused",
       ...existing,
       reviewLabel: "agent:read",
@@ -1394,17 +1425,69 @@ describe("openAgentPr", () => {
       existingLabels: ["agent:pr", "agent:read"],
     });
 
-    openAgentPr(client, pullRequest, codeChange, () => {});
+    openAgentPr(client, owned, codeChange, () => {});
     expect(calls).toEqual(["label 299 agent:pr,agent:read", "label 130 agent:in-progress"]);
+  });
+
+  test("refuses to reuse an open pull request that closes a different issue, before any write", () => {
+    const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
+    for (const existingBody of ["Closes #131", "No link"]) {
+      const { client, created, calls } = fakePullClient({
+        existing,
+        existingLabels: ["agent:pr", "agent:skim"],
+        existingBody,
+      });
+
+      expect(() => openAgentPr(client, owned, codeChange, () => {})).toThrow(
+        "Refusing to reuse pull request #299: its body does not close #130",
+      );
+      expect(created).toEqual([]);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("reuses an open pull request without a noted dispatch, as a takeover session reruns it", () => {
+    const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
+    const { client } = fakePullClient({ existing, issue: { labels: [], comments: [] } });
+
+    expect(openAgentPr(client, pullRequest, codeChange, () => {}).status).toBe("reused");
+  });
+
+  test.each([
+    { name: "without a noted dispatch", pull: pullRequest, issue: {}, error: "--dispatched-at" },
+    {
+      name: "after the issue was released and dispatched again",
+      pull: { ...pullRequest, dispatchedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 1) },
+      issue: { comments: [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1), dispatchComment(0.5)] },
+      error: "no longer this session's",
+    },
+    {
+      name: "after the dispatch was released",
+      pull: owned,
+      issue: { labels: [AGENT_LABELS.ready] },
+      error: "no longer this session's",
+    },
+    {
+      name: "for a closed issue",
+      pull: owned,
+      issue: { state: "closed" },
+      error: "no longer this session's",
+    },
+  ])("refuses to create a pull request $name, before any write", ({ pull, issue, error }) => {
+    const { client, created, calls } = fakePullClient({ issue });
+
+    expect(() => openAgentPr(client, pull, docsChange, () => {})).toThrow(error);
+    expect(created).toEqual([]);
+    expect(calls).toEqual([]);
   });
 
   test("reports an unlabeled pull request before rethrowing the labeling failure", () => {
     const warnings: string[] = [];
     const { client } = fakePullClient({ failLabel: true });
 
-    expect(() =>
-      openAgentPr(client, pullRequest, docsChange, (line) => warnings.push(line)),
-    ).toThrow("label failed");
+    expect(() => openAgentPr(client, owned, docsChange, (line) => warnings.push(line))).toThrow(
+      "label failed",
+    );
     expect(warnings.map((line): unknown => JSON.parse(line))).toEqual([
       {
         status: "created_unlabeled",
@@ -1521,7 +1604,15 @@ describe("runQueueCommand", () => {
 
   test("opens a pull request with the body read from --body-file and the diff against the base", () => {
     const calls: string[] = [];
+    const { client: issues } = fakeRepository([
+      ready(130, {
+        labels: [AGENT_LABELS.ready, AGENT_LABELS.inProgress],
+        comments: [dispatchComment(1)],
+      }),
+    ]);
     const client = guarded({
+      getIssue: issues.getIssue,
+      listIssueComments: issues.listIssueComments,
       findOpenPull: () => null,
       createPull: (pull) => {
         calls.push(`create ${pull.body}`);
@@ -1534,7 +1625,17 @@ describe("runQueueCommand", () => {
 
     expect(
       runQueueCommand(
-        parseQueueArgs(["open-pr", "--title", "T", "--head", "b", "--body-file", "pr.md"]),
+        parseQueueArgs([
+          "open-pr",
+          "--title",
+          "T",
+          "--head",
+          "b",
+          "--body-file",
+          "pr.md",
+          "--dispatched-at",
+          hoursAgo(1),
+        ]),
         deps(client, [{ status: "modified", path: "docs/README.md" }]),
       ),
     ).toBe(

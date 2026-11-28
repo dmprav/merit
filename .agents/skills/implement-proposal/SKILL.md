@@ -20,7 +20,8 @@ exit without opening a pull request.
 
 ## 1. Validate the proposal
 
-1. Read the target issue with `vpx tooling/agents/queue.ts issue <issue-number>`.
+1. Read the target issue with `vpx tooling/agents/queue.ts issue <issue-number>` and
+   note its `dispatchedAt`, this session's dispatch.
 2. Confirm the issue is `OPEN`, carries `agent:ready`, and does **not** carry
    `agent:needs-human`, `agent:proposed`, `agent:design`, or `wontfix`. The
    dispatcher also labels it `agent:in-progress`.
@@ -146,22 +147,29 @@ the PR description and verification record that the review was not independent.
    - **Follow-ups:** include only concrete remaining items; omit when empty. File
      each as an issue as the work session describes; this section does not replace
      that.
-3. Open the pull request via REST (non-draft, because GitHub's
+3. Confirm the session still owns the issue before opening anything: run
+   `vpx tooling/agents/queue.ts issue <issue-number>` again, and if its
+   `dispatchedAt` is not the one you noted in step 1.1, or the issue is closed or
+   lost `agent:in-progress`, stop without opening a pull request (the
+   [work session's](../../../.agents/tasks/work-session.md#open) ownership check).
+4. Open the pull request via REST (non-draft, because GitHub's
    `markPullRequestReadyForReview` is GraphQL-only and blocked in Claude Code
    cloud sessions; pushing the verification record in the next step cancels the
    pre-record CI run via `verify.yml`'s `cancel-in-progress: true`):
-   `vpx tooling/agents/queue.ts open-pr --title "<type>(<scope>): <summary>" --head "$(git branch --show-current)" --body-file /tmp/pr-body.md`
+   `vpx tooling/agents/queue.ts open-pr --title "<type>(<scope>): <summary>" --head "$(git branch --show-current)" --body-file /tmp/pr-body.md --dispatched-at "<dispatchedAt>"`
    It labels the pull request `agent:pr` and, from its diff against
    `origin/main`, `agent:skim` or `agent:read`, and refuses a diff that edits an
-   applied migration. Record the returned `number`.
-4. Immediately add `verifications/<pr-number>.md` on the branch following
+   applied migration. It repeats the ownership check and refuses to create a pull
+   request unless the issue's current dispatch is the `dispatchedAt` you pass.
+   Record the returned `number`.
+5. Immediately add `verifications/<pr-number>.md` on the branch following
    [record verification](../../../docs/guides/verification.md#record-verification)
    with all five required H2 headings (`Behavioral decisions`, `Checks run`,
    `Could not verify`, `Did not verify`, `Dismissed review findings`). Commit
    and push. If an error interrupts this step after opening the PR, call
    `vpx tooling/agents/queue.ts escalate <pr-number> --reason "<failure>"`
    before exiting.
-5. Do not exit. Continue with the
+6. Do not exit. Continue with the
    [work session's](../../../.agents/tasks/work-session.md#open) subscribe and
    [shepherd](../../../.agents/tasks/work-session.md#shepherd) steps, which handle CI and
    review activity until the pull request merges or closes.

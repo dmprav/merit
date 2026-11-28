@@ -599,22 +599,98 @@ export type OpenPrOutcome = {
   reviewLabel: typeof AGENT_LABELS.skim | typeof AGENT_LABELS.read;
 };
 
+const readIssue = (
+  client: Pick<GitHubRestClient, "getIssue" | "listIssueComments">,
+  issueNumber: number,
+) => {
+  const issue = client.getIssue(issueNumber);
+  const comments = issue.commentCount > 0 ? client.listIssueComments(issueNumber) : [];
+  const dispatchedAtMs = latestDispatchMs(comments);
+  return {
+    number: issue.number,
+    state: issue.state.toUpperCase(),
+    title: issue.title,
+    body: issue.body,
+    labels: issue.labels,
+    comments,
+    dispatchedAt: dispatchedAtMs === null ? null : new Date(dispatchedAtMs).toISOString(),
+  };
+};
+
+/**
+ * The review labels of the open pull request `open-pr` would reuse, after checking that it closes
+ * the same issue as the new body: a branch's pull request for another issue is never relabeled.
+ */
+const readReusablePrLabels = (
+  client: Pick<GitHubRestClient, "getPull">,
+  prNumber: number,
+  issueNumber: number,
+): readonly string[] => {
+  const existing = client.getPull(prNumber);
+  if (!extractLinkedIssueNumbers(existing.body).includes(issueNumber)) {
+    throw new Error(
+      `Refusing to reuse pull request #${prNumber}: its body does not close #${issueNumber}, which the new body does.`,
+    );
+  }
+  return existing.labels;
+};
+
+/**
+ * Refuses to open a pull request for an issue this session no longer owns: the issue must be open,
+ * still `agent:in-progress`, and its current dispatch must be the one the session noted. A session
+ * whose dispatch expired and was released or taken again must stop instead.
+ */
+const assertOwnsDispatch = (
+  client: Pick<GitHubRestClient, "getIssue" | "listIssueComments">,
+  issueNumber: number,
+  dispatchedAt: string | undefined,
+): void => {
+  if (!dispatchedAt) {
+    throw new Error(
+      `Opening a new pull request needs --dispatched-at, the dispatchedAt this session noted for #${issueNumber}.`,
+    );
+  }
+  const issue = readIssue(client, issueNumber);
+  const owned =
+    issue.state === "OPEN" &&
+    issue.labels.includes(AGENT_LABELS.inProgress) &&
+    issue.dispatchedAt !== null &&
+    Date.parse(issue.dispatchedAt) === Date.parse(dispatchedAt);
+  if (!owned) {
+    throw new Error(
+      `Issue #${issueNumber} is no longer this session's (state ${issue.state}, dispatchedAt ${issue.dispatchedAt ?? "none"}, labels ${issue.labels.join(", ") || "none"}); stop without opening a pull request.`,
+    );
+  }
+};
+
 /**
  * Reuses the open pull request from `head` into `base`, or creates one, then labels it `agent:pr`
- * and for the review effort its diff needs. Refuses a body that closes no issue and a diff that
- * edits an applied migration. A pull request left unlabeled is reported through `warn` before the
- * labeling error is rethrown, because the dispatcher would otherwise never see it.
+ * and for the review effort its diff needs. Refuses a body that closes no issue, a diff that edits
+ * an applied migration, reusing a pull request that closes a different issue, and creating one for
+ * an issue whose current dispatch is not `dispatchedAt`; each refusal comes before any write. A
+ * pull request left unlabeled is reported through `warn` before the labeling error is rethrown,
+ * because the dispatcher would otherwise never see it.
  */
 export const openAgentPr = (
   client: Pick<
     GitHubRestClient,
-    "findOpenPull" | "createPull" | "addLabels" | "removeLabel" | "getPull"
+    | "findOpenPull"
+    | "createPull"
+    | "addLabels"
+    | "removeLabel"
+    | "getPull"
+    | "getIssue"
+    | "listIssueComments"
   >,
-  pull: { title: string; head: string; base: string; body: string },
+  {
+    dispatchedAt,
+    ...pull
+  }: { title: string; head: string; base: string; body: string; dispatchedAt?: string },
   changedFiles: readonly ChangedFile[],
   warn: (line: string) => void,
 ): OpenPrOutcome => {
-  if (extractLinkedIssueNumbers(pull.body).length === 0) {
+  const issueNumber = extractLinkedIssueNumbers(pull.body)[0];
+  if (issueNumber === undefined) {
     throw new Error("The pull request body must link its issue with `Closes #<issue-number>`.");
   }
   const migrationEdits = findAppliedMigrationEdits(changedFiles);
@@ -623,6 +699,12 @@ export const openAgentPr = (
   }
   const reviewLabel = reviewLabelFor(changedFiles.map((file) => file.path));
   const existingPr = client.findOpenPull(pull);
+  const existingLabels = existingPr
+    ? readReusablePrLabels(client, existingPr.number, issueNumber)
+    : [];
+  if (!existingPr) {
+    assertOwnsDispatch(client, issueNumber, dispatchedAt);
+  }
   const pr = existingPr ?? client.createPull(pull);
   try {
     client.addLabels(pr.number, [AGENT_LABELS.pr, reviewLabel]);
@@ -637,13 +719,10 @@ export const openAgentPr = (
     );
     throw error;
   }
-  const issueNumber = extractLinkedIssueNumbers(pull.body)[0];
-  if (issueNumber !== undefined) {
-    // A session whose dispatch was released and retaken still owns the issue its pull request closes.
-    client.addLabels(issueNumber, [AGENT_LABELS.inProgress]);
-  }
+  // A session whose dispatch was released and retaken still owns the issue its pull request closes.
+  client.addLabels(issueNumber, [AGENT_LABELS.inProgress]);
   const otherLabel = reviewLabel === AGENT_LABELS.skim ? AGENT_LABELS.read : AGENT_LABELS.skim;
-  if (existingPr && client.getPull(pr.number).labels.includes(otherLabel)) {
+  if (existingLabels.includes(otherLabel)) {
     client.removeLabel(pr.number, otherLabel);
   }
   return {
@@ -660,28 +739,20 @@ const escalate = (client: GitHubRestClient, number: number, reason: string) => {
   client.postIssueComment(number, withAgentFooter(`Escalating to human: ${reason}`));
 };
 
-const readIssue = (client: GitHubRestClient, issueNumber: number) => {
-  const issue = client.getIssue(issueNumber);
-  const comments = issue.commentCount > 0 ? client.listIssueComments(issueNumber) : [];
-  const dispatchedAtMs = latestDispatchMs(comments);
-  return {
-    number: issue.number,
-    state: issue.state.toUpperCase(),
-    title: issue.title,
-    body: issue.body,
-    labels: issue.labels,
-    comments,
-    dispatchedAt: dispatchedAtMs === null ? null : new Date(dispatchedAtMs).toISOString(),
-  };
-};
-
 type QueueCommandOptions = {
   issue: { issueNumber: number };
   ready: Record<never, never>;
   take: { issueNumbers: number[] };
   sweep: { apply: boolean };
   stale: Record<never, never>;
-  "open-pr": { title: string; head: string; base: string; bodyFile?: string; body: string };
+  "open-pr": {
+    title: string;
+    head: string;
+    base: string;
+    bodyFile?: string;
+    body: string;
+    dispatchedAt?: string;
+  };
   escalate: { targetNumber: number; reason: string };
 };
 
@@ -697,7 +768,7 @@ const TAKE_USAGE = "Usage: queue.ts take <issue-number> [<issue-number>...]";
 const SWEEP_USAGE = "Usage: queue.ts sweep [--apply]";
 const STALE_USAGE = "Usage: queue.ts stale";
 const OPEN_PR_USAGE =
-  "Usage: queue.ts open-pr --title <title> --head <branch> [--base main] (--body-file <path> | --body <text>)";
+  "Usage: queue.ts open-pr --title <title> --head <branch> [--base main] (--body-file <path> | --body <text>) [--dispatched-at <time>]";
 const ESCALATE_USAGE = "Usage: queue.ts escalate <issue-or-pr-number> --reason <text>";
 
 /** Reads the command's single positional as a whole number, so "12abc" is an error rather than #12. */
@@ -732,9 +803,11 @@ const parseOpenPrArgs = (args: readonly string[]): QueueCommand => {
       base: { type: "string" },
       "body-file": { type: "string" },
       body: { type: "string" },
+      "dispatched-at": { type: "string" },
     },
     usage: OPEN_PR_USAGE,
   });
+  const dispatchedAt = values["dispatched-at"];
   const bodyFile = values["body-file"];
   // Exactly one body source: an explicit `--body=` may be empty, but a missing body may not.
   const hasOneBodySource = (bodyFile === undefined) !== (values.body === undefined);
@@ -748,6 +821,7 @@ const parseOpenPrArgs = (args: readonly string[]): QueueCommand => {
     base: values.base ?? "main",
     ...(bodyFile === undefined ? {} : { bodyFile }),
     body: values.body ?? "",
+    ...(dispatchedAt === undefined ? {} : { dispatchedAt }),
   };
 };
 
@@ -838,10 +912,19 @@ const QUEUE_COMMANDS: { [C in QueueCommandName]: QueueCommandHandler<C> } = {
     run: (_command, { client, now }) => ({ prs: findStalePrs(client, now()) }),
   },
   "open-pr": {
-    run: ({ title, head, base, bodyFile, body }, { client, readFile, changedFiles, warn }) =>
+    run: (
+      { title, head, base, bodyFile, body, dispatchedAt },
+      { client, readFile, changedFiles, warn },
+    ) =>
       openAgentPr(
         client,
-        { title, head, base, body: bodyFile ? readFile(bodyFile) : body },
+        {
+          title,
+          head,
+          base,
+          body: bodyFile ? readFile(bodyFile) : body,
+          ...(dispatchedAt === undefined ? {} : { dispatchedAt }),
+        },
         changedFiles(base),
         warn,
       ),
