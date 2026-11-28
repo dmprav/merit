@@ -54,10 +54,11 @@ const quotedLiteralEnd = (sql: string, index: number): number => {
   if (/[Ee]/u.test(sql[index] ?? "") && sql[index + 1] === "'" && !inWord) {
     return quotedEnd(sql, index + 1, "'", true);
   }
-  // A `$` inside an identifier such as `audit$tag$` does not open a dollar quote.
+  // A `$` inside an identifier such as `audit$tag$` does not open a dollar quote. A tag is
+  // PostgreSQL's: an ASCII letter, underscore, or any non-ASCII character, then also digits.
   const tag =
     sql[index] === "$" && !inWord
-      ? /^\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$/u.exec(sql.slice(index))?.[0]
+      ? /^\$(?:[A-Za-z_\P{ASCII}][\w\P{ASCII}]*)?\$/u.exec(sql.slice(index))?.[0]
       : undefined;
   if (!tag) {
     return -1;

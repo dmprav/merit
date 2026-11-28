@@ -54,12 +54,14 @@ describe("schema-delta", () => {
         ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
         /* outer /* inner */ GRANT SELECT ON t TO app; */
         DO $début$ BEGIN NULL; END; $début$;
+        DO $de\u0301but$ BEGIN NULL; END; $de\u0301but$;
         ALTER/**/TABLE reviews DISABLE ROW LEVEL SECURITY;
       `),
     ).toEqual([
       "COMMENT ON TABLE reviews IS E'it\\'s ready'",
       "ALTER TABLE reviews ENABLE ROW LEVEL SECURITY",
       "DO $début$ BEGIN NULL; END; $début$",
+      "DO $de\u0301but$ BEGIN NULL; END; $de\u0301but$",
       "ALTER TABLE reviews DISABLE ROW LEVEL SECURITY",
     ]);
     // A plain string ending in a backslash still closes at its quote.
