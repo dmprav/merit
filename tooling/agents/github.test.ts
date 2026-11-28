@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { AGENT_LABELS } from "../verification/agent-policy.ts";
 import {
   createGhExec,
+  createGitHubGitDataClient,
   createGitHubIssueClient,
   createGitHubRestClient,
   parseGitHubRemote,
@@ -411,18 +412,8 @@ describe("gh credentials", () => {
 });
 
 /** Answers issue requests like GitHub REST: list pages, comment pages, one issue, or a created issue. */
-const STATE_COMMENT = {
-  id: 9001,
-  body: "cursor",
-  author_association: "MEMBER",
-  created_at: "2026-11-28T10:00:00Z",
-};
-
 const respondToIssueRequests = (args: readonly string[]): unknown => {
   const endpoint = endpointOf(args);
-  if (endpoint.startsWith("repos/dmprav/merit/issues/219/comments")) {
-    return args.includes("POST") ? STATE_COMMENT : [[STATE_COMMENT]];
-  }
   if (endpoint.includes("/comments?")) {
     return [[{ body: "Not now.", author_association: "OWNER" }]];
   }
@@ -451,13 +442,9 @@ describe("GitHub issue client", () => {
 
     client.listIssues({ state: "closed", label: AGENT_LABELS.wontfix, withComments: true });
     client.viewIssue(219);
-    client.listComments(219);
-    client.createComment(219, "state");
-    client.updateComment(9001, "state");
-    client.deleteComment(9001);
     client.createIssue({ title: "T", body: "B", labels: [AGENT_LABELS.ready] });
 
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(4);
     for (const args of calls) {
       expect(args.slice(0, 3)).toEqual(["api", "--hostname", "github.com"]);
       expect(endpointOf(args)).toMatch(/^repos\/dmprav\/merit\//);
@@ -525,61 +512,6 @@ describe("GitHub issue client", () => {
     expect(calls).toEqual([["api", "--hostname", "github.com", "repos/dmprav/merit/issues/219"]]);
   });
 
-  test("lists, creates, and edits comments by id without touching the issue or other comments", () => {
-    const { calls, exec } = fakeGh(respondToIssueRequests);
-    const client = createGitHubIssueClient({ repoRoot: "/repo", repo, exec });
-    const comment = {
-      id: 9001,
-      body: "cursor",
-      authorAssociation: "MEMBER",
-      createdAt: "2026-11-28T10:00:00Z",
-    };
-
-    expect(client.listComments(219)).toEqual([comment]);
-    expect(client.createComment(219, "next = cursor")).toEqual(comment);
-    client.updateComment(9001, "next = cursor");
-    client.deleteComment(9001);
-
-    expect(calls).toEqual([
-      [
-        "api",
-        "--hostname",
-        "github.com",
-        "--paginate",
-        "--slurp",
-        "repos/dmprav/merit/issues/219/comments?per_page=100",
-      ],
-      [
-        "api",
-        "--hostname",
-        "github.com",
-        "repos/dmprav/merit/issues/219/comments",
-        "-X",
-        "POST",
-        "-f",
-        "body=next = cursor",
-      ],
-      [
-        "api",
-        "--hostname",
-        "github.com",
-        "repos/dmprav/merit/issues/comments/9001",
-        "-X",
-        "PATCH",
-        "-f",
-        "body=next = cursor",
-      ],
-      [
-        "api",
-        "--hostname",
-        "github.com",
-        "repos/dmprav/merit/issues/comments/9001",
-        "-X",
-        "DELETE",
-      ],
-    ]);
-  });
-
   test("files an issue with every label as a POST form field and returns its URL", () => {
     const { calls, exec } = fakeGh(respondToIssueRequests);
     const client = createGitHubIssueClient({ repoRoot: "/repo", repo, exec });
@@ -642,6 +574,193 @@ describe("GitHub issue client", () => {
 
     expect(issues).toHaveLength(4);
     expect(issues[0]?.body).toHaveLength(400_000);
+  });
+});
+
+describe("GitHub git data client", () => {
+  const prefix = ["api", "--hostname", "github.com"];
+
+  /** A `gh` that fails the way the real one does: the status on stderr, and the error carrying it. */
+  const failingGh = (status: number, message: string) => {
+    const calls: string[][] = [];
+
+    const exec = (args: readonly string[]): string => {
+      calls.push([...args]);
+      throw Object.assign(new Error(`Command failed: gh ${args.join(" ")}`), {
+        stderr: `gh: ${message} (HTTP ${status})\n`,
+      });
+    };
+
+    return { calls, exec };
+  };
+
+  test("reads the branch head, then the state file at that commit, decoding its base64 content", () => {
+    const { calls, exec } = fakeGh((args) =>
+      endpointOf(args).includes("/git/ref/")
+        ? { object: { sha: "head1" } }
+        : { encoding: "base64", content: Buffer.from('{"version":1}\n').toString("base64") },
+    );
+    const client = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec });
+
+    expect(client.getBranchHead("scout-state")).toBe("head1");
+    expect(client.readFileAtCommit({ path: "scout-state.json", commitSha: "head1" })).toBe(
+      '{"version":1}\n',
+    );
+    expect(calls).toEqual([
+      [...prefix, "repos/dmprav/merit/git/ref/heads/scout-state"],
+      [...prefix, "repos/dmprav/merit/contents/scout-state.json?ref=head1"],
+    ]);
+  });
+
+  test("reads a missing branch or file as null and rethrows every other failure", () => {
+    const missing = createGitHubGitDataClient({
+      repoRoot: "/repo",
+      repo,
+      exec: failingGh(404, "Not Found").exec,
+    });
+    expect(missing.getBranchHead("scout-state")).toBeNull();
+    expect(missing.readFileAtCommit({ path: "scout-state.json", commitSha: "x" })).toBeNull();
+
+    const forbidden = createGitHubGitDataClient({
+      repoRoot: "/repo",
+      repo,
+      exec: failingGh(403, "Forbidden").exec,
+    });
+    expect(() => forbidden.getBranchHead("scout-state")).toThrow(/Command failed/);
+  });
+
+  test("commits one file through blob, tree, and commit requests with the parent", () => {
+    const { calls, exec } = fakeGh((args) => {
+      const endpoint = endpointOf(args);
+      return { sha: endpoint.slice(endpoint.lastIndexOf("/") + 1) + "-sha" };
+    });
+    const client = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec });
+
+    expect(
+      client.createCommitWithFile({
+        path: "scout-state.json",
+        content: "{}\n",
+        message: "chore(scout): start records",
+        parent: "head1",
+      }),
+    ).toBe("commits-sha");
+    expect(calls).toEqual([
+      [
+        ...prefix,
+        "repos/dmprav/merit/git/blobs",
+        "-X",
+        "POST",
+        "-f",
+        "content={}\n",
+        "-f",
+        "encoding=utf-8",
+      ],
+      [
+        ...prefix,
+        "repos/dmprav/merit/git/trees",
+        "-X",
+        "POST",
+        "-f",
+        "tree[][path]=scout-state.json",
+        "-f",
+        "tree[][mode]=100644",
+        "-f",
+        "tree[][type]=blob",
+        "-f",
+        "tree[][sha]=blobs-sha",
+      ],
+      [
+        ...prefix,
+        "repos/dmprav/merit/git/commits",
+        "-X",
+        "POST",
+        "-f",
+        "message=chore(scout): start records",
+        "-f",
+        "tree=trees-sha",
+        "-f",
+        "parents[]=head1",
+      ],
+    ]);
+  });
+
+  test("commits a root commit without parents for the first write", () => {
+    const { calls, exec } = fakeGh(() => ({ sha: "any" }));
+    createGitHubGitDataClient({ repoRoot: "/repo", repo, exec }).createCommitWithFile({
+      path: "scout-state.json",
+      content: "{}",
+      message: "m",
+      parent: null,
+    });
+    expect(calls.at(-1)?.join(" ")).not.toContain("parents");
+  });
+
+  test("moves the branch only by fast-forward, as a non-forced PATCH", () => {
+    const { calls, exec } = fakeGh(() => ({}));
+    const client = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec });
+
+    expect(client.fastForwardBranch("scout-state", "next1")).toBe("updated");
+    expect(calls).toEqual([
+      [
+        ...prefix,
+        "repos/dmprav/merit/git/refs/heads/scout-state",
+        "-X",
+        "PATCH",
+        "-f",
+        "sha=next1",
+        "-F",
+        "force=false",
+      ],
+    ]);
+  });
+
+  test("reports a refused fast-forward or an existing branch, and rethrows other failures", () => {
+    const refused = failingGh(422, "Update is not a fast forward");
+    const client = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec: refused.exec });
+    expect(client.fastForwardBranch("scout-state", "next1")).toBe("rejected");
+    expect(client.createBranch("scout-state", "next1")).toBe("exists");
+    expect(refused.calls[1]).toEqual([
+      ...prefix,
+      "repos/dmprav/merit/git/refs",
+      "-X",
+      "POST",
+      "-f",
+      "ref=refs/heads/scout-state",
+      "-f",
+      "sha=next1",
+    ]);
+
+    const broken = createGitHubGitDataClient({
+      repoRoot: "/repo",
+      repo,
+      exec: failingGh(500, "Server Error").exec,
+    });
+    expect(() => broken.fastForwardBranch("scout-state", "next1")).toThrow(/Command failed/);
+    expect(() => broken.createBranch("scout-state", "next1")).toThrow(/Command failed/);
+  });
+
+  test("sends every operation as a gh api REST request", () => {
+    const { calls, exec } = fakeGh(() => ({
+      sha: "s",
+      object: { sha: "s" },
+      encoding: "base64",
+      content: "",
+    }));
+    const client = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec });
+    client.getBranchHead("scout-state");
+    client.readFileAtCommit({ path: "scout-state.json", commitSha: "s" });
+    client.createCommitWithFile({
+      path: "scout-state.json",
+      content: "{}",
+      message: "m",
+      parent: "s",
+    });
+    client.createBranch("scout-state", "s");
+    client.fastForwardBranch("scout-state", "s");
+    for (const args of calls) {
+      expect(args.slice(0, 3)).toEqual(prefix);
+      expect(endpointOf(args)).toMatch(/^repos\/dmprav\/merit\//);
+    }
   });
 });
 

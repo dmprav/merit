@@ -7,18 +7,10 @@ import {
   RECORDS_RUN_ID,
   readLastPrNumber,
   readMarker,
-  type StateComment,
-  selectCursorComments,
+  SCOUT_STATE_VERSION,
 } from "./state-marker.ts";
 
-export {
-  formatCursorComment,
-  SCOUT_STATE_ISSUE_NUMBER,
-  SCOUT_STATE_ISSUE_TITLE,
-  type StateComment,
-} from "./state-marker.ts";
-
-const runCursorSchema = z
+export const runCursorSchema = z
   .object({
     lastCommitSha: z.string().min(7).optional(),
     lastCommitDate: z.string().min(10).optional(),
@@ -58,7 +50,8 @@ const seedRecordsCursor = (entries: MarkerEntries): RunCursor | undefined => {
 };
 
 /**
- * Reads the legacy state marker from the state issue body. A marker that is missing reads as `absent`; one
+ * Reads the legacy state marker from the state issue body, which seeds the state until the
+ * `scout-state` branch exists. A marker that is missing reads as `absent`; one
  * that is present but unreadable reads as `corrupt` so callers never mistake it for empty state.
  * Cursors inside a readable marker are parsed independently, so one corrupt entry is dropped
  * without wiping its siblings, and keys that are not run ids (the old lens names) are ignored.
@@ -82,104 +75,41 @@ export const parseScoutState = (issueBody: string): ScoutStateRead => {
   return { kind: "parsed", state };
 };
 
-/** Every run's cursor as the state issue holds it, with what a write to a run needs to know. */
-export type ScoutStateSnapshot = {
-  /** Each run's cursor: its cursor comment, else the legacy body marker. */
-  state: ScoutState;
-  /** Each run's current cursor comment, its latest-created one, including one whose cursor is unreadable. */
-  commentIds: ReadonlyMap<string, number>;
-  /** Each run's older cursor comments, which readers ignore and `start` may delete. */
-  olderCommentIds: ReadonlyMap<string, readonly number[]>;
-  /** The runs whose cursor came from a cursor comment, not the legacy body marker. */
-  commented: ReadonlySet<string>;
-  /** What the legacy body marker held; it is read only for runs that have no cursor comment. */
-  legacy: ScoutStateRead;
-  /** Runs with more than one trusted cursor comment, where the latest-created one is used. */
-  duplicateRuns: readonly string[];
-};
+/** The file on the `scout-state` branch: every run's cursor, under a version a reader can check. */
+const stateFileSchema = z.object({
+  version: z.literal(SCOUT_STATE_VERSION),
+  runs: z.record(z.string().refine(hasRunIdForm, { message: "not a run id" }), runCursorSchema),
+});
 
-/**
- * Reads every run's cursor from the comments on the state issue, falling back to the legacy body
- * marker for a run with no readable cursor comment. Comments from untrusted authors are ignored,
- * and when a run has several the latest-created wins, so an older claim never fails a read.
- */
-export const snapshotScoutState = (
-  issueBody: string,
-  comments: readonly StateComment[],
-): ScoutStateSnapshot => {
-  const legacy = parseScoutState(issueBody);
-  const state: ScoutState = legacy.kind === "parsed" ? { ...legacy.state } : {};
-  const { byRun, older } = selectCursorComments(comments);
-  const commentIds = new Map<string, number>();
-  const olderCommentIds = new Map<string, readonly number[]>();
-  const commented = new Set<string>();
-  for (const [runId, found] of byRun) {
-    if (!hasRunIdForm(runId)) {
-      continue;
-    }
-    commentIds.set(runId, found.comment.id);
-    olderCommentIds.set(
-      runId,
-      (older.get(runId) ?? []).map(({ comment }) => comment.id),
-    );
-    const cursor = runCursorSchema.safeParse(found.entry);
-    if (cursor.success) {
-      state[runId] = cursor.data;
-      commented.add(runId);
-    }
+/** Reads the text of `scout-state.json`, failing with what is wrong so a person can repair it. */
+export const parseScoutStateFile = (text: string): ScoutState => {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`invalid JSON: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
   }
-  const duplicateRuns = [...older.keys()].filter((runId) => commentIds.has(runId)).toSorted();
-  return { state, commentIds, olderCommentIds, commented, legacy, duplicateRuns };
-};
-
-const describeCorruptScoutState = (issueNumber: number, error: string): string =>
-  `Scout state marker in the body of issue #${issueNumber} is corrupt (${error}). ` +
-  `Repair the "<!-- merit-scout-state: {...} -->" marker with \`gh issue edit ${issueNumber}\` ` +
-  "so it holds one JSON object of run cursors, or delete the marker to reset every run that has no cursor comment.";
-
-/** Returns the recorded cursors for read-only use, warning instead of failing on problems it can read past. */
-export const scoutStateForReading = (
-  snapshot: ScoutStateSnapshot,
-  issueNumber: number,
-  warn: (message: string) => void,
-): ScoutState => {
-  if (snapshot.legacy.kind === "corrupt") {
-    warn(
-      `Warning: ${describeCorruptScoutState(issueNumber, snapshot.legacy.error)} Treating every run without a cursor comment as having no cursor.`,
-    );
-  }
-  for (const runId of snapshot.duplicateRuns) {
-    warn(
-      `Warning: run "${runId}" has more than one cursor comment on issue #${issueNumber}; using the latest-created one. Delete the others.`,
-    );
-  }
-  return snapshot.state;
-};
-
-/**
- * Refuses to write cursors for `runIds` when one has no cursor comment and the legacy marker that
- * would hold its earlier cursor is corrupt, because creating its comment would silently reset it.
- */
-export const assertLegacyReadableFor = ({
-  snapshot,
-  issueNumber,
-  runIds,
-  verb,
-}: {
-  snapshot: ScoutStateSnapshot;
-  issueNumber: number;
-  runIds: readonly string[];
-  verb: string;
-}): void => {
-  if (
-    snapshot.legacy.kind === "corrupt" &&
-    runIds.some((runId) => !snapshot.commented.has(runId))
-  ) {
+  const parsed = stateFileSchema.safeParse(raw);
+  if (!parsed.success) {
     throw new Error(
-      `Refusing to ${verb}: ${describeCorruptScoutState(issueNumber, snapshot.legacy.error)} Then rerun ${verb}.`,
+      parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "),
     );
   }
+  return parsed.data.runs;
 };
+
+/** The text committed to `scout-state.json`: sorted by run id so equal states are equal files. */
+export const formatScoutStateFile = (state: ScoutState): string =>
+  `${JSON.stringify(
+    {
+      version: SCOUT_STATE_VERSION,
+      runs: Object.fromEntries(Object.entries(state).toSorted(([a], [b]) => a.localeCompare(b))),
+    },
+    null,
+    2,
+  )}\n`;
 
 /** Marks a run as started at `startedAt` under `claim`, keeping every other field of its cursor. */
 export const startedRunCursor = ({

@@ -1,14 +1,12 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { TRUSTED_AUTHOR_ASSOCIATIONS } from "../../verification/agent-policy.ts";
+import { isValidRunCursor } from "./state-marker.ts";
 import {
-  assertLegacyReadableFor,
-  formatCursorComment,
+  formatScoutStateFile,
   nextRunCursor,
   parseScoutState,
-  type StateComment,
-  scoutStateForReading,
-  snapshotScoutState,
+  parseScoutStateFile,
+  runCursorSchema,
   startedRunCursor,
 } from "./state.ts";
 
@@ -76,164 +74,82 @@ describe("scout state marker", () => {
     ).toEqual({ kind: "parsed", state: {} });
   });
 
-  test("reads a corrupt marker as empty for due selection but warns which issue to repair", () => {
-    const warnings: string[] = [];
+  test("reads a corrupt marker as corrupt, naming the JSON error", () => {
     const read = parseScoutState("<!-- merit-scout-state: {docs: 1} -->");
     expect(read.kind).toBe("corrupt");
     expect(read.kind === "corrupt" ? read.error : "").toMatch(/^invalid JSON/);
-    const snapshot = snapshotScoutState("<!-- merit-scout-state: {docs: 1} -->", []);
-    expect(scoutStateForReading(snapshot, 219, (message) => warnings.push(message))).toEqual({});
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/#219.*corrupt[\s\S]*gh issue edit 219/);
-  });
-
-  test("reads parsed and absent markers without warning", () => {
-    const warnings: string[] = [];
-
-    const warn = (message: string) => warnings.push(message);
-
-    expect(
-      scoutStateForReading(
-        snapshotScoutState(bodyWith({ "change-batch": batchCursor }), []),
-        219,
-        warn,
-      ),
-    ).toEqual({ "change-batch": batchCursor });
-    expect(scoutStateForReading(snapshotScoutState("State store.", []), 219, warn)).toEqual({});
-    expect(warnings).toEqual([]);
   });
 });
 
-const comment = (
-  id: number,
-  runId: string,
-  cursor: Record<string, unknown>,
-  overrides: Partial<StateComment> = {},
-): StateComment => ({
-  id,
-  body: formatCursorComment(runId, cursor),
-  authorAssociation: "MEMBER",
-  createdAt: `2026-11-2${id}T00:00:00Z`,
-  ...overrides,
+describe("scout state file", () => {
+  const runs = {
+    "change-batch": batchCursor,
+    "area:tooling/agents": { startedAt: "2026-11-28T11:00:00Z", claim: "claim-aaaa-1111" },
+    records: { lastPrNumber: 240, lastRunAt: "2026-11-22T00:00:00Z" },
+  };
+
+  test("round-trips the runs through a sorted, versioned file", () => {
+    const text = formatScoutStateFile(runs);
+    expect(text.endsWith("\n")).toBe(true);
+    expect(Object.keys(parseScoutStateFile(text))).toEqual([
+      "area:tooling/agents",
+      "change-batch",
+      "records",
+    ]);
+    expect(JSON.parse(text)).toMatchObject({ version: 1 });
+    expect(parseScoutStateFile(text)).toEqual(runs);
+  });
+
+  test.each([
+    ["not JSON", "{runs"],
+    ["a list", "[]"],
+    ["another version", JSON.stringify({ version: 2, runs: {} })],
+    ["no runs", JSON.stringify({ version: 1 })],
+    ["a key that is no run id", JSON.stringify({ version: 1, runs: { docs: batchCursor } })],
+    [
+      "an invalid cursor",
+      JSON.stringify({
+        version: 1,
+        runs: { records: { lastPrNumber: -5, lastRunAt: "2026-11-22" } },
+      }),
+    ],
+  ])("refuses a file that is %s instead of reading around it", (_name, text) => {
+    expect(() => parseScoutStateFile(text)).toThrow();
+  });
 });
 
-describe("snapshotScoutState", () => {
-  test("reads each run from its cursor comment, with a human-readable line beside the marker", () => {
-    const body = formatCursorComment("change-batch", batchCursor);
-    expect(body).toMatch(/^Scout cursor for `change-batch`: audited through abcdef12/);
-    expect(body).toContain(`<!-- merit-scout-cursor: {"run":"change-batch",`);
-    const snapshot = snapshotScoutState("State store.", [
-      comment(1, "change-batch", batchCursor),
-      comment(2, "area:docs", areaCursor),
-    ]);
-    expect(snapshot.state).toEqual({ "change-batch": batchCursor, "area:docs": areaCursor });
-    expect(snapshot.commented).toEqual(new Set(["change-batch", "area:docs"]));
-    expect(snapshot.commentIds.get("area:docs")).toBe(2);
-  });
+describe("prune's import-free cursor check", () => {
+  const dates = { lastRunAt: "2026-11-22T00:00:00Z", startedAt: "2026-11-28T11:00:00Z" };
 
-  test("uses the latest-created of several comments for a run and reports the duplicate", () => {
-    const snapshot = snapshotScoutState("", [
-      comment(3, "change-batch", areaCursor),
-      comment(1, "change-batch", batchCursor),
-    ]);
-    expect(snapshot.state).toEqual({ "change-batch": areaCursor });
-    expect(snapshot.commentIds.get("change-batch")).toBe(3);
-    expect(snapshot.olderCommentIds.get("change-batch")).toEqual([1]);
-    expect(snapshot.duplicateRuns).toEqual(["change-batch"]);
-  });
+  const cases: unknown[] = [
+    { lastRunAt: dates.lastRunAt },
+    { startedAt: dates.startedAt },
+    { lastPrNumber: 240, lastRunAt: dates.lastRunAt },
+    {},
+    { lastPrNumber: 240 },
+    { lastPrNumber: 0, lastRunAt: dates.lastRunAt },
+    { lastPrNumber: -5, lastRunAt: dates.lastRunAt },
+    { lastPrNumber: 2.5, lastRunAt: dates.lastRunAt },
+    { lastPrNumber: "240", lastRunAt: dates.lastRunAt },
+    { lastRunAt: "short" },
+    { lastRunAt: 20261122 },
+    { lastRunAt: dates.lastRunAt, lastCommitSha: "abc" },
+    { lastRunAt: dates.lastRunAt, lastCommitSha: "abcdef1", lastCommitDate: "2026-11-22" },
+    { lastRunAt: dates.lastRunAt, lastCommitDate: "short" },
+    { startedAt: dates.startedAt, claim: "short" },
+    { startedAt: dates.startedAt, claim: "claim-aaaa-1111" },
+    { lastRunAt: dates.lastRunAt, extra: true },
+    null,
+    [],
+    "records",
+  ];
 
-  test("orders by creation time rather than id, and by id when creation times tie", () => {
-    const createdAt = "2026-11-25T00:00:00Z";
-    expect(
-      snapshotScoutState("", [
-        comment(9, "records", batchCursor, { createdAt: "2026-11-01T00:00:00Z" }),
-        comment(2, "records", areaCursor, { createdAt }),
-      ]).state,
-    ).toEqual({ records: areaCursor });
-    expect(
-      snapshotScoutState("", [
-        comment(2, "records", batchCursor, { createdAt }),
-        comment(5, "records", areaCursor, { createdAt }),
-      ]).state,
-    ).toEqual({ records: areaCursor });
-  });
-
-  test("ignores comments from untrusted authors, without markers, or with broken markers", () => {
-    const snapshot = snapshotScoutState("", [
-      comment(1, "change-batch", batchCursor, { authorAssociation: "NONE" }),
-      comment(2, "area:docs", areaCursor, { authorAssociation: "CONTRIBUTOR" }),
-      { id: 3, body: "just a note", authorAssociation: "OWNER", createdAt: "2026-11-23T00:00:00Z" },
-      {
-        id: 4,
-        body: "<!-- merit-scout-cursor: {broken -->",
-        authorAssociation: "OWNER",
-        createdAt: "2026-11-24T00:00:00Z",
-      },
-    ]);
-    expect(snapshot.state).toEqual({});
-    expect(snapshot.commentIds.size).toBe(0);
-  });
-
-  test("trusts the same author associations as agent approvals", () => {
-    expect(TRUSTED_AUTHOR_ASSOCIATIONS.size).toBe(3);
-    for (const authorAssociation of ["OWNER", "MEMBER", "COLLABORATOR", "NONE", "CONTRIBUTOR"]) {
-      const trusted = TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation);
-      expect(
-        snapshotScoutState("", [comment(1, "records", areaCursor, { authorAssociation })]).state,
-      ).toEqual(trusted ? { records: areaCursor } : {});
-    }
-  });
-
-  test("reads the legacy body marker for runs without a comment and lets a comment win", () => {
-    const body = bodyWith({
-      "change-batch": batchCursor,
-      "area:docs": areaCursor,
-      "verification-flakes": { lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" },
-    });
-    const newer = { ...batchCursor, lastRunAt: "2026-11-27T00:00:00Z" };
-    const snapshot = snapshotScoutState(body, [comment(1, "change-batch", newer)]);
-    expect(snapshot.state).toEqual({
-      "change-batch": newer,
-      "area:docs": areaCursor,
-      records: { lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" },
-    });
-    expect([...snapshot.commented]).toEqual(["change-batch"]);
-  });
-
-  test("treats a comment with an unreadable cursor as no cursor, keeping its id for the next write", () => {
-    const snapshot = snapshotScoutState(bodyWith({ records: areaCursor }), [
-      comment(1, "records", { lastPrNumber: -3 }),
-    ]);
-    expect(snapshot.state).toEqual({ records: areaCursor });
-    expect(snapshot.commented.size).toBe(0);
-    expect(snapshot.commentIds.get("records")).toBe(1);
-  });
-
-  test("warns about a duplicate run and about a corrupt legacy marker, and still reads", () => {
-    const warnings: string[] = [];
-    const snapshot = snapshotScoutState("<!-- merit-scout-state: {nope} -->", [
-      comment(1, "records", batchCursor),
-      comment(2, "records", areaCursor),
-    ]);
-    expect(scoutStateForReading(snapshot, 219, (message) => warnings.push(message))).toEqual({
-      records: areaCursor,
-    });
-    expect(warnings).toHaveLength(2);
-    expect(warnings.join("\n")).toMatch(/corrupt/);
-    expect(warnings.join("\n")).toMatch(/run "records" has more than one cursor comment/);
-  });
-
-  test("refuses writes for a run without a comment only while the legacy marker is corrupt", () => {
-    const snapshot = snapshotScoutState("<!-- merit-scout-state: {nope} -->", [
-      comment(1, "records", batchCursor),
-    ]);
-
-    const check = (runIds: string[]) =>
-      assertLegacyReadableFor({ snapshot, issueNumber: 219, runIds, verb: "start" });
-
-    expect(() => check(["records"])).not.toThrow();
-    expect(() => check(["records", "change-batch"])).toThrow(/Refusing to start.*corrupt/);
-  });
+  test.each(cases.map((entry) => [JSON.stringify(entry), entry]))(
+    "judges %s as the scout's cursor schema does",
+    (_name, entry) => {
+      expect(isValidRunCursor(entry)).toBe(runCursorSchema.safeParse(entry).success);
+    },
+  );
 });
 
 describe("next run cursor", () => {

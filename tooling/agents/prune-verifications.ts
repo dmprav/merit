@@ -5,10 +5,12 @@ import { parseArgs } from "node:util";
 
 // state-marker.ts imports nothing, so this file still runs before dependencies are installed.
 import {
-  readRecordsLastPrNumber,
+  readLegacyRecordsLastPrNumber,
+  readStateFileRecordsLastPrNumber,
+  SCOUT_STATE_BRANCH,
+  SCOUT_STATE_FILE,
   SCOUT_STATE_ISSUE_NUMBER,
   SCOUT_STATE_ISSUE_TITLE,
-  type StateComment,
 } from "./scout/state-marker.ts";
 
 export const RETENTION_DAYS = 30;
@@ -109,16 +111,54 @@ export const selectPrunableVerifications = ({
   return prunable.toSorted((a, b) => a.prNumber - b.prNumber).map((entry) => entry.path);
 };
 
-const fetchScoutStateBody = (repoRoot: string): string => {
-  const raw = execFileSync(
-    "gh",
-    ["issue", "view", String(SCOUT_STATE_ISSUE_NUMBER), "--json", "state,title,body"],
-    {
+/** Runs `gh` in the repository and returns its standard output; tests replace it. */
+export type GhRunner = (args: readonly string[]) => string;
+
+const runGh =
+  (repoRoot: string): GhRunner =>
+  (args) =>
+    execFileSync("gh", args, {
       cwd: repoRoot,
       encoding: "utf8",
-    },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+const isNotFound = (error: unknown): boolean => {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+  return /\bHTTP 404\b|\(HTTP 404\)/.test(`${error.message}\n${stderr}`);
+};
+
+/** The text of `scout-state.json` on the state branch, or null when the branch does not exist. */
+const fetchScoutStateFile = (gh: GhRunner): string | null => {
+  let head: unknown;
+  try {
+    head = JSON.parse(gh(["api", `repos/{owner}/{repo}/git/ref/heads/${SCOUT_STATE_BRANCH}`]));
+  } catch (error) {
+    if (isNotFound(error)) {
+      return null;
+    }
+    throw error;
+  }
+  const sha = isPlainRecord(head) && isPlainRecord(head.object) ? head.object.sha : undefined;
+  if (typeof sha !== "string") {
+    throw new Error(`Branch "${SCOUT_STATE_BRANCH}" did not report a head commit.`);
+  }
+  const file: unknown = JSON.parse(
+    gh(["api", `repos/{owner}/{repo}/contents/${SCOUT_STATE_FILE}?ref=${sha}`]),
   );
-  const parsed: unknown = JSON.parse(raw);
+  if (!isPlainRecord(file) || typeof file.content !== "string") {
+    throw new Error(`${SCOUT_STATE_FILE} on branch "${SCOUT_STATE_BRANCH}" is not a file.`);
+  }
+  return Buffer.from(file.content, "base64").toString("utf8");
+};
+
+const fetchLegacyScoutStateBody = (gh: GhRunner): string => {
+  const parsed: unknown = JSON.parse(
+    gh(["issue", "view", String(SCOUT_STATE_ISSUE_NUMBER), "--json", "state,title,body"]),
+  );
   if (
     !isPlainRecord(parsed) ||
     parsed.state !== "OPEN" ||
@@ -132,41 +172,16 @@ const fetchScoutStateBody = (repoRoot: string): string => {
   return parsed.body;
 };
 
-/** The state issue's comments, which hold the per-run cursors; `--slurp` returns one array per page. */
-const fetchScoutStateComments = (repoRoot: string): StateComment[] => {
-  const raw = execFileSync(
-    "gh",
-    [
-      "api",
-      "--paginate",
-      "--slurp",
-      `repos/{owner}/{repo}/issues/${SCOUT_STATE_ISSUE_NUMBER}/comments?per_page=100`,
-    ],
-    { cwd: repoRoot, encoding: "utf8" },
-  );
-  const pages: unknown = JSON.parse(raw);
-  if (!Array.isArray(pages)) {
-    throw new Error(`Comments of scout state issue #${SCOUT_STATE_ISSUE_NUMBER} are not a list.`);
-  }
-  return pages.flat().flatMap((comment: unknown): StateComment[] => {
-    if (
-      !isPlainRecord(comment) ||
-      typeof comment.id !== "number" ||
-      typeof comment.body !== "string" ||
-      typeof comment.author_association !== "string" ||
-      typeof comment.created_at !== "string"
-    ) {
-      return [];
-    }
-    return [
-      {
-        id: comment.id,
-        body: comment.body,
-        authorAssociation: comment.author_association,
-        createdAt: comment.created_at,
-      },
-    ];
-  });
+/**
+ * The last verification record pull request the `records` run read: its cursor in
+ * `scout-state.json` on the state branch, or, only while that branch does not exist, in the
+ * legacy marker on the state issue. A cursor the scout would reject is not trusted.
+ */
+export const readLastScoutedPr = (gh: GhRunner): number | null => {
+  const stateFile = fetchScoutStateFile(gh);
+  return stateFile === null
+    ? readLegacyRecordsLastPrNumber(fetchLegacyScoutStateBody(gh))
+    : readStateFileRecordsLastPrNumber(stateFile);
 };
 
 const listTrackedVerificationRecords = (
@@ -216,8 +231,7 @@ const runCli = () => {
   const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
   const { pathsOnly, retentionDays, ref } = parsePruneCliArgs(process.argv.slice(2));
 
-  const issueBody = fetchScoutStateBody(repoRoot);
-  const lastScoutedPr = readRecordsLastPrNumber(issueBody, fetchScoutStateComments(repoRoot));
+  const lastScoutedPr = readLastScoutedPr(runGh(repoRoot));
   const records = listTrackedVerificationRecords(repoRoot, ref);
   const prunable = selectPrunableVerifications({
     records,
