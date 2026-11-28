@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type SetStateAction } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
@@ -40,15 +40,14 @@ const show = () => {
   const client = createQueryClient();
   const setEdit = vi.fn();
 
-  const page = (ready: boolean) => (
+  const page = (ready: boolean, stored = true) => (
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
         <DraftContext
           value={{
             ready,
-            edits: ready ? { "round/purpose": recovered } : {},
-            conflicts: new Set(),
-            resolveConflict: vi.fn(),
+            edits: ready && stored ? { "round/purpose": recovered } : {},
+
             setEdit,
           }}
         >
@@ -69,7 +68,12 @@ const show = () => {
   );
 
   const view = render(page(false));
-  return { data, setEdit, recover: () => view.rerender(page(true)) };
+  return {
+    data,
+    setEdit,
+    recover: () => view.rerender(page(true)),
+    clear: () => view.rerender(page(true, false)),
+  };
 };
 
 it("keeps saved round content readable and restores an early-open purpose editor with its original revision", async () => {
@@ -89,6 +93,17 @@ it("keeps saved round content readable and restores an early-open purpose editor
   expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
   expect(setEdit).not.toHaveBeenCalled();
   expect(data.save).not.toHaveBeenCalled();
+});
+
+it("closes an open purpose editor when the shared draft is cleared in another tab", async () => {
+  const user = userEvent.setup();
+  const { setEdit, recover, clear } = show();
+  recover();
+  await user.click(screen.getByRole("button", { name: "Continue editing purpose" }));
+  expect(screen.getByRole("textbox", { name: "Purpose" })).toHaveValue("Unfinished purpose");
+  clear();
+  expect(screen.queryByRole("textbox", { name: "Purpose" })).not.toBeInTheDocument();
+  expect(setEdit).not.toHaveBeenCalled();
 });
 
 it("keeps the budget dialog title and close control while recovery is pending", async () => {
@@ -125,8 +140,7 @@ const renderController = () => {
   const store = {
     ready: false,
     edits: {} as Record<string, PreparationDraft | undefined>,
-    conflicts: new Set<string>(),
-    resolveConflict: vi.fn(),
+
     setEdit,
   };
   const hook = renderHook(
@@ -184,8 +198,11 @@ const statefulDraftWrapper =
   ({ children }: { children: ReactNode }) => {
     const [edits, setEdits] = useState(initialEdits);
 
-    const setEdit = (draftKey: string, next: PreparationDraft | undefined) => {
-      setEdits((current) => ({ ...current, [draftKey]: next }));
+    const setEdit = (draftKey: string, next: SetStateAction<PreparationDraft | undefined>) => {
+      setEdits((current) => ({
+        ...current,
+        [draftKey]: typeof next === "function" ? next(current[draftKey]) : next,
+      }));
     };
 
     return (
@@ -194,8 +211,6 @@ const statefulDraftWrapper =
           value={{
             ready: true,
             edits,
-            conflicts: new Set(),
-            resolveConflict: vi.fn(),
             setEdit,
           }}
         >
@@ -231,42 +246,49 @@ it("blocks saving or rebasing an untouched stale purpose draft over a newer save
   expect(result.current.draftFor("purpose")).toEqual(staleDraft);
 });
 
-it("retains a draft when discard fires during a pending save and clears it after success", async () => {
-  const editedDraft = recovered;
-  let resolveSave: ((value: { status: "ok"; revision: number }) => void) | undefined;
-  const data: PreparationData = {
-    ...dataFixture(),
-    save: vi.fn(
-      () =>
-        new Promise<{ status: "ok"; revision: number }>((resolve) => {
-          resolveSave = resolve;
-        }),
-    ),
-  };
+it.each([false, true])(
+  "clears only the submitted revision after a delayed save (another edit: %s)",
+  async (changed) => {
+    const editedDraft = recovered;
+    let resolveSave: ((value: { status: "ok"; revision: number }) => void) | undefined;
+    const data: PreparationData = {
+      ...dataFixture(),
+      save: vi.fn(
+        () =>
+          new Promise<{ status: "ok"; revision: number }>((resolve) => {
+            resolveSave = resolve;
+          }),
+      ),
+    };
 
-  const { result } = renderHook(
-    () => useRoundPreparation({ round, data, onDeleted: vi.fn(), onRestoreFocus: vi.fn() }),
-    {
-      wrapper: statefulDraftWrapper(createQueryClient(), { "round/purpose": editedDraft }),
-    },
-  );
+    const { result } = renderHook(
+      () => useRoundPreparation({ round, data, onDeleted: vi.fn(), onRestoreFocus: vi.fn() }),
+      {
+        wrapper: statefulDraftWrapper(createQueryClient(), { "round/purpose": editedDraft }),
+      },
+    );
 
-  let savePromise: Promise<unknown> | undefined;
-  act(() => {
-    savePromise = result.current.saveDraft(editedDraft);
-  });
-  await waitFor(() => expect(data.save).toHaveBeenCalledOnce());
-  expect(result.current.pending).toBe(true);
+    let savePromise: Promise<unknown> | undefined;
+    act(() => {
+      savePromise = result.current.saveDraft(editedDraft);
+    });
+    await waitFor(() => expect(data.save).toHaveBeenCalledOnce());
+    expect(result.current.pending).toBe(true);
 
-  act(() => result.current.discard("purpose"));
-  expect(result.current.draftFor("purpose")?.value).toEqual(editedDraft.value);
+    act(() => result.current.discard("purpose"));
+    expect(result.current.draftFor("purpose")?.value).toEqual(editedDraft.value);
 
-  await act(async () => {
-    resolveSave?.({ status: "ok", revision: 3 });
-    await savePromise;
-  });
-  expect(result.current.draftFor("purpose")).toBeUndefined();
-});
+    const later = { ...editedDraft, value: { purpose: "Keep writing entered during the save" } };
+    if (changed) {
+      act(() => result.current.updateDraft(later));
+    }
+    await act(async () => {
+      resolveSave?.({ status: "ok", revision: 3 });
+      await savePromise;
+    });
+    expect(result.current.draftFor("purpose")).toEqual(changed ? later : undefined);
+  },
+);
 
 it("sends requireCurrentRevision on Undo while keeping ordinary quick saves last-write-wins", async () => {
   const data = dataFixture();

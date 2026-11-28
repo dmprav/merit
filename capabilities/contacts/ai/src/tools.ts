@@ -60,7 +60,7 @@ const createContactWrites = (actor: Actor, contacts: ContactOperations) => {
       ],
       [
         "update_contact",
-        "Update requested shared contact details directly. Current application views resolve the updated profile; their revisions and historical evidence remain unchanged.",
+        "Update a shared contact. Include only the fields to change; omitted fields keep their saved values.",
         contactCommands.update,
       ],
       [

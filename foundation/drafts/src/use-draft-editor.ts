@@ -28,14 +28,18 @@ export const useDraftEditor = <Draft, Input, Failure>({
   const latestDraft = useRef(draft);
 
   useLayoutEffect(() => {
+    const previous = latestDraft.current;
     latestDraft.current = draft;
-  }, [draft]);
-
-  useLayoutEffect(() => {
     if (isOpen && ready && !draft) {
-      onDraftChange(initialDraft);
+      if (previous) {
+        // Discard or save in another tab closed the shared draft.
+        setIsOpen(false);
+        void onClose();
+      } else {
+        onDraftChange(initialDraft);
+      }
     }
-  }, [isOpen, ready, draft, onDraftChange, initialDraft]);
+  }, [isOpen, ready, draft, onClose, onDraftChange, initialDraft]);
 
   const close = async (discard = false) => {
     const closing = JSON.stringify(draft);
@@ -62,6 +66,7 @@ export const useDraftEditor = <Draft, Input, Failure>({
   };
 
   return {
+    initialDraft,
     isOpen,
     isSaving,
     canResume: Boolean(draft) && !isOpen,

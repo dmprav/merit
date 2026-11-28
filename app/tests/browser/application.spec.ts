@@ -52,7 +52,7 @@ const localRecovery = (page: Page) =>
   );
 
 test(
-  "local draft recovery survives closing a tab and protects simultaneous writing",
+  "local draft recovery survives a closed tab and synchronizes two open recommendation editors",
   { tag: "@cross-browser" },
   async ({ page }) => {
     await openDemoApplication(page, "Workshop Saturdays", true);
@@ -81,20 +81,29 @@ test(
       writing,
     );
 
-    await reopened
-      .getByRole("textbox", { name: "Reasoning", exact: true })
-      .fill("First tab's saved draft.");
-    await expect.poll(() => localRecovery(reopened)).toContain("First tab's saved draft.");
-    await concurrent
-      .getByRole("textbox", { name: "Reasoning", exact: true })
-      .fill("Second tab's retained writing.");
-    await expect(concurrent.getByText(/Another tab changed a saved draft/)).toBeVisible();
-    await expect(concurrent.getByRole("textbox", { name: "Reasoning", exact: true })).toHaveValue(
-      "Second tab's retained writing.",
-    );
-    await concurrent.getByRole("button", { name: "Discard changes", exact: true }).click();
+    const otherReason = concurrent.getByRole("textbox", { name: "Reasoning", exact: true });
+    const firstReason = reopened.getByRole("textbox", { name: "Reasoning", exact: true });
+
+    const amount = (tab: Page) => tab.getByRole("textbox", { name: "Proposed allocation" });
+
+    await Promise.all([
+      firstReason.fill("Shared recommendation reasoning."),
+      amount(concurrent).fill("12000"),
+    ]);
+    await expect(otherReason).toHaveValue("Shared recommendation reasoning.");
+    await expect(amount(reopened)).toHaveValue("12000");
     await expect(concurrent.getByText(/Another tab changed a saved draft/)).toHaveCount(0);
-    await expect.poll(() => localRecovery(concurrent)).toContain("First tab's saved draft.");
+
+    await otherReason.fill("Updated from the second tab.");
+    await expect(firstReason).toHaveValue("Updated from the second tab.");
+    await concurrent.getByRole("button", { name: "Save recommendation", exact: true }).click();
+    await expect(
+      concurrent.getByText("Updated from the second tab.", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(firstReason).toHaveCount(0);
+    await expect
+      .poll(() => localRecovery(concurrent))
+      .not.toContain("Updated from the second tab.");
     await checkPage(concurrent);
     await concurrent.close();
     await reopened.close();

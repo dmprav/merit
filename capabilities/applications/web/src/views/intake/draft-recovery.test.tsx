@@ -80,8 +80,13 @@ const show = (revision = 2, draft: IntakeDraft = recovered) => {
   return { data, setApplicationEdit, recover: () => view.rerender(page(true)) };
 };
 
+const original = intakeSnapshot(application, null);
 const recoveredContent = {
-  ...newIntakeDraft("metadata", intakeSnapshot(application, null), 1),
+  ...newIntakeDraft(
+    "metadata",
+    { ...original, content: { ...original.content, applicant: "Original applicant" } },
+    1,
+  ),
   value: {
     ...newIntakeDraft("metadata", intakeSnapshot(application, null), 1).value,
     applicant: "Unfinished applicant",

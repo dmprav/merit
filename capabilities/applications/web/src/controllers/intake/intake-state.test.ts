@@ -1,9 +1,11 @@
 import { expect, it } from "vite-plus/test";
 
+import type { WorkingRevision } from "@merit/applications/domain";
 import { makeApplication } from "@merit/applications/testing/fixtures";
 
 import {
   intakeChange,
+  intakeSnapshot,
   intakeConfirmationChange,
   intakeDraftCommand,
   intakeRenameCommand,
@@ -13,6 +15,13 @@ import {
   type IntakeSnapshot,
 } from "./intake-state";
 import { intakeStorage } from "./storage";
+
+const target = (
+  application: ReturnType<typeof makeApplication>,
+  workingRevision: WorkingRevision | null,
+  revision: number,
+  workingRevisionStart?: number,
+) => ({ application, state: { workingRevision, revision, workingRevisionStart, history: [] } });
 
 const baseline: IntakeSnapshot = {
   content: {
@@ -174,13 +183,67 @@ it("keeps submitted title edits in a revision and starts a correction only when 
   expect(intakeRenameCommand(submitted, working, "New title")).toBeNull();
 });
 
+it("saves edits to independent intake fields against the current revision", () => {
+  const application = makeApplication({ intakeStatus: "in_preparation" });
+  const snapshot = intakeSnapshot(application, null);
+  const draft = newIntakeDraft("metadata", snapshot, 1);
+  draft.value.requested = "28000";
+  const current = {
+    ...application,
+    submission: { version: 1, answers: [], ...application.submission, projectPeriod: "Autumn" },
+  };
+  expect(intakeDraftCommand(draft, target(current, null, 2))).toMatchObject({
+    status: "ok",
+    revision: 2,
+    change: { action: "save_content", content: { requested: "28000" } },
+  });
+});
+
+it("rebases within the same working revision, including the newest explanation", () => {
+  const application = makeApplication({ intakeStatus: "ready" });
+  const draft = newIntakeDraft("metadata", baseline, 4);
+  draft.value.requested = "28000";
+  const working = {
+    kind: "revision" as const,
+    content: { ...baseline.content, applicant: "Corrected name", projectPeriod: "Autumn" },
+    reason: "Correct the dates",
+  };
+  expect(intakeDraftCommand(draft, target(application, working, 6, 3))).toMatchObject({
+    status: "ok",
+    revision: 6,
+    change: {
+      action: "save_revision",
+      draft: {
+        content: { applicant: "Corrected name", requested: "28000" },
+        reason: "Correct the dates",
+      },
+    },
+  });
+  expect(intakeDraftCommand(draft, target(application, working, 6, 5))).toEqual({
+    status: "conflict",
+  });
+  const diverging = { ...working, content: { ...working.content, requested: "25000" } };
+  expect(intakeDraftCommand(draft, target(application, diverging, 6, 3))).toEqual({
+    status: "conflict",
+  });
+  const same = { ...working, content: { ...working.content, requested: "28000.00" } };
+  expect(intakeDraftCommand(draft, target(application, same, 6, 3)).status).toBe("ok");
+  const reason = {
+    ...newIntakeDraft("reason", baseline, 4),
+    value: { reason: "Different reason" },
+  };
+  expect(intakeDraftCommand(draft, target(application, working, 6, 3), reason)).toEqual({
+    status: "conflict",
+  });
+});
+
 it("rejects a submission save when its shared explanation has a stale baseline", () => {
   const application = makeApplication({ intakeStatus: "ready" });
   const working = { kind: "revision" as const, reason: "Saved reason", content: baseline.content };
   const content = newIntakeDraft("content", baseline, 4);
   const reason = newIntakeDraft("reason", baseline, 3);
 
-  expect(intakeDraftCommand(content, application, working, 4, reason, "Local reason")).toEqual({
+  expect(intakeDraftCommand(content, target(application, working, 4), reason)).toEqual({
     status: "conflict",
   });
 });
@@ -189,7 +252,7 @@ it("requires a working revision to save submission content once the application 
   const application = makeApplication({ intakeStatus: "ready" });
   const content = newIntakeDraft("content", baseline, 4);
 
-  expect(intakeDraftCommand(content, application, null, 4, undefined, "")).toEqual({
+  expect(intakeDraftCommand(content, target(application, null, 4))).toEqual({
     status: "invalid",
     error: "revision_unavailable",
   });
@@ -201,7 +264,7 @@ it("saves staff details independently of both stale section and explanation revi
   draft.value.summary = "Updated staff summary";
   const reason = newIntakeDraft("reason", baseline, 3);
 
-  expect(intakeDraftCommand(draft, application, null, 4, reason, "Local reason")).toEqual({
+  expect(intakeDraftCommand(draft, target(application, null, 4), reason)).toEqual({
     status: "ok",
     revision: 2,
     change: {
@@ -271,14 +334,7 @@ it("offers no actions and no edits while withdrawn", () => {
   expect(intakeMenuActions(withdrawn, working, true, noUsage)).toEqual([]);
   expect(intakeRenameCommand(withdrawn, null, "New title")).toBeNull();
   expect(
-    intakeDraftCommand(
-      newIntakeDraft("content", baseline, 4),
-      withdrawn,
-      working,
-      4,
-      undefined,
-      "",
-    ),
+    intakeDraftCommand(newIntakeDraft("content", baseline, 4), target(withdrawn, working, 4)),
   ).toEqual({ status: "invalid", error: "revision_unavailable" });
 });
 

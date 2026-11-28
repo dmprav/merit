@@ -48,6 +48,13 @@ const EditableRecommendation = ({
       {...props}
       draft={draft}
       onDraftChange={setDraft}
+      onLoadLatest={
+        props.onLoadLatest &&
+        ((latest) => {
+          props.onLoadLatest?.(latest);
+          setDraft(latest);
+        })
+      }
       onSave={onSave}
     />
   );
@@ -615,6 +622,9 @@ it("offers to discard the draft and load the latest after the recommendation cha
 
   await user.click(screen.getByRole("button", { name: "Discard & load latest" }));
   expect(onLoadLatest).toHaveBeenCalledOnce();
+  expect(screen.getByRole("textbox", { name: "Reasoning" })).toHaveValue(
+    application.managerRecommendation!.reasoning,
+  );
 });
 
 it("blocks Mod+Enter form submission while a conflict is active", async () => {
@@ -640,4 +650,35 @@ it("blocks Mod+Enter form submission while a conflict is active", async () => {
   await user.keyboard("{Control>}{Enter}{/Control}");
 
   expect(onSave).not.toHaveBeenCalled();
+});
+
+it("keeps newer shared writing when a pending save closes the editor", async () => {
+  const user = userEvent.setup();
+  let finish!: (value: null) => void;
+  const onSave = vi.fn(
+    () =>
+      new Promise<null>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const onDraftChange = vi.fn();
+
+  const editor = (text: string) => (
+    <RecommendationEditor
+      application={application}
+      round={roundForRecommendation(application.managerRecommendation)}
+      draft={{ position: "Fund", amount: "250", reasoning: text }}
+      onDraftChange={onDraftChange}
+      onSave={onSave}
+    />
+  );
+
+  const view = render(editor("Submitted text"), { wrapper: GrantmakingMessagesProvider });
+  await user.click(screen.getByRole("button", { name: /Resume editing/ }));
+  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+  view.rerender(editor("More writing during the save"));
+  await act(async () => finish(null));
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  expect(onDraftChange).not.toHaveBeenCalledWith(undefined);
 });

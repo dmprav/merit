@@ -7,7 +7,7 @@ export type DraftRecovery<T> = {
   incompatible: Set<string>;
 };
 
-export type DraftWrite = { key: string; value: unknown; token?: string };
+export type DraftWrite = { key: string; value: unknown; previous?: unknown; token?: string };
 
 export type DraftWriteResult =
   | { status: "cleared" }
@@ -15,6 +15,8 @@ export type DraftWriteResult =
 
 /** Bound to one scope, workflow, and payload format by the persistence adapter. */
 export type DraftPersistence<T> = {
+  /** Present for stores that apply individual field changes and follow other open editors. */
+  readCurrent?: () => Promise<DraftRecovery<T> | undefined>;
   restore: () => Promise<DraftRecovery<T>>;
   /** Compare the epoch and record tokens atomically with committing the changes. */
   write: (epoch: string | undefined, changes: DraftWrite[]) => Promise<DraftWriteResult>;

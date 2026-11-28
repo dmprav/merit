@@ -2,6 +2,8 @@ import type { z } from "zod";
 
 /** Formats belong to features and must accept unfinished input and its original save baseline. */
 export type DraftFormat<T> = {
+  /** Synchronize edits to individual fields of a draft's `value` object across open tabs. */
+  syncFields?: boolean;
   version: number;
   schema: z.ZodType<T>;
 };

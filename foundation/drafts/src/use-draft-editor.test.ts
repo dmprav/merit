@@ -103,3 +103,13 @@ it("reports a save that throws as unavailable and a refusal as is", async () => 
   });
   expect(failure).toBeNull();
 });
+
+it("closes an open editor when its shared draft is cleared elsewhere", () => {
+  const { view, onClose, onDraftChange } = setup();
+  view.rerender({ draft: { text: "edited in both tabs" } });
+  act(() => view.result.current.open());
+  view.rerender({});
+  expect(view.result.current.isOpen).toBe(false);
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onDraftChange).not.toHaveBeenCalled();
+});

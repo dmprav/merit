@@ -28,7 +28,7 @@ import {
   listRoundSummaries,
 } from "../persistence/queries/pages";
 import { readRoundPageTotals } from "../persistence/queries/round-totals";
-import { readApplicationHistory } from "./history-records";
+import { readApplicationHistory, readWorkingRevisionStart } from "./history-records";
 
 export const listFundingRounds = async (db: Database, actor: Actor, workspaceSlug: string) => {
   return readWorkspace(db, actor.userId, workspaceSlug, async (tx) => {
@@ -114,7 +114,12 @@ export const getFundingApplicationPage = async (
       return null;
     }
 
-    const history = await readApplicationHistory(tx, row.organizationId, row.publicId);
+    const [history, workingRevisionStart] = await Promise.all([
+      readApplicationHistory(tx, row.organizationId, row.publicId),
+      row.workingRevision
+        ? readWorkingRevisionStart(tx, row.organizationId, row.publicId)
+        : undefined,
+    ]);
     const round = decodeApplicationContext(
       row.round,
       row.allocations,
@@ -128,6 +133,7 @@ export const getFundingApplicationPage = async (
           materialVersionSchema.parse(version),
         ),
         revision: row.intakeRevision,
+        workingRevisionStart,
         workingRevision:
           row.workingRevision === null ? null : workingRevisionSchema.parse(row.workingRevision),
         history: history.entries,

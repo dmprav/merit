@@ -58,7 +58,18 @@ content. Keep the tab open until writing has been saved or discarded.
 
 Each record has an internal write token. A transaction compares the token read
 by this editor with the stored token before writing. Different records can save
-independently. When two tabs edit the same draft, the first successful write
+independently. Editors of the same record can use `syncFields: true` in their
+draft format. The keyed draft context enables it automatically. Seed the
+draft before editing, and render incoming changes in the open form. These
+editors share one local draft per account, workflow, and key. Each write applies
+only changed fields of the draft's `value` object to the current recovery
+copy in one transaction. Independent field edits survive, and the last committed
+edit to a field wins. Arrays such as ordered criteria count as one field.
+Reaffirming a changed server baseline applies to the writing the person reviewed.
+A stale edit retains its original baseline so the owning capability can check it.
+Saving or discarding a shared draft clears the open recovery copy across tabs.
+
+For workflows that keep a separate recovery copy in each editor, when two tabs edit the same draft, the first successful write
 remains stored and the other tab reports `conflict` while retaining its writing
 in memory. Save that writing through the feature or discard it before closing;
 reopen the page to restore the stored recovery copy. This is separate from a

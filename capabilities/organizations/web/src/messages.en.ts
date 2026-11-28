@@ -96,6 +96,7 @@ export const en = {
   delivery_failed: "Email sending failed",
   invitationSaved: "Invitation saved. Check its email delivery status below.",
   invitationRevoked: "Invitation revoked.",
+  memberUnchanged: "This member already has that access.",
   memberSaved: "Access updated.",
   memberRemoved: "Member removed. Their existing work has been preserved.",
   refresh: "Refresh",

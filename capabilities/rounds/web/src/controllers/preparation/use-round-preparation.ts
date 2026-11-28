@@ -30,79 +30,19 @@ type UseRoundPreparationOptions = {
   onRestoreFocus: (section: PreparationSection | null) => void;
 };
 
-const keepPreparationDraft = ({
-  draft,
-  round,
-  revision,
-  hasConflict,
-  draftKey,
-  updateDraft,
-  resolveConflict,
-}: {
-  draft: PreparationDraft | undefined;
-  round: PreparationRound;
-  revision: number;
-  hasConflict: boolean;
-  draftKey: string;
-  updateDraft: (draft: PreparationDraft) => void;
-  resolveConflict: (key: string, choice: "keep" | "use_stored") => Promise<void> | void;
-}) => {
-  if (!draft) {
-    return;
-  }
-  if (draft.revision !== revision) {
-    updateDraft(rebasePreparationDraft(draft, round, revision));
-  }
-  if (hasConflict) {
-    void resolveConflict(draftKey, "keep");
-  }
-};
-
-const loadLatestPreparationDraft = ({
-  section,
-  round,
-  revision,
-  hasConflict,
-  draftKey,
-  updateDraft,
-  resolveConflict,
-  onResolved,
-}: {
-  section: PreparationSection;
-  round: PreparationRound;
-  revision: number;
-  hasConflict: boolean;
-  draftKey: string;
-  updateDraft: (draft: PreparationDraft) => void;
-  resolveConflict: (key: string, choice: "keep" | "use_stored") => Promise<void> | void;
-  onResolved: () => void;
-}) => {
-  if (hasConflict) {
-    void Promise.resolve(resolveConflict(draftKey, "use_stored")).then(onResolved);
-    return;
-  }
-  updateDraft(buildPreparationDraft(section, round, revision));
-  onResolved();
-};
-
 const preparePreparationFormDraft = ({
   draft,
   round,
   revision,
-  hasConflict,
   updateDraft,
   onAlreadyApplied,
 }: {
   draft: PreparationDraft;
   round: PreparationRound;
   revision: number;
-  hasConflict: boolean;
   updateDraft: (draft: PreparationDraft) => void;
   onAlreadyApplied: (draft: PreparationDraft) => void;
 }) => {
-  if (hasConflict) {
-    return { current: draft, problem: { status: "conflict" as const } };
-  }
   if (!hasPreparationChanges(draft)) {
     return null;
   }
@@ -213,9 +153,8 @@ export const useRoundPreparation = ({
   onDeleted,
   onRestoreFocus,
 }: UseRoundPreparationOptions) => {
-  const { edits, setEdit, ready, conflicts, resolveConflict } = usePreparationDrafts();
+  const { edits, setEdit, ready } = usePreparationDrafts();
   const [editing, setEditing] = useState<PreparationSection | null>(null);
-  const [draftReset, setDraftReset] = useState(0);
   const [error, setError] = useState<PreparationProblem | null>(null);
   const [pending, setPending] = useState(false);
   const busyRef = useRef(false);
@@ -235,16 +174,30 @@ export const useRoundPreparation = ({
     return entry?.section === section ? entry : undefined;
   };
 
+  const waitingForRecovery = useRef(false);
   useEffect(() => {
     if (ready && editing && !edits[`${data.draftKey}/${editing}`]) {
+      if (!waitingForRecovery.current) {
+        setEditing(null);
+        onRestoreFocus(editing);
+        return;
+      }
       setEdit(
         `${data.draftKey}/${editing}`,
         buildPreparationDraft(editing, round, data.state.revision),
       );
     }
-  }, [ready, editing, edits, setEdit, data.draftKey, round, data.state.revision]);
+    if (ready) {
+      waitingForRecovery.current = false;
+    }
+  }, [ready, editing, edits, setEdit, data.draftKey, round, data.state.revision, onRestoreFocus]);
 
   const updateDraft = (draft: PreparationDraft) => setEdit(key(draft.section), draft);
+
+  const clearDraft = (section: PreparationSection, submitted: PreparationDraft | undefined) =>
+    setEdit(key(section), (latest) =>
+      JSON.stringify(latest) === JSON.stringify(submitted) ? undefined : latest,
+    );
 
   const close = ({ restoreFocus = true }: { restoreFocus?: boolean } = {}) => {
     if (busyRef.current) {
@@ -267,6 +220,7 @@ export const useRoundPreparation = ({
     if (ready && (!draft || !hasPreparationDraft(draft))) {
       updateDraft(buildPreparationDraft(section, round, data.state.revision));
     }
+    waitingForRecovery.current = !ready;
     setError(null);
     setEditing(section);
   };
@@ -276,7 +230,7 @@ export const useRoundPreparation = ({
       return;
     }
 
-    setEdit(key(section), undefined);
+    clearDraft(section, draftFor(section));
     close();
   };
 
@@ -308,7 +262,7 @@ export const useRoundPreparation = ({
           }
         : null,
     );
-    setEdit(key(draft.section), undefined);
+    clearDraft(draft.section, mode === "form" ? draft : draftFor(draft.section));
     setEditing(null);
     setFeedback((previous) => ({
       event: previous.event + 1,
@@ -316,32 +270,16 @@ export const useRoundPreparation = ({
     }));
   };
 
-  const hasKeyConflict = (section: PreparationSection) => conflicts.has(key(section));
-
   const keepDraft = (section: PreparationSection) => {
-    keepPreparationDraft({
-      draft: draftFor(section),
-      round,
-      revision: data.state.revision,
-      hasConflict: hasKeyConflict(section),
-      draftKey: key(section),
-      updateDraft,
-      resolveConflict,
-    });
+    const draft = draftFor(section);
+    if (draft && draft.revision !== data.state.revision) {
+      updateDraft(rebasePreparationDraft(draft, round, data.state.revision));
+    }
     setError(null);
   };
 
   const loadLatest = (section: PreparationSection) => {
-    loadLatestPreparationDraft({
-      section,
-      round,
-      revision: data.state.revision,
-      hasConflict: hasKeyConflict(section),
-      draftKey: key(section),
-      updateDraft,
-      resolveConflict,
-      onResolved: () => setDraftReset((count) => count + 1),
-    });
+    updateDraft(buildPreparationDraft(section, round, data.state.revision));
     setError(null);
   };
 
@@ -350,7 +288,6 @@ export const useRoundPreparation = ({
       draft,
       round,
       revision: data.state.revision,
-      hasConflict: hasKeyConflict(draft.section),
       updateDraft,
       onAlreadyApplied: (rebased) => {
         recordSaved(rebased, "form", data.state.revision);
@@ -440,7 +377,6 @@ export const useRoundPreparation = ({
     historySource: data.historySource,
     managers: data.state.managers,
     editing,
-    draftReset,
     pending,
     error,
     undo,
@@ -448,7 +384,6 @@ export const useRoundPreparation = ({
     refreshError,
     ...deletion,
     draftFor,
-    hasKeyConflict,
     updateDraft,
     open,
     close,

@@ -21,14 +21,16 @@ const updateInvitations = vi.fn();
 const updateAccess = vi.fn();
 let invitationReady = false;
 let accessReady = false;
+let accessDrafts: Record<string, unknown> = {};
 
 beforeEach(() => {
   invitationReady = false;
   accessReady = false;
+  accessDrafts = {};
   updateInvitations.mockClear();
   updateAccess.mockClear();
   vi.mocked(useDrafts).mockImplementation((_scope, kind) => ({
-    drafts: kind === "team-invitations" && invitationReady ? { alder: invitation } : {},
+    drafts: kind === "team-access" ? accessDrafts : invitationReady ? { alder: invitation } : {},
     ready: kind === "team-invitations" ? invitationReady : accessReady,
     status: "restoring",
     storageUnavailable: false,
@@ -116,4 +118,26 @@ it("opens member access as soon as its own store is ready while invitations stil
   expect(await within(dialog).findByRole("button", { name: "Save access" })).toBeEnabled();
   expect(updateAccess).not.toHaveBeenCalled();
   expect(updateInvitations).not.toHaveBeenCalled();
+});
+
+it("closes member access without recreating a shared draft removed by another tab", async () => {
+  const member = teamFixture.members[1]!;
+  accessDrafts = {
+    [`alder/${member.userId}`]: {
+      value: { role: "reviewer", administration: "administrator" },
+      expectedVersion: member.version,
+      expectedMembershipId: member.membershipId,
+      expectedInvitationIds: [],
+    },
+  };
+  const user = userEvent.setup();
+  const { recover } = show();
+  recover("access");
+  await user.click(screen.getByRole("button", { name: "Actions for Morgan Lee" }));
+  await user.click(screen.getByRole("menuitem", { name: /edit access|resume/i }));
+  expect(screen.getByRole("dialog", { name: "Edit access for Morgan Lee" })).toBeVisible();
+  accessDrafts = {};
+  recover("access");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(updateAccess).not.toHaveBeenCalled();
 });

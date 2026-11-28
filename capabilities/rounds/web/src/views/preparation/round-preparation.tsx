@@ -173,8 +173,7 @@ export const RoundEditor = ({
   }
 
   const isConflict =
-    preparation.hasKeyConflict(section) ||
-    (draft.revision !== preparation.revision && hasPreparationSectionConflict(draft, round));
+    draft.revision !== preparation.revision && hasPreparationSectionConflict(draft, round);
 
   return (
     <>
@@ -186,7 +185,6 @@ export const RoundEditor = ({
         )}
       {draft && (
         <PreparationForm
-          key={`${section}/${preparation.draftReset}`}
           draft={draft}
           round={round}
           budgetPreviouslySet={preparation.budgetHistory.length > 0}

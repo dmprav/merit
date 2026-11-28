@@ -58,6 +58,7 @@ const usePreparationForm = <S extends FormSection>(
 
   return useForm<PreparationValues[S]>({
     defaultValues: props.draft.value,
+    syncValues: true,
     schema: useTranslatedSchema(schema),
     onChange: (value) => props.onChange(buildDraft(value)),
     onSubmit: (value) =>

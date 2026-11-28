@@ -34,8 +34,6 @@ const setup = (
           value={{
             ready: true,
             drafts,
-            conflicts: new Set(),
-            resolveConflict: vi.fn(),
             setDraft,
             clearDrafts: vi.fn(),
           }}
@@ -154,96 +152,13 @@ it("keeps a conflicted draft and saves it against the latest revision and versio
   });
 });
 
-it("discards a conflicted draft and resets the editor when loading the latest", async () => {
+it("replaces the draft with the displayed saved recommendation on its current baseline", async () => {
   const { result, rerender } = await renderStoredRecommendation("load-latest-test");
   rerender({ revision: 6, version: applicationVersion });
 
-  act(() => result.current.loadLatest());
+  const latest = { ...draft, reasoning: "Saved recommendation" };
+  act(() => result.current.loadLatest(latest));
 
   expect(result.current.conflict).toBeNull();
-  expect(result.current.draft).toBeUndefined();
-  expect(result.current.draftReset).toBe(1);
-});
-
-const renderStoreConflict = () => {
-  const storedDraft = {
-    value: { position: recommendation.position, amount: "200", reasoning: "Stored tab draft" },
-    baseline: { expectedRevision: 5, expectedApplicationVersion: applicationVersion },
-  };
-  const store: {
-    drafts: Record<string, typeof storedDraft>;
-    conflicts: Set<string>;
-    finishUseStored?: () => void;
-  } = {
-    drafts: { application: { ...storedDraft, value: draft } },
-    conflicts: new Set(["application"]),
-  };
-
-  const hook = renderHook(
-    () =>
-      useRecommendation("application", applicationVersion, {
-        revision: 5,
-        save: vi.fn<RecommendationData["save"]>(),
-      }),
-    {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <DraftContext
-          value={{
-            ready: true,
-            drafts: store.drafts,
-            conflicts: store.conflicts,
-            resolveConflict: (_key, choice) => {
-              if (choice === "keep") {
-                store.conflicts = new Set();
-                return Promise.resolve();
-              }
-              return new Promise<void>((resolve) => {
-                store.finishUseStored = () => {
-                  store.drafts = { application: storedDraft };
-                  store.conflicts = new Set();
-                  resolve();
-                };
-              });
-            },
-            setDraft: vi.fn(),
-            clearDrafts: vi.fn(),
-          }}
-        >
-          {children}
-        </DraftContext>
-      ),
-    },
-  );
-  return { ...hook, store, storedDraft };
-};
-
-it("reports a draft changed in another tab as a record change", () => {
-  const { result } = renderStoreConflict();
-
-  expect(result.current.conflict).toBe("record_changed");
-  expect(result.current.draft).toEqual(draft);
-});
-
-it("keeps this tab's draft when resolving a draft changed in another tab", () => {
-  const { result, rerender } = renderStoreConflict();
-
-  act(() => result.current.keepDraft());
-  rerender();
-
-  expect(result.current.conflict).toBeNull();
-  expect(result.current.draft).toEqual(draft);
-});
-
-it("resets the editor only after the other tab's stored draft has loaded", async () => {
-  const { result, rerender, store, storedDraft } = renderStoreConflict();
-
-  act(() => result.current.loadLatest());
-  expect(result.current.draftReset).toBe(0);
-
-  await act(async () => store.finishUseStored?.());
-  rerender();
-
-  expect(result.current.conflict).toBeNull();
-  expect(result.current.draft).toEqual(storedDraft.value);
-  expect(result.current.draftReset).toBe(1);
+  expect(result.current.draft).toEqual(latest);
 });

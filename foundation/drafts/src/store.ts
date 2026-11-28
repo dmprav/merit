@@ -23,6 +23,8 @@ export class DraftStore<T> {
     failures: new Map(),
     incompatible: new Set(),
   };
+  // Retain the starting value across failed field writes so a retry includes every unsaved edit.
+  private failedBases = new Map<string, unknown>();
   private pending = Promise.resolve();
   private listeners = new Set<() => void>();
   private keyRevisions = new Map<string, number>();
@@ -131,6 +133,39 @@ export class DraftStore<T> {
     }
   }
 
+  observe = (latest: DraftRecovery<T> | undefined) => {
+    if (this.lifecycle.phase !== "ready" || !this.recovery.epoch) {
+      return;
+    }
+    if (!latest || latest.epoch !== this.recovery.epoch) {
+      this.invalidate();
+      return;
+    }
+    if (this.lifecycle.pendingWrites) {
+      // The last queued write rereads storage to include updates received while input was pending.
+      return;
+    }
+    const drafts = { ...latest.drafts };
+    const tokens = new Map(latest.tokens);
+    for (const key of this.recovery.failures.keys()) {
+      // Keep both writing and token together when the person hasn't seen the stored value.
+      drafts[key] = this.snapshot.drafts[key];
+      const seen = this.recovery.tokens.get(key);
+      if (seen === undefined) {
+        tokens.delete(key);
+      } else {
+        tokens.set(key, seen);
+      }
+    }
+    for (const key of latest.incompatible) {
+      this.recovery.failures.set(key, "unavailable");
+      drafts[key] = this.snapshot.drafts[key];
+    }
+    this.recovery.incompatible = latest.incompatible;
+    this.recovery.tokens = tokens;
+    this.publish(drafts);
+  };
+
   update = (change: (previous: DraftValues<T>) => DraftValues<T>) => {
     if (this.isCleared()) {
       return;
@@ -157,7 +192,12 @@ export class DraftStore<T> {
         : this.recovery.failures.get(key) === "unavailable");
 
     const retried = [...keys].filter((key) => !isModified(key) && canRetryUnchanged(key));
-    const changes = [...modified, ...retried].map((key) => ({ key, value: next[key] }));
+    const syncFields = this.persistence.readCurrent && this.recovery.epoch;
+    const changes = [...modified, ...retried].map((key) =>
+      syncFields && this.recovery.failures.get(key) !== "conflict"
+        ? { key, value: next[key], previous: previous[key] }
+        : { key, value: next[key] },
+    );
     if (!changes.length) {
       return;
     }
@@ -190,6 +230,7 @@ export class DraftStore<T> {
     const { failures, incompatible, tokens } = this.recovery;
     for (const change of changes) {
       failures.delete(change.key);
+      this.failedBases.delete(change.key);
       if (change.value === undefined) {
         incompatible.delete(change.key);
       }
@@ -216,22 +257,49 @@ export class DraftStore<T> {
       );
       const result = await this.persistence.write(
         this.recovery.epoch,
-        writable.map((change) => ({ ...change, token: this.recovery.tokens.get(change.key) })),
+        writable.map((change) => ({
+          ...change,
+          ...(this.failedBases.has(change.key)
+            ? { previous: this.failedBases.get(change.key) }
+            : {}),
+          token: this.recovery.tokens.get(change.key),
+        })),
       );
       if (!this.isCleared()) {
         this.acceptWrite(writable, result);
       }
     } catch {
       if (!this.isCleared()) {
-        for (const { key } of changes) {
-          this.recovery.failures.set(key, "unavailable");
-        }
+        this.retainFailedWrites(changes);
       }
     }
-    if (this.lifecycle.phase === "ready") {
-      this.lifecycle.pendingWrites -= 1;
-      this.publish();
+    await this.finishWrite();
+  }
+
+  private retainFailedWrites(changes: DraftWrite[]) {
+    for (const change of changes) {
+      const { key } = change;
+      if ("previous" in change && !this.failedBases.has(key)) {
+        // For a failed initial seed, later typing is relative to that seed's displayed values.
+        this.failedBases.set(key, change.previous ?? change.value);
+      }
+      this.recovery.failures.set(key, "unavailable");
     }
+  }
+
+  private async finishWrite() {
+    if (this.lifecycle.phase !== "ready") {
+      return;
+    }
+    this.lifecycle.pendingWrites -= 1;
+    if (!this.lifecycle.pendingWrites && this.persistence?.readCurrent) {
+      try {
+        this.observe(await this.persistence.readCurrent());
+      } catch {
+        // Persistence handles write failures; a later observation can retry this refresh.
+      }
+    }
+    this.publish();
   }
 
   resolveConflict = (key: string, choice: "keep" | "use_stored"): Promise<void> => {

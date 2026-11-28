@@ -8,6 +8,7 @@ import { createQueryClient } from "@merit/query";
 import type { IntakeData } from "../../contracts/intake";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
 import { GrantmakingDrafts } from "../../testing/providers";
+import { intakeSnapshot, newIntakeDraft } from "./intake-state";
 import { useApplicationIntake } from "./use-application-intake";
 
 it.each(["delete", "discard_revision"] as const)(
@@ -125,4 +126,48 @@ it("hides an open editor after a withdrawal saved elsewhere and restores it with
   rerender({ current: application });
   expect(result.current.section).toBe("details");
   expect(result.current.editor.draft).toEqual(draft);
+});
+
+it("rechecks the original draft after a racing write and retries only once", async () => {
+  const application = makeApplication({ intakeStatus: "in_preparation" });
+  const state = { revision: 1, history: [], workingRevision: null };
+  const save = vi.fn<IntakeData["save"]>().mockResolvedValue({ status: "conflict" });
+  const data: IntakeData = {
+    draftKey: "application",
+    workspaceSlug: "alder",
+    publicId: application.id,
+    state,
+    save,
+    refresh: vi.fn(),
+    refreshCurrent: vi.fn().mockResolvedValue({
+      application: { ...application, summary: "Changed while saving" },
+      state: { ...state, revision: 2 },
+    }),
+  };
+  const client = createQueryClient();
+  const { result } = renderHook(
+    () =>
+      useApplicationIntake({
+        activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
+        application,
+        data,
+        onDeleted: vi.fn(),
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <GrantmakingMessagesProvider>
+            <GrantmakingDrafts>{children}</GrantmakingDrafts>
+          </GrantmakingMessagesProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  const draft = newIntakeDraft("metadata", intakeSnapshot(application, null), 1);
+  draft.value.requested = "28000";
+  await act(async () => {
+    expect(await result.current.editor.saveDraft(draft)).toEqual({ status: "conflict" });
+  });
+  expect(save.mock.calls.map(([, revision]) => revision)).toEqual([1, 2]);
+  expect(result.current.saved).toBe(0);
 });

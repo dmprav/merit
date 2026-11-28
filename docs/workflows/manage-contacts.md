@@ -47,8 +47,9 @@ rename the existing contact or change who is associated with other applications.
 Editing a contact cannot rewrite the reviewer or recorder of an earlier assessment.
 
 Web and MCP use the same create, update, archive, and restore commands. Updating
-a profile preserves its archive state and applies last-write-wins without rejecting stale
-revisions; archiving or restoring preserves current details and still requires the current
+a profile applies the edited fields to its current details. An affiliation edit preserves
+a colleague’s concurrent email correction. For simultaneous edits to the same field, the
+last save wins. Archiving or restoring preserves current details and still requires the current
 `expectedContactRevision`.
 
 Contact forms follow the shared [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx).

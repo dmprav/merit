@@ -127,78 +127,83 @@ it("gates invitation conflict checks on revoking issued invitations and supports
   act(() => result.current.memberEditor(member).onLoadLatest());
   rerender({ scope: "account" });
   expect(result.current.memberEditor(member).conflict).toBe(false);
-  expect(result.current.memberEditor(member).draftReset).toBe(1);
+  expect(result.current.memberEditor(member).draft).toEqual({
+    administration: member.administration,
+    role: member.role,
+  });
 });
 
-it("surfaces and resolves draft-store key conflicts in memberEditor", async () => {
+it("accepts an already-applied access change only for the same membership and a past version", () => {
   const member = teamFixture.members[1]!;
   const key = `${teamFixture.organization.slug}/${member.userId}`;
-  const storedDraft: {
-    value: { administration: typeof member.administration; role: "program_manager" | "reviewer" };
-    expectedMembershipId: string;
-    expectedVersion: number;
-    expectedInvitationIds: string[];
-  } = {
-    value: { administration: member.administration, role: "program_manager" },
+  const draft = {
+    value: { administration: member.administration, role: member.role },
+    expectedMembershipId: member.membershipId,
+    expectedVersion: member.version - 1,
+    expectedInvitationIds: [],
+  };
+  vi.mocked(useDrafts).mockImplementation(() => ({
+    drafts: { [key]: draft },
+    ready: true,
+    status: "saved",
+    storageUnavailable: false,
+    conflicts: new Set(),
+    update,
+    resolveConflict: vi.fn(),
+  }));
+  const { result, rerender } = show();
+  expect(result.current.memberEditor(member).conflict).toBe(false);
+  draft.expectedVersion = member.version + 1;
+  rerender({ scope: "account" });
+  expect(result.current.memberEditor(member).conflict).toBe(true);
+  draft.expectedVersion = member.version - 1;
+  draft.expectedMembershipId = "different-membership";
+  rerender({ scope: "account" });
+  expect(result.current.memberEditor(member).conflict).toBe(true);
+});
+
+it("retains updated member access writing while the previous access change is saving", async () => {
+  const member = teamFixture.members[1]!;
+  const key = `${teamFixture.organization.slug}/${member.userId}`;
+  const original = {
+    value: { administration: member.administration, role: "reviewer" },
     expectedMembershipId: member.membershipId,
     expectedVersion: member.version,
     expectedInvitationIds: [],
   };
-  let drafts: Record<string, typeof storedDraft> = {
-    [key]: {
-      value: { administration: member.administration, role: "reviewer" as const },
-      expectedMembershipId: member.membershipId,
-      expectedVersion: member.version,
-      expectedInvitationIds: [],
-    },
-  };
-  let conflicts = new Set([key]);
-  let finishUseStored: (() => void) | undefined;
-
-  ready = true;
+  let drafts: Record<string, unknown> = { [key]: original };
   vi.mocked(useDrafts).mockImplementation(() => ({
     drafts,
     ready: true,
-    status: conflicts.size ? "conflict" : "saved",
-    storageUnavailable: conflicts.size > 0,
-    conflicts,
-    update,
-    resolveConflict: (_conflictKey, choice) => {
-      if (choice === "keep") {
-        conflicts = new Set();
-        return Promise.resolve();
-      }
-      return new Promise<void>((resolve) => {
-        finishUseStored = () => {
-          drafts = { [key]: storedDraft };
-          conflicts = new Set();
-          resolve();
-        };
-      });
+    status: "saved",
+    storageUnavailable: false,
+    conflicts: new Set(),
+    resolveConflict: vi.fn(),
+    update: (change) => {
+      drafts = change(drafts);
     },
   }));
-
-  const { result, rerender } = show();
-  expect(result.current.memberEditor(member).conflict).toBe(true);
-  expect(result.current.memberEditor(member).draft?.role).toBe("reviewer");
-
-  act(() => result.current.memberEditor(member).onKeepDraft());
-  rerender({ scope: "account" });
-  expect(result.current.memberEditor(member).conflict).toBe(false);
-  expect(result.current.memberEditor(member).draft?.role).toBe("reviewer");
-
-  conflicts = new Set([key]);
-  rerender({ scope: "account" });
-  expect(result.current.memberEditor(member).conflict).toBe(true);
-
-  act(() => result.current.memberEditor(member).onLoadLatest());
-  expect(result.current.memberEditor(member).draftReset).toBe(0);
-
+  let finish: (() => void) | undefined;
+  const { result, rerender } = renderHook(() =>
+    useTeamEditors({
+      team: teamFixture,
+      onInvite: vi.fn(),
+      onClose: vi.fn(),
+      onChangeMember: () =>
+        new Promise((resolve) => {
+          finish = () => resolve(null);
+        }),
+    }),
+  );
+  const pending = result.current
+    .memberEditor(member)
+    .onSave({ administration: "administrator", role: "reviewer" });
+  const edited = { ...original, value: { ...original.value, role: "program_manager" } };
+  drafts = { [key]: edited };
+  rerender();
   await act(async () => {
-    finishUseStored?.();
+    finish?.();
+    await pending;
   });
-  rerender({ scope: "account" });
-  expect(result.current.memberEditor(member).conflict).toBe(false);
-  expect(result.current.memberEditor(member).draft?.role).toBe("program_manager");
-  expect(result.current.memberEditor(member).draftReset).toBe(1);
+  expect(drafts[key]).toEqual(edited);
 });
