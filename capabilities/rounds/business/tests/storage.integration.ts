@@ -71,3 +71,11 @@ it("rejects adding criteria to a committed version", async ({ db, database, crit
   ).rejects.toMatchObject({ code: "23514" });
   expect(await readPersistedRound(db, criteriaRound)).toEqual(before);
 });
+
+roundTest("rejects a budget in another currency", async ({ database }) => {
+  await expect(
+    database.client.query(
+      "UPDATE funding_rounds SET currency = 'USD' WHERE organization_id = 'alder'",
+    ),
+  ).rejects.toMatchObject({ code: "23514", constraint: "funding_rounds_currency_check" });
+});

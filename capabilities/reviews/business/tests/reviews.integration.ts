@@ -569,3 +569,24 @@ it("protects each recorded assessment version and its observations", async ({
   ).rejects.toMatchObject({ code: "23514" });
   expect(await read()).toEqual(before);
 });
+
+it("rejects an assessed amount in another currency", async ({ db, database, reviewCase }) => {
+  const { review } = reviewCase;
+  const sam = await contact(db);
+  expect(
+    await review({
+      action: "record",
+      id: randomUUID(),
+      contactId: sam.id,
+      requestId: null,
+      previousId: null,
+      content: assessmentEntrySchema.parse({ ...content, position: null, amount: null }),
+    }),
+  ).toMatchObject({ status: "ok" });
+  await expect(
+    database.client.query(
+      `INSERT INTO assessment_versions (organization_id, case_id, assessment_id, version, reasoning, note, amount_minor_units, amount_currency)
+       SELECT organization_id, case_id, assessment_id, 99, reasoning, note, 100, 'USD' FROM assessment_versions LIMIT 1`,
+    ),
+  ).rejects.toMatchObject({ code: "23514", constraint: "assessment_versions_amount_check" });
+});
