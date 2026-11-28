@@ -35,7 +35,11 @@ in a disposable container changes nothing. A pull request that touches one is
 always `agent:read` and never merges automatically. Applied SQL migrations stay
 off-limits.
 
-During the pilot the maintainer merges every agent pull request. Tier 1 merges
+During the pilot the maintainer merges every agent pull request. The authoring
+session applies `agent:read` itself, so the label is a review-effort hint, not
+proof of maintainer review; that is safe only because the maintainer merges every
+pull request. Before Tier 1 merges automatically, a GitHub branch rule must require
+maintainer review of changes to protected paths. Tier 1 merges
 automatically once at least 90% of ten or more `agent:skim` pull requests merged
 without a maintainer change, and none needed a revert or a fix.
 
