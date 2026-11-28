@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { matchesGlob, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -12,18 +12,22 @@ import {
 
 /** Every label the autonomous maintenance workflow reads or writes on issues and pull requests. */
 export const AGENT_LABELS = {
-  /** An approved proposal the queue may implement. */
+  /** An approved proposal the dispatcher may start a work session for. */
   ready: "agent:ready",
+  /** An issue a work session has been started for and has not yet merged or released. */
+  inProgress: "agent:in-progress",
   /** A Tier 2 proposal awaiting maintainer approval. */
   proposed: "agent:proposed",
   /** An architecture design or multi-PR proposal that is never implemented automatically. */
   design: "agent:design",
   /** A pull request opened by the autonomous workflow. */
   pr: "agent:pr",
+  /** An agent pull request the maintainer can skim: docs only, or tests in one slice. */
+  skim: "agent:skim",
+  /** An agent pull request the maintainer must read, and the only kind that may touch protected paths. */
+  read: "agent:read",
   /** Work the autonomous workflow has handed to a maintainer. */
   needsHuman: "agent:needs-human",
-  /** A maintainer's permission for an agent PR to change protected paths. */
-  allowProtected: "agent:allow-protected",
   maintenance: "type:maintenance",
   wontfix: "wontfix",
   duplicate: "duplicate",
@@ -48,8 +52,6 @@ export const PROTECTED_EXACT_FILES = new Set([".fallowrc.jsonc", "vite.config.ts
 const MIGRATION_DIR_PREFIX = "foundation/db/database/migrations/";
 const LINKED_ISSUE_PATTERN = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
 const PROPOSAL_MARKER_GLOBAL = /<!--\s*merit-proposal:\s*(\{[\s\S]*?\})\s*-->/g;
-const APPROVE_PROTECTED_MARKER_GLOBAL = /<!--\s*merit-approve-protected:\s*(\{[\s\S]*?\})\s*-->/g;
-const CATCH_ALL_PATTERN = /^\*+(?:\/\*+)*$/;
 
 /** What a filed proposal's marker records about where it came from and how it was proven. */
 export type ProposalMarkerData = {
@@ -69,13 +71,6 @@ export type IssueCommentRecord = {
   body: string;
 };
 
-export type LinkedIssueApprovalRecord = {
-  number: number;
-  state: string;
-  labels: string[];
-  comments: IssueCommentRecord[];
-};
-
 // CI runs this file from a trusted copy beside verification-record.ts alone, so it keeps its own
 // copy of tooling/cli.ts's normalizeRepoPath.
 const normalizePath = (value: string) => value.replaceAll("\\", "/").replace(/^\.\//, "");
@@ -92,7 +87,7 @@ export const isProtectedPath = (filePath: string): boolean => {
 export const findProtectedPaths = (paths: readonly string[]): string[] =>
   [...new Set(paths.map(normalizePath).filter(isProtectedPath))].sort();
 
-const isAppliedMigrationSql = (filePath: string): boolean => {
+export const isAppliedMigrationSql = (filePath: string): boolean => {
   const normalized = normalizePath(filePath);
   if (!normalized.startsWith(MIGRATION_DIR_PREFIX) || !normalized.endsWith(".sql")) {
     return false;
@@ -129,15 +124,6 @@ const stripFencedCodeBlocks = (markdown: string): string => {
     kept.push(line);
   }
   return kept.join("\n");
-};
-
-const isNarrowApprovedPattern = (pattern: string): boolean => {
-  const normalized = normalizePath(pattern).trim();
-  if (!normalized || CATCH_ALL_PATTERN.test(normalized)) {
-    return false;
-  }
-  const firstSegment = normalized.split("/")[0] ?? "";
-  return firstSegment.length > 0 && !/[*?{}[\]]/.test(firstSegment);
 };
 
 /** Reads a marker's JSON payload, or null when it is not valid JSON or not a plain object. */
@@ -215,100 +201,39 @@ const parseLastPathsMarker = (markdown: string, pattern: RegExp): ProposalMarker
 export const parseProposalMarker = (issueBody: string): ProposalMarkerData | null =>
   parseLastPathsMarker(issueBody, PROPOSAL_MARKER_GLOBAL);
 
+/** The errors for each changed file that modifies or deletes an applied SQL migration. */
+export const findAppliedMigrationEdits = (changedFiles: readonly ChangedFile[]): string[] =>
+  changedFiles.flatMap((file) => {
+    const normalized = normalizePath(file.path);
+    return (file.status === "modified" || file.status === "deleted") &&
+      isAppliedMigrationSql(normalized)
+      ? [`${normalized}: autonomous PRs may never modify or delete an applied SQL migration.`]
+      : [];
+  });
+
 /**
- * Parses the latest maintainer-authored `<!-- merit-approve-protected: {"paths":[...]} -->`
- * comment on an issue so the approved scope cannot be widened by editing the issue body.
+ * Checks an `agent:pr` pull request at merge: it may never edit an applied migration, and one that
+ * touches a protected path must be labeled for a full read, never for a skim.
  */
-export const parseMaintainerProtectedApproval = (
-  comments: readonly IssueCommentRecord[],
-): ProposalMarkerData | null => {
-  let latest: ProposalMarkerData | null = null;
-  for (const comment of comments) {
-    if (!TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation)) {
-      continue;
-    }
-    const marker = parseLastPathsMarker(comment.body, APPROVE_PROTECTED_MARKER_GLOBAL);
-    if (marker) {
-      latest = marker;
-    }
-  }
-  return latest;
-};
-
-const isMaintainerAuthorizedIssue = (issue: LinkedIssueApprovalRecord): boolean =>
-  issue.state === "OPEN" &&
-  issue.labels.includes(AGENT_LABELS.allowProtected) &&
-  !issue.labels.includes(AGENT_LABELS.wontfix) &&
-  !issue.labels.includes(AGENT_LABELS.proposed);
-
-const matchesApprovedPattern = (filePath: string, pattern: string): boolean => {
-  if (pattern === filePath) {
-    return true;
-  }
-  if (pattern.endsWith("/**")) {
-    const prefix = pattern.slice(0, -2);
-    if (!/[*?{}[\]]/.test(prefix)) {
-      return filePath.startsWith(prefix);
-    }
-  }
-  return matchesGlob(filePath, pattern);
-};
-
-const isApprovedByIssue = (
-  filePath: string,
-  issues: readonly LinkedIssueApprovalRecord[],
-): boolean => {
-  for (const issue of issues) {
-    if (!isMaintainerAuthorizedIssue(issue)) {
-      continue;
-    }
-    const approval = parseMaintainerProtectedApproval(issue.comments);
-    if (!approval) {
-      continue;
-    }
-    const matched = approval.paths
-      .filter(isNarrowApprovedPattern)
-      .some((pattern) => matchesApprovedPattern(filePath, pattern));
-    if (matched) {
-      return true;
-    }
-  }
-  return false;
-};
-
 export const checkAgentPolicy = ({
-  isAgentPr,
+  labels,
   changedFiles,
-  linkedIssues,
 }: {
-  isAgentPr: boolean;
+  labels: readonly string[];
   changedFiles: readonly ChangedFile[];
-  linkedIssues: readonly LinkedIssueApprovalRecord[];
 }): CheckResult => {
-  if (!isAgentPr) {
+  if (!labels.includes(AGENT_LABELS.pr)) {
     return { exempt: `Pull request is not labeled ${AGENT_LABELS.pr}.` };
   }
 
-  const errors: string[] = [];
-  for (const file of changedFiles) {
-    const normalized = normalizePath(file.path);
-    if (
-      (file.status === "modified" || file.status === "deleted") &&
-      isAppliedMigrationSql(normalized)
-    ) {
-      errors.push(
-        `${normalized}: autonomous PRs may never modify or delete an applied SQL migration.`,
-      );
-    }
-  }
+  const errors = findAppliedMigrationEdits(changedFiles);
 
   const protectedFiles = findProtectedPaths(changedFiles.map((file) => file.path));
-  for (const filePath of protectedFiles) {
-    if (!isApprovedByIssue(filePath, linkedIssues)) {
-      errors.push(
-        `${filePath}: protected path requires an OPEN linked issue labeled "${AGENT_LABELS.allowProtected}" with a maintainer-authored <!-- merit-approve-protected: {"paths":[...]} --> comment covering this file.`,
-      );
-    }
+  const readsInFull = labels.includes(AGENT_LABELS.read) && !labels.includes(AGENT_LABELS.skim);
+  if (protectedFiles.length > 0 && !readsInFull) {
+    errors.push(
+      `Protected path(s) ${protectedFiles.join(", ")} require the "${AGENT_LABELS.read}" label and forbid "${AGENT_LABELS.skim}".`,
+    );
   }
 
   return { exempt: null, errors };
@@ -330,30 +255,9 @@ const parseLabelNames = (rawLabels: unknown): string[] => {
   });
 };
 
-const parseComments = (rawComments: unknown): IssueCommentRecord[] => {
-  if (!Array.isArray(rawComments)) {
-    return [];
-  }
-  const entries: readonly unknown[] = rawComments;
-  return entries.flatMap((entry): IssueCommentRecord[] => {
-    if (!entry || typeof entry !== "object") {
-      return [];
-    }
-    const body = "body" in entry && typeof entry.body === "string" ? entry.body : "";
-    const authorAssociation =
-      "authorAssociation" in entry && typeof entry.authorAssociation === "string"
-        ? entry.authorAssociation
-        : "";
-    return [{ body, authorAssociation }];
-  });
-};
-
-const fetchLivePrContext = (
-  repoRoot: string,
-  prNumber: string,
-): { labels: string[]; body: string } | null => {
+const fetchLivePrLabels = (repoRoot: string, prNumber: string): string[] | null => {
   try {
-    const raw = execFileSync("gh", ["pr", "view", prNumber, "--json", "labels,body"], {
+    const raw = execFileSync("gh", ["pr", "view", prNumber, "--json", "labels"], {
       cwd: repoRoot,
       encoding: "utf8",
     });
@@ -361,34 +265,8 @@ const fetchLivePrContext = (
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
-    const labels = "labels" in parsed ? parseLabelNames(parsed.labels) : [];
-    const body = "body" in parsed && typeof parsed.body === "string" ? parsed.body : "";
-    return { labels, body };
+    return "labels" in parsed ? parseLabelNames(parsed.labels) : [];
   } catch {
-    return null;
-  }
-};
-
-const fetchLinkedIssue = (
-  repoRoot: string,
-  issueNumber: number,
-): LinkedIssueApprovalRecord | null => {
-  try {
-    const raw = execFileSync(
-      "gh",
-      ["issue", "view", String(issueNumber), "--json", "number,state,labels,comments"],
-      { cwd: repoRoot, encoding: "utf8" },
-    );
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return null;
-    }
-    const state = "state" in parsed && typeof parsed.state === "string" ? parsed.state : "";
-    const labels = "labels" in parsed ? parseLabelNames(parsed.labels) : [];
-    const comments = "comments" in parsed ? parseComments(parsed.comments) : [];
-    return { number: issueNumber, state, labels, comments };
-  } catch {
-    console.warn(`agent-policy: skipping unresolvable linked issue #${issueNumber}`);
     return null;
   }
 };
@@ -420,12 +298,9 @@ const runCli = () => {
     ? resolve(process.env.MERIT_REPO_ROOT)
     : resolve(fileURLToPath(new URL("../..", import.meta.url)));
   const prNumber = process.env.PR_NUMBER?.trim() || "";
-  const livePr = prNumber ? fetchLivePrContext(repoRoot, prNumber) : null;
-  const labels = livePr ? livePr.labels : readFallbackLabels();
-  const prBody = livePr ? livePr.body : (process.env.PR_BODY ?? "");
-  const isAgentPr = labels.includes(AGENT_LABELS.pr);
+  const labels = (prNumber ? fetchLivePrLabels(repoRoot, prNumber) : null) ?? readFallbackLabels();
 
-  if (!isAgentPr) {
+  if (!labels.includes(AGENT_LABELS.pr)) {
     console.log(`agent-policy: exempt (not labeled ${AGENT_LABELS.pr})`);
     return;
   }
@@ -433,16 +308,8 @@ const runCli = () => {
   const baseSha = process.env.PR_BASE_SHA || "origin/main";
   const headSha = process.env.PR_HEAD_SHA || "HEAD";
   const changedFiles = readChangedFiles(repoRoot, `${baseSha}...${headSha}`);
-  const protectedFiles = findProtectedPaths(changedFiles.map((file) => file.path));
 
-  const linkedIssues =
-    protectedFiles.length > 0
-      ? extractLinkedIssueNumbers(prBody)
-          .map((num) => fetchLinkedIssue(repoRoot, num))
-          .filter((entry): entry is LinkedIssueApprovalRecord => entry !== null)
-      : [];
-
-  const result = checkAgentPolicy({ isAgentPr, changedFiles, linkedIssues });
+  const result = checkAgentPolicy({ labels, changedFiles });
   if (result.exempt !== null) {
     console.log(`agent-policy: exempt (${result.exempt})`);
     return;

@@ -6,147 +6,88 @@ import {
   AGENT_LABELS,
   checkAgentPolicy,
   extractLinkedIssueNumbers,
+  findAppliedMigrationEdits,
   findProtectedPaths,
   parseProposalMarker,
 } from "./agent-policy.ts";
 import { parseNameStatusZ } from "./verification-record.ts";
 
-const maintainerApprovalComment = (paths: string[]) => ({
-  authorAssociation: "OWNER",
-  body: `<!-- merit-approve-protected: ${JSON.stringify({ paths })} -->`,
-});
+const AGENT_READ = [AGENT_LABELS.pr, AGENT_LABELS.read];
+const AGENT_SKIM = [AGENT_LABELS.pr, AGENT_LABELS.skim];
+
+const protectedFiles = [
+  { status: "modified" as const, path: ".github/workflows/verify.yml" },
+  { status: "modified" as const, path: ".claude/.secret-setting" },
+  { status: "modified" as const, path: "tooling/verification/verification-record.ts" },
+  { status: "modified" as const, path: "tooling/agents/proposal.ts" },
+  { status: "modified" as const, path: ".fallowrc.jsonc" },
+  { status: "modified" as const, path: "capabilities/access/src/domain/policies.ts" },
+];
 
 describe("agent-policy", () => {
   test("exempts pull requests not labeled agent:pr", () => {
     const result = checkAgentPolicy({
-      isAgentPr: false,
+      labels: [AGENT_LABELS.read],
       changedFiles: [{ status: "modified", path: ".github/workflows/verify.yml" }],
-      linkedIssues: [],
     });
     expect(result.exempt).toContain("agent:pr");
   });
 
-  test("allows ordinary code and doc changes on agent:pr without special approval", () => {
-    const result = checkAgentPolicy({
-      isAgentPr: true,
-      changedFiles: [
-        { status: "modified", path: "capabilities/reviews/business/src/domain/reviewer.ts" },
-        { status: "added", path: "verifications/220.md" },
-      ],
-      linkedIssues: [],
-    });
-    expect(result).toEqual({ exempt: null, errors: [] });
+  test("allows ordinary code and doc changes on agent:pr with either review label", () => {
+    for (const labels of [AGENT_READ, AGENT_SKIM, [AGENT_LABELS.pr]]) {
+      expect(
+        checkAgentPolicy({
+          labels,
+          changedFiles: [
+            { status: "modified", path: "capabilities/reviews/business/src/domain/reviewer.ts" },
+            { status: "added", path: "verifications/220.md" },
+          ],
+        }),
+      ).toEqual({ exempt: null, errors: [] });
+    }
   });
 
-  test("rejects unapproved, untrusted-comment, closed, wontfix, or still-proposed issues for protected paths", () => {
-    const protectedFiles = [
-      { status: "modified" as const, path: ".github/workflows/verify.yml" },
-      { status: "modified" as const, path: ".claude/.secret-setting" },
-      { status: "modified" as const, path: "tooling/verification/verification-record.ts" },
-      { status: "modified" as const, path: "tooling/agents/proposal.ts" },
-      { status: "modified" as const, path: ".fallowrc.jsonc" },
-      { status: "modified" as const, path: "capabilities/access/src/domain/policies.ts" },
-    ];
-    const allPaths = [
-      ".github/**",
-      ".claude/**",
-      "tooling/verification/**",
-      "tooling/agents/**",
-      ".fallowrc.jsonc",
-      "capabilities/access/src/**",
-    ];
+  test("allows every protected path on a pull request labeled agent:read", () => {
+    expect(
+      checkAgentPolicy({
+        labels: AGENT_READ,
+        changedFiles: [
+          ...protectedFiles,
+          { status: "added", path: "foundation/db/database/migrations/0015_add_index.sql" },
+        ],
+      }),
+    ).toEqual({ exempt: null, errors: [] });
+  });
 
-    for (const badIssue of [
-      {
-        number: 1,
-        state: "OPEN",
-        labels: ["agent:ready"],
-        comments: [maintainerApprovalComment(allPaths)],
-      },
-      {
-        number: 2,
-        state: "CLOSED",
-        labels: [AGENT_LABELS.allowProtected],
-        comments: [maintainerApprovalComment(allPaths)],
-      },
-      {
-        number: 3,
-        state: "OPEN",
-        labels: [AGENT_LABELS.allowProtected, "wontfix"],
-        comments: [maintainerApprovalComment(allPaths)],
-      },
-      {
-        number: 4,
-        state: "OPEN",
-        labels: [AGENT_LABELS.allowProtected, "agent:proposed"],
-        comments: [maintainerApprovalComment(allPaths)],
-      },
-      {
-        number: 5,
-        state: "OPEN",
-        labels: [AGENT_LABELS.allowProtected],
-        comments: [{ authorAssociation: "NONE", body: maintainerApprovalComment(allPaths).body }],
-      },
-      { number: 6, state: "OPEN", labels: [AGENT_LABELS.allowProtected], comments: [] },
+  test("rejects a protected path unless the pull request carries agent:read and not agent:skim", () => {
+    for (const labels of [
+      [AGENT_LABELS.pr],
+      AGENT_SKIM,
+      [AGENT_LABELS.pr, AGENT_LABELS.read, AGENT_LABELS.skim],
     ]) {
-      const result = checkAgentPolicy({
-        isAgentPr: true,
-        changedFiles: protectedFiles,
-        linkedIssues: [badIssue],
-      });
+      const result = checkAgentPolicy({ labels, changedFiles: protectedFiles });
       expect(result.exempt).toBeNull();
       if (result.exempt === null) {
-        expect(result.errors).toHaveLength(protectedFiles.length);
+        expect(result.errors).toEqual([
+          expect.stringContaining(`require the "${AGENT_LABELS.read}" label`),
+        ]);
+        expect(result.errors[0]).toContain(".github/workflows/verify.yml");
       }
     }
   });
 
-  test("allows protected paths explicitly authorized by a maintainer comment on an OPEN labeled issue", () => {
+  test("does not let the retired approval label stand in for agent:read", () => {
     const result = checkAgentPolicy({
-      isAgentPr: true,
-      changedFiles: [
-        { status: "modified", path: "tooling/verification/lint.ts" },
-        { status: "modified", path: ".claude/.settings-extra" },
-        { status: "modified", path: ".github/workflows/verify.yml" },
-        { status: "added", path: "foundation/db/database/migrations/0015_add_index.sql" },
-      ],
-      linkedIssues: [
-        {
-          number: 42,
-          state: "OPEN",
-          labels: ["agent:ready", AGENT_LABELS.allowProtected],
-          comments: [
-            maintainerApprovalComment([
-              "tooling/verification/lint.ts",
-              ".claude/**",
-              ".github/*/**",
-              "foundation/db/database/migrations/**",
-            ]),
-          ],
-        },
-      ],
+      labels: [AGENT_LABELS.pr, "agent:allow-protected"],
+      changedFiles: protectedFiles,
     });
-    expect(result).toEqual({ exempt: null, errors: [] });
+    expect(result.exempt).toBeNull();
+    if (result.exempt === null) {
+      expect(result.errors).toHaveLength(1);
+    }
   });
 
-  test("rejects catch-all globs and fenced spoofed markers", () => {
-    const catchAllResult = checkAgentPolicy({
-      isAgentPr: true,
-      changedFiles: [{ status: "modified", path: "vite.config.ts" }],
-      linkedIssues: [
-        {
-          number: 43,
-          state: "OPEN",
-          labels: [AGENT_LABELS.allowProtected],
-          comments: [maintainerApprovalComment(["**", "*", "**/*", "*.ts"])],
-        },
-      ],
-    });
-    expect(catchAllResult.exempt).toBeNull();
-    if (catchAllResult.exempt === null) {
-      expect(catchAllResult.errors).toHaveLength(1);
-    }
-
+  test("rejects fenced spoofed proposal markers", () => {
     const fencedBody = [
       "```md",
       '<!-- merit-proposal: {"paths":["vite.config.ts"]} -->',
@@ -156,19 +97,11 @@ describe("agent-policy", () => {
     expect(parseProposalMarker(fencedBody)).toEqual({ paths: ["docs/guides/testing.md"] });
   });
 
-  test("always rejects modifying or deleting an applied SQL migration even when approved", () => {
+  test("always rejects modifying or deleting an applied SQL migration, even with agent:read", () => {
     for (const status of ["modified", "deleted"] as const) {
       const result = checkAgentPolicy({
-        isAgentPr: true,
+        labels: AGENT_READ,
         changedFiles: [{ status, path: "foundation/db/database/migrations/0000_initial.sql" }],
-        linkedIssues: [
-          {
-            number: 44,
-            state: "OPEN",
-            labels: [AGENT_LABELS.allowProtected],
-            comments: [maintainerApprovalComment(["foundation/db/database/migrations/**"])],
-          },
-        ],
       });
       expect(result.exempt).toBeNull();
       if (result.exempt === null) {
@@ -177,6 +110,19 @@ describe("agent-policy", () => {
         ]);
       }
     }
+  });
+
+  test("names each applied migration edit, and not a new migration or other SQL", () => {
+    expect(
+      findAppliedMigrationEdits([
+        { status: "modified", path: "foundation/db/database/migrations/0000_initial.sql" },
+        { status: "added", path: "foundation/db/database/migrations/0016_new.sql" },
+        { status: "modified", path: "foundation/db/database/migrations/meta/_journal.json" },
+        { status: "deleted", path: "foundation/db/database/seed.sql" },
+      ]),
+    ).toEqual([
+      "foundation/db/database/migrations/0000_initial.sql: autonomous PRs may never modify or delete an applied SQL migration.",
+    ]);
   });
 
   test("parses NUL-delimited git diff output including non-ASCII and renamed protected paths", () => {
