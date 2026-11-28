@@ -230,8 +230,33 @@ it("stores committed money as constrained numeric(30,0) minor units and checks c
     ORDER BY c.relname, a.attname
   `);
 
+  const nonEuroCurrencyChecks = await database.client.query<{
+    table_name: string;
+    column_name: string;
+  }>(`
+    SELECT c.relname AS table_name, a.attname AS column_name
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind = 'r'
+      AND a.attnum > 0
+      AND NOT a.attisdropped
+      AND a.attname ~ '(^|_)currency$'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint con
+        WHERE con.conrelid = c.oid
+          AND con.contype = 'c'
+          AND a.attnum = ANY(con.conkey)
+          AND pg_get_constraintdef(con.oid) LIKE '%''EUR''%'
+      )
+    ORDER BY c.relname, a.attname
+  `);
+
   expect(invalidMoneyColumns.rows).toEqual([]);
   expect(uncheckedCurrencyColumns.rows).toEqual([]);
+  expect(nonEuroCurrencyChecks.rows).toEqual([]);
 });
 
 it("enables row-level security with at least one policy on every tenant-scoped table", async ({

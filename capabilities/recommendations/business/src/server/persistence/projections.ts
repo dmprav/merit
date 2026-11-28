@@ -122,10 +122,7 @@ export const readRoundAllocations = async (
       ),
     )
     .orderBy(recommendationVersions.caseId, desc(recommendationVersions.revision));
-  return rows.map((row) => ({
-    minorUnits: row.minorUnits,
-    currency: row.currency,
-  }));
+  return rows;
 };
 
 export const hasRecommendation = (caseId: string) => sql<boolean>`exists (

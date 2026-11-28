@@ -97,7 +97,7 @@ const applicationFields = {
   hasWorkingRevision: sql<boolean>`exists(select 1 from ${materialDrafts} where ${materialDrafts.caseId} = ${applicationCases.id})`,
 };
 
-const withRoundBudget = <T extends { budgetMinorUnits: string | null; currency: string }>({
+const withRoundBudget = <T extends { budgetMinorUnits: string | null; currency: "EUR" }>({
   budgetMinorUnits,
   currency,
   ...rest
