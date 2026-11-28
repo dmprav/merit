@@ -73,7 +73,12 @@ export const buildDue = (ports: ScoutPorts): DueReport => {
     return { status: "idle", scanTipSha };
   }
   const deferred = due.length - runs.length;
-  return { status: "due", scanTipSha, runs, ...(deferred > 0 ? { deferred } : {}) };
+  return {
+    status: "due",
+    scanTipSha,
+    runs,
+    ...(deferred > 0 ? { deferred } : {}),
+  };
 };
 
 type StateWrite<T> = {
@@ -115,41 +120,27 @@ const writeCursorsVerified = <T>({
   compute: (snapshot: ScoutStateSnapshot) => StateWrite<T>;
   holds: (snapshot: ScoutStateSnapshot, result: T) => boolean;
 }): T => {
-  const issueNumber = SCOUT_STATE_ISSUE_NUMBER;
-
-  /** Re-runs the checks on fresh state so a lost race reports as superseded, not as a raw failure. */
-  const recheck = () => compute(readScoutStateSnapshot(issues));
-
   let snapshot = readScoutStateSnapshot(issues);
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    assertLegacyReadableFor({ snapshot, issueNumber, runIds, verb });
+    assertLegacyReadableFor({
+      snapshot,
+      issueNumber: SCOUT_STATE_ISSUE_NUMBER,
+      runIds,
+      verb,
+    });
     const { cursors, result } = compute(snapshot);
     if (cursors === null) {
       return result;
     }
     for (const [runId, cursor] of Object.entries(cursors)) {
-      const body = formatCursorComment(runId, cursor);
-      const commentId = snapshot.commentIds.get(runId);
-      if (mode === "edit" && commentId !== undefined) {
-        try {
-          issues.updateComment(commentId, body);
-        } catch (error) {
-          recheck();
-          throw error;
-        }
-        continue;
-      }
-      const created = issues.createComment(issueNumber, body);
-      if (mode === "edit") {
-        const raced = readScoutStateSnapshot(issues).olderCommentIds.get(runId) ?? [];
-        if (raced.length > 0) {
-          issues.deleteComment(created.id);
-          recheck();
-          throw new Error(
-            `Run "${runId}" was written by another session while this one wrote it. Nothing of this session's was kept; rerun the command.`,
-          );
-        }
-      }
+      writeRunCursor({
+        issues,
+        snapshot,
+        mode,
+        runId,
+        cursor,
+        recheck: () => recheckState(issues, compute),
+      });
     }
     snapshot = readScoutStateSnapshot(issues);
     if (holds(snapshot, result)) {
@@ -160,7 +151,71 @@ const writeCursorsVerified = <T>({
     }
   }
   throw new Error(
-    `Scout state issue #${issueNumber} did not keep the written cursors after a retry; another writer may be overwriting them. Rerun the command.`,
+    `Scout state issue #${SCOUT_STATE_ISSUE_NUMBER} did not keep the written cursors after a retry; another writer may be overwriting them. Rerun the command.`,
+  );
+};
+
+/** Re-runs the checks on fresh state so a lost race reports as superseded, not as a raw failure. */
+const recheckState = <T>(
+  issues: IssuePort,
+  compute: (snapshot: ScoutStateSnapshot) => StateWrite<T>,
+): void => {
+  compute(readScoutStateSnapshot(issues));
+};
+
+/** Writes one run's cursor: edits its current comment in `edit` mode, otherwise appends a new one. */
+const writeRunCursor = ({
+  issues,
+  snapshot,
+  mode,
+  runId,
+  cursor,
+  recheck,
+}: {
+  issues: IssuePort;
+  snapshot: ScoutStateSnapshot;
+  mode: "create" | "edit";
+  runId: string;
+  cursor: RunCursor;
+  recheck: () => void;
+}): void => {
+  const body = formatCursorComment(runId, cursor);
+  const commentId = snapshot.commentIds.get(runId);
+  if (mode === "edit" && commentId !== undefined) {
+    try {
+      issues.updateComment(commentId, body);
+    } catch (error) {
+      recheck();
+      throw error;
+    }
+    return;
+  }
+  const created = issues.createComment(SCOUT_STATE_ISSUE_NUMBER, body);
+  if (mode === "edit") {
+    undoIfRaced({ issues, runId, createdId: created.id, recheck });
+  }
+};
+
+/** Deletes a comment created for a legacy run when another session created one for it meanwhile. */
+const undoIfRaced = ({
+  issues,
+  runId,
+  createdId,
+  recheck,
+}: {
+  issues: IssuePort;
+  runId: string;
+  createdId: number;
+  recheck: () => void;
+}): void => {
+  const raced = readScoutStateSnapshot(issues).olderCommentIds.get(runId) ?? [];
+  if (raced.length === 0) {
+    return;
+  }
+  issues.deleteComment(createdId);
+  recheck();
+  throw new Error(
+    `Run "${runId}" was written by another session while this one wrote it. Nothing of this session's was kept; rerun the command.`,
   );
 };
 
@@ -350,7 +405,12 @@ export type StartedRun = { id: string; claim: string };
 export const startRuns = (
   ports: Pick<ScoutPorts, "git" | "issues" | "now">,
   { runIds, newClaim = () => randomUUID() }: { runIds: readonly string[]; newClaim?: () => string },
-): { status: "started"; runs: StartedRun[]; alreadyStarted?: string[]; startedAt: string } => {
+): {
+  status: "started";
+  runs: StartedRun[];
+  alreadyStarted?: string[];
+  startedAt: string;
+} => {
   const unique = [...new Set(runIds)];
   const targets = unique.map((runId) => resolveRunTarget(runId));
   const trackedFiles = ports.git.trackedFiles(ports.git.revParse(SCAN_REF));
@@ -380,7 +440,11 @@ export const startRuns = (
       const cursors = Object.fromEntries(
         runs.map((runId) => [
           runId,
-          startedRunCursor({ previous: state[runId], startedAt, claim: claims[runId] ?? "" }),
+          startedRunCursor({
+            previous: state[runId],
+            startedAt,
+            claim: claims[runId] ?? "",
+          }),
         ]),
       );
       return { cursors, result: { runs, alreadyStarted } };
