@@ -355,7 +355,10 @@ describe("listing due runs", () => {
       const { ports } = crowd();
       const churn = ports.git.churnSince;
       ports.git.churnSince = (query) => churn(query).slice(0, maxRunsInFlight);
-      expect(buildDue(ports)).not.toHaveProperty("deferred");
+      const report = buildDue(ports);
+      expect(report.status).toBe("due");
+      expect(listed(report)).toEqual(ids.slice(0, maxRunsInFlight));
+      expect(report).not.toHaveProperty("deferred");
     });
 
     test("lists only as many runs as the runs in flight leave room for", () => {
@@ -592,15 +595,34 @@ describe("building scout context", () => {
   });
 
   test("lists open and maintainer-rejected issues for every run", () => {
-    const { ports, calls } = createFakePorts({
-      issues: [
-        { number: 7, title: "Open one", state: "OPEN", body: "", labels: ["a"], comments: [] },
-      ],
-    });
+    const { ports } = createFakePorts();
+    const open: IssueListItem = {
+      number: 7,
+      title: "Open one",
+      state: "OPEN",
+      body: "",
+      labels: ["a"],
+      comments: [],
+    };
+    const rejected: IssueListItem = {
+      number: 9,
+      title: "Rejected one",
+      state: "CLOSED",
+      body: "",
+      labels: ["wontfix"],
+      comments: [{ authorAssociation: "MEMBER", body: "Not worth the churn." }],
+    };
+    ports.issues.listIssues = ({ state, label }) => {
+      if (state === "closed" && label === "wontfix") {
+        return [rejected];
+      }
+      return state === "open" && label === undefined ? [open] : [];
+    };
     const context = buildContext(ports, "change-batch");
     expect(context.openIssues).toEqual([{ number: 7, title: "Open one", labels: ["a"] }]);
-    expect(calls).toContain("issues.listIssues open");
-    expect(calls).toContain("issues.listIssues closed wontfix");
+    expect(context.wontfixIssues).toEqual([
+      { number: 9, title: "Rejected one", reason: "Not worth the churn." },
+    ]);
   });
 
   test("refuses a state issue that is not the open pinned scout state issue", () => {
