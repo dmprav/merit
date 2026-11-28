@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, globSync, readFileSync, statSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 
 import { normalizeRepoPath, parseCliArgs } from "../../cli.ts";
 import { REPO_ROOT } from "../../paths.ts";
+import { readChangedFiles, touchedPaths } from "../verification-record.ts";
 import {
   MAX_INVARIANT_LENGTH,
   MAX_INVARIANTS_PER_MECHANISM,
@@ -337,13 +337,7 @@ const runCli = () => {
   const paths =
     command.mode === "paths"
       ? command.paths
-      : execFileSync("git", ["diff", "--name-only", `${command.base}...${command.head}`], {
-          cwd: REPO_ROOT,
-          encoding: "utf8",
-        })
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean);
+      : touchedPaths(readChangedFiles(REPO_ROOT, `${command.base}...${command.head}`));
 
   const classification = classifyChangedPaths({ paths, mechanisms: MECHANISMS });
 

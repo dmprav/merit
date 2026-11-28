@@ -2,14 +2,36 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, test } from "vite-plus/test";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { REPO_ROOT } from "../paths.ts";
-import { classifyChangedFiles, loadWorkspacePackages } from "./ci-changes.ts";
+import { classifyChangedFiles, diffFiles, loadWorkspacePackages } from "./ci-changes.ts";
+import { isolateGitEnv, scratchDiff } from "./scratch-repo.ts";
 
 const workspacePackages = loadWorkspacePackages(REPO_ROOT);
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("ci-changes", () => {
+  test("lists both paths of a renamed file so the package it left is checked", () => {
+    const content = "export const moved = 1;\n".repeat(20);
+    const { dir, range } = scratchDiff(
+      { "foundation/b/moved.ts": content },
+      { base: { "foundation/a/moved.ts": content }, remove: ["foundation/a/moved.ts"] },
+    );
+    try {
+      isolateGitEnv();
+      expect(diffFiles(dir, range).toSorted()).toEqual([
+        "foundation/a/moved.ts",
+        "foundation/b/moved.ts",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test.each(["other", "@merit/*", "@merit/a b", "@merit/trailing\n"])(
     "rejects invalid workspace package name %j before producing filters",
     (name) => {
@@ -192,13 +214,18 @@ describe("ci-changes", () => {
       expect(result.dependencies_changed).toBe(expected);
     },
   );
-  test("imports only Node built-ins, because the changes job runs before dependencies install", () => {
+
+  test("imports only Node built-ins and the changed-files reader, because the changes job runs before dependencies install", () => {
     const source = readFileSync(new URL("./ci-changes.ts", import.meta.url), "utf8");
     const specifiers = [...source.matchAll(/^import [^;]*? from "([^"]+)";$/gms)].map(
       ([, specifier]) => specifier,
     );
     expect(specifiers.length).toBeGreaterThan(0);
-    expect(specifiers.filter((specifier) => !specifier?.startsWith("node:"))).toEqual([]);
+    expect(
+      specifiers.filter(
+        (specifier) => !specifier?.startsWith("node:") && specifier !== "./verification-record.ts",
+      ),
+    ).toEqual([]);
   });
 
   test("routes agent, hook, and review-config changes to the tooling job", () => {

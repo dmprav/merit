@@ -79,6 +79,20 @@ export const readChangedFiles = (repoRoot: string, diffRange: string): ChangedFi
     }),
   );
 
+/** Every path a diff touched: a rename reports both its old and its new path. */
+export const touchedPaths = (files: readonly ChangedFile[]): string[] => [
+  ...new Set(files.map((file) => file.path)),
+];
+
+/** Resolves a pull request's base and head; an unset or empty value falls back to the default. */
+export const resolvePrRange = (
+  env: NodeJS.ProcessEnv,
+  flags: { base?: string; head?: string } = {},
+) => ({
+  base: flags.base || env.PR_BASE_SHA || "origin/main",
+  head: flags.head || env.PR_HEAD_SHA || "HEAD",
+});
+
 /** Returns the pattern for the line that closes a code fence opened by `line`, or null. */
 export const codeFenceCloser = (line: string): RegExp | null => {
   const opening = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
