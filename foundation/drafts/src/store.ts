@@ -370,6 +370,7 @@ export class DraftStore<T> {
         this.recovery.incompatible.add(key);
         this.recovery.failures.set(key, "unavailable");
       } else {
+        this.failedEdits.delete(key);
         this.publish({ ...this.snapshot.drafts, [key]: latest.drafts[key] });
       }
       return;

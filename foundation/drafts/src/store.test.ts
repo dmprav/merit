@@ -96,6 +96,26 @@ it("retains a failed write and retries unchanged input against its original toke
   expect(store.getSnapshot()).toMatchObject({ status: "saved", storageUnavailable: false });
 });
 
+it("uses the adopted draft as the baseline for the next edit after a failed write", async () => {
+  const storage = persistence();
+  const latest = { ...recovered(), drafts: { record: "Adopted" } };
+  storage.restore
+    .mockResolvedValueOnce({ ...latest, drafts: { record: "Original" } })
+    .mockResolvedValue(latest);
+  storage.write.mockRejectedValueOnce(new Error("Unavailable"));
+  const store = new DraftStore({ ...storage, readCurrent: async () => latest });
+  store.start();
+  await store.whenIdle();
+  store.update(() => ({ record: "Abandoned edit" }));
+  await store.whenIdle();
+  await store.resolveConflict("record", "use_stored");
+  expect(store.getSnapshot().drafts.record).toBe("Adopted");
+
+  store.update(() => ({ record: "Next edit" }));
+  await store.whenIdle();
+  expect(storage.write.mock.lastCall?.[1][0]?.previous).toBe("Adopted");
+});
+
 it("does not adopt tokens for unseen content when a failed restoration recovers", async () => {
   const storage = persistence();
   storage.restore.mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValue({
