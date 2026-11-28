@@ -459,6 +459,9 @@ test("application list preserves search, filter, sort, and position when returni
   if (testInfo.project.name === "mobile") {
     await page.getByRole("button", { name: /Sort applications/ }).click();
     await page.getByRole("option", { name: "Requested (descending)", exact: true }).click();
+    // The listbox returns focus to its trigger once it has closed; Tab pressed before then
+    // leaves the closing popover at the end of the page instead of continuing from the control.
+    await expect(page.getByRole("button", { name: /Sort applications/ })).toBeFocused();
   } else {
     await page.getByRole("button", { name: "Requested", exact: true }).click();
     await page.getByRole("button", { name: "Requested", exact: true }).click();
