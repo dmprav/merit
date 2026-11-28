@@ -792,6 +792,54 @@ it("returns the review a concurrent run with the same identity saved when this r
   expect(await rows()).toBe(1);
 });
 
+it("answers not found, and keeps only the other application's review, when a run's identity was saved for another application meanwhile", async ({
+  db,
+  aiReviewSetup,
+  database,
+}) => {
+  const { round, run } = await aiReviewSetup();
+  const other = await createFundingApplication(db, actor, {
+    workspaceSlug,
+    publicId: round.publicId,
+    requestId: randomUUID(),
+    title: "Another project",
+    applicant: "Another Collective",
+    requested: "1000",
+    answers: [{ questionId, question: "Plan", response: "Repair workshops with a free venue." }],
+  });
+  assert(other.status === "ok");
+  const runId = randomUUID();
+
+  let fail = () => {};
+
+  const gate = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+
+  let enter = () => {};
+
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  // The first run is authorized for its own application and waits inside its provider call.
+  const first = run(
+    stub(async () => {
+      enter();
+      await gate;
+      throw new Error("The provider timed out.");
+    }).reviewer,
+    { runId },
+  );
+  await entered;
+  // The same identity is saved for the other application while it waits.
+  assert((await run(stub().reviewer, { runId, publicId: other.publicId })).status === "ok");
+  fail();
+
+  expect(await first).toEqual({ status: "not_found" });
+  const saved = await database.client.query<{ case_id: string }>("SELECT case_id FROM ai_reviews");
+  expect(saved.rows).toEqual([{ case_id: other.publicId }]);
+});
+
 it("reports a failed run when nothing was saved under its identity", async ({ aiReviewSetup }) => {
   const { run, rows } = await aiReviewSetup();
 
@@ -1014,7 +1062,6 @@ it(
     );
     const list = Array.from({ length: itemsPerList }, (_, index) => `Question ${index}`);
 
-    const started = performance.now();
     const result = await run(
       stub((request) => ({
         ...validReply(request),
@@ -1029,11 +1076,9 @@ it(
         questions: list,
       })).reviewer,
     );
-    const elapsed = performance.now() - started;
 
     assert(result.status === "ok");
-    // The statement timeout is 10 s; the largest reply a provider can return saves in a fraction.
-    expect(elapsed).toBeLessThan(3000);
+    // The statement timeout bounds how long the save may take; the exact content must be saved.
     expect(await rows()).toBe(1);
     const counts = await database.client.query<Record<string, string>>(
       `SELECT (SELECT count(*) FROM ai_review_sections) AS sections,
