@@ -171,16 +171,6 @@ const accessSummary = (statement: string): string => {
   return normalizeSqlForComparison(declaration);
 };
 
-/** Removes the indentation every line after the first shares, keeping the statement's layout. */
-const dedent = (statement: string): string => {
-  const [first = "", ...rest] = statement.split("\n");
-  const indents = rest
-    .filter((line) => line.trim())
-    .map((line) => /^[ \t]*/u.exec(line)?.[0].length ?? 0);
-  const shared = indents.length > 0 ? Math.min(...indents) : 0;
-  return [first, ...rest.map((line) => line.slice(shared))].join("\n").trimEnd();
-};
-
 const NAME_PART = String.raw`(?:"(?:[^"]|"")+"|[^\s(),;".]+)`;
 /** A table name, optionally schema-qualified, with quoted or unquoted parts. */
 const IDENTIFIER = String.raw`${NAME_PART}(?:\s*\.\s*${NAME_PART})*`;
@@ -264,8 +254,8 @@ const classifySqlStatement = (
   const code = normalizeSqlSummary(codeOf(statement));
   if (ACCESS_STATEMENT.test(code)) {
     const summary = accessSummary(statement);
-    // A routine shows only its declaration; anything else is shown whole.
-    const text = ROUTINE.test(code) ? summary : dedent(statement);
+    // A routine shows only its declaration; anything else is shown exactly as written.
+    const text = ROUTINE.test(code) ? summary : statement.trimEnd();
     return [{ action, kind: "access", summary, text }];
   }
   // Whitespace inside literals is content, so only whitespace in code collapses.

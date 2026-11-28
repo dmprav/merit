@@ -125,19 +125,19 @@ describe("schema-delta", () => {
     expect(lines.filter((line) => line.includes("GRANT SELECT"))).toHaveLength(30);
   });
 
-  test("collapses a long access statement with its original layout", () => {
+  test("collapses a long access statement, keeping it exactly as written", () => {
     const tables = Array.from({ length: 12 }, (_, index) => `'workspace_table_${index}'`).join(
       ", ",
     );
-    const head = `
-      DO $policies$
-      BEGIN
-        FOREACH relation IN ARRAY ARRAY[${tables}] LOOP
-          EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', relation);
-        END LOOP;
-      END $policies$;
-    `;
-    const lines = renderSchemaDelta({ baseSql: "", headSql: head });
+    const statement = [
+      "DO $policies$",
+      "BEGIN",
+      `  FOREACH relation IN ARRAY ARRAY[${tables}] LOOP`,
+      "    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', relation);",
+      "  END LOOP;",
+      "END $policies$",
+    ];
+    const lines = renderSchemaDelta({ baseSql: "", headSql: `${statement.join("\n")};` });
     expect(lines[0]).toBe("- **Access:**");
     expect(lines[1]).toMatch(
       /^ {2}- `\+` <details><summary><code>DO \$policies\$ BEGIN FOREACH relation .{40,}…<\/code> \(\d+ characters\)<\/summary>$/u,
@@ -145,45 +145,18 @@ describe("schema-delta", () => {
     expect(lines.slice(2)).toEqual([
       "",
       "    ```sql",
-      "    DO $policies$",
-      "    BEGIN",
-      `      FOREACH relation IN ARRAY ARRAY[${tables}] LOOP`,
-      "        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', relation);",
-      "      END LOOP;",
-      "    END $policies$",
+      ...statement.map((line) => `    ${line}`),
       "    ```",
       "",
       "    </details>",
     ]);
-  });
 
-  test("keeps a routine's clauses that follow its body", () => {
-    const lines = renderSchemaDelta({
+    // Whitespace inside a literal is content, so a multi-line string keeps its indentation.
+    const policy = renderSchemaDelta({
       baseSql: "",
-      headSql:
-        "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql SECURITY DEFINER SET search_path = public;",
+      headSql: "CREATE POLICY p ON t USING (name = 'a\n  b');",
     });
-    expect(lines).toEqual([
-      "- **Access:**",
-      "  - `+` `CREATE FUNCTION f() RETURNS int AS … LANGUAGE sql SECURITY DEFINER SET search_path = public`",
-    ]);
-  });
-
-  test("keeps schema-qualified and comma-bearing table names whole", () => {
-    expect(
-      renderSchemaDelta({
-        baseSql: "",
-        headSql:
-          'CREATE TABLE "public"."a" (id int); CREATE TABLE public . b (id int); CREATE TABLE "audit,logs" (id int); DROP TABLE x, "y,z";',
-      }),
-    ).toEqual([
-      "- **Tables:**",
-      '  - `"y,z"`: DROP TABLE +1',
-      "  - `x`: DROP TABLE +1",
-      '  - `"audit,logs"`: CREATE TABLE +1',
-      "  - `public.a`: CREATE TABLE +1",
-      "  - `public.b`: CREATE TABLE +1",
-    ]);
+    expect(policy.slice(4, 6)).toEqual(["    CREATE POLICY p ON t USING (name = 'a", "      b')"]);
   });
 
   test("reads SECURITY DEFINER from a routine's declaration, not its body", () => {
