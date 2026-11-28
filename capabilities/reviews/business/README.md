@@ -41,8 +41,11 @@ the provider works. A caller that showed the material to a person names the
 application and criteria versions it showed, and a run that reads others sends
 nothing and returns `conflict`. The reply is validated with Zod (text with a NUL
 character is rejected) and every citation is verified against the material that was
-sent. A reviewer that carries a stop signal ends the provider request, and a run
-whose signal has ended saves nothing and returns `stopped`. When the provider fails,
+sent. A reviewer that carries a stop signal ends the provider request. A Stop observed
+before `insertAiReview` (after the provider answers, or after the save has waited for
+the case lock) saves nothing and returns `stopped`. A Stop that arrives after that last
+signal check can still commit: the review remains and the caller reports the run as
+succeeded ([decision 0018](../../../docs/decisions/0018-ai-review.md)). When the provider fails,
 the run looks once more for a review saved under its identity by a concurrent run
 before reporting `failed`. A second short transaction repeats the checks, saves
 against the basis read at the start in bounded insert batches, stamps the run when

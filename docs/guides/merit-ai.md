@@ -70,10 +70,13 @@ limit. The business package validates the reply with Zod, and every cited quote
 must appear in the field it names, before anything is saved. Any provider error,
 timeout, malformed reply or unverifiable citation saves nothing.
 
-The reply is capped at 8,192 completion tokens, so besides the per-list limits (20
-items per list, 10 citations per claim) a review holds at most 400 items (claims,
-gaps, strengths, weaknesses and concerns together) and 600 citations in all. A
-reply over either cap is invalid and saves nothing. The instructions and the
+The request asks for at most 16,384 completion tokens (`max_completion_tokens`, about
+65,000 characters), so besides the per-list limits (20 items per list, 10 citations
+per claim) a review holds at most 400 items (claims, gaps, strengths, weaknesses and
+concerns together) and 600 citations in all. Those whole-review caps keep the save
+to a bounded number of rows; they sit above what a useful reply carries, because
+each claim with a citation costs tens of tokens (a question ID alone is about 20).
+A reply over either cap is invalid and saves nothing. The instructions and the
 provider schema state both caps.
 
 The assistant offers `run_ai_review` as a write. Its preview names the application
@@ -117,8 +120,22 @@ stopped. Otherwise a running action is reported as a failed action and never run
 again automatically. Its retry asks for a fresh approval and never repeats an action
 that succeeded.
 
-Each approved `run_ai_review` carries a run identity (`runId`) that the assistant
-assigns when it previews the action and hides from the model. Retrying the action
+Recovery looks for the saved run under the application's case lock, as saving does, and
+reads only that run. Both orders of a stopped action's claim settling and its review
+committing end the same way: if the review exists the action is succeeded, even when its
+claim was settled as stopped first. Background reconciliation also wakes a stopped
+conversation whose stopped action still holds a claim, so a claim that lapses after the
+workflow gave up (for example during a database outage) is still settled by looking for
+the review; the provider is never run again.
+
+A model reply must cite the evidence its request carried. A receipt recorded while the
+model worked, such as a stopped review's outcome, is not demanded of a reply that could
+not cite it; the reply is appended after that receipt, which stays.
+
+Each approved `run_ai_review` carries a run identity (`runId`) that the server
+assigns when it previews a new run; the model does not choose it. It is not hidden
+from the model: the identity of an earlier action can appear in later model history.
+Retrying the action
 repeats the identity. If the review had committed before the claim lapsed, because
 the worker died after saving and before recording the outcome, the approved retry
 returns that review without calling the provider, and exactly one review exists.

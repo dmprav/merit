@@ -23,8 +23,8 @@ export const aiReviewLimits = {
   citationsPerClaim: 10,
   /**
    * Whole-review caps. The per-list limits alone allow 10,000 items and 20,000 citations, which no
-   * reply fits: the provider answers in at most 8,192 completion tokens (about 32,000 characters),
-   * and a claim with one citation, the smallest useful claim, takes about 20 tokens. 400 items and
+   * reply fits: the request allows at most 16,384 completion tokens (about 65,000 characters),
+   * and a claim with one citation, the smallest useful claim, takes tens of tokens. 400 items and
    * 600 citations leave headroom over what a real reply of that size carries, and keep the save to
    * a bounded number of rows, so it finishes well inside the database statement timeout.
    */
