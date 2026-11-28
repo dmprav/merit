@@ -138,7 +138,7 @@ removed and added. It sorts statements by their opening
 words and interprets nothing else, so it can be noisy but never reports less than
 the SQL changed. Statements that change who can read, write, or run something
 (policies, row-level security, grants and revocations, roles, views, ownership,
-default privileges, disabled or dropped triggers, `DO` blocks, and
+default privileges, enabled, disabled, or dropped triggers, `DO` blocks, and
 security-definer routines, shown without their bodies) are quoted as written and
 never capped; one longer than 160 characters is collapsed under its opening words
 with its original layout. Each table then gets one line counting its added and
