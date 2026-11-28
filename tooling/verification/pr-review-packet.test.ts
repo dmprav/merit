@@ -476,15 +476,16 @@ None.
 
     // Another user quoting the marker must not be patched.
     const quoted = { id: 1, authorLogin: "dmprav", body: `quoted ${REVIEW_PACKET_MARKER}` };
+    const otherBot = { id: 5, authorLogin: "github-actions[bot]", body: "other bot comment" };
     const sticky = { id: 77, authorLogin: "github-actions[bot]", body: packet("old packet") };
 
-    const creating = fakeClient([quoted]);
+    const creating = fakeClient([quoted, otherBot]);
     expect(
       upsertReviewPacketComment({ client: creating.client, prNumber: 42, body: packet("hello") }),
     ).toEqual({ action: "created", id: 99 });
     expect(creating.calls).toEqual(["list 42", `create 42 ${packet("hello")}`]);
 
-    const skipping = fakeClient([quoted]);
+    const skipping = fakeClient([quoted, otherBot]);
     expect(
       upsertReviewPacketComment({
         client: skipping.client,
@@ -495,7 +496,7 @@ None.
     ).toEqual({ action: "skipped" });
     expect(skipping.calls).toEqual(["list 42"]);
 
-    const updating = fakeClient([quoted, sticky]);
+    const updating = fakeClient([quoted, otherBot, sticky]);
     expect(
       upsertReviewPacketComment({
         client: updating.client,

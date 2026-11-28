@@ -2,7 +2,11 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { createGitHubRestClient, type GitHubRestClient } from "../agents/github.ts";
+import {
+  createGitHubRestClient,
+  resolveRepoIdentity,
+  type GitHubRestClient,
+} from "../agents/github.ts";
 import { normalizeRepoPath, parseCliArgs, parseWholeNumber } from "../cli.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { findProtectedPaths } from "./agent-policy.ts";
@@ -1037,7 +1041,11 @@ const postReviewPacket = (
     throw new Error("Posting requires GITHUB_REPOSITORY, GH_TOKEN, and PR_NUMBER.");
   }
   const result = upsertReviewPacketComment({
-    client: createGitHubRestClient({ repoRoot: REPO_ROOT }),
+    // Posts to the repository named for validation and logging, not one GH_REPO might override.
+    client: createGitHubRestClient({
+      repoRoot: REPO_ROOT,
+      repo: resolveRepoIdentity(REPO_ROOT, { GITHUB_REPOSITORY: repo }),
+    }),
     prNumber,
     body: markdown,
     createIfMissing,
