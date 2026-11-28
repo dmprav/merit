@@ -30,12 +30,16 @@ describe("schema-delta", () => {
         ALTER TABLE audit$tag$ ENABLE ROW LEVEL SECURITY;
         GRANT SELECT ON "a'b", c TO app;
         CREATE TABLE "semi;colon" (id uuid);
+        CREATE TABLE café$tag$ (id uuid);
+        ALTER TABLE café$tag$ ENABLE ROW LEVEL SECURITY;
       `),
     ).toEqual([
       "CREATE TABLE audit$tag$ (id uuid)",
       "ALTER TABLE audit$tag$ ENABLE ROW LEVEL SECURITY",
       `GRANT SELECT ON "a'b", c TO app`,
       'CREATE TABLE "semi;colon" (id uuid)',
+      "CREATE TABLE café$tag$ (id uuid)",
+      "ALTER TABLE café$tag$ ENABLE ROW LEVEL SECURITY",
     ]);
   });
 

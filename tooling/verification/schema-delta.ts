@@ -42,7 +42,7 @@ const quotedLiteralEnd = (sql: string, index: number): number => {
     return quotedEnd(sql, index, "'");
   }
   // A `$` inside an identifier such as `audit$tag$` does not open a dollar quote.
-  const inWord = index > 0 && /[\w$]/u.test(sql[index - 1] ?? "");
+  const inWord = index > 0 && /[\p{L}\p{N}_$]/u.test(sql[index - 1] ?? "");
   const tag =
     sql[index] === "$" && !inWord ? /^\$[A-Za-z_0-9]*\$/u.exec(sql.slice(index))?.[0] : undefined;
   if (!tag) {
