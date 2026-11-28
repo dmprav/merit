@@ -3,7 +3,8 @@
 Audits Merit when enough has changed, proves each finding with something it ran,
 and files it as an issue a work session can build from. Part of the loop in
 [decision 0017](../../docs/decisions/0017-autonomous-maintenance-loop.md); only
-Claude Code cloud sessions run it.
+Claude Code cloud sessions run it. The issues it files are built by
+[work sessions](work-session.md).
 
 A scout session commits nothing but failing-test evidence, never leaves a
 mutation or any other edit in place, and never opens pull requests or deletes
@@ -13,48 +14,8 @@ issue `#219` through [scout.ts](../../tooling/agents/scout.ts), and one commit p
 failing-test finding on the session's own branch. Start with
 [AGENTS.md](../../AGENTS.md).
 
-## Check protocol
-
-A scheduled task runs the check; it audits nothing itself.
-
-1. `git fetch origin main`.
-2. `vpx tooling/agents/scout.ts due`. It reads `origin/main` and `#219`, so the
-   checkout need not be at the scan tip.
-3. `{"status": "idle"}`: exit.
-4. `{"status": "due", "runs": [...]}`: run
-   `vpx tooling/agents/scout.ts start --run <id> [--run <id> ...]` for exactly the
-   listed runs. It records each run as in flight on `#219` in one edit, so the next
-   check does not start it again while its session works. It prints the runs it
-   started and, as `alreadyStarted`, any it found already in flight. Create one
-   cloud session with `create_session` in the same environment, with the prompt
-   `Follow .agents/tasks/scout.md run protocol for run <id>`, for each run in the
-   `runs` it printed and for no other, then exit; do not audit, file, or advance
-   anything. If `start` fails, exit without creating any session. A run whose
-   session could not be created stays in flight until `check.startedRunTimeoutHours`
-   pass, then is due again.
-
-`check.maxRunsInFlight` limits how many runs are in flight at once: `due` lists
-the due runs that fit under it, counting runs already started, and `start` refuses
-to exceed it. When more are due, `deferred` counts the rest; they wait for a later
-check. A started run is not listed by `due` until its session runs `advance`, or
-`check.startedRunTimeoutHours` pass and it is due again, which retries a crashed
-session. Both live in `SCOUT_RUN_POLICY`.
-
-`due` lists the runs in descending `metric / threshold`. Each kind has one
-threshold, tuned in `SCOUT_RUN_POLICY` in
-[runs.ts](../../tooling/agents/scout/runs.ts); this table does not restate the values.
-
-| Run kind       | Id                         | Due when                                                                     |
-| -------------- | -------------------------- | ---------------------------------------------------------------------------- |
-| `change-batch` | `change-batch`             | `changeBatch.minCommits` commits merged since its cursor                     |
-| `area`         | `area:<area>`              | `area.minChangedLines` changed lines in the area since its cursor            |
-| `mechanism`    | `mechanism:<mechanism id>` | `mechanism.minCommits` commits since its cursor touched its contract/adapter |
-| `records`      | `records`                  | `records.minRecords` `verifications/<n>.md` files newer than `lastPrNumber`  |
-
-An area is a path's first two segments under `capabilities/`, `foundation/`,
-`interfaces/`, and `tooling/`, else its first segment. Lockfiles, snapshots, images,
-migration metadata, and `verifications/**` do not count as churn. A run never
-audited measures from seven days ago.
+The [scheduled check](check.md#scout-check) decides which runs are due and starts one
+session for each; this document is what that session follows.
 
 ## Run protocol
 

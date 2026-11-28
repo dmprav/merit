@@ -19,9 +19,9 @@ and examples maintained beside the code.
   [bug fixing](../.agents/skills/fix-bug/SKILL.md),
   [proposal implementation](../.agents/skills/implement-proposal/SKILL.md), with their shared
   [grilling](../.agents/skills/grill/SKILL.md) and [diagnosis](../.agents/skills/diagnose/SKILL.md) steps,
-  and the [autonomous maintenance loop](decisions/0017-autonomous-maintenance-loop.md)
-  that replaces the paused [queue worker](../.agents/tasks/queue-worker.md); its first
-  part is the [maintenance scout](../.agents/tasks/scout.md).
+  and the [autonomous maintenance loop](decisions/0017-autonomous-maintenance-loop.md):
+  the hourly [check](../.agents/tasks/check.md) starts the [maintenance scout](../.agents/tasks/scout.md)
+  and one [work session](../.agents/tasks/work-session.md) per ready issue.
 
 | Area                                 | What it covers                                                                      |
 | ------------------------------------ | ----------------------------------------------------------------------------------- |
