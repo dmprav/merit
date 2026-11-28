@@ -351,7 +351,7 @@ describe("queue arguments", () => {
   test.each([
     {
       args: ["issue", "12abc"],
-      error: '<issue-number> must be a whole number of at least 1 (got "12abc").',
+      error: '<issue-or-pr-number> must be a whole number of at least 1 (got "12abc").',
     },
     {
       args: ["take", "130", "1e3"],
@@ -1917,6 +1917,25 @@ describe("runQueueCommand", () => {
     expect(runQueueCommand(parseQueueArgs(["ready"]), deps(fakeRepository([]).client))).toBe(
       JSON.stringify({ status: "idle", reason: "nothing_dispatchable" }, null, 2),
     );
+  });
+
+  test("prints a pull request's current takeover as its dispatchedAt, as take-pr recorded it", () => {
+    const { client } = fakeRepository([
+      {
+        number: 121,
+        body: "Closes #21",
+        isPullRequest: true,
+        labels: [AGENT_LABELS.pr],
+        comments: [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)],
+      },
+    ]);
+    const dispatchedAt = new Date(NOW).toISOString();
+
+    expect(takePr(client, 121, NOW, "t")).toEqual({ status: "taken", number: 121, dispatchedAt });
+    const read: unknown = JSON.parse(
+      runQueueCommand(parseQueueArgs(["issue", "121"]), deps(client)),
+    );
+    expect(read).toMatchObject({ number: 121, dispatchedAt });
   });
 
   test("takes the issues it is given and prints one JSON line", () => {

@@ -45,7 +45,7 @@ const DISPATCH_MARKER_PATTERN = /<!--\s*merit-dispatch:\s*(\{[\s\S]*?\})\s*-->/;
 
 const dispatchMarkerSchema = z.object({
   takenAt: z.string().min(10),
-  /** Which take wrote the marker; a takeover's marker, written by hand, has none. */
+  /** Which `take` or `take-pr` wrote the marker; an older marker written by hand has none. */
   token: z.string().min(1).optional(),
 });
 
@@ -788,6 +788,10 @@ export type OpenPrOutcome = {
   reviewLabel: typeof AGENT_LABELS.skim | typeof AGENT_LABELS.read;
 };
 
+/**
+ * Reads an issue or pull request with its comments. `dispatchedAt` is its current dispatch: for a
+ * pull request, the takeover marker `take-pr` posted, which a takeover session compares with its own.
+ */
 const readIssue = (
   client: Pick<GitHubRestClient, "getIssue" | "listIssueComments">,
   issueNumber: number,
@@ -959,7 +963,7 @@ type QueueCommandOf<C extends QueueCommandName> = { command: C } & QueueCommandO
 
 export type QueueCommand = { [C in QueueCommandName]: QueueCommandOf<C> }[QueueCommandName];
 
-const ISSUE_USAGE = "Usage: queue.ts issue <issue-number>";
+const ISSUE_USAGE = "Usage: queue.ts issue <issue-or-pr-number>";
 const READY_USAGE = "Usage: queue.ts ready";
 const TAKE_USAGE = "Usage: queue.ts take <issue-number> [<issue-number>...]";
 const TAKE_PR_USAGE = "Usage: queue.ts take-pr <pr-number>";
@@ -1049,7 +1053,7 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
       });
       return {
         command,
-        issueNumber: readNumberPositional(positionals, "issue-number", ISSUE_USAGE),
+        issueNumber: readNumberPositional(positionals, "issue-or-pr-number", ISSUE_USAGE),
       };
     }
     case "ready":

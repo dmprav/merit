@@ -28,7 +28,8 @@ with `create_session` in this session's environment.
    `vpx tooling/agents/queue.ts take-pr <n>`, which reserves it with a takeover marker
    as `take` reserves an issue. Only when it prints `"status": "taken"`, start a session
    with the prompt
-   `Follow .agents/tasks/work-session.md to take over PR #<n>`; of two checks taking
+   `Follow .agents/tasks/work-session.md to take over PR #<n> dispatched at <dispatchedAt>`,
+   carrying the `dispatchedAt` `take-pr` printed; of two checks taking
    the same pull request, the other prints `skipped` and starts none. A pull request is
    listed when its owner's last activity (a commit, or any
    comment, review, or reply ending in the agent footer from an `OWNER`, `MEMBER`,

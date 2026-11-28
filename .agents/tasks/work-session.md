@@ -6,7 +6,7 @@ close, or escalation. Part of the loop in
 [scheduled check](check.md) starts one session per issue, and only Claude Code
 cloud sessions run it. Start with [AGENTS.md](../../AGENTS.md).
 
-You were given one issue number and its `dispatchedAt`, or one pull request to take over. The session owns
+You were given one issue number and its `dispatchedAt`, or one pull request to take over and its `dispatchedAt`. The session owns
 exactly that issue and its pull request, and nothing else.
 
 Agents and the maintainer share one GitHub login, so every comment, review, and review
@@ -32,10 +32,15 @@ pull request needs an owner.
 1. The check's `take-pr` already posted the takeover marker, which reserves the pull
    request for `DISPATCH_TIMEOUT_HOURS` so no second takeover starts meanwhile. It
    does not answer anything, so reply or push before it expires.
-2. Check out the pull request's branch (`headRefName`), read its linked issue with
+2. Run `queue.ts issue <pr>` on the pull request, not its linked issue: its
+   `dispatchedAt` is the pull request's current takeover marker. If it is not the
+   `dispatchedAt` in your prompt, your takeover expired and another session holds the
+   pull request: stop. Repeat this check before every reply and every push, and stop
+   when it differs.
+3. Check out the pull request's branch (`headRefName`), read its linked issue with
    `queue.ts issue <n>`, `verifications/<pr>.md`, and its failing checks and unanswered
    review comments.
-3. [Subscribe](#shepherd) to the pull request and continue from its current state.
+4. [Subscribe](#shepherd) to the pull request and continue from its current state.
 
 ## Evidence
 
