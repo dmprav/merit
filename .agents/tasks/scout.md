@@ -9,8 +9,8 @@ Claude Code cloud sessions run it. The issues it files are built by
 A scout session commits nothing but failing-test evidence, never leaves a
 mutation or any other edit in place, and never opens pull requests or deletes
 `verifications/*.md`. Its outputs are issues filed through
-[proposal.ts](../../tooling/agents/proposal.ts), cursor updates on pinned state
-issue `#219` through [scout.ts](../../tooling/agents/scout.ts), and one commit per
+[proposal.ts](../../tooling/agents/proposal.ts), cursor updates on the `scout-state`
+branch through [scout.ts](../../tooling/agents/scout.ts), and one commit per
 failing-test finding on the session's own branch. Start with
 [AGENTS.md](../../AGENTS.md).
 

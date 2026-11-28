@@ -1,11 +1,18 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import type { IssueComment, IssueListItem, IssueListQuery } from "../github.ts";
+import type { IssueListItem, IssueListQuery } from "../github.ts";
 import { advanceRun, buildContext, buildDue, startRuns } from "./commands.ts";
 import type { CheckoutState } from "./git.ts";
 import type { ScoutPorts } from "./ports.ts";
 import { SCOUT_RUN_POLICY } from "./runs.ts";
-import { formatCursorComment, SCOUT_STATE_ISSUE_TITLE, snapshotScoutState } from "./state.ts";
+import { SCOUT_STATE_ISSUE_TITLE } from "./state-marker.ts";
+import { MAX_STATE_WRITE_ATTEMPTS } from "./state-store.ts";
+import {
+  formatScoutStateFile,
+  parseScoutState,
+  parseScoutStateFile,
+  type ScoutState,
+} from "./state.ts";
 
 const NOW = "2026-11-28T12:00:00.000Z";
 
@@ -13,19 +20,16 @@ const CLAIM = "claim-aaaa-1111";
 const STARTED_AT = "2026-11-28T11:00:00.000Z";
 
 /** Cursors where each run has a session in flight holding `CLAIM`. */
-const startedState = (runIds: readonly string[], extra: Record<string, unknown> = {}) => ({
+const startedState = (runIds: readonly string[], extra: ScoutState = {}): ScoutState => ({
   ...extra,
   ...Object.fromEntries(
-    runIds.map((id) => [id, { ...(extra[id] as object), startedAt: STARTED_AT, claim: CLAIM }]),
+    runIds.map((id) => [id, { ...extra[id], startedAt: STARTED_AT, claim: CLAIM }]),
   ),
 });
 
-const startedComments = (runIds: readonly string[], extra: Record<string, unknown> = {}) =>
-  cursorComments(startedState(runIds, extra));
-
-const sequentialClaims = () => {
+const sequentialClaims = (prefix = "claim") => {
   let count = 0;
-  return () => `claim-${String((count += 1)).padStart(4, "0")}`;
+  return () => `${prefix}-${String((count += 1)).padStart(4, "0")}`;
 };
 
 const start = (
@@ -38,28 +42,6 @@ const batchCursor = { lastCommitSha: "abcdef12", lastRunAt: "2026-11-22T00:00:00
 
 const stateBody = (state: unknown) =>
   `State store.\n\n<!-- merit-scout-state: ${JSON.stringify(state)} -->`;
-
-let commentClock = 0;
-
-/** A trusted cursor comment for `runId`, created after every comment this process made before. */
-const cursorComment = (
-  runId: string,
-  cursor: unknown,
-  overrides: Partial<IssueComment> = {},
-): IssueComment => {
-  commentClock += 1;
-  return {
-    id: 1000 + commentClock,
-    body: formatCursorComment(runId, cursor as Record<string, unknown>),
-    authorAssociation: "MEMBER",
-    createdAt: new Date(Date.parse("2026-11-01T00:00:00Z") + commentClock * 1000).toISOString(),
-    isBot: false,
-    ...overrides,
-  };
-};
-
-const cursorComments = (state: Record<string, unknown>): IssueComment[] =>
-  Object.entries(state).map(([runId, cursor]) => cursorComment(runId, cursor));
 
 const CORRUPT_STATE_BODY = 'State store.\n\n<!-- merit-scout-state: {"change-batch":1,} -->';
 
@@ -78,45 +60,100 @@ const FILES_BY_SHA: Record<string, string[]> = {
   c3: ["docs/README.md"],
 };
 
+/**
+ * The `scout-state` branch and the state issue as GitHub holds them, shared by every fake session
+ * so two sessions race against one repository. A branch update succeeds only as a fast-forward.
+ */
+type FakeRepo = {
+  /** The legacy marker in the state issue's body. */
+  body: string;
+  /** The branch head, or null while the branch does not exist. */
+  head: string | null;
+  commits: Map<string, { content: string; parent: string | null }>;
+  /** Runs once, just before the next branch update is judged, so a test can land a competing write. */
+  interleave?: () => void;
+  /** Runs before every branch update is judged. */
+  interleaveAlways?: () => void;
+  /** Makes the next call to the named operation fail with a server error. */
+  failNext?: "createCommitWithFile" | "createBranch" | "fastForwardBranch";
+};
+
+let commitCount = 0;
+
+const landCommit = (repo: FakeRepo, state: ScoutState) => {
+  commitCount += 1;
+  const sha = `landed-${commitCount}`;
+  repo.commits.set(sha, { content: formatScoutStateFile(state), parent: repo.head });
+  repo.head = sha;
+};
+
+const createRepo = ({
+  body = stateBody({}),
+  state,
+}: { body?: string; state?: ScoutState } = {}): FakeRepo => {
+  const repo: FakeRepo = { body, head: null, commits: new Map() };
+  if (state) {
+    landCommit(repo, state);
+  }
+  return repo;
+};
+
+/** The state a reader of the repository sees now. */
+const stateOf = (repo: FakeRepo): ScoutState => {
+  if (repo.head === null) {
+    const legacy = parseScoutState(repo.body);
+    return legacy.kind === "parsed" ? legacy.state : {};
+  }
+  return parseScoutStateFile(repo.commits.get(repo.head)?.content ?? "");
+};
+
+/** A write by some other session that lands after a session read but before it writes. */
+const competingWrite = (repo: FakeRepo, runId = "records") => {
+  landCommit(repo, {
+    ...stateOf(repo),
+    [runId]: { lastRunAt: new Date(Date.now() + commitCount).toISOString() },
+  });
+};
+
+const serverError = () => new Error("gh: Server Error (HTTP 500)");
+
 /** Fake ports that record each outside call in order. */
 const createFakePorts = ({
-  body = stateBody({}),
-  comments = [],
-  store = { body, comments: [...comments] },
+  body,
+  state,
+  repo = createRepo({ body, state }),
   checkout = { headSha: "tip1234567", changedPaths: [], hiddenPaths: [] },
   issues = [],
-  lostWrites = 0,
-  failDeletes = false,
 }: {
-  /** How many leading comment writes a concurrent writer undoes, so the issue keeps its earlier comments. */
-  lostWrites?: number;
-  /** Makes every comment deletion fail, as when the token may not delete. */
-  failDeletes?: boolean;
-  /** The legacy body marker of the state issue. */
+  /** The legacy marker of the state issue. */
   body?: string;
-  /** The comments on the state issue. */
-  comments?: IssueComment[];
-  /** The issue itself, to run two sessions against the same state. */
-  store?: { body: string; comments: IssueComment[] };
+  /** The state to start the `scout-state` branch with; without it the branch does not exist. */
+  state?: ScoutState;
+  /** The repository itself, to run two sessions against the same state. */
+  repo?: FakeRepo;
   checkout?: CheckoutState;
   issues?: IssueListItem[];
 } = {}) => {
   const calls: string[] = [];
-  const writes: string[] = [];
-  let lost = lostWrites;
+  /** The writes of this session that moved the branch. */
+  const writes: ScoutState[] = [];
+  const pauses: number[] = [];
   const warnings: string[] = [];
-
-  const takeLoss = () => {
-    if (lost > 0) {
-      lost -= 1;
-      return true;
-    }
-    return false;
-  };
 
   const record = <T>(call: string, value: T): T => {
     calls.push(call);
     return value;
+  };
+
+  const judge = (operation: NonNullable<FakeRepo["failNext"]>) => {
+    const interleave = repo.interleave;
+    repo.interleave = undefined;
+    interleave?.();
+    repo.interleaveAlways?.();
+    if (repo.failNext === operation) {
+      repo.failNext = undefined;
+      throw serverError();
+    }
   };
 
   const ports: ScoutPorts = {
@@ -146,37 +183,41 @@ const createFakePorts = ({
           number,
           state: "OPEN",
           title: SCOUT_STATE_ISSUE_TITLE,
-          body: store.body,
+          body: repo.body,
         }),
       listIssues: (query) => record(`issues.listIssues ${describeQuery(query)}`, issues),
-      listComments: () => record("issues.listComments", [...store.comments]),
-      createComment: (_number, nextBody) => {
-        calls.push("issues.createComment");
-        writes.push(`create ${nextBody}`);
-        const created = cursorComment("created", {});
-        const comment = { ...created, body: nextBody };
-        if (!takeLoss()) {
-          store.comments.push(comment);
-        }
-        return comment;
+    },
+    stateBranch: {
+      getBranchHead: () => record("branch.getBranchHead", repo.head),
+      readFileAtCommit: ({ commitSha }) =>
+        record("branch.readFileAtCommit", repo.commits.get(commitSha)?.content ?? null),
+      createCommitWithFile: ({ content, parent }) => {
+        calls.push("branch.createCommitWithFile");
+        judge("createCommitWithFile");
+        commitCount += 1;
+        const sha = `commit-${commitCount}`;
+        repo.commits.set(sha, { content, parent });
+        return sha;
       },
-      updateComment: (id, nextBody) => {
-        calls.push("issues.updateComment");
-        writes.push(`update ${id} ${nextBody}`);
-        const target = store.comments.find((comment) => comment.id === id);
-        if (!target) {
-          throw new Error("HTTP 404: Not Found");
+      createBranch: (_branch, sha) => {
+        calls.push("branch.createBranch");
+        judge("createBranch");
+        if (repo.head !== null) {
+          return "exists";
         }
-        if (!takeLoss()) {
-          target.body = nextBody;
-        }
+        repo.head = sha;
+        writes.push(parseScoutStateFile(repo.commits.get(sha)?.content ?? ""));
+        return "created";
       },
-      deleteComment: (id) => {
-        calls.push("issues.deleteComment");
-        if (failDeletes) {
-          throw new Error("HTTP 403");
+      fastForwardBranch: (_branch, sha) => {
+        calls.push("branch.fastForwardBranch");
+        judge("fastForwardBranch");
+        if (repo.commits.get(sha)?.parent !== repo.head) {
+          return "rejected";
         }
-        store.comments = store.comments.filter((comment) => comment.id !== id);
+        repo.head = sha;
+        writes.push(parseScoutStateFile(repo.commits.get(sha)?.content ?? ""));
+        return "updated";
       },
     },
     fallow: {
@@ -208,6 +249,9 @@ const createFakePorts = ({
     },
     readFile: (repoPath) => record(`readFile ${repoPath}`, ""),
     now: () => new Date(NOW),
+    pause: (attempt) => {
+      pauses.push(attempt);
+    },
     warn: (message) => {
       warnings.push(message);
     },
@@ -216,10 +260,11 @@ const createFakePorts = ({
     ports,
     calls,
     writes,
+    pauses,
     warnings,
-    store,
-    /** The cursors a reader of the issue sees now. */
-    state: () => snapshotScoutState(store.body, store.comments).state,
+    repo,
+    /** The cursors a reader of the repository sees now. */
+    state: () => stateOf(repo),
   };
 };
 
@@ -258,8 +303,8 @@ describe("listing due runs", () => {
 
     const lines = (index: number) => 3000 + (areas.length - index) * 100;
 
-    const crowd = (state?: Record<string, unknown>) => {
-      const fake = createFakePorts(state === undefined ? {} : { comments: cursorComments(state) });
+    const crowd = (state?: ScoutState) => {
+      const fake = createFakePorts(state === undefined ? {} : { state });
       fake.ports.git.trackedFiles = () => areas.map((area) => `${area}/file.ts`);
       fake.ports.git.churnSince = () =>
         areas.map((area, index) => ({
@@ -430,7 +475,7 @@ describe("building scout context", () => {
 
   test("resumes a run from the cursor on the state issue", () => {
     const { ports } = createFakePorts({
-      comments: cursorComments({ "change-batch": batchCursor }),
+      state: { "change-batch": batchCursor },
     });
     expect(buildContext(ports, "change-batch")).toMatchObject({ cursor: batchCursor });
   });
@@ -538,11 +583,14 @@ describe("building scout context", () => {
   });
 });
 
+const hoursAgo = (hours: number) =>
+  new Date(Date.parse(NOW) - hours * 60 * 60 * 1000).toISOString();
+
+const TIMED_OUT = hoursAgo(SCOUT_RUN_POLICY.check.startedRunTimeoutHours);
+
 describe("advancing a run", () => {
   const RUN = "area:tooling/agents";
   const options = { runId: RUN, commitSha: "HEAD", claim: CLAIM };
-
-  const startedArea = () => startedComments([RUN]);
 
   const advancedCursor = {
     lastCommitSha: "resolved1234567",
@@ -550,47 +598,30 @@ describe("advancing a run", () => {
     lastRunAt: NOW,
   };
 
-  test("edits only the run's own comment and keeps sibling run cursors", () => {
-    const comments = startedComments([RUN], { "change-batch": batchCursor });
-    const fake = createFakePorts({ comments });
-    const runComment = comments.find((comment) => comment.body.includes(`"run":"${RUN}"`));
+  test("replaces only the run's cursor in one commit and keeps sibling run cursors", () => {
+    const fake = createFakePorts({ state: startedState([RUN], { "change-batch": batchCursor }) });
     expect(advanceRun(fake.ports, options)).toEqual({
       status: "advanced",
       run: RUN,
       cursor: advancedCursor,
     });
     expect(fake.writes).toHaveLength(1);
-    expect(fake.writes[0]).toMatch(new RegExp(`^update ${runComment?.id} `));
     expect(fake.state()).toEqual({ "change-batch": batchCursor, [RUN]: advancedCursor });
-    expect(fake.store.comments).toHaveLength(2);
   });
 
   test("records the pull request for the records run and carries it forward", () => {
-    const fake = createFakePorts({ comments: startedComments(["records"]) });
+    const fake = createFakePorts({ state: startedState(["records"]) });
     advanceRun(fake.ports, { runId: "records", commitSha: "HEAD", claim: CLAIM, prNumber: 250 });
     expect(fake.state()).toMatchObject({ records: { lastPrNumber: 250 } });
 
     const again = createFakePorts({
-      comments: startedComments(["records"], { records: { lastPrNumber: 250, lastRunAt: NOW } }),
+      state: startedState(["records"], { records: { lastPrNumber: 250, lastRunAt: NOW } }),
     });
     advanceRun(again.ports, { runId: "records", commitSha: "HEAD", claim: CLAIM });
     expect(again.state()).toMatchObject({ records: { lastPrNumber: 250 } });
   });
 
-  test("writes the advance again when a concurrent writer undid the first write", () => {
-    const fake = createFakePorts({ comments: startedArea(), lostWrites: 1 });
-    expect(advanceRun(fake.ports, options)).toMatchObject({ status: "advanced" });
-    expect(fake.writes).toHaveLength(2);
-    expect(fake.state()[RUN]).toMatchObject({ lastRunAt: NOW });
-  });
-
-  test("fails when the advance does not hold after the second write", () => {
-    const fake = createFakePorts({ comments: startedArea(), lostWrites: 2 });
-    expect(() => advanceRun(fake.ports, options)).toThrow(/#219 did not keep the written cursors/);
-    expect(fake.writes).toHaveLength(2);
-  });
-
-  test("refuses --pr for any run but records before touching the state issue", () => {
+  test("refuses --pr for any run but records before touching the state", () => {
     const { ports, calls } = createFakePorts();
     expect(() => advanceRun(ports, { ...options, prNumber: 5 })).toThrow(
       '--pr applies only to the "records" run (got "area:tooling/agents").',
@@ -606,7 +637,7 @@ describe("advancing a run", () => {
     expect(writes).toEqual([]);
   });
 
-  test("refuses an unknown run id before touching the state issue", () => {
+  test("refuses an unknown run id before touching the state", () => {
     const { ports, calls } = createFakePorts();
     expect(() => advanceRun(ports, { runId: "docs", commitSha: "HEAD", claim: CLAIM })).toThrow(
       /Unknown run id "docs"/,
@@ -614,58 +645,20 @@ describe("advancing a run", () => {
     expect(calls).toEqual([]);
   });
 
-  describe("different runs", () => {
-    test("both cursors survive when two sessions advance different runs concurrently", () => {
-      const store = {
-        body: stateBody({}),
-        comments: startedComments([RUN, "change-batch"], { "change-batch": batchCursor }),
-      };
-      const a = createFakePorts({ store });
-      const b = createFakePorts({ store });
-      // B read the issue before A wrote; A finishes entirely before B writes, as the body marker lost.
-      const bUpdate = b.ports.issues.updateComment;
-      let advancedA = false;
-      b.ports.issues.updateComment = (id, body) => {
-        if (!advancedA) {
-          advancedA = true;
-          advanceRun(a.ports, options);
-        }
-        bUpdate(id, body);
-      };
-
-      advanceRun(b.ports, { runId: "change-batch", commitSha: "HEAD", claim: CLAIM });
-
-      expect(advancedA).toBe(true);
-      expect(a.state()).toEqual({
-        [RUN]: advancedCursor,
-        "change-batch": {
-          ...advancedCursor,
-          lastRunAt: NOW,
-        },
-      });
-      expect(b.writes).toHaveLength(1);
-      expect(b.writes[0]).not.toContain(RUN);
-    });
-  });
-
   describe("claims", () => {
     const NEWER = "claim-bbbb-2222";
 
-    test("refuses a session whose claim a newer start replaced, writing nothing", () => {
-      const fake = createFakePorts({
-        comments: [
-          ...cursorComments({ [RUN]: { startedAt: STARTED_AT, claim: CLAIM } }),
-          ...cursorComments({ [RUN]: { startedAt: NOW, claim: NEWER } }),
-        ],
-      });
+    test("refuses a session whose claim a newer start replaced, creating no commit", () => {
+      const fake = createFakePorts({ state: { [RUN]: { startedAt: NOW, claim: NEWER } } });
       expect(() => advanceRun(fake.ports, options)).toThrow(
         /superseded.*different claim.*Nothing was written/,
       );
+      expect(fake.calls).not.toContain("branch.createCommitWithFile");
       expect(fake.writes).toEqual([]);
     });
 
     test("refuses a session after a newer session already advanced the run", () => {
-      const fake = createFakePorts({ comments: cursorComments({ [RUN]: advancedCursor }) });
+      const fake = createFakePorts({ state: { [RUN]: advancedCursor } });
       expect(() => advanceRun(fake.ports, options)).toThrow(/superseded.*no claim/);
       expect(fake.writes).toEqual([]);
     });
@@ -673,195 +666,69 @@ describe("advancing a run", () => {
     test("refuses a run that was never started", () => {
       const fake = createFakePorts();
       expect(() => advanceRun(fake.ports, options)).toThrow(/superseded/);
+      expect(fake.calls).not.toContain("branch.createBranch");
       expect(fake.writes).toEqual([]);
     });
 
-    test("advances with the matching claim and clears the claim with startedAt", () => {
-      const fake = createFakePorts({ comments: startedArea() });
+    test("clears the claim and startedAt when it advances", () => {
+      const fake = createFakePorts({ state: startedState([RUN]) });
       advanceRun(fake.ports, options);
-      expect(fake.writes).toHaveLength(1);
-      expect(fake.writes[0]).not.toContain("claim");
-      expect(fake.writes[0]).not.toContain("startedAt");
+      expect(fake.state()[RUN]).not.toHaveProperty("claim");
+      expect(fake.state()[RUN]).not.toHaveProperty("startedAt");
+    });
+
+    test("writes nothing when a newer start lands between the advance's read and its write", () => {
+      const repo = createRepo({ state: { [RUN]: { startedAt: TIMED_OUT, claim: CLAIM } } });
+      const advancer = createFakePorts({ repo });
+      const starter = createFakePorts({ repo });
+      repo.interleave = () => start(starter.ports, [RUN], () => "claim-from-B");
+
+      expect(() => advanceRun(advancer.ports, options)).toThrow(
+        /superseded.*different claim.*Nothing was written/,
+      );
+
+      expect(advancer.writes).toEqual([]);
+      expect(starter.writes).toHaveLength(1);
+      expect(stateOf(repo)[RUN]).toEqual({ startedAt: NOW, claim: "claim-from-B" });
+      expect(advancer.pauses).toEqual([1]);
     });
 
     test("does not let the first of two overlapping checks advance after the second started the run again", () => {
-      const first = createFakePorts();
-      start(first.ports, [RUN], () => "claim-from-A");
-      // The second check read the issue before the first wrote, so it starts the run again.
-      const second = createFakePorts({ store: first.store });
-      const realList = second.ports.issues.listComments;
-      let stale = true;
-      second.ports.issues.listComments = (number) => {
-        if (stale) {
-          stale = false;
-          return [];
-        }
-        return realList(number);
-      };
-      expect(start(second.ports, [RUN], () => "claim-from-B").runs).toEqual([
-        { id: RUN, claim: "claim-from-B" },
-      ]);
-
-      const a = createFakePorts({ store: first.store });
-      expect(() => advanceRun(a.ports, { ...options, claim: "claim-from-A" })).toThrow(
-        /superseded/,
-      );
-      expect(a.writes).toEqual([]);
-
-      const b = createFakePorts({ store: first.store });
-      expect(advanceRun(b.ports, { ...options, claim: "claim-from-B" })).toMatchObject({
-        status: "advanced",
-      });
-    });
-
-    describe("a start landing after the advance checked its claim", () => {
-      const NEWEST = "claim-from-B";
-
-      const timedOut = () => {
-        const hours = SCOUT_RUN_POLICY.check.startedRunTimeoutHours;
-        return new Date(Date.parse(NOW) - hours * 60 * 60 * 1000).toISOString();
-      };
-
-      const raceAdvanceAgainstStart = (starter: { failDeletes: boolean }) => {
-        const store = {
-          body: stateBody({}),
-          comments: cursorComments({ [RUN]: { startedAt: timedOut(), claim: CLAIM } }),
-        };
-        const advancer = createFakePorts({ store });
-        const starting = createFakePorts({ store, failDeletes: starter.failDeletes });
-        const write = advancer.ports.issues.updateComment;
-        let started = false;
-        advancer.ports.issues.updateComment = (id, body) => {
-          if (!started) {
-            started = true;
-            start(starting.ports, [RUN], () => NEWEST);
-          }
-          write(id, body);
-        };
-        return { advancer, starting, started: () => started };
-      };
-
-      test("leaves the new claim as the run's state when the older comment is still there", () => {
-        const { advancer, starting, started } = raceAdvanceAgainstStart({ failDeletes: true });
-        expect(() => advanceRun(advancer.ports, options)).toThrow(/superseded/);
-        expect(started()).toBe(true);
-        // The advance wrote the old comment, which readers ignore; the new claim stands.
-        expect(advancer.writes[0]).toMatch(/^update /);
-        expect(starting.state()[RUN]).toEqual({ startedAt: NOW, claim: NEWEST });
-        expect(advancer.writes).toHaveLength(1);
+      const repo = createRepo({ state: { [RUN]: { startedAt: TIMED_OUT } } });
+      const first = createFakePorts({ repo });
+      const second = createFakePorts({ repo });
+      // The first check read the run as timed out; the second restarts it before the first writes.
+      repo.interleave = () => start(second.ports, [RUN], () => "claim-from-B");
+      expect(start(first.ports, [RUN], () => "claim-from-A")).toMatchObject({
+        runs: [],
+        alreadyStarted: [RUN],
       });
 
-      test("fails as superseded when the start already deleted the older comment", () => {
-        const { advancer, starting } = raceAdvanceAgainstStart({ failDeletes: false });
-        expect(() => advanceRun(advancer.ports, options)).toThrow(/superseded/);
-        expect(starting.state()[RUN]).toEqual({ startedAt: NOW, claim: NEWEST });
-        expect(starting.store.comments).toHaveLength(1);
-      });
-    });
-
-    test("deletes a comment it created for a legacy run when another session wrote the run meanwhile", () => {
-      const store = {
-        body: stateBody({ [RUN]: { startedAt: STARTED_AT, claim: CLAIM } }),
-        comments: [] as IssueComment[],
-      };
-      const advancer = createFakePorts({ store });
-      const starting = createFakePorts({ store });
-      const create = advancer.ports.issues.createComment;
-      let started = false;
-      advancer.ports.issues.createComment = (number, body) => {
-        if (!started) {
-          started = true;
-          start(starting.ports, [RUN], () => "claim-from-B");
-        }
-        return create(number, body);
-      };
-      // The start timed out in this scenario's clock, so it may restart the run.
-      starting.ports.now = () => new Date(Date.parse(NOW) + 24 * 60 * 60 * 1000);
-      expect(() => advanceRun(advancer.ports, options)).toThrow(/superseded|another session/);
-      expect(starting.state()[RUN]).toMatchObject({ claim: "claim-from-B" });
+      expect(() =>
+        advanceRun(createFakePorts({ repo }).ports, { ...options, claim: "claim-from-A" }),
+      ).toThrow(/superseded/);
+      expect(
+        advanceRun(createFakePorts({ repo }).ports, { ...options, claim: "claim-from-B" }),
+      ).toMatchObject({ status: "advanced" });
     });
   });
 
-  describe("cursor comments", () => {
-    test("resolves duplicate cursor comments to the latest created and warns", () => {
-      const older = cursorComment(RUN, { lastRunAt: "2026-11-20T00:00:00Z" }, { id: 7 });
-      const newer = cursorComment(RUN, { lastRunAt: "2026-11-25T00:00:00Z" }, { id: 3 });
-      const { ports, warnings } = createFakePorts({ comments: [newer, older] });
-      expect(buildContext(ports, RUN)).toMatchObject({
-        cursor: { lastRunAt: "2026-11-25T00:00:00Z" },
-      });
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toMatch(/run "area:tooling\/agents" has more than one cursor comment/);
+  test("advances two different runs concurrently without losing either", () => {
+    const repo = createRepo({
+      state: startedState([RUN, "change-batch"], { "change-batch": batchCursor }),
     });
+    const a = createFakePorts({ repo });
+    const b = createFakePorts({ repo });
+    // B read the state before A wrote; A finishes entirely before B's write is judged.
+    repo.interleave = () => advanceRun(a.ports, options);
 
-    test("breaks a creation-time tie by the higher comment id", () => {
-      const createdAt = "2026-11-25T00:00:00.000Z";
-      const low = cursorComment(RUN, { lastRunAt: "2026-11-20T00:00:00Z" }, { id: 4, createdAt });
-      const high = cursorComment(RUN, { lastRunAt: "2026-11-25T00:00:00Z" }, { id: 9, createdAt });
-      const { ports } = createFakePorts({ comments: [high, low] });
-      expect(buildContext(ports, RUN)).toMatchObject({
-        cursor: { lastRunAt: "2026-11-25T00:00:00Z" },
-      });
+    advanceRun(b.ports, { runId: "change-batch", commitSha: "HEAD", claim: CLAIM });
+
+    expect(stateOf(repo)).toEqual({
+      [RUN]: advancedCursor,
+      "change-batch": { ...batchCursor, ...advancedCursor },
     });
-
-    test("ignores cursor comments from untrusted authors", () => {
-      const forged = cursorComment(
-        RUN,
-        { startedAt: NOW, claim: CLAIM },
-        { authorAssociation: "NONE" },
-      );
-      const fake = createFakePorts({ comments: [forged] });
-      expect(() => advanceRun(fake.ports, options)).toThrow(/superseded/);
-      expect(fake.writes).toEqual([]);
-      expect(fake.warnings).toEqual([]);
-
-      // A trusted claim would put the run in flight and hide it; the forged one does not.
-      const report = buildDue(fake.ports);
-      expect(report.status === "due" ? report.runs.map((run) => run.id) : []).toContain(RUN);
-    });
-  });
-
-  describe("legacy body marker", () => {
-    const legacyStarted = (extra: Record<string, unknown> = {}) =>
-      stateBody(startedState(["change-batch"], extra));
-
-    test("is the starting state: the first advance writes only that run's comment and leaves the body", () => {
-      const body = legacyStarted({
-        docs: batchCursor,
-        "verification-flakes": { lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" },
-      });
-      const fake = createFakePorts({ body });
-      advanceRun(fake.ports, { runId: "change-batch", commitSha: "HEAD", claim: CLAIM });
-      expect(fake.store.body).toBe(body);
-      expect(fake.writes).toHaveLength(1);
-      expect(fake.writes[0]).toMatch(/^create [\s\S]*"run":"change-batch"/);
-      expect(fake.state()).toMatchObject({
-        "change-batch": advancedCursor,
-        records: { lastPrNumber: 223 },
-      });
-    });
-
-    test("is read only for runs without a comment", () => {
-      const fake = createFakePorts({
-        body: legacyStarted({ "area:docs": batchCursor }),
-        comments: cursorComments({ "change-batch": { ...batchCursor, lastRunAt: NOW } }),
-      });
-      expect(fake.state()).toEqual({
-        "change-batch": { ...batchCursor, lastRunAt: NOW },
-        "area:docs": batchCursor,
-      });
-    });
-
-    test("refuses to advance a run that has no comment while the marker is corrupt", () => {
-      const { ports, writes } = createFakePorts({ body: CORRUPT_STATE_BODY });
-      expect(() => advanceRun(ports, options)).toThrow(/Refusing to advance.*#219.*corrupt/);
-      expect(writes).toEqual([]);
-    });
-
-    test("advances a run that has a comment even while the marker is corrupt", () => {
-      const fake = createFakePorts({ body: CORRUPT_STATE_BODY, comments: startedArea() });
-      expect(advanceRun(fake.ports, options)).toMatchObject({ status: "advanced" });
-    });
+    expect(b.pauses).toEqual([1]);
   });
 
   describe("area validation", () => {
@@ -872,7 +739,7 @@ describe("advancing a run", () => {
 
     test("accepts an area that exists at the audited commit though the scan tip dropped it", () => {
       const runId = "area:capabilities/old";
-      const { ports, writes } = createFakePorts({ comments: startedComments([runId]) });
+      const { ports, writes } = createFakePorts({ state: startedState([runId]) });
       ports.git.trackedFiles = filesAt([...TRACKED, "capabilities/old/src/a.ts"]);
       expect(advanceRun(ports, { runId, commitSha: "HEAD", claim: CLAIM })).toMatchObject({
         status: "advanced",
@@ -881,7 +748,7 @@ describe("advancing a run", () => {
     });
 
     test("refuses an area absent at the audited commit though the scan tip has it", () => {
-      const { ports, writes } = createFakePorts({ comments: startedArea() });
+      const { ports, writes } = createFakePorts({ state: startedState([RUN]) });
       ports.git.trackedFiles = filesAt(["docs/guides/testing.md"]);
       expect(() => advanceRun(ports, options)).toThrow(
         /Unknown area run "area:tooling\/agents"\. Valid areas: docs\./,
@@ -895,9 +762,8 @@ describe("starting runs", () => {
   const startedAt = NOW;
   const AREA = "area:tooling/agents";
 
-  test("creates one comment per run that holds only startedAt and a claim, leaving siblings alone", () => {
-    const comments = cursorComments({ "change-batch": batchCursor });
-    const { ports, writes, state, store } = createFakePorts({ comments });
+  test("commits one state holding only startedAt and a claim per run, leaving siblings alone", () => {
+    const { ports, writes, state } = createFakePorts({ state: { "change-batch": batchCursor } });
     expect(start(ports, [AREA, "records"])).toEqual({
       status: "started",
       runs: [
@@ -906,79 +772,60 @@ describe("starting runs", () => {
       ],
       startedAt,
     });
-    expect(writes).toHaveLength(2);
-    expect(writes.every((write) => write.startsWith("create "))).toBe(true);
+    expect(writes).toHaveLength(1);
     expect(state()).toEqual({
       "change-batch": batchCursor,
       [AREA]: { startedAt, claim: "claim-0001" },
       records: { startedAt, claim: "claim-0002" },
     });
-    expect(store.comments[0]).toBe(comments[0]);
   });
 
-  test("copies the fields of an existing cursor into a new comment and deletes the older one", () => {
-    const comments = cursorComments({ "change-batch": { ...batchCursor, lastPrNumber: 4 } });
-    const { ports, writes, state, store } = createFakePorts({ comments });
+  test("keeps every field of an existing cursor beside the new claim", () => {
+    const { ports, state } = createFakePorts({
+      state: { "change-batch": { ...batchCursor, lastPrNumber: 4 } },
+    });
     start(ports, ["change-batch"]);
-    expect(writes).toHaveLength(1);
-    expect(writes[0]).toMatch(/^create /);
     expect(state()).toEqual({
       "change-batch": { ...batchCursor, lastPrNumber: 4, startedAt, claim: "claim-0001" },
     });
-    expect(store.comments).toHaveLength(1);
-    expect(store.comments[0]).not.toBe(comments[0]);
   });
 
-  test("never edits a comment", () => {
-    const { ports, calls } = createFakePorts({
-      comments: cursorComments({ "change-batch": batchCursor, records: batchCursor }),
-    });
-    start(ports, ["change-batch", "records"]);
-    expect(calls).not.toContain("issues.updateComment");
-  });
-
-  test("starts a run again after it timed out, replacing its claim as the latest comment", () => {
-    const hours = SCOUT_RUN_POLICY.check.startedRunTimeoutHours;
-    const old = new Date(Date.parse(NOW) - hours * 60 * 60 * 1000).toISOString();
+  test("starts a run again after it timed out, replacing its claim", () => {
     const { ports, state } = createFakePorts({
-      comments: cursorComments({ records: { startedAt: old, claim: CLAIM } }),
+      state: { records: { startedAt: TIMED_OUT, claim: CLAIM } },
     });
     start(ports, ["records"]);
     expect(state()).toMatchObject({ records: { startedAt, claim: "claim-0001" } });
   });
 
-  test("still starts when deleting the older comment fails, and later reads warn about the extra", () => {
-    const hours = SCOUT_RUN_POLICY.check.startedRunTimeoutHours;
-    const old = new Date(Date.parse(NOW) - hours * 60 * 60 * 1000).toISOString();
-    const fake = createFakePorts({
-      comments: cursorComments({ records: { startedAt: old, claim: CLAIM } }),
-      failDeletes: true,
-    });
-    expect(start(fake.ports, ["records"])).toMatchObject({ runs: [{ id: "records" }] });
-    expect(fake.calls).toContain("issues.deleteComment");
-    expect(fake.store.comments).toHaveLength(2);
-    expect(fake.state()).toMatchObject({ records: { startedAt, claim: "claim-0001" } });
-
-    const reader = createFakePorts({ store: fake.store });
-    buildDue(reader.ports);
-    expect(reader.warnings).toHaveLength(1);
-    expect(reader.warnings[0]).toMatch(/run "records" has more than one cursor comment/);
-  });
-
   test("lists the run again after advance clears startedAt", () => {
     const started = createFakePorts();
     start(started.ports, [AREA]);
-    expect(buildDue(createFakePorts({ store: started.store }).ports)).toMatchObject({
+    expect(buildDue(createFakePorts({ repo: started.repo }).ports)).toMatchObject({
       status: "idle",
     });
 
-    const advanced = createFakePorts({ store: started.store });
+    const advanced = createFakePorts({ repo: started.repo });
     advanceRun(advanced.ports, { runId: AREA, commitSha: "HEAD", claim: "claim-0001" });
     expect(advanced.state()[AREA]).toEqual({
       lastCommitSha: "resolved1234567",
       lastCommitDate: "2026-11-25T10:00:00Z",
       lastRunAt: NOW,
     });
+
+    // Due again only on activity after the advanced commit, not on the history it audited.
+    const later = createFakePorts({ repo: started.repo });
+    const audited = later.ports.git.churnSince;
+    later.ports.git.churnSince = (query) =>
+      query.cursor?.lastCommitSha === "resolved1234567" ? [] : audited(query);
+    expect(buildDue(later.ports)).toMatchObject({ status: "idle" });
+    later.ports.git.churnSince = (query) =>
+      query.cursor?.lastCommitSha === "resolved1234567"
+        ? [{ path: "tooling/agents/scout.ts", additions: 3100, deletions: 0 }]
+        : [];
+    const due = buildDue(later.ports);
+    expect(due.status).toBe("due");
+    expect(due.status === "due" ? due.runs.map((run) => run.id) : []).toContain(AREA);
   });
 
   test("collapses duplicate run ids into one start", () => {
@@ -991,9 +838,8 @@ describe("starting runs", () => {
   });
 
   test("does not restart a run started an hour ago and reports it", () => {
-    const earlier = "2026-11-28T11:00:00.000Z";
     const { ports, writes, state } = createFakePorts({
-      comments: cursorComments({ records: { startedAt: earlier, claim: CLAIM } }),
+      state: { records: { startedAt: STARTED_AT, claim: CLAIM } },
     });
     expect(start(ports, ["records", "change-batch"])).toEqual({
       status: "started",
@@ -1003,15 +849,14 @@ describe("starting runs", () => {
     });
     expect(writes).toHaveLength(1);
     expect(state()).toMatchObject({
-      records: { startedAt: earlier, claim: CLAIM },
+      records: { startedAt: STARTED_AT, claim: CLAIM },
       "change-batch": { startedAt, claim: "claim-0002" },
     });
   });
 
   test("writes nothing when every requested run is already in flight", () => {
-    const earlier = "2026-11-28T11:00:00.000Z";
-    const { ports, writes } = createFakePorts({
-      comments: cursorComments({ records: { startedAt: earlier, claim: CLAIM } }),
+    const { ports, calls } = createFakePorts({
+      state: { records: { startedAt: STARTED_AT, claim: CLAIM } },
     });
     expect(start(ports, ["records"])).toEqual({
       status: "started",
@@ -1019,60 +864,17 @@ describe("starting runs", () => {
       alreadyStarted: ["records"],
       startedAt,
     });
-    expect(writes).toEqual([]);
-  });
-
-  test("starts a run whose earlier start timed out", () => {
-    const hours = SCOUT_RUN_POLICY.check.startedRunTimeoutHours;
-    const old = new Date(Date.parse(NOW) - hours * 60 * 60 * 1000).toISOString();
-    const { ports } = createFakePorts({
-      comments: cursorComments({ records: { startedAt: old } }),
-    });
-    expect(start(ports, ["records"])).toMatchObject({ runs: [{ id: "records" }] });
+    expect(calls).not.toContain("branch.createCommitWithFile");
   });
 
   test("keeps a run in flight when its start predates a stored lastRunAt", () => {
-    const { ports, writes } = createFakePorts({
-      comments: cursorComments({
-        records: { lastRunAt: NOW, startedAt: STARTED_AT, claim: CLAIM },
-      }),
+    const { ports } = createFakePorts({
+      state: { records: { lastRunAt: NOW, startedAt: STARTED_AT, claim: CLAIM } },
     });
     expect(start(ports, ["records"])).toMatchObject({ runs: [], alreadyStarted: ["records"] });
-    expect(writes).toEqual([]);
   });
 
-  test("refuses to put more runs in flight than the limit allows, before writing", () => {
-    const { maxRunsInFlight } = SCOUT_RUN_POLICY.check;
-    const inFlight = Object.fromEntries(
-      Array.from({ length: maxRunsInFlight }, (_, index) => [`area:gone${index}`, { startedAt }]),
-    );
-    const { ports, writes } = createFakePorts({ comments: cursorComments(inFlight) });
-    expect(() => start(ports, ["records"])).toThrow(
-      /Refusing to start 1 run\(s\).*already in flight/,
-    );
-    expect(writes).toEqual([]);
-  });
-
-  test("starts again when a concurrent writer undid the first write", () => {
-    const { ports, writes, state } = createFakePorts({
-      comments: cursorComments({ "change-batch": batchCursor }),
-      lostWrites: 1,
-    });
-    expect(start(ports, ["records"])).toMatchObject({ runs: [{ id: "records" }] });
-    expect(writes).toHaveLength(2);
-    expect(state()).toMatchObject({
-      "change-batch": batchCursor,
-      records: { startedAt, claim: "claim-0001" },
-    });
-  });
-
-  test("fails when the start does not hold after the second write", () => {
-    const { ports, writes } = createFakePorts({ lostWrites: 2 });
-    expect(() => start(ports, ["records"])).toThrow(/#219 did not keep the written cursors/);
-    expect(writes).toHaveLength(2);
-  });
-
-  test("validates every run id before writing", () => {
+  test("validates every run id before reading or writing", () => {
     const unknown = createFakePorts();
     expect(() => start(unknown.ports, ["records", "docs"])).toThrow(/Unknown run id "docs"/);
     expect(unknown.calls).toEqual([]);
@@ -1087,89 +889,299 @@ describe("starting runs", () => {
   test("a started run is not listed by due, and is again after the timeout", () => {
     const fresh = createFakePorts();
     start(fresh.ports, [AREA]);
-    expect(buildDue(createFakePorts({ store: fresh.store }).ports)).toMatchObject({
+    expect(buildDue(createFakePorts({ repo: fresh.repo }).ports)).toMatchObject({
       status: "idle",
     });
 
-    const later = createFakePorts({ store: fresh.store });
+    const later = createFakePorts({ repo: fresh.repo });
     const hours = SCOUT_RUN_POLICY.check.startedRunTimeoutHours;
     later.ports.now = () => new Date(Date.parse(NOW) + hours * 60 * 60 * 1000);
     expect(buildDue(later.ports)).toMatchObject({ status: "due" });
   });
 
-  describe("legacy body marker", () => {
-    test("seeds the new comment from the legacy cursor and leaves the body unwritten", () => {
-      const body = stateBody({
-        "change-batch": { ...batchCursor, lastPrNumber: 4 },
-        docs: batchCursor,
-      });
-      const fake = createFakePorts({ body });
-      start(fake.ports, ["change-batch"]);
-      expect(fake.store.body).toBe(body);
-      expect(fake.writes).toHaveLength(1);
-      expect(fake.state()["change-batch"]).toEqual({
-        ...batchCursor,
-        lastPrNumber: 4,
-        startedAt,
-        claim: "claim-0001",
-      });
-    });
+  describe("the in-flight limit", () => {
+    const { maxRunsInFlight } = SCOUT_RUN_POLICY.check;
 
-    test("seeds records from the old verification-flakes cursor", () => {
-      const fake = createFakePorts({
-        body: stateBody({
-          "verification-flakes": { lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" },
-        }),
-      });
-      start(fake.ports, ["records"]);
-      expect(fake.state().records).toEqual({
-        lastPrNumber: 223,
-        lastRunAt: "2026-11-20T00:00:00Z",
-        startedAt,
-        claim: "claim-0001",
-      });
-    });
-
-    test("refuses to start a run that has no comment while the marker is corrupt", () => {
-      const { ports, writes } = createFakePorts({ body: CORRUPT_STATE_BODY });
-      expect(() => start(ports, ["records"])).toThrow(/Refusing to start.*#219.*corrupt/);
-      expect(writes).toEqual([]);
-    });
-
-    test("counts runs in flight from the legacy marker against the limit", () => {
-      const { maxRunsInFlight } = SCOUT_RUN_POLICY.check;
-      const inFlight = Object.fromEntries(
-        Array.from({ length: maxRunsInFlight }, (_, index) => [`area:gone${index}`, { startedAt }]),
+    const inFlightRuns = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [`area:gone${index}`, { startedAt }]),
       );
-      const { ports, writes } = createFakePorts({ body: stateBody(inFlight) });
-      expect(() => start(ports, ["records"])).toThrow(/already in flight/);
-      expect(writes).toEqual([]);
+
+    const countInFlightIn = (state: ScoutState) =>
+      Object.values(state).filter((cursor) => cursor.startedAt !== undefined).length;
+
+    test("refuses to put more runs in flight than the limit allows, before writing", () => {
+      const { ports, calls } = createFakePorts({ state: inFlightRuns(maxRunsInFlight) });
+      expect(() => start(ports, ["records"])).toThrow(
+        /Refusing to start 1 run\(s\).*already in flight/,
+      );
+      expect(calls).not.toContain("branch.createCommitWithFile");
+    });
+
+    test("two overlapping starts never put more runs in flight than the limit in total", () => {
+      const repo = createRepo();
+      const first = createFakePorts({ repo });
+      const second = createFakePorts({ repo });
+      const wanted = ["area:tooling/agents", "area:docs"];
+      const other = ["change-batch", "records"];
+      expect(wanted.length + other.length).toBeGreaterThan(maxRunsInFlight);
+      // The first check read an empty state; the second lands its runs before the first writes.
+      repo.interleave = () => start(second.ports, other, sequentialClaims("second"));
+
+      expect(() => start(first.ports, wanted, sequentialClaims("first"))).toThrow(
+        /Refusing to start 2 run\(s\): 2 already in flight/,
+      );
+
+      expect(countInFlightIn(stateOf(repo))).toBe(other.length);
+      expect(first.writes).toEqual([]);
+    });
+
+    test("starts what still fits once the racing check's runs are counted", () => {
+      const repo = createRepo({ state: inFlightRuns(maxRunsInFlight - 2) });
+      const first = createFakePorts({ repo });
+      const second = createFakePorts({ repo });
+      repo.interleave = () => start(second.ports, ["records"], sequentialClaims("second"));
+
+      expect(start(first.ports, ["change-batch"], sequentialClaims("first"))).toMatchObject({
+        runs: [{ id: "change-batch", claim: "first-0001" }],
+      });
+      expect(countInFlightIn(stateOf(repo))).toBe(maxRunsInFlight);
+    });
+  });
+
+  describe("racing writers", () => {
+    test("writes again from fresh state when another writer committed after the read", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const first = createFakePorts({ repo });
+      const second = createFakePorts({ repo });
+      repo.interleave = () => start(second.ports, ["records"], sequentialClaims("second"));
+
+      expect(start(first.ports, [AREA], sequentialClaims("first"))).toMatchObject({
+        runs: [{ id: AREA, claim: "first-0001" }],
+      });
+
+      expect(stateOf(repo)).toEqual({
+        "change-batch": batchCursor,
+        [AREA]: { startedAt, claim: "first-0001" },
+        records: { startedAt, claim: "second-0001" },
+      });
+      expect(first.calls.filter((call) => call === "branch.fastForwardBranch")).toHaveLength(2);
+      expect(first.pauses).toEqual([1]);
+    });
+
+    test("returns exactly the claims the written state holds when a racing start took a run", () => {
+      const repo = createRepo();
+      const first = createFakePorts({ repo });
+      const second = createFakePorts({ repo });
+      repo.interleave = () => start(second.ports, ["records"], sequentialClaims("second"));
+
+      const result = start(first.ports, ["records", AREA], sequentialClaims("first"));
+
+      expect(result.runs).toEqual([{ id: AREA, claim: "first-0002" }]);
+      expect(result.alreadyStarted).toEqual(["records"]);
+      expect(stateOf(repo)).toMatchObject({
+        records: { claim: "second-0001" },
+        [AREA]: { claim: "first-0002" },
+      });
+    });
+
+    test("restarting a run cannot clobber the baseline a finishing advance just wrote", () => {
+      const stale = { lastCommitSha: "oldbase1234", lastRunAt: "2026-11-01T00:00:00Z" };
+      const repo = createRepo({
+        state: { [AREA]: { ...stale, startedAt: TIMED_OUT, claim: CLAIM } },
+      });
+      const restarter = createFakePorts({ repo });
+      const finisher = createFakePorts({ repo });
+      // The restart read the run as timed out; the original session finishes before the restart writes.
+      repo.interleave = () =>
+        advanceRun(finisher.ports, { runId: AREA, commitSha: "HEAD", claim: CLAIM });
+
+      expect(start(restarter.ports, [AREA])).toMatchObject({
+        runs: [{ id: AREA, claim: "claim-0001" }],
+      });
+
+      expect(stateOf(repo)[AREA]).toEqual({
+        lastCommitSha: "resolved1234567",
+        lastCommitDate: "2026-11-25T10:00:00Z",
+        lastRunAt: NOW,
+        startedAt,
+        claim: "claim-0001",
+      });
+    });
+
+    test("retries a bounded number of times, then fails loudly without moving the branch", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const loser = createFakePorts({ repo });
+      repo.interleaveAlways = () => competingWrite(repo);
+
+      expect(() => start(loser.ports, [AREA])).toThrow(
+        new RegExp(`changed under ${MAX_STATE_WRITE_ATTEMPTS} attempts to start`),
+      );
+
+      expect(loser.writes).toEqual([]);
+      expect(loser.calls.filter((call) => call === "branch.createCommitWithFile")).toHaveLength(
+        MAX_STATE_WRITE_ATTEMPTS,
+      );
+      expect(loser.pauses).toEqual([1, 2, 3, 4]);
+      expect(stateOf(repo)).not.toHaveProperty(AREA);
+    });
+  });
+
+  describe("partial failure", () => {
+    test.each(["createCommitWithFile", "fastForwardBranch"] as const)(
+      "leaves no run claimed when %s fails, so every run is still due and startable",
+      (failing) => {
+        const repo = createRepo({ state: { "change-batch": batchCursor } });
+        const fake = createFakePorts({ repo });
+        repo.failNext = failing;
+
+        expect(() => start(fake.ports, [AREA, "records"])).toThrow(/HTTP 500/);
+
+        expect(stateOf(repo)).toEqual({ "change-batch": batchCursor });
+        expect(
+          start(createFakePorts({ repo }).ports, [AREA, "records"]).runs.map(({ id }) => id),
+        ).toEqual([AREA, "records"]);
+      },
+    );
+
+    test("leaves no claim when creating the branch fails", () => {
+      const repo = createRepo();
+      const fake = createFakePorts({ repo });
+      repo.failNext = "createBranch";
+      expect(() => start(fake.ports, ["records"])).toThrow(/HTTP 500/);
+      expect(repo.head).toBeNull();
     });
   });
 });
 
-describe("reading state for due", () => {
-  test("reads every run's cursor from one comment listing", () => {
-    const { ports, calls } = createFakePorts({
-      comments: cursorComments({ "change-batch": batchCursor, records: batchCursor }),
-    });
-    buildDue(ports);
-    expect(calls.filter((call) => call === "issues.listComments")).toHaveLength(1);
+describe("migrating from the legacy body marker", () => {
+  const legacyBody = stateBody({
+    "change-batch": batchCursor,
+    "area:tooling/agents": { startedAt: STARTED_AT, claim: CLAIM },
+    "verification-flakes": { lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" },
   });
 
-  test("falls back to the legacy body marker, including the seeded records cursor", () => {
-    const { ports } = createFakePorts({
-      body: stateBody({
-        "area:tooling/agents": { startedAt: STARTED_AT, claim: CLAIM },
-        "verification-flakes": { lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" },
-      }),
-    });
+  test("due reads the legacy body while the branch does not exist, seeding records", () => {
+    const { ports, calls } = createFakePorts({ body: legacyBody });
     ports.git.churnSince = () => [
       { path: "tooling/agents/scout.ts", additions: 9000, deletions: 0 },
     ];
     // The legacy in-flight claim keeps the area out of the list; nothing else is due.
     expect(buildDue(ports)).toEqual({ status: "idle", scanTipSha: "tip1234567" });
-    const context = buildContext(ports, "records");
-    expect(context).toMatchObject({ cursor: { lastPrNumber: 223 } });
+    expect(calls).toContain("issues.viewIssue");
+    expect(buildContext(ports, "records")).toMatchObject({ cursor: { lastPrNumber: 223 } });
+  });
+
+  test("due stops reading the legacy body once the branch exists", () => {
+    const { ports, calls } = createFakePorts({
+      body: legacyBody,
+      state: { "change-batch": { lastRunAt: NOW, lastCommitSha: "newbase1234" } },
+    });
+    ports.git.churnSince = () => [
+      { path: "tooling/agents/scout.ts", additions: 9000, deletions: 0 },
+    ];
+    // Only the legacy body marks the area in flight, so it is due again if the body is ignored.
+    expect(buildDue(ports)).toMatchObject({
+      status: "due",
+      runs: [{ id: "area:tooling/agents" }],
+    });
+    expect(calls).not.toContain("issues.viewIssue");
+    expect(buildContext(ports, "change-batch")).toMatchObject({
+      cursor: { lastCommitSha: "newbase1234" },
+    });
+  });
+
+  test("start seeds the first commit from the legacy cursors and creates the branch", () => {
+    const fake = createFakePorts({ body: legacyBody });
+    expect(start(fake.ports, ["change-batch"])).toMatchObject({
+      runs: [{ id: "change-batch", claim: "claim-0001" }],
+    });
+    expect(fake.calls).toContain("branch.createBranch");
+    expect(fake.calls).not.toContain("branch.fastForwardBranch");
+    expect(fake.state()).toEqual({
+      "change-batch": { ...batchCursor, startedAt: NOW, claim: "claim-0001" },
+      "area:tooling/agents": { startedAt: STARTED_AT, claim: CLAIM },
+      records: { lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" },
+    });
+    expect(fake.repo.body).toBe(legacyBody);
+  });
+
+  test("start counts runs the legacy marker holds in flight against the limit", () => {
+    const { maxRunsInFlight } = SCOUT_RUN_POLICY.check;
+    const inFlight = Object.fromEntries(
+      Array.from({ length: maxRunsInFlight }, (_, index) => [
+        `area:gone${index}`,
+        { startedAt: STARTED_AT },
+      ]),
+    );
+    const { ports, repo } = createFakePorts({ body: stateBody(inFlight) });
+    expect(() => start(ports, ["records"])).toThrow(/already in flight/);
+    expect(repo.head).toBeNull();
+  });
+
+  test("later writes read the branch, never the legacy body again", () => {
+    const fake = createFakePorts({ body: legacyBody });
+    start(fake.ports, ["change-batch"]);
+    const next = createFakePorts({ repo: fake.repo });
+    advanceRun(next.ports, { runId: "change-batch", commitSha: "HEAD", claim: "claim-0001" });
+    expect(next.calls).not.toContain("issues.viewIssue");
+    expect(next.calls).toContain("branch.fastForwardBranch");
+  });
+
+  test("a first write that loses the branch creation reads the winner's branch, not the body", () => {
+    const repo = createRepo({ body: legacyBody });
+    const first = createFakePorts({ repo });
+    const second = createFakePorts({ repo });
+    repo.interleave = () => start(second.ports, ["records"], sequentialClaims("second"));
+
+    start(first.ports, ["change-batch"], sequentialClaims("first"));
+
+    expect(first.calls).toContain("branch.createBranch");
+    expect(first.calls).toContain("branch.fastForwardBranch");
+    expect(stateOf(repo)).toMatchObject({
+      records: { lastPrNumber: 223, startedAt: NOW, claim: "second-0001" },
+      "change-batch": { startedAt: NOW, claim: "first-0001" },
+    });
+  });
+
+  test("refuses to start or advance while the legacy marker is corrupt and the branch is missing", () => {
+    const fake = createFakePorts({ body: CORRUPT_STATE_BODY });
+    expect(() => start(fake.ports, ["records"])).toThrow(/Refusing to start.*corrupt/);
+    expect(() =>
+      advanceRun(fake.ports, { runId: "records", commitSha: "HEAD", claim: CLAIM }),
+    ).toThrow(/Refusing to advance.*corrupt/);
+    expect(fake.repo.head).toBeNull();
+  });
+
+  test("ignores a corrupt legacy marker once the branch exists", () => {
+    const fake = createFakePorts({ body: CORRUPT_STATE_BODY, state: { records: batchCursor } });
+    expect(start(fake.ports, ["records"])).toMatchObject({ runs: [{ id: "records" }] });
+    expect(fake.warnings).toEqual([]);
+  });
+});
+
+describe("reading the state branch", () => {
+  test("reads the branch head and its file once per command", () => {
+    const { ports, calls } = createFakePorts({
+      state: { "change-batch": batchCursor, records: batchCursor },
+    });
+    buildDue(ports);
+    expect(calls.filter((call) => call === "branch.getBranchHead")).toHaveLength(1);
+    expect(calls.filter((call) => call === "branch.readFileAtCommit")).toHaveLength(1);
+  });
+
+  test("fails loudly on a corrupt state file instead of reading it as empty", () => {
+    const fake = createFakePorts({ state: {} });
+    fake.repo.commits.set("bad", { content: "{not json", parent: null });
+    fake.repo.head = "bad";
+    expect(() => buildDue(fake.ports)).toThrow(/scout-state\.json.*corrupt.*invalid JSON/);
+    expect(() => start(fake.ports, ["records"])).toThrow(/corrupt/);
+    expect(fake.writes).toEqual([]);
+  });
+
+  test("fails loudly when the branch has no state file", () => {
+    const fake = createFakePorts();
+    fake.repo.head = "empty";
+    expect(() => buildDue(fake.ports)).toThrow(/has no scout-state\.json/);
   });
 });

@@ -654,33 +654,129 @@ export const createGitHubIssueClient = (options: ClientOptions) => {
       };
     },
 
-    /** Lists every comment on an issue or pull request, oldest first. */
-    listComments: (number: number): IssueComment[] =>
-      context
-        .paginate(
-          context.endpoint(`issues/${number}/comments?per_page=${REST_PAGE_SIZE}`),
-          z.array(restIssueCommentSchema),
-        )
-        .flat()
-        .map(toIssueComment),
-
-    createComment: (number: number, body: string): IssueComment =>
-      toIssueComment(
-        restIssueCommentSchema.parse(
-          context.send("POST", context.endpoint(`issues/${number}/comments`), [`body=${body}`]),
-        ),
-      ),
-
-    /** Edits one comment by id; unlike an issue body edit, it touches no other comment. */
-    updateComment: (commentId: number, body: string) => {
-      context.send("PATCH", context.endpoint(`issues/comments/${commentId}`), [`body=${body}`]);
-    },
-
-    deleteComment: (commentId: number) => {
-      context.send("DELETE", context.endpoint(`issues/comments/${commentId}`));
-    },
-
     createIssue: (issue: { title: string; body: string; labels: readonly string[] }): string =>
       createRestIssue(context, issue),
+  };
+};
+
+/** A GitHub branch's head commit and the files a state store reads from it. */
+export type GitHubGitDataClient = ReturnType<typeof createGitHubGitDataClient>;
+
+const restRefSchema = z.object({ object: z.object({ sha: z.string() }) });
+const restShaSchema = z.object({ sha: z.string() });
+const restFileContentSchema = z.object({ content: z.string(), encoding: z.literal("base64") });
+
+/** The HTTP status `gh api` reports on stderr, such as `gh: Not Found (HTTP 404)`, or undefined. */
+const httpStatusOf = (error: unknown): number | undefined => {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+
+  const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+  const stdout = "stdout" in error && typeof error.stdout === "string" ? error.stdout : "";
+  const text = [error.message, stderr, stdout].join("\n");
+  const status = /\(HTTP (\d{3})\)/.exec(text)?.[1] ?? /\bHTTP (\d{3})\b/.exec(text)?.[1];
+  return status === undefined ? undefined : Number(status);
+};
+
+/** Runs `request`, answering null when GitHub reports 404 and rethrowing every other failure. */
+const nullOnNotFound = <T>(request: () => T): T | null => {
+  try {
+    return request();
+  } catch (error) {
+    if (httpStatusOf(error) === 404) {
+      return null;
+    }
+    throw error;
+  }
+};
+
+/** Runs `request`, answering false when GitHub refuses it as invalid (422) and rethrowing the rest. */
+const falseOnUnprocessable = (request: () => unknown): boolean => {
+  try {
+    request();
+    return true;
+  } catch (error) {
+    if (httpStatusOf(error) === 422) {
+      return false;
+    }
+    throw error;
+  }
+};
+
+const MODE_FILE = "100644";
+
+/**
+ * Reads and moves one branch through the REST Git Data API. A branch update is never forced, so
+ * GitHub accepts it only as a fast-forward of the branch's current head: the compare-and-swap that
+ * lets a writer detect that someone else committed after it read.
+ */
+export const createGitHubGitDataClient = (options: ClientOptions) => {
+  const { endpoint, api, send } = createClientContext(options);
+
+  const refEndpoint = (branch: string) => endpoint(`git/refs/heads/${branch}`);
+
+  return {
+    /** The head commit sha of `branch`, or null when the branch does not exist. */
+    getBranchHead: (branch: string): string | null => {
+      const ref = nullOnNotFound(() => api([endpoint(`git/ref/heads/${branch}`)]));
+      return ref === null ? null : restRefSchema.parse(ref).object.sha;
+    },
+
+    /** The text of `path` at `commitSha`, or null when the commit has no such file. */
+    readFileAtCommit: ({ path, commitSha }: { path: string; commitSha: string }): string | null => {
+      const file = nullOnNotFound(() => api([endpoint(`contents/${path}?ref=${commitSha}`)]));
+      return file === null
+        ? null
+        : Buffer.from(restFileContentSchema.parse(file).content, "base64").toString("utf8");
+    },
+
+    /** Commits a tree holding only `path` with `content`, on `parent` or as a root commit. */
+    createCommitWithFile: ({
+      path,
+      content,
+      message,
+      parent,
+    }: {
+      path: string;
+      content: string;
+      message: string;
+      parent: string | null;
+    }): string => {
+      const blob = restShaSchema.parse(
+        send("POST", endpoint("git/blobs"), [`content=${content}`, "encoding=utf-8"]),
+      );
+      const tree = restShaSchema.parse(
+        send("POST", endpoint("git/trees"), [
+          `tree[][path]=${path}`,
+          `tree[][mode]=${MODE_FILE}`,
+          "tree[][type]=blob",
+          `tree[][sha]=${blob.sha}`,
+        ]),
+      );
+      return restShaSchema.parse(
+        send("POST", endpoint("git/commits"), [
+          `message=${message}`,
+          `tree=${tree.sha}`,
+          ...(parent === null ? [] : [`parents[]=${parent}`]),
+        ]),
+      ).sha;
+    },
+
+    /** Points a new `branch` at `commitSha`; "exists" when another writer created it first. */
+    createBranch: (branch: string, commitSha: string): "created" | "exists" =>
+      falseOnUnprocessable(() =>
+        send("POST", endpoint("git/refs"), [`ref=refs/heads/${branch}`, `sha=${commitSha}`]),
+      )
+        ? "created"
+        : "exists",
+
+    /** Moves `branch` to `commitSha`, refused ("rejected") unless that is a fast-forward of its head. */
+    fastForwardBranch: (branch: string, commitSha: string): "updated" | "rejected" =>
+      falseOnUnprocessable(() =>
+        api([refEndpoint(branch), "-X", "PATCH", "-f", `sha=${commitSha}`, "-F", "force=false"]),
+      )
+        ? "updated"
+        : "rejected",
   };
 };
