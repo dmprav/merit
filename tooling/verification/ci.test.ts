@@ -332,13 +332,16 @@ test("a review label change reruns only the agent policy and cannot hide a faile
     }
   }
 
-  // The verify check of a label-only run carries the policy result and the last full run's verify.
+  // The verify check of a label-only run carries the policy result and the newest full run's verify.
   const verifyJob = job("verify");
   expect(verifyJob).toContain(
     `      - name: Carry the full run's outcome into a label-only run\n        if: ${labelOnly}\n`,
   );
   expect(verifyJob).toContain("POLICY_RESULT: ${{ needs.verification-record.result }}");
-  expect(verifyJob).toContain("check-runs?check_name=verify&filter=all");
+  expect(verifyJob).toContain("check-runs?filter=all");
+  // Only a run whose `changes` job ran is a full run, and an unfinished one fails the label run.
+  expect(verifyJob).toContain('select(.name == "changes" and .conclusion != "skipped")');
+  expect(verifyJob).toContain('if . == null or .status != "completed" then "pending"');
   expect(verifyJob).toContain("checks: read");
   expect(verifyJob).toContain(
     `      - name: Summarize verification outcome\n        if: ${notLabelOnly}\n`,

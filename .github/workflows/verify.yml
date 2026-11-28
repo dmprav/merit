@@ -690,9 +690,10 @@ jobs:
       checks: read
     steps:
       # A label-only run's verify check is the newest on the head, and a skipped or passing one
-      # would hide a failed full run. It carries the agent policy's result and the newest
-      # completed verify from another run; with none yet, the full run's own verify, which always
-      # runs, lands later and is newer.
+      # would hide a failed full run. It carries the agent policy's result and the verify of the
+      # newest full run on the head, the newest run whose `changes` job was not skipped; earlier
+      # label-only runs never count. Until that verify completes this one fails, and the full
+      # run's own verify, which always runs, lands later and supersedes it.
       - name: Carry the full run's outcome into a label-only run
         if: github.event.action == 'labeled' || github.event.action == 'unlabeled'
         shell: bash
@@ -700,22 +701,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          RUN_ID: ${{ github.run_id }}
           POLICY_RESULT: ${{ needs.verification-record.result }}
         run: |
           if [ "$POLICY_RESULT" != "success" ]; then
             echo "Verification failed: verification-record: $POLICY_RESULT" >&2
             exit 1
           fi
-          latest="$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=verify&filter=all&per_page=100" \
-            --jq ".check_runs[] | select(.status == \"completed\" and (.html_url | contains(\"/runs/$RUN_ID/\") | not)) | \"\\(.id) \\(.conclusion)\"" \
-            | sort -n | tail -n 1)"
-          conclusion="${latest#* }"
-          if [ -n "$latest" ] && [ "$conclusion" != "success" ]; then
-            echo "Verification failed: the last full run's verify concluded $conclusion" >&2
-            exit 1
-          fi
-          echo "Agent policy passed; the suite's outcome is ${conclusion:-not reported yet}."
+          outcome="$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs?filter=all&per_page=100" \
+            --jq '.check_runs[]' | jq -rs '
+              def run_of: .html_url | capture("/runs/(?<id>[0-9]+)/").id;
+              (map(select(.name == "changes" and .conclusion != "skipped")) | sort_by(.id) | last) as $changes
+              | if $changes == null then "missing"
+                else ($changes | run_of) as $full
+                  | map(select(.name == "verify" and run_of == $full)) | sort_by(.id) | last
+                  | if . == null or .status != "completed" then "pending" else .conclusion end
+                end')"
+          case "$outcome" in
+            success) echo "Agent policy passed, and the last full run's verify succeeded." ;;
+            missing | pending)
+              echo "Verification failed: the full run on this head has not completed ($outcome); its own verify supersedes this one when it lands." >&2
+              exit 1
+              ;;
+            *)
+              echo "Verification failed: the last full run's verify concluded $outcome" >&2
+              exit 1
+              ;;
+          esac
 
       - name: Summarize verification outcome
         if: github.event.action != 'labeled' && github.event.action != 'unlabeled'
