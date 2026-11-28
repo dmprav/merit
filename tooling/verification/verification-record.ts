@@ -70,12 +70,16 @@ export const parseNameStatusZ = (raw: string): ChangedFile[] => {
   return files;
 };
 
+// Large renames or generated files can exceed Node's default 1 MiB output buffer.
+const CHANGED_FILES_MAX_BUFFER = 32 * 1024 * 1024;
+
 /** Lists the files changed in a diff range; `-z` stops git quoting unusual paths. */
 export const readChangedFiles = (repoRoot: string, diffRange: string): ChangedFile[] =>
   parseNameStatusZ(
     execFileSync("git", ["diff", "-z", "--name-status", "-M", diffRange], {
       cwd: repoRoot,
       encoding: "utf8",
+      maxBuffer: CHANGED_FILES_MAX_BUFFER,
     }),
   );
 
