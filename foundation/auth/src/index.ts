@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const provenanceSchema = z.discriminatedUnion("interface", [
   z.object({ interface: z.literal("web") }),
-  z.object({ interface: z.literal("mcp"), clientId: z.string().min(1) }),
+  z.object({ interface: z.literal("mcp"), clientId: z.string().regex(/\S/) }),
 ]);
 
 export type Provenance = z.infer<typeof provenanceSchema>;
