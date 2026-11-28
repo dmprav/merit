@@ -156,6 +156,8 @@ type RestPullReviewComment = {
 type RestPullReview = {
   /** The review's summary text, empty when the reviewer wrote only inline comments. */
   body: string;
+  /** The reviewer's relation to the repository, such as `OWNER` or `NONE`. */
+  authorAssociation: string;
   /** When the review was submitted, or null while it is still pending. */
   submittedAt: string | null;
 };
@@ -284,6 +286,7 @@ const restPullReviewCommentSchema = z.object({
 
 const restPullReviewSchema = z.object({
   body: z.string().nullable().default(""),
+  author_association: z.string().default(""),
   submitted_at: z.string().nullable().default(null),
 });
 
@@ -536,7 +539,11 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
       z.array(restPullReviewSchema),
     )
       .flat()
-      .map((review) => ({ body: review.body ?? "", submittedAt: review.submitted_at })),
+      .map((review) => ({
+        body: review.body ?? "",
+        authorAssociation: review.author_association,
+        submittedAt: review.submitted_at,
+      })),
 
   /** Lists the paths a pull request changes, including the old path of each renamed file. */
   listPullFiles: (prNumber: number): string[] =>

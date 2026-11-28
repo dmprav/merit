@@ -497,10 +497,18 @@ const failedVerifyAtMs = (
 };
 
 /**
+ * Whether an agent session wrote a comment, review, or reply: it ends with the agent footer and a
+ * trusted repository author posted it. Anyone can type the footer, so an untrusted author's footer
+ * is outside activity, as an untrusted dispatch marker is.
+ */
+const isOwnerText = (body: string | null | undefined, authorAssociation: string): boolean =>
+  TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation) && isAgentAuthored(body);
+
+/**
  * Lists open agent pull requests whose owner looks gone. The owner's last activity is the latest of
  * the head commit, a takeover's dispatch marker, and any agent-written (footer) comment, review,
- * or review reply. A pull request is listed when, after that, the required check failed on the
- * head or someone other than an agent reviewed or commented, and the oldest such event is older
+ * or review reply from a trusted author. A pull request is listed when, after that, the required
+ * check failed on the head or anyone else reviewed or commented, and the oldest such event is older
  * than `DISPATCH_TIMEOUT_HOURS`. A pull request waiting on the maintainer, or one a takeover or
  * session already answered, is not listed. A pull request handed to a human is left alone. Reads
  * only.
@@ -519,23 +527,31 @@ export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[]
       const ownerMs = Math.max(
         headMs,
         latestDispatchMs(comments) ?? -Infinity,
-        ...comments.filter((c) => isAgentAuthored(c.body)).map((c) => Date.parse(c.createdAt)),
+        ...comments
+          .filter((c) => isOwnerText(c.body, c.authorAssociation))
+          .map((c) => Date.parse(c.createdAt)),
         ...reviews
-          .filter((r) => isAgentAuthored(r.body))
+          .filter((r) => isOwnerText(r.body, r.authorAssociation))
           .map((r) => Date.parse(r.submittedAt ?? "")),
-        ...replies.filter((r) => isAgentAuthored(r.body)).map((r) => Date.parse(r.created_at)),
+        ...replies
+          .filter((r) => isOwnerText(r.body, r.author_association))
+          .map((r) => Date.parse(r.created_at)),
       );
 
       const verifyMs = failedVerifyAtMs(client.listCommitChecks(pr.headSha), headMs);
       const outsideMs = [
         // A takeover marker is the owner's, not an outsider's, even without the footer.
         ...comments
-          .filter((c) => !isAgentAuthored(c.body) && latestDispatchMs([c]) === null)
+          .filter(
+            (c) => !isOwnerText(c.body, c.authorAssociation) && latestDispatchMs([c]) === null,
+          )
           .map((c) => Date.parse(c.createdAt)),
         ...reviews
-          .filter((r) => !isAgentAuthored(r.body))
+          .filter((r) => !isOwnerText(r.body, r.authorAssociation))
           .map((r) => Date.parse(r.submittedAt ?? "")),
-        ...replies.filter((r) => !isAgentAuthored(r.body)).map((r) => Date.parse(r.created_at)),
+        ...replies
+          .filter((r) => !isOwnerText(r.body, r.author_association))
+          .map((r) => Date.parse(r.created_at)),
       ].filter((at) => at > ownerMs);
 
       const unansweredMs = outsideMs.length > 0 ? Math.min(...outsideMs) : null;

@@ -25,7 +25,8 @@ with `create_session` in this session's environment.
    session with the prompt
    `Follow .agents/tasks/work-session.md to take over PR #<n>`. A pull request is
    listed when its owner's last activity (a commit, a takeover marker, or any
-   comment, review, or reply ending in the agent footer) is followed by a red
+   comment, review, or reply ending in the agent footer from an `OWNER`, `MEMBER`,
+   or `COLLABORATOR`; anyone else's footer counts as outside activity) is followed by a red
    `verify` or by a review or comment from anyone else, and the oldest such event
    has gone unanswered for `DISPATCH_TIMEOUT_HOURS`. A pull request waiting on the
    maintainer is not listed.

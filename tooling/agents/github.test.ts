@@ -146,6 +146,7 @@ const respondLikeGitHub = (args: readonly string[]): unknown => {
       [
         {
           user: { login: "dev" },
+          author_association: "OWNER",
           body: "Please change this.",
           submitted_at: "2026-01-01T02:00:00Z",
         },
@@ -297,8 +298,12 @@ describe("GitHub REST client", () => {
       "docs/old-name.md",
     ]);
     expect(client.listReviews(221)).toEqual([
-      { body: "Please change this.", submittedAt: "2026-01-01T02:00:00Z" },
-      { body: "", submittedAt: null },
+      {
+        body: "Please change this.",
+        authorAssociation: "OWNER",
+        submittedAt: "2026-01-01T02:00:00Z",
+      },
+      { body: "", authorAssociation: "", submittedAt: null },
     ]);
     expect(client.listReviewComments(221)).toMatchObject([
       { id: 5, user: { login: "coderabbitai" }, created_at: "2026-01-01T03:00:00Z" },

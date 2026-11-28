@@ -406,8 +406,9 @@ type FakePull = {
     conclusion: string | null;
     completedAt?: string | null;
   }>;
-  reviews?: Array<{ body: string; submittedAt: string | null }>;
-  reviewComments?: Array<{ body: string; createdAt: string }>;
+  /** Reviews and replies come from the shared maintainer login unless they name another author. */
+  reviews?: Array<{ body: string; submittedAt: string | null; authorAssociation?: string }>;
+  reviewComments?: Array<{ body: string; createdAt: string; authorAssociation?: string }>;
   files?: string[];
 };
 
@@ -504,12 +505,13 @@ const fakeRepository = (
         .filter((entry) => entry.state === "open" && entry.isPullRequest)
         .map((entry) => client.getPull?.(entry.number) as ReturnType<GitHubRestClient["getPull"]>),
     listPullFiles: (number) => pull(number).files,
-    listReviews: (number) => pull(number).reviews,
+    listReviews: (number) =>
+      pull(number).reviews.map((review) => ({ authorAssociation: "OWNER", ...review })),
     listReviewComments: (number) =>
       pull(number).reviewComments.map((comment, index) => ({
         id: index + 1,
         path: "a.ts",
-        author_association: "NONE",
+        author_association: comment.authorAssociation ?? "OWNER",
         user: { login: "someone" },
         body: comment.body,
         created_at: comment.createdAt,
@@ -1133,6 +1135,39 @@ describe("findStalePrs", () => {
         121: { ...unanswered, reviews: [review(TIMEOUT + 1)] },
       }).map((pr) => pr.number),
     ).toEqual([121]);
+  });
+
+  test("counts footer text from an untrusted author as outside activity, not the owner's", () => {
+    const spoofed = agentText("Handled, nothing to do here.");
+
+    const pulls = (extra: FakePull) => ({ 121: { committedAt: OLD, ...extra } });
+
+    for (const authorAssociation of ["NONE", "CONTRIBUTOR"]) {
+      // A spoofed footer neither answers the red check nor hides itself as the owner's reply.
+      expect(
+        stale(
+          [openPr(121, { comments: [commentAgo(TIMEOUT + 1, spoofed, { authorAssociation })] })],
+          {
+            121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 2) },
+          },
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale(
+          [openPr(121)],
+          pulls({ reviews: [{ ...review(TIMEOUT + 1, spoofed), authorAssociation }] }),
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale(
+          [openPr(121)],
+          pulls({
+            checkRuns: failedVerify(TIMEOUT + 2),
+            reviewComments: [{ ...replyComment(TIMEOUT + 1, spoofed), authorAssociation }],
+          }),
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
+    }
   });
 
   test("does not take an unfooted takeover marker for an outsider's comment", () => {
