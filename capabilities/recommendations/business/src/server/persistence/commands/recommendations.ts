@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import { requestedMoneyData, roundWithdrawnCount } from "@merit/applications/scope";
-import type { Provenance } from "@merit/auth";
+import { encodeProvenanceColumns, type Provenance } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 import { decodeMoney } from "@merit/money";
 import { fundingRounds } from "@merit/rounds/schema";
@@ -87,21 +87,24 @@ export const readRecommendationState = async (
 export const recommendationColumns = (
   content: ReturnType<typeof recommendationDataSchema.parse>,
   provenance?: Provenance | null,
-) => ({
-  applicationVersion: content.recorded?.applicationVersion ?? null,
-  recordedDate: content.recorded?.date ?? null,
-  position: content.position,
-  allocationMinorUnits: content.allocation.minorUnits,
-  allocationCurrency: content.allocation.currency,
-  reasoning: content.reasoning,
-  authorUserId: content.author?.userId ?? null,
-  authorName: content.author?.name ?? null,
-  authorProvenanceInterface: content.author?.provenance?.interface ?? null,
-  authorProvenanceClientId:
-    content.author?.provenance?.interface === "mcp" ? content.author.provenance.clientId : null,
-  provenanceInterface: provenance?.interface ?? null,
-  provenanceClientId: provenance?.interface === "mcp" ? provenance.clientId : null,
-});
+) => {
+  const author = encodeProvenanceColumns(content.author?.provenance);
+  const recorder = encodeProvenanceColumns(provenance);
+  return {
+    applicationVersion: content.recorded?.applicationVersion ?? null,
+    recordedDate: content.recorded?.date ?? null,
+    position: content.position,
+    allocationMinorUnits: content.allocation.minorUnits,
+    allocationCurrency: content.allocation.currency,
+    reasoning: content.reasoning,
+    authorUserId: content.author?.userId ?? null,
+    authorName: content.author?.name ?? null,
+    authorProvenanceInterface: author.interfaceValue,
+    authorProvenanceClientId: author.clientId,
+    provenanceInterface: recorder.interfaceValue,
+    provenanceClientId: recorder.clientId,
+  };
+};
 
 export const writeRecommendation = async (
   db: Transaction,
