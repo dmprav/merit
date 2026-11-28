@@ -16,7 +16,7 @@ import { z } from "zod";
 
 import { errorMessage, normalizeRepoPath, parseCliArgs, parseWholeNumber } from "../cli.ts";
 import { REPO_ROOT } from "../paths.ts";
-import { parseNameStatusZ } from "./verification-record.ts";
+import { readChangedFiles, resolvePrRange } from "./verification-record.ts";
 
 export const SCREENSHOT_BRANCH = "ci/pr-screenshots";
 export const MAX_SCREENSHOT_STORIES = 8;
@@ -568,9 +568,10 @@ export const parseSelectArgs = (args: readonly string[], env: NodeJS.ProcessEnv 
     },
     usage: SELECT_USAGE,
   });
+  const { base, head } = resolvePrRange(env, values);
   return {
-    baseRef: values.base ?? env.PR_BASE_SHA ?? "origin/main",
-    headRef: values.head ?? env.PR_HEAD_SHA ?? "HEAD",
+    baseRef: base,
+    headRef: head,
     index: values.index ?? DEFAULT_STORYBOOK_INDEX,
     stats: values.stats ?? DEFAULT_PREVIEW_STATS,
     maxStories:
@@ -584,15 +585,7 @@ const runSelectCli = (repoRoot: string, args: readonly string[]) => {
   const statsPath = resolve(repoRoot, stats);
 
   const mergeBase = runGit(repoRoot, ["merge-base", baseRef, headRef]).trim();
-  const changedFiles = parseNameStatusZ(
-    runGit(repoRoot, [
-      "diff",
-      "--name-status",
-      "--find-renames",
-      "-z",
-      `${mergeBase}...${headRef}`,
-    ]),
-  );
+  const changedFiles = readChangedFiles(repoRoot, `${mergeBase}...${headRef}`);
   const parsedIndex = storybookIndexSchema.parse(JSON.parse(readFileSync(indexPath, "utf8")));
   const parsedStats = previewStatsSchema.parse(JSON.parse(readFileSync(statsPath, "utf8")));
   const result = selectStoriesForPr({

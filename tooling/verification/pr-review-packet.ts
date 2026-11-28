@@ -20,7 +20,8 @@ import {
   EXEMPT_AUTHORS,
   extractRecordSections,
   isNoneSection,
-  parseNameStatusZ,
+  readChangedFiles,
+  resolvePrRange,
   recordPath,
   type ChangedFile,
 } from "./verification-record.ts";
@@ -959,10 +960,11 @@ export const parseReviewPacketArgs = (
     usage: REVIEW_PACKET_USAGE,
   });
   const prRaw = values.pr ?? env.PR_NUMBER;
+  const { base, head } = resolvePrRange(env, values);
   return {
     author: values.author ?? env.PR_AUTHOR ?? "",
-    baseRef: values.base ?? env.PR_BASE_SHA ?? "origin/main",
-    headRef: values.head ?? env.PR_HEAD_SHA ?? "HEAD",
+    baseRef: base,
+    headRef: head,
     prNumber: prRaw ? parseWholeNumber(prRaw, values.pr ? "--pr" : "PR_NUMBER") : undefined,
     screenshotsManifest: values["screenshots-manifest"],
     post: values.post ?? false,
@@ -989,9 +991,7 @@ const readPullRequestDiff = (baseRef: string, headRef: string) => {
   const range = `${mergeBase}...${headRef}`;
   return {
     mergeBase,
-    changedFiles: parseNameStatusZ(
-      gitRead(REPO_ROOT, ["diff", "--name-status", "--find-renames", "-z", range]),
-    ),
+    changedFiles: readChangedFiles(REPO_ROOT, range),
     numstat: parseNumstatZ(gitRead(REPO_ROOT, ["diff", "--numstat", "-z", range])),
     addedLines: parseAddedDiffLines(gitRead(REPO_ROOT, ["diff", "-U0", range])),
   };
