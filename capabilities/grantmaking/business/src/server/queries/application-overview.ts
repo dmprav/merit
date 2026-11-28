@@ -1,6 +1,5 @@
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
-import { readWorkspace } from "@merit/organizations/transactions";
 
 import {
   workspaceApplicationsInput,
@@ -9,21 +8,18 @@ import {
   type WorkspaceApplicationsInput,
 } from "../../api/queries/application-overview";
 import { readApplicationOverviews } from "../persistence/queries/application-overview";
+import { grantRead } from "./read";
 
 export const listWorkspaceApplications = (
   db: Database,
   actor: Actor,
   input: WorkspaceApplicationsInput,
 ) =>
-  readWorkspace(db, actor.userId, input?.workspaceSlug, async (tx) => {
-    const parsed = workspaceApplicationsInput.safeParse(input);
-    if (!parsed.success) {
-      return { status: "not_found" } as const;
-    }
+  grantRead(db, actor, input, workspaceApplicationsInput, async (tx, request) => {
     const page = await readApplicationOverviews(
       tx,
       actor.userId,
-      parsed.data,
+      request,
       workspaceApplicationsPageSize,
     );
     if (!page) {
