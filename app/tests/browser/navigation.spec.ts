@@ -459,6 +459,8 @@ test("application list preserves search, filter, sort, and position when returni
   if (testInfo.project.name === "mobile") {
     await page.getByRole("button", { name: /Sort applications/ }).click();
     await page.getByRole("option", { name: "Requested (descending)", exact: true }).click();
+    // The menu takes a moment to close; Tab before focus returns to its button starts from the page top.
+    await expect(page.getByRole("button", { name: /Sort applications/ })).toBeFocused();
   } else {
     await page.getByRole("button", { name: "Requested", exact: true }).click();
     await page.getByRole("button", { name: "Requested", exact: true }).click();
