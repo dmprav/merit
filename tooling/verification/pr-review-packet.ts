@@ -851,6 +851,31 @@ const appendGitHubFile = (name: "GITHUB_OUTPUT" | "GITHUB_STEP_SUMMARY", text: s
   }
 };
 
+/** GitHub rejects comment bodies over 65,536 characters; this leaves room for the note. */
+const MAX_COMMENT_LENGTH = 60_000;
+
+/**
+ * Trims a packet too long for a comment at a line boundary, closing any open disclosure and
+ * code fence, and points to the job summary, which always holds the whole packet.
+ */
+export const fitCommentBody = (markdown: string, limit = MAX_COMMENT_LENGTH): string => {
+  if (markdown.length <= limit) {
+    return markdown;
+  }
+  const kept = markdown.slice(0, markdown.lastIndexOf("\n", limit));
+  const fences = kept.match(/^\s*`{3,}/gmu)?.length ?? 0;
+  const opened =
+    (kept.match(/<details>/gu)?.length ?? 0) - (kept.match(/<\/details>/gu)?.length ?? 0);
+  return [
+    kept,
+    ...(fences % 2 === 1 ? ["```"] : []),
+    ...Array.from({ length: Math.max(0, opened) }, () => "</details>"),
+    "",
+    `_The packet is ${markdown.length} characters, more than a comment holds; the Review Packet job summary has all of it._`,
+    "",
+  ].join("\n");
+};
+
 const postReviewPacket = async (
   prNumber: number | undefined,
   markdown: string,
@@ -896,7 +921,7 @@ const runCli = async () => {
   appendGitHubFile("GITHUB_STEP_SUMMARY", `${markdown}\n`);
 
   if (options.post) {
-    await postReviewPacket(options.prNumber, markdown, hasFindings);
+    await postReviewPacket(options.prNumber, fitCommentBody(markdown), hasFindings);
   } else {
     process.stdout.write(markdown);
   }

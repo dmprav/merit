@@ -131,18 +131,19 @@ not remain.
 
 The packet's schema section comes from
 [`schema-delta.ts`](../../tooling/verification/schema-delta.ts), which compares
-the combined migrations and runtime grants at the base and head, so squashed
-migrations report only their net change. Every change to who can read, write, or
-run something is listed in full and never capped: row-level security, policies,
-roles, views, ownership, default privileges, disabled triggers, security-definer
-functions and procedures, and `DO` blocks with the SQL they run and, when changed
-in place, the literals they gained or lost. Grants are compared per privilege,
-column, object, and role and regrouped into statements; a grant the comparison
-cannot break down, such as a role membership, is listed whole. Each table then
-gets one line counting the columns, constraints, indexes, and triggers it gained,
-lost, or changed, including those edited inside its `CREATE TABLE`; after 12
-tables the rest are counted. Statements no pattern recognizes, such as a data
-backfill, are all listed.
+the combined migrations and runtime grants at the base and head statement by
+statement, so squashed migrations report only their net change and a statement
+edited in place shows as removed and added. It sorts statements by their opening
+words and interprets nothing else, so it can be noisy but never reports less than
+the SQL changed. Statements that change who can read, write, or run something
+(policies, row-level security, grants and revocations, roles, views, ownership,
+default privileges, disabled or dropped triggers, `DO` blocks, and
+security-definer routines, shown without their bodies) are quoted as written and
+never capped; one longer than 160 characters is collapsed under its opening words
+with its original layout. Each table then gets one line counting its added and
+removed statements by kind, up to 12 tables, and every other statement is listed.
+A packet longer than a comment allows is trimmed, and the job summary keeps all
+of it.
 
 `pr-screenshots.ts select` chooses stories from the import graph in the
 `preview-stats.json` that the Storybook `build` task writes beside `index.json`.

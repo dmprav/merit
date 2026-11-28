@@ -3,6 +3,7 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   describeScreenshotCoverage,
   EMPTY_REVIEW_PACKET_NOTE,
+  fitCommentBody,
   mayAffectStorybook,
   parseAddedDiffLines,
   parseNumstatZ,
@@ -174,7 +175,9 @@ None.
     ].map((heading) => markdown.indexOf(heading));
     expect(order.every((at) => at > -1)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(markdown).toContain("CREATE FUNCTION retry_it()` **[SECURITY DEFINER]**");
+    expect(markdown).toContain(
+      "`+` `CREATE FUNCTION retry_it() RETURNS void LANGUAGE sql SECURITY DEFINER AS …`",
+    );
     expect(markdown).toContain("### UI Touched");
     expect(markdown).toContain(
       "- **UI modules:** `capabilities/reviews/web/src/components/Banner.tsx`",
@@ -340,6 +343,25 @@ None.
     });
     expect(markdown).toContain("### DB & Schema Delta");
     expect(markdown).toContain("- No net SQL DDL changes detected.");
+  });
+
+  test("trims a packet too long for a comment and closes what it left open", () => {
+    const packet = [
+      "## Review Packet",
+      "- <details><summary>x</summary>",
+      "",
+      "```sql",
+      ...Array.from({ length: 50 }, (_, index) => `line ${index}`),
+      "```",
+      "</details>",
+      "",
+    ].join("\n");
+    expect(fitCommentBody(packet, 10_000)).toBe(packet);
+    const trimmed = fitCommentBody(packet, 120);
+    expect(trimmed.length).toBeLessThan(packet.length);
+    expect(trimmed).toMatch(
+      /\n```\n<\/details>\n\n_The packet is \d+ characters, more than a comment holds; the Review Packet job summary has all of it\._\n$/u,
+    );
   });
 
   test("names a few paths and counts many by folder", () => {

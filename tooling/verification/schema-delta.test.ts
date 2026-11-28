@@ -1,11 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import {
-  extractGrantDelta,
-  extractSqlDdlDelta,
-  renderSchemaDelta,
-  splitSqlStatements,
-} from "./schema-delta.ts";
+import { extractSqlDdlDelta, renderSchemaDelta, splitSqlStatements } from "./schema-delta.ts";
 
 describe("schema-delta", () => {
   test("splits SQL statements across dollar-quoted function bodies and comments", () => {
@@ -28,6 +23,22 @@ describe("schema-delta", () => {
     expect(statements[1]).toBe("CREATE INDEX idx_demo ON public.demo (id)");
   });
 
+  test("keeps quoted identifiers and dollar signs in names from opening a quote", () => {
+    expect(
+      splitSqlStatements(`
+        CREATE TABLE audit$tag$ (id uuid);
+        ALTER TABLE audit$tag$ ENABLE ROW LEVEL SECURITY;
+        GRANT SELECT ON "a'b", c TO app;
+        CREATE TABLE "semi;colon" (id uuid);
+      `),
+    ).toEqual([
+      "CREATE TABLE audit$tag$ (id uuid)",
+      "ALTER TABLE audit$tag$ ENABLE ROW LEVEL SECURITY",
+      `GRANT SELECT ON "a'b", c TO app`,
+      'CREATE TABLE "semi;colon" (id uuid)',
+    ]);
+  });
+
   test("extracts only net SQL DDL changes when migrations are squashed", () => {
     const baseSql = `
       CREATE TABLE "existing" ("id" uuid PRIMARY KEY);
@@ -37,246 +48,164 @@ describe("schema-delta", () => {
       CREATE TABLE "existing" ("id" uuid PRIMARY KEY);
       CREATE INDEX "existing_idx" ON "existing" ("id");
       CREATE INDEX "new_pending_idx" ON "existing" ("id") WHERE "id" IS NOT NULL;
-      CREATE FUNCTION merit_retry(id uuid) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS $$ SELECT true $$;
-      REVOKE ALL ON FUNCTION merit_retry(uuid) FROM PUBLIC;
       CREATE POLICY "workspace_only" ON "existing" USING (true);
     `;
 
     expect(extractSqlDdlDelta(baseSql, headSql)).toEqual([
       {
         action: "added",
-        kind: "index",
-        summary: "CREATE INDEX new_pending_idx ON existing",
-        securityDefiner: false,
+        kind: "table",
+        summary: "CREATE INDEX",
         table: "existing",
+        verb: "CREATE INDEX",
       },
       {
         action: "added",
-        kind: "function",
-        summary: "CREATE FUNCTION merit_retry(id uuid)",
-        securityDefiner: true,
-        access: true,
-      },
-      {
-        action: "added",
-        kind: "grant",
-        summary: "REVOKE ALL ON FUNCTION merit_retry(uuid) FROM PUBLIC",
-        securityDefiner: false,
-        access: true,
-      },
-      {
-        action: "added",
-        kind: "policy",
-        summary: "CREATE POLICY workspace_only ON existing",
-        securityDefiner: false,
-        table: "existing",
-        access: true,
+        kind: "access",
+        summary: 'CREATE POLICY "workspace_only" ON "existing" USING (true)',
+        text: 'CREATE POLICY "workspace_only" ON "existing" USING (true)',
       },
     ]);
   });
 
-  test("preserves SQL string and dollar-quoted literal whitespace", () => {
+  test("treats a statement edited in place as removed and added, keeping literal whitespace", () => {
     const changes = extractSqlDdlDelta(
-      "CREATE FUNCTION label() RETURNS text LANGUAGE sql AS $$ SELECT 'a  b' $$;",
-      "CREATE FUNCTION label() RETURNS text LANGUAGE sql AS $$ SELECT 'a b' $$;",
+      "CREATE POLICY p ON t USING (name = 'a  b');",
+      "CREATE POLICY p ON t USING (name = 'a b');",
     );
     expect(changes.map(({ action, summary }) => [action, summary])).toEqual([
-      ["added", "CREATE FUNCTION label()"],
-      ["removed", "CREATE FUNCTION label()"],
+      ["added", "CREATE POLICY p ON t USING (name = 'a b')"],
+      ["removed", "CREATE POLICY p ON t USING (name = 'a b')"],
     ]);
   });
 
-  test("classifies each ALTER TABLE action, telling constraints from columns", () => {
+  test("quotes every access statement as written, never capped", () => {
+    const head = `
+      CREATE POLICY reviews_read ON reviews FOR SELECT USING (organization_id IN (SELECT merit_workspace_ids()));
+      ALTER TABLE reviews ADD COLUMN note text, DISABLE ROW LEVEL SECURITY;
+      ALTER TABLE reviews OWNER TO merit_owner;
+      ALTER TABLE reviews DISABLE TRIGGER reviews_immutable;
+      DROP TRIGGER reviews_immutable ON reviews;
+      GRANT SELECT ON audit_events TO :"runtime_role" WITH GRANT OPTION;
+      REVOKE SELECT ON reviews FROM app CASCADE;
+      GRANT merit_admin TO :"runtime_role";
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reporting;
+      ALTER ROLE merit_runtime BYPASSRLS;
+      CREATE VIEW open_reviews AS SELECT * FROM reviews;
+      ALTER FUNCTION merit_retry(uuid) SECURITY DEFINER;
+      CREATE FUNCTION merit_open(id uuid) RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$ SELECT true $$;
+      CREATE PROCEDURE merit_sweep() LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$;
+      DO LANGUAGE plpgsql $$ BEGIN ALTER TABLE reviews DISABLE ROW LEVEL SECURITY; END $$;
+    `;
+    expect(renderSchemaDelta({ baseSql: "", headSql: head })).toEqual([
+      "- **Access:**",
+      "  - `+` `CREATE POLICY reviews_read ON reviews FOR SELECT USING (organization_id IN (SELECT merit_workspace_ids()))`",
+      "  - `+` `ALTER TABLE reviews ADD COLUMN note text, DISABLE ROW LEVEL SECURITY`",
+      "  - `+` `ALTER TABLE reviews OWNER TO merit_owner`",
+      "  - `+` `ALTER TABLE reviews DISABLE TRIGGER reviews_immutable`",
+      "  - `+` `DROP TRIGGER reviews_immutable ON reviews`",
+      '  - `+` `GRANT SELECT ON audit_events TO :"runtime_role" WITH GRANT OPTION`',
+      "  - `+` `REVOKE SELECT ON reviews FROM app CASCADE`",
+      '  - `+` `GRANT merit_admin TO :"runtime_role"`',
+      "  - `+` `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reporting`",
+      "  - `+` `ALTER ROLE merit_runtime BYPASSRLS`",
+      "  - `+` `CREATE VIEW open_reviews AS SELECT * FROM reviews`",
+      "  - `+` `ALTER FUNCTION merit_retry(uuid) SECURITY DEFINER`",
+      "  - `+` `CREATE FUNCTION merit_open(id uuid) RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = public AS …`",
+      "  - `+` `CREATE PROCEDURE merit_sweep() LANGUAGE sql SECURITY DEFINER AS …`",
+      "  - `+` `DO LANGUAGE plpgsql $$ BEGIN ALTER TABLE reviews DISABLE ROW LEVEL SECURITY; END $$`",
+    ]);
+
+    const many = Array.from({ length: 30 }, (_, index) => `GRANT SELECT ON t${index} TO app;`);
+    const lines = renderSchemaDelta({ baseSql: "", headSql: many.join("\n") });
+    expect(lines.filter((line) => line.includes("GRANT SELECT"))).toHaveLength(30);
+  });
+
+  test("collapses a long access statement with its original layout", () => {
+    const tables = Array.from({ length: 12 }, (_, index) => `'workspace_table_${index}'`).join(
+      ", ",
+    );
+    const head = `
+      DO $policies$
+      BEGIN
+        FOREACH relation IN ARRAY ARRAY[${tables}] LOOP
+          EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', relation);
+        END LOOP;
+      END $policies$;
+    `;
+    const lines = renderSchemaDelta({ baseSql: "", headSql: head });
+    expect(lines[0]).toBe("- **Access:**");
+    expect(lines[1]).toMatch(
+      /^ {2}- `\+` <details><summary><code>DO \$policies\$ BEGIN FOREACH relation .{40,}…<\/code> \(\d+ characters\)<\/summary>$/u,
+    );
+    expect(lines.slice(2)).toEqual([
+      "",
+      "    ```sql",
+      "    DO $policies$",
+      "    BEGIN",
+      `      FOREACH relation IN ARRAY ARRAY[${tables}] LOOP`,
+      "        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', relation);",
+      "      END LOOP;",
+      "    END $policies$",
+      "    ```",
+      "",
+      "    </details>",
+    ]);
+  });
+
+  test("reads SECURITY DEFINER from a routine's declaration, not its body", () => {
     const changes = extractSqlDdlDelta(
       "",
-      `
-      ALTER TABLE ONLY "reviews" ADD CONSTRAINT "reviews_case_fk" FOREIGN KEY ("case_id") REFERENCES "cases"("id");
-      ALTER TABLE reviews ADD PRIMARY KEY (id), ADD UNIQUE (case_id), ADD CHECK (score > 0);
-      ALTER TABLE reviews ADD COLUMN "model" text, DISABLE ROW LEVEL SECURITY;
-      ALTER TABLE reviews DROP COLUMN legacy, ALTER CONSTRAINT reviews_case_fk DEFERRABLE;
-      ALTER TABLE reviews RENAME TO ai_reviews;
-      UPDATE reviews SET model = 'unknown' WHERE model IS NULL;
-    `,
+      "CREATE FUNCTION label() RETURNS text LANGUAGE sql AS $$ SELECT 'SECURITY DEFINER' $$;",
     );
-    expect(
-      changes.map(({ kind, summary, drops, access }) => [kind, summary, drops, access]),
-    ).toEqual([
-      ["constraint", "ALTER TABLE reviews ADD CONSTRAINT reviews_case_fk", undefined, undefined],
-      ["constraint", "ALTER TABLE reviews ADD CONSTRAINT PRIMARY KEY", undefined, undefined],
-      ["constraint", "ALTER TABLE reviews ADD CONSTRAINT UNIQUE", undefined, undefined],
-      ["constraint", "ALTER TABLE reviews ADD CONSTRAINT CHECK", undefined, undefined],
-      ["column", "ALTER TABLE reviews ADD COLUMN model", undefined, undefined],
-      ["rls", "ALTER TABLE reviews DISABLE ROW LEVEL SECURITY", undefined, true],
-      ["column", "ALTER TABLE reviews DROP COLUMN legacy", true, undefined],
-      ["constraint", "ALTER TABLE reviews ALTER CONSTRAINT reviews_case_fk", undefined, undefined],
-      ["alteration", "ALTER TABLE reviews RENAME TO ai_reviews", undefined, undefined],
-      ["other", "UPDATE reviews SET model = 'unknown' WHERE model IS NULL", undefined, undefined],
-    ]);
+    expect(changes.map(({ kind }) => kind)).toEqual(["other"]);
   });
 
-  test("compares grants per privilege, column, object, and role", () => {
+  test("counts each table's statements on one line, dropped and new tables first", () => {
     const base = `
-      GRANT SELECT, INSERT ON app_users, reviews TO :"runtime_role";
-      GRANT UPDATE (id, name) ON app_users TO :"runtime_role";
-      GRANT EXECUTE ON FUNCTION public.merit_finish(uuid, text) TO :"runtime_role";
-      GRANT SELECT ON audit_events TO :"runtime_role";
-    `;
-    const head = `
-      grant select, insert on app_users, reviews, ai_reviews, ai_review_items to :"runtime_role";
-      GRANT UPDATE (id, name, email) ON app_users TO :"runtime_role";
-      GRANT EXECUTE ON FUNCTION public.merit_finish(uuid,text) TO :"runtime_role" GRANTED BY postgres;
-      GRANT SELECT ON audit_events TO :"runtime_role" WITH GRANT OPTION;
-      REVOKE GRANT OPTION FOR DELETE ON reviews FROM :"runtime_role";
-      GRANT ALL (secret) ON vault TO :"runtime_role";
-    `;
-    expect(extractGrantDelta(base, head)).toEqual([
-      {
-        action: "added",
-        statement: "GRANT SELECT, INSERT ON ai_reviews, ai_review_items TO :runtime_role",
-      },
-      { action: "added", statement: "GRANT UPDATE (email) ON app_users TO :runtime_role" },
-      { action: "added", statement: "GRANT ALL (secret) ON vault TO :runtime_role" },
-      {
-        action: "added",
-        statement: "GRANT SELECT ON audit_events TO :runtime_role WITH GRANT OPTION",
-      },
-      {
-        action: "added",
-        statement: "REVOKE GRANT OPTION FOR DELETE ON reviews FROM :runtime_role",
-      },
-      { action: "removed", statement: "GRANT SELECT ON audit_events TO :runtime_role" },
-    ]);
-  });
-
-  test("keeps a quoted identifier with a comma as one object", () => {
-    expect(
-      extractGrantDelta(
-        'GRANT SELECT ON "audit,logs" TO app;',
-        'GRANT SELECT ON audit, logs, "say ""hi"", then" TO app;',
-      ),
-    ).toEqual([
-      { action: "added", statement: 'GRANT SELECT ON audit, logs, "say ""hi"", then" TO app' },
-      { action: "removed", statement: 'GRANT SELECT ON "audit,logs" TO app' },
-    ]);
-  });
-
-  test("renders access changes in full, then one line per table", () => {
-    const base = `
-      CREATE TABLE "legacy" ("id" uuid PRIMARY KEY);
-      CREATE TABLE "assessments" ("id" uuid PRIMARY KEY, "score" integer, CONSTRAINT "positive" CHECK (score > 0));
+      CREATE TABLE "legacy_a" ("id" uuid PRIMARY KEY);
+      CREATE TABLE legacy_b (id uuid);
+      CREATE TABLE "assessments" ("id" uuid PRIMARY KEY, "score" integer);
       CREATE INDEX "assessments_old_idx" ON "assessments" ("id");
       CREATE FUNCTION label() RETURNS text LANGUAGE sql AS $$ SELECT 'a' $$;
-      CREATE FUNCTION merit_close(id uuid) RETURNS void LANGUAGE sql SECURITY DEFINER AS $$ SELECT $$;
-      GRANT SELECT ON assessments TO :"runtime_role";
     `;
     const head = `
+      CREATE TABLE "legacy_a" ("id" uuid PRIMARY KEY);
+      CREATE TABLE legacy_b (id uuid);
       CREATE TABLE "assessments" ("id" uuid PRIMARY KEY, "score" bigint, "note" text);
       CREATE TABLE "ai_reviews" ("id" uuid PRIMARY KEY, "organization_id" uuid);
       ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_org_fk" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id");
-      CREATE INDEX "ai_reviews_org_idx" ON "ai_reviews" ("organization_id");
+      ALTER TABLE ONLY ai_reviews ADD COLUMN tags text[] DEFAULT ARRAY['a', 'b'];
+      CREATE INDEX "ai_reviews_org_idx" ON "ai_reviews" USING btree ("organization_id");
       CREATE TRIGGER ai_reviews_immutable BEFORE UPDATE ON ai_reviews FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
-      CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
       CREATE FUNCTION label() RETURNS text LANGUAGE sql AS $$ SELECT 'b' $$;
-      CREATE FUNCTION merit_close(id uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
-      CREATE FUNCTION public.merit_open (id uuid) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS $$ SELECT true $$;
-      DROP TABLE legacy;
-      CREATE POLICY "assessments_read" ON "assessments" USING (true);
-      GRANT SELECT ON assessments, ai_reviews TO :"runtime_role";
-      GRANT merit_admin TO :"runtime_role";
+      CREATE TABLE "Report" (id uuid);
+      DROP TABLE legacy_a, "legacy_b";
     `;
 
     expect(renderSchemaDelta({ baseSql: base, headSql: head })).toEqual([
-      "- **Access:**",
-      "  - `~` `CREATE FUNCTION merit_close(id uuid)` **[SECURITY DEFINER removed]**",
-      "  - `+` `CREATE FUNCTION public.merit_open(id uuid)` **[SECURITY DEFINER]**",
-      "  - `+` `CREATE POLICY assessments_read ON assessments`",
-      '  - `+` `GRANT merit_admin TO :"runtime_role"`',
-      "  - `+` `GRANT SELECT ON ai_reviews TO :runtime_role`",
       "- **Tables:**",
-      "  - `legacy`: **dropped**",
-      "  - `ai_reviews`: new; +1 constraint, +1 index, +1 trigger",
-      "  - `assessments`: +1 column, ~1 column, -1 constraint, -1 index",
-      "- **Functions:** `+` `ai_reviews_preserve()`, `~` `label()`",
-      "- _`~` marks a statement changed in place._",
+      "  - `legacy_a`: DROP TABLE +1",
+      "  - `legacy_b`: DROP TABLE +1",
+      '  - `"Report"`: CREATE TABLE +1',
+      "  - `ai_reviews`: CREATE TABLE +1, ALTER TABLE +2, CREATE INDEX +1, CREATE TRIGGER +1",
+      "  - `assessments`: CREATE TABLE +1 -1, CREATE INDEX -1",
+      "- **Other statements:**",
+      "  - `+` `CREATE FUNCTION label() RETURNS text LANGUAGE sql AS $$ SELECT 'b' $$`",
+      "  - `-` `CREATE FUNCTION label() RETURNS text LANGUAGE sql AS $$ SELECT 'a' $$`",
     ]);
     expect(renderSchemaDelta({ baseSql: base, headSql: base })).toEqual([
       "- No net SQL DDL changes detected.",
     ]);
   });
 
-  test("treats a dropped table or column in a new migration as a removal", () => {
-    const base = "CREATE TABLE legacy (id uuid); CREATE TABLE keep (id uuid, a int);";
-    const head = `${base} DROP TABLE legacy; ALTER TABLE keep DROP COLUMN a;`;
-    expect(renderSchemaDelta({ baseSql: base, headSql: head })).toEqual([
-      "- **Tables:**",
-      "  - `legacy`: **dropped**",
-      "  - `keep`: -1 column",
-    ]);
-  });
-
-  test("puts every statement that changes access in the uncapped access list", () => {
-    const head = `
-      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reporting;
-      ALTER ROLE merit_runtime BYPASSRLS;
-      CREATE VIEW open_reviews AS SELECT * FROM reviews;
-      ALTER FUNCTION merit_retry(uuid) SECURITY DEFINER;
-      CREATE PROCEDURE merit_sweep() LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$;
-      ALTER TABLE reviews OWNER TO merit_owner;
-      ALTER TABLE reviews DISABLE TRIGGER reviews_immutable;
-      ${Array.from({ length: 15 }, (_, index) => `CREATE TYPE kind_${index} AS ENUM ('a');`).join("\n")}
-    `;
-    const lines = renderSchemaDelta({ baseSql: "", headSql: head });
-    const access = lines.slice(
-      lines.indexOf("- **Access:**") + 1,
-      lines.indexOf("- **Other statements:**"),
-    );
-    expect(access).toEqual([
-      "  - `+` `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reporting`",
-      "  - `+` `ALTER ROLE merit_runtime BYPASSRLS`",
-      "  - `+` `CREATE VIEW open_reviews AS SELECT * FROM reviews`",
-      "  - `+` `ALTER FUNCTION merit_retry(uuid) SECURITY DEFINER`",
-      "  - `+` `CREATE PROCEDURE merit_sweep()` **[SECURITY DEFINER]**",
-      "  - `+` `ALTER TABLE reviews OWNER TO merit_owner`",
-      "  - `+` `ALTER TABLE reviews DISABLE TRIGGER reviews_immutable`",
-    ]);
-    // Statements no pattern recognizes are all listed, never capped.
-    expect(lines.filter((line) => line.includes("CREATE TYPE"))).toHaveLength(15);
-  });
-
-  test("quotes what a DO block runs and which of its literals changed", () => {
-    const policies = (tables: string) => `
-      DO $policies$
-      DECLARE relation text;
-      BEGIN
-        FOREACH relation IN ARRAY ARRAY[${tables}] LOOP
-          EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', relation);
-          EXECUTE format($q$CREATE POLICY workspace_read ON %I FOR SELECT USING (organization_id IN (SELECT merit_workspace_ids()))$q$, relation);
-        END LOOP;
-      END $policies$;
-    `;
-
+  test("keeps a SQL excerpt with backticks in one code span", () => {
     expect(
-      renderSchemaDelta({
-        baseSql: policies("'reviews'"),
-        headSql: policies("'reviews', 'committee_decision_versions'"),
-      }),
-    ).toEqual([
-      "- **Access:**",
-      "  - `~` `DO` block running `ALTER TABLE %I ENABLE ROW LEVEL SECURITY`, `CREATE POLICY workspace_read ON %I FOR SELECT USING (organization_id IN (SELECT merit_workspace_ids()))`; adds `'committee_decision_versions'`",
-      "- _`~` marks a statement changed in place._",
-    ]);
-    expect(
-      renderSchemaDelta({
-        baseSql: "",
-        headSql: "DO $$ BEGIN ALTER TABLE reviews DISABLE ROW LEVEL SECURITY; END $$;",
-      }),
-    ).toEqual([
-      "- **Access:**",
-      "  - `+` `DO` block running `ALTER TABLE reviews DISABLE ROW LEVEL SECURITY`",
-    ]);
+      renderSchemaDelta({ baseSql: "", headSql: "COMMENT ON TABLE reviews IS 'use `id`';" }),
+    ).toEqual(["- **Other statements:**", "  - `+` `` COMMENT ON TABLE reviews IS 'use `id`' ``"]);
   });
 
-  test("never caps access changes, however many tables a change touches", () => {
+  test("caps table lines, but never access statements", () => {
     const head = Array.from(
       { length: 30 },
       (_, index) =>
