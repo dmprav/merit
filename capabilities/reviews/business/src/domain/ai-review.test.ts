@@ -495,4 +495,7 @@ it("labels each answer with the question the version read, and nothing for a fie
   expect(labels.get(questionId)).toBe("Revised venue and funding request");
   expect(labels.get("title")).toBeUndefined();
   expect(labels.get("5d1b1c0e-7d0f-4a52-9f27-0f4d4a0a3a11")).toBeUndefined();
+  // An application with nothing submitted has no questions to label.
+  const { submission: _submission, ...unsubmitted } = material;
+  expect(aiQuestionLabels(unsubmitted).size).toBe(0);
 });
