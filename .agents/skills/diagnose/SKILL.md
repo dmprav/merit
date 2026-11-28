@@ -20,7 +20,8 @@ The command must be:
 
 - **red-capable:** it fails now and will pass only when the behavior is right;
 - **deterministic:** repeated runs give the same result; a flaky failure first
-  needs its varying input found and pinned;
+  needs its varying input found and pinned. Repeat only the selected test, and
+  check the reported test count to confirm the filter applied;
 - **fast and agent-runnable:** no manual steps, so it can run after every change.
 
 Prefer the lowest layer that can observe the wrong outcome, from

@@ -105,8 +105,8 @@ guide; the business operation; shared components to use or extend>
 **Departures:** <each place the plan differs from a precedent, and the concrete
 requirement that justifies it; "None" is a good answer>
 
-**Verification:** <checks from the verification guide; UI states and widths to
-screenshot beside the precedent>
+**Verification:** <targeted checks from the verification guide, leaving full
+suites to CI; UI states and widths to screenshot beside the precedent>
 ```
 
 The approved brief is the contract for the builder, the reviewer, and the PR.

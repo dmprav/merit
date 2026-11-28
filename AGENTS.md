@@ -12,7 +12,7 @@ Build coherent capabilities that help people understand evidence and carry out g
 ## Complete the change
 
 - Keep each PR focused on one verifiable outcome with implementation, affected interfaces, tests, and docs.
-- Run the smallest check set covering changed behavior and boundaries per [verification](docs/guides/verification.md); reuse passing results when inputs did not change.
+- Run the smallest check set covering changed behavior and boundaries per [verification](docs/guides/verification.md); reuse passing results when inputs did not change, and push once they pass instead of running `vp run ready` or other full suites locally; CI runs them.
 - Follow the [coverage policy](docs/guides/testing.md#coverage-policy-changes) (explicit user approval before weakening tests/coverage), [documentation guide](docs/guides/documentation.md), and [commit conventions](docs/guides/development.md#commit-changes).
 
 ## Agent delegation
