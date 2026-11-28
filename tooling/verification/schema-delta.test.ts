@@ -148,6 +148,18 @@ describe("schema-delta", () => {
     ]);
   });
 
+  test("keeps a quoted identifier with a comma as one object", () => {
+    expect(
+      extractGrantDelta(
+        'GRANT SELECT ON "audit,logs" TO app;',
+        'GRANT SELECT ON audit, logs, "say ""hi"", then" TO app;',
+      ),
+    ).toEqual([
+      { action: "added", statement: 'GRANT SELECT ON audit, logs, "say ""hi"", then" TO app' },
+      { action: "removed", statement: 'GRANT SELECT ON "audit,logs" TO app' },
+    ]);
+  });
+
   test("renders access changes in full, then one line per table", () => {
     const base = `
       CREATE TABLE "legacy" ("id" uuid PRIMARY KEY);

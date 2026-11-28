@@ -136,24 +136,28 @@ const normalizeSqlForComparison = (statement: string): string => {
 
 const unquote = (name = "") => name.replaceAll('"', "");
 
-/** Splits at commas outside parentheses, so `UPDATE (id, name)` and `f(uuid, text)` stay whole. */
+/**
+ * Splits at commas outside parentheses, literals, and quoted identifiers, so `UPDATE (id, name)`,
+ * `f(uuid, text)`, and `"audit,logs"` each stay whole.
+ */
+const DEPTH_STEP: Readonly<Record<string, number>> = { "(": 1, ")": -1 };
+
 const splitTopLevel = (text: string): string[] => {
-  const parts: string[] = [];
+  const parts = [""];
   let depth = 0;
-  let current = "";
+  let quoted = false;
   for (const piece of readSqlPieces(text, { comments: false })) {
-    if (piece.kind === "char") {
-      depth += piece.text === "(" ? 1 : piece.text === ")" ? -1 : 0;
-      if (piece.text === "," && depth === 0) {
-        parts.push(current.trim());
-        current = "";
-        continue;
-      }
+    // A doubled quote inside an identifier toggles twice, so the identifier stays open.
+    quoted = piece.text === '"' ? !quoted : quoted;
+    const code = piece.kind === "char" && !quoted;
+    depth += code ? (DEPTH_STEP[piece.text] ?? 0) : 0;
+    if (code && depth === 0 && piece.text === ",") {
+      parts.push("");
+    } else {
+      parts[parts.length - 1] += piece.text;
     }
-    current += piece.text;
   }
-  parts.push(current.trim());
-  return parts.filter(Boolean);
+  return parts.map((part) => part.trim()).filter(Boolean);
 };
 
 type Classified = Omit<SqlDdlChange, "action" | "securityDefiner"> & { securityDefiner?: boolean };
@@ -436,12 +440,17 @@ type GrantFact = {
   role: string;
 };
 
-/** Spells a signature or column list one way, so `f(uuid,text)` and `f(uuid, text)` match. */
+/**
+ * Spells an object name one way, so `f(uuid,text)` and `f(uuid, text)` match. A quoted
+ * identifier that needs its quotes, such as `"audit,logs"`, keeps them.
+ */
 const tidy = (text: string) =>
-  unquote(text)
-    .replace(/\s*\(\s*/gu, "(")
-    .replace(/\s*\)/gu, ")")
-    .replace(/\s*,\s*/gu, ", ");
+  /"(?:[^"]|"")*[^\w."](?:[^"]|"")*"/u.test(text)
+    ? text.trim()
+    : unquote(text)
+        .replace(/\s*\(\s*/gu, "(")
+        .replace(/\s*\)/gu, ")")
+        .replace(/\s*,\s*/gu, ", ");
 
 /** Splits `UPDATE (id, name)` into one privilege per column, so a grant gaining a column shows it. */
 const privilegeColumns = (privilege: string): Array<{ privilege: string; column: string }> => {
