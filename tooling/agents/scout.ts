@@ -11,7 +11,8 @@ import { createScoutPorts } from "./scout/ports.ts";
 
 const DUE_USAGE = "Usage: scout.ts due";
 const CONTEXT_USAGE = "Usage: scout.ts context --run <run id>";
-const ADVANCE_USAGE = "Usage: scout.ts advance --run <run id> --commit <scanTipSha> [--pr <n>]";
+const ADVANCE_USAGE =
+  "Usage: scout.ts advance --run <run id> --commit <sha> --claim <claim id> [--pr <n>]";
 
 const START_USAGE = "Usage: scout.ts start --run <run id> [--run <run id> ...]";
 
@@ -28,6 +29,7 @@ const parseAdvanceArgs = (args: readonly string[]): AdvanceOptions => {
     options: {
       run: { type: "string" },
       commit: { type: "string" },
+      claim: { type: "string" },
       pr: { type: "string" },
     },
     usage: ADVANCE_USAGE,
@@ -38,9 +40,15 @@ const parseAdvanceArgs = (args: readonly string[]): AdvanceOptions => {
       'Missing required --commit <scanTipSha> flag. Pass the scanTipSha emitted by "scout.ts context".',
     );
   }
+  if (!values.claim) {
+    throw new Error(
+      `Missing required --claim <claim id> flag. Pass the claim id "scout.ts start" printed for the run.\n${ADVANCE_USAGE}`,
+    );
+  }
   return {
     runId,
     commitSha: values.commit,
+    claim: values.claim,
     ...(values.pr !== undefined ? { prNumber: parseWholeNumber(values.pr, "--pr") } : {}),
   };
 };

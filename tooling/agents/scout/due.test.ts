@@ -287,9 +287,14 @@ describe("due runs in flight", () => {
     ).toEqual([]);
   });
 
-  test("lists a run whose last advance is not older than its start", () => {
-    const advanced = { lastCommitSha: "abcdef12", lastRunAt: hoursAgo(1), startedAt: hoursAgo(2) };
-    expect(ids({ "change-batch": advanced })).toEqual(["change-batch"]);
+  test("keeps a run in flight when its start is earlier than a stored lastRunAt", () => {
+    const skewed = {
+      lastCommitSha: "abcdef12",
+      lastRunAt: hoursAgo(1),
+      startedAt: hoursAgo(2),
+      claim: "claim-0001",
+    };
+    expect(ids({ "change-batch": skewed })).toEqual([]);
   });
 
   test("lists a started run again once the timeout has passed", () => {

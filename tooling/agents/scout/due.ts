@@ -59,17 +59,14 @@ const memoizeByCursor = <T>(compute: (query: HistoryQuery) => T): ((query: Histo
 };
 
 /**
- * Whether a session was started for the cursor's run, has not advanced it, and is within the
- * timeout. A start at the same instant as the last advance counts as advanced.
+ * Whether a session was started for the cursor's run and is within the timeout. `advance` clears
+ * `startedAt`, so a start time is judged on its own, never against `lastRunAt`: the two come from
+ * different machines' clocks.
  */
 export const isInFlight = (cursor: RunCursor | undefined, now: Date): boolean => {
   const startedMs = cursor?.startedAt ? Date.parse(cursor.startedAt) : Number.NaN;
-  if (Number.isNaN(startedMs)) {
-    return false;
-  }
-  const advancedMs = cursor?.lastRunAt ? Date.parse(cursor.lastRunAt) : Number.NEGATIVE_INFINITY;
   const timeoutMs = SCOUT_RUN_POLICY.check.startedRunTimeoutHours * MS_PER_HOUR;
-  return startedMs > advancedMs && now.getTime() - startedMs < timeoutMs;
+  return !Number.isNaN(startedMs) && now.getTime() - startedMs < timeoutMs;
 };
 
 /** How many runs have a started session still in flight, whether or not they are due. */

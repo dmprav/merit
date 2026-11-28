@@ -24,21 +24,31 @@ A scheduled task runs the check; it audits nothing itself.
 4. `{"status": "due", "runs": [...]}`: run
    `vpx tooling/agents/scout.ts start --run <id> [--run <id> ...]` for exactly the
    listed runs. It records each run as in flight on `#219` in one edit, so the next
-   check does not start it again while its session works. It prints the runs it
-   started and, as `alreadyStarted`, any it found already in flight. Create one
-   cloud session with `create_session` in the same environment, with the prompt
-   `Follow .agents/tasks/scout.md run protocol for run <id>`, for each run in the
-   `runs` it printed and for no other, then exit; do not audit, file, or advance
-   anything. If `start` fails, exit without creating any session. A run whose
-   session could not be created stays in flight until `check.startedRunTimeoutHours`
-   pass, then is due again.
+   check does not start it again while its session works, and gives each a claim id.
+   It prints the runs it started as `{id, claim}` and, as `alreadyStarted`, any it
+   found already in flight. Create one cloud session with `create_session` in the
+   same environment for each run in the `runs` it printed and for no other, then
+   exit; do not audit, file, or advance anything. Each session's prompt is
+   `Follow .agents/tasks/scout.md run protocol for run <id> with claim <claim>`,
+   carrying that run's id and claim id. If `start` fails, exit without creating any
+   session. A run whose session could not be created stays in flight until
+   `check.startedRunTimeoutHours` pass, then is due again.
 
 `check.maxRunsInFlight` limits how many runs are in flight at once: `due` lists
 the due runs that fit under it, counting runs already started, and `start` refuses
 to exceed it. When more are due, `deferred` counts the rest; they wait for a later
-check. A started run is not listed by `due` until its session runs `advance`, or
-`check.startedRunTimeoutHours` pass and it is due again, which retries a crashed
+check. A run is in flight while its cursor holds `startedAt` within
+`check.startedRunTimeoutHours`, whatever `lastRunAt` says; `due` does not list it
+until its session runs `advance` or the timeout passes, which retries a crashed
 session. Both live in `SCOUT_RUN_POLICY`.
+
+Only one check may run at a time. The state issue has no compare-and-swap, so two
+overlapping checks can each read the same cursors, and the later `start` overwrites
+the earlier one's claims. The in-flight limit bounds what that costs. A session
+whose claim was overwritten, or replaced by a later start after a timeout, is
+superseded: `advance` verifies the run's current claim, writes nothing, and fails,
+so a stale session cannot corrupt a cursor. The worst outcome of an overlap is a
+duplicate audit of the same run.
 
 `due` lists the runs in descending `metric / threshold`. Each kind has one
 threshold, tuned in `SCOUT_RUN_POLICY` in
@@ -58,7 +68,7 @@ audited measures from seven days ago.
 
 ## Run protocol
 
-You were given one run id.
+You were given one run id and its claim id.
 
 1. **Load context.** `vpx tooling/agents/scout.ts context --run <id>`. It fails
    unless the checkout is clean at `scanTipSha`; run the
@@ -83,10 +93,12 @@ You were given one run id.
 4. **File through `proposal.ts`.** One JSON object per finding on stdin of
    `vpx tooling/agents/proposal.ts` (add `--dry-run` to preview). Details below.
 5. **Advance.** After inspection, even when nothing was filed:
-   `vpx tooling/agents/scout.ts advance --run <id> --commit <scanTipSha>`. For
-   `records`, add `--pr <highest verification record pull request number read>`.
-   Do not advance when `context` or `proposal.ts` failed for an unfiled finding;
-   the run is due again once `check.startedRunTimeoutHours` pass.
+   `vpx tooling/agents/scout.ts advance --run <id> --commit <scanTipSha> --claim <claim>`.
+   For `records`, add `--pr <highest verification record pull request number read>`.
+   If `advance` fails because the run was superseded, a newer session owns it: stop
+   without retrying or editing the state issue. Do not advance when `context` or
+   `proposal.ts` failed for an unfiled finding; the run is due again once
+   `check.startedRunTimeoutHours` pass.
 
 ## Evidence rules
 
