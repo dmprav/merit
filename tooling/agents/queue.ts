@@ -353,6 +353,90 @@ export const rejectionReasonFor = (
     ),
   );
 
+const loadInProgressIssues = (client: GitHubRestClient): InProgressIssue[] =>
+  notPullRequests(client.listOpenIssues(AGENT_LABELS.inProgress)).map((issue) => {
+    const comments = client.listIssueComments(issue.number);
+    return { number: issue.number, takenAtMs: latestDispatchMs(comments), comments };
+  });
+
+/** Pull requests closed since the earliest dispatch; none when no issue has a dispatch marker. */
+const listClosedPrsSinceFirstDispatch = (
+  client: GitHubRestClient,
+  inProgress: readonly InProgressIssue[],
+): ListedItem[] => {
+  const firstTakenAtMs = Math.min(...inProgress.map((issue) => issue.takenAtMs ?? Infinity));
+  return Number.isFinite(firstTakenAtMs)
+    ? onlyPullRequests(
+        client.listClosedIssues(AGENT_LABELS.pr, new Date(firstTakenAtMs).toISOString()),
+      )
+    : [];
+};
+
+/** Rejects an issue whose pull request was closed unmerged: label, comment, close, then release. */
+const rejectIssue = (
+  client: GitHubRestClient,
+  issue: InProgressIssue,
+  rejectingPr: { number: number; closedAtMs: number },
+  { apply, report }: { apply: boolean; report: SweepReport },
+): void => {
+  const reason = rejectionReasonFor(
+    client.listIssueComments(rejectingPr.number),
+    rejectingPr.closedAtMs,
+  );
+  const comment = withAgentFooter(
+    reason
+      ? `${reason}\n\nPull request #${rejectingPr.number} was closed without merging.`
+      : `${CLOSED_WITHOUT_MERGE} (pull request #${rejectingPr.number}).`,
+  );
+  report.rejected.push({
+    number: issue.number,
+    pullRequest: rejectingPr.number,
+    reason: reason ?? CLOSED_WITHOUT_MERGE,
+  });
+  if (!apply) {
+    return;
+  }
+  client.addLabels(issue.number, [AGENT_LABELS.wontfix]);
+  if (!issue.comments.some((existing) => existing.body.trim() === comment.trim())) {
+    client.postIssueComment(issue.number, comment);
+  }
+  client.closeIssueAsNotPlanned(issue.number);
+  client.removeLabel(issue.number, AGENT_LABELS.inProgress);
+};
+
+/** Releases a timed-out dispatch so `ready` lists the issue again. */
+const releaseIssue = (
+  client: GitHubRestClient,
+  issue: InProgressIssue & { takenAtMs: number },
+  { apply, report }: { apply: boolean; report: SweepReport },
+): void => {
+  report.released.push({
+    number: issue.number,
+    takenAt: new Date(issue.takenAtMs).toISOString(),
+  });
+  if (apply) {
+    client.removeLabel(issue.number, AGENT_LABELS.inProgress);
+  }
+};
+
+/**
+ * Settles one marked issue that no open pull request covers: rejects it when its pull request was
+ * closed unmerged, releases it when the dispatch timed out, and otherwise leaves it.
+ */
+const settleUncoveredIssue = (
+  client: GitHubRestClient,
+  issue: InProgressIssue & { takenAtMs: number },
+  closedPrs: readonly ListedItem[],
+  context: { apply: boolean; nowMs: number; report: SweepReport },
+): void => {
+  const rejectingPr = findRejectingPr(client, issue, closedPrs);
+  if (rejectingPr) {
+    rejectIssue(client, issue, rejectingPr, context);
+  } else if (context.nowMs - issue.takenAtMs > DISPATCH_TIMEOUT_MS) {
+    releaseIssue(client, issue, context);
+  }
+};
+
 /**
  * Settles dispatched issues whose session cannot finish them. An issue whose pull request was
  * closed without merging since it was taken is labeled `wontfix`, given the maintainer's closing
@@ -366,68 +450,26 @@ export const sweepDispatches = (
   client: GitHubRestClient,
   { apply, nowMs }: { apply: boolean; nowMs: number },
 ): SweepReport => {
-  const inProgress: InProgressIssue[] = notPullRequests(
-    client.listOpenIssues(AGENT_LABELS.inProgress),
-  ).map((issue) => {
-    const comments = client.listIssueComments(issue.number);
-    return { number: issue.number, takenAtMs: latestDispatchMs(comments), comments };
-  });
+  const inProgress = loadInProgressIssues(client);
   const report: SweepReport = { applied: apply, released: [], rejected: [], unmarked: [] };
   if (inProgress.length === 0) {
     return report;
   }
 
   const covered = linkedIssueNumbers(client.listOpenPulls());
-  const firstTakenAtMs = Math.min(...inProgress.map((issue) => issue.takenAtMs ?? Infinity));
-  const closedPrs = Number.isFinite(firstTakenAtMs)
-    ? onlyPullRequests(
-        client.listClosedIssues(AGENT_LABELS.pr, new Date(firstTakenAtMs).toISOString()),
-      )
-    : [];
-
+  const closedPrs = listClosedPrsSinceFirstDispatch(client, inProgress);
   for (const issue of inProgress) {
     if (issue.takenAtMs === null) {
       report.unmarked.push(issue.number);
+    } else if (apply && client.getIssue(issue.number).state.toUpperCase() !== "OPEN") {
+      // Another sweep may have closed the issue since it was listed; do not comment twice.
       continue;
-    }
-    // Another sweep may have closed the issue since it was listed; do not comment twice.
-    if (apply && client.getIssue(issue.number).state.toUpperCase() !== "OPEN") {
-      continue;
-    }
-    const rejectingPr = covered.has(issue.number)
-      ? null
-      : findRejectingPr(client, issue, closedPrs);
-    if (rejectingPr) {
-      const reason = rejectionReasonFor(
-        client.listIssueComments(rejectingPr.number),
-        rejectingPr.closedAtMs,
-      );
-      const comment = withAgentFooter(
-        reason
-          ? `${reason}\n\nPull request #${rejectingPr.number} was closed without merging.`
-          : `${CLOSED_WITHOUT_MERGE} (pull request #${rejectingPr.number}).`,
-      );
-      report.rejected.push({
-        number: issue.number,
-        pullRequest: rejectingPr.number,
-        reason: reason ?? CLOSED_WITHOUT_MERGE,
+    } else if (!covered.has(issue.number)) {
+      settleUncoveredIssue(client, { ...issue, takenAtMs: issue.takenAtMs }, closedPrs, {
+        apply,
+        nowMs,
+        report,
       });
-      if (apply) {
-        client.addLabels(issue.number, [AGENT_LABELS.wontfix]);
-        if (!issue.comments.some((existing) => existing.body.trim() === comment.trim())) {
-          client.postIssueComment(issue.number, comment);
-        }
-        client.closeIssueAsNotPlanned(issue.number);
-        client.removeLabel(issue.number, AGENT_LABELS.inProgress);
-      }
-    } else if (!covered.has(issue.number) && nowMs - issue.takenAtMs > DISPATCH_TIMEOUT_MS) {
-      report.released.push({
-        number: issue.number,
-        takenAt: new Date(issue.takenAtMs).toISOString(),
-      });
-      if (apply) {
-        client.removeLabel(issue.number, AGENT_LABELS.inProgress);
-      }
     }
   }
   return report;
