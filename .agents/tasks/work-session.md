@@ -30,9 +30,9 @@ When the prompt names a pull request instead of an issue, its session is gone an
 pull request needs an owner.
 
 1. Post the comment `<!-- merit-dispatch: {"takenAt": "<now, ISO 8601 UTC>"} -->`, then
-   a blank line and the footer, on the pull request. The marker counts as your
-   activity, so the next check does not start a second takeover until something new
-   happens on the pull request.
+   a blank line and the footer, on the pull request. The marker reserves the pull
+   request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover starts meanwhile; it
+   does not answer anything, so reply or push before it expires.
 2. Check out the pull request's branch (`headRefName`), read its linked issue with
    `queue.ts issue <n>`, `verifications/<pr>.md`, and its failing checks and unanswered
    review comments.

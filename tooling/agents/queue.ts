@@ -629,12 +629,14 @@ const isOwnerText = (body: string | null | undefined, authorAssociation: string)
 
 /**
  * Lists open agent pull requests whose owner looks gone. The owner's last activity is the latest of
- * the head commit, a takeover's dispatch marker, and any agent-written (footer) comment, review,
- * or review reply from a trusted author. A pull request is listed when, after that, the required
- * check failed on the head or anyone else reviewed or commented, and the oldest such event is older
- * than `DISPATCH_TIMEOUT_HOURS`. A pull request waiting on the maintainer, or one a takeover or
- * session already answered, is not listed. A pull request handed to a human is left alone. Reads
- * only.
+ * the head commit and any agent-written (footer) comment, review, or review reply from a trusted
+ * author. A pull request is listed when, after that, the required check failed on the head or
+ * anyone else reviewed or commented, and the oldest such event is older than
+ * `DISPATCH_TIMEOUT_HOURS`. A takeover's dispatch marker with no owner activity after it reserves
+ * the pull request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover starts; once it is older, the
+ * pull request is listed again if the work is still unanswered. A pull request waiting on the
+ * maintainer, or one a session already answered, is not listed. A pull request handed to a human
+ * is left alone. Reads only.
  */
 export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[] =>
   onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr))
@@ -647,11 +649,13 @@ export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[]
       const reviews = client.listReviews(pr.number).filter((review) => review.submittedAt);
       const replies = client.listReviewComments(pr.number);
 
+      // A takeover marker reserves the pull request; it is not an answer to anything.
+      const isTakeover = (c: IssueComment) => latestDispatchMs([c]) !== null;
+
       const ownerMs = Math.max(
         headMs,
-        latestDispatchMs(comments) ?? -Infinity,
         ...comments
-          .filter((c) => isOwnerText(c.body, c.authorAssociation))
+          .filter((c) => isOwnerText(c.body, c.authorAssociation) && !isTakeover(c))
           .map((c) => Date.parse(c.createdAt)),
         ...reviews
           .filter((r) => isOwnerText(r.body, r.authorAssociation))
@@ -663,11 +667,9 @@ export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[]
 
       const verifyMs = failedVerifyAtMs(client.listCommitChecks(pr.headSha), headMs);
       const outsideMs = [
-        // A takeover marker is the owner's, not an outsider's, even without the footer.
+        // A takeover marker is the owner's reservation, not an outsider's, even without the footer.
         ...comments
-          .filter(
-            (c) => !isOwnerText(c.body, c.authorAssociation) && latestDispatchMs([c]) === null,
-          )
+          .filter((c) => !isOwnerText(c.body, c.authorAssociation) && !isTakeover(c))
           .map((c) => Date.parse(c.createdAt)),
         ...reviews
           .filter((r) => !isOwnerText(r.body, r.authorAssociation))
@@ -688,7 +690,10 @@ export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[]
           : [{ at: unansweredMs, reason: "review or comment unanswered by the session" }]),
       ].toSorted((a, b) => a.at - b.at);
       const oldest = events[0];
-      return oldest && nowMs - oldest.at > DISPATCH_TIMEOUT_MS
+      const takeoverMs = latestDispatchMs(comments);
+      const reserved =
+        takeoverMs !== null && takeoverMs > ownerMs && nowMs - takeoverMs <= DISPATCH_TIMEOUT_MS;
+      return oldest && !reserved && nowMs - oldest.at > DISPATCH_TIMEOUT_MS
         ? [
             {
               number: pr.number,

@@ -27,12 +27,13 @@ with `create_session` in this session's environment.
 3. `vpx tooling/agents/queue.ts stale`. For each pull request it lists, start a
    session with the prompt
    `Follow .agents/tasks/work-session.md to take over PR #<n>`. A pull request is
-   listed when its owner's last activity (a commit, a takeover marker, or any
+   listed when its owner's last activity (a commit, or any
    comment, review, or reply ending in the agent footer from an `OWNER`, `MEMBER`,
    or `COLLABORATOR`; anyone else's footer counts as outside activity) is followed by a red
    `verify` or by a review or comment from anyone else, and the oldest such event
    has gone unanswered for `DISPATCH_TIMEOUT_HOURS`. A pull request waiting on the
-   maintainer is not listed.
+   maintainer is not listed, nor one whose takeover marker, with no owner activity
+   after it, is younger than `DISPATCH_TIMEOUT_HOURS`.
 4. `vpx tooling/agents/queue.ts ready`.
    - `{"status": "idle"}`: go to step 5.
    - `{"status": "ready", "issues": [...]}`: run
@@ -52,8 +53,9 @@ with `create_session` in this session's environment.
 sessions may exist at once (`MAX_OPEN_AGENT_PRS`) and how long a dispatched
 issue, or an unanswered review, comment, or red check on a pull request, may wait
 before it is released or taken over (`DISPATCH_TIMEOUT_HOURS`). A takeover session's
-marker counts as the owner's activity, so the pull request is not listed again until
-something new happens on it.
+marker reserves the pull request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover
+starts; it answers nothing, so once it is that old with no owner activity after it, a
+pull request whose work is still unanswered is listed again.
 
 Agents act through the maintainer's GitHub login, so a comment's author does not
 say who wrote it. Every comment, review, and reply an agent posts ends with the

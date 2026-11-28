@@ -1348,19 +1348,38 @@ describe("findStalePrs", () => {
     ).toEqual([]);
   });
 
-  test("holds a takeover's marker as owner activity until something new happens", () => {
+  describe("takeover marker", () => {
     const unanswered = { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 3) };
 
-    const items = (marker: IssueComment) => [openPr(121, { comments: [marker] })];
+    const items = (...comments: IssueComment[]) => [openPr(121, { comments })];
 
-    // The takeover came after the red check, long ago: nothing new has happened since.
-    expect(stale(items(dispatchComment(TIMEOUT + 2)), { 121: unanswered })).toEqual([]);
-    // A review after the marker, past the timeout, lists it again.
-    expect(
-      stale(items(dispatchComment(TIMEOUT + 2)), {
-        121: { ...unanswered, reviews: [review(TIMEOUT + 1)] },
-      }).map((pr) => pr.number),
-    ).toEqual([121]);
+    test("reserves the PR while it is younger than the timeout, even with new events", () => {
+      expect(stale(items(dispatchComment(TIMEOUT - 1)), { 121: unanswered })).toEqual([]);
+      expect(
+        stale(items(dispatchComment(TIMEOUT - 1)), {
+          121: { ...unanswered, reviews: [review(TIMEOUT + 2)] },
+        }),
+      ).toEqual([]);
+    });
+
+    test("lists the PR again once it expires with the work still unanswered", () => {
+      expect(
+        stale(items(dispatchComment(TIMEOUT + 2)), { 121: unanswered }).map((pr) => pr.reason),
+      ).toEqual(["verify failed on abcdef1"]);
+    });
+
+    test("is answered by owner activity after it", () => {
+      expect(
+        stale(items(dispatchComment(TIMEOUT + 2), commentAgo(TIMEOUT + 1, agentText("Fixing."))), {
+          121: unanswered,
+        }),
+      ).toEqual([]);
+      expect(
+        stale(items(dispatchComment(TIMEOUT + 2)), {
+          121: { ...unanswered, committedAt: hoursAgo(TIMEOUT + 1) },
+        }),
+      ).toEqual([]);
+    });
   });
 
   test("counts footer text from an untrusted author as outside activity, not the owner's", () => {
