@@ -41,17 +41,20 @@ const quotedEnd = (sql: string, index: number, quote: string, backslashes = fals
   return sql.length;
 };
 
-/** End of a single-quoted or dollar-quoted (`$$`, `$tag$`) literal opening at `index`, or -1. */
+/** End of a single-quoted, `E'…'`, or dollar-quoted (`$$`, `$tag$`) literal opening at `index`, or -1. */
 const quotedLiteralEnd = (sql: string, index: number): number => {
-  if (sql[index] === "'") {
-    // `E'…'` (any case) at the start of a token is an escape string, where `\'` does not close it.
-    const escape =
-      /[Ee]/u.test(sql[index - 1] ?? "") && !/[\w$]|\P{ASCII}/u.test(sql[index - 2] ?? "");
-    return quotedEnd(sql, index, "'", escape);
-  }
-  // A `$` inside an identifier such as `audit$tag$` does not open a dollar quote. PostgreSQL
-  // allows any non-ASCII character in an unquoted identifier, combining marks included.
+  // An identifier character before `$` or `E` means it continues a word, not a new token.
+  // PostgreSQL allows any non-ASCII character in an unquoted identifier, combining marks included.
   const inWord = index > 0 && /[\w$]|\P{ASCII}/u.test(sql[index - 1] ?? "");
+  if (sql[index] === "'") {
+    return quotedEnd(sql, index, "'");
+  }
+  // `E'…'` (any case) at the start of a token is an escape string, where `\'` does not close it.
+  // Its prefix belongs to the literal.
+  if (/[Ee]/u.test(sql[index] ?? "") && sql[index + 1] === "'" && !inWord) {
+    return quotedEnd(sql, index + 1, "'", true);
+  }
+  // A `$` inside an identifier such as `audit$tag$` does not open a dollar quote.
   const tag =
     sql[index] === "$" && !inWord
       ? /^\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$/u.exec(sql.slice(index))?.[0]

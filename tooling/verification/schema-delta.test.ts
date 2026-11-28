@@ -196,6 +196,17 @@ describe("schema-delta", () => {
       "- **Access:**",
       "  - `+` `CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY DEFINER AS …`",
     ]);
+    // An escape string's `E` prefix belongs to the body it opens.
+    expect(
+      renderSchemaDelta({
+        baseSql: "",
+        headSql:
+          "CREATE FUNCTION g() RETURNS text LANGUAGE sql SECURITY DEFINER AS E'SELECT \\'it\\'';",
+      }),
+    ).toEqual([
+      "- **Access:**",
+      "  - `+` `CREATE FUNCTION g() RETURNS text LANGUAGE sql SECURITY DEFINER AS …`",
+    ]);
   });
 
   test("keeps a routine's clauses that follow its body", () => {
