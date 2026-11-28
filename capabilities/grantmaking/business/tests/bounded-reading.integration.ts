@@ -502,6 +502,20 @@ it("returns typed error statuses on malformed query inputs", async ({ db }) => {
   expect(
     await getFundingRoundContent(db, actor, {
       workspaceSlug,
+      roundId: "invalid-id",
+      section: "details",
+    }),
+  ).toEqual({ status: "not_found" });
+  expect(
+    await getFundingApplicationContent(db, actor, {
+      workspaceSlug,
+      applicationId: "invalid-id",
+      section: "details",
+    }),
+  ).toEqual({ status: "not_found" });
+  expect(
+    await getFundingRoundContent(db, actor, {
+      workspaceSlug,
       roundId: "000000000001",
       section: "details",
       offset: -1,

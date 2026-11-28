@@ -29,7 +29,7 @@ import {
 } from "../persistence/queries/pages";
 import { readRoundPageTotals } from "../persistence/queries/round-totals";
 import { readApplicationHistory } from "./history-records";
-import { grantRead } from "./read";
+import { grantReadOr } from "./read";
 
 export const listFundingRounds = async (db: Database, actor: Actor, workspaceSlug: string) => {
   return readWorkspace(db, actor.userId, workspaceSlug, async (tx) => {
@@ -57,7 +57,7 @@ export const getFundingRoundPage = async (
   actor: Actor,
   input: PublicRoundRequest,
 ) => {
-  return grantRead(
+  return grantReadOr(
     db,
     actor,
     input,
@@ -108,7 +108,7 @@ export const getFundingApplicationPage = async (
   actor: Actor,
   input: ApplicationRequest,
 ) => {
-  return grantRead(
+  return grantReadOr(
     db,
     actor,
     input,

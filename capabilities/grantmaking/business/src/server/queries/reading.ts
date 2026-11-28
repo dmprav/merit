@@ -27,7 +27,7 @@ import {
 } from "../../api/queries/reading";
 import { roundBalances } from "../../domain/summaries";
 import * as reads from "../persistence/queries/reading";
-import { grantRead } from "./read";
+import { grantRead, grantReadOr } from "./read";
 
 export const listFundingRoundSummaries = async (
   db: Database,
@@ -166,7 +166,7 @@ export const getFundingRoundContent = async (
   actor: Actor,
   input: z.input<typeof roundContentInput>,
 ) => {
-  return grantRead(
+  return grantReadOr(
     db,
     actor,
     input,
@@ -189,7 +189,7 @@ export const getFundingApplicationContent = async (
   actor: Actor,
   input: z.input<typeof applicationContentInput>,
 ) => {
-  return grantRead(
+  return grantReadOr(
     db,
     actor,
     input,
