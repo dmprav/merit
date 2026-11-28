@@ -857,6 +857,22 @@ describe("GitHub git data client", () => {
     ]);
   });
 
+  test.each([
+    ["identical", true],
+    ["ahead", true],
+    ["behind", false],
+    ["diverged", false],
+  ])(
+    "answers whether a commit is in another's history: compare status %s is %s",
+    (status, held) => {
+      const { calls, exec } = fakeGh(() => ({ status }));
+      const client = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec });
+
+      expect(client.isAncestor({ ancestor: "mine1", descendant: "head1" })).toBe(held);
+      expect(calls).toEqual([[...prefix, "repos/dmprav/merit/compare/mine1...head1"]]);
+    },
+  );
+
   test("rethrows a 422 that is not a ref race, such as a validation failure", () => {
     const invalid = failingGh(422, "Validation Failed");
     const client = createGitHubGitDataClient({ repoRoot: "/repo", repo, exec: invalid.exec });

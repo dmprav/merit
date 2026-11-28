@@ -20,6 +20,7 @@ export type StateBranchPort = Pick<
   | "createCommitWithFile"
   | "createBranch"
   | "fastForwardBranch"
+  | "isAncestor"
 >;
 
 /** Everything a scout run reads from or writes to outside its own process. */
