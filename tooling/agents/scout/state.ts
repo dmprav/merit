@@ -43,9 +43,10 @@ const seedRecordsCursor = (entries: MarkerEntries): RunCursor | undefined => {
     return undefined;
   }
   const legacy = runCursorSchema.safeParse(entries[LEGACY_RECORDS_KEY]);
+  // A legacy entry that was only ever started has no lastRunAt; the epoch keeps the seed valid.
   return {
     lastPrNumber,
-    lastRunAt: legacy.success ? legacy.data.lastRunAt : new Date(0).toISOString(),
+    lastRunAt: (legacy.success ? legacy.data.lastRunAt : undefined) ?? new Date(0).toISOString(),
   };
 };
 

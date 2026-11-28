@@ -74,6 +74,16 @@ describe("scout state marker", () => {
     ).toEqual({ kind: "parsed", state: {} });
   });
 
+  test("seeds a records cursor that survives a write from a legacy cursor that was only started", () => {
+    const legacy = { lastPrNumber: 223, startedAt: "2026-11-20T00:00:00Z" };
+    const read = parseScoutState(bodyWith({ "verification-flakes": legacy }));
+    const seeded = { records: { lastPrNumber: 223, lastRunAt: "1970-01-01T00:00:00.000Z" } };
+    expect(read).toEqual({ kind: "parsed", state: seeded });
+    expect(
+      parseScoutStateFile(formatScoutStateFile(read.kind === "parsed" ? read.state : {})),
+    ).toEqual(seeded);
+  });
+
   test("reads a corrupt marker as corrupt, naming the JSON error", () => {
     const read = parseScoutState("<!-- merit-scout-state: {docs: 1} -->");
     expect(read.kind).toBe("corrupt");
