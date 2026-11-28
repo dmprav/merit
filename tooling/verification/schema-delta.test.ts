@@ -175,6 +175,52 @@ describe("schema-delta", () => {
     ]);
   });
 
+  test("keeps a routine's clauses that follow its body", () => {
+    const lines = renderSchemaDelta({
+      baseSql: "",
+      headSql:
+        "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql SECURITY DEFINER SET search_path = public;",
+    });
+    expect(lines).toEqual([
+      "- **Access:**",
+      "  - `+` `CREATE FUNCTION f() RETURNS int AS … LANGUAGE sql SECURITY DEFINER SET search_path = public`",
+    ]);
+
+    // Dropping SECURITY DEFINER after the body shows it on the removed statement.
+    expect(
+      renderSchemaDelta({
+        baseSql: "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql SECURITY DEFINER;",
+        headSql: "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql;",
+      }),
+    ).toEqual([
+      "- **Access:**",
+      "  - `-` `CREATE FUNCTION f() RETURNS int AS … LANGUAGE sql SECURITY DEFINER`",
+      "- **Other statements:**",
+      "  - `+` `CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql`",
+    ]);
+  });
+
+  test("keeps schema-qualified and comma-bearing table names whole", () => {
+    expect(
+      renderSchemaDelta({
+        baseSql: "",
+        headSql:
+          'CREATE TABLE "public"."a" (id int); CREATE TABLE public . b (id int); CREATE TABLE "audit,logs" (id int); DROP TABLE x, "y,z";',
+      }),
+    ).toEqual([
+      "- **Tables:**",
+      '  - `"y,z"`: DROP TABLE +1',
+      "  - `x`: DROP TABLE +1",
+      '  - `"audit,logs"`: CREATE TABLE +1',
+      "  - `public.a`: CREATE TABLE +1",
+      "  - `public.b`: CREATE TABLE +1",
+    ]);
+    expect(renderSchemaDelta({ baseSql: "", headSql: 'DROP TABLE "legacy,a";' })).toEqual([
+      "- **Tables:**",
+      '  - `"legacy,a"`: DROP TABLE +1',
+    ]);
+  });
+
   test("reads SECURITY DEFINER from a routine's declaration, not its body", () => {
     const changes = extractSqlDdlDelta(
       "",
