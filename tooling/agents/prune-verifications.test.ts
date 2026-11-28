@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { describe, expect, test } from "vite-plus/test";
 
@@ -7,30 +7,47 @@ import {
   extractVerificationFlakesLastPr,
   parsePruneCliArgs,
   RETENTION_DAYS,
-  SCOUT_STATE_ISSUE_NUMBER as PRUNE_STATE_ISSUE_NUMBER,
-  SCOUT_STATE_ISSUE_TITLE as PRUNE_STATE_ISSUE_TITLE,
   selectPrunableVerifications,
 } from "./prune-verifications.ts";
-import { SCOUT_STATE_ISSUE_NUMBER, SCOUT_STATE_ISSUE_TITLE } from "./scout/state.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const importSpecifiers = (source: string) =>
+  [...source.matchAll(/^\s*(?:import|export)\s+[\s\S]*?from\s+["']([^"']+)["'];/gm)].map(
+    (match) => match[1] ?? "",
+  );
+
+/** Collects every module reachable from `entry` through relative imports. */
+const collectImportGraph = (entry: string) => {
+  const modules = new Map<string, string[]>();
+  const pending = [entry];
+  for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+    if (modules.has(path)) {
+      continue;
+    }
+    const specifiers = importSpecifiers(readFileSync(path, "utf8"));
+    modules.set(path, specifiers);
+    for (const specifier of specifiers) {
+      if (specifier.startsWith(".")) {
+        pending.push(fileURLToPath(new URL(specifier, pathToFileURL(path))));
+      }
+    }
+  }
+  return modules;
+};
+
 describe("prune-verifications", () => {
-  test("uses only Node built-ins so the monthly workflow runs without pnpm install and shares issue #219", () => {
-    const source = readFileSync(
+  test("reaches only Node built-ins so the monthly workflow runs without pnpm install", () => {
+    const graph = collectImportGraph(
       fileURLToPath(new URL("./prune-verifications.ts", import.meta.url)),
-      "utf8",
-    );
-    const specifiers = [...source.matchAll(/^\s*import\s+[\s\S]*?from\s+["']([^"']+)["'];/gm)].map(
-      (match) => match[1],
     );
 
-    expect(specifiers.length).toBeGreaterThan(0);
-    for (const specifier of specifiers) {
-      expect(specifier).toMatch(/^node:/);
+    expect(graph.size).toBeGreaterThan(1);
+    for (const specifiers of graph.values()) {
+      for (const specifier of specifiers) {
+        expect(specifier).toMatch(/^(node:|\.\.?\/)/);
+      }
     }
-    expect(PRUNE_STATE_ISSUE_NUMBER).toBe(SCOUT_STATE_ISSUE_NUMBER);
-    expect(PRUNE_STATE_ISSUE_TITLE).toBe(SCOUT_STATE_ISSUE_TITLE);
   });
 
   test("validates CLI arguments strictly and rejects malformed values or unknown flags", () => {
