@@ -198,10 +198,11 @@ export const applyDecision = async (
   catalog: AssistantRuntimeCatalog,
   decision: AssistantDecision,
 ) => {
+  const sent = state.modelAttempt?.sent;
   delete state.modelAttempt;
   delete state.error;
   if (decision.kind !== "calls") {
-    if (recordAnswer(state, decision.text, decision.kind === "clarification")) {
+    if (recordAnswer(state, decision.text, decision.kind === "clarification", sent)) {
       return change(state, "completed");
     }
     state.error =

@@ -64,7 +64,7 @@ const runModel = async (
       }
       const tools = state.partialFailure ? [] : await catalog.list();
       state.steps++;
-      state.modelAttempt = { id, until: Date.now() + 120_000 };
+      state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
       const request = beginModelRequest(row.id, id);
       // Authorize and dispatch under the same lock, then release it during inference.
       work.reply = model(

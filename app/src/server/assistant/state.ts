@@ -67,7 +67,14 @@ export const conversationState = z.object({
   partialFailure: z.boolean().default(false),
   steps: z.number().int().nonnegative(),
   error: z.string().optional(),
-  modelAttempt: z.object({ id: z.string(), until: z.number() }).optional(),
+  modelAttempt: z
+    .object({
+      id: z.string(),
+      until: z.number(),
+      /** How many messages the request was sent with; later receipts are evidence it never saw. */
+      sent: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
 });
 
 export type ConversationState = z.infer<typeof conversationState>;
@@ -127,12 +134,23 @@ export const recordReceipt = (
 
 const recordIdentity = (item: z.infer<typeof source>) => JSON.stringify([item.kind, item.recordId]);
 
-export const recordAnswer = (state: ConversationState, text: string, clarification = false) => {
+/**
+ * Record the model's answer. It must cite the evidence the model was shown. `sent` is how many
+ * messages the request carried: a receipt written after that, such as a stopped review's outcome
+ * recorded while the model worked, is evidence the model never saw and is not required of it.
+ * The answer is appended after such a receipt, which stays in place.
+ */
+export const recordAnswer = (
+  state: ConversationState,
+  text: string,
+  clarification = false,
+  sent = state.messages.length,
+) => {
   const keys = new Set(Array.from(text.matchAll(/\[(E\d+)\]/g), (match) => match[1]));
   const citations = state.sources.filter((item) => keys.has(item.key));
   const since = state.messages.findLastIndex((entry) => entry.role === "user");
   const observed = state.messages
-    .slice(since + 1)
+    .slice(since + 1, Math.max(sent, since + 1))
     .flatMap((entry) => (entry.role === "tool" ? entry.citations : []));
   if (keys.size !== citations.length || (!clarification && observed.length > 0 && !keys.size)) {
     return false;

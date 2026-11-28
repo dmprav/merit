@@ -6,7 +6,7 @@ import type { AssistantPreview, AssistantReceipt } from "@merit/mcp/assistant";
 
 import type { Stored, TurnDependencies } from "./access.server";
 import { createOpenAiAssistantModel, type AssistantDecision } from "./openai.server";
-import { conversationState } from "./state";
+import { conversationState, recordReceipt } from "./state";
 import { AssistantTurnConflict, createAssistantTurns } from "./turns.server";
 
 const actor = { userId: "manager" };
@@ -311,6 +311,45 @@ it("applies a model reply after an unrelated save advanced the revision", async 
     messages: [{ role: "user" }, { role: "assistant", text: "Late reply." }],
   });
   expect((await ctx.store.read(...address))?.state).not.toHaveProperty("modelAttempt");
+});
+
+it("accepts a citation-free reply sent before a stopped review's receipt was recorded, and keeps the receipt", async () => {
+  const ctx = await fixture();
+
+  let finish: (decision: AssistantDecision) => void = () => {};
+
+  ctx.model.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const first = ctx.turns.advance(...address);
+  await vi.waitFor(async () => {
+    expect((await ctx.store.read(...address))?.state).toHaveProperty("modelAttempt");
+  });
+  // While the model works, the outcome of an earlier stopped review is recorded in the turn.
+  const held = await ctx.store.read(...address);
+  assert.isNotNull(held);
+  const state = conversationState.parse(held.state);
+  recordReceipt(
+    state,
+    "run_ai_review",
+    {},
+    {
+      result: { status: "ok", phase: "execution" },
+      dependencies: [],
+      citations: [{ kind: "ai_review", label: "AI review", recordId: "R", version: "1" }],
+    },
+  );
+  assert.isNotNull(await ctx.store.save(...address, held.revision, { status: held.status, state }));
+
+  finish(answer("Nothing needs attention."));
+  expect(await first).toBe("progressed");
+  expect(await ctx.open()).toMatchObject({ status: "completed", error: undefined });
+  expect(
+    conversationState.parse((await ctx.store.read(...address))?.state).messages.map((m) => m.role),
+  ).toEqual(["user", "tool", "assistant"]);
 });
 
 it("stops the investigation after 24 model steps", async () => {
