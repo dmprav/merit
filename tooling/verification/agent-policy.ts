@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   codeFenceCloser,
   readChangedFiles,
+  resolvePrRange,
   type ChangedFile,
   type CheckResult,
 } from "./verification-record.ts";
@@ -430,9 +431,8 @@ const runCli = () => {
     return;
   }
 
-  const baseSha = process.env.PR_BASE_SHA || "origin/main";
-  const headSha = process.env.PR_HEAD_SHA || "HEAD";
-  const changedFiles = readChangedFiles(repoRoot, `${baseSha}...${headSha}`);
+  const { base, head } = resolvePrRange(process.env);
+  const changedFiles = readChangedFiles(repoRoot, `${base}...${head}`);
   const protectedFiles = findProtectedPaths(changedFiles.map((file) => file.path));
 
   const linkedIssues =

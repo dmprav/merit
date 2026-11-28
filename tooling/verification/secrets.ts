@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, type Stats } from "node:fs";
 import { extname } from "node:path";
 
@@ -7,6 +6,7 @@ import { loadFormatter } from "@secretlint/formatter";
 import type { SecretLintCoreResult } from "@secretlint/types";
 
 import { parseCliArgs } from "../cli.ts";
+import { runGitBuffer } from "../git.ts";
 import { config } from "./secrets.config.ts";
 
 const SCAN_MODES = ["files", "staged", "history"] as const;
@@ -30,7 +30,7 @@ type Source = { path: string; label: string; content: Buffer };
 type Blob = { sha: string; path: string };
 
 const git = (args: string[], input?: string) =>
-  execFileSync("git", args, { input, maxBuffer: 1024 ** 3 });
+  runGitBuffer(process.cwd(), args, { input, maxBuffer: 1024 ** 3 });
 
 const isFile = (path: string) => {
   let stats: Stats;

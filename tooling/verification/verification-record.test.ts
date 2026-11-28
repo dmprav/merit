@@ -1,11 +1,9 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
 
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { REPO_ROOT } from "../paths.ts";
+import { isolateGitEnv, scratchDiff } from "./scratch-repo.ts";
 import {
   checkRecordContent,
   checkVerificationRecord,
@@ -16,6 +14,8 @@ import {
   parsePrNumber,
   readChangedFiles,
   RECORD_DIRECTORY,
+  resolvePrRange,
+  touchedPaths,
   type ChangedFile,
 } from "./verification-record.ts";
 
@@ -50,46 +50,8 @@ const check = (changedFiles: ChangedFile[], records: Record<string, string> = {}
     readRecord: (path) => records[path],
   });
 
-/** Commits `files` in a scratch repository and returns the repository and its diff range. */
-const scratchDiff = (files: Record<string, string>) => {
-  const dir = mkdtempSync(join(tmpdir(), "merit-verification-record-"));
-  // A git hook running these tests exports GIT_* variables that would point at the outer repository.
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
-  );
-  const config = [
-    ["core.hooksPath", "/dev/null"],
-    ["commit.gpgsign", "false"],
-    ["core.quotePath", "true"],
-    ["user.name", "Test"],
-    ["user.email", "test@example.test"],
-  ].flatMap(([key, value]) => ["-c", `${key}=${value}`]);
-
-  const git = (...args: string[]) =>
-    execFileSync("git", [...config, ...args], { cwd: dir, encoding: "utf8", env });
-
-  git("init", "-q", "-b", "main");
-  git("commit", "-q", "--allow-empty", "-m", "init");
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), content);
-  }
-  git("add", ".");
-  git("commit", "-q", "-m", "change");
-  return { dir, range: "HEAD~1...HEAD" };
-};
-
-/**
- * Reads the scratch repository's changes as `git` would on any machine: without the GIT_*
- * variables a hook exports for the outer repository, and with paths quoted, as is git's default.
- */
 const readScratchChanges = (dir: string, range: string): ChangedFile[] => {
-  for (const name of Object.keys(process.env).filter((key) => key.startsWith("GIT_"))) {
-    vi.stubEnv(name, undefined);
-  }
-  vi.stubEnv("GIT_CONFIG_COUNT", "1");
-  vi.stubEnv("GIT_CONFIG_KEY_0", "core.quotePath");
-  vi.stubEnv("GIT_CONFIG_VALUE_0", "true");
+  isolateGitEnv();
   return readChangedFiles(dir, range);
 };
 
@@ -285,6 +247,26 @@ describe("verification record", () => {
       { status: "added", path: "docs/a copy.md" },
       { status: "modified", path: "link" },
     ]);
+  });
+
+  test("falls back to the default range when a flag or variable is unset or empty", () => {
+    expect(resolvePrRange({})).toEqual({ base: "origin/main", head: "HEAD" });
+    expect(resolvePrRange({ PR_BASE_SHA: "", PR_HEAD_SHA: "" })).toEqual({
+      base: "origin/main",
+      head: "HEAD",
+    });
+    expect(resolvePrRange({ PR_BASE_SHA: "b", PR_HEAD_SHA: "h" }, { base: "", head: "x" })).toEqual(
+      {
+        base: "b",
+        head: "x",
+      },
+    );
+  });
+
+  test("lists each touched path once, a rename's old path included", () => {
+    expect(
+      touchedPaths(parseNameStatusZ(["R100", "a.ts", "b.ts", "M", "b.ts", ""].join("\0"))),
+    ).toEqual(["a.ts", "b.ts"]);
   });
 
   test("accepts only a positive integer pull request number", () => {

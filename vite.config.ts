@@ -140,7 +140,7 @@ export default defineConfig({
       "test:hooks": { command: "vp test tooling/verification/hooks.test.ts", cache: false },
       "test:agents": {
         command:
-          "vp test tooling/cli.test.ts tooling/agents/ tooling/storybook/ui-verify.test.ts tooling/storybook/ui-verify/",
+          "vp test tooling/cli.test.ts tooling/git.test.ts tooling/agents/ tooling/storybook/ui-verify.test.ts tooling/storybook/ui-verify/",
         cache: false,
       },
       "test:ci": {

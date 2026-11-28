@@ -70,14 +70,32 @@ export const parseNameStatusZ = (raw: string): ChangedFile[] => {
   return files;
 };
 
+// Large renames or generated files can exceed Node's default 1 MiB output buffer.
+const CHANGED_FILES_MAX_BUFFER = 32 * 1024 * 1024;
+
 /** Lists the files changed in a diff range; `-z` stops git quoting unusual paths. */
 export const readChangedFiles = (repoRoot: string, diffRange: string): ChangedFile[] =>
   parseNameStatusZ(
     execFileSync("git", ["diff", "-z", "--name-status", "-M", diffRange], {
       cwd: repoRoot,
       encoding: "utf8",
+      maxBuffer: CHANGED_FILES_MAX_BUFFER,
     }),
   );
+
+/** Every path a diff touched: a rename reports both its old and its new path. */
+export const touchedPaths = (files: readonly ChangedFile[]): string[] => [
+  ...new Set(files.map((file) => file.path)),
+];
+
+/** Resolves a pull request's base and head; an unset or empty value falls back to the default. */
+export const resolvePrRange = (
+  env: NodeJS.ProcessEnv,
+  flags: { base?: string; head?: string } = {},
+) => ({
+  base: flags.base || env.PR_BASE_SHA || "origin/main",
+  head: flags.head || env.PR_HEAD_SHA || "HEAD",
+});
 
 /** Returns the pattern for the line that closes a code fence opened by `line`, or null. */
 export const codeFenceCloser = (line: string): RegExp | null => {
