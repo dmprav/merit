@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { AGENT_LABELS } from "../../verification/agent-policy.ts";
 import { buildScoutContext, type ScoutContext, type ScoutRun, type ScoutScan } from "./context.ts";
 import { computeDueRuns, countInFlight, type DueRun, historyQueryFor, isInFlight } from "./due.ts";
@@ -194,6 +196,8 @@ export const buildContext = (ports: ScoutPorts, runId: string): ScoutContext => 
 export type AdvanceOptions = {
   runId: string;
   commitSha: string;
+  /** The claim id `start` printed for the session's run. */
+  claim: string;
   prNumber?: number;
 };
 
@@ -202,18 +206,32 @@ const sameCursor = (stored: RunCursor | undefined, expected: RunCursor): boolean
   stored?.lastCommitDate === expected.lastCommitDate &&
   stored?.lastPrNumber === expected.lastPrNumber &&
   stored?.lastRunAt === expected.lastRunAt &&
-  stored?.startedAt === expected.startedAt;
+  stored?.startedAt === expected.startedAt &&
+  stored?.claim === expected.claim;
 
-/** Records a finished run's scan tip, and for `records` its pull request, on the state issue. */
+const supersededError = (runId: string, stored: string | undefined): Error =>
+  new Error(
+    `Run "${runId}" was superseded: its cursor holds ${
+      stored === undefined ? "no claim" : "a different claim"
+    }, so a newer session owns it or it was never started. Nothing was written; stop without advancing.`,
+  );
+
+/**
+ * Records a finished run's audited commit, and for `records` its pull request, on the state issue.
+ * Only the session holding the run's current claim may advance it; any other writes nothing and
+ * fails, so a session that timed out or was overlapped cannot overwrite a newer start or cursor.
+ * The area is checked against the files at the audited commit, not the current scan tip.
+ */
 export const advanceRun = (
   ports: Pick<ScoutPorts, "git" | "issues" | "now">,
-  { runId, commitSha, prNumber }: AdvanceOptions,
+  { runId, commitSha, claim, prNumber }: AdvanceOptions,
 ): { status: "advanced"; run: string; cursor: RunCursor } => {
   const target = resolveRunTarget(runId);
   if (prNumber !== undefined && runId !== RECORDS_RUN_ID) {
     throw new Error(`--pr applies only to the "${RECORDS_RUN_ID}" run (got "${runId}").`);
   }
-  requireKnownArea(target, runId, ports.git.trackedFiles(ports.git.revParse(SCAN_REF)));
+  const resolvedSha = ports.git.verifyCommit(commitSha);
+  requireKnownArea(target, runId, ports.git.trackedFiles(resolvedSha));
   const cursor = writeStateVerified(
     ports.issues,
     (issueBody) => {
@@ -222,7 +240,9 @@ export const advanceRun = (
         issueBody,
         runId,
         nextCursor: (previous) => {
-          const resolvedSha = ports.git.verifyCommit(commitSha);
+          if (previous?.claim !== claim) {
+            throw supersededError(runId, previous?.claim);
+          }
           return nextRunCursor({
             previous,
             commitSha: resolvedSha,
@@ -239,16 +259,20 @@ export const advanceRun = (
   return { status: "advanced", run: runId, cursor };
 };
 
+export type StartedRun = { id: string; claim: string };
+
 /**
  * Records that sessions were started for `runIds` on the state issue in one edit, so the next check
- * does not list them again until they advance or time out. Validates every run id before writing.
- * Runs already in flight are reported as `alreadyStarted` and left alone, and a start that would
- * put more runs in flight than the policy allows is refused. Only the returned `runs` need sessions.
+ * does not list them again until they advance or time out. Each started run gets a claim id that its
+ * session must pass to `advance`; a later start replaces it, which supersedes the earlier session.
+ * Validates every run id before writing. Runs already in flight are reported as `alreadyStarted`
+ * and left alone, and a start that would put more runs in flight than the policy allows is refused.
+ * Only the returned `runs` need sessions.
  */
 export const startRuns = (
   ports: Pick<ScoutPorts, "git" | "issues" | "now">,
-  { runIds }: { runIds: readonly string[] },
-): { status: "started"; runs: string[]; alreadyStarted?: string[]; startedAt: string } => {
+  { runIds, newClaim = () => randomUUID() }: { runIds: readonly string[]; newClaim?: () => string },
+): { status: "started"; runs: StartedRun[]; alreadyStarted?: string[]; startedAt: string } => {
   const unique = [...new Set(runIds)];
   const targets = unique.map((runId) => resolveRunTarget(runId));
   const trackedFiles = ports.git.trackedFiles(ports.git.revParse(SCAN_REF));
@@ -256,6 +280,7 @@ export const startRuns = (
   const startedAt = ports.now();
   const startedAtIso = startedAt.toISOString();
   const { maxRunsInFlight } = SCOUT_RUN_POLICY.check;
+  const claims = Object.fromEntries(unique.map((runId) => [runId, newClaim()]));
 
   const { runs, alreadyStarted } = writeStateVerified(
     ports.issues,
@@ -274,16 +299,20 @@ export const startRuns = (
       const { body } = startScoutStateBody({
         issueNumber: SCOUT_STATE_ISSUE_NUMBER,
         issueBody,
-        runIds: runs,
+        claims: Object.fromEntries(runs.map((runId) => [runId, claims[runId] ?? ""])),
         startedAt,
       });
       return { body, result: { runs, alreadyStarted } };
     },
-    (state, result) => result.runs.every((runId) => state[runId]?.startedAt === startedAtIso),
+    (state, result) =>
+      result.runs.every(
+        (runId) =>
+          state[runId]?.startedAt === startedAtIso && state[runId]?.claim === claims[runId],
+      ),
   );
   return {
     status: "started",
-    runs,
+    runs: runs.map((id) => ({ id, claim: claims[id] ?? "" })),
     ...(alreadyStarted.length > 0 ? { alreadyStarted } : {}),
     startedAt: startedAtIso,
   };

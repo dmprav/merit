@@ -167,20 +167,28 @@ describe("advancing scout state", () => {
     expect(body).not.toContain("verification-flakes");
   });
 
-  test("hands the seeded records cursor to the records run as its previous cursor", () => {
-    const previous: unknown[] = [];
-    advanceScoutStateBody({
+  test("hands the seeded records cursor to the records run, which keeps its pull request", () => {
+    const { body, cursor } = advanceScoutStateBody({
       issueNumber: 219,
       issueBody: bodyWith({
         "verification-flakes": { lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" },
       }),
       runId: "records",
-      nextCursor: (cursor) => {
-        previous.push(cursor);
-        return areaCursor;
-      },
+      nextCursor: (previous) =>
+        nextRunCursor({
+          previous,
+          commitSha: "c7e4efa123",
+          commitDate: "2026-11-23T00:00:00Z",
+          prNumber: undefined,
+          runAt: new Date("2026-11-23T01:00:00Z"),
+        }),
     });
-    expect(previous).toEqual([{ lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" }]);
+    expect(cursor.lastPrNumber).toBe(223);
+    expect(parseScoutState(body)).toMatchObject({
+      kind: "parsed",
+      state: { records: { lastPrNumber: 223, lastCommitSha: "c7e4efa123" } },
+    });
+    expect(body).not.toContain("verification-flakes");
   });
 
   test("replaces the advanced run's own invalid cursor and passes it on as no previous cursor", () => {
@@ -272,7 +280,7 @@ describe("starting scout state", () => {
       startScoutStateBody({
         issueNumber: 219,
         issueBody: "<!-- merit-scout-state: {nope} -->",
-        runIds: ["records"],
+        claims: { records: "claim-0001" },
         startedAt,
       }),
     ).toThrow(/Refusing to start.*corrupt.*rerun start/);
@@ -285,17 +293,19 @@ describe("starting scout state", () => {
         "change-batch": { lastCommitSha: "abc", lastRunAt: "x" },
         docs: batchCursor,
       }),
-      runIds: ["change-batch"],
+      claims: { "change-batch": "claim-0001" },
       startedAt,
     });
-    expect(body).toBe(bodyWith({ "change-batch": { startedAt: startedAt.toISOString() } }));
+    expect(body).toBe(
+      bodyWith({ "change-batch": { startedAt: startedAt.toISOString(), claim: "claim-0001" } }),
+    );
   });
 
-  test("advancing clears startedAt", () => {
+  test("advancing clears startedAt and the claim", () => {
     const { cursor } = advanceScoutStateBody({
       issueNumber: 219,
       issueBody: bodyWith({
-        "change-batch": { ...batchCursor, startedAt: "2026-11-28T12:00:00Z" },
+        "change-batch": { ...batchCursor, startedAt: "2026-11-28T12:00:00Z", claim: "claim-0001" },
       }),
       runId: "change-batch",
       nextCursor: (previous) =>
@@ -308,5 +318,6 @@ describe("starting scout state", () => {
         }),
     });
     expect(cursor).not.toHaveProperty("startedAt");
+    expect(cursor).not.toHaveProperty("claim");
   });
 });

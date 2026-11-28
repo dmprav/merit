@@ -85,13 +85,12 @@ export const buildCommitQueryArgs = (query: Parameters<typeof buildHistoryRange>
 
 /** The `git log` arguments that list per-path line counts for the same commits as `buildCommitQueryArgs`. */
 export const buildChurnQueryArgs = (query: Parameters<typeof buildHistoryRange>[0]): string[] => [
-  "-c",
-  "core.quotePath=false",
   "log",
   "-m",
   "--first-parent",
   "--no-renames",
   "--numstat",
+  "-z",
   "--format=",
   ...buildHistoryRange(query),
 ];
@@ -106,24 +105,37 @@ export const parseCommitLog = (raw: string): CommitSummary[] =>
       return sha && date ? [{ sha, date, subject }] : [];
     });
 
-/** Reads `git log --numstat` lines (`<added>\t<deleted>\t<path>`); binary files report `-` and count as zero. */
-export const parseChurn = (raw: string): ChurnEntry[] =>
-  raw.split(/\r?\n/).flatMap((line): ChurnEntry[] => {
-    const [additions, deletions, ...path] = line.split("\t");
-    if (additions === undefined || deletions === undefined || path.length === 0) {
-      return [];
+const NUMSTAT_RECORD_PATTERN = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/;
+
+/**
+ * Reads `git log --numstat -z` output: NUL-terminated `<added>\t<deleted>\t<path>` records, with
+ * `-` counts for binary files read as zero. A rename or copy has an empty path in its record and
+ * the old and new paths as the next two NUL-separated fields; the new path is counted. Paths are
+ * never quoted or split on tabs, however unusual their names.
+ */
+export const parseChurn = (raw: string): ChurnEntry[] => {
+  const fields = raw.split("\0");
+  const entries: ChurnEntry[] = [];
+  for (let index = 0; index < fields.length; index += 1) {
+    const match = NUMSTAT_RECORD_PATTERN.exec(fields[index] ?? "");
+    if (match) {
+      const [, additions = "", deletions = "", path = ""] = match;
+      const isRename = path === "";
+      const counted = isRename ? fields[index + 2] : path;
+      if (isRename) {
+        index += 2;
+      }
+      if (counted) {
+        entries.push({
+          path: counted,
+          additions: Number.parseInt(additions, 10) || 0,
+          deletions: Number.parseInt(deletions, 10) || 0,
+        });
+      }
     }
-    if (!/^(?:\d+|-)$/.test(additions) || !/^(?:\d+|-)$/.test(deletions)) {
-      return [];
-    }
-    return [
-      {
-        path: path.join("\t"),
-        additions: Number.parseInt(additions, 10) || 0,
-        deletions: Number.parseInt(deletions, 10) || 0,
-      },
-    ];
-  });
+  }
+  return entries;
+};
 
 // With `-z`, Git separates paths with NUL and leaves them unquoted, however unusual their names.
 const splitPaths = (raw: string): string[] => raw.split("\0").filter(Boolean);

@@ -62,33 +62,55 @@ describe("start arguments", () => {
 });
 
 describe("advance arguments", () => {
-  test("reads the run, scan tip, and optional pull request number", () => {
+  test("reads the run, commit, claim, and optional pull request number", () => {
     expect(
-      parseScoutArgs(["advance", "--run", "records", "--commit", "abc123", "--pr", "88"]),
+      parseScoutArgs([
+        "advance",
+        "--run",
+        "records",
+        "--commit",
+        "abc123",
+        "--claim",
+        "claim-0001",
+        "--pr",
+        "88",
+      ]),
     ).toEqual({
       command: "advance",
-      options: { runId: "records", commitSha: "abc123", prNumber: 88 },
+      options: { runId: "records", commitSha: "abc123", claim: "claim-0001", prNumber: 88 },
     });
-    expect(parseScoutArgs(["advance", "--run", "change-batch", "--commit", "abc123"])).toEqual({
+    expect(
+      parseScoutArgs(["advance", "--run", "change-batch", "--commit", "abc123", "--claim", "c-1"]),
+    ).toEqual({
       command: "advance",
-      options: { runId: "change-batch", commitSha: "abc123" },
+      options: { runId: "change-batch", commitSha: "abc123", claim: "c-1" },
     });
   });
 
   test.each([
-    { args: ["--commit", "abc123"], error: "Missing required --run flag." },
-    { args: ["--run", "records"], error: "Missing required --commit <scanTipSha> flag." },
+    { args: ["--commit", "abc123", "--claim", "c-1"], error: "Missing required --run flag." },
     {
-      args: ["--run", "records", "--commit", "abc123", "--pr", "next"],
+      args: ["--run", "records", "--claim", "c-1"],
+      error: "Missing required --commit <scanTipSha> flag.",
+    },
+    {
+      args: ["--run", "records", "--commit", "abc123"],
+      error: "Missing required --claim <claim id> flag.",
+    },
+    {
+      args: ["--run", "records", "--commit", "abc123", "--claim", "c-1", "--pr", "next"],
       error: '--pr must be a whole number of at least 1 (got "next").',
     },
-    { args: ["--lens", "docs", "--commit", "abc123"], error: "Unknown option '--lens'" },
     {
-      args: ["--run", "records", "--commit", "abc123", "--target", "x"],
+      args: ["--lens", "docs", "--commit", "abc123", "--claim", "c-1"],
+      error: "Unknown option '--lens'",
+    },
+    {
+      args: ["--run", "records", "--commit", "abc123", "--claim", "c-1", "--target", "x"],
       error: "Unknown option '--target'",
     },
     {
-      args: ["--run", "records", "--commit", "abc123", "--pr", "88", "--dry-run"],
+      args: ["--run", "records", "--commit", "abc123", "--claim", "c-1", "--pr", "88", "--dry-run"],
       error: "Unknown option '--dry-run'",
     },
   ])("rejects $args", ({ args, error }) => {

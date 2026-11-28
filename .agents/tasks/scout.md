@@ -19,7 +19,7 @@ session for each; this document is what that session follows.
 
 ## Run protocol
 
-You were given one run id.
+You were given one run id and its claim id.
 
 1. **Load context.** `vpx tooling/agents/scout.ts context --run <id>`. It fails
    unless the checkout is clean at `scanTipSha`; run the
@@ -44,10 +44,12 @@ You were given one run id.
 4. **File through `proposal.ts`.** One JSON object per finding on stdin of
    `vpx tooling/agents/proposal.ts` (add `--dry-run` to preview). Details below.
 5. **Advance.** After inspection, even when nothing was filed:
-   `vpx tooling/agents/scout.ts advance --run <id> --commit <scanTipSha>`. For
-   `records`, add `--pr <highest verification record pull request number read>`.
-   Do not advance when `context` or `proposal.ts` failed for an unfiled finding;
-   the run is due again once `check.startedRunTimeoutHours` pass.
+   `vpx tooling/agents/scout.ts advance --run <id> --commit <scanTipSha> --claim <claim>`.
+   For `records`, add `--pr <highest verification record pull request number read>`.
+   If `advance` fails because the run was superseded, a newer session owns it: stop
+   without retrying or editing the state issue. Do not advance when `context` or
+   `proposal.ts` failed for an unfiled finding; the run is due again once
+   `check.startedRunTimeoutHours` pass.
 
 ## Evidence rules
 

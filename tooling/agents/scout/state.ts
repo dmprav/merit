@@ -25,6 +25,8 @@ const runCursorSchema = z
     lastRunAt: z.string().min(10).optional(),
     /** When a session was last started for the run; `advance` clears it. */
     startedAt: z.string().min(10).optional(),
+    /** Identifies the session `start` last started for the run; only it may `advance`, which clears it. */
+    claim: z.string().min(8).optional(),
   })
   .refine((cursor) => cursor.lastRunAt !== undefined || cursor.startedAt !== undefined, {
     message: "a cursor needs lastRunAt or startedAt",
@@ -116,7 +118,7 @@ const rewriteScoutStateBody = ({
   issueBody: string;
   runIds: readonly string[];
   verb: string;
-  update: (previous: RunCursor | undefined) => RunCursor;
+  update: (previous: RunCursor | undefined, runId: string) => RunCursor;
 }): { body: string; cursors: Record<string, RunCursor> } => {
   const read = readMarker(issueBody);
   if (read.kind === "corrupt") {
@@ -137,7 +139,7 @@ const rewriteScoutStateBody = ({
   const cursors: Record<string, RunCursor> = {};
   for (const runId of runIds) {
     const previous = runCursorSchema.safeParse(entries[runId]);
-    cursors[runId] = update(previous.success ? previous.data : undefined);
+    cursors[runId] = update(previous.success ? previous.data : undefined, runId);
   }
   return { body: formatScoutStateBody(issueBody, { ...entries, ...cursors }), cursors };
 };
@@ -169,26 +171,31 @@ export const advanceScoutStateBody = ({
 };
 
 /**
- * Computes the state issue body that marks each run in `runIds` as started at `startedAt`, creating
- * a cursor that holds only `startedAt` where a run has none and keeping every other field.
+ * Computes the state issue body that marks each run in `claims` as started at `startedAt` under its
+ * claim id, replacing any earlier claim, creating a cursor that holds only `startedAt` and the claim
+ * where a run has none, and keeping every other field.
  */
 export const startScoutStateBody = ({
   issueNumber,
   issueBody,
-  runIds,
+  claims,
   startedAt,
 }: {
   issueNumber: number;
   issueBody: string;
-  runIds: readonly string[];
+  claims: Readonly<Record<string, string>>;
   startedAt: Date;
 }): { body: string; cursors: Record<string, RunCursor> } =>
   rewriteScoutStateBody({
     issueNumber,
     issueBody,
-    runIds,
+    runIds: Object.keys(claims),
     verb: "start",
-    update: (previous) => ({ ...previous, startedAt: startedAt.toISOString() }),
+    update: (previous, runId) => ({
+      ...previous,
+      startedAt: startedAt.toISOString(),
+      claim: claims[runId],
+    }),
   });
 
 /** Records a finished run at `commitSha`; the pull request number carries over unless this run passes a new one. */
