@@ -5,7 +5,10 @@ import { createGitHubIssueClient, type GitHubIssueClient } from "../github.ts";
 import { createFallowPort, type FallowPort } from "./fallow-reports.ts";
 import { createGitPort, type GitPort } from "./git.ts";
 
-export type IssuePort = Pick<GitHubIssueClient, "viewIssue" | "listIssues" | "editIssueBody">;
+export type IssuePort = Pick<
+  GitHubIssueClient,
+  "viewIssue" | "listIssues" | "listComments" | "createComment" | "updateComment" | "deleteComment"
+>;
 
 /** Everything a scout run reads from or writes to outside its own process. */
 export type ScoutPorts = {

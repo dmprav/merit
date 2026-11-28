@@ -8,6 +8,7 @@ import {
   readRecordsLastPrNumber,
   SCOUT_STATE_ISSUE_NUMBER,
   SCOUT_STATE_ISSUE_TITLE,
+  type StateComment,
 } from "./scout/state-marker.ts";
 
 export const RETENTION_DAYS = 30;
@@ -131,6 +132,43 @@ const fetchScoutStateBody = (repoRoot: string): string => {
   return parsed.body;
 };
 
+/** The state issue's comments, which hold the per-run cursors; `--slurp` returns one array per page. */
+const fetchScoutStateComments = (repoRoot: string): StateComment[] => {
+  const raw = execFileSync(
+    "gh",
+    [
+      "api",
+      "--paginate",
+      "--slurp",
+      `repos/{owner}/{repo}/issues/${SCOUT_STATE_ISSUE_NUMBER}/comments?per_page=100`,
+    ],
+    { cwd: repoRoot, encoding: "utf8" },
+  );
+  const pages: unknown = JSON.parse(raw);
+  if (!Array.isArray(pages)) {
+    throw new Error(`Comments of scout state issue #${SCOUT_STATE_ISSUE_NUMBER} are not a list.`);
+  }
+  return pages.flat().flatMap((comment: unknown): StateComment[] => {
+    if (
+      !isPlainRecord(comment) ||
+      typeof comment.id !== "number" ||
+      typeof comment.body !== "string" ||
+      typeof comment.author_association !== "string" ||
+      typeof comment.created_at !== "string"
+    ) {
+      return [];
+    }
+    return [
+      {
+        id: comment.id,
+        body: comment.body,
+        authorAssociation: comment.author_association,
+        createdAt: comment.created_at,
+      },
+    ];
+  });
+};
+
 const listTrackedVerificationRecords = (
   repoRoot: string,
   ref: string,
@@ -179,7 +217,7 @@ const runCli = () => {
   const { pathsOnly, retentionDays, ref } = parsePruneCliArgs(process.argv.slice(2));
 
   const issueBody = fetchScoutStateBody(repoRoot);
-  const lastScoutedPr = readRecordsLastPrNumber(issueBody);
+  const lastScoutedPr = readRecordsLastPrNumber(issueBody, fetchScoutStateComments(repoRoot));
   const records = listTrackedVerificationRecords(repoRoot, ref);
   const prunable = selectPrunableVerifications({
     records,

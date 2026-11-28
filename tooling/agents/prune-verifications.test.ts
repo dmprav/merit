@@ -8,7 +8,7 @@ import {
   RETENTION_DAYS,
   selectPrunableVerifications,
 } from "./prune-verifications.ts";
-import { readRecordsLastPrNumber } from "./scout/state-marker.ts";
+import { formatCursorComment, readRecordsLastPrNumber } from "./scout/state-marker.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -81,6 +81,58 @@ describe("prune-verifications", () => {
         marker({ records: { lastPrNumber: 240 }, "verification-flakes": { lastPrNumber: 223 } }),
       ),
     ).toBe(240);
+  });
+
+  describe("cursor comments", () => {
+    const legacy = `<!-- merit-scout-state: ${JSON.stringify({
+      records: { lastPrNumber: 240 },
+      "verification-flakes": { lastPrNumber: 223 },
+    })} -->`;
+
+    const comment = (
+      id: number,
+      lastPrNumber: number,
+      overrides: Partial<{ authorAssociation: string; createdAt: string; runId: string }> = {},
+    ) => ({
+      id,
+      body: formatCursorComment(overrides.runId ?? "records", {
+        lastPrNumber,
+        lastRunAt: "2026-11-28T00:00:00Z",
+      }),
+      authorAssociation: overrides.authorAssociation ?? "MEMBER",
+      createdAt: overrides.createdAt ?? `2026-11-2${id}T00:00:00Z`,
+    });
+
+    test("reads the records comment before the legacy body marker", () => {
+      expect(readRecordsLastPrNumber(legacy, [comment(1, 260)])).toBe(260);
+      expect(readRecordsLastPrNumber("no marker", [comment(1, 260)])).toBe(260);
+    });
+
+    test("uses the latest-created comment when the run has several", () => {
+      expect(readRecordsLastPrNumber(legacy, [comment(3, 270), comment(1, 260)])).toBe(270);
+    });
+
+    test("falls back to the legacy body, then verification-flakes, when there is no usable comment", () => {
+      expect(readRecordsLastPrNumber(legacy, [])).toBe(240);
+      expect(readRecordsLastPrNumber(legacy, [comment(1, 260, { runId: "change-batch" })])).toBe(
+        240,
+      );
+      expect(
+        readRecordsLastPrNumber(
+          `<!-- merit-scout-state: ${JSON.stringify({ "verification-flakes": { lastPrNumber: 223 } })} -->`,
+          [],
+        ),
+      ).toBe(223);
+    });
+
+    test("ignores comments from untrusted authors and fails closed with nothing else", () => {
+      expect(
+        readRecordsLastPrNumber(legacy, [comment(1, 999, { authorAssociation: "NONE" })]),
+      ).toBe(240);
+      expect(
+        readRecordsLastPrNumber("no marker", [comment(1, 999, { authorAssociation: "NONE" })]),
+      ).toBeNull();
+    });
   });
 
   test("selects only scouted verification files at or past the retention cutoff, sorted numerically", () => {
