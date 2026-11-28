@@ -178,6 +178,8 @@ type RestIssue = {
   labels: string[];
   commentCount: number;
   isPullRequest: boolean;
+  /** Why the issue last changed state: `reopened` after a reopen. */
+  stateReason?: string | null;
 };
 
 type RestPull = {
@@ -236,6 +238,7 @@ const restIssueSchema = z.object({
   labels: z.array(restLabelSchema),
   comments: z.number().default(0),
   pull_request: z.unknown().optional(),
+  state_reason: z.string().nullable().optional(),
 });
 
 const restPullSchema = z.object({
@@ -316,6 +319,7 @@ const toRestIssue = (issue: z.output<typeof restIssueSchema>): RestIssue => ({
   labels: labelNames(issue.labels),
   commentCount: issue.comments,
   isPullRequest: issue.pull_request !== undefined,
+  stateReason: issue.state_reason ?? null,
 });
 
 const toOpenedPull = (pr: z.output<typeof restOpenedPullSchema>): RestOpenedPull => ({

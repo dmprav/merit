@@ -21,6 +21,7 @@ import {
   selectDispatchableIssues,
   sweepDispatches,
   takeIssues,
+  takePr,
 } from "./queue.ts";
 
 const NOW = Date.UTC(2026, 10, 28, 12, 0, 0);
@@ -331,6 +332,7 @@ describe("queue arguments", () => {
   test("parses each command's positionals and options", () => {
     expect(parseQueueArgs(["issue", "130"])).toEqual({ command: "issue", issueNumber: 130 });
     expect(parseQueueArgs(["ready"])).toEqual({ command: "ready" });
+    expect(parseQueueArgs(["take-pr", "121"])).toEqual({ command: "take-pr", prNumber: 121 });
     expect(parseQueueArgs(["take", "130", "131"])).toEqual({
       command: "take",
       issueNumbers: [130, 131],
@@ -586,12 +588,15 @@ const ready = (number: number, extra: Partial<FakeItem> = {}): FakeItem => ({
 });
 
 describe("takeIssues", () => {
+  const TAKEN_AT = new Date(NOW).toISOString();
+
   const token = () => "t";
 
   test("marks each dispatchable issue with a timed comment before labeling it in progress", () => {
     const { client, writes } = fakeRepository([ready(11), ready(12)]);
 
     expect(takeIssues(client, [11, 12, 11], NOW, token)).toEqual({
+      dispatchedAt: TAKEN_AT,
       taken: [11, 12],
       skipped: [],
       failed: [],
@@ -617,6 +622,7 @@ describe("takeIssues", () => {
     ]);
 
     expect(takeIssues(client, [11, 12, 13, 14, 15], NOW, token)).toEqual({
+      dispatchedAt: TAKEN_AT,
       taken: [15],
       skipped: [11, 12, 13, 14].map((number) => ({ number, reason: "not dispatchable" })),
       failed: [],
@@ -635,6 +641,7 @@ describe("takeIssues", () => {
     ]);
 
     expect(takeIssues(client, [11, 12], NOW, token)).toEqual({
+      dispatchedAt: TAKEN_AT,
       taken: [12],
       skipped: [{ number: 11, reason: "an open pull request closes it" }],
       failed: [],
@@ -667,11 +674,12 @@ describe("takeIssues", () => {
       });
 
       expect(takeIssues(late, [11], NOW, () => "mine")).toEqual({
+        dispatchedAt: TAKEN_AT,
         taken: [],
         skipped: [{ number: 11, reason: "another take reserved it" }],
         failed: [],
       });
-      expect(rival).toEqual({ taken: [11], skipped: [], failed: [] });
+      expect(rival).toEqual({ dispatchedAt: TAKEN_AT, taken: [11], skipped: [], failed: [] });
       expect(labeled()).toEqual(["label 11 agent:in-progress"]);
       expect(writes.at(-1)).toBe(`comment 11 ${formatDispatchComment(NOW, "mine")}`);
     });
@@ -761,11 +769,62 @@ describe("takeIssues", () => {
     });
 
     expect(takeIssues(flaky, [11, 12, 13], NOW, token)).toEqual({
+      dispatchedAt: TAKEN_AT,
       taken: [11, 13],
       skipped: [],
       failed: [{ number: 12, error: "label failed" }],
     });
     expect(writes).toContain("label 13 agent:in-progress");
+  });
+});
+
+describe("takePr", () => {
+  const pr = (comments: IssueComment[] = []): FakeItem => ({
+    number: 121,
+    body: "Closes #21",
+    isPullRequest: true,
+    labels: [AGENT_LABELS.pr],
+    comments,
+  });
+
+  test("reserves a stale pull request for one takeover session", () => {
+    const { client, writes } = fakeRepository([pr()]);
+
+    expect(takePr(client, 121, NOW, "t")).toEqual({
+      status: "taken",
+      number: 121,
+      dispatchedAt: new Date(NOW).toISOString(),
+    });
+    expect(writes).toEqual([`comment 121 ${formatDispatchComment(NOW, "t")}`]);
+  });
+
+  test("of two checks taking the same pull request, only the first marker's starts a session", () => {
+    const { client } = fakeRepository([pr()]);
+    let rival: ReturnType<typeof takePr> | undefined;
+    const late = {
+      ...client,
+      postIssueComment: (number: number, body: string) => {
+        rival ??= takePr(client, number, NOW, "rival");
+        return client.postIssueComment(number, body);
+      },
+    };
+
+    expect(takePr(late, 121, NOW, "mine")).toMatchObject({ status: "skipped" });
+    expect(rival).toMatchObject({ status: "taken" });
+  });
+
+  test("skips a pull request a takeover younger than the timeout holds, and retakes an older one", () => {
+    expect(takePr(fakeRepository([pr([dispatchComment(1)])]).client, 121, NOW, "t")).toMatchObject({
+      status: "skipped",
+    });
+    expect(
+      takePr(
+        fakeRepository([pr([dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)])]).client,
+        121,
+        NOW,
+        "t",
+      ),
+    ).toMatchObject({ status: "taken" });
   });
 });
 
@@ -804,6 +863,23 @@ describe("sweepDispatches", () => {
       unmarked: [],
     });
     expect(writes).toEqual(["unlabel 11 agent:in-progress"]);
+  });
+
+  test("does not release a dispatch a check took again after the sweep listed the issue", () => {
+    const repository = fakeRepository([
+      inProgress(11, [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)]),
+    ]);
+    const client = {
+      ...repository.client,
+      getIssue: (number: number) => {
+        // Another sweep released it and a check took it again between the listing and the release.
+        repository.client.postIssueComment(number, formatDispatchComment(NOW, "retake"));
+        return repository.client.getIssue(number);
+      },
+    };
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW }).released).toEqual([]);
+    expect(repository.writes.filter((write) => write.startsWith("unlabel"))).toEqual([]);
   });
 
   test("measures the timeout from the latest dispatch, not the first", () => {
@@ -1073,6 +1149,21 @@ describe("sweepDispatches", () => {
       "close 11 not_planned",
       "unlabel 11 agent:in-progress",
     ]);
+  });
+
+  test("leaves alone an issue the maintainer reopened after this sweep rejected it", () => {
+    const comment = agentText("Closed without merging (pull request #50).");
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5), commentAgo(1, comment)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    const reopened = guarded({
+      ...client,
+      getIssue: (number) => ({ ...client.getIssue(number), stateReason: "reopened" }),
+    });
+
+    expect(sweepDispatches(reopened, { apply: true, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes).toEqual([]);
   });
 
   test("reports what it would change without writing anything unless applied", () => {
@@ -1448,6 +1539,21 @@ describe("findStalePrs", () => {
     ).toEqual([121]);
   });
 
+  test("counts a failed verify that has no completion time, unless the owner acted after the head", () => {
+    const undated = [{ id: 1, name: "verify", status: "completed", conclusion: "failure" }];
+
+    expect(
+      stale([openPr(121)], { 121: { committedAt: OLD, checkRuns: undated } }).map(
+        (pr) => pr.reason,
+      ),
+    ).toEqual([expect.stringMatching(/^verify failed on /)]);
+    expect(
+      stale([openPr(121, { comments: [commentAgo(TIMEOUT + 2, agentText("Looking into it."))] })], {
+        121: { committedAt: OLD, checkRuns: undated },
+      }),
+    ).toEqual([]);
+  });
+
   test("names no issue for a PR that closes none", () => {
     expect(
       stale([openPr(121, { body: "No link" })], {
@@ -1471,8 +1577,17 @@ describe("review label", () => {
       label: "agent:read",
     },
     {
+      name: "tests in another slice",
+      paths: ["capabilities/grants/business/src/b.test.ts"],
+      label: "agent:skim",
+    },
+    // Each test alone is Tier 1 and unprotected, so only the cross-slice rule makes this read.
+    {
       name: "tests across slices",
-      paths: ["tooling/agents/a.test.ts", "docs/a.test.ts"],
+      paths: [
+        "capabilities/reviews/business/src/a.test.ts",
+        "capabilities/grants/business/src/b.test.ts",
+      ],
       label: "agent:read",
     },
     // A README is a Tier 1 doc, but under tooling/agents/ it is a protected path.
@@ -1599,6 +1714,15 @@ describe("openAgentPr", () => {
     expect(created).toEqual([]);
   });
 
+  test("requires the body to close only its own issue, before opening anything", () => {
+    const { client, created } = fakePullClient();
+
+    expect(() =>
+      openAgentPr(client, { ...owned, body: "Closes #130\nCloses #131" }, docsChange, () => {}),
+    ).toThrow("exactly one issue");
+    expect(created).toEqual([]);
+  });
+
   test("refuses a diff that modifies or deletes an applied migration, but not a new one", () => {
     for (const status of ["modified", "deleted"] as const) {
       const { client, created } = fakePullClient();
@@ -1644,6 +1768,20 @@ describe("openAgentPr", () => {
     ]);
   });
 
+  test("does not let the pull request's own verification record change its review label", () => {
+    const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
+    const { client } = fakePullClient({ existing, existingLabels: ["agent:pr", "agent:skim"] });
+
+    const withRecord = (path: string): ChangedFile[] => [...docsChange, { status: "added", path }];
+
+    expect(
+      openAgentPr(client, owned, withRecord("verifications/299.md"), () => {}).reviewLabel,
+    ).toBe("agent:skim");
+    expect(
+      openAgentPr(client, owned, withRecord("verifications/298.md"), () => {}).reviewLabel,
+    ).toBe("agent:read");
+  });
+
   test("keeps a reused pull request's matching review label without removing anything", () => {
     const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
     const { client, calls } = fakePullClient({
@@ -1657,7 +1795,7 @@ describe("openAgentPr", () => {
 
   test("refuses to reuse an open pull request that closes a different issue, before any write", () => {
     const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
-    for (const existingBody of ["Closes #131", "No link"]) {
+    for (const existingBody of ["Closes #131", "No link", "Closes #130\nCloses #131"]) {
       const { client, created, calls } = fakePullClient({
         existing,
         existingLabels: ["agent:pr", "agent:skim"],
@@ -1665,7 +1803,7 @@ describe("openAgentPr", () => {
       });
 
       expect(() => openAgentPr(client, owned, codeChange, () => {})).toThrow(
-        "Refusing to reuse pull request #299: its body does not close #130",
+        "Refusing to reuse pull request #299: its body does not close exactly #130",
       );
       expect(created).toEqual([]);
       expect(calls).toEqual([]);
@@ -1739,8 +1877,10 @@ describe("runQueueCommand", () => {
     client,
     now: () => NOW,
     readFile: (path: string) => `Closes #130 (contents of ${path})`,
-    changedFiles: (base: string) => {
+    changedFiles: (base: string, head: string) => {
       expect(base).toBe("main");
+      // The diff is the branch open-pr publishes, not whatever is checked out.
+      expect(head).toBe("b");
       return changedFiles;
     },
     warn: () => {},
@@ -1771,7 +1911,7 @@ describe("runQueueCommand", () => {
     ]);
 
     expect(runQueueCommand(parseQueueArgs(["take", "12", "13"]), deps(client))).toBe(
-      '{"taken":[12],"skipped":[{"number":13,"reason":"not dispatchable"}],"failed":[]}',
+      '{"dispatchedAt":"2026-11-28T12:00:00.000Z","taken":[12],"skipped":[{"number":13,"reason":"not dispatchable"}],"failed":[]}',
     );
     expect(writes).toEqual([
       expect.stringMatching(

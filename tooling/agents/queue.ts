@@ -292,6 +292,8 @@ const buildReadyReport = (client: GitHubRestClient): ReadyReport =>
   });
 
 export type TakeReport = {
+  /** The `dispatchedAt` of every issue in `taken`, which the check passes to each session. */
+  dispatchedAt: string;
   taken: number[];
   skipped: Array<{ number: number; reason: string }>;
   /** Issues whose take failed part-way; the others in the same call are unaffected. */
@@ -318,6 +320,25 @@ const whyNotTakeable = (
 };
 
 /**
+ * Reserves an issue or pull request with a dispatch marker carrying `token`, unless a dispatch
+ * younger than `DISPATCH_TIMEOUT_HOURS` holds it, then reads it again: the reservation holds only
+ * if that marker is the current dispatch (`currentDispatch`).
+ */
+const reserve = (
+  client: Pick<GitHubRestClient, "listIssueComments" | "postIssueComment">,
+  number: number,
+  nowMs: number,
+  token: string,
+): boolean => {
+  const holder = currentDispatch(client.listIssueComments(number));
+  if (holder && nowMs - holder.takenAtMs <= DISPATCH_TIMEOUT_MS) {
+    return false;
+  }
+  client.postIssueComment(number, formatDispatchComment(nowMs, token));
+  return currentDispatch(client.listIssueComments(number))?.token === token;
+};
+
+/**
  * Takes one issue: checks it, reserves it with a dispatch marker carrying `token`, then reads it
  * again and keeps it only if that marker holds the issue (`currentDispatch`) and the issue is still
  * dispatchable with no open pull request closing it. Only the holder labels it `agent:in-progress`.
@@ -335,12 +356,7 @@ const takeIssue = (
   if (before) {
     return before;
   }
-  const holder = currentDispatch(client.listIssueComments(number));
-  if (holder && nowMs - holder.takenAtMs <= DISPATCH_TIMEOUT_MS) {
-    return RESERVED_ELSEWHERE;
-  }
-  client.postIssueComment(number, formatDispatchComment(nowMs, token));
-  if (currentDispatch(client.listIssueComments(number))?.token !== token) {
+  if (!reserve(client, number, nowMs, token)) {
     return RESERVED_ELSEWHERE;
   }
   const after = whyNotTakeable(client, number, linkedIssueNumbers(client.listOpenPulls()));
@@ -365,7 +381,12 @@ export const takeIssues = (
   nowMs: number,
   newToken: () => string = randomUUID,
 ): TakeReport => {
-  const report: TakeReport = { taken: [], skipped: [], failed: [] };
+  const report: TakeReport = {
+    dispatchedAt: new Date(nowMs).toISOString(),
+    taken: [],
+    skipped: [],
+    failed: [],
+  };
   const linked = linkedIssueNumbers(client.listOpenPulls());
   for (const number of unique(numbers)) {
     try {
@@ -381,6 +402,26 @@ export const takeIssues = (
   }
   return report;
 };
+
+export type TakePrReport =
+  | { status: "taken"; number: number; dispatchedAt: string }
+  | { status: "skipped"; number: number; reason: string };
+
+/**
+ * Reserves a stale pull request for one takeover session, as `take` reserves an issue, so of two
+ * checks listing the same pull request only one starts a session. The marker answers nothing: once
+ * it is `DISPATCH_TIMEOUT_HOURS` old with no owner activity after it, `stale` lists the pull request
+ * again, so a session that never started is retried.
+ */
+export const takePr = (
+  client: Pick<GitHubRestClient, "listIssueComments" | "postIssueComment">,
+  number: number,
+  nowMs: number,
+  token: string = randomUUID(),
+): TakePrReport =>
+  reserve(client, number, nowMs, token)
+    ? { status: "taken", number, dispatchedAt: new Date(nowMs).toISOString() }
+    : { status: "skipped", number, reason: RESERVED_ELSEWHERE };
 
 export type SweepReport = {
   /** Whether the changes were written, or only reported. */
@@ -482,7 +523,7 @@ const rejectIssue = (
   client: GitHubRestClient,
   issue: InProgressIssue,
   rejectingPr: { number: number; closedAtMs: number },
-  { apply, report }: { apply: boolean; report: SweepReport },
+  { apply, reopened, report }: { apply: boolean; reopened: boolean; report: SweepReport },
 ): void => {
   const reason = rejectionReasonFor(
     client.listIssueComments(rejectingPr.number),
@@ -493,6 +534,11 @@ const rejectIssue = (
       ? `${reason}\n\nPull request #${rejectingPr.number} was closed without merging.`
       : `${CLOSED_WITHOUT_MERGE} (pull request #${rejectingPr.number}).`,
   );
+  const recorded = issue.comments.some((existing) => existing.body.trim() === comment.trim());
+  if (reopened && recorded) {
+    // The maintainer reopened an issue this sweep already rejected for this pull request.
+    return;
+  }
   if (apply) {
     // A maintainer may have reopened or merged the pull request since the sweep listed it, so read
     // it again just before the first write. It can still be reopened between this read and the
@@ -512,19 +558,27 @@ const rejectIssue = (
     return;
   }
   client.addLabels(issue.number, [AGENT_LABELS.wontfix]);
-  if (!issue.comments.some((existing) => existing.body.trim() === comment.trim())) {
+  if (!recorded) {
     client.postIssueComment(issue.number, comment);
   }
   client.closeIssueAsNotPlanned(issue.number);
   client.removeLabel(issue.number, AGENT_LABELS.inProgress);
 };
 
-/** Releases a timed-out dispatch so `ready` lists the issue again. */
+/** Releases a timed-out dispatch so `ready` lists the issue again, unless a newer one holds it. */
 const releaseIssue = (
   client: GitHubRestClient,
   issue: InProgressIssue & { takenAtMs: number },
   { apply, report }: { apply: boolean; report: SweepReport },
 ): void => {
+  // Another sweep may have released the issue and a check taken it again since it was listed. This
+  // narrows that window; it does not close it, because the read and the unlabel are not atomic.
+  if (
+    apply &&
+    currentDispatch(client.listIssueComments(issue.number))?.takenAtMs !== issue.takenAtMs
+  ) {
+    return;
+  }
   report.released.push({
     number: issue.number,
     takenAt: new Date(issue.takenAtMs).toISOString(),
@@ -544,7 +598,7 @@ const settleUncoveredIssue = (
   client: GitHubRestClient,
   issue: InProgressIssue & { takenAtMs: number },
   closedPrs: readonly ListedItem[],
-  context: { apply: boolean; nowMs: number; report: SweepReport },
+  context: { apply: boolean; nowMs: number; reopened: boolean; report: SweepReport },
 ): void => {
   const rejectingPr = findRejectingPr(client, issue, closedPrs);
   if (rejectingPr) {
@@ -564,7 +618,9 @@ const settleUncoveredIssue = (
  * open pull request linking it, whose latest dispatch is older than `DISPATCH_TIMEOUT_HOURS`, is
  * released so `ready` lists it again. One with no dispatch marker is only reported. A rejected
  * issue that closed but kept `agent:in-progress`, because a sweep stopped after closing it, loses
- * the label. Without `apply`, only reports what it would do.
+ * the label. A rejected issue the maintainer reopened (`state_reason` `reopened`) that already holds
+ * the rejection comment for that pull request is not rejected again. Without `apply`, only reports
+ * what it would do.
  */
 export const sweepDispatches = (
   client: GitHubRestClient,
@@ -584,13 +640,18 @@ export const sweepDispatches = (
   for (const issue of inProgress) {
     if (issue.takenAtMs === null) {
       report.unmarked.push(issue.number);
-    } else if (apply && client.getIssue(issue.number).state.toUpperCase() !== "OPEN") {
+      continue;
+    }
+    const live = apply ? client.getIssue(issue.number) : null;
+    if (live && live.state.toUpperCase() !== "OPEN") {
       // Another sweep may have closed the issue since it was listed; do not comment twice.
       continue;
-    } else if (!covered.has(issue.number)) {
+    }
+    if (!covered.has(issue.number)) {
       settleUncoveredIssue(client, { ...issue, takenAtMs: issue.takenAtMs }, closedPrs, {
         apply,
         nowMs,
+        reopened: live?.stateReason === "reopened",
         report,
       });
     }
@@ -605,7 +666,10 @@ export type StalePr = {
   reason: string;
 };
 
-/** When the aggregate required check last finished without passing on the head, or null. */
+/**
+ * When the aggregate required check last finished without passing on the head, or null; just after
+ * the head commit when GitHub gave no completion time.
+ */
 const failedVerifyAtMs = (
   checks: { checkRuns: readonly RestCheckRun[]; statuses: readonly RestCommitStatus[] },
   headMs: number,
@@ -616,7 +680,8 @@ const failedVerifyAtMs = (
   const latest = checks.checkRuns
     .filter((run) => run.name === VERIFY_CHECK_NAME)
     .toSorted((a, b) => b.id - a.id)[0];
-  return Date.parse(latest?.completedAt ?? "") || headMs;
+  // An undated failure still follows the head commit, so only later owner activity answers it.
+  return Date.parse(latest?.completedAt ?? "") || headMs + 1;
 };
 
 /**
@@ -750,9 +815,10 @@ const readReusablePrLabels = (
   issueNumber: number,
 ): readonly string[] => {
   const existing = client.getPull(prNumber);
-  if (!extractLinkedIssueNumbers(existing.body).includes(issueNumber)) {
+  const closes = extractLinkedIssueNumbers(existing.body);
+  if (closes.length !== 1 || closes[0] !== issueNumber) {
     throw new Error(
-      `Refusing to reuse pull request #${prNumber}: its body does not close #${issueNumber}, which the new body does.`,
+      `Refusing to reuse pull request #${prNumber}: its body does not close exactly #${issueNumber}, which the new body does.`,
     );
   }
   return existing.labels;
@@ -770,7 +836,7 @@ const assertOwnsDispatch = (
 ): void => {
   if (!dispatchedAt) {
     throw new Error(
-      `Opening a new pull request needs --dispatched-at, the dispatchedAt this session noted for #${issueNumber}.`,
+      `No open pull request from this head closes #${issueNumber}, and creating one needs --dispatched-at, the dispatchedAt this session was given; a shepherd rerun omits it, so stop and leave a closed pull request closed.`,
     );
   }
   const issue = readIssue(client, issueNumber);
@@ -812,16 +878,22 @@ export const openAgentPr = (
   changedFiles: readonly ChangedFile[],
   warn: (line: string) => void,
 ): OpenPrOutcome => {
-  const issueNumber = extractLinkedIssueNumbers(pull.body)[0];
-  if (issueNumber === undefined) {
-    throw new Error("The pull request body must link its issue with `Closes #<issue-number>`.");
+  const [issueNumber, ...otherIssues] = extractLinkedIssueNumbers(pull.body);
+  if (issueNumber === undefined || otherIssues.length > 0) {
+    throw new Error(
+      "The pull request body must link exactly one issue, its own, with `Closes #<issue-number>`.",
+    );
   }
   const migrationEdits = findAppliedMigrationEdits(changedFiles);
   if (migrationEdits.length > 0) {
     throw new Error(`Refusing to open a pull request.\n${migrationEdits.join("\n")}`);
   }
-  const reviewLabel = reviewLabelFor(changedFiles.map((file) => file.path));
   const existingPr = client.findOpenPull(pull);
+  // The pull request's own required verification record does not change how it is reviewed.
+  const ownRecord = existingPr ? `verifications/${existingPr.number}.md` : null;
+  const reviewLabel = reviewLabelFor(
+    changedFiles.map((file) => file.path).filter((path) => path !== ownRecord),
+  );
   const existingLabels = existingPr
     ? readReusablePrLabels(client, existingPr.number, issueNumber)
     : [];
@@ -866,6 +938,7 @@ type QueueCommandOptions = {
   issue: { issueNumber: number };
   ready: Record<never, never>;
   take: { issueNumbers: number[] };
+  "take-pr": { prNumber: number };
   sweep: { apply: boolean };
   stale: Record<never, never>;
   "open-pr": {
@@ -888,6 +961,7 @@ export type QueueCommand = { [C in QueueCommandName]: QueueCommandOf<C> }[QueueC
 const ISSUE_USAGE = "Usage: queue.ts issue <issue-number>";
 const READY_USAGE = "Usage: queue.ts ready";
 const TAKE_USAGE = "Usage: queue.ts take <issue-number> [<issue-number>...]";
+const TAKE_PR_USAGE = "Usage: queue.ts take-pr <pr-number>";
 const SWEEP_USAGE = "Usage: queue.ts sweep [--apply]";
 const STALE_USAGE = "Usage: queue.ts stale";
 const OPEN_PR_USAGE =
@@ -982,6 +1056,17 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
       return { command };
     case "take":
       return parseTakeArgs(rest);
+    case "take-pr": {
+      const { positionals } = parseCliArgs(rest, {
+        options: {},
+        usage: TAKE_PR_USAGE,
+        allowPositionals: true,
+      });
+      return {
+        command,
+        prNumber: readNumberPositional(positionals, "pr-number", TAKE_PR_USAGE),
+      };
+    }
     case "sweep": {
       const { values } = parseCliArgs(rest, {
         options: { apply: { type: "boolean" } },
@@ -998,7 +1083,7 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
       return parseEscalateArgs(rest);
     default:
       throw new Error(
-        `Unknown queue command "${command ?? ""}". Expected "issue", "ready", "take", "sweep", "stale", "open-pr", or "escalate".`,
+        `Unknown queue command "${command ?? ""}". Expected "issue", "ready", "take", "take-pr", "sweep", "stale", "open-pr", or "escalate".`,
       );
   }
 };
@@ -1008,8 +1093,8 @@ export type QueueDeps = {
   client: GitHubRestClient;
   now: () => number;
   readFile: (path: string) => string;
-  /** Lists what the checked-out branch changes relative to `origin/<base>`. */
-  changedFiles: (base: string) => ChangedFile[];
+  /** Lists what the local branch `head`, the one `open-pr` publishes, changes from `origin/<base>`. */
+  changedFiles: (base: string, head: string) => ChangedFile[];
   /** Writes a diagnostic line to standard error. */
   warn: (line: string) => void;
 };
@@ -1026,6 +1111,7 @@ const QUEUE_COMMANDS: { [C in QueueCommandName]: QueueCommandHandler<C> } = {
   take: {
     run: ({ issueNumbers }, { client, now }) => takeIssues(client, issueNumbers, now()),
   },
+  "take-pr": { run: ({ prNumber }, { client, now }) => takePr(client, prNumber, now()) },
   sweep: {
     pretty: true,
     run: ({ apply }, { client, now }) => sweepDispatches(client, { apply, nowMs: now() }),
@@ -1048,7 +1134,7 @@ const QUEUE_COMMANDS: { [C in QueueCommandName]: QueueCommandHandler<C> } = {
           body: bodyFile ? readFile(bodyFile) : body,
           ...(dispatchedAt === undefined ? {} : { dispatchedAt }),
         },
-        changedFiles(base),
+        changedFiles(base, head),
         warn,
       ),
   },
@@ -1076,7 +1162,7 @@ const runCli = () => {
     client: createGitHubRestClient({ repoRoot: REPO_ROOT }),
     now: Date.now,
     readFile: (path) => readFileSync(path, "utf8"),
-    changedFiles: (base) => readChangedFiles(REPO_ROOT, `origin/${base}...HEAD`),
+    changedFiles: (base, head) => readChangedFiles(REPO_ROOT, `origin/${base}...${head}`),
     warn: console.error,
   });
   console.log(output);
