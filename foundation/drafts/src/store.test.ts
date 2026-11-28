@@ -116,6 +116,45 @@ it("uses the adopted draft as the baseline for the next edit after a failed writ
   expect(storage.write.mock.lastCall?.[1][0]?.previous).toBe("Adopted");
 });
 
+it("keeps a newer live observation when the post-write read returns an older draft", async () => {
+  const old = { ...recovered(), drafts: { record: "At read start" } };
+  const newest = { ...recovered(), drafts: { record: "Peer edit" } };
+  const reading = deferred<void>();
+  const refresh = deferred<DraftRecovery<string>>();
+  const store = new DraftStore({
+    ...persistence(),
+    readCurrent: () => {
+      reading.resolve();
+      return refresh.promise;
+    },
+  });
+  store.start();
+  await store.whenIdle();
+  store.update(() => old.drafts);
+  await reading.promise;
+  store.observe(newest);
+  refresh.resolve(old);
+  await store.whenIdle();
+  expect(store.getSnapshot().drafts).toEqual(newest.drafts);
+});
+
+it("refreshes the peer edit received while a stored draft is being adopted", async () => {
+  const first = { ...recovered(), drafts: { record: "Before adoption" } };
+  const newest = { ...recovered(), drafts: { record: "Peer edit" } };
+  const storage = persistence();
+  const resolving = deferred<DraftRecovery<string>>();
+  storage.restore.mockResolvedValueOnce(first).mockReturnValueOnce(resolving.promise);
+  const store = new DraftStore({ ...storage, readCurrent: async () => newest });
+  store.start();
+  await store.whenIdle();
+
+  const adoption = store.resolveConflict("record", "use_stored");
+  store.observe(newest);
+  resolving.resolve(first);
+  await adoption;
+  expect(store.getSnapshot().drafts).toEqual(newest.drafts);
+});
+
 it("does not adopt tokens for unseen content when a failed restoration recovers", async () => {
   const storage = persistence();
   storage.restore.mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValue({

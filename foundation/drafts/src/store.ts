@@ -326,7 +326,12 @@ export class DraftStore<T> {
     this.lifecycle.pendingWrites -= 1;
     if (!this.lifecycle.pendingWrites && this.persistence?.readCurrent) {
       try {
-        this.observe(await this.persistence.readCurrent());
+        const beforeRead = this.snapshot;
+        const latest = await this.persistence.readCurrent();
+        // A live observation or a new edit may have already published a more recent snapshot.
+        if (this.snapshot === beforeRead) {
+          this.observe(latest);
+        }
       } catch {
         // Persistence handles write failures; a later observation can retry this refresh.
       }
@@ -415,10 +420,7 @@ export class DraftStore<T> {
         this.pendingResolutions.delete(key);
       }
     }
-    if (this.lifecycle.phase === "ready") {
-      this.lifecycle.pendingWrites -= 1;
-      this.publish();
-    }
+    await this.finishWrite();
   }
 
   invalidate = () => {
