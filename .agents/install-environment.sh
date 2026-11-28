@@ -100,7 +100,7 @@ run_doctor() {
   else
     echo "git core.hooksPath: $hooks_path (inactive — run: ./node_modules/.bin/vp config --no-agent)"
   fi
-  echo "MERIT_TASK_CACHE:   ${MERIT_TASK_CACHE:-unset (cloud seccomp VMs should set off)}"
+  echo "MERIT_TASK_CACHE:   ${MERIT_TASK_CACHE:-unset (task caching on; set off only after an EBUSY failure)}"
   echo "postgres:           $pg_status"
   echo "docker:             $docker_status"
   echo "mailpit:            $mailpit_status"
@@ -168,10 +168,16 @@ fi
 if ! grep -qxF "$path_line" "$HOME/.bashrc" 2>/dev/null; then
   printf '\n%s\n' "$path_line" >> "$HOME/.bashrc"
 fi
-# Cloud sandboxes inherit a seccomp user-notify listener, so Vite Task caching
-# fails with EBUSY (voidzero-dev/vite-plus#1643).
-if [ -f "$HOME/.bashrc" ] && ! grep -qxF 'export MERIT_TASK_CACHE=off' "$HOME/.bashrc" 2>/dev/null; then
-  printf '\nexport MERIT_TASK_CACHE=off\n' >> "$HOME/.bashrc"
+# Vite Task file tracking fails with EBUSY under an inherited seccomp user-notify
+# listener (voidzero-dev/vite-plus#1643). Disable task caching only where a probe
+# run hits that failure: elsewhere, cache reuse saves repeated agent check runs.
+if [ -f "$HOME/.bashrc" ]; then
+  sed -i '/^export MERIT_TASK_CACHE=off$/d' "$HOME/.bashrc"
+  cache_probe="$(env -u MERIT_TASK_CACHE ./node_modules/.bin/vp run @merit/money#test 2>&1 || true)"
+  if grep -q EBUSY <<< "$cache_probe"; then
+    printf '\nexport MERIT_TASK_CACHE=off\n' >> "$HOME/.bashrc"
+    echo "Vite Task file tracking failed with EBUSY; set MERIT_TASK_CACHE=off in ~/.bashrc."
+  fi
 fi
 
 # Database, workspace, and email checks need the Compose services. Cloud images
