@@ -43,8 +43,6 @@ const pixelAlignedTriggerRect = (target: Element) => {
 
 type FloatingDialogProps = {
   title: string;
-  /** Defaults to the shared “Close dialog” message. */
-  closeLabel?: string;
   trigger: ReactNode;
   isOpen?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
@@ -54,18 +52,15 @@ type FloatingDialogProps = {
 
 const FloatingDialog = ({
   title,
-  closeLabel,
   trigger,
   children,
   footer,
   isOpen,
   onOpenChange,
-  headerActions,
   placement,
   appearance,
   isDismissDisabled = false,
 }: FloatingDialogProps & {
-  headerActions?: ReactNode;
   footer?: ReactNode;
   appearance: "reference" | "picker";
   children: ReactNode | ((props: { close: () => void }) => ReactNode);
@@ -113,10 +108,8 @@ const FloatingDialog = ({
                       <>
                         <FrameHeader
                           title={title}
-                          closeLabel={closeLabel}
                           isDismissDisabled={isDismissDisabled}
                           close={close}
-                          actions={headerActions}
                         />
                         <DialogContent footer={footer}>{content}</DialogContent>
                       </>
@@ -138,7 +131,6 @@ const FloatingDialog = ({
  */
 export const PopoverDialog = (
   props: FloatingDialogProps & {
-    headerActions?: ReactNode;
     /** Utility content below the body. */
     footer?: ReactNode;
     children: ReactNode | ((props: { close: () => void }) => ReactNode);
@@ -151,7 +143,7 @@ export const PopoverDialog = (
  * adds a hidden dismiss button for screen readers.
  */
 export const PickerPopover = (
-  props: Omit<FloatingDialogProps, "closeLabel"> & {
+  props: FloatingDialogProps & {
     children: ReactNode | ((props: { close: () => void }) => ReactNode);
   },
 ) => <FloatingDialog {...props} appearance="picker" />;

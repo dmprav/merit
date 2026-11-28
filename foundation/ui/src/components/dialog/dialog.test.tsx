@@ -1,10 +1,18 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render as renderBase, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
+
+import { MessagesProvider } from "@merit/i18n";
 
 import { Button } from "../button/button";
 import { DialogContent, ModalDialog, PopoverDialog, SidePanel } from "./dialog";
+
+// The default close label comes from the shared common messages.
+const render = (ui: ReactElement) =>
+  renderBase(ui, {
+    wrapper: ({ children }) => <MessagesProvider messages={{}}>{children}</MessagesProvider>,
+  });
 
 it.each([
   { context: "Neighbourhood grants", contextLabel: "Round", contextCount: 1, labelCount: 1 },
@@ -19,9 +27,8 @@ it.each([
         title="Record application"
         context={context}
         contextLabel={contextLabel}
-        closeLabel="Close editor"
         trigger={null}
-        defaultOpen
+        isOpen
       >
         <p>Record the application details.</p>
       </ModalDialog>,
@@ -34,14 +41,12 @@ it.each([
   },
 );
 
-const openDialog = async (isDismissable: boolean) => {
+const openDialog = async () => {
   const user = userEvent.setup();
   render(
     <ModalDialog
       title="Review guidance"
-      closeLabel="Close dialog"
       trigger={<Button>Open dialog</Button>}
-      isDismissable={isDismissable}
       data-testid="dialog-overlay"
     >
       <p>Read the supporting evidence.</p>
@@ -57,20 +62,9 @@ const openDialog = async (isDismissable: boolean) => {
   return { user, trigger };
 };
 
-it("dismisses on backdrop clicks, keeps content clicks open, and restores trigger focus", async () => {
-  const { user, trigger } = await openDialog(true);
+it("ignores content and backdrop clicks while allowing Escape and the close button", async () => {
+  const { user, trigger } = await openDialog();
   await user.click(screen.getByText("Read the supporting evidence."));
-
-  expect(screen.getByRole("dialog", { name: "Review guidance" })).toBeVisible();
-
-  await user.click(screen.getByTestId("dialog-overlay"));
-
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  await waitFor(() => expect(trigger).toHaveFocus());
-});
-
-it("ignores backdrop clicks when disabled while allowing Escape and the close button", async () => {
-  const { user, trigger } = await openDialog(false);
   await user.click(screen.getByTestId("dialog-overlay"));
   const dialog = screen.getByRole("dialog", { name: "Review guidance" });
 
@@ -92,11 +86,7 @@ it("ignores backdrop clicks when disabled while allowing Escape and the close bu
 it("contains keyboard focus in a side panel and returns it to the opener", async () => {
   const user = userEvent.setup();
   render(
-    <SidePanel
-      title="Related applications"
-      closeLabel="Close applications"
-      trigger={<Button>2 applications</Button>}
-    >
+    <SidePanel title="Related applications" trigger={<Button>2 applications</Button>}>
       <DialogContent label="Related applications">
         <a href="/first">First application</a>
         <a href="/last">Last application</a>
@@ -110,7 +100,7 @@ it("contains keyboard focus in a side panel and returns it to the opener", async
   const last = within(dialog).getByRole("link", { name: "Last application" });
   last.focus();
   await user.tab();
-  expect(within(dialog).getByRole("button", { name: "Close applications" })).toHaveFocus();
+  expect(within(dialog).getByRole("button", { name: "Close dialog" })).toHaveFocus();
   await user.tab();
   expect(within(dialog).getByRole("region", { name: "Related applications" })).toHaveFocus();
   await user.keyboard("{Escape}");
@@ -126,7 +116,6 @@ const ControlledDialog = ({ withTrigger }: { withTrigger: boolean }) => {
       {!withTrigger && <Button onPress={() => setIsOpen(true)}>Open dialog</Button>}
       <ModalDialog
         title="Controlled dialog"
-        closeLabel="Close dialog"
         trigger={withTrigger ? <Button>Open dialog</Button> : null}
         isOpen={isOpen}
         onOpenChange={setIsOpen}
@@ -174,7 +163,7 @@ describe.each([true, false])("controlled dialog with trigger %s", (withTrigger) 
 
 it("frames a centered dialog with one header, one scrolling body, and a footer with feedback above actions", () => {
   render(
-    <ModalDialog title="Record application" trigger={null} defaultOpen>
+    <ModalDialog title="Record application" trigger={null} isOpen>
       <DialogContent feedback={<p>Could not save.</p>} footer={<button>Save</button>}>
         <p>Details</p>
       </DialogContent>
@@ -208,7 +197,6 @@ it("frames a reference popover with the same header and a footer inside the body
   render(
     <PopoverDialog
       title="Scoring guide"
-      closeLabel="Close guide"
       trigger={<Button>Open guide</Button>}
       footer={<button>Copy link</button>}
     >

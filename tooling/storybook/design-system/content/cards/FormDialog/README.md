@@ -3,7 +3,7 @@
 Frames a bounded create or edit task in the shared centred dialog, with a validated `Form`, persistent feedback and `FormActions`.
 
 - Use `FormDialog` for short, bounded editing tasks; sustained assessment or recommendation writing belongs in the reference workspace's work pane.
-- Supply `title`, and `context` with `contextLabel` when the parent record helps people identify what they are working within. Control it with `isOpen`/`onOpenChange` (or `defaultOpen`) and pass `trigger` for the opening control; `closeLabel` names the header close button.
+- Supply `title`, and `context` with `contextLabel` when the parent record helps people identify what they are working within. Control it with `isOpen`/`onOpenChange` and pass `trigger` for the opening control; the header close button uses the shared "Close dialog" label.
 - Every form dialog shares one width and position; callers do not choose a size. The contained `Form` inherits a scrolling body, persistent feedback and actions, and Cmd/Ctrl+Enter submission.
 - Build the form with `useForm({ defaultValues, schema, onSubmit, submitErrorMessage, onChange? })`. It validates on the first submit, then on change. `defaultValues` are captured on mount, so remount when switching records. `onSubmit` returns `null` on success or a localized failure message.
 - Wrap `schema` with `useTranslatedSchema(schema, message?)` to localize Zod issues per form without changing shared rules.
