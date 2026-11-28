@@ -2,6 +2,7 @@ import { type z } from "zod";
 
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import { pageOf } from "@merit/db/paging";
 import { readWorkspace } from "@merit/organizations/transactions";
 
 import { contactListInput, contactReadInput } from "../../api/queries";
@@ -18,13 +19,8 @@ export const listContactSummaries = async (
       return { status: "not_found" } as const;
     }
     const rows = await reads.readContactSummaries(tx, actor.userId, request);
-    const contacts = rows.slice(0, request.limit);
-    const last = contacts.at(-1);
-    return {
-      status: "ok",
-      contacts,
-      nextCursor: rows.length > request.limit && last ? last.contactId : null,
-    } as const;
+    const { entries: contacts, next } = pageOf(rows, request.limit, (row) => row.contactId);
+    return { status: "ok", contacts, nextCursor: next } as const;
   });
 };
 

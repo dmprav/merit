@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { describe, expect, test } from "vite-plus/test";
 
@@ -17,22 +17,66 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-describe("prune-verifications", () => {
-  test("imports only Node built-ins and the import-free state marker module so the monthly workflow runs without pnpm install", () => {
-    const prune = (name: string) =>
-      readFileSync(fileURLToPath(new URL(name, import.meta.url)), "utf8");
+const importSpecifiers = (source: string) =>
+  [
+    ...source.matchAll(
+      /^(?:import|export)\s(?:[^;"']*?\sfrom\s)?["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)|\brequire\s*\(\s*["']([^"']+)/gm,
+    ),
+  ].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
 
-    const specifiersOf = (source: string) =>
-      [...source.matchAll(/^\s*import\s+[\s\S]*?from\s+["']([^"']+)["'];/gm)].map(
-        (match) => match[1],
-      );
-
-    const specifiers = specifiersOf(prune("./prune-verifications.ts"));
-    expect(specifiers.length).toBeGreaterThan(0);
-    for (const specifier of specifiers) {
-      expect(specifier).toMatch(/^(?:node:|\.\/scout\/state-marker\.ts$)/);
+/** Walks relative imports from `entry` and lists each specifier that needs installed dependencies. */
+const findNonBuiltinImports = (entry: string) => {
+  const visited = new Set<string>();
+  const violations: string[] = [];
+  const pending = [entry];
+  for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+    if (visited.has(path)) {
+      continue;
     }
-    expect(specifiersOf(prune("./scout/state-marker.ts"))).toEqual([]);
+    visited.add(path);
+    for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
+      if (specifier.startsWith("node:")) {
+        continue;
+      }
+      const target = specifier.startsWith(".")
+        ? fileURLToPath(new URL(specifier, pathToFileURL(path)))
+        : null;
+      if (target === null) {
+        violations.push(`${path}: ${specifier}`);
+      } else if (!existsSync(target)) {
+        violations.push(`${path}: ${specifier} (unresolvable without a bundler)`);
+      } else {
+        pending.push(target);
+      }
+    }
+  }
+  return { visited, violations };
+};
+
+describe("prune-verifications", () => {
+  test("reaches only Node built-ins so the monthly workflow runs without pnpm install", () => {
+    const { visited, violations } = findNonBuiltinImports(
+      fileURLToPath(new URL("./prune-verifications.ts", import.meta.url)),
+    );
+
+    expect(visited.size).toBeGreaterThan(1);
+    expect(violations).toEqual([]);
+  });
+
+  test("collects static, side-effect, re-export, and dynamic imports", () => {
+    expect(
+      importSpecifiers(
+        [
+          'import { a } from "node:fs";',
+          'import "zod";',
+          'import "./side.ts";',
+          'import type { B } from "./b.ts";',
+          'export { c } from "./c.ts";',
+          'const d = await import("dep");',
+          'const e = require("legacy");',
+        ].join("\n"),
+      ),
+    ).toEqual(["node:fs", "zod", "./side.ts", "./b.ts", "./c.ts", "dep", "legacy"]);
   });
 
   test("validates CLI arguments strictly and rejects malformed values or unknown flags", () => {

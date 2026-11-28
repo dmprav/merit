@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import type { Actor } from "@merit/auth";
 import { readTransaction, type Database } from "@merit/db";
+import { pageOf } from "@merit/db/paging";
 
 import { teamInput, organizationIdInput, invitationTokenInput } from "../../api/identifiers";
 import {
@@ -89,13 +90,8 @@ export const createQueries = (
           listWorkspaces(tx, actor.userId, undefined, page),
         ),
       );
-      const workspaces = rows.slice(0, page.limit);
-      const last = workspaces.at(-1);
-      return {
-        status: "ok" as const,
-        value: workspaces,
-        nextCursor: rows.length > page.limit && last ? last.id : null,
-      };
+      const { entries, next } = pageOf(rows, page.limit, (row) => row.id);
+      return { status: "ok" as const, value: entries, nextCursor: next };
     },
 
     ...createTeamQueries(dependencies),

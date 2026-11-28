@@ -7,21 +7,13 @@ import { ModalFrame, type ModalFrameProps } from "./modal-frame";
 
 export type FramedDialogProps = Pick<
   ModalFrameProps,
-  | "isOpen"
-  | "defaultOpen"
-  | "onOpenChange"
-  | "isDismissable"
-  | "isDismissDisabled"
-  | "trigger"
-  | "aria-describedby"
+  "isOpen" | "onOpenChange" | "isDismissDisabled" | "trigger" | "aria-describedby"
 > & {
   title: string;
   /** Fixed parent context that orients the task. */
   context?: string;
   /** Localized relationship label, such as “Round”. */
   contextLabel?: string;
-  /** Defaults to the shared “Close dialog” message. */
-  closeLabel?: string;
   children: DialogProps["children"];
 };
 
@@ -35,7 +27,6 @@ export const FramedDialog = ({
   title,
   context,
   contextLabel,
-  closeLabel,
   isDismissDisabled,
   children,
   ...props
@@ -64,7 +55,6 @@ export const FramedDialog = ({
           title={title}
           context={context}
           contextLabel={contextLabel}
-          closeLabel={closeLabel}
           isDismissDisabled={isDismissDisabled}
           close={close}
         />

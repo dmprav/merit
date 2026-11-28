@@ -1,6 +1,7 @@
 import { asc, desc, eq, sql } from "drizzle-orm";
 
 import type { Database } from "@merit/db";
+import { pageOf } from "@merit/db/paging";
 
 import { accessRequests } from "../access-request-schema";
 
@@ -27,11 +28,9 @@ export const listAccessRequests = async (
     .where(anchor && sql`(${reviewed}, -extract(epoch from ${requestedAt}), ${email}) > ${anchor}`)
     .orderBy(reviewed, desc(requestedAt), asc(email))
     .limit(limit + 1);
-  const requests = rows.slice(0, limit);
-  const last = requests.at(-1);
-  return {
-    requests,
-    nextCursor:
-      rows.length > limit && last ? { reviewed: last.reviewedAt !== null, id: last.id } : null,
-  };
+  const { entries, next } = pageOf(rows, limit, (row) => ({
+    reviewed: row.reviewedAt !== null,
+    id: row.id,
+  }));
+  return { requests: entries, nextCursor: next };
 };
