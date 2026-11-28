@@ -1125,6 +1125,52 @@ describe("starting runs", () => {
       expect(stateOf(repo)).toEqual({ "change-batch": batchCursor });
     });
 
+    test.each(["getBranchHead", "isAncestor"] as const)(
+      "reports an unknown outcome with both errors when the write fails and so does reading the branch back with %s",
+      (failing) => {
+        const repo = createRepo({ state: { "change-batch": batchCursor } });
+        const fake = createFakePorts({ repo });
+        const { getBranchHead, isAncestor } = fake.ports.stateBranch;
+        let readBackFails = false;
+
+        const failReadBack = (operation: typeof failing) => {
+          if (readBackFails && operation === failing) {
+            throw new Error("gh: Bad Gateway (HTTP 502)");
+          }
+        };
+
+        fake.ports.stateBranch.getBranchHead = (branch) => {
+          failReadBack("getBranchHead");
+          return getBranchHead(branch);
+        };
+        fake.ports.stateBranch.isAncestor = (query) => {
+          failReadBack("isAncestor");
+          return isAncestor(query);
+        };
+        repo.interleave = () => {
+          // Another writer moves the branch, so the read-back must ask whether it builds on the write.
+          if (failing === "isAncestor") {
+            competingWrite(repo);
+          }
+          readBackFails = true;
+        };
+        repo.failNext = "fastForwardBranch";
+
+        let thrown: unknown;
+        try {
+          start(fake.ports, [AREA]);
+        } catch (error) {
+          thrown = error;
+        }
+
+        expect(thrown).toBeInstanceOf(AggregateError);
+        expect(thrown instanceof Error ? thrown.message : "").toMatch(
+          /HTTP 500.*HTTP 502.*whether the write landed is unknown/,
+        );
+        expect(thrown instanceof AggregateError ? thrown.errors.length : 0).toBe(2);
+      },
+    );
+
     test("leaves no claim when creating the branch fails", () => {
       const repo = createRepo();
       const fake = createFakePorts({ repo });
