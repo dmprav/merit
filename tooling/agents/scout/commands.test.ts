@@ -812,6 +812,20 @@ describe("starting runs", () => {
       lastCommitDate: "2026-11-25T10:00:00Z",
       lastRunAt: NOW,
     });
+
+    // Due again only on activity after the advanced commit, not on the history it audited.
+    const later = createFakePorts({ repo: started.repo });
+    const audited = later.ports.git.churnSince;
+    later.ports.git.churnSince = (query) =>
+      query.cursor?.lastCommitSha === "resolved1234567" ? [] : audited(query);
+    expect(buildDue(later.ports)).toMatchObject({ status: "idle" });
+    later.ports.git.churnSince = (query) =>
+      query.cursor?.lastCommitSha === "resolved1234567"
+        ? [{ path: "tooling/agents/scout.ts", additions: 3100, deletions: 0 }]
+        : [];
+    const due = buildDue(later.ports);
+    expect(due.status).toBe("due");
+    expect(due.status === "due" ? due.runs.map((run) => run.id) : []).toContain(AREA);
   });
 
   test("collapses duplicate run ids into one start", () => {
