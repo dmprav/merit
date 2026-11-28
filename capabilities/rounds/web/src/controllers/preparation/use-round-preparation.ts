@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
+import { sameDraftValue } from "@merit/drafts";
 import { useWorkflowRefresh } from "@merit/query/refresh";
 
 import type {
@@ -195,9 +196,7 @@ export const useRoundPreparation = ({
   const updateDraft = (draft: PreparationDraft) => setEdit(key(draft.section), draft);
 
   const clearDraft = (section: PreparationSection, submitted: PreparationDraft | undefined) =>
-    setEdit(key(section), (latest) =>
-      JSON.stringify(latest) === JSON.stringify(submitted) ? undefined : latest,
-    );
+    setEdit(key(section), (latest) => (sameDraftValue(latest, submitted) ? undefined : latest));
 
   const close = ({ restoreFocus = true }: { restoreFocus?: boolean } = {}) => {
     if (busyRef.current) {

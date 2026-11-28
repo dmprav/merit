@@ -51,8 +51,8 @@ export const useRecommendation = (
     conflict,
     saved,
     save,
-    updateDraft: (value: RecommendationDraft | undefined) =>
-      setDraft(applicationKey, value, baseline),
+    updateDraft: (value: RecommendationDraft | undefined, cleanClose?: boolean) =>
+      setDraft(applicationKey, value, baseline, false, cleanClose),
     keepDraft: () => {
       if (draft && conflict) {
         setDraft(applicationKey, draft.value, baseline, true);

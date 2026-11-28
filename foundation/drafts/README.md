@@ -67,7 +67,9 @@ copy in one transaction. Independent field edits survive, and the last committed
 edit to a field wins. Arrays such as ordered criteria count as one field.
 Reaffirming a changed server baseline applies to the writing the person reviewed.
 A stale edit retains its original baseline so the owning capability can check it.
-Saving or discarding a shared draft clears the open recovery copy across tabs.
+Saving or discarding a shared draft clears the copy that was submitted or discarded.
+Subsequent edits remain available to the other editor. Closing an untouched
+editor removes the clean recovery copy and lets other open editors continue.
 
 For workflows that keep a separate recovery copy in each editor, when two tabs edit the same draft, the first successful write
 remains stored and the other tab reports `conflict` while retaining its writing

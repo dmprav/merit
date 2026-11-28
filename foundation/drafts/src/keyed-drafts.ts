@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo } from "react";
 import type { z } from "zod";
 
+import { sameDraftValue } from "./same-draft-value";
 import { useDrafts } from "./use-drafts";
 
 type Stored<Draft, Baseline> = { value: Draft; baseline: Baseline };
@@ -13,6 +14,7 @@ type KeyedDraftContext<Draft, Baseline> = {
     value: Draft | undefined,
     baseline: Baseline,
     replaceBaseline?: boolean,
+    cleanClose?: boolean,
   ) => void;
   clearDrafts: () => void;
 };
@@ -46,16 +48,21 @@ export const createKeyedDrafts = <Draft, Baseline>(
         () => ({
           ready,
           drafts,
-          setDraft: (key, value, baseline, replaceBaseline = false) =>
-            setDrafts((current) => ({
-              ...current,
-              [key]: value
-                ? {
-                    value,
-                    baseline: replaceBaseline ? baseline : (current[key]?.baseline ?? baseline),
-                  }
-                : undefined,
-            })),
+          setDraft: (key, value, baseline, replaceBaseline = false, cleanClose = false) =>
+            setDrafts((current) => {
+              if (value === undefined && !sameDraftValue(drafts[key], current[key])) {
+                return current;
+              }
+              return {
+                ...current,
+                [key]: value
+                  ? {
+                      value,
+                      baseline: replaceBaseline ? baseline : (current[key]?.baseline ?? baseline),
+                    }
+                  : undefined,
+              };
+            }, cleanClose),
           clearDrafts: () => setDrafts(() => ({})),
         }),
         [drafts, setDrafts, ready],

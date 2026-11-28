@@ -72,7 +72,7 @@ type DecisionEditorProps = {
   }) => ReactNode;
   draft?: DecisionDraft;
   conflict?: DecisionConflict | null;
-  onDraftChange: (draft: DecisionDraft | undefined) => void;
+  onDraftChange: (draft: DecisionDraft | undefined, cleanClose?: boolean) => void;
   onKeepDraft?: () => void;
   onLoadLatest?: (latest: DecisionDraft) => void;
   onSave: SaveDecision;

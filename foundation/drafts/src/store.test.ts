@@ -22,6 +22,24 @@ const persistence = () => ({
   write: vi.fn<DraftPersistence<string>["write"]>().mockResolvedValue(committed()),
 });
 
+it("does not carry editing state into a newer draft lifetime after missing its discard", async () => {
+  const storage = persistence();
+  storage.restore.mockResolvedValue({
+    ...recovered(),
+    drafts: { record: "Older writing" },
+    tokens: new Map([["record", "old:edit"]]),
+  });
+  const store = new DraftStore(storage);
+  store.start();
+  await store.whenIdle();
+  store.observe({
+    ...recovered(),
+    tokens: new Map([["record", "new:close"]]),
+    cleanClosures: new Set(["record"]),
+  });
+  expect(store.getSnapshot().drafts.record).toBeUndefined();
+});
+
 it("serializes overlapping edits with the preceding write's token while keeping the newest input", async () => {
   const storage = persistence();
   const writing = deferred<void>();

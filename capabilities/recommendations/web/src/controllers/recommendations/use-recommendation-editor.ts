@@ -20,7 +20,7 @@ export const useRecommendationEditor = ({
   application: RecommendationApplication;
   ready?: boolean;
   draft?: RecommendationDraft;
-  onDraftChange: (draft: RecommendationDraft | undefined) => void;
+  onDraftChange: (draft: RecommendationDraft | undefined, cleanClose?: boolean) => void;
   onSave: SaveRecommendation;
   onClose: () => void | Promise<void>;
 }) => {

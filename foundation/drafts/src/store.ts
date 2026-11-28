@@ -1,4 +1,7 @@
+import { changedDraftFields } from "./field-sync";
+import { draftLifetime } from "./persistence";
 import type { DraftPersistence, DraftRecovery, DraftWrite, DraftWriteResult } from "./persistence";
+import { sameDraftValue } from "./same-draft-value";
 import type { DraftSnapshot, DraftStatus, DraftValues } from "./types";
 
 type Lifecycle =
@@ -23,8 +26,8 @@ export class DraftStore<T> {
     failures: new Map(),
     incompatible: new Set(),
   };
-  // Retain the starting value across failed field writes so a retry includes every unsaved edit.
-  private failedBases = new Map<string, unknown>();
+  // Preserve explicit field edits across retries, including a return to the starting value.
+  private failedEdits = new Map<string, { previous: unknown; editedFields: Set<string> }>();
   private pending = Promise.resolve();
   private listeners = new Set<() => void>();
   private keyRevisions = new Map<string, number>();
@@ -147,6 +150,15 @@ export class DraftStore<T> {
     }
     const drafts = { ...latest.drafts };
     const tokens = new Map(latest.tokens);
+    for (const key of latest.cleanClosures ?? []) {
+      // A peer closed its pristine editor. Keep this tab’s open copy available to edit.
+      if (
+        this.snapshot.drafts[key] !== undefined &&
+        draftLifetime(this.recovery.tokens.get(key)) === draftLifetime(tokens.get(key))
+      ) {
+        drafts[key] = this.snapshot.drafts[key];
+      }
+    }
     for (const key of this.recovery.failures.keys()) {
       // Keep both writing and token together when the person hasn't seen the stored value.
       drafts[key] = this.snapshot.drafts[key];
@@ -166,7 +178,7 @@ export class DraftStore<T> {
     this.publish(drafts);
   };
 
-  update = (change: (previous: DraftValues<T>) => DraftValues<T>) => {
+  update = (change: (previous: DraftValues<T>) => DraftValues<T>, cleanClose = false) => {
     if (this.isCleared()) {
       return;
     }
@@ -181,7 +193,7 @@ export class DraftStore<T> {
     }
     const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
 
-    const isModified = (key: string) => JSON.stringify(previous[key]) !== JSON.stringify(next[key]);
+    const isModified = (key: string) => !sameDraftValue(previous[key], next[key]);
 
     const modified = [...keys].filter(isModified);
 
@@ -195,7 +207,7 @@ export class DraftStore<T> {
     const syncFields = this.persistence.readCurrent && this.recovery.epoch;
     const changes = [...modified, ...retried].map((key) =>
       syncFields && this.recovery.failures.get(key) !== "conflict"
-        ? { key, value: next[key], previous: previous[key] }
+        ? { key, value: next[key], previous: previous[key], cleanClose }
         : { key, value: next[key] },
     );
     if (!changes.length) {
@@ -230,7 +242,7 @@ export class DraftStore<T> {
     const { failures, incompatible, tokens } = this.recovery;
     for (const change of changes) {
       failures.delete(change.key);
-      this.failedBases.delete(change.key);
+      this.failedEdits.delete(change.key);
       if (change.value === undefined) {
         incompatible.delete(change.key);
       }
@@ -259,9 +271,7 @@ export class DraftStore<T> {
         this.recovery.epoch,
         writable.map((change) => ({
           ...change,
-          ...(this.failedBases.has(change.key)
-            ? { previous: this.failedBases.get(change.key) }
-            : {}),
+          ...(this.failedEdits.has(change.key) ? this.accumulateEdits(change) : {}),
           token: this.recovery.tokens.get(change.key),
         })),
       );
@@ -276,12 +286,22 @@ export class DraftStore<T> {
     await this.finishWrite();
   }
 
+  private accumulateEdits(change: DraftWrite) {
+    const pending = this.failedEdits.get(change.key);
+    return {
+      previous: pending?.previous ?? change.previous ?? change.value,
+      editedFields: new Set([
+        ...(pending?.editedFields ?? []),
+        ...changedDraftFields(change.previous, change.value),
+      ]),
+    };
+  }
+
   private retainFailedWrites(changes: DraftWrite[]) {
     for (const change of changes) {
       const { key } = change;
-      if ("previous" in change && !this.failedBases.has(key)) {
-        // For a failed initial seed, later typing is relative to that seed's displayed values.
-        this.failedBases.set(key, change.previous ?? change.value);
+      if ("previous" in change) {
+        this.failedEdits.set(key, this.accumulateEdits(change));
       }
       this.recovery.failures.set(key, "unavailable");
     }

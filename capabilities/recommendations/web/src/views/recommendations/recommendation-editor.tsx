@@ -67,7 +67,7 @@ type RecommendationEditorProps = {
   }) => ReactNode;
   draft?: RecommendationDraft;
   conflict?: RecommendationConflict | null;
-  onDraftChange: (draft: RecommendationDraft | undefined) => void;
+  onDraftChange: (draft: RecommendationDraft | undefined, cleanClose?: boolean) => void;
   onKeepDraft?: () => void;
   onLoadLatest?: (latest: RecommendationDraft) => void;
   onSave: SaveRecommendation;

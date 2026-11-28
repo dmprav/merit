@@ -51,7 +51,8 @@ it("drops an untouched draft on close, keeps an edited one, and drops it on disc
   untouched.view.rerender({ draft: initial });
   await act(() => untouched.view.result.current.close());
   expect(untouched.onClose).toHaveBeenCalled();
-  expect(untouched.onDraftChange).toHaveBeenCalledWith(undefined);
+  expect(untouched.onDraftChange).toHaveBeenCalledWith(undefined, true);
+  expect(untouched.view.result.current.canResume).toBe(false);
 
   const edited = setup();
   edited.view.rerender({ draft: { text: "started" } });

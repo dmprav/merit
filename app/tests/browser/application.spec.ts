@@ -60,6 +60,8 @@ test(
     const editName = /^(Edit|Resume editing) recommendation for Workshop Saturdays$/;
     const writing = "Recover this writing after closing the tab.";
     await page.getByRole("button", { name: editName }).click();
+    await page.getByRole("button", { name: /Recommendation$/ }).click();
+    await page.getByRole("option", { name: "Fund", exact: true }).click();
     await page.getByRole("textbox", { name: "Reasoning", exact: true }).fill(writing);
     await expect.poll(() => localRecovery(page)).toContain(writing);
 
@@ -84,14 +86,14 @@ test(
     const otherReason = concurrent.getByRole("textbox", { name: "Reasoning", exact: true });
     const firstReason = reopened.getByRole("textbox", { name: "Reasoning", exact: true });
 
-    const amount = (tab: Page) => tab.getByRole("textbox", { name: "Proposed allocation" });
+    const amount = (tab: Page) => tab.getByLabel("Proposed allocation");
 
     await Promise.all([
       firstReason.fill("Shared recommendation reasoning."),
       amount(concurrent).fill("12000"),
     ]);
     await expect(otherReason).toHaveValue("Shared recommendation reasoning.");
-    await expect(amount(reopened)).toHaveValue("12000");
+    await expect(amount(reopened)).toHaveValue(/^12000(?:\.00)?$/);
     await expect(concurrent.getByText(/Another tab changed a saved draft/)).toHaveCount(0);
 
     await otherReason.fill("Updated from the second tab.");

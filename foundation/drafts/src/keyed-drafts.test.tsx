@@ -116,3 +116,66 @@ it("retains edits made after a failed seed while another tab saves a different f
     expect(local.result.current.value.drafts.a?.value).toEqual(merged);
   });
 });
+
+it("keeps edits already received after the render whose callback requested a clear", async () => {
+  const local = mount();
+  await waitFor(() => expect(local.result.current.ready).toBe(true));
+  act(() =>
+    local.result.current.value.setDraft("a", { text: "submitted" }, { expectedRevision: 1 }),
+  );
+  const submitted = local.result.current.value;
+  act(() =>
+    local.result.current.value.setDraft("a", { text: "keep this" }, { expectedRevision: 1 }),
+  );
+  act(() => submitted.setDraft("a", undefined, { expectedRevision: 1 }));
+  expect(local.result.current.value.drafts.a?.value.text).toBe("keep this");
+});
+
+it("keeps a peer editing on a clean close, and ends its draft on an explicit discard", async () => {
+  const first = mount();
+  const second = mount();
+  await waitFor(() => expect(first.result.current.ready && second.result.current.ready).toBe(true));
+  const baseline = { expectedRevision: 1 };
+  const seed = { text: "" };
+  act(() => first.result.current.value.setDraft("a", seed, baseline));
+  await waitFor(() => expect(second.result.current.value.drafts.a?.value).toEqual(seed));
+  act(() => first.result.current.value.setDraft("a", undefined, baseline, false, true));
+  await waitFor(() => expect(first.result.current.status).toBe("saved"));
+  const reopened = mount();
+  await waitFor(() => expect(reopened.result.current.ready).toBe(true));
+  expect(reopened.result.current.value.drafts.a).toBeUndefined();
+  expect(second.result.current.value.drafts.a?.value).toEqual(seed);
+  act(() => second.result.current.value.setDraft("a", { text: "still here" }, baseline));
+  await waitFor(() => expect(first.result.current.value.drafts.a?.value.text).toBe("still here"));
+  act(() => first.result.current.value.setDraft("a", undefined, baseline));
+  await waitFor(() => expect(second.result.current.value.drafts.a).toBeUndefined());
+});
+
+it("keeps an explicit revert after a failed write when a peer edited the same field", async () => {
+  const local = mount();
+  const other = mount();
+  await waitFor(() => expect(local.result.current.ready && other.result.current.ready).toBe(true));
+  const baseline = { expectedRevision: 1 };
+
+  const edit = (store: typeof local, text: string) =>
+    act(() => store.result.current.value.setDraft("a", { text }, baseline));
+
+  edit(local, "old");
+  await waitFor(() => expect(other.result.current.value.drafts.a?.value.text).toBe("old"));
+
+  const blocked = vi.spyOn(database.drafts, "put").mockRejectedValueOnce(new Error("Unavailable"));
+  try {
+    edit(local, "mine");
+    await waitFor(() => expect(local.result.current.status).toBe("unavailable"));
+  } finally {
+    blocked.mockRestore();
+  }
+  edit(other, "other");
+  await waitFor(() => expect(other.result.current.status).toBe("saved"));
+
+  edit(local, "old");
+  await waitFor(() => {
+    expect(local.result.current.status).toBe("saved");
+    expect(other.result.current.value.drafts.a?.value.text).toBe("old");
+  });
+});

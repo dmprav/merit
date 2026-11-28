@@ -5,9 +5,17 @@ export type DraftRecovery<T> = {
   drafts: DraftValues<T>;
   tokens: Map<string, string>;
   incompatible: Set<string>;
+  cleanClosures?: Set<string>;
 };
 
-export type DraftWrite = { key: string; value: unknown; previous?: unknown; token?: string };
+export type DraftWrite = {
+  key: string;
+  value: unknown;
+  previous?: unknown;
+  editedFields?: Set<string>;
+  token?: string;
+  cleanClose?: boolean;
+};
 
 export type DraftWriteResult =
   | { status: "cleared" }
@@ -21,3 +29,5 @@ export type DraftPersistence<T> = {
   /** Compare the epoch and record tokens atomically with committing the changes. */
   write: (epoch: string | undefined, changes: DraftWrite[]) => Promise<DraftWriteResult>;
 };
+
+export const draftLifetime = (token?: string) => token?.split(":")[0] ?? "initial";

@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from "react";
 import { z } from "zod";
 
 import { permits } from "@merit/access";
-import { useDrafts } from "@merit/drafts";
+import { sameDraftValue, useDrafts } from "@merit/drafts";
 import { teamAccess } from "@merit/organizations/api";
 import { revokesIssuedInvitations } from "@merit/organizations/domain";
 
@@ -230,11 +230,13 @@ const buildMemberEditor = ({
 }) => {
   const serverConflict = hasMemberAccessConflict(team, member, saved);
 
-  const clear = () =>
-    updateAccess((current) =>
-      JSON.stringify(current[draftScopeKey]) === JSON.stringify(saved)
-        ? { ...current, [draftScopeKey]: undefined }
-        : current,
+  const clear = (cleanClose = false) =>
+    updateAccess(
+      (current) =>
+        sameDraftValue(current[draftScopeKey], saved)
+          ? { ...current, [draftScopeKey]: undefined }
+          : current,
+      cleanClose,
     );
 
   return {
@@ -242,7 +244,7 @@ const buildMemberEditor = ({
     team,
     onCancel: () => {
       if (saved && !serverConflict && matchesMemberAccess(saved.value, member)) {
-        clear();
+        clear(true);
       }
       onClose();
     },

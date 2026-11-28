@@ -37,7 +37,8 @@ export const useDecision = (applicationKey: string, data: DecisionData) => {
     saved,
     unchanged,
     save,
-    updateDraft: (value: DecisionDraft | undefined) => setDraft(applicationKey, value, baseline),
+    updateDraft: (value: DecisionDraft | undefined, cleanClose?: boolean) =>
+      setDraft(applicationKey, value, baseline, false, cleanClose),
     keepDraft: () => {
       if (draft && conflict) {
         setDraft(applicationKey, draft.value, baseline, true);
