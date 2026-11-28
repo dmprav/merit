@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
-import type { Provenance } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth";
 import type { Database } from "@merit/db";
 import {
   criteriaVersionKey,
@@ -40,24 +40,6 @@ export const hasReviewActivity = (caseId: string) => sql<boolean>`(
 
 export const reviewRevision = sql<number>`coalesce((select ${reviewStates.revision} from ${reviewStates} where ${reviewStates.caseId} = ${applicationCases.id}), 0)`;
 
-const decodeProvenance = (
-  interfaceValue: string | null,
-  clientId: string | null,
-): Provenance | undefined => {
-  if (interfaceValue === "web") {
-    return { interface: "web" };
-  }
-  if (interfaceValue === "mcp" && clientId) {
-    return { interface: "mcp", clientId };
-  }
-  return undefined;
-};
-
-export const provenanceColumns = (provenance?: Provenance) => ({
-  interfaceValue: provenance?.interface ?? null,
-  clientId: provenance?.interface === "mcp" ? provenance.clientId : null,
-});
-
 const assembleRecorder = (
   userId: string | null,
   name: string | null,
@@ -68,7 +50,7 @@ const assembleRecorder = (
   if (userId === null || name === null || recordedAt === null) {
     return null;
   }
-  const provenance = decodeProvenance(provenanceInterface, provenanceClientId);
+  const provenance = decodeProvenanceColumns(provenanceInterface, provenanceClientId);
   return {
     userId,
     name,

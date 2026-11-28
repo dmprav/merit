@@ -2,14 +2,13 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { lockCaseRow, type LockedApplicationCase } from "@merit/applications/locks";
 import { recordAuditEvent } from "@merit/audit/server/record";
-import { actorProvenance, type Actor } from "@merit/auth";
+import { actorProvenance, encodeProvenanceColumns, type Actor } from "@merit/auth";
 import { appUsers } from "@merit/auth/schema";
 import type { Database, Transaction } from "@merit/db";
 import { lockWorkspaceRow, lockGrantActor } from "@merit/organizations/locks";
 import { lockFundingRound } from "@merit/rounds/locks";
 
 import type { ReviewerDraft } from "../../../domain/reviewer";
-import { provenanceColumns } from "../projections";
 import { latestReviewerMessage, readReviewerRecord } from "../reviewer-records";
 import {
   reviewerDraftObservations,
@@ -355,7 +354,7 @@ export const updateParticipatingRequest = async (
   cause?: "application_withdrawn",
 ) => {
   const closed = status !== "outstanding";
-  const provenance = closed ? provenanceColumns(actorProvenance(actor)) : null;
+  const provenance = closed ? encodeProvenanceColumns(actorProvenance(actor)) : null;
   await tx
     .update(reviewRequests)
     .set({

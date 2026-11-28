@@ -596,6 +596,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "pdfs": {
+          "name": "pdfs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "requested": {
           "name": "requested",
           "type": "text",
@@ -613,13 +620,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
-        },
-        "pdfs": {
-          "name": "pdfs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         }
       },
       "indexes": {
@@ -669,6 +669,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "material_drafts_pdfs_check": {
+          "name": "material_drafts_pdfs_check",
+          "value": "jsonb_typeof(\"material_drafts\".\"pdfs\") = 'array' AND jsonb_array_length(\"material_drafts\".\"pdfs\") <= 5"
+        },
         "material_drafts_base_material_version_check": {
           "name": "material_drafts_base_material_version_check",
           "value": "\"material_drafts\".\"base_material_version\" > 0"
@@ -680,10 +684,6 @@
         "material_drafts_revision_check": {
           "name": "material_drafts_revision_check",
           "value": "\"material_drafts\".\"revision\" >= 0"
-        },
-        "material_drafts_pdfs_check": {
-          "name": "material_drafts_pdfs_check",
-          "value": "jsonb_typeof(\"material_drafts\".\"pdfs\") = 'array' AND jsonb_array_length(\"material_drafts\".\"pdfs\") <= 5"
         }
       },
       "isRLSEnabled": false
@@ -888,6 +888,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "pdfs": {
+          "name": "pdfs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "change_kind": {
           "name": "change_kind",
           "type": "text",
@@ -919,13 +926,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "pdfs": {
-          "name": "pdfs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         }
       },
       "indexes": {
@@ -974,6 +974,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "material_versions_pdfs_check": {
+          "name": "material_versions_pdfs_check",
+          "value": "jsonb_typeof(\"material_versions\".\"pdfs\") = 'array' AND jsonb_array_length(\"material_versions\".\"pdfs\") <= 5"
+        },
         "material_version_positive": {
           "name": "material_version_positive",
           "value": "\"material_versions\".\"version\" > 0"
@@ -993,10 +997,6 @@
         "material_source_kind_check": {
           "name": "material_source_kind_check",
           "value": "\"material_versions\".\"source_kind\" IN ('recorded_external', 'fictional_example')"
-        },
-        "material_versions_pdfs_check": {
-          "name": "material_versions_pdfs_check",
-          "value": "jsonb_typeof(\"material_versions\".\"pdfs\") = 'array' AND jsonb_array_length(\"material_versions\".\"pdfs\") <= 5"
         }
       },
       "isRLSEnabled": false
@@ -1637,7 +1637,7 @@
         },
         "committee_decision_provenance_check": {
           "name": "committee_decision_provenance_check",
-          "value": "((\"committee_decision_versions\".\"provenance_interface\" IS NULL AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (\"committee_decision_versions\".\"provenance_interface\" = 'web' AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (\"committee_decision_versions\".\"provenance_interface\" = 'mcp' AND \"committee_decision_versions\".\"provenance_client_id\" IS NOT NULL AND length(\"committee_decision_versions\".\"provenance_client_id\") > 0)) IS TRUE"
+          "value": "((\"committee_decision_versions\".\"provenance_interface\" IS NULL AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (((\"committee_decision_versions\".\"provenance_interface\" = 'web' AND \"committee_decision_versions\".\"provenance_client_id\" IS NULL) OR (\"committee_decision_versions\".\"provenance_interface\" = 'mcp' AND \"committee_decision_versions\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
       "isRLSEnabled": false
@@ -2828,11 +2828,11 @@
         },
         "recommendation_author_provenance_check": {
           "name": "recommendation_author_provenance_check",
-          "value": "(\"recommendation_versions\".\"author_provenance_interface\" IS NULL AND \"recommendation_versions\".\"author_provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"author_provenance_interface\" = 'web' AND \"recommendation_versions\".\"author_provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"author_provenance_interface\" = 'mcp' AND \"recommendation_versions\".\"author_provenance_client_id\" IS NOT NULL AND length(\"recommendation_versions\".\"author_provenance_client_id\") > 0)"
+          "value": "((\"recommendation_versions\".\"author_provenance_interface\" IS NULL AND \"recommendation_versions\".\"author_provenance_client_id\" IS NULL) OR (((\"recommendation_versions\".\"author_provenance_interface\" = 'web' AND \"recommendation_versions\".\"author_provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"author_provenance_interface\" = 'mcp' AND \"recommendation_versions\".\"author_provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         },
         "recommendation_provenance_check": {
           "name": "recommendation_provenance_check",
-          "value": "(\"recommendation_versions\".\"provenance_interface\" IS NULL AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"provenance_interface\" = 'web' AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"provenance_interface\" = 'mcp' AND \"recommendation_versions\".\"provenance_client_id\" IS NOT NULL AND length(\"recommendation_versions\".\"provenance_client_id\") > 0)"
+          "value": "((\"recommendation_versions\".\"provenance_interface\" IS NULL AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (((\"recommendation_versions\".\"provenance_interface\" = 'web' AND \"recommendation_versions\".\"provenance_client_id\" IS NULL) OR (\"recommendation_versions\".\"provenance_interface\" = 'mcp' AND \"recommendation_versions\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
       "isRLSEnabled": false
@@ -4107,7 +4107,7 @@
         },
         "ai_reviews_provenance_check": {
           "name": "ai_reviews_provenance_check",
-          "value": "(\"ai_reviews\".\"provenance_interface\" = 'web' and \"ai_reviews\".\"provenance_client_id\" is null) or (\"ai_reviews\".\"provenance_interface\" = 'mcp' and \"ai_reviews\".\"provenance_client_id\" is not null and length(btrim(\"ai_reviews\".\"provenance_client_id\")) > 0)"
+          "value": "((\"ai_reviews\".\"provenance_interface\" IS NULL AND \"ai_reviews\".\"provenance_client_id\" IS NULL) OR (((\"ai_reviews\".\"provenance_interface\" = 'web' AND \"ai_reviews\".\"provenance_client_id\" IS NULL) OR (\"ai_reviews\".\"provenance_interface\" = 'mcp' AND \"ai_reviews\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
       "isRLSEnabled": false
@@ -4495,7 +4495,7 @@
         },
         "assessment_versions_recorder_provenance_check": {
           "name": "assessment_versions_recorder_provenance_check",
-          "value": "(\"assessment_versions\".\"recorder_provenance_interface\" is null and \"assessment_versions\".\"recorder_provenance_client_id\" is null) or (\"assessment_versions\".\"recorder_user_id\" is not null and ((\"assessment_versions\".\"recorder_provenance_interface\" = 'web' and \"assessment_versions\".\"recorder_provenance_client_id\" is null) or (\"assessment_versions\".\"recorder_provenance_interface\" = 'mcp' and \"assessment_versions\".\"recorder_provenance_client_id\" is not null and length(btrim(\"assessment_versions\".\"recorder_provenance_client_id\")) > 0)))"
+          "value": "((\"assessment_versions\".\"recorder_provenance_interface\" IS NULL AND \"assessment_versions\".\"recorder_provenance_client_id\" IS NULL) OR (\"assessment_versions\".\"recorder_user_id\" IS NOT NULL AND ((\"assessment_versions\".\"recorder_provenance_interface\" = 'web' AND \"assessment_versions\".\"recorder_provenance_client_id\" IS NULL) OR (\"assessment_versions\".\"recorder_provenance_interface\" = 'mcp' AND \"assessment_versions\".\"recorder_provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         }
       },
       "isRLSEnabled": false
@@ -5007,7 +5007,7 @@
         },
         "review_requests_recorder_provenance_check": {
           "name": "review_requests_recorder_provenance_check",
-          "value": "(\"review_requests\".\"recorder_provenance_interface\" is null and \"review_requests\".\"recorder_provenance_client_id\" is null) or (\"review_requests\".\"recorder_user_id\" is not null and ((\"review_requests\".\"recorder_provenance_interface\" = 'web' and \"review_requests\".\"recorder_provenance_client_id\" is null) or (\"review_requests\".\"recorder_provenance_interface\" = 'mcp' and \"review_requests\".\"recorder_provenance_client_id\" is not null and length(btrim(\"review_requests\".\"recorder_provenance_client_id\")) > 0)))"
+          "value": "((\"review_requests\".\"recorder_provenance_interface\" IS NULL AND \"review_requests\".\"recorder_provenance_client_id\" IS NULL) OR (\"review_requests\".\"recorder_user_id\" IS NOT NULL AND ((\"review_requests\".\"recorder_provenance_interface\" = 'web' AND \"review_requests\".\"recorder_provenance_client_id\" IS NULL) OR (\"review_requests\".\"recorder_provenance_interface\" = 'mcp' AND \"review_requests\".\"recorder_provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         },
         "review_requests_closed_by_check": {
           "name": "review_requests_closed_by_check",
@@ -5015,7 +5015,7 @@
         },
         "review_requests_closed_by_provenance_check": {
           "name": "review_requests_closed_by_provenance_check",
-          "value": "(\"review_requests\".\"closed_by_provenance_interface\" is null and \"review_requests\".\"closed_by_provenance_client_id\" is null) or (\"review_requests\".\"closed_by_user_id\" is not null and ((\"review_requests\".\"closed_by_provenance_interface\" = 'web' and \"review_requests\".\"closed_by_provenance_client_id\" is null) or (\"review_requests\".\"closed_by_provenance_interface\" = 'mcp' and \"review_requests\".\"closed_by_provenance_client_id\" is not null and length(btrim(\"review_requests\".\"closed_by_provenance_client_id\")) > 0)))"
+          "value": "((\"review_requests\".\"closed_by_provenance_interface\" IS NULL AND \"review_requests\".\"closed_by_provenance_client_id\" IS NULL) OR (\"review_requests\".\"closed_by_user_id\" IS NOT NULL AND ((\"review_requests\".\"closed_by_provenance_interface\" = 'web' AND \"review_requests\".\"closed_by_provenance_client_id\" IS NULL) OR (\"review_requests\".\"closed_by_provenance_interface\" = 'mcp' AND \"review_requests\".\"closed_by_provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
         },
         "review_requests_closed_cause_check": {
           "name": "review_requests_closed_cause_check",

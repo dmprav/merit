@@ -722,6 +722,31 @@ it("deletes an in-preparation application with its AI reviews, and refuses one w
   }
 });
 
+it.for([
+  ["a web client", ["web", "claude"]],
+  ["a client-less MCP interface", ["mcp", null]],
+  ["a blank MCP client", ["mcp", " "]],
+  ["a tab-only MCP client", ["mcp", "\t"]],
+  ["a Unicode-whitespace MCP client", ["mcp", "\u00a0\ufeff"]],
+] as const)(
+  "rejects a run with %s",
+  async ([, [provenanceInterface, clientId]], { aiReviewSetup, database }) => {
+    const { run } = await aiReviewSetup();
+    const saved = await run(stub().reviewer);
+    assert(saved.status === "ok");
+
+    await expect(
+      database.client.query(
+        `INSERT INTO ai_reviews (run_id, organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+           run_by_user_id, run_by_name, provenance_interface, provenance_client_id, position, amount_minor_units, amount_currency, reasoning)
+         SELECT gen_random_uuid(), organization_id, case_id, application_version, round_id, criteria_version, provider, model,
+           run_by_user_id, run_by_name, $1, $2, position, amount_minor_units, amount_currency, reasoning FROM ai_reviews`,
+        [provenanceInterface, clientId],
+      ),
+    ).rejects.toMatchObject({ code: "23514", constraint: "ai_reviews_provenance_check" });
+  },
+);
+
 it("stores only a position and amount that agree", async ({ aiReviewSetup, database }) => {
   const { run } = await aiReviewSetup();
   const saved = await run(stub().reviewer);

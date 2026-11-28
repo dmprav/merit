@@ -23,6 +23,7 @@ import {
   nonNegativeCheck,
   optimisticRevision,
   positiveCheck,
+  provenanceCheck,
   recordedAt,
   uuidPk,
 } from "@merit/db/schema";
@@ -86,17 +87,21 @@ export const reviewRequests = pgTable(
       "review_requests_recorder_check",
       sql`((${t.recorderUserId} is null) = (${t.recorderName} is null)) and ((${t.recorderUserId} is null) = (${t.recorderRecordedAt} is null))`,
     ),
-    check(
+    provenanceCheck(
       "review_requests_recorder_provenance_check",
-      sql`(${t.recorderProvenanceInterface} is null and ${t.recorderProvenanceClientId} is null) or (${t.recorderUserId} is not null and ((${t.recorderProvenanceInterface} = 'web' and ${t.recorderProvenanceClientId} is null) or (${t.recorderProvenanceInterface} = 'mcp' and ${t.recorderProvenanceClientId} is not null and length(btrim(${t.recorderProvenanceClientId})) > 0)))`,
+      t.recorderProvenanceInterface,
+      t.recorderProvenanceClientId,
+      { user: t.recorderUserId },
     ),
     check(
       "review_requests_closed_by_check",
       sql`((${t.closedByUserId} is null) = (${t.closedByName} is null)) and ((${t.closedByUserId} is null) = (${t.closedByRecordedAt} is null))`,
     ),
-    check(
+    provenanceCheck(
       "review_requests_closed_by_provenance_check",
-      sql`(${t.closedByProvenanceInterface} is null and ${t.closedByProvenanceClientId} is null) or (${t.closedByUserId} is not null and ((${t.closedByProvenanceInterface} = 'web' and ${t.closedByProvenanceClientId} is null) or (${t.closedByProvenanceInterface} = 'mcp' and ${t.closedByProvenanceClientId} is not null and length(btrim(${t.closedByProvenanceClientId})) > 0)))`,
+      t.closedByProvenanceInterface,
+      t.closedByProvenanceClientId,
+      { user: t.closedByUserId },
     ),
     check(
       "review_requests_closed_cause_check",
@@ -216,9 +221,11 @@ export const assessmentVersions = pgTable(
       "assessment_versions_recorder_check",
       sql`((${t.recorderUserId} is null) = (${t.recorderName} is null)) and ((${t.recorderUserId} is null) = (${t.recorderRecordedAt} is null))`,
     ),
-    check(
+    provenanceCheck(
       "assessment_versions_recorder_provenance_check",
-      sql`(${t.recorderProvenanceInterface} is null and ${t.recorderProvenanceClientId} is null) or (${t.recorderUserId} is not null and ((${t.recorderProvenanceInterface} = 'web' and ${t.recorderProvenanceClientId} is null) or (${t.recorderProvenanceInterface} = 'mcp' and ${t.recorderProvenanceClientId} is not null and length(btrim(${t.recorderProvenanceClientId})) > 0)))`,
+      t.recorderProvenanceInterface,
+      t.recorderProvenanceClientId,
+      { user: t.recorderUserId },
     ),
   ],
 );
@@ -332,10 +339,8 @@ export const aiReviews = pgTable(
       "ai_reviews_reasoning_check",
       sql`length(btrim(${t.reasoning})) > 0 and length(${t.reasoning}) <= 20000`,
     ),
-    check(
-      "ai_reviews_provenance_check",
-      sql`(${t.provenanceInterface} = 'web' and ${t.provenanceClientId} is null) or (${t.provenanceInterface} = 'mcp' and ${t.provenanceClientId} is not null and length(btrim(${t.provenanceClientId})) > 0)`,
-    ),
+    // Both columns are NOT NULL, so a run always records who ran it; the helper rejects the rest.
+    provenanceCheck("ai_reviews_provenance_check", t.provenanceInterface, t.provenanceClientId),
   ],
 );
 

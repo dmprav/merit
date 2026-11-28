@@ -2,25 +2,12 @@ import { and, desc, eq, inArray, lte, ne, or, sql, type SQL, type SQLWrapper } f
 
 import { applicationCases } from "@merit/applications/schema";
 import { activeCase } from "@merit/applications/scope";
-import type { Provenance } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth";
 import type { Database } from "@merit/db";
 
 import { recommendationVersions } from "./schema";
 
 type RecommendationRow = typeof recommendationVersions.$inferSelect;
-
-const decodeProvenanceColumns = (
-  interfaceValue: string | null,
-  clientId: string | null,
-): Provenance | undefined => {
-  if (interfaceValue === "web") {
-    return { interface: "web" };
-  }
-  if (interfaceValue === "mcp" && clientId) {
-    return { interface: "mcp", clientId };
-  }
-  return undefined;
-};
 
 const assembleRecommendationRecord = (row: RecommendationRow) => {
   const provenance = decodeProvenanceColumns(

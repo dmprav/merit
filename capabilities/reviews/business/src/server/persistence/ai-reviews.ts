@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { applicationCases } from "@merit/applications/schema";
 import { readMaterialVersionRecord } from "@merit/applications/scope";
-import type { Provenance } from "@merit/auth";
+import { decodeProvenanceColumns, encodeProvenanceColumns, type Provenance } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 import { readAssistantConsent } from "@merit/organizations/scope";
 import { criteriaVersionSchema, reviewCriteriaSchema } from "@merit/rounds/domain";
@@ -28,9 +28,6 @@ import {
   aiReviewSections,
   aiReviews,
 } from "./schema";
-
-const decodeProvenance = (interfaceValue: string, clientId: string | null): Provenance =>
-  interfaceValue === "mcp" && clientId ? { interface: "mcp", clientId } : { interface: "web" };
 
 /** Read the current material and criteria of an application, the facts a run is based on. */
 export const readAiReviewBasis = async (
@@ -189,6 +186,7 @@ export const readAiReviewByRun = async (db: Transaction, organizationId: string,
  */
 export const insertAiReview = async (db: Transaction, value: NewAiReview) => {
   const { output, organizationId } = value;
+  const provenance = encodeProvenanceColumns(value.provenance);
   const [saved] = await db
     .insert(aiReviews)
     .values({
@@ -202,8 +200,8 @@ export const insertAiReview = async (db: Transaction, value: NewAiReview) => {
       model: value.model,
       runByUserId: value.runBy.userId,
       runByName: value.runBy.name,
-      provenanceInterface: value.provenance.interface,
-      provenanceClientId: value.provenance.interface === "mcp" ? value.provenance.clientId : null,
+      provenanceInterface: provenance.interfaceValue,
+      provenanceClientId: provenance.clientId,
       // A live run is stamped when it is inserted, after the case lock, so history order is commit
       // order; `now()` would be the transaction's start. A prepared example keeps its own date.
       recordedAt: value.recordedAt ?? sql`clock_timestamp()`,
@@ -314,7 +312,7 @@ const loadRecords = async (
       provider: row.provider,
       model: row.model,
       runBy: { userId: row.runByUserId, name: row.runByName },
-      provenance: decodeProvenance(row.provenanceInterface, row.provenanceClientId),
+      provenance: decodeProvenanceColumns(row.provenanceInterface, row.provenanceClientId),
       recordedAt: row.recordedAt.toISOString(),
       position: row.position,
       amount: { minorUnits: row.amountMinorUnits, currency: row.amountCurrency },
