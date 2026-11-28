@@ -1166,6 +1166,21 @@ describe("sweepDispatches", () => {
     expect(writes).toEqual([]);
   });
 
+  test("a dry run skips a reopened rejection as an applied sweep would", () => {
+    const comment = agentText("Closed without merging (pull request #50).");
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5), commentAgo(1, comment)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    const reopened = guarded({
+      ...client,
+      getIssue: (number) => ({ ...client.getIssue(number), stateReason: "reopened" }),
+    });
+
+    expect(sweepDispatches(reopened, { apply: false, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
   test("reports what it would change without writing anything unless applied", () => {
     const { client, writes } = fakeRepository(
       [

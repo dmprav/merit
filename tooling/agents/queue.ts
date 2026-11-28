@@ -642,8 +642,9 @@ export const sweepDispatches = (
       report.unmarked.push(issue.number);
       continue;
     }
-    const live = apply ? client.getIssue(issue.number) : null;
-    if (live && live.state.toUpperCase() !== "OPEN") {
+    // Read in both modes, so a dry run reports what an applied sweep would do.
+    const live = client.getIssue(issue.number);
+    if (live.state.toUpperCase() !== "OPEN") {
       // Another sweep may have closed the issue since it was listed; do not comment twice.
       continue;
     }
@@ -651,7 +652,7 @@ export const sweepDispatches = (
       settleUncoveredIssue(client, { ...issue, takenAtMs: issue.takenAtMs }, closedPrs, {
         apply,
         nowMs,
-        reopened: live?.stateReason === "reopened",
+        reopened: live.stateReason === "reopened",
         report,
       });
     }
