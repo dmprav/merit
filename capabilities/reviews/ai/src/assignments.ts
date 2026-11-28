@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { applicationMaterialDataSchema } from "@merit/applications/api";
+import { pageOf } from "@merit/db/paging";
 import {
   reviewerDraftSchema,
   reviewerProblems,
@@ -83,11 +84,6 @@ export const pageAssignments = <T extends { id: string }, Input extends z.infer<
   const sorted = items
     .filter((item) => input.after === undefined || item.id > input.after)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const page = sorted.slice(0, input.limit);
-  const last = page.at(-1);
-  return {
-    assignments: page,
-    nextPage:
-      sorted.length > input.limit && last !== undefined ? { ...input, after: last.id } : null,
-  };
+  const { entries, next } = pageOf(sorted, input.limit, (last) => ({ ...input, after: last.id }));
+  return { assignments: entries, nextPage: next };
 };

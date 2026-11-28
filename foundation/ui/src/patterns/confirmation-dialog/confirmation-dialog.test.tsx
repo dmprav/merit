@@ -1,10 +1,18 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render as renderBase, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import { expect, it, vi } from "vite-plus/test";
+
+import { MessagesProvider } from "@merit/i18n";
 
 import { Button } from "../../components/button/button";
 import { ConfirmationDialog } from "./confirmation-dialog";
+
+// The default close label comes from the shared common messages.
+const render = (ui: ReactElement) =>
+  renderBase(ui, {
+    wrapper: ({ children }) => <MessagesProvider messages={{}}>{children}</MessagesProvider>,
+  });
 
 const Example = ({ confirm }: { confirm: () => Promise<string | null> }) => {
   const [open, setOpen] = useState(false);
@@ -15,7 +23,6 @@ const Example = ({ confirm }: { confirm: () => Promise<string | null> }) => {
     <ConfirmationDialog
       title="Revoke invitation?"
       description="The recipient will no longer be able to join using this invitation."
-      closeLabel="Close dialog"
       cancelLabel="Keep invitation"
       confirmLabel="Revoke invitation"
       pendingLabel="Revoking invitation…"

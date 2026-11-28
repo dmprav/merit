@@ -36,7 +36,7 @@ const AuthenticatedAccount = () => {
           ? user.fullName ||
             user.username ||
             user.primaryEmailAddress?.emailAddress ||
-            t("account.defaultName")
+            t("common:defaultAccountName")
           : null
       }
       loadingLabel={t("common:loadingAccount")}

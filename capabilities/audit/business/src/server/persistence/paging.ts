@@ -1,5 +1,7 @@
 import { desc, sql } from "drizzle-orm";
 
+import { pageOf } from "@merit/db/paging";
+
 import { decodeActivityCursor, encodeActivityCursor } from "../../domain/activity";
 import { auditEvents } from "./schema";
 
@@ -13,10 +15,6 @@ export const auditBefore = (after?: string) => {
 };
 
 export const auditPage = <T extends { id: string; recordedAt: Date }>(rows: T[], limit: number) => {
-  const entries = rows.slice(0, limit);
-  const last = entries.at(-1);
-  return {
-    entries,
-    nextCursor: rows.length > limit && last ? encodeActivityCursor(last) : null,
-  };
+  const { entries, next } = pageOf(rows, limit, encodeActivityCursor);
+  return { entries, nextCursor: next };
 };

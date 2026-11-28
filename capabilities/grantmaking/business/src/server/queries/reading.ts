@@ -2,6 +2,7 @@ import { type z } from "zod";
 
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import { pageOf } from "@merit/db/paging";
 import { decodeMoney, encodeMoney, fromMinorUnits } from "@merit/money";
 import { compareReviewBasis, reviewCriteriaSchema, reviewFreshness } from "@merit/reviews/domain";
 import { readRoundPreparationHistory } from "@merit/rounds/readers";
@@ -43,13 +44,9 @@ export const listFundingRoundSummaries = async (
       return { status: "forbidden" } as const;
     }
     const rows = await reads.readRoundSummaries(tx, actor.userId, request);
-    const items = rows.slice(0, request.limit).map((row) => roundSummarySchema.parse(row));
-    const last = items.at(-1);
-    return {
-      status: "ok",
-      rounds: items,
-      nextCursor: rows.length > request.limit && last ? last.roundId : null,
-    } as const;
+    const { entries, next } = pageOf(rows, request.limit, (row) => row.roundId);
+    const items = entries.map((row) => roundSummarySchema.parse(row));
+    return { status: "ok", rounds: items, nextCursor: next } as const;
   });
 };
 
@@ -93,13 +90,9 @@ export const listFundingApplications = async (
       return { status: "not_found" } as const;
     }
     const rows = await reads.readApplicationSummaries(tx, actor.userId, request);
-    const items = rows.slice(0, request.limit).map((row) => applicationSummarySchema.parse(row));
-    const last = items.at(-1);
-    return {
-      status: "ok",
-      applications: items,
-      nextCursor: rows.length > request.limit && last ? last.applicationId : null,
-    } as const;
+    const { entries, next } = pageOf(rows, request.limit, (row) => row.applicationId);
+    const items = entries.map((row) => applicationSummarySchema.parse(row));
+    return { status: "ok", applications: items, nextCursor: next } as const;
   });
 };
 
@@ -195,7 +188,10 @@ export const getFundingApplicationContent = async (
     input,
     applicationContentInput,
     async (tx, request) => {
-      if (request.section === "material" && request.materialVersion === undefined) {
+      if (
+        (request.section === "material" || request.section === "pdfs") &&
+        request.materialVersion === undefined
+      ) {
         return { status: "invalid_range" } as const;
       }
       if (
@@ -229,15 +225,12 @@ export const listFundingRoundHistory = async (
       return { status: "not_found" } as const;
     }
     const rows = await readRoundPreparationHistory(tx, access.organizationId, request);
-    const entries = rows
-      .slice(0, request.limit)
-      .map((row) => ({ ...row, recordedAt: row.recordedAt.toISOString() }));
-    const last = entries.at(-1);
-    return {
-      status: "ok",
-      entries,
-      nextRevision: rows.length > request.limit && last ? last.revision : null,
-    } as const;
+    const page = pageOf(rows, request.limit, (row) => row.revision);
+    const entries = page.entries.map((row) => ({
+      ...row,
+      recordedAt: row.recordedAt.toISOString(),
+    }));
+    return { status: "ok", entries, nextRevision: page.next } as const;
   });
 };
 
@@ -252,15 +245,12 @@ export const listFundingApplicationHistory = async (
       return { status: "not_found" } as const;
     }
     const rows = await reads.readApplicationHistorySummaries(tx, actor.userId, request);
-    const entries = rows
-      .slice(0, request.limit)
-      .map((row) => ({ ...row, recordedAt: row.recordedAt.toISOString() }));
-    const last = entries.at(-1);
-    return {
-      status: "ok",
-      entries,
-      nextRevision: rows.length > request.limit && last ? last.revision : null,
-    } as const;
+    const page = pageOf(rows, request.limit, (row) => row.revision);
+    const entries = page.entries.map((row) => ({
+      ...row,
+      recordedAt: row.recordedAt.toISOString(),
+    }));
+    return { status: "ok", entries, nextRevision: page.next } as const;
   });
 };
 
@@ -275,7 +265,8 @@ export const listContactApplications = async (
       return { status: "not_found" } as const;
     }
     const rows = await reads.readApplicationSummaries(tx, actor.userId, request);
-    const applications = rows.slice(0, request.limit).map((row) =>
+    const page = pageOf(rows, request.limit, (row) => row.applicationId);
+    const applications = page.entries.map((row) =>
       contactApplicationSummarySchema.parse({
         ...row,
         relationships: [
@@ -285,12 +276,7 @@ export const listContactApplications = async (
         ],
       }),
     );
-    const last = applications.at(-1);
-    return {
-      status: "ok",
-      applications,
-      nextCursor: rows.length > request.limit && last ? last.applicationId : null,
-    } as const;
+    return { status: "ok", applications, nextCursor: page.next } as const;
   });
 };
 
@@ -308,7 +294,8 @@ export const listApplicationReviewSummaries = async (
       recordedCriteria: reviewCriteriaSchema.nullable(),
       currentCriteria: reviewCriteriaSchema.nullable(),
     });
-    const reviews = rows.slice(0, request.limit).map((row) => {
+    const page = pageOf(rows, request.limit, (row) => `${row.kind}:${row.id}`);
+    const reviews = page.entries.map((row) => {
       const value = facts.parse(row);
       const basisComparison = compareReviewBasis(
         {
@@ -325,11 +312,6 @@ export const listApplicationReviewSummaries = async (
       const freshness = value.kind === "request" ? "outstanding" : reviewFreshness(basisComparison);
       return reviewSummarySchema.parse({ ...value, basisComparison, freshness });
     });
-    const last = reviews.at(-1);
-    return {
-      status: "ok",
-      reviews,
-      nextCursor: rows.length > request.limit && last ? `${last.kind}:${last.id}` : null,
-    } as const;
+    return { status: "ok", reviews, nextCursor: page.next } as const;
   });
 };

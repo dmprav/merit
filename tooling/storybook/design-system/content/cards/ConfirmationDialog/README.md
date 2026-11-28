@@ -11,9 +11,9 @@ A narrow centred dialog for reviewing the consequences of a consequential action
 - The feature owns the operation: control `isOpen`/`onOpenChange`, run `onConfirm`, and close after success.
 - Set `isPending` during the operation: `pendingLabel` replaces the confirm label ("Revoking invitation…") and confirmation and dismissal are blocked.
 - On failure keep the dialog open and pass `error`; it appears as inline danger feedback above the footer, preserving context to retry.
-- Pass `trigger` for the opening control; triggerless flows must restore focus to a useful control on close. `closeLabel` defaults to the shared "Close dialog".
+- Pass `trigger` for the opening control; triggerless flows must restore focus to a useful control on close. The close control uses the shared "Close dialog" label.
 - Use a form dialog when the person must edit several values.
 
 ## Exports
 
-- `ConfirmationDialog` — props `title`, `description`, `children?`, `closeLabel?`, `cancelLabel`, `confirmLabel`, `pendingLabel?`, `intent?`, `isOpen`, `onOpenChange`, `onConfirm`, `trigger?`, `isPending?`, `error?`
+- `ConfirmationDialog` — props `title`, `description`, `children?`, `cancelLabel`, `confirmLabel`, `pendingLabel?`, `intent?`, `isOpen`, `onOpenChange`, `onConfirm`, `trigger?`, `isPending?`, `error?`

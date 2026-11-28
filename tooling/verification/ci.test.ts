@@ -137,6 +137,13 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   expect(screenshotsJob.indexOf(trustWorkspace)).toBeLessThan(
     screenshotsJob.indexOf("Set up workspace"),
   );
+  // The packet posts through `gh`, which the Playwright image lacks: the job installs a pinned,
+  // checksum-verified release before the posting step.
+  expect(screenshotsJob).toContain("GH_CLI_SHA256");
+  expect(screenshotsJob).toContain("sha256sum -c");
+  expect(screenshotsJob.indexOf("sha256sum -c")).toBeLessThan(
+    screenshotsJob.indexOf("pr-review-packet.ts --post"),
+  );
   const pruneWorkflow = await readFile(
     `${REPO_ROOT}/.github/workflows/prune-verifications.yml`,
     "utf8",
