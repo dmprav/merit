@@ -828,7 +828,7 @@ const DEFAULT_PUBLISHER_LOGIN = "github-actions[bot]";
 /** The comment operations the sticky packet needs; `GitHubRestClient` provides them. */
 export type ReviewPacketCommentClient = Pick<
   GitHubRestClient,
-  "listIssueCommentEntries" | "createIssueComment" | "updateIssueComment"
+  "listIssueCommentEntries" | "postIssueComment" | "updateIssueComment"
 >;
 
 /**
@@ -865,7 +865,7 @@ export const upsertReviewPacketComment = ({
     return { action: "skipped" };
   }
 
-  return { action: "created", id: client.createIssueComment(prNumber, body) };
+  return { action: "created", id: client.postIssueComment(prNumber, body) };
 };
 
 const gitRead = (repoRoot: string, args: readonly string[]): string =>

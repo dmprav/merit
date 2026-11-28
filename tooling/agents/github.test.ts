@@ -211,7 +211,7 @@ describe("GitHub REST client", () => {
     ]);
   });
 
-  test("lists comment ids and authors, creates comments with their id, and patches by id", () => {
+  test("lists comment ids and authors, posts comments returning their id, and patches by id", () => {
     const { calls, exec } = fakeGh((args) => {
       const endpoint = endpointOf(args);
       if (endpoint.includes("/issues/42/comments?")) {
@@ -228,10 +228,18 @@ describe("GitHub REST client", () => {
       { id: 7, body: "a", authorLogin: "bot" },
       { id: 8, body: "", authorLogin: null },
     ]);
-    expect(client.createIssueComment(42, "hi")).toBe(99);
+    expect(client.postIssueComment(42, "hi")).toBe(99);
     client.updateIssueComment(7, "edited");
 
-    expect(calls.slice(1)).toEqual([
+    expect(calls).toEqual([
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "--paginate",
+        "--slurp",
+        "repos/dmprav/merit/issues/42/comments?per_page=100",
+      ],
       [
         "api",
         "--hostname",

@@ -463,7 +463,7 @@ None.
           calls.push(`list ${number}`);
           return comments;
         },
-        createIssueComment: (number, body) => {
+        postIssueComment: (number, body) => {
           calls.push(`create ${number} ${body}`);
           return 99;
         },
@@ -473,8 +473,8 @@ None.
       };
       return { calls, client };
     };
-    // Another user quoting the marker must not be patched.
 
+    // Another user quoting the marker must not be patched.
     const quoted = { id: 1, authorLogin: "dmprav", body: `quoted ${REVIEW_PACKET_MARKER}` };
     const sticky = { id: 77, authorLogin: "github-actions[bot]", body: packet("old packet") };
 
