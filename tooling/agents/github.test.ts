@@ -12,6 +12,7 @@ import {
   createGitHubGitDataClient,
   createGitHubIssueClient,
   createGitHubRestClient,
+  MAX_LISTED_PULL_FILES,
   parseGitHubRemote,
   resolveRepoIdentity,
 } from "./github.ts";
@@ -308,6 +309,26 @@ describe("GitHub REST client", () => {
     expect(client.listReviewComments(221)).toMatchObject([
       { id: 5, user: { login: "coderabbitai" }, created_at: "2026-01-01T03:00:00Z" },
     ]);
+  });
+
+  test("reports a pull request's files as unknown once GitHub's listing reaches its cap", () => {
+    const pageOf = (count: number, from: number) =>
+      Array.from({ length: count }, (_, index) => ({ filename: `docs/f${from + index}.md` }));
+
+    const listing = (count: number) =>
+      createGitHubRestClient({
+        repoRoot: "/repo",
+        repo,
+        exec: fakeGh(() =>
+          Array.from({ length: Math.ceil(count / 100) }, (_, page) =>
+            pageOf(Math.min(100, count - page * 100), page * 100),
+          ),
+        ).exec,
+      }).listPullFiles(221);
+
+    expect(MAX_LISTED_PULL_FILES).toBe(3000);
+    expect(listing(MAX_LISTED_PULL_FILES - 1)).toHaveLength(MAX_LISTED_PULL_FILES - 1);
+    expect(listing(MAX_LISTED_PULL_FILES)).toBeNull();
   });
 
   test("lists every open pull request, labeled or not", () => {

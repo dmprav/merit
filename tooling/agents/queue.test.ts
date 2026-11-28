@@ -64,14 +64,14 @@ const select = ({
   inProgress = [] as Item[],
   openPrs = [] as Item[],
   allOpenPrs = undefined as Item[] | undefined,
-  files = {} as Record<number, string[]>,
+  files = {} as Record<number, string[] | null>,
 }) =>
   selectDispatchableIssues({
     ready,
     inProgress,
     openPrs,
     ...(allOpenPrs ? { allOpenPrs } : {}),
-    filesOfPr: (number) => files[number] ?? [],
+    filesOfPr: (number) => (number in files ? (files[number] ?? null) : []),
   });
 
 const issueNumbers = (report: ReturnType<typeof select>) =>
@@ -182,6 +182,18 @@ describe("dispatchable issues", () => {
           }),
         ),
       ).toEqual([10]);
+    });
+
+    test("holds every issue that names an area while an open agent PR's files are unknown", () => {
+      expect(
+        issueNumbers(
+          select({
+            ready: [readyInQueue, item(11, { body: proposalBody(["docs/README.md"]) }), item(12)],
+            openPrs: [item(50, { body: "Closes #3" })],
+            files: { 50: null },
+          }),
+        ),
+      ).toEqual([12]);
     });
 
     test("lists only the oldest of two ready issues in the same area", () => {
@@ -409,7 +421,8 @@ type FakePull = {
   /** Reviews and replies come from the shared maintainer login unless they name another author. */
   reviews?: Array<{ body: string; submittedAt: string | null; authorAssociation?: string }>;
   reviewComments?: Array<{ body: string; createdAt: string; authorAssociation?: string }>;
-  files?: string[];
+  /** Null stands for a listing GitHub cut short. */
+  files?: string[] | null;
 };
 
 /**

@@ -197,7 +197,9 @@ export type ReadyReport =
  * Lists the `agent:ready` issues a work session may start now, oldest first. The pilot allows
  * `MAX_OPEN_AGENT_PRS` open agent pull requests plus sessions yet to open one. An issue is skipped
  * while any open pull request closes it, and waits while an open agent pull request changes a file in one of its areas, or while another in-progress
- * issue, or an issue listed before it, holds one of them.
+ * issue, or an issue listed before it, holds one of them. An open agent pull request whose files
+ * GitHub cannot list in full (`filesOfPr` returns null) could touch any area, so every issue that
+ * names an area waits while it is open.
  */
 export const selectDispatchableIssues = ({
   ready,
@@ -212,7 +214,8 @@ export const selectDispatchableIssues = ({
   openPrs: readonly ListedItem[];
   /** Every open pull request, labeled or not; an issue one of them closes is already being built. */
   allOpenPrs?: readonly ListedItem[];
-  filesOfPr: (prNumber: number) => readonly string[];
+  /** The paths a pull request changes, or null when they are not all known. */
+  filesOfPr: (prNumber: number) => readonly string[] | null;
 }): ReadyReport => {
   const covered = linkedIssueNumbers(openPrs);
   const sessionsWithoutPr = inProgress.filter((issue) => !covered.has(issue.number)).length;
@@ -221,8 +224,10 @@ export const selectDispatchableIssues = ({
     return { status: "idle", reason: "pilot_cap" };
   }
 
+  const prFiles = openPrs.map((pr) => filesOfPr(pr.number));
+  const anyAreaBusy = prFiles.includes(null);
   const busyAreas = new Set([
-    ...openPrs.flatMap((pr) => filesOfPr(pr.number).map(areaForPath)),
+    ...prFiles.flatMap((files) => (files ?? []).map(areaForPath)),
     ...inProgress.flatMap((issue) => areasOfIssue(issue.body)),
   ]);
   const linked = linkedIssueNumbers(allOpenPrs);
@@ -233,7 +238,7 @@ export const selectDispatchableIssues = ({
       issues.length < room &&
       isDispatchable({ state: "open", labels: issue.labels }) &&
       !linked.has(issue.number) &&
-      !areas.some((area) => busyAreas.has(area))
+      !areas.some((area) => anyAreaBusy || busyAreas.has(area))
     ) {
       issues.push({ number: issue.number, title: issue.title, areas });
       areas.forEach((area) => busyAreas.add(area));

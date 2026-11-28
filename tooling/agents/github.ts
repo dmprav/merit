@@ -19,6 +19,9 @@ type GhProcess = { env?: NodeJS.ProcessEnv; execFile?: ExecFile };
 /** Paginated REST requests ask for GitHub's largest page; `gh api --paginate` follows every page. */
 const REST_PAGE_SIZE = 100;
 
+/** GitHub's pull request files endpoint lists at most this many files, however many pages it serves. */
+export const MAX_LISTED_PULL_FILES = 3000;
+
 /** Paginated responses with long issue bodies exceed Node's 1 MiB default output buffer. */
 const GH_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 
@@ -545,16 +548,21 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
         submittedAt: review.submitted_at,
       })),
 
-  /** Lists the paths a pull request changes, including the old path of each renamed file. */
-  listPullFiles: (prNumber: number): string[] =>
-    paginate(
+  /**
+   * Lists the paths a pull request changes, including the old path of each renamed file, or null
+   * when it reaches `MAX_LISTED_PULL_FILES`: GitHub then leaves files out, so the paths are unknown.
+   */
+  listPullFiles: (prNumber: number): string[] | null => {
+    const files = paginate(
       endpoint(`pulls/${prNumber}/files?per_page=${REST_PAGE_SIZE}`),
       z.array(restPullFileSchema),
-    )
-      .flat()
-      .flatMap((file) =>
-        file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
-      ),
+    ).flat();
+    return files.length >= MAX_LISTED_PULL_FILES
+      ? null
+      : files.flatMap((file) =>
+          file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
+        );
+  },
 });
 
 const restCheckOperations = ({ endpoint, api, paginate }: RestContext) => ({
