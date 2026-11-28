@@ -107,7 +107,7 @@ const withRoundBudget = <T extends { budgetMinorUnits: string | null; currency: 
 });
 
 const withRequestedMoney = <
-  T extends { requestedMinorUnits: string | null; requestedCurrency: string | null },
+  T extends { requestedMinorUnits: string | null; requestedCurrency: "EUR" | null },
 >({
   requestedMinorUnits,
   requestedCurrency,

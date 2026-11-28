@@ -41,13 +41,10 @@ const materialVersionKey = (caseId: string, version: number) => `${caseId}:${ver
 
 export const requestedMoneyData = (
   minorUnits: string | null,
-  currency: string | null,
+  currency: "EUR" | null,
 ): { minorUnits: string; currency: "EUR" } | null => {
   if (minorUnits === null || currency === null) {
     return null;
-  }
-  if (currency !== "EUR") {
-    throw new Error(`Unsupported currency: ${currency}`);
   }
   return { minorUnits, currency };
 };
