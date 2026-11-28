@@ -53,6 +53,7 @@ export const common = {
   myWorkspaces: "My workspaces",
   administration: "Administration",
   accountMenu: "Account menu",
+  defaultAccountName: "Your account",
   loadingAccount: "Loading account…",
   signOut: "Sign out",
   signingOut: "Signing out…",

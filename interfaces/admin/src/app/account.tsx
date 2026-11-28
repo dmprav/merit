@@ -7,7 +7,7 @@ import { ApplicationAccount } from "@merit/ui/application-shell";
 import { LocalAccount } from "./local-account";
 
 const AuthenticatedAccount = () => {
-  const { t } = useTranslation(["administration", "common"]);
+  const { t } = useTranslation("common");
   const { user, isLoaded } = useUser();
   const clerk = useClerk();
   if (isLoaded && !user) {
@@ -21,15 +21,15 @@ const AuthenticatedAccount = () => {
           ? user.fullName ||
             user.username ||
             user.primaryEmailAddress?.emailAddress ||
-            t("account.defaultName")
+            t("defaultAccountName")
           : null
       }
-      loadingLabel={t("common:loadingAccount")}
-      menuLabel={t("common:accountMenu")}
+      loadingLabel={t("loadingAccount")}
+      menuLabel={t("accountMenu")}
       signOut={{
-        label: t("common:signOut"),
-        pendingLabel: t("common:signingOut"),
-        errorMessage: t("common:signOutError"),
+        label: t("signOut"),
+        pendingLabel: t("signingOut"),
+        errorMessage: t("signOutError"),
         run: async () => {
           await clearDrafts();
           await clerk.signOut({ redirectUrl: "/" });

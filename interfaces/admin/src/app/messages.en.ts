@@ -11,9 +11,6 @@ export const en = {
     addressFormat: "Use lowercase letters, numbers, and single hyphens.",
     addressReserved: "Choose another workspace address.",
   },
-  account: {
-    defaultName: "Your account",
-  },
   closeEditor: "Close",
   discard: "Discard changes",
   resumeCreation: "Resume organization",

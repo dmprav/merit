@@ -1,5 +1,6 @@
-import "../../tests/local-request-cookies";
+import "@merit/test-support/ui/start-request-cookies";
 import { render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AdminAccount } from "./account";
@@ -40,6 +41,19 @@ describe("AdminAccount", () => {
       expect(screen.getByText("Dana Reed")).toBeVisible();
     },
   );
+
+  it("server-renders the selected local persona", () => {
+    vi.stubEnv("MERIT_LOCAL_WORKSPACE", "true");
+    document.cookie = "merit-local-person=reviewer; Path=/";
+
+    const html = renderToString(
+      <AdminMessages>
+        <AdminAccount />
+      </AdminMessages>,
+    );
+    expect(html).toContain("Robin Ellis");
+    expect(html).not.toContain("Loading account");
+  });
 
   it("falls back to the default local persona when the cookie is absent", () => {
     vi.stubEnv("MERIT_LOCAL_WORKSPACE", "true");
