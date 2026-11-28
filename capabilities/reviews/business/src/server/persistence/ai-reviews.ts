@@ -14,7 +14,7 @@ import {
 } from "@merit/rounds/scope";
 
 import {
-  aiCitationLabel,
+  aiQuestionLabels,
   aiReviewSchema,
   wholeApplicationTitle,
   type AiReviewRecord,
@@ -230,7 +230,10 @@ type SavedContent = {
 };
 
 /** One run's sections in order, each citation labelled with its question as the version the run read worded it. */
-const savedSections = ({ sections, items, citations }: SavedContent, material: unknown) =>
+const savedSections = (
+  { sections, items, citations }: SavedContent,
+  labels: ReadonlyMap<string, string> | undefined,
+) =>
   sections
     .toSorted((left, right) => left.ordinal - right.ordinal)
     .map((section) => {
@@ -254,7 +257,7 @@ const savedSections = ({ sections, items, citations }: SavedContent, material: u
             .map(({ source, quote }) => ({
               source,
               quote,
-              label: material === undefined ? null : aiCitationLabel(material, source),
+              label: labels?.get(source) ?? null,
             })),
         })),
         gaps: texts("gap").map((item) => item.text),
@@ -286,24 +289,23 @@ const loadRecords = async (
   ]);
 
   const versions = [...new Set(rows.map((row) => row.applicationVersion))];
-  const materials = new Map(
+  // Decode each material version once, not once per citation.
+  const labelsByVersion = new Map(
     await Promise.all(
-      versions.map(
-        async (version) =>
-          [version, (await readMaterialVersionRecord(db, caseId, version))?.content] as const,
-      ),
+      versions.map(async (version) => {
+        const content = (await readMaterialVersionRecord(db, caseId, version))?.content;
+        return [version, content === undefined ? undefined : aiQuestionLabels(content)] as const;
+      }),
     ),
   );
 
   return rows.map((row) => {
-    const material = materials.get(row.applicationVersion);
-
     const mine = <T extends { aiReviewId: string }>(values: T[]) =>
       values.filter((value) => value.aiReviewId === row.id);
 
     const criteria = savedSections(
       { sections: mine(sections), items: mine(items), citations: mine(citations) },
-      material,
+      labelsByVersion.get(row.applicationVersion),
     );
     const review = aiReviewSchema.parse({
       id: row.id,

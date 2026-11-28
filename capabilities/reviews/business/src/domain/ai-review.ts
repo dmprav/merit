@@ -346,11 +346,17 @@ const sectionSchema = z.object({
     .max(aiReviewLimits.itemsPerList),
 });
 
-/** The question text a citation's source had in one material version; null for a field or an unknown ID. */
-export const aiCitationLabel = (materialContent: unknown, source: string): string | null =>
-  decodeApplicationMaterial(materialContent).submission?.answers.find(
-    (answer) => answer.questionId === source,
-  )?.question ?? null;
+/**
+ * The question text each submission answer had in one material version, by question ID. A field
+ * citation or an unknown ID has no entry.
+ */
+export const aiQuestionLabels = (materialContent: unknown): ReadonlyMap<string, string> =>
+  new Map(
+    (decodeApplicationMaterial(materialContent).submission?.answers ?? []).map((answer) => [
+      answer.questionId,
+      answer.question,
+    ]),
+  );
 
 export const aiReviewSchema = z.object({
   id: z.uuid(),

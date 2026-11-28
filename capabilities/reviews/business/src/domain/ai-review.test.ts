@@ -4,7 +4,7 @@ import { materialVersionSchema } from "@merit/applications/domain";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import {
-  aiCitationLabel,
+  aiQuestionLabels,
   aiReviewAvailability,
   aiReviewEntry,
   aiReviewInput,
@@ -490,8 +490,9 @@ it("ages an AI review with the same freshness policy as an assessment", () => {
   expect(aiReviewPrior({ ...recorded, criteria: null }, current)).toBe("unknown");
 });
 
-it("labels a citation with the question the version read, and nothing for a field or an unknown ID", () => {
-  expect(aiCitationLabel(material, questionId)).toBe("Revised venue and funding request");
-  expect(aiCitationLabel(material, "title")).toBeNull();
-  expect(aiCitationLabel(material, "5d1b1c0e-7d0f-4a52-9f27-0f4d4a0a3a11")).toBeNull();
+it("labels each answer with the question the version read, and nothing for a field or an unknown ID", () => {
+  const labels = aiQuestionLabels(material);
+  expect(labels.get(questionId)).toBe("Revised venue and funding request");
+  expect(labels.get("title")).toBeUndefined();
+  expect(labels.get("5d1b1c0e-7d0f-4a52-9f27-0f4d4a0a3a11")).toBeUndefined();
 });
