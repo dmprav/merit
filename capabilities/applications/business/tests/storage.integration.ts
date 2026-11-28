@@ -101,3 +101,14 @@ it("enforces relational intake boundaries on recorded material versions", async 
   expect(columns).not.toContain("reviews");
   expect(columns).not.toContain("manager_recommendation");
 });
+
+it("rejects a requested amount in another currency", async ({ database, applications }) => {
+  const address = await applications.createApplication("Recorded application");
+  await expect(
+    database.client.query(
+      `INSERT INTO material_versions (case_id, version, title, requested_minor_units, requested_currency, change_kind, source_kind)
+       VALUES ($1, 99, 'Requested in dollars', 100, 'USD', 'correction', 'recorded_external')`,
+      [address.publicId],
+    ),
+  ).rejects.toMatchObject({ code: "23514", constraint: "material_requested_check" });
+});

@@ -1,4 +1,4 @@
-import "../../tests/local-request-cookies";
+import "@merit/test-support/ui/start-request-cookies";
 import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 

@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, fn, waitFor, within } from "storybook/test";
 
+import { MessagesProvider } from "@merit/i18n";
+
 import { Button } from "../../components/button/button";
 import { ConfirmationDialog } from "./confirmation-dialog";
 
@@ -28,6 +30,13 @@ const ConfirmationExample = (args: ComponentProps<typeof ConfirmationDialog>) =>
 const meta = {
   title: "Patterns/Confirmation dialog",
   component: ConfirmationDialog,
+  decorators: [
+    (Story) => (
+      <MessagesProvider messages={{}}>
+        <Story />
+      </MessagesProvider>
+    ),
+  ],
   tags: ["!autodocs"],
   // Opening is driven by the trigger so focus behavior remains realistic.
   argTypes: { isOpen: { control: false }, trigger: { control: false } },
@@ -35,7 +44,6 @@ const meta = {
     title: "Revoke invitation?",
     description:
       "alex@example.org will no longer be able to join the workspace using this invitation. You can send a new invitation later.",
-    closeLabel: "Close dialog",
     cancelLabel: "Keep invitation",
     confirmLabel: "Revoke invitation",
     pendingLabel: "Revoking invitation…",
