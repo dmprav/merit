@@ -21,11 +21,16 @@ export type SqlDdlChange = {
 
 type SqlPiece = { kind: "literal" | "identifier" | "comment" | "char"; text: string };
 
-/** End of the quoted run opening at `index`, past doubled quotes; unterminated runs to the end. */
-const quotedEnd = (sql: string, index: number, quote: string): number => {
+/**
+ * End of the quoted run opening at `index`, past doubled quotes and, in an `E'…'` escape string,
+ * backslash escapes; an unterminated run goes to the end.
+ */
+const quotedEnd = (sql: string, index: number, quote: string, backslashes = false): number => {
   let end = index + 1;
   while (end < sql.length) {
-    if (sql[end] === quote && sql[end + 1] === quote) {
+    if (backslashes && sql[end] === "\\") {
+      end += 2;
+    } else if (sql[end] === quote && sql[end + 1] === quote) {
       end += 2;
     } else if (sql[end] === quote) {
       return end + 1;
@@ -39,13 +44,18 @@ const quotedEnd = (sql: string, index: number, quote: string): number => {
 /** End of a single-quoted or dollar-quoted (`$$`, `$tag$`) literal opening at `index`, or -1. */
 const quotedLiteralEnd = (sql: string, index: number): number => {
   if (sql[index] === "'") {
-    return quotedEnd(sql, index, "'");
+    // `E'…'` (any case) at the start of a token is an escape string, where `\'` does not close it.
+    const escape =
+      /[Ee]/u.test(sql[index - 1] ?? "") && !/[\w$]|\P{ASCII}/u.test(sql[index - 2] ?? "");
+    return quotedEnd(sql, index, "'", escape);
   }
   // A `$` inside an identifier such as `audit$tag$` does not open a dollar quote. PostgreSQL
   // allows any non-ASCII character in an unquoted identifier, combining marks included.
   const inWord = index > 0 && /[\w$]|\P{ASCII}/u.test(sql[index - 1] ?? "");
   const tag =
-    sql[index] === "$" && !inWord ? /^\$[A-Za-z_0-9]*\$/u.exec(sql.slice(index))?.[0] : undefined;
+    sql[index] === "$" && !inWord
+      ? /^\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$/u.exec(sql.slice(index))?.[0]
+      : undefined;
   if (!tag) {
     return -1;
   }
@@ -60,8 +70,21 @@ const commentEnd = (sql: string, index: number): number => {
     return newline === -1 ? sql.length : newline + 1;
   }
   if (sql.startsWith("/*", index)) {
-    const end = sql.indexOf("*/", index + 2);
-    return end === -1 ? sql.length : end + 2;
+    // Block comments nest in PostgreSQL, so the comment ends at the `*/` matching its opener.
+    let depth = 0;
+    for (let at = index; at < sql.length - 1; at += 1) {
+      if (sql.startsWith("/*", at)) {
+        depth += 1;
+        at += 1;
+      } else if (sql.startsWith("*/", at)) {
+        depth -= 1;
+        at += 1;
+        if (depth === 0) {
+          return at + 1;
+        }
+      }
+    }
+    return sql.length;
   }
   return -1;
 };
@@ -110,8 +133,9 @@ export const splitSqlStatements = (sqlText: string): string[] => {
     if (piece.kind === "char" && piece.text === ";") {
       pushTrimmed(statements, current);
       current = "";
-    } else if (piece.kind !== "comment") {
-      current += piece.text;
+    } else {
+      // A comment separates tokens like whitespace, so `ALTER/**/TABLE` stays two words.
+      current += piece.kind === "comment" ? " " : piece.text;
     }
   }
   pushTrimmed(statements, current);
@@ -149,7 +173,7 @@ const codeOf = (statement: string) =>
  * and, for `ALTER TABLE` and routines, by keywords in their code outside literals.
  */
 const ACCESS_STATEMENT =
-  /^(?:(?:CREATE|ALTER|DROP)\s+(?:POLICY|ROLE|USER|GROUP)\b|GRANT\b|REVOKE\b|DO\b|ALTER\s+DEFAULT\s+PRIVILEGES\b|CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+|TEMP(?:ORARY)?\s+|RECURSIVE\s+)*VIEW\b|ALTER\s+(?:FUNCTION|PROCEDURE|ROUTINE)\b|DROP\s+TRIGGER\b|ALTER\b[\s\S]*\b(?:ROW\s+LEVEL\s+SECURITY|OWNER\s+TO|DISABLE\s+(?:ALWAYS\s+|REPLICA\s+)?TRIGGER)\b|CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b[\s\S]*\bSECURITY\s+DEFINER\b)/iu;
+  /^(?:(?:CREATE|ALTER|DROP)\s+(?:POLICY|ROLE|USER|GROUP)\b|GRANT\b|REVOKE\b|DO\b|ALTER\s+DEFAULT\s+PRIVILEGES\b|CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+|TEMP(?:ORARY)?\s+|RECURSIVE\s+)*VIEW\b|ALTER\s+(?:FUNCTION|PROCEDURE|ROUTINE)\b|DROP\s+TRIGGER\b|ALTER\b[\s\S]*\b(?:ROW\s+LEVEL\s+SECURITY|OWNER\s+TO|(?:DISABLE|ENABLE\s+(?:ALWAYS|REPLICA))\s+TRIGGER)\b|CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b[\s\S]*\bSECURITY\s+DEFINER\b)/iu;
 
 const ROUTINE = /^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/iu;
 
@@ -235,14 +259,14 @@ const TABLE_STATEMENTS: ReadonlyArray<{ verb: string; pattern: RegExp }> = [
   {
     verb: "CREATE INDEX",
     pattern: new RegExp(
-      String.raw`^CREATE\s+(?:UNIQUE\s+)?INDEX\b[\s\S]*?\bON\s+(?:ONLY\s+)?(${IDENTIFIER})`,
+      String.raw`^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:(?!ON\b)${NAME_PART}\s+)?ON\s+(?:ONLY\s+)?(${IDENTIFIER})`,
       "iu",
     ),
   },
   {
     verb: "CREATE TRIGGER",
     pattern: new RegExp(
-      String.raw`^CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b[\s\S]*?\bON\s+(${IDENTIFIER})`,
+      String.raw`^CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+${NAME_PART}\s+[\s\S]*?\bON\s+(${IDENTIFIER})`,
       "iu",
     ),
   },

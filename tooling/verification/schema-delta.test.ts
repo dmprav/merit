@@ -47,6 +47,27 @@ describe("schema-delta", () => {
     ]);
   });
 
+  test("reads escape strings, nested comments, and non-ASCII dollar tags as PostgreSQL does", () => {
+    expect(
+      splitSqlStatements(`
+        COMMENT ON TABLE reviews IS E'it\\'s ready';
+        ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
+        /* outer /* inner */ GRANT SELECT ON t TO app; */
+        DO $début$ BEGIN NULL; END; $début$;
+        ALTER/**/TABLE reviews DISABLE ROW LEVEL SECURITY;
+      `),
+    ).toEqual([
+      "COMMENT ON TABLE reviews IS E'it\\'s ready'",
+      "ALTER TABLE reviews ENABLE ROW LEVEL SECURITY",
+      "DO $début$ BEGIN NULL; END; $début$",
+      "ALTER TABLE reviews DISABLE ROW LEVEL SECURITY",
+    ]);
+    // A plain string ending in a backslash still closes at its quote.
+    expect(
+      splitSqlStatements("COMMENT ON TABLE t IS 'a\\'; GRANT SELECT ON t TO app;"),
+    ).toHaveLength(2);
+  });
+
   test("extracts only net SQL DDL changes when migrations are squashed", () => {
     const baseSql = `
       CREATE TABLE "existing" ("id" uuid PRIMARY KEY);
@@ -93,6 +114,7 @@ describe("schema-delta", () => {
       ALTER TABLE reviews ADD COLUMN note text, DISABLE ROW LEVEL SECURITY;
       ALTER TABLE reviews OWNER TO merit_owner;
       ALTER TABLE reviews DISABLE TRIGGER reviews_immutable;
+      ALTER TABLE reviews ENABLE REPLICA TRIGGER reviews_authored;
       DROP TRIGGER reviews_immutable ON reviews;
       GRANT SELECT ON audit_events TO :"runtime_role" WITH GRANT OPTION;
       REVOKE SELECT ON reviews FROM app CASCADE;
@@ -111,6 +133,7 @@ describe("schema-delta", () => {
       "  - `+` `ALTER TABLE reviews ADD COLUMN note text, DISABLE ROW LEVEL SECURITY`",
       "  - `+` `ALTER TABLE reviews OWNER TO merit_owner`",
       "  - `+` `ALTER TABLE reviews DISABLE TRIGGER reviews_immutable`",
+      "  - `+` `ALTER TABLE reviews ENABLE REPLICA TRIGGER reviews_authored`",
       "  - `+` `DROP TRIGGER reviews_immutable ON reviews`",
       '  - `+` `GRANT SELECT ON audit_events TO :"runtime_role" WITH GRANT OPTION`',
       "  - `+` `REVOKE SELECT ON reviews FROM app CASCADE`",
@@ -265,6 +288,16 @@ describe("schema-delta", () => {
     expect(renderSchemaDelta({ baseSql: base, headSql: base })).toEqual([
       "- No net SQL DDL changes detected.",
     ]);
+  });
+
+  test("finds an index's table after a quoted index name", () => {
+    expect(
+      renderSchemaDelta({
+        baseSql: "",
+        headSql:
+          'CREATE INDEX "idx ON archive" ON reviews (id); CREATE UNIQUE INDEX ON ONLY reviews (case_id);',
+      }),
+    ).toEqual(["- **Tables:**", "  - `reviews`: CREATE INDEX +2"]);
   });
 
   test("keeps a SQL excerpt with backticks in one code span", () => {

@@ -339,8 +339,9 @@ const renderDbSection = (input: ReviewPacketInput): string[] => {
   // Runtime grants join the migrations, so a grant moving between them is no change.
   lines.push(
     ...renderSchemaDelta({
-      baseSql: `${input.baseMigrationSql};\n${input.baseRuntimeGrantsSql ?? ""}`,
-      headSql: `${input.headMigrationSql};\n${input.headRuntimeGrantsSql ?? ""}`,
+      // The line break before `;` keeps a trailing `-- comment` from swallowing the separator.
+      baseSql: `${input.baseMigrationSql}\n;\n${input.baseRuntimeGrantsSql ?? ""}`,
+      headSql: `${input.headMigrationSql}\n;\n${input.headRuntimeGrantsSql ?? ""}`,
     }),
   );
   return lines;
@@ -802,52 +803,72 @@ const appendGitHubFile = (name: "GITHUB_OUTPUT" | "GITHUB_STEP_SUMMARY", text: s
   }
 };
 
-/** GitHub rejects comment bodies over 65,536 characters; this leaves room for the note. */
-const MAX_COMMENT_LENGTH = 60_000;
+/** GitHub rejects comment bodies over 65,536 characters. */
+const MAX_COMMENT_LENGTH = 65_536;
+
+/** GitHub Actions does not show a step summary larger than 1 MiB. */
+export const MAX_STEP_SUMMARY_BYTES = 1024 * 1024;
 
 /**
- * Trims a packet too long for a comment at a line boundary, closing any open disclosure and
- * code fence, and points to the job summary, which always holds the whole packet.
+ * Trims a packet too long for a comment at a line boundary, closing the code fence and
+ * disclosures it leaves open, and measures that closing markup so the result fits. The note
+ * points to the job summary only when the summary holds the whole packet.
  */
-export const fitCommentBody = (markdown: string, limit = MAX_COMMENT_LENGTH): string => {
+export const fitCommentBody = (
+  markdown: string,
+  limit = MAX_COMMENT_LENGTH,
+  { summaryHasAll = true }: { summaryHasAll?: boolean } = {},
+): string => {
   if (markdown.length <= limit) {
     return markdown;
   }
-  // Cut at the last line break before the limit, or at the limit when one line is longer.
-  const lineEnd = markdown.lastIndexOf("\n", limit);
-  const kept = markdown.slice(0, lineEnd > 0 ? lineEnd : limit);
-  const fence = openFence(kept);
-  const opened =
-    (kept.match(/<details>/gu)?.length ?? 0) - (kept.match(/<\/details>/gu)?.length ?? 0);
-  return [
-    kept,
-    ...(fence ? [fence] : []),
-    ...Array.from({ length: Math.max(0, opened) }, () => "</details>"),
-    "",
-    `_The packet is ${markdown.length} characters, more than a comment holds; the Review Packet job summary has all of it._`,
-    "",
-  ].join("\n");
+  const note = summaryHasAll
+    ? `_The packet is ${markdown.length} characters, more than a comment holds; the Review Packet job summary has all of it._`
+    : `_The packet is ${markdown.length} characters, more than a comment holds, so the rest is cut._`;
+  let budget = limit;
+  // Each pass cuts earlier by the closing markup the last cut needed, until the result fits.
+  while (budget > 0) {
+    const lineEnd = markdown.lastIndexOf("\n", budget);
+    const kept = markdown.slice(0, lineEnd > 0 ? lineEnd : budget);
+    const { fence, details } = openBlocks(kept);
+    const closing = [
+      ...(fence ? [fence] : []),
+      ...Array.from({ length: details }, () => "</details>"),
+    ];
+    const body = [kept, ...closing, "", note, ""].join("\n");
+    if (body.length <= limit) {
+      return body;
+    }
+    budget = Math.min(budget - 1, limit - (body.length - kept.length));
+  }
+  return `${note}\n`;
 };
 
 /**
- * The line that closes a code fence still open at the end of `markdown`, or "". Follows
- * CommonMark: a fence closes with the same character, at least as many of it, and nothing else.
+ * What is still open at the end of `markdown`: the line that closes an open code fence, or "",
+ * and how many disclosures lack their `</details>`. Follows CommonMark for fences, and counts
+ * disclosure tags only outside fenced code, where SQL text could otherwise contain them.
  */
-const openFence = (markdown: string): string => {
+const openBlocks = (markdown: string): { fence: string; details: number } => {
   let active: { indent: string; run: string } | undefined;
+  let details = 0;
   for (const line of markdown.split("\n")) {
     const match = /^(\s*)(`{3,}|~{3,})(.*)$/u.exec(line);
-    if (!match) {
+    if (match) {
+      const [, indent = "", run = "", rest = ""] = match;
+      if (!active) {
+        active = { indent, run };
+      } else if (run[0] === active.run[0] && run.length >= active.run.length && !rest.trim()) {
+        active = undefined;
+      }
       continue;
     }
-    const [, indent = "", run = "", rest = ""] = match;
     if (!active) {
-      active = { indent, run };
-    } else if (run[0] === active.run[0] && run.length >= active.run.length && !rest.trim()) {
-      active = undefined;
+      details +=
+        (line.match(/<details>/gu)?.length ?? 0) - (line.match(/<\/details>/gu)?.length ?? 0);
     }
   }
-  return active ? `${active.indent}${active.run}` : "";
+  return { fence: active ? `${active.indent}${active.run}` : "", details: Math.max(0, details) };
 };
 
 const postReviewPacket = (
@@ -898,7 +919,15 @@ const runCli = async () => {
   appendGitHubFile("GITHUB_STEP_SUMMARY", `${markdown}\n`);
 
   if (options.post) {
-    postReviewPacket(options.prNumber, fitCommentBody(markdown), hasFindings);
+    // The summary holds the whole packet only when it was written and is small enough to show.
+    const summaryHasAll =
+      Boolean(process.env.GITHUB_STEP_SUMMARY) &&
+      Buffer.byteLength(markdown) < MAX_STEP_SUMMARY_BYTES;
+    postReviewPacket(
+      options.prNumber,
+      fitCommentBody(markdown, undefined, { summaryHasAll }),
+      hasFindings,
+    );
   } else {
     process.stdout.write(markdown);
   }

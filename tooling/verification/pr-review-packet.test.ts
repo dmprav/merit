@@ -328,6 +328,19 @@ None.
     }
   });
 
+  test("keeps a trailing line comment in a migration from joining the runtime grants", () => {
+    const markdown = renderReviewPacket({
+      changedFiles: [{ status: "modified", path: "foundation/db/database/runtime-grants.sql" }],
+      numstat: [],
+      addedLines: [],
+      baseMigrationSql: "CREATE TABLE reviews (id uuid) -- end",
+      headMigrationSql: "CREATE TABLE reviews (id uuid) -- end",
+      baseRuntimeGrantsSql: "",
+      headRuntimeGrantsSql: "GRANT SELECT ON reviews TO app;",
+    });
+    expect(markdown).toContain("- `+` `GRANT SELECT ON reviews TO app`");
+  });
+
   test("counts a grant moved from a migration into the runtime grants as no change", () => {
     const grant = 'GRANT SELECT ON reviews TO :"runtime_role";';
     const markdown = renderReviewPacket({
@@ -358,8 +371,8 @@ None.
       "",
     ].join("\n");
     expect(fitCommentBody(packet, 10_000)).toBe(packet);
-    const trimmed = fitCommentBody(packet, 120);
-    expect(trimmed.length).toBeLessThan(packet.length);
+    const trimmed = fitCommentBody(packet, 260);
+    expect(trimmed.length).toBeLessThanOrEqual(260);
     expect(trimmed).toMatch(
       /\n```\n<\/details>\n\n_The packet is \d+ characters, more than a comment holds; the Review Packet job summary has all of it\._\n$/u,
     );
@@ -375,9 +388,20 @@ None.
       "",
       "    </details>",
     ].join("\n");
-    expect(fitCommentBody(nested, 140)).toContain("\n    ````\n</details>\n");
+    expect(fitCommentBody(nested, 300)).toContain("\n    ````\n</details>\n");
+
+    // A `</details>` inside the SQL does not count as closing the disclosure.
+    const quoted = nested.replace("    line 0", "    '</details>'");
+    expect(fitCommentBody(quoted, 300)).toContain("\n    ````\n</details>\n");
+
+    // Without a job summary that holds it all, the note says the rest is cut instead.
+    expect(fitCommentBody(packet, 260, { summaryHasAll: false })).toMatch(
+      /so the rest is cut\._\n$/u,
+    );
     // A single line longer than the limit is cut at the limit, not kept whole.
-    expect(fitCommentBody(`## Review Packet ${"x".repeat(500)}`, 100).length).toBeLessThan(300);
+    expect(fitCommentBody(`## Review Packet ${"x".repeat(500)}`, 300).length).toBeLessThanOrEqual(
+      300,
+    );
   });
 
   test("names a few paths and counts many by folder", () => {
