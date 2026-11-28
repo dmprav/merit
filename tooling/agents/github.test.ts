@@ -211,6 +211,50 @@ describe("GitHub REST client", () => {
     ]);
   });
 
+  test("lists comment ids and authors, creates comments with their id, and patches by id", () => {
+    const { calls, exec } = fakeGh((args) => {
+      const endpoint = endpointOf(args);
+      if (endpoint.includes("/issues/42/comments?")) {
+        return [
+          [{ id: 7, body: "a", user: { login: "bot" } }],
+          [{ id: 8, body: null, user: null }],
+        ];
+      }
+      return endpoint.endsWith("/issues/42/comments") ? { id: 99 } : undefined;
+    });
+    const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
+
+    expect(client.listIssueCommentEntries(42)).toEqual([
+      { id: 7, body: "a", authorLogin: "bot" },
+      { id: 8, body: "", authorLogin: null },
+    ]);
+    expect(client.createIssueComment(42, "hi")).toBe(99);
+    client.updateIssueComment(7, "edited");
+
+    expect(calls.slice(1)).toEqual([
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/issues/42/comments",
+        "-X",
+        "POST",
+        "-f",
+        "body=hi",
+      ],
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/issues/comments/7",
+        "-X",
+        "PATCH",
+        "-f",
+        "body=edited",
+      ],
+    ]);
+  });
+
   test("writes comments, labels, reruns, and pull requests as POST form fields", () => {
     const { calls, exec } = fakeGh(respondLikeGitHub);
     const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });

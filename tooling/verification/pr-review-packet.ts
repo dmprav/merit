@@ -2,8 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { z } from "zod";
-
+import { createGitHubRestClient, type GitHubRestClient } from "../agents/github.ts";
 import { normalizeRepoPath, parseCliArgs, parseWholeNumber } from "../cli.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { findProtectedPaths } from "./agent-policy.ts";
@@ -24,8 +23,6 @@ import {
 
 export const REVIEW_PACKET_MARKER = "<!-- merit-review-packet -->";
 
-const GITHUB_API_BASE = "https://api.github.com";
-const GITHUB_API_VERSION = "2022-11-28";
 const MAX_LIST_ITEMS = 12;
 
 export type NumstatEntry = {
@@ -826,99 +823,49 @@ export const buildReviewPacket = (
 export const renderReviewPacket = (input: ReviewPacketInput): string =>
   buildReviewPacket(input).markdown;
 
-const parseNextLink = (linkHeader: string | null): string | null => {
-  if (!linkHeader) {
-    return null;
-  }
-  const match = /<([^>]+)>;\s*rel="next"/u.exec(linkHeader);
-  return match?.[1] ?? null;
-};
-
 const DEFAULT_PUBLISHER_LOGIN = "github-actions[bot]";
 
-const issueCommentSchema = z.object({
-  id: z.number(),
-  body: z.string().nullable().optional(),
-  user: z.object({ login: z.string() }).nullable().optional(),
-});
-
-const issueCommentListSchema = z.array(issueCommentSchema);
+/** The comment operations the sticky packet needs; `GitHubRestClient` provides them. */
+export type ReviewPacketCommentClient = Pick<
+  GitHubRestClient,
+  "listIssueCommentEntries" | "createIssueComment" | "updateIssueComment"
+>;
 
 /**
  * Creates or updates the single sticky Review Packet comment on a pull request. With
  * `createIfMissing: false` it only updates an existing comment, so a packet with nothing to
  * say never adds one but still replaces findings an earlier revision reported.
  */
-export const upsertReviewPacketComment = async ({
-  repo,
+export const upsertReviewPacketComment = ({
+  client,
   prNumber,
-  token,
   body,
   createIfMissing = true,
   authorLogin = DEFAULT_PUBLISHER_LOGIN,
-  fetchImpl = fetch,
 }: {
-  repo: string;
+  client: ReviewPacketCommentClient;
   prNumber: number;
-  token: string;
   body: string;
   createIfMissing?: boolean;
   authorLogin?: string;
-  fetchImpl?: typeof fetch;
-}): Promise<{ action: "created" | "updated" | "skipped"; id?: number }> => {
-  const headers = {
-    Accept: "application/vnd.github+json",
-    Authorization: `Bearer ${token}`,
-    "X-GitHub-Api-Version": GITHUB_API_VERSION,
-    "Content-Type": "application/json",
-  };
-
-  let existingId: number | undefined;
-  let nextUrl: string | null =
-    `${GITHUB_API_BASE}/repos/${repo}/issues/${prNumber}/comments?per_page=100`;
-
-  while (nextUrl && existingId === undefined) {
-    const response = await fetchImpl(nextUrl, { method: "GET", headers });
-    if (!response.ok) {
-      throw new Error(`Failed to list PR comments (${response.status}): ${await response.text()}`);
-    }
-    const comments = issueCommentListSchema.parse(await response.json());
-    const match = comments.find(
+}): { action: "created" | "updated" | "skipped"; id?: number } => {
+  const existing = client
+    .listIssueCommentEntries(prNumber)
+    .find(
       (comment) =>
-        comment.user?.login === authorLogin && comment.body?.includes(REVIEW_PACKET_MARKER),
+        comment.authorLogin === authorLogin && comment.body.includes(REVIEW_PACKET_MARKER),
     );
-    if (match) {
-      existingId = match.id;
-      break;
-    }
-    nextUrl = parseNextLink(response.headers.get("link"));
-  }
 
-  if (existingId !== undefined) {
-    const response = await fetchImpl(
-      `${GITHUB_API_BASE}/repos/${repo}/issues/comments/${existingId}`,
-      { method: "PATCH", headers, body: JSON.stringify({ body }) },
-    );
-    if (!response.ok) {
-      throw new Error(`Failed to update PR comment (${response.status}): ${await response.text()}`);
-    }
-    return { action: "updated", id: existingId };
+  if (existing) {
+    client.updateIssueComment(existing.id, body);
+    return { action: "updated", id: existing.id };
   }
 
   if (!createIfMissing) {
     return { action: "skipped" };
   }
 
-  const response = await fetchImpl(`${GITHUB_API_BASE}/repos/${repo}/issues/${prNumber}/comments`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ body }),
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to create PR comment (${response.status}): ${await response.text()}`);
-  }
-  const created = issueCommentSchema.safeParse(await response.json());
-  return { action: "created", id: created.success ? created.data.id : undefined };
+  return { action: "created", id: client.createIssueComment(prNumber, body) };
 };
 
 const gitRead = (repoRoot: string, args: readonly string[]): string =>
@@ -1079,7 +1026,7 @@ const appendGitHubFile = (name: "GITHUB_OUTPUT" | "GITHUB_STEP_SUMMARY", text: s
   }
 };
 
-const postReviewPacket = async (
+const postReviewPacket = (
   prNumber: number | undefined,
   markdown: string,
   createIfMissing: boolean,
@@ -1089,10 +1036,9 @@ const postReviewPacket = async (
   if (!repo || !token || !prNumber) {
     throw new Error("Posting requires GITHUB_REPOSITORY, GH_TOKEN, and PR_NUMBER.");
   }
-  const result = await upsertReviewPacketComment({
-    repo,
+  const result = upsertReviewPacketComment({
+    client: createGitHubRestClient({ repoRoot: REPO_ROOT }),
     prNumber,
-    token,
     body: markdown,
     createIfMissing,
   });
@@ -1124,7 +1070,7 @@ const runCli = async () => {
   appendGitHubFile("GITHUB_STEP_SUMMARY", `${markdown}\n`);
 
   if (options.post) {
-    await postReviewPacket(options.prNumber, markdown, hasFindings);
+    postReviewPacket(options.prNumber, markdown, hasFindings);
   } else {
     process.stdout.write(markdown);
   }
