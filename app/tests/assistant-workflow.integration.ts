@@ -1143,6 +1143,47 @@ it(
 );
 
 it(
+  "records an action as succeeded when its review commits after the expired claim was reported failed",
+  { timeout: 30_000 },
+  async ({ database, runtime, committee: { applicationId } }) => {
+    const provider = slowReviewer(reviewOutput, false);
+    const { command, step, pause } = harness(runtime, async () => {}, provider.reviewer);
+    const { id, group, read } = await approvedRun(database, command, applicationId);
+    await provider.begun;
+    await pause();
+    await database.client.query(
+      "update assistant_conversations set state = jsonb_set(state, '{groups,0,actions,0,executing,until}', '0') where id = $1",
+      [id],
+    );
+    // The claim lapses before the review exists: recovery reports the action failed and retryable.
+    expect(await step(id)).toBe("progressed");
+    expect((await read()).groups[0]?.actions[0]).toMatchObject({
+      status: "failed",
+      canRetry: true,
+    });
+    expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
+
+    // The original run was only slow: it saves now, and the action agrees with the review.
+    provider.release();
+    await vi.waitFor(
+      async () =>
+        expect((await read()).groups[0]?.actions[0]).toMatchObject({
+          status: "succeeded",
+          canRetry: false,
+        }),
+      { timeout: 10_000, interval: 50 },
+    );
+    expect((await database.client.query("select id from ai_reviews")).rows).toHaveLength(1);
+    const [action] = group.actions;
+    assert(action);
+    expect(
+      (await command({ action: "retry", id, previewId: group.id, actionId: action.id })).status,
+    ).toBe(409);
+    expect(provider.review).toHaveBeenCalledOnce();
+  },
+);
+
+it(
   "saves nothing when Stop arrives while a provider that ignores it answers",
   { timeout: 30_000 },
   async ({ database, runtime, committee: { applicationId } }) => {

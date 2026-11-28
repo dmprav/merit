@@ -23,15 +23,17 @@ const claimed = (state: ConversationState, claim: string) => {
 };
 
 /**
- * The stopped action of this run identity whose claim was already settled. A review its run
- * saved after that settlement belongs to it, so the outcome is not lost.
+ * The action of this run identity whose claim was already settled without its review: one Stop
+ * stopped, or one expiry recovery reported failed while its retry is still on offer. A review its
+ * run saved after that settlement belongs to it, so the outcome is not lost. A failed action whose
+ * retry was taken up has been superseded and is left alone.
  */
-const settledStopped = (state: ConversationState, runId: unknown) => {
+const settledLate = (state: ConversationState, runId: unknown) => {
   for (const group of state.groups) {
     const action = group.actions.find(
       (item) =>
-        item.status === "stopped" &&
         !item.executing &&
+        (item.status === "stopped" || (item.status === "failed" && item.retry)) &&
         item.preview.name === "run_ai_review" &&
         item.preview.input.runId === runId,
     );
@@ -46,8 +48,8 @@ const settledStopped = (state: ConversationState, runId: unknown) => {
  * Apply the outcome of a claimed run under a short lock. The claim decides: an action Stop
  * stopped keeps its place, but a review that committed before Stop took effect is a success, so
  * its receipt is recorded and a retry cannot save it twice. A stopped action whose run saved
- * nothing stays stopped. The same holds when the claim was settled first and the review committed
- * afterwards: both orders end with the action succeeded.
+ * nothing stays stopped. The same holds when the claim was settled first (stopped, or reported failed on expiry) and the
+ * review committed afterwards: both orders end with the action succeeded.
  */
 const applyOutcome = async (
   state: ConversationState,
@@ -61,13 +63,13 @@ const applyOutcome = async (
   // that run saved still makes the action succeeded.
   const found =
     claimed(state, claim) ??
-    (receipt?.result.status === "ok" && runId !== undefined ? settledStopped(state, runId) : null);
+    (receipt?.result.status === "ok" && runId !== undefined ? settledLate(state, runId) : null);
   if (!found) {
     return change(state, status);
   }
   const { group, action } = found;
   delete action.executing;
-  if (action.status === "stopped") {
+  if (action.status === "stopped" || action.status === "failed") {
     if (receipt?.result.status === "ok") {
       recordReceipt(state, action.preview.name, action.preview.input, {
         ...receipt,
@@ -75,6 +77,7 @@ const applyOutcome = async (
       });
       action.result = receipt.result;
       action.status = "succeeded";
+      delete action.retry;
     }
     return change(state, status);
   }
@@ -103,7 +106,7 @@ const record = async (access: Access, claim: string, runId: unknown, receipt?: R
     if (
       !row ||
       !state ||
-      !(claimed(state, claim) || (receipt?.result.status === "ok" && settledStopped(state, runId)))
+      !(claimed(state, claim) || (receipt?.result.status === "ok" && settledLate(state, runId)))
     ) {
       return false;
     }
