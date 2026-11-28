@@ -585,15 +585,19 @@ const restRefSchema = z.object({ object: z.object({ sha: z.string() }) });
 const restShaSchema = z.object({ sha: z.string() });
 const restFileContentSchema = z.object({ content: z.string(), encoding: z.literal("base64") });
 
-/** The HTTP status `gh api` reports on stderr, such as `gh: Not Found (HTTP 404)`, or undefined. */
-const httpStatusOf = (error: unknown): number | undefined => {
+/** The message and output of a failed `gh` call, where GitHub's error text appears. */
+const failureTextOf = (error: unknown): string => {
   if (!(error instanceof Error)) {
-    return undefined;
+    return "";
   }
-
   const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
   const stdout = "stdout" in error && typeof error.stdout === "string" ? error.stdout : "";
-  const text = [error.message, stderr, stdout].join("\n");
+  return [error.message, stderr, stdout].join("\n");
+};
+
+/** The HTTP status `gh api` reports on stderr, such as `gh: Not Found (HTTP 404)`, or undefined. */
+const httpStatusOf = (error: unknown): number | undefined => {
+  const text = failureTextOf(error);
   const status = /\(HTTP (\d{3})\)/.exec(text)?.[1] ?? /\bHTTP (\d{3})\b/.exec(text)?.[1];
   return status === undefined ? undefined : Number(status);
 };
@@ -610,18 +614,27 @@ const nullOnNotFound = <T>(request: () => T): T | null => {
   }
 };
 
-/** Runs `request`, answering false when GitHub refuses it as invalid (422) and rethrowing the rest. */
-const falseOnUnprocessable = (request: () => unknown): boolean => {
+/**
+ * Runs `request`, answering false only when GitHub refuses it with a 422 whose message matches
+ * `race`. GitHub also answers 422 for validation and abuse limits, and those are rethrown so a
+ * caller never mistakes them for another writer having moved the branch.
+ */
+const falseOnRace = (request: () => unknown, race: RegExp): boolean => {
   try {
     request();
     return true;
   } catch (error) {
-    if (httpStatusOf(error) === 422) {
+    if (httpStatusOf(error) === 422 && race.test(failureTextOf(error))) {
       return false;
     }
     throw error;
   }
 };
+
+/** GitHub's 422 message when a ref to create is already there. */
+const REF_EXISTS = /reference already exists/i;
+/** GitHub's 422 message when an unforced ref update would not fast-forward. */
+const NOT_FAST_FORWARD = /not a fast[ -]forward/i;
 
 const MODE_FILE = "100644";
 
@@ -684,16 +697,19 @@ export const createGitHubGitDataClient = (options: ClientOptions) => {
 
     /** Points a new `branch` at `commitSha`; "exists" when another writer created it first. */
     createBranch: (branch: string, commitSha: string): "created" | "exists" =>
-      falseOnUnprocessable(() =>
-        send("POST", endpoint("git/refs"), [`ref=refs/heads/${branch}`, `sha=${commitSha}`]),
+      falseOnRace(
+        () => send("POST", endpoint("git/refs"), [`ref=refs/heads/${branch}`, `sha=${commitSha}`]),
+        REF_EXISTS,
       )
         ? "created"
         : "exists",
 
     /** Moves `branch` to `commitSha`, refused ("rejected") unless that is a fast-forward of its head. */
     fastForwardBranch: (branch: string, commitSha: string): "updated" | "rejected" =>
-      falseOnUnprocessable(() =>
-        api([refEndpoint(branch), "-X", "PATCH", "-f", `sha=${commitSha}`, "-F", "force=false"]),
+      falseOnRace(
+        () =>
+          api([refEndpoint(branch), "-X", "PATCH", "-f", `sha=${commitSha}`, "-F", "force=false"]),
+        NOT_FAST_FORWARD,
       )
         ? "updated"
         : "rejected",
