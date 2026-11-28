@@ -1,9 +1,12 @@
 # Review agent maintenance work after it is built
 
 Accepted 28 November 2026. Replaces the earlier scheduled scout and queue
-worker with an hourly [check](../../.agents/tasks/check.md) that starts the
+worker with a [check](../../.agents/tasks/check.md) that starts the
 [maintenance scout](../../.agents/tasks/scout.md) and one
-[work session](../../.agents/tasks/work-session.md) per issue.
+[work session](../../.agents/tasks/work-session.md) per issue. The check and
+sessions are implemented; running the check hourly is pending until the
+maintainer creates its scheduled task, and until then it runs only when started
+by hand.
 
 Agents find maintenance work, prove it, build it, and carry each pull request to
 merge. The maintainer reviews finished pull requests, not proposals. Only Claude
@@ -56,7 +59,7 @@ automatic merging will raise the rate further.
 ## One queue, one session per issue
 
 Issues are the only work queue: scout findings, follow-ups that work sessions
-file, and maintainer issues labelled `agent:ready`. One dispatcher, the hourly
+file, and maintainer issues labelled `agent:ready`. One dispatcher, the
 check, starts one cloud session per issue. That session builds through
 [implement-proposal](../../.agents/skills/implement-proposal/SKILL.md) with a
 fresh builder and a fresh reviewer, opens the pull request, and handles its CI

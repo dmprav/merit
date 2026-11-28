@@ -20,8 +20,9 @@ and examples maintained beside the code.
   [proposal implementation](../.agents/skills/implement-proposal/SKILL.md), with their shared
   [grilling](../.agents/skills/grill/SKILL.md) and [diagnosis](../.agents/skills/diagnose/SKILL.md) steps,
   and the [autonomous maintenance loop](decisions/0017-autonomous-maintenance-loop.md):
-  the hourly [check](../.agents/tasks/check.md) starts the [maintenance scout](../.agents/tasks/scout.md)
-  and one [work session](../.agents/tasks/work-session.md) per ready issue.
+  the [check](../.agents/tasks/check.md) starts the [maintenance scout](../.agents/tasks/scout.md)
+  and one [work session](../.agents/tasks/work-session.md) per ready issue (its hourly
+  schedule is pending until the maintainer creates the scheduled task).
 
 | Area                                 | What it covers                                                                      |
 | ------------------------------------ | ----------------------------------------------------------------------------------- |
