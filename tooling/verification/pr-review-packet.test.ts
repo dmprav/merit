@@ -15,6 +15,7 @@ import {
   summarizeDiffSize,
   summarizePaths,
   upsertReviewPacketComment,
+  type ReviewPacketCommentClient,
   type ReviewPacketInput,
 } from "./pr-review-packet.ts";
 
@@ -450,111 +451,62 @@ None.
     });
   });
 
-  test("upserts sticky PR comment across pagination by creating or patching in place", async () => {
-    const requestUrl = (input: Parameters<typeof fetch>[0]) =>
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  test("upserts the sticky PR comment by creating or updating in place", () => {
+    const packet = (text: string) => `${REVIEW_PACKET_MARKER}\n${text}`;
 
-    const calls: Array<{ url: string; method: string; body?: string }> = [];
-
-    const createFetch: typeof fetch = async (input, init) => {
-      const url = requestUrl(input);
-      const method = init?.method ?? "GET";
-      calls.push({ url, method, body: typeof init?.body === "string" ? init.body : undefined });
-      if (method === "GET") {
-        // Another user quoting the marker must not be patched.
-        return new Response(
-          JSON.stringify([
-            { id: 1, user: { login: "dmprav" }, body: `quoted ${REVIEW_PACKET_MARKER}` },
-          ]),
-          { status: 200 },
-        );
-      }
-      return new Response(JSON.stringify({ id: 99 }), { status: 201 });
+    const fakeClient = (
+      comments: Array<{ id: number; body: string; authorLogin: string | null }>,
+    ) => {
+      const calls: string[] = [];
+      const client: ReviewPacketCommentClient = {
+        listIssueCommentEntries: (number) => {
+          calls.push(`list ${number}`);
+          return comments;
+        },
+        postIssueComment: (number, body) => {
+          calls.push(`create ${number} ${body}`);
+          return 99;
+        },
+        updateIssueComment: (id, body) => {
+          calls.push(`update ${id} ${body}`);
+        },
+      };
+      return { calls, client };
     };
 
-    const created = await upsertReviewPacketComment({
-      repo: "dmprav/merit",
-      prNumber: 42,
-      token: "tok",
-      body: `${REVIEW_PACKET_MARKER}\nhello`,
-      fetchImpl: createFetch,
-    });
-    expect(created).toEqual({ action: "created", id: 99 });
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
-      "GET https://api.github.com/repos/dmprav/merit/issues/42/comments?per_page=100",
-      "POST https://api.github.com/repos/dmprav/merit/issues/42/comments",
-    ]);
+    // Another user quoting the marker must not be patched.
+    const quoted = { id: 1, authorLogin: "dmprav", body: `quoted ${REVIEW_PACKET_MARKER}` };
+    const otherBot = { id: 5, authorLogin: "github-actions[bot]", body: "other bot comment" };
+    const sticky = { id: 77, authorLogin: "github-actions[bot]", body: packet("old packet") };
 
-    calls.length = 0;
-    const skipped = await upsertReviewPacketComment({
-      repo: "dmprav/merit",
-      prNumber: 42,
-      token: "tok",
-      body: `${REVIEW_PACKET_MARKER}\nnothing`,
-      createIfMissing: false,
-      fetchImpl: createFetch,
-    });
-    expect(skipped).toEqual({ action: "skipped" });
-    expect(calls.map((c) => c.method)).toEqual(["GET"]);
+    const creating = fakeClient([quoted, otherBot]);
+    expect(
+      upsertReviewPacketComment({ client: creating.client, prNumber: 42, body: packet("hello") }),
+    ).toEqual({ action: "created", id: 99 });
+    expect(creating.calls).toEqual(["list 42", `create 42 ${packet("hello")}`]);
 
-    const patchCalls: Array<{ url: string; method: string }> = [];
+    const skipping = fakeClient([quoted, otherBot]);
+    expect(
+      upsertReviewPacketComment({
+        client: skipping.client,
+        prNumber: 42,
+        body: packet("nothing"),
+        createIfMissing: false,
+      }),
+    ).toEqual({ action: "skipped" });
+    expect(skipping.calls).toEqual(["list 42"]);
 
-    const updateFetch: typeof fetch = async (input, init) => {
-      const url = requestUrl(input);
-      const method = init?.method ?? "GET";
-      patchCalls.push({ url, method });
-      if (method === "GET" && url.includes("per_page=100") && !url.includes("page=2")) {
-        return new Response(
-          JSON.stringify([
-            { id: 1, user: { login: "dmprav" }, body: `quoted ${REVIEW_PACKET_MARKER}` },
-          ]),
-          {
-            status: 200,
-            headers: {
-              link: '<https://api.github.com/repos/dmprav/merit/issues/42/comments?per_page=100&page=2>; rel="next"',
-            },
-          },
-        );
-      }
-      if (method === "GET") {
-        return new Response(
-          JSON.stringify([
-            {
-              id: 77,
-              user: { login: "github-actions[bot]" },
-              body: `${REVIEW_PACKET_MARKER}\nold packet`,
-            },
-          ]),
-          { status: 200 },
-        );
-      }
-      return new Response(JSON.stringify({ id: 77 }), { status: 200 });
-    };
-
-    const updated = await upsertReviewPacketComment({
-      repo: "dmprav/merit",
-      prNumber: 42,
-      token: "tok",
-      body: `${REVIEW_PACKET_MARKER}\nnew packet`,
-      // An earlier revision's findings are still replaced when the packet has nothing to say.
-      createIfMissing: false,
-      fetchImpl: updateFetch,
-    });
-    expect(updated).toEqual({ action: "updated", id: 77 });
-    expect(patchCalls).toEqual([
-      {
-        method: "GET",
-        url: "https://api.github.com/repos/dmprav/merit/issues/42/comments?per_page=100",
-      },
-      {
-        method: "GET",
-        url: "https://api.github.com/repos/dmprav/merit/issues/42/comments?per_page=100&page=2",
-      },
-      {
-        method: "PATCH",
-        url: "https://api.github.com/repos/dmprav/merit/issues/comments/77",
-      },
-    ]);
+    const updating = fakeClient([quoted, otherBot, sticky]);
+    expect(
+      upsertReviewPacketComment({
+        client: updating.client,
+        prNumber: 42,
+        body: packet("new packet"),
+        // An earlier revision's findings are still replaced when the packet has nothing to say.
+        createIfMissing: false,
+      }),
+    ).toEqual({ action: "updated", id: 77 });
+    expect(updating.calls).toEqual(["list 42", `update 77 ${packet("new packet")}`]);
   });
 
   test("reads flags strictly and falls back to the pull request environment", () => {
