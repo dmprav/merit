@@ -112,7 +112,19 @@ const openedPull = { number: 221, html_url: "https://github.com/pr/221", head: {
 const respondLikeGitHub = (args: readonly string[]): unknown => {
   const endpoint = endpointOf(args);
   if (endpoint.includes("/check-runs")) {
-    return [{ check_runs: [{ id: 1, name: "verify", status: "completed", conclusion: null }] }];
+    return [
+      {
+        check_runs: [
+          {
+            id: 1,
+            name: "verify",
+            status: "completed",
+            conclusion: null,
+            completed_at: "2026-01-01T01:00:00Z",
+          },
+        ],
+      },
+    ];
   }
   if (endpoint.includes("/status")) {
     return [{ statuses: [{ context: "ci", state: "success" }] }];
@@ -130,9 +142,18 @@ const respondLikeGitHub = (args: readonly string[]): unknown => {
   }
   if (endpoint.includes("/pulls/221/reviews?")) {
     return [
-      [{ user: { login: "dev" }, submitted_at: "2026-01-01T02:00:00Z" }],
-      [{ user: null, submitted_at: null }],
+      [
+        {
+          user: { login: "dev" },
+          body: "Please change this.",
+          submitted_at: "2026-01-01T02:00:00Z",
+        },
+      ],
+      [{ user: null, body: null, submitted_at: null }],
     ];
+  }
+  if (endpoint.includes("/pulls?state=open&per_page")) {
+    return [[restPull]];
   }
   if (endpoint.includes("/pulls?state=open")) {
     return [];
@@ -155,7 +176,17 @@ const respondLikeGitHub = (args: readonly string[]): unknown => {
     ];
   }
   if (endpoint.includes("/comments?")) {
-    return [[{ body: "first", author_association: "MEMBER" }], [{ body: null }]];
+    return [
+      [
+        {
+          body: "first",
+          author_association: "MEMBER",
+          created_at: "2026-01-01T04:00:00Z",
+          user: { login: "dmprav", type: "User" },
+        },
+      ],
+      [{ body: null, user: { login: "coderabbitai[bot]", type: "Bot" } }],
+    ];
   }
   if (endpoint.includes("/issues?state=")) {
     return [[restIssue(120), restIssue(221, { pull_request: {} })]];
@@ -201,8 +232,13 @@ describe("GitHub REST client", () => {
     const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
 
     expect(client.listIssueComments(120)).toEqual([
-      { body: "first", authorAssociation: "MEMBER" },
-      { body: "", authorAssociation: "" },
+      {
+        body: "first",
+        authorAssociation: "MEMBER",
+        createdAt: "2026-01-01T04:00:00Z",
+        isBot: false,
+      },
+      { body: "", authorAssociation: "", createdAt: "", isBot: true },
     ]);
     expect(calls.at(-1)).toEqual([
       "api",
@@ -228,13 +264,20 @@ describe("GitHub REST client", () => {
     expect(client.getPull(221)).toMatchObject({
       headRefName: "claude/issue-120",
       headSha: "abc1234",
-      author: "agent",
       state: "closed",
       mergedAt: null,
       closedAt: "2026-01-02T00:00:00Z",
     });
     expect(client.listCommitChecks("abc1234")).toEqual({
-      checkRuns: [{ id: 1, name: "verify", status: "completed", conclusion: null }],
+      checkRuns: [
+        {
+          id: 1,
+          name: "verify",
+          status: "completed",
+          conclusion: null,
+          completedAt: "2026-01-01T01:00:00Z",
+        },
+      ],
       statuses: [{ context: "ci", state: "success" }],
     });
     expect(client.getCommitDate("abc1234")).toBe("2026-01-01T00:30:00Z");
@@ -244,12 +287,38 @@ describe("GitHub REST client", () => {
       "docs/old-name.md",
     ]);
     expect(client.listReviews(221)).toEqual([
-      { author: "dev", submittedAt: "2026-01-01T02:00:00Z" },
-      { author: null, submittedAt: null },
+      { body: "Please change this.", submittedAt: "2026-01-01T02:00:00Z" },
+      { body: "", submittedAt: null },
     ]);
     expect(client.listReviewComments(221)).toMatchObject([
       { id: 5, user: { login: "coderabbitai" }, created_at: "2026-01-01T03:00:00Z" },
     ]);
+  });
+
+  test("lists every open pull request, labeled or not", () => {
+    const { calls, exec } = fakeGh(respondLikeGitHub);
+    const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
+
+    expect(client.listOpenPulls().map((pr) => pr.number)).toEqual([221]);
+    expect(endpointOf(calls.at(-1) ?? [])).toBe("repos/dmprav/merit/pulls?state=open&per_page=100");
+  });
+
+  test("treats removing a label the issue no longer has as done, and rethrows other failures", () => {
+    const failWith = (message: string) => () => {
+      throw new Error(message);
+    };
+
+    const remove = (exec: () => string) =>
+      createGitHubRestClient({ repoRoot: "/repo", repo, exec }).removeLabel(
+        120,
+        AGENT_LABELS.inProgress,
+      );
+
+    expect(() => remove(failWith("gh: Label does not exist (HTTP 404)"))).not.toThrow();
+    expect(() => remove(failWith("gh: Server Error (HTTP 500)"))).toThrow("HTTP 500");
+    expect(() => remove(failWith("gh api issues/404/labels: Server Error (HTTP 500)"))).toThrow(
+      "HTTP 500",
+    );
   });
 
   test("lists closed issues updated since a time, as a labeled REST query", () => {

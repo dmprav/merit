@@ -8,14 +8,17 @@ import {
   AGENT_LABELS,
   extractLinkedIssueNumbers,
   findAppliedMigrationEdits,
+  isAgentAuthored,
   parseProposalMarker,
   TRUSTED_AUTHOR_ASSOCIATIONS,
+  withAgentFooter,
   type IssueCommentRecord,
 } from "../verification/agent-policy.ts";
 import { readChangedFiles, type ChangedFile } from "../verification/verification-record.ts";
 import {
   createGitHubRestClient,
   type GitHubRestClient,
+  type IssueComment,
   type RestCheckRun,
   type RestCommitStatus,
 } from "./github.ts";
@@ -33,6 +36,9 @@ export const MAX_OPEN_AGENT_PRS = 5;
 export const DISPATCH_TIMEOUT_HOURS = 6;
 
 const DISPATCH_TIMEOUT_MS = DISPATCH_TIMEOUT_HOURS * MS_PER_HOUR;
+
+/** A maintainer's closing comment may land moments after the pull request closes. */
+const REJECTION_COMMENT_GRACE_MS = 5 * 60 * 1000;
 
 const DISPATCH_MARKER_PATTERN = /<!--\s*merit-dispatch:\s*(\{[\s\S]*?\})\s*-->/;
 
@@ -73,7 +79,9 @@ type ListedItem = {
 };
 
 export const formatDispatchComment = (takenAtMs: number): string =>
-  `Dispatched to a work session.\n\n<!-- merit-dispatch: ${JSON.stringify({ takenAt: new Date(takenAtMs).toISOString() })} -->`;
+  withAgentFooter(
+    `Dispatched to a work session.\n\n<!-- merit-dispatch: ${JSON.stringify({ takenAt: new Date(takenAtMs).toISOString() })} -->`,
+  );
 
 /** The latest `takenAt` of any dispatch marker a trusted repository author wrote, or null. */
 export const latestDispatchMs = (comments: readonly IssueCommentRecord[]): number | null => {
@@ -187,19 +195,23 @@ export type ReadyReport =
 
 /**
  * Lists the `agent:ready` issues a work session may start now, oldest first. The pilot allows
- * `MAX_OPEN_AGENT_PRS` open agent pull requests plus sessions yet to open one; an issue waits while
- * an open agent pull request changes a file in one of its areas, or while another in-progress
+ * `MAX_OPEN_AGENT_PRS` open agent pull requests plus sessions yet to open one. An issue is skipped
+ * while any open pull request closes it, and waits while an open agent pull request changes a file in one of its areas, or while another in-progress
  * issue, or an issue listed before it, holds one of them.
  */
 export const selectDispatchableIssues = ({
   ready,
   inProgress,
   openPrs,
+  allOpenPrs = openPrs,
   filesOfPr,
 }: {
   ready: readonly ListedItem[];
   inProgress: readonly ListedItem[];
+  /** The open `agent:pr` pull requests, which the pilot cap and the conflict limit count. */
   openPrs: readonly ListedItem[];
+  /** Every open pull request, labeled or not; an issue one of them closes is already being built. */
+  allOpenPrs?: readonly ListedItem[];
   filesOfPr: (prNumber: number) => readonly string[];
 }): ReadyReport => {
   const covered = linkedIssueNumbers(openPrs);
@@ -213,12 +225,14 @@ export const selectDispatchableIssues = ({
     ...openPrs.flatMap((pr) => filesOfPr(pr.number).map(areaForPath)),
     ...inProgress.flatMap((issue) => areasOfIssue(issue.body)),
   ]);
+  const linked = linkedIssueNumbers(allOpenPrs);
   const issues: DispatchableIssue[] = [];
   for (const issue of ready.toSorted((a, b) => a.number - b.number)) {
     const areas = areasOfIssue(issue.body);
     if (
       issues.length < room &&
       isDispatchable({ state: "open", labels: issue.labels }) &&
+      !linked.has(issue.number) &&
       !areas.some((area) => busyAreas.has(area))
     ) {
       issues.push({ number: issue.number, title: issue.title, areas });
@@ -241,32 +255,44 @@ const buildReadyReport = (client: GitHubRestClient): ReadyReport =>
     ready: notPullRequests(client.listOpenIssues(AGENT_LABELS.ready)),
     inProgress: notPullRequests(client.listOpenIssues(AGENT_LABELS.inProgress)),
     openPrs: onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr)),
+    allOpenPrs: client.listOpenPulls(),
     filesOfPr: (prNumber) => client.listPullFiles(prNumber),
   });
 
 export type TakeReport = {
   taken: number[];
   skipped: Array<{ number: number; reason: string }>;
+  /** Issues whose take failed part-way; the others in the same call are unaffected. */
+  failed: Array<{ number: number; error: string }>;
 };
 
 /**
  * Marks each issue as dispatched, after reading its labels again so an issue another check took,
- * or a maintainer held back, since `ready` listed it is skipped. The marker comment goes first: an
- * interrupted take then leaves an issue that is still ready, never one in progress without a time.
+ * a maintainer held back, or an open pull request already closes, since `ready` listed it, is
+ * skipped. The marker comment goes first: an interrupted take then leaves an issue that is still
+ * ready, never one in progress without a time. One issue's failure is reported in `failed` and does
+ * not hide the issues taken before or after it.
  */
 export const takeIssues = (
-  client: Pick<GitHubRestClient, "getIssue" | "postIssueComment" | "addLabels">,
+  client: Pick<GitHubRestClient, "getIssue" | "postIssueComment" | "addLabels" | "listOpenPulls">,
   numbers: readonly number[],
   nowMs: number,
 ): TakeReport => {
-  const report: TakeReport = { taken: [], skipped: [] };
+  const report: TakeReport = { taken: [], skipped: [], failed: [] };
+  const linked = linkedIssueNumbers(client.listOpenPulls());
   for (const number of unique(numbers)) {
-    if (isDispatchable(client.getIssue(number))) {
-      client.postIssueComment(number, formatDispatchComment(nowMs));
-      client.addLabels(number, [AGENT_LABELS.inProgress]);
-      report.taken.push(number);
-    } else {
-      report.skipped.push({ number, reason: "not dispatchable" });
+    try {
+      if (linked.has(number)) {
+        report.skipped.push({ number, reason: "an open pull request closes it" });
+      } else if (isDispatchable(client.getIssue(number))) {
+        client.postIssueComment(number, formatDispatchComment(nowMs));
+        client.addLabels(number, [AGENT_LABELS.inProgress]);
+        report.taken.push(number);
+      } else {
+        report.skipped.push({ number, reason: "not dispatchable" });
+      }
+    } catch (error) {
+      report.failed.push({ number, error: error instanceof Error ? error.message : String(error) });
     }
   }
   return report;
@@ -279,18 +305,24 @@ export type SweepReport = {
   released: Array<{ number: number; takenAt: string }>;
   /** Issues rejected because their pull request was closed without merging. */
   rejected: Array<{ number: number; pullRequest: number; reason: string }>;
+  /** `agent:in-progress` issues with no dispatch marker; left as they are for a maintainer. */
+  unmarked: number[];
 };
 
 const CLOSED_WITHOUT_MERGE = "Closed without merging";
 
-type InProgressIssue = { number: number; takenAtMs: number | null };
+type InProgressIssue = {
+  number: number;
+  takenAtMs: number | null;
+  comments: readonly IssueComment[];
+};
 
 /** The closed, unmerged pull request that rejected the issue's current dispatch, if any. */
 const findRejectingPr = (
   client: Pick<GitHubRestClient, "getPull">,
   issue: InProgressIssue,
   closedPrs: readonly ListedItem[],
-): { number: number } | null => {
+): { number: number; closedAtMs: number } | null => {
   if (issue.takenAtMs === null) {
     return null;
   }
@@ -304,11 +336,31 @@ const findRejectingPr = (
 };
 
 /**
+ * Why a pull request was closed: the latest trusted comment that neither an agent nor a bot wrote
+ * and that arrived by shortly after it closed. Agents and the maintainer share a login, so the
+ * footer, not the author, tells an agent's comment from the maintainer's.
+ */
+export const rejectionReasonFor = (
+  comments: readonly IssueComment[],
+  closedAtMs: number,
+): string | undefined =>
+  extractLatestTrustedRejectionReason(
+    comments.filter(
+      (comment) =>
+        !comment.isBot &&
+        !isAgentAuthored(comment.body) &&
+        Date.parse(comment.createdAt) <= closedAtMs + REJECTION_COMMENT_GRACE_MS,
+    ),
+  );
+
+/**
  * Settles dispatched issues whose session cannot finish them. An issue whose pull request was
  * closed without merging since it was taken is labeled `wontfix`, given the maintainer's closing
- * comment as its reason, and closed as not planned. An in-progress issue with no open pull request
- * linking it, whose latest dispatch is older than `DISPATCH_TIMEOUT_HOURS`, is released so `ready`
- * lists it again. Without `apply`, only reports what it would do.
+ * comment as its reason, closed as not planned, and only then released from `agent:in-progress`,
+ * so an interrupted sweep leaves an issue the next sweep finishes. An in-progress issue with no
+ * open pull request linking it, whose latest dispatch is older than `DISPATCH_TIMEOUT_HOURS`, is
+ * released so `ready` lists it again. One with no dispatch marker is only reported. Without
+ * `apply`, only reports what it would do.
  */
 export const sweepDispatches = (
   client: GitHubRestClient,
@@ -316,17 +368,16 @@ export const sweepDispatches = (
 ): SweepReport => {
   const inProgress: InProgressIssue[] = notPullRequests(
     client.listOpenIssues(AGENT_LABELS.inProgress),
-  ).map((issue) => ({
-    number: issue.number,
-    takenAtMs: latestDispatchMs(client.listIssueComments(issue.number)),
-  }));
-  const report: SweepReport = { applied: apply, released: [], rejected: [] };
+  ).map((issue) => {
+    const comments = client.listIssueComments(issue.number);
+    return { number: issue.number, takenAtMs: latestDispatchMs(comments), comments };
+  });
+  const report: SweepReport = { applied: apply, released: [], rejected: [], unmarked: [] };
   if (inProgress.length === 0) {
     return report;
   }
 
-  const openPrs = onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr));
-  const covered = linkedIssueNumbers(openPrs);
+  const covered = linkedIssueNumbers(client.listOpenPulls());
   const firstTakenAtMs = Math.min(...inProgress.map((issue) => issue.takenAtMs ?? Infinity));
   const closedPrs = Number.isFinite(firstTakenAtMs)
     ? onlyPullRequests(
@@ -335,16 +386,27 @@ export const sweepDispatches = (
     : [];
 
   for (const issue of inProgress) {
+    if (issue.takenAtMs === null) {
+      report.unmarked.push(issue.number);
+      continue;
+    }
+    // Another sweep may have closed the issue since it was listed; do not comment twice.
+    if (apply && client.getIssue(issue.number).state.toUpperCase() !== "OPEN") {
+      continue;
+    }
     const rejectingPr = covered.has(issue.number)
       ? null
       : findRejectingPr(client, issue, closedPrs);
     if (rejectingPr) {
-      const reason = extractLatestTrustedRejectionReason(
+      const reason = rejectionReasonFor(
         client.listIssueComments(rejectingPr.number),
+        rejectingPr.closedAtMs,
       );
-      const comment = reason
-        ? `${reason}\n\nPull request #${rejectingPr.number} was closed without merging.`
-        : `${CLOSED_WITHOUT_MERGE} (pull request #${rejectingPr.number}).`;
+      const comment = withAgentFooter(
+        reason
+          ? `${reason}\n\nPull request #${rejectingPr.number} was closed without merging.`
+          : `${CLOSED_WITHOUT_MERGE} (pull request #${rejectingPr.number}).`,
+      );
       report.rejected.push({
         number: issue.number,
         pullRequest: rejectingPr.number,
@@ -352,15 +414,13 @@ export const sweepDispatches = (
       });
       if (apply) {
         client.addLabels(issue.number, [AGENT_LABELS.wontfix]);
-        client.postIssueComment(issue.number, comment);
-        client.removeLabel(issue.number, AGENT_LABELS.inProgress);
+        if (!issue.comments.some((existing) => existing.body.trim() === comment.trim())) {
+          client.postIssueComment(issue.number, comment);
+        }
         client.closeIssueAsNotPlanned(issue.number);
+        client.removeLabel(issue.number, AGENT_LABELS.inProgress);
       }
-    } else if (
-      !covered.has(issue.number) &&
-      issue.takenAtMs !== null &&
-      nowMs - issue.takenAtMs > DISPATCH_TIMEOUT_MS
-    ) {
+    } else if (!covered.has(issue.number) && nowMs - issue.takenAtMs > DISPATCH_TIMEOUT_MS) {
       report.released.push({
         number: issue.number,
         takenAt: new Date(issue.takenAtMs).toISOString(),
@@ -380,30 +440,28 @@ export type StalePr = {
   reason: string;
 };
 
-/** A review or review comment by someone other than the pull request's author, after `sinceMs`. */
-const hasReviewActivityAfter = (
-  client: Pick<GitHubRestClient, "listReviews" | "listReviewComments">,
-  pr: { number: number; author: string | null },
-  sinceMs: number,
-): boolean => {
-  const arrivedAfter = (at: string | null | undefined, author: string | null | undefined) =>
-    author !== pr.author && Date.parse(at ?? "") > sinceMs;
-
-  return (
-    client
-      .listReviews(pr.number)
-      .some((review) => arrivedAfter(review.submittedAt, review.author)) ||
-    client
-      .listReviewComments(pr.number)
-      .some((comment) => arrivedAfter(comment.created_at, comment.user?.login))
-  );
+/** When the aggregate required check last finished without passing on the head, or null. */
+const failedVerifyAtMs = (
+  checks: { checkRuns: readonly RestCheckRun[]; statuses: readonly RestCommitStatus[] },
+  headMs: number,
+): number | null => {
+  if (!hasFailedRequiredCheck(normalizeRestChecks(checks))) {
+    return null;
+  }
+  const latest = checks.checkRuns
+    .filter((run) => run.name === VERIFY_CHECK_NAME)
+    .toSorted((a, b) => b.id - a.id)[0];
+  return Date.parse(latest?.completedAt ?? "") || headMs;
 };
 
 /**
- * Lists open agent pull requests whose session looks gone: the head commit is older than
- * `DISPATCH_TIMEOUT_HOURS` and the required check failed on it, or a review arrived after it. A
- * pull request handed to a human, or one a takeover session marked as dispatched within that time,
- * is left alone. Reads only.
+ * Lists open agent pull requests whose owner looks gone. The owner's last activity is the latest of
+ * the head commit, a takeover's dispatch marker, and any agent-written (footer) comment, review,
+ * or review reply. A pull request is listed when, after that, the required check failed on the
+ * head or someone other than an agent reviewed or commented, and the oldest such event is older
+ * than `DISPATCH_TIMEOUT_HOURS`. A pull request waiting on the maintainer, or one a takeover or
+ * session already answered, is not listed. A pull request handed to a human is left alone. Reads
+ * only.
  */
 export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[] =>
   onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr))
@@ -412,27 +470,50 @@ export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[]
     .flatMap((item): StalePr[] => {
       const pr = client.getPull(item.number);
       const headMs = Date.parse(client.getCommitDate(pr.headSha));
-      const takeoverMs = latestDispatchMs(client.listIssueComments(pr.number));
-      if (
-        nowMs - headMs <= DISPATCH_TIMEOUT_MS ||
-        (takeoverMs !== null && nowMs - takeoverMs <= DISPATCH_TIMEOUT_MS)
-      ) {
-        return [];
-      }
-      const reason = hasFailedRequiredCheck(
-        normalizeRestChecks(client.listCommitChecks(pr.headSha)),
-      )
-        ? `${VERIFY_CHECK_NAME} failed on ${pr.headSha.slice(0, 7)}`
-        : hasReviewActivityAfter(client, pr, headMs)
-          ? "review activity after the head commit"
-          : null;
-      return reason
+      const comments = client.listIssueComments(pr.number);
+      const reviews = client.listReviews(pr.number).filter((review) => review.submittedAt);
+      const replies = client.listReviewComments(pr.number);
+
+      const ownerMs = Math.max(
+        headMs,
+        latestDispatchMs(comments) ?? -Infinity,
+        ...comments.filter((c) => isAgentAuthored(c.body)).map((c) => Date.parse(c.createdAt)),
+        ...reviews
+          .filter((r) => isAgentAuthored(r.body))
+          .map((r) => Date.parse(r.submittedAt ?? "")),
+        ...replies.filter((r) => isAgentAuthored(r.body)).map((r) => Date.parse(r.created_at)),
+      );
+
+      const verifyMs = failedVerifyAtMs(client.listCommitChecks(pr.headSha), headMs);
+      const outsideMs = [
+        // A takeover marker is the owner's, not an outsider's, even without the footer.
+        ...comments
+          .filter((c) => !isAgentAuthored(c.body) && latestDispatchMs([c]) === null)
+          .map((c) => Date.parse(c.createdAt)),
+        ...reviews
+          .filter((r) => !isAgentAuthored(r.body))
+          .map((r) => Date.parse(r.submittedAt ?? "")),
+        ...replies.filter((r) => !isAgentAuthored(r.body)).map((r) => Date.parse(r.created_at)),
+      ].filter((at) => at > ownerMs);
+
+      const unansweredMs = outsideMs.length > 0 ? Math.min(...outsideMs) : null;
+      const verifyUnanswered = verifyMs !== null && verifyMs > ownerMs;
+      const events = [
+        ...(verifyUnanswered
+          ? [{ at: verifyMs, reason: `${VERIFY_CHECK_NAME} failed on ${pr.headSha.slice(0, 7)}` }]
+          : []),
+        ...(unansweredMs === null
+          ? []
+          : [{ at: unansweredMs, reason: "review or comment unanswered by the session" }]),
+      ].toSorted((a, b) => a.at - b.at);
+      const oldest = events[0];
+      return oldest && nowMs - oldest.at > DISPATCH_TIMEOUT_MS
         ? [
             {
               number: pr.number,
               headRefName: pr.headRefName,
               issueNumber: extractLinkedIssueNumbers(pr.body)[0] ?? null,
-              reason,
+              reason: oldest.reason,
             },
           ]
         : [];
@@ -493,6 +574,11 @@ export const openAgentPr = (
     );
     throw error;
   }
+  const issueNumber = extractLinkedIssueNumbers(pull.body)[0];
+  if (issueNumber !== undefined) {
+    // A session whose dispatch was released and retaken still owns the issue its pull request closes.
+    client.addLabels(issueNumber, [AGENT_LABELS.inProgress]);
+  }
   const otherLabel = reviewLabel === AGENT_LABELS.skim ? AGENT_LABELS.read : AGENT_LABELS.skim;
   if (existingPr && client.getPull(pr.number).labels.includes(otherLabel)) {
     client.removeLabel(pr.number, otherLabel);
@@ -508,18 +594,21 @@ export const openAgentPr = (
 
 const escalate = (client: GitHubRestClient, number: number, reason: string) => {
   client.addLabels(number, [AGENT_LABELS.needsHuman]);
-  client.postIssueComment(number, `Escalating to human: ${reason}`);
+  client.postIssueComment(number, withAgentFooter(`Escalating to human: ${reason}`));
 };
 
 const readIssue = (client: GitHubRestClient, issueNumber: number) => {
   const issue = client.getIssue(issueNumber);
+  const comments = issue.commentCount > 0 ? client.listIssueComments(issueNumber) : [];
+  const dispatchedAtMs = latestDispatchMs(comments);
   return {
     number: issue.number,
     state: issue.state.toUpperCase(),
     title: issue.title,
     body: issue.body,
     labels: issue.labels,
-    comments: issue.commentCount > 0 ? client.listIssueComments(issueNumber) : [],
+    comments,
+    dispatchedAt: dispatchedAtMs === null ? null : new Date(dispatchedAtMs).toISOString(),
   };
 };
 

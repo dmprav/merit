@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { AGENT_LABELS, type IssueCommentRecord } from "../verification/agent-policy.ts";
+import { AGENT_LABELS, isAgentAuthored, withAgentFooter } from "../verification/agent-policy.ts";
 import type { ChangedFile } from "../verification/verification-record.ts";
-import type { GitHubRestClient } from "./github.ts";
+import type { GitHubRestClient, IssueComment } from "./github.ts";
 import {
   areasOfIssue,
   DISPATCH_TIMEOUT_HOURS,
@@ -15,6 +15,7 @@ import {
   normalizeStatusCheckRollup,
   openAgentPr,
   parseQueueArgs,
+  rejectionReasonFor,
   reviewLabelFor,
   runQueueCommand,
   selectDispatchableIssues,
@@ -30,10 +31,23 @@ const hoursAgo = (hours: number) => new Date(NOW - hours * HOUR).toISOString();
 const proposalBody = (paths: string[]) =>
   `Brief.\n\n<!-- merit-proposal: ${JSON.stringify({ paths, kind: "pr" })} -->`;
 
-const dispatchComment = (hours: number, authorAssociation = "OWNER"): IssueCommentRecord => ({
+/** A comment that arrived `hours` ago; the maintainer's unless told otherwise. */
+const commentAgo = (
+  hours: number,
+  body: string,
+  { authorAssociation = "OWNER", isBot = false } = {},
+): IssueComment => ({
   authorAssociation,
-  body: formatDispatchComment(NOW - hours * HOUR),
+  body,
+  createdAt: hoursAgo(hours),
+  isBot,
 });
+
+const dispatchComment = (hours: number, authorAssociation = "OWNER"): IssueComment =>
+  commentAgo(hours, formatDispatchComment(NOW - hours * HOUR), { authorAssociation });
+
+/** Text an agent wrote, with its footer, under the maintainer's own login. */
+const agentText = (text: string) => withAgentFooter(text);
 
 type Item = Parameters<typeof selectDispatchableIssues>[0]["ready"][number];
 
@@ -49,12 +63,14 @@ const select = ({
   ready = [] as Item[],
   inProgress = [] as Item[],
   openPrs = [] as Item[],
+  allOpenPrs = undefined as Item[] | undefined,
   files = {} as Record<number, string[]>,
 }) =>
   selectDispatchableIssues({
     ready,
     inProgress,
     openPrs,
+    ...(allOpenPrs ? { allOpenPrs } : {}),
     filesOfPr: (number) => files[number] ?? [],
   });
 
@@ -90,6 +106,18 @@ describe("dispatchable issues", () => {
       select({ ready: [item(1, { labels: [AGENT_LABELS.ready, label] }), item(2)] }),
     ).toMatchObject({ issues: [{ number: 2 }] });
     expect(select({ ready: [item(1, { labels: [AGENT_LABELS.ready, label] })] })).toEqual({
+      status: "idle",
+      reason: "nothing_dispatchable",
+    });
+  });
+
+  test("skips an issue any open PR closes, labeled agent:pr or not", () => {
+    const unlabeled = item(60, { body: "Closes #1", labels: [] });
+
+    expect(select({ ready: [item(1), item(2)], allOpenPrs: [unlabeled] })).toMatchObject({
+      issues: [{ number: 2 }],
+    });
+    expect(select({ ready: [item(1)], openPrs: [item(61, { body: "Fixes #1" })] })).toEqual({
       status: "idle",
       reason: "nothing_dispatchable",
     });
@@ -173,7 +201,9 @@ describe("dispatchable issues", () => {
 
   describe("pilot cap", () => {
     const prs = (count: number) =>
-      Array.from({ length: count }, (_, index) => item(100 + index, { body: `Closes #${index}` }));
+      Array.from({ length: count }, (_, index) =>
+        item(100 + index, { body: `Closes #${500 + index}` }),
+      );
 
     test("is one exported limit of five open agent PRs", () => {
       expect(MAX_OPEN_AGENT_PRS).toBe(5);
@@ -234,6 +264,10 @@ describe("dispatchable issues", () => {
 });
 
 describe("dispatch markers", () => {
+  test("ends the dispatch comment with the agent footer", () => {
+    expect(isAgentAuthored(formatDispatchComment(NOW))).toBe(true);
+  });
+
   test("reads the latest takenAt from trusted comments and ignores the rest", () => {
     expect(latestDispatchMs([])).toBeNull();
     expect(
@@ -356,19 +390,24 @@ type FakeItem = {
   state?: "open" | "closed";
   labels?: string[];
   isPullRequest?: boolean;
-  comments?: IssueCommentRecord[];
+  comments?: IssueComment[];
 };
 
 type FakePull = {
   headSha?: string;
   headRefName?: string;
-  author?: string;
   mergedAt?: string | null;
   closedAt?: string | null;
   committedAt?: string;
-  checkRuns?: Array<{ id: number; name: string; status: string; conclusion: string | null }>;
-  reviews?: Array<{ author: string | null; submittedAt: string | null }>;
-  reviewComments?: Array<{ author: string | null; createdAt: string }>;
+  checkRuns?: Array<{
+    id: number;
+    name: string;
+    status: string;
+    conclusion: string | null;
+    completedAt?: string | null;
+  }>;
+  reviews?: Array<{ body: string; submittedAt: string | null }>;
+  reviewComments?: Array<{ body: string; createdAt: string }>;
   files?: string[];
 };
 
@@ -388,7 +427,7 @@ const fakeRepository = (
     state: "open" as const,
     labels: [] as string[],
     isPullRequest: false,
-    comments: [] as IssueCommentRecord[],
+    comments: [] as IssueComment[],
     ...entry,
   }));
 
@@ -403,7 +442,6 @@ const fakeRepository = (
   const pull = (number: number): Required<FakePull> => ({
     headSha: "abcdef1234567",
     headRefName: `claude/issue-${number}`,
-    author: "agent",
     mergedAt: null,
     closedAt: null,
     committedAt: hoursAgo(0),
@@ -442,7 +480,6 @@ const fakeRepository = (
         number,
         title: entry.title,
         body: entry.body,
-        author: data.author,
         state: entry.state,
         mergedAt: data.mergedAt,
         closedAt: data.closedAt,
@@ -462,6 +499,10 @@ const fakeRepository = (
         .flatMap((data) => data.checkRuns),
       statuses: [],
     }),
+    listOpenPulls: () =>
+      store
+        .filter((entry) => entry.state === "open" && entry.isPullRequest)
+        .map((entry) => client.getPull?.(entry.number) as ReturnType<GitHubRestClient["getPull"]>),
     listPullFiles: (number) => pull(number).files,
     listReviews: (number) => pull(number).reviews,
     listReviewComments: (number) =>
@@ -469,8 +510,8 @@ const fakeRepository = (
         id: index + 1,
         path: "a.ts",
         author_association: "NONE",
-        user: comment.author === null ? null : { login: comment.author },
-        body: "Fix this",
+        user: { login: "someone" },
+        body: comment.body,
         created_at: comment.createdAt,
       })),
     postIssueComment: (number, body) => {
@@ -511,7 +552,11 @@ describe("takeIssues", () => {
   test("marks each dispatchable issue with a timed comment before labeling it in progress", () => {
     const { client, writes } = fakeRepository([ready(11), ready(12)]);
 
-    expect(takeIssues(client, [11, 12, 11], NOW)).toEqual({ taken: [11, 12], skipped: [] });
+    expect(takeIssues(client, [11, 12, 11], NOW)).toEqual({
+      taken: [11, 12],
+      skipped: [],
+      failed: [],
+    });
     expect(writes).toEqual([
       `comment 11 ${formatDispatchComment(NOW)}`,
       "label 11 agent:in-progress",
@@ -535,27 +580,62 @@ describe("takeIssues", () => {
     expect(takeIssues(client, [11, 12, 13, 14, 15], NOW)).toEqual({
       taken: [15],
       skipped: [11, 12, 13, 14].map((number) => ({ number, reason: "not dispatchable" })),
+      failed: [],
     });
     expect(writes).toEqual([
       `comment 15 ${formatDispatchComment(NOW)}`,
       "label 15 agent:in-progress",
     ]);
   });
+
+  test("skips an issue an open PR closes, even one without any label", () => {
+    const { client, writes } = fakeRepository([
+      ready(11),
+      ready(12),
+      { number: 70, body: "Closes #11", isPullRequest: true },
+    ]);
+
+    expect(takeIssues(client, [11, 12], NOW)).toEqual({
+      taken: [12],
+      skipped: [{ number: 11, reason: "an open pull request closes it" }],
+      failed: [],
+    });
+    expect(writes).toEqual([
+      `comment 12 ${formatDispatchComment(NOW)}`,
+      "label 12 agent:in-progress",
+    ]);
+  });
+
+  test("reports the issue whose take failed and still takes the others", () => {
+    const { client, writes } = fakeRepository([ready(11), ready(12), ready(13)]);
+    const flaky = guarded({
+      ...client,
+      addLabels: (number, labels) => {
+        if (number === 12) {
+          throw new Error("label failed");
+        }
+        client.addLabels(number, labels);
+      },
+    });
+
+    expect(takeIssues(flaky, [11, 12, 13], NOW)).toEqual({
+      taken: [11, 13],
+      skipped: [],
+      failed: [{ number: 12, error: "label failed" }],
+    });
+    expect(writes).toContain("label 13 agent:in-progress");
+  });
 });
 
 describe("sweepDispatches", () => {
-  const inProgress = (number: number, comments: IssueCommentRecord[], body = ""): FakeItem => ({
+  const inProgress = (number: number, comments: IssueComment[], body = ""): FakeItem => ({
     number,
     body,
     labels: [AGENT_LABELS.ready, AGENT_LABELS.inProgress],
     comments,
   });
 
-  const closedPr = (
-    number: number,
-    body: string,
-    comments: IssueCommentRecord[] = [],
-  ): FakeItem => ({
+  const closedPr = (number: number, body: string, comments: IssueComment[] = []): FakeItem => ({
     number,
     body,
     state: "closed",
@@ -579,6 +659,7 @@ describe("sweepDispatches", () => {
       applied: true,
       released: [{ number: 11, takenAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 1) }],
       rejected: [],
+      unmarked: [],
     });
     expect(writes).toEqual(["unlabel 11 agent:in-progress"]);
   });
@@ -592,20 +673,30 @@ describe("sweepDispatches", () => {
     expect(writes).toEqual([]);
   });
 
-  test("keeps an issue an open PR links, and one whose dispatch time is unknown", () => {
+  test("keeps an issue any open PR links, labeled agent:pr or not", () => {
     const { client, writes } = fakeRepository([
       inProgress(11, [dispatchComment(20)]),
-      inProgress(12, []),
-      inProgress(13, [dispatchComment(20, "NONE")]),
-      {
-        number: 50,
-        body: "Closes #11",
-        isPullRequest: true,
-        labels: [AGENT_LABELS.pr],
-      },
+      inProgress(12, [dispatchComment(20)]),
+      { number: 50, body: "Closes #11", isPullRequest: true, labels: [AGENT_LABELS.pr] },
+      { number: 51, body: "Closes #12", isPullRequest: true },
     ]);
 
     expect(sweepDispatches(client, { apply: true, nowMs: NOW }).released).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  test("reports an in-progress issue with no trusted dispatch marker, and leaves it alone", () => {
+    const { client, writes } = fakeRepository([
+      inProgress(12, []),
+      inProgress(13, [dispatchComment(20, "NONE")]),
+    ]);
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW })).toEqual({
+      applied: true,
+      released: [],
+      rejected: [],
+      unmarked: [12, 13],
+    });
     expect(writes).toEqual([]);
   });
 
@@ -614,8 +705,8 @@ describe("sweepDispatches", () => {
       [
         inProgress(11, [dispatchComment(5)]),
         closedPr(50, "Closes #11", [
-          { authorAssociation: "OWNER", body: "Not worth the churn.\n<!-- marker -->" },
-          { authorAssociation: "NONE", body: "Looks fine to me" },
+          commentAgo(2, "Not worth the churn.\n<!-- marker -->"),
+          commentAgo(2, "Looks fine to me", { authorAssociation: "NONE" }),
         ]),
       ],
       { 50: { closedAt: hoursAgo(1) } },
@@ -625,13 +716,14 @@ describe("sweepDispatches", () => {
       applied: true,
       released: [],
       rejected: [{ number: 11, pullRequest: 50, reason: "Not worth the churn." }],
+      unmarked: [],
     });
     expect(reads).toEqual([`listClosedIssues agent:pr since ${hoursAgo(5)}`]);
     expect(writes).toEqual([
       "label 11 wontfix",
-      "comment 11 Not worth the churn.\n\nPull request #50 was closed without merging.",
-      "unlabel 11 agent:in-progress",
+      `comment 11 ${agentText("Not worth the churn.\n\nPull request #50 was closed without merging.")}`,
       "close 11 not_planned",
+      "unlabel 11 agent:in-progress",
     ]);
   });
 
@@ -639,7 +731,7 @@ describe("sweepDispatches", () => {
     const { client, writes } = fakeRepository(
       [
         inProgress(11, [dispatchComment(5)]),
-        closedPr(50, "Closes #11", [{ authorAssociation: "NONE", body: "drive-by" }]),
+        closedPr(50, "Closes #11", [commentAgo(2, "drive-by", { authorAssociation: "NONE" })]),
       ],
       { 50: { closedAt: hoursAgo(1) } },
     );
@@ -647,18 +739,35 @@ describe("sweepDispatches", () => {
     expect(sweepDispatches(client, { apply: true, nowMs: NOW }).rejected).toEqual([
       { number: 11, pullRequest: 50, reason: "Closed without merging" },
     ]);
-    expect(writes).toContain("comment 11 Closed without merging (pull request #50).");
+    expect(writes).toContain(
+      `comment 11 ${agentText("Closed without merging (pull request #50).")}`,
+    );
+  });
+
+  test("does not take an agent's own comment, under the maintainer's login, for the reason", () => {
+    const { client } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(9)]),
+        closedPr(50, "Closes #11", [
+          commentAgo(4, "Prefer the shorter name."),
+          commentAgo(2, agentText("Escalating to human: unsure about the name.")),
+        ]),
+      ],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+
+    expect(sweepDispatches(client, { apply: false, nowMs: NOW }).rejected).toEqual([
+      { number: 11, pullRequest: 50, reason: "Prefer the shorter name." },
+    ]);
   });
 
   test("takes the reason from the latest of several PRs closed for the issue", () => {
     const { client } = fakeRepository(
       [
         inProgress(11, [dispatchComment(9)]),
-        closedPr(50, "Closes #11", [
-          { authorAssociation: "OWNER", body: "First attempt was wrong." },
-        ]),
-        closedPr(51, "Closes #11", [{ authorAssociation: "OWNER", body: "Second attempt too." }]),
-        closedPr(52, "Closes #11", [{ authorAssociation: "OWNER", body: "Early attempt." }]),
+        closedPr(50, "Closes #11", [commentAgo(4, "First attempt was wrong.")]),
+        closedPr(51, "Closes #11", [commentAgo(2, "Second attempt too.")]),
+        closedPr(52, "Closes #11", [commentAgo(6, "Early attempt.")]),
       ],
       {
         50: { closedAt: hoursAgo(3) },
@@ -668,7 +777,7 @@ describe("sweepDispatches", () => {
     );
 
     expect(sweepDispatches(client, { apply: false, nowMs: NOW }).rejected).toEqual([
-      { number: 11, pullRequest: 51, reason: "Second attempt too." },
+      expect.objectContaining({ pullRequest: 51, reason: "Second attempt too." }),
     ]);
   });
 
@@ -687,6 +796,7 @@ describe("sweepDispatches", () => {
       applied: true,
       released: [],
       rejected: [],
+      unmarked: [],
     });
     expect(writes).toEqual([]);
   });
@@ -708,6 +818,35 @@ describe("sweepDispatches", () => {
     expect(writes).toEqual([]);
   });
 
+  test("does nothing again for an issue that closed since it was listed", () => {
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    const raced = guarded({
+      ...client,
+      getIssue: (number) => ({ ...client.getIssue(number), state: "closed" }),
+    });
+
+    expect(sweepDispatches(raced, { apply: true, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  test("does not post the rejection comment twice after an interrupted sweep", () => {
+    const comment = agentText("Closed without merging (pull request #50).");
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5), commentAgo(1, comment)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+
+    sweepDispatches(client, { apply: true, nowMs: NOW });
+    expect(writes).toEqual([
+      "label 11 wontfix",
+      "close 11 not_planned",
+      "unlabel 11 agent:in-progress",
+    ]);
+  });
+
   test("reports what it would change without writing anything unless applied", () => {
     const { client, writes } = fakeRepository(
       [
@@ -722,6 +861,7 @@ describe("sweepDispatches", () => {
       applied: false,
       released: [{ number: 11, takenAt: hoursAgo(20) }],
       rejected: [{ number: 12, pullRequest: 50, reason: "Closed without merging" }],
+      unmarked: [],
     });
     expect(writes).toEqual([]);
   });
@@ -733,7 +873,41 @@ describe("sweepDispatches", () => {
       applied: true,
       released: [],
       rejected: [],
+      unmarked: [],
     });
+  });
+});
+
+describe("rejectionReasonFor", () => {
+  const closedAtMs = NOW - HOUR;
+
+  test("ignores bots, agent text, untrusted authors, and comments long after the close", () => {
+    expect(
+      rejectionReasonFor(
+        [
+          commentAgo(3, "Not this way."),
+          commentAgo(2, "Bot summary", { isBot: true }),
+          commentAgo(2, agentText("Escalating to human: blocked.")),
+          commentAgo(2, "Drive-by", { authorAssociation: "NONE" }),
+          commentAgo(0, "Thanks for the work, closing the loop later."),
+        ],
+        closedAtMs,
+      ),
+    ).toBe("Not this way.");
+  });
+
+  test("accepts a closing comment posted moments after the close", () => {
+    expect(
+      rejectionReasonFor(
+        [
+          {
+            ...commentAgo(1, "Wrong direction."),
+            createdAt: new Date(closedAtMs + 60_000).toISOString(),
+          },
+        ],
+        closedAtMs,
+      ),
+    ).toBe("Wrong direction.");
   });
 });
 
@@ -746,16 +920,37 @@ describe("findStalePrs", () => {
     ...extra,
   });
 
-  const OLD = hoursAgo(DISPATCH_TIMEOUT_HOURS + 1);
-  const failedVerify = [{ id: 1, name: "verify", status: "completed", conclusion: "failure" }];
+  const TIMEOUT = DISPATCH_TIMEOUT_HOURS;
+  const OLD = hoursAgo(TIMEOUT + 10);
+
+  const failedVerify = (completedHoursAgo: number) => [
+    {
+      id: 1,
+      name: "verify",
+      status: "completed",
+      conclusion: "failure",
+      completedAt: hoursAgo(completedHoursAgo),
+    },
+  ];
+
+  const review = (hours: number, body = "Please change this.") => ({
+    body,
+    submittedAt: hoursAgo(hours),
+  });
+
+  const replyComment = (hours: number, body: string) => ({ body, createdAt: hoursAgo(hours) });
 
   const stale = (items: FakeItem[], pulls: Record<number, FakePull>) =>
     findStalePrs(fakeRepository(items, pulls).client, NOW);
 
-  test("lists an old head commit whose required check failed", () => {
+  test("lists a head whose required check failed, past the timeout, with nothing since", () => {
     expect(
       stale([openPr(121)], {
-        121: { headSha: "f00dfeed1234", committedAt: OLD, checkRuns: failedVerify },
+        121: {
+          headSha: "f00dfeed1234",
+          committedAt: OLD,
+          checkRuns: failedVerify(TIMEOUT + 1),
+        },
       }),
     ).toEqual([
       {
@@ -767,53 +962,134 @@ describe("findStalePrs", () => {
     ]);
   });
 
-  test("lists an old head commit that a review or review comment followed", () => {
-    const reviewed = hoursAgo(DISPATCH_TIMEOUT_HOURS);
-    const result = stale([openPr(121), openPr(122), openPr(123)], {
-      121: {
-        headSha: "aaaaaaa1",
-        committedAt: OLD,
-        reviews: [{ author: "dev", submittedAt: reviewed }],
-      },
-      122: {
-        headSha: "bbbbbbb2",
-        committedAt: OLD,
-        reviewComments: [{ author: "coderabbitai", createdAt: reviewed }],
-      },
-      123: { headSha: "ccccccc3", committedAt: OLD },
-    });
-
-    expect(result.map(({ number, reason }) => [number, reason])).toEqual([
-      [121, "review activity after the head commit"],
-      [122, "review activity after the head commit"],
-    ]);
-  });
-
-  test("ignores reviews that came before the head commit, are pending, or are the author's own", () => {
+  test("does not list a red verify the session has already commented on", () => {
+    expect(
+      stale(
+        [openPr(121, { comments: [commentAgo(TIMEOUT, agentText("Looking at the failure."))] })],
+        {
+          121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 1) },
+        },
+      ),
+    ).toEqual([]);
     expect(
       stale([openPr(121)], {
         121: {
-          headSha: "aaaaaaa1",
           committedAt: OLD,
-          reviews: [
-            { author: "dev", submittedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 3) },
-            { author: "dev", submittedAt: null },
-            { author: "agent", submittedAt: hoursAgo(1) },
-          ],
-          reviewComments: [{ author: "agent", createdAt: hoursAgo(1) }],
+          checkRuns: failedVerify(TIMEOUT + 1),
+          reviewComments: [replyComment(TIMEOUT, agentText("Fixing it."))],
         },
       }),
     ).toEqual([]);
   });
 
-  test("leaves a head commit newer than the timeout alone, however red or reviewed", () => {
+  test("does not list a red verify newer than the timeout, or still running", () => {
+    expect(
+      stale([openPr(121)], {
+        121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT - 1) },
+      }),
+    ).toEqual([]);
     expect(
       stale([openPr(121)], {
         121: {
-          headSha: "aaaaaaa1",
-          committedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS),
-          checkRuns: failedVerify,
-          reviews: [{ author: "dev", submittedAt: hoursAgo(1) }],
+          committedAt: OLD,
+          checkRuns: [{ id: 1, name: "verify", status: "in_progress", conclusion: null }],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  test("lists a CodeRabbit review the session never answered once it is past the timeout", () => {
+    const result = stale([openPr(121), openPr(122)], {
+      121: { headSha: "aaaaaaa1", committedAt: OLD, reviews: [review(TIMEOUT + 1, "")] },
+      122: {
+        headSha: "bbbbbbb2",
+        committedAt: OLD,
+        reviewComments: [replyComment(TIMEOUT + 2, "Nit: rename this.")],
+      },
+    });
+
+    expect(result.map(({ number, reason }) => [number, reason])).toEqual([
+      [121, "review or comment unanswered by the session"],
+      [122, "review or comment unanswered by the session"],
+    ]);
+  });
+
+  test("does not list a review that is still within the timeout, or still pending", () => {
+    expect(
+      stale([openPr(121), openPr(122)], {
+        121: { headSha: "aaaaaaa1", committedAt: OLD, reviews: [review(TIMEOUT - 1)] },
+        122: {
+          headSha: "bbbbbbb2",
+          committedAt: OLD,
+          reviews: [{ body: "Draft", submittedAt: null }],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  test("does not list a PR waiting on the maintainer after the session answered CodeRabbit", () => {
+    expect(
+      stale(
+        [openPr(121, { comments: [commentAgo(TIMEOUT + 7, "Walkthrough", { isBot: true })] })],
+        {
+          121: {
+            committedAt: hoursAgo(TIMEOUT + 8),
+            reviews: [review(TIMEOUT + 6, "")],
+            reviewComments: [
+              replyComment(TIMEOUT + 6, "Nit: rename this."),
+              replyComment(TIMEOUT + 4, agentText("Renamed in the next commit.")),
+            ],
+          },
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  test("lists a maintainer review under the PR author's own login, once unanswered past the timeout", () => {
+    // The maintainer and the agents share one login, so only the footer tells them apart.
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: OLD,
+          reviews: [
+            review(TIMEOUT + 3, "Please split this."),
+            review(TIMEOUT + 5, agentText("Done.")),
+          ],
+        },
+      }).map((pr) => pr.number),
+    ).toEqual([121]);
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: OLD,
+          reviews: [
+            review(TIMEOUT + 3, "Please split this."),
+            review(TIMEOUT + 1, agentText("Split.")),
+          ],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  test("lists a PR whose newest outside event came after the session's last answer", () => {
+    expect(
+      stale([openPr(121, { comments: [commentAgo(TIMEOUT + 6, agentText("Pushed a fix."))] })], {
+        121: {
+          committedAt: OLD,
+          reviews: [review(TIMEOUT + 2, "Still wrong.")],
+          reviewComments: [replyComment(TIMEOUT + 5, "Looks wrong.")],
+        },
+      }).map((pr) => pr.number),
+    ).toEqual([121]);
+  });
+
+  test("measures from the latest commit, so a fresh push answers everything before it", () => {
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: hoursAgo(TIMEOUT + 1),
+          reviews: [review(TIMEOUT + 4)],
+          checkRuns: failedVerify(TIMEOUT + 5),
         },
       }),
     ).toEqual([]);
@@ -823,7 +1099,6 @@ describe("findStalePrs", () => {
     expect(
       stale([openPr(121)], {
         121: {
-          headSha: "aaaaaaa1",
           committedAt: OLD,
           checkRuns: [{ id: 1, name: "verify", status: "completed", conclusion: "success" }],
         },
@@ -835,7 +1110,6 @@ describe("findStalePrs", () => {
     expect(
       stale([openPr(121)], {
         121: {
-          headSha: "aaaaaaa1",
           committedAt: OLD,
           checkRuns: [
             { id: 1, name: "verify", status: "completed", conclusion: "success" },
@@ -846,39 +1120,58 @@ describe("findStalePrs", () => {
     ).toEqual([]);
   });
 
-  test("does not list a red PR whose required check is still running", () => {
+  test("holds a takeover's marker as owner activity until something new happens", () => {
+    const unanswered = { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 3) };
+
+    const items = (marker: IssueComment) => [openPr(121, { comments: [marker] })];
+
+    // The takeover came after the red check, long ago: nothing new has happened since.
+    expect(stale(items(dispatchComment(TIMEOUT + 2)), { 121: unanswered })).toEqual([]);
+    // A review after the marker, past the timeout, lists it again.
     expect(
-      stale([openPr(121)], {
-        121: {
-          headSha: "aaaaaaa1",
-          committedAt: OLD,
-          checkRuns: [{ id: 1, name: "verify", status: "in_progress", conclusion: null }],
-        },
+      stale(items(dispatchComment(TIMEOUT + 2)), {
+        121: { ...unanswered, reviews: [review(TIMEOUT + 1)] },
+      }).map((pr) => pr.number),
+    ).toEqual([121]);
+  });
+
+  test("does not take an unfooted takeover marker for an outsider's comment", () => {
+    const marker = commentAgo(
+      TIMEOUT + 2,
+      `<!-- merit-dispatch: ${JSON.stringify({ takenAt: hoursAgo(TIMEOUT + 2) })} -->`,
+    );
+
+    expect(stale([openPr(121, { comments: [marker] })], { 121: { committedAt: OLD } })).toEqual([]);
+  });
+
+  test("leaves PRs handed to a human alone", () => {
+    expect(
+      stale([openPr(121, { labels: [AGENT_LABELS.pr, AGENT_LABELS.needsHuman] })], {
+        121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 1) },
       }),
     ).toEqual([]);
   });
 
-  test("leaves PRs handed to a human, and PRs a takeover session recently marked, alone", () => {
+  test("lists a handed-back PR once its maintainer comment goes unanswered", () => {
     expect(
       stale(
         [
-          openPr(121, { labels: [AGENT_LABELS.pr, AGENT_LABELS.needsHuman] }),
-          openPr(122, { comments: [dispatchComment(1)] }),
-          openPr(123, { comments: [dispatchComment(DISPATCH_TIMEOUT_HOURS + 2)] }),
+          openPr(121, {
+            comments: [
+              commentAgo(TIMEOUT + 9, agentText("Escalating to human: unsure.")),
+              commentAgo(TIMEOUT + 2, "Go with option B."),
+            ],
+          }),
         ],
-        {
-          121: { headSha: "aaaaaaa1", committedAt: OLD, checkRuns: failedVerify },
-          122: { headSha: "bbbbbbb2", committedAt: OLD, checkRuns: failedVerify },
-          123: { headSha: "ccccccc3", committedAt: OLD, checkRuns: failedVerify },
-        },
+        { 121: { committedAt: OLD } },
       ).map((pr) => pr.number),
-    ).toEqual([123]);
+    ).toEqual([121]);
   });
 
   test("names no issue for a PR that closes none", () => {
     expect(
       stale([openPr(121, { body: "No link" })], {
-        121: { headSha: "aaaaaaa1", committedAt: OLD, checkRuns: failedVerify },
+        121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 1) },
       }),
     ).toMatchObject([{ number: 121, issueNumber: null }]);
   });
@@ -970,14 +1263,14 @@ describe("openAgentPr", () => {
       reviewLabel: "agent:skim",
     });
     expect(created).toEqual([pullRequest]);
-    expect(calls).toEqual(["label 301 agent:pr,agent:skim"]);
+    expect(calls).toEqual(["label 301 agent:pr,agent:skim", "label 130 agent:in-progress"]);
   });
 
   test("labels everything else agent:read", () => {
     const { client, calls } = fakePullClient();
 
     expect(openAgentPr(client, pullRequest, codeChange, () => {}).reviewLabel).toBe("agent:read");
-    expect(calls).toEqual(["label 301 agent:pr,agent:read"]);
+    expect(calls).toEqual(["label 301 agent:pr,agent:read", "label 130 agent:in-progress"]);
   });
 
   test("labels a diff that touches a protected path agent:read even when it is only docs", () => {
@@ -989,7 +1282,7 @@ describe("openAgentPr", () => {
       [{ status: "modified", path: "tooling/agents/README.md" }],
       () => {},
     );
-    expect(calls).toEqual(["label 301 agent:pr,agent:read"]);
+    expect(calls).toEqual(["label 301 agent:pr,agent:read", "label 130 agent:in-progress"]);
   });
 
   test("requires the body to close an issue, before opening anything", () => {
@@ -1039,7 +1332,11 @@ describe("openAgentPr", () => {
       reviewLabel: "agent:read",
     });
     expect(created).toEqual([]);
-    expect(calls).toEqual(["label 299 agent:pr,agent:read", "unlabel 299 agent:skim"]);
+    expect(calls).toEqual([
+      "label 299 agent:pr,agent:read",
+      "label 130 agent:in-progress",
+      "unlabel 299 agent:skim",
+    ]);
   });
 
   test("keeps a reused pull request's matching review label without removing anything", () => {
@@ -1050,7 +1347,7 @@ describe("openAgentPr", () => {
     });
 
     openAgentPr(client, pullRequest, codeChange, () => {});
-    expect(calls).toEqual(["label 299 agent:pr,agent:read"]);
+    expect(calls).toEqual(["label 299 agent:pr,agent:read", "label 130 agent:in-progress"]);
   });
 
   test("reports an unlabeled pull request before rethrowing the labeling failure", () => {
@@ -1108,7 +1405,7 @@ describe("runQueueCommand", () => {
     ]);
 
     expect(runQueueCommand(parseQueueArgs(["take", "12", "13"]), deps(client))).toBe(
-      '{"taken":[12],"skipped":[{"number":13,"reason":"not dispatchable"}]}',
+      '{"taken":[12],"skipped":[{"number":13,"reason":"not dispatchable"}],"failed":[]}',
     );
     expect(writes).toEqual([
       `comment 12 ${formatDispatchComment(NOW)}`,
@@ -1139,8 +1436,10 @@ describe("runQueueCommand", () => {
       {
         121: {
           headSha: "aaaaaaa1",
-          committedAt: hoursAgo(9),
-          reviews: [{ author: "dev", submittedAt: hoursAgo(2) }],
+          committedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 9),
+          reviews: [
+            { body: "Please change this.", submittedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 2) },
+          ],
         },
       },
     );
@@ -1153,7 +1452,7 @@ describe("runQueueCommand", () => {
           number: 121,
           headRefName: "claude/issue-121",
           issueNumber: 21,
-          reason: "review activity after the head commit",
+          reason: "review or comment unanswered by the session",
         },
       ],
     });
@@ -1168,7 +1467,7 @@ describe("runQueueCommand", () => {
     ).toBe('{"status":"escalated","number":221}');
     expect(writes).toEqual([
       "label 221 agent:needs-human",
-      "comment 221 Escalating to human: CI is red",
+      `comment 221 ${agentText("Escalating to human: CI is red")}`,
     ]);
   });
 
@@ -1196,6 +1495,7 @@ describe("runQueueCommand", () => {
     expect(calls).toEqual([
       "create Closes #130 (contents of pr.md)",
       "label 301 agent:pr,agent:skim",
+      "label 130 agent:in-progress",
     ]);
   });
 
@@ -1211,6 +1511,7 @@ describe("runQueueCommand", () => {
           body: "B",
           labels: ["agent:ready"],
           comments: [],
+          dispatchedAt: null,
         },
         null,
         2,

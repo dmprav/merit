@@ -125,6 +125,8 @@ export type RestCheckRun = {
   name: string;
   status: string;
   conclusion: string | null;
+  /** When the run completed; absent or null while it is still running. */
+  completedAt?: string | null;
 };
 
 export type RestCommitStatus = {
@@ -145,10 +147,16 @@ type RestPullReviewComment = {
 };
 
 type RestPullReview = {
-  /** The reviewer's login; null for a deleted account. */
-  author: string | null;
+  /** The review's summary text, empty when the reviewer wrote only inline comments. */
+  body: string;
   /** When the review was submitted, or null while it is still pending. */
   submittedAt: string | null;
+};
+
+/** An issue or pull request comment with when it arrived and whether a bot wrote it. */
+export type IssueComment = IssueCommentRecord & {
+  createdAt: string;
+  isBot: boolean;
 };
 
 type RestIssue = {
@@ -165,8 +173,6 @@ type RestPull = {
   number: number;
   title: string;
   body: string;
-  /** The login that opened the pull request; null for a deleted account. */
-  author: string | null;
   state: string;
   mergedAt: string | null;
   closedAt: string | null;
@@ -186,6 +192,8 @@ const restLabelSchema = z.object({ name: z.string() });
 const restCommentSchema = z.object({
   body: z.string().nullable().default(""),
   author_association: z.string().default(""),
+  created_at: z.string().default(""),
+  user: z.object({ login: z.string(), type: z.string().optional() }).nullable().default(null),
 });
 
 const restIssueSchema = z.object({
@@ -202,7 +210,6 @@ const restPullSchema = z.object({
   number: z.number(),
   title: z.string(),
   body: z.string().nullable().default(""),
-  user: z.object({ login: z.string() }).nullable().default(null),
   state: z.string(),
   merged_at: z.string().nullable().default(null),
   closed_at: z.string().nullable().default(null),
@@ -220,6 +227,7 @@ const restCheckRunsPageSchema = z.object({
       name: z.string(),
       status: z.string(),
       conclusion: z.string().nullable(),
+      completed_at: z.string().nullable().default(null),
     }),
   ),
 });
@@ -246,7 +254,7 @@ const restPullReviewCommentSchema = z.object({
 });
 
 const restPullReviewSchema = z.object({
-  user: z.object({ login: z.string() }).nullable(),
+  body: z.string().nullable().default(""),
   submitted_at: z.string().nullable().default(null),
 });
 
@@ -287,7 +295,6 @@ const toRestPull = (pr: z.output<typeof restPullSchema>): RestPull => ({
   number: pr.number,
   title: pr.title,
   body: pr.body ?? "",
-  author: pr.user?.login ?? null,
   state: pr.state,
   mergedAt: pr.merged_at,
   closedAt: pr.closed_at,
@@ -337,6 +344,14 @@ const createRestContext = (resolveRepo: () => RepoIdentity, exec: GhExec): RestC
 
 type IssueState = "open" | "closed";
 
+/** Whether a failed `gh api` call was answered HTTP 404, as its error output reports. */
+const isNotFound = (error: unknown): boolean => {
+  const stderr = error instanceof Error && "stderr" in error ? error.stderr : undefined;
+  // The error's message repeats the command line, which may itself contain "404" in a path.
+  const output = typeof stderr === "string" && stderr ? stderr : String(error);
+  return /\(HTTP 404\)|HTTP 404\b/.test(output);
+};
+
 /**
  * Lists issues and pull requests in `state`, optionally only those carrying `label` and only those
  * updated at or after `since` (an ISO timestamp).
@@ -363,7 +378,7 @@ const getRestIssue = ({ endpoint, api }: RestContext, number: number): RestIssue
 const listRestIssueComments = (
   { endpoint, paginate }: RestContext,
   number: number,
-): IssueCommentRecord[] =>
+): IssueComment[] =>
   paginate(
     endpoint(`issues/${number}/comments?per_page=${REST_PAGE_SIZE}`),
     z.array(restCommentSchema),
@@ -372,6 +387,8 @@ const listRestIssueComments = (
     .map((comment) => ({
       body: comment.body ?? "",
       authorAssociation: comment.author_association,
+      createdAt: comment.created_at,
+      isBot: comment.user?.type === "Bot" || (comment.user?.login.endsWith("[bot]") ?? false),
     }));
 
 const restIssueOperations = (context: RestContext) => ({
@@ -385,8 +402,7 @@ const restIssueOperations = (context: RestContext) => ({
   listClosedIssues: (label: AgentLabel, since: string): RestIssue[] =>
     listRestIssues(context, { state: "closed", label, since }),
 
-  listIssueComments: (number: number): IssueCommentRecord[] =>
-    listRestIssueComments(context, number),
+  listIssueComments: (number: number): IssueComment[] => listRestIssueComments(context, number),
 
   postIssueComment: (number: number, body: string) => {
     context.send("POST", context.endpoint(`issues/${number}/comments`), [`body=${body}`]);
@@ -400,11 +416,18 @@ const restIssueOperations = (context: RestContext) => ({
     );
   },
 
+  /** Removes a label; one the issue no longer carries is already removed, so a 404 is not an error. */
   removeLabel: (number: number, label: AgentLabel) => {
-    context.send(
-      "DELETE",
-      context.endpoint(`issues/${number}/labels/${encodeURIComponent(label)}`),
-    );
+    try {
+      context.send(
+        "DELETE",
+        context.endpoint(`issues/${number}/labels/${encodeURIComponent(label)}`),
+      );
+    } catch (error) {
+      if (!isNotFound(error)) {
+        throw error;
+      }
+    }
   },
 
   /** Closes an issue as not planned, the reason GitHub shows for a rejected request. */
@@ -425,6 +448,12 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
       endpoint(`pulls/${prNumber}/comments?per_page=${REST_PAGE_SIZE}`),
       z.array(restPullReviewCommentSchema),
     ).flat(),
+
+  /** Lists every open pull request, labeled or not. */
+  listOpenPulls: (): RestPull[] =>
+    paginate(endpoint(`pulls?state=open&per_page=${REST_PAGE_SIZE}`), z.array(restPullSchema))
+      .flat()
+      .map(toRestPull),
 
   /** Returns the first open pull request from `head` into `base`, if any. */
   findOpenPull: ({ head, base }: { head: string; base: string }) =>
@@ -458,7 +487,7 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
       z.array(restPullReviewSchema),
     )
       .flat()
-      .map((review) => ({ author: review.user?.login ?? null, submittedAt: review.submitted_at })),
+      .map((review) => ({ body: review.body ?? "", submittedAt: review.submitted_at })),
 
   /** Lists the paths a pull request changes, including the old path of each renamed file. */
   listPullFiles: (prNumber: number): string[] =>
@@ -478,7 +507,9 @@ const restCheckOperations = ({ endpoint, api, paginate }: RestContext) => ({
     checkRuns: paginate(
       endpoint(`commits/${sha}/check-runs?per_page=${REST_PAGE_SIZE}`),
       restCheckRunsPageSchema,
-    ).flatMap((page) => page.check_runs),
+    ).flatMap((page) =>
+      page.check_runs.map(({ completed_at: completedAt, ...run }) => ({ ...run, completedAt })),
+    ),
     statuses: paginate(
       endpoint(`commits/${sha}/status?per_page=${REST_PAGE_SIZE}`),
       restCommitStatusPageSchema,
@@ -566,7 +597,12 @@ const listIssuesOnly = (
       body: issue.body,
       labels: issue.labels,
       comments:
-        withComments && issue.commentCount > 0 ? listRestIssueComments(context, issue.number) : [],
+        withComments && issue.commentCount > 0
+          ? listRestIssueComments(context, issue.number).map(({ body, authorAssociation }) => ({
+              body,
+              authorAssociation,
+            }))
+          : [],
     }));
 
 /** Files an issue and returns its URL, failing when GitHub drops a requested label. */
