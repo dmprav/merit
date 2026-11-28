@@ -62,13 +62,12 @@ describe("scout commit query", () => {
       fallbackSinceIso,
     };
     expect(buildChurnQueryArgs(query)).toEqual([
-      "-c",
-      "core.quotePath=false",
       "log",
       "-m",
       "--first-parent",
       "--no-renames",
       "--numstat",
+      "-z",
       "--format=",
       "abcdef1234..origin/main",
     ]);
@@ -77,13 +76,20 @@ describe("scout commit query", () => {
     );
   });
 
-  test("parses numstat lines, counting binary files as zero and keeping tabs in paths", () => {
+  test("parses NUL-delimited numstat records, counting binary files as zero and keeping tabs in paths", () => {
     expect(
-      parseChurn("12\t3\tapp/src/a.ts\n\n-\t-\tdocs/logo.png\n0\t7\tdocs/a\tb.md\nnot numstat\n"),
+      parseChurn("12\t3\tapp/src/a.ts\0-\t-\tdocs/logo.png\x000\t7\tdocs/a\tb.md\0not numstat\0"),
     ).toEqual([
       { path: "app/src/a.ts", additions: 12, deletions: 3 },
       { path: "docs/logo.png", additions: 0, deletions: 0 },
       { path: "docs/a\tb.md", additions: 0, deletions: 7 },
+    ]);
+  });
+
+  test("counts a rename's new path and skips its old path", () => {
+    expect(parseChurn("1\t2\t\0old/a.ts\0new/a.ts\x003\t4\tb.ts\0")).toEqual([
+      { path: "new/a.ts", additions: 1, deletions: 2 },
+      { path: "b.ts", additions: 3, deletions: 4 },
     ]);
   });
 
@@ -202,6 +208,7 @@ describe("scout churn", () => {
       writeFileSync(join(repo, "README.md"), "# Readme\nmore\nlines\n");
       writeFileSync(join(repo, "docs/guides/café.md"), "# Café again\n");
       writeFileSync(join(repo, "image.png"), Buffer.from([0, 1, 2, 3, 0]));
+      writeFileSync(join(repo, "docs/guides/tab\tname.md"), "one\ntwo\nthree\n");
       git(["add", "."]);
       commit("one");
       writeFileSync(join(repo, "README.md"), "# Readme\n");
@@ -226,6 +233,9 @@ describe("scout churn", () => {
       );
       expect(byPath("docs/guides/café.md")).toEqual([
         { path: "docs/guides/café.md", additions: 1, deletions: 1 },
+      ]);
+      expect(byPath("docs/guides/tab\tname.md")).toEqual([
+        { path: "docs/guides/tab\tname.md", additions: 3, deletions: 0 },
       ]);
       expect(byPath("image.png")).toEqual([{ path: "image.png", additions: 0, deletions: 0 }]);
       expect(
