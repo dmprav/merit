@@ -37,7 +37,8 @@ export const enumCheck = (
   );
 
 /**
- * Valid provenance column pairs are (NULL, NULL), ('web', NULL) and ('mcp', non-blank client id).
+ * Valid provenance column pairs are (NULL, NULL), ('web', NULL) and ('mcp', a client id with a
+ * non-whitespace character; `btrim` strips only spaces, so a regex matches the schema's `\S`).
  * With `user`, any recorded provenance also requires that user column to be set.
  * The `IS TRUE` wrapper makes an unknown (NULL) result reject the row instead of passing the CHECK.
  */
@@ -47,7 +48,7 @@ export const provenanceCheck = (
   clientIdColumn: AnyColumn,
   options: { user?: AnyColumn } = {},
 ) => {
-  const recorded = sql`((${interfaceColumn} = 'web' AND ${clientIdColumn} IS NULL) OR (${interfaceColumn} = 'mcp' AND length(btrim(${clientIdColumn})) > 0))`;
+  const recorded = sql`((${interfaceColumn} = 'web' AND ${clientIdColumn} IS NULL) OR (${interfaceColumn} = 'mcp' AND ${clientIdColumn} ~ '\\S'))`;
   return check(
     name,
     sql`((${interfaceColumn} IS NULL AND ${clientIdColumn} IS NULL) OR (${options.user ? sql`${options.user} IS NOT NULL AND ` : sql``}${recorded})) IS TRUE`,

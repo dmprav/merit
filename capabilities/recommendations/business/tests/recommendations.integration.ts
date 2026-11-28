@@ -583,6 +583,16 @@ describe("persisted recommendations", () => {
     ["a client-less MCP interface", { provenance_interface: "mcp" }, recorder],
     ["a blank MCP client", { provenance_interface: "mcp", provenance_client_id: " " }, recorder],
     [
+      "a tab-only MCP client",
+      { provenance_interface: "mcp", provenance_client_id: "\t" },
+      recorder,
+    ],
+    [
+      "a newline-only MCP client",
+      { provenance_interface: "mcp", provenance_client_id: "\n" },
+      recorder,
+    ],
+    [
       "a client on the web interface",
       { provenance_interface: "web", provenance_client_id: "x" },
       recorder,

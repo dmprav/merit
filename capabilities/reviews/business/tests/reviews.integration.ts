@@ -574,6 +574,8 @@ it.for([
   ["a client without an interface", [null, "claude"]],
   ["a client-less MCP interface", ["mcp", null]],
   ["a blank MCP client", ["mcp", " "]],
+  ["a tab-only MCP client", ["mcp", "\t"]],
+  ["a newline-only MCP client", ["mcp", "\n"]],
 ] as const)(
   "rejects a recorded request with %s",
   async ([, [provenanceInterface, clientId]], { db, database, reviewCase: { review } }) => {
