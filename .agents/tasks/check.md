@@ -24,9 +24,12 @@ with `create_session` in this session's environment.
    leaves them alone, so name them in the final summary for the maintainer. If
    `sweep` fails, carry on with the later steps, because the next check repeats it,
    and say in the final summary that the sweep failed and why.
-3. `vpx tooling/agents/queue.ts stale`. For each pull request it lists, start a
-   session with the prompt
-   `Follow .agents/tasks/work-session.md to take over PR #<n>`. A pull request is
+3. `vpx tooling/agents/queue.ts stale`. For each pull request it lists, run
+   `vpx tooling/agents/queue.ts take-pr <n>`, which reserves it with a takeover marker
+   as `take` reserves an issue. Only when it prints `"status": "taken"`, start a session
+   with the prompt
+   `Follow .agents/tasks/work-session.md to take over PR #<n>`; of two checks taking
+   the same pull request, the other prints `skipped` and starts none. A pull request is
    listed when its owner's last activity (a commit, or any
    comment, review, or reply ending in the agent footer from an `OWNER`, `MEMBER`,
    or `COLLABORATOR`; anyone else's footer counts as outside activity) is followed by a red
@@ -39,7 +42,8 @@ with `create_session` in this session's environment.
    - `{"status": "ready", "issues": [...]}`: run
      `vpx tooling/agents/queue.ts take <n> [<n> ...]` for exactly the listed
      issues. For each issue `take` reports as `taken`, start a session with the
-     prompt `Follow .agents/tasks/work-session.md for issue #<n>`; start none for
+     prompt `Follow .agents/tasks/work-session.md for issue #<n> dispatched at <dispatchedAt>`,
+     carrying the `dispatchedAt` `take` printed; start none for
      `skipped` or `failed` issues, and name each failed issue and its error in the
      final summary. If `take` itself fails, start none. `ready` and `take` skip an
      issue any open pull request closes, labeled or not. `take` reserves each issue
@@ -52,8 +56,8 @@ with `create_session` in this session's environment.
 [queue.ts](../../tooling/agents/queue.ts) sets how many agent pull requests and
 sessions may exist at once (`MAX_OPEN_AGENT_PRS`) and how long a dispatched
 issue, or an unanswered review, comment, or red check on a pull request, may wait
-before it is released or taken over (`DISPATCH_TIMEOUT_HOURS`). A takeover session's
-marker reserves the pull request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover
+before it is released or taken over (`DISPATCH_TIMEOUT_HOURS`). A takeover's
+marker, which `take-pr` posts, reserves the pull request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover
 starts; it answers nothing, so once it is that old with no owner activity after it, a
 pull request whose work is still unanswered is listed again.
 

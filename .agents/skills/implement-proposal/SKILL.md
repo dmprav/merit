@@ -20,8 +20,9 @@ exit without opening a pull request.
 
 ## 1. Validate the proposal
 
-1. Read the target issue with `vpx tooling/agents/queue.ts issue <issue-number>` and
-   note its `dispatchedAt`, this session's dispatch.
+1. Read the target issue with `vpx tooling/agents/queue.ts issue <issue-number>`.
+   This session's dispatch is the `dispatchedAt` in its prompt; if the issue's
+   `dispatchedAt` differs, the dispatch expired and went to another session, so stop.
 2. Confirm the issue is `OPEN`, carries `agent:ready`, and does **not** carry
    `agent:needs-human`, `agent:proposed`, `agent:design`, or `wontfix`. The
    dispatcher also labels it `agent:in-progress`.
@@ -149,7 +150,7 @@ the PR description and verification record that the review was not independent.
      that.
 3. Confirm the session still owns the issue before opening anything: run
    `vpx tooling/agents/queue.ts issue <issue-number>` again, and if its
-   `dispatchedAt` is not the one you noted in step 1.1, or the issue is closed or
+   `dispatchedAt` is not the one in the prompt (step 1.1), or the issue is closed or
    lost `agent:in-progress`, stop without opening a pull request (the
    [work session's](../../../.agents/tasks/work-session.md#open) ownership check).
 4. Open the pull request via REST (non-draft, because GitHub's
@@ -161,7 +162,12 @@ the PR description and verification record that the review was not independent.
    `origin/main`, `agent:skim` or `agent:read`, and refuses a diff that edits an
    applied migration. It repeats the ownership check and refuses to create a pull
    request unless the issue's current dispatch is the `dispatchedAt` you pass.
-   Record the returned `number`.
+   Record the returned `number`. If it fails after printing
+   `{"status": "created_unlabeled", "number": ...}` on stderr, the pull request exists
+   without `agent:pr`, so `stale` would never see it: rerun the same command on the same
+   branch, which reuses that pull request and labels it. If labeling fails again,
+   `vpx tooling/agents/queue.ts escalate <number> --reason "open-pr could not label it"`
+   and report the number for the maintainer before exiting.
 5. Immediately add `verifications/<pr-number>.md` on the branch following
    [record verification](../../../docs/guides/verification.md#record-verification)
    with all five required H2 headings (`Behavioral decisions`, `Checks run`,

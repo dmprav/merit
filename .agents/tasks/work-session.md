@@ -6,7 +6,7 @@ close, or escalation. Part of the loop in
 [scheduled check](check.md) starts one session per issue, and only Claude Code
 cloud sessions run it. Start with [AGENTS.md](../../AGENTS.md).
 
-You were given one issue number, or one pull request to take over. The session owns
+You were given one issue number and its `dispatchedAt`, or one pull request to take over. The session owns
 exactly that issue and its pull request, and nothing else.
 
 Agents and the maintainer share one GitHub login, so every comment, review, and review
@@ -29,9 +29,8 @@ and stop.
 When the prompt names a pull request instead of an issue, its session is gone and the
 pull request needs an owner.
 
-1. Post the comment `<!-- merit-dispatch: {"takenAt": "<now, ISO 8601 UTC>"} -->`, then
-   a blank line and the footer, on the pull request. The marker reserves the pull
-   request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover starts meanwhile; it
+1. The check's `take-pr` already posted the takeover marker, which reserves the pull
+   request for `DISPATCH_TIMEOUT_HOURS` so no second takeover starts meanwhile. It
    does not answer anything, so reply or push before it expires.
 2. Check out the pull request's branch (`headRefName`), read its linked issue with
    `queue.ts issue <n>`, `verifications/<pr>.md`, and its failing checks and unanswered
@@ -40,8 +39,10 @@ pull request needs an owner.
 
 ## Evidence
 
-Read the issue with `queue.ts issue <n>`. Its marker names the evidence. Note its
-`dispatchedAt`, the time of the dispatch that holds the issue, which is this session's.
+Read the issue with `queue.ts issue <n>`. Its marker names the evidence. The
+`dispatchedAt` in your prompt is this session's dispatch; if the issue's `dispatchedAt`
+is already a different one, your dispatch expired and the issue went to another
+session: stop without building. Use the prompt's value, never the one you read, below.
 
 - **A failing-test evidence branch and commit:** `git fetch origin <branch> && git cherry-pick <commit>`
   before anything else, on the session's branch. That branch, with the evidence
@@ -49,6 +50,10 @@ Read the issue with `queue.ts issue <n>`. Its marker names the evidence. Note it
   which would drop the commit. The test must fail before the fix and pass after it;
   show both runs, and give the builder the failing test's path and the command that
   runs it.
+- **A surviving mutation** (a test-gap proposal): apply the cited mutation and show the
+  suite still passes, then show the new test fails on it and passes without it.
+- **A command** (for example a docs proposal): run the cited command and show its
+  current result, then show the expected result after the change.
 - **No evidence** (a maintainer issue): reproduce the problem first, as
   [fix-bug](../skills/fix-bug/SKILL.md) does. When it cannot be reproduced, escalate
   instead of building.
@@ -62,10 +67,10 @@ ownership check in [Open](#open) step 1 first, before anything that opens one.
 
 ## Open
 
-1. Run `queue.ts issue <n>` again. If its `dispatchedAt` is not the one you noted, or
+1. Run `queue.ts issue <n>` again. If its `dispatchedAt` is not the one in your prompt, or
    the issue is closed or lost `agent:in-progress`, your dispatch expired and the issue
    was released or went to another session: stop without opening a pull request.
-2. `vpx tooling/agents/queue.ts open-pr --title "<type>(<scope>): <summary>" --head "$(git branch --show-current)" --body-file <path> --dispatched-at "<dispatchedAt you noted>"`.
+2. `vpx tooling/agents/queue.ts open-pr --title "<type>(<scope>): <summary>" --head "$(git branch --show-current)" --body-file <path> --dispatched-at "<dispatchedAt from your prompt>"`.
    It labels the pull request `agent:pr` and, from its actual diff, `agent:skim` or
    `agent:read`; it refuses a body without `Closes #<issue>` and a diff that edits an
    applied migration. Before creating a pull request it repeats the ownership check and
@@ -85,10 +90,13 @@ threads and reply to them with the GitHub tools you have.
 - **Fix** valid CI failures and review findings, run the smallest covering checks per
   the [verification guide](../../docs/guides/verification.md), update
   `verifications/<pr>.md`, and commit. Then, before each push, run the same
-  `queue.ts open-pr` command again with the same title and body arguments. It reuses
-  the open pull request and creates nothing new, swaps `agent:skim` and `agent:read`
-  to what the diff you are about to push earns, and so the labels are right before CI
-  reads them. Then push.
+  `queue.ts open-pr` command again with the same title and body arguments but
+  **without** `--dispatched-at`. It reuses the open pull request, swaps `agent:skim`
+  and `agent:read` to what the local branch you are about to push earns (its own
+  `verifications/<pr>.md` does not count), and so the labels are right before CI reads
+  them. Without `--dispatched-at` it never creates a pull request: if it refuses
+  because no open pull request matches, the maintainer closed it, so follow
+  [On close without merge](#on-close-without-merge). Then push.
 - **Reject** a finding only with a concrete citation from the brief, a guide, or a
   precedent, reply with it, and record it under `## Dismissed review findings`.
 - **Escalate** with `queue.ts escalate <pr> --reason "<reason>"` when a fix would

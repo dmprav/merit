@@ -26,7 +26,8 @@ added claims, leases, and REST workarounds that produced defects of their own.
 
 ## Review the result, not the proposal
 
-Agent work goes straight from evidence to a draft pull request. The maintainer's
+Agent work goes straight from evidence to a pull request, opened ready for review
+because REST cannot mark a draft ready; its verification record follows in the next push. The maintainer's
 review moves to the diff, the Review Packet, and its screenshots. Pull requests
 carry `agent:skim` when they change only docs, or only tests in one slice, without
 touching protected paths or extending a mechanism; everything else carries
