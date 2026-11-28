@@ -411,8 +411,18 @@ describe("gh credentials", () => {
 });
 
 /** Answers issue requests like GitHub REST: list pages, comment pages, one issue, or a created issue. */
+const STATE_COMMENT = {
+  id: 9001,
+  body: "cursor",
+  author_association: "MEMBER",
+  created_at: "2026-11-28T10:00:00Z",
+};
+
 const respondToIssueRequests = (args: readonly string[]): unknown => {
   const endpoint = endpointOf(args);
+  if (endpoint.startsWith("repos/dmprav/merit/issues/219/comments")) {
+    return args.includes("POST") ? STATE_COMMENT : [[STATE_COMMENT]];
+  }
   if (endpoint.includes("/comments?")) {
     return [[{ body: "Not now.", author_association: "OWNER" }]];
   }
@@ -441,10 +451,13 @@ describe("GitHub issue client", () => {
 
     client.listIssues({ state: "closed", label: AGENT_LABELS.wontfix, withComments: true });
     client.viewIssue(219);
-    client.editIssueBody(219, "state");
+    client.listComments(219);
+    client.createComment(219, "state");
+    client.updateComment(9001, "state");
+    client.deleteComment(9001);
     client.createIssue({ title: "T", body: "B", labels: [AGENT_LABELS.ready] });
 
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(8);
     for (const args of calls) {
       expect(args.slice(0, 3)).toEqual(["api", "--hostname", "github.com"]);
       expect(endpointOf(args)).toMatch(/^repos\/dmprav\/merit\//);
@@ -499,7 +512,7 @@ describe("GitHub issue client", () => {
     ]);
   });
 
-  test("reads and rewrites the scout state issue with GET and PATCH", () => {
+  test("reads the scout state issue with GET", () => {
     const { calls, exec } = fakeGh(respondToIssueRequests);
     const client = createGitHubIssueClient({ repoRoot: "/repo", repo, exec });
 
@@ -509,19 +522,60 @@ describe("GitHub issue client", () => {
       title: "chore: agent scout state",
       body: "state",
     });
-    client.editIssueBody(219, "next = state");
+    expect(calls).toEqual([["api", "--hostname", "github.com", "repos/dmprav/merit/issues/219"]]);
+  });
+
+  test("lists, creates, and edits comments by id without touching the issue or other comments", () => {
+    const { calls, exec } = fakeGh(respondToIssueRequests);
+    const client = createGitHubIssueClient({ repoRoot: "/repo", repo, exec });
+    const comment = {
+      id: 9001,
+      body: "cursor",
+      authorAssociation: "MEMBER",
+      createdAt: "2026-11-28T10:00:00Z",
+    };
+
+    expect(client.listComments(219)).toEqual([comment]);
+    expect(client.createComment(219, "next = cursor")).toEqual(comment);
+    client.updateComment(9001, "next = cursor");
+    client.deleteComment(9001);
 
     expect(calls).toEqual([
-      ["api", "--hostname", "github.com", "repos/dmprav/merit/issues/219"],
       [
         "api",
         "--hostname",
         "github.com",
-        "repos/dmprav/merit/issues/219",
+        "--paginate",
+        "--slurp",
+        "repos/dmprav/merit/issues/219/comments?per_page=100",
+      ],
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/issues/219/comments",
+        "-X",
+        "POST",
+        "-f",
+        "body=next = cursor",
+      ],
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/issues/comments/9001",
         "-X",
         "PATCH",
         "-f",
-        "body=next = state",
+        "body=next = cursor",
+      ],
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/issues/comments/9001",
+        "-X",
+        "DELETE",
       ],
     ]);
   });

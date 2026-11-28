@@ -184,6 +184,11 @@ const restCommentSchema = z.object({
   author_association: z.string().default(""),
 });
 
+const restIssueCommentSchema = restCommentSchema.extend({
+  id: z.number(),
+  created_at: z.string(),
+});
+
 const restIssueSchema = z.object({
   number: z.number(),
   state: z.string(),
@@ -296,7 +301,11 @@ type RestContext = {
   /** Fetches every page of `endpoint`, validating each page against `pageSchema`. */
   paginate: <T extends z.ZodType>(endpoint: string, pageSchema: T) => z.output<T>[];
   /** Sends `fields` as `-f` form fields to `endpoint` with the given method. */
-  send: (method: "POST" | "PATCH", endpoint: string, fields?: readonly string[]) => unknown;
+  send: (
+    method: "POST" | "PATCH" | "DELETE",
+    endpoint: string,
+    fields?: readonly string[],
+  ) => unknown;
 };
 
 const createRestContext = (resolveRepo: () => RepoIdentity, exec: GhExec): RestContext => {
@@ -489,6 +498,21 @@ export type IssueListItem = {
   comments: IssueCommentRecord[];
 };
 
+/** An issue comment with the identity and creation time that editing and ordering need. */
+export type IssueComment = {
+  id: number;
+  body: string;
+  authorAssociation: string;
+  createdAt: string;
+};
+
+const toIssueComment = (comment: z.output<typeof restIssueCommentSchema>): IssueComment => ({
+  id: comment.id,
+  body: comment.body ?? "",
+  authorAssociation: comment.author_association,
+  createdAt: comment.created_at,
+});
+
 export type IssueListQuery = {
   state: IssueState;
   label?: AgentLabel;
@@ -569,8 +593,30 @@ export const createGitHubIssueClient = (options: ClientOptions) => {
       };
     },
 
-    editIssueBody: (number: number, body: string) => {
-      context.send("PATCH", context.endpoint(`issues/${number}`), [`body=${body}`]);
+    /** Lists every comment on an issue or pull request, oldest first. */
+    listComments: (number: number): IssueComment[] =>
+      context
+        .paginate(
+          context.endpoint(`issues/${number}/comments?per_page=${REST_PAGE_SIZE}`),
+          z.array(restIssueCommentSchema),
+        )
+        .flat()
+        .map(toIssueComment),
+
+    createComment: (number: number, body: string): IssueComment =>
+      toIssueComment(
+        restIssueCommentSchema.parse(
+          context.send("POST", context.endpoint(`issues/${number}/comments`), [`body=${body}`]),
+        ),
+      ),
+
+    /** Edits one comment by id; unlike an issue body edit, it touches no other comment. */
+    updateComment: (commentId: number, body: string) => {
+      context.send("PATCH", context.endpoint(`issues/comments/${commentId}`), [`body=${body}`]);
+    },
+
+    deleteComment: (commentId: number) => {
+      context.send("DELETE", context.endpoint(`issues/comments/${commentId}`));
     },
 
     createIssue: (issue: { title: string; body: string; labels: readonly string[] }): string =>
