@@ -294,11 +294,17 @@ describe("stopProcessGroup", () => {
   it.skipIf(process.platform !== "linux")(
     "treats a group whose only member is an unreaped zombie as stopped",
     async () => {
-      // The inner shell starts a member that exits at once, then becomes a session leader
-      // outside the group that never reaps it, so the member stays in the group as a zombie.
+      // The inner shell starts a member, then becomes a session leader outside the group that
+      // never reaps it, so the member stays in the group as a zombie. The member exits only once
+      // the shell has been replaced: a shell reaps a child that exits before its `exec`, and a
+      // loaded runner can hold the shell back that long.
+      const innerShell = [
+        "read -r shell < /proc/$$/comm",
+        'while read -r name < /proc/$$/comm && [ "$name" = "$shell" ]; do :; done & exec setsid sleep 30',
+      ].join("; ");
       const managed = spawnManagedProcess(
         "sh",
-        ["-c", 'sh -c "sleep 0 & exec setsid sleep 30" & wait'],
+        ["-c", `sh -c '${innerShell}' & wait`],
         unannounced,
       );
       const pgid = managed.child.pid!;
