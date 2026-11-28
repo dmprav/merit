@@ -1,11 +1,16 @@
 import type { GrantOutcome, ServerAnalytics } from "@merit/analytics/server";
-import { createApplicationsService } from "@merit/applications/server";
+import {
+  applicationPdfUploadAccess,
+  createApplicationsService,
+  readManagerApplicationPdf,
+  registerApplicationPdf,
+} from "@merit/applications/server";
 import {
   contactApplicationWork,
   roundHasApplications,
 } from "@merit/applications/server/integrations";
 import { createContactService } from "@merit/contacts/server";
-import type { Database } from "@merit/db";
+import type { Database, DatabaseRunner } from "@merit/db";
 import { createDecisionsService } from "@merit/decisions/server";
 import { applicationDecisionWork, roundCommitments } from "@merit/decisions/server/integrations";
 import { renderReviewerEmail } from "@merit/emails/reviewer";
@@ -18,7 +23,7 @@ import { createRecommendationsService } from "@merit/recommendations/server";
 import { applicationRecommendationWork } from "@merit/recommendations/server/integrations";
 import type { ReviewerMessage } from "@merit/reviews/api";
 import type { AiReviewer } from "@merit/reviews/domain";
-import { createReviewService } from "@merit/reviews/server";
+import { createReviewService, readReviewerApplicationPdf } from "@merit/reviews/server";
 import {
   createReviewerService,
   type ReviewerDelivery,
@@ -80,6 +85,21 @@ export const reviewerMessageDelivery = ({
     new URL(productLinks.application(slug, id, { tab: "reviews" }), invitationOrigin).href,
   send: async (message: ReviewerMessage) =>
     sendEmail({ id: message.id, to: message.to, ...(await renderReviewerEmail(message)) }),
+});
+
+const query =
+  <Args extends unknown[], T>(
+    database: DatabaseRunner,
+    operation: (db: Database, ...args: Args) => Promise<T>,
+  ) =>
+  (...args: Args) =>
+    database((db) => operation(db, ...args));
+
+export const createPdfRepository = (database: DatabaseRunner) => ({
+  uploadAccess: query(database, applicationPdfUploadAccess),
+  register: query(database, registerApplicationPdf),
+  forManager: query(database, readManagerApplicationPdf),
+  forReviewer: query(database, readReviewerApplicationPdf),
 });
 
 type Observe = (event: GrantOutcome["event"]) => WorkspaceChangeObserver | undefined;
@@ -223,3 +243,34 @@ export const createApplicationServices = (dependencies: Dependencies) => {
     organizations,
   };
 };
+
+/** The identity of surfaces that only read workspaces and members, never provision or invite. */
+export const toolIdentity: OrganizationIdentity = {
+  isOperator: async () => false,
+  verifiedEmails: async () => [],
+  displayName: async () => null,
+};
+
+/**
+ * The operations the MCP and assistant tools run, selected from the application services.
+ * `linkBase` is the URL that product links, such as a workspace home, resolve against.
+ */
+export const toolOperations = (
+  services: ReturnType<typeof createApplicationServices>,
+  { linkBase }: { linkBase: string },
+) => ({
+  rounds: services.rounds,
+  applications: services.applications,
+  reviews: services.reviews,
+  reviewer: services.reviewer,
+  recommendations: services.recommendations,
+  decisions: services.decisions,
+  grantmaking: services.grantmaking,
+  contacts: services.contacts,
+  organizations: {
+    workspacesPage: services.organizations.workspacesPage,
+    membersPage: services.organizations.membersPage,
+    workspaceHomeUrl: (workspace: Parameters<typeof productLinks.workspaceHome>[0]) =>
+      new URL(productLinks.workspaceHome(workspace), linkBase).href,
+  },
+});

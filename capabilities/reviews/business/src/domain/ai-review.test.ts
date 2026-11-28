@@ -91,6 +91,15 @@ it("sends only the material version and the criteria, never anything else about 
   expect(JSON.stringify(input)).not.toContain("Hidden evidence passage");
 });
 
+it("sends no attached PDF, nor a filename, because the model reads only the entered fields", () => {
+  const withPdfs = aiReviewInput(
+    { ...material, pdfs: [{ id: "pdf-1", name: "Budget-SECRET.pdf" }] },
+    criteria,
+  );
+  expect(withPdfs).toEqual(input);
+  expect(JSON.stringify(withPdfs)).not.toContain("SECRET");
+});
+
 it("accepts verbatim quotes after collapsing whitespace and ignoring case", () => {
   const reply = {
     ...output,

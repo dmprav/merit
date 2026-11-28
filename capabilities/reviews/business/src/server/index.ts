@@ -13,3 +13,4 @@ export {
 } from "./commands/reviewer-delivery";
 export { runAiReview } from "./commands/ai-reviews";
 export { readApplicationAiReviews } from "./queries/ai-reviews";
+export { readReviewerApplicationPdf } from "./queries/reviewer";

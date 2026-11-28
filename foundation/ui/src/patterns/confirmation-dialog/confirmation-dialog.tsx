@@ -14,8 +14,6 @@ type ConfirmationDialogProps = {
   description: string;
   /** Supporting consequences shown between the summary and confirmation actions. */
   children?: ReactNode;
-  /** Defaults to the shared “Close dialog” message. */
-  closeLabel?: string;
   cancelLabel: string;
   confirmLabel: string;
   pendingLabel?: string;
@@ -38,7 +36,6 @@ export const ConfirmationDialog = ({
   title,
   description,
   children,
-  closeLabel,
   cancelLabel,
   confirmLabel,
   pendingLabel,
@@ -57,7 +54,6 @@ export const ConfirmationDialog = ({
       frame="center"
       width="narrow"
       title={title}
-      closeLabel={closeLabel}
       trigger={trigger}
       isOpen={isOpen}
       onOpenChange={onOpenChange}

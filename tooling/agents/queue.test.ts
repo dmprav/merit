@@ -872,6 +872,7 @@ const fakeIssueThread = (
       posted.push(body);
       onPost(comments);
       comments.push({ authorAssociation: "MEMBER", body });
+      return undefined;
     },
   };
   return { client, posted };

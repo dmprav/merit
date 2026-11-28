@@ -49,6 +49,25 @@ CREATE TABLE "application_creation_receipts" (
 	CONSTRAINT "application_creation_receipts_organization_id_request_id_pk" PRIMARY KEY("organization_id","request_id")
 );
 --> statement-breakpoint
+CREATE TABLE "application_pdfs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" text NOT NULL,
+	"round_id" text NOT NULL,
+	"case_id" text,
+	"uploader_id" text NOT NULL,
+	"filename" text NOT NULL,
+	"object_key" text NOT NULL,
+	"byte_length" integer NOT NULL,
+	"sha256" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"attached_at" timestamp with time zone,
+	CONSTRAINT "application_pdfs_object_key_unique" UNIQUE("object_key"),
+	CONSTRAINT "application_pdfs_filename_check" CHECK (length(btrim("application_pdfs"."filename")) BETWEEN 1 AND 255),
+	CONSTRAINT "application_pdfs_size_check" CHECK ("application_pdfs"."byte_length" BETWEEN 1 AND 25000000),
+	CONSTRAINT "application_pdfs_digest_check" CHECK ("application_pdfs"."sha256" ~ '^[a-f0-9]{64}$'),
+	CONSTRAINT "application_pdfs_attachment_check" CHECK ("application_pdfs"."attached_at" IS NULL OR "application_pdfs"."case_id" IS NOT NULL)
+);
+--> statement-breakpoint
 CREATE TABLE "material_draft_answers" (
 	"case_id" text NOT NULL,
 	"position" integer NOT NULL,
@@ -67,12 +86,14 @@ CREATE TABLE "material_drafts" (
 	"title" text NOT NULL,
 	"applicant" text NOT NULL,
 	"project_period" text,
+	"pdfs" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"requested" text NOT NULL,
 	"reason" text NOT NULL,
 	"revision" integer NOT NULL,
 	CONSTRAINT "material_drafts_base_material_version_check" CHECK ("material_drafts"."base_material_version" > 0),
 	CONSTRAINT "material_drafts_kind_check" CHECK ("material_drafts"."kind" IN ('correction', 'revision')),
-	CONSTRAINT "material_drafts_revision_check" CHECK ("material_drafts"."revision" >= 0)
+	CONSTRAINT "material_drafts_revision_check" CHECK ("material_drafts"."revision" >= 0),
+	CONSTRAINT "material_drafts_pdfs_check" CHECK (jsonb_typeof("material_drafts"."pdfs") = 'array' AND jsonb_array_length("material_drafts"."pdfs") <= 5)
 );
 --> statement-breakpoint
 CREATE TABLE "material_version_answers" (
@@ -108,6 +129,7 @@ CREATE TABLE "material_versions" (
 	"applicant_organization" text,
 	"submitted_on" date,
 	"project_period" text,
+	"pdfs" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"change_kind" text NOT NULL,
 	"source_kind" text DEFAULT 'recorded_external' NOT NULL,
 	"reason" text,
@@ -118,7 +140,8 @@ CREATE TABLE "material_versions" (
 	CONSTRAINT "material_requested_check" CHECK (("material_versions"."requested_minor_units" IS NULL) = ("material_versions"."requested_currency" IS NULL) AND ("material_versions"."requested_minor_units" IS NULL OR ("material_versions"."requested_minor_units" >= 0 AND "material_versions"."requested_currency" = 'EUR'))),
 	CONSTRAINT "material_submission_check" CHECK (("material_versions"."submission_version" IS NULL AND "material_versions"."applicant_organization" IS NULL AND "material_versions"."submitted_on" IS NULL AND "material_versions"."project_period" IS NULL) OR ("material_versions"."submission_version" IS NOT NULL AND "material_versions"."submission_version" > 0)),
 	CONSTRAINT "material_versions_change_kind_check" CHECK ("material_versions"."change_kind" IN ('initial', 'recorded', 'save_content', 'correction', 'revision')),
-	CONSTRAINT "material_source_kind_check" CHECK ("material_versions"."source_kind" IN ('recorded_external', 'fictional_example'))
+	CONSTRAINT "material_source_kind_check" CHECK ("material_versions"."source_kind" IN ('recorded_external', 'fictional_example')),
+	CONSTRAINT "material_versions_pdfs_check" CHECK (jsonb_typeof("material_versions"."pdfs") = 'array' AND jsonb_array_length("material_versions"."pdfs") <= 5)
 );
 --> statement-breakpoint
 CREATE TABLE "audit_events" (
@@ -624,6 +647,9 @@ ALTER TABLE "application_cases" ADD CONSTRAINT "application_cases_organization_i
 ALTER TABLE "application_cases" ADD CONSTRAINT "application_cases_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_cases" ADD CONSTRAINT "application_cases_organization_id_contact_id_contacts_organization_id_id_fk" FOREIGN KEY ("organization_id","contact_id") REFERENCES "public"."contacts"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "application_creation_receipts" ADD CONSTRAINT "application_creation_receipts_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_uploader_id_app_users_id_fk" FOREIGN KEY ("uploader_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "application_pdfs" ADD CONSTRAINT "application_pdfs_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "material_draft_answers" ADD CONSTRAINT "material_draft_answers_case_id_material_drafts_case_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."material_drafts"("case_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "material_drafts" ADD CONSTRAINT "material_drafts_case_id_application_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."application_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "material_drafts" ADD CONSTRAINT "material_drafts_case_id_base_material_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","base_material_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -682,6 +708,9 @@ ALTER TABLE "round_creation_receipts" ADD CONSTRAINT "round_creation_receipts_or
 ALTER TABLE "guest_sessions" ADD CONSTRAINT "guest_sessions_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "application_cases_contact_idx" ON "application_cases" USING btree ("organization_id","contact_id");--> statement-breakpoint
 CREATE INDEX "application_cases_current_material_idx" ON "application_cases" USING btree ("id","material_version");--> statement-breakpoint
+CREATE INDEX "application_pdfs_round_idx" ON "application_pdfs" USING btree ("organization_id","round_id");--> statement-breakpoint
+CREATE INDEX "application_pdfs_case_idx" ON "application_pdfs" USING btree ("organization_id","case_id");--> statement-breakpoint
+CREATE INDEX "application_pdfs_uploader_idx" ON "application_pdfs" USING btree ("uploader_id");--> statement-breakpoint
 CREATE INDEX "material_drafts_base_material_idx" ON "material_drafts" USING btree ("case_id","base_material_version");--> statement-breakpoint
 CREATE INDEX "material_versions_recorded_by_idx" ON "material_versions" USING btree ("recorded_by_user_id");--> statement-breakpoint
 CREATE INDEX "audit_events_workspace_time_idx" ON "audit_events" USING btree ("organization_id","recorded_at","id");--> statement-breakpoint
@@ -905,6 +934,14 @@ BEGIN
       ((SELECT merit_scope()->>''kind'') IN (''workspace'', ''assignment'') AND %s)', entry.name, entry.predicate);
   END LOOP;
 END $policies$;
+--> statement-breakpoint
+ALTER TABLE application_pdfs ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY workspace_read ON application_pdfs FOR SELECT USING
+  (organization_id IN (SELECT merit_workspace_ids()));
+--> statement-breakpoint
+CREATE POLICY workspace_write ON application_pdfs FOR ALL USING
+  ((SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids()));
 --> statement-breakpoint
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 CREATE POLICY organization_access ON organizations USING

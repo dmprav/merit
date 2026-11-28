@@ -66,7 +66,9 @@ workspace consent enable an
 of an application. It is a single request rather than a conversation: the server
 asks Chat Completions for a strict JSON schema reply (`response_format` with
 `json_schema` and `strict: true`), with provider storage disabled and a 90 second
-limit. The business package validates the reply with Zod, and every cited quote
+limit. The request carries only the entered fields (title, applicant, requested amount, project
+period, submitted date and answers) and the criteria; attached PDFs and their filenames are
+not sent, so a review never reads or cites them. The business package validates the reply with Zod, and every cited quote
 must appear in the field it names, before anything is saved. Any provider error,
 timeout, malformed reply or unverifiable citation saves nothing.
 
@@ -123,7 +125,7 @@ that succeeded.
 Recovery looks for the saved run under the application's case lock, as saving does, and
 reads only that run. Both orders of a stopped action's claim settling and its review
 committing end the same way: if the review exists the action is succeeded, even when its
-claim was settled as stopped first. Background reconciliation also wakes a stopped
+claim was settled first, as stopped or as failed on expiry while its retry was still on offer. Background reconciliation also wakes a stopped
 conversation whose stopped action still holds a claim, so a claim that lapses after the
 workflow gave up (for example during a database outage) is still settled by looking for
 the review; the provider is never run again.

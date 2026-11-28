@@ -109,7 +109,9 @@ status, and never changes round allocation or budget totals. It contains:
 Merit AI receives only the application's current material version (title,
 applicant, requested amount, project period, submitted date and submitted answers) and the round's
 criteria. It never receives assessments, recommendations, staff summaries or
-manager notes, contacts, or other applications. Each of those fields can be cited,
+manager notes, contacts, or other applications. Attached PDFs are not sent: the
+model reads the entered fields only, so it neither reads nor cites a PDF, and its filenames
+are not sent either. Each of those fields can be cited,
 and every quotation must appear in the field it cites; a review with an unverifiable citation is rejected.
 
 Runs happen only on request through the web or the `run_ai_review` MCP tool,

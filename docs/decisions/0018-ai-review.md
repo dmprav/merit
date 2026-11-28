@@ -83,7 +83,9 @@ binds the application and criteria versions it showed, and the run refuses with
 `conflict` when either has changed. A claim that lapses first looks for a review
 saved under the action's run identity and records it, for a stopped action too;
 only without one is a running action
-reported as a failed action, never run again automatically. See
+reported as a failed action, never run again automatically. If that run's review
+commits afterwards, the stopped or failed action is recorded as succeeded, unless its retry
+was taken up first. See
 [slow tools](../guides/merit-ai.md#slow-tools-run-outside-the-conversation-lock).
 
 ## Consent and availability
