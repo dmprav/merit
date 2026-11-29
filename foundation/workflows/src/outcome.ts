@@ -1,12 +1,18 @@
 export type OutcomeWait = {
   /** How long a request waits for the first outcome. */
   timeoutMs: number;
-  /** Pause between reads. */
+  /** Initial pause between reads. */
   intervalMs: number;
+  /** Pauses double up to this limit. Omit to keep a fixed interval. */
+  maxIntervalMs?: number;
 };
 
 /** A request waits about five seconds for the first outcome of the work it started. */
-export const defaultOutcomeWait: OutcomeWait = { timeoutMs: 5000, intervalMs: 100 };
+export const defaultOutcomeWait: OutcomeWait = {
+  timeoutMs: 5000,
+  intervalMs: 100,
+  maxIntervalMs: 500,
+};
 
 const expired = Symbol("expired");
 
@@ -42,9 +48,10 @@ const readWithin = async <T>(read: () => Promise<T>, remainingMs: number) => {
  */
 export const waitForOutcome = async <T>(
   read: () => Promise<T | undefined>,
-  { timeoutMs, intervalMs }: OutcomeWait = defaultOutcomeWait,
+  { timeoutMs, intervalMs, maxIntervalMs = intervalMs }: OutcomeWait = defaultOutcomeWait,
 ): Promise<T | undefined> => {
   const deadline = Date.now() + timeoutMs;
+  let pauseMs = Math.min(intervalMs, maxIntervalMs);
   // The one read a caller that asked not to wait still gets; every later read needs time left.
   let value = await readWithin(read, timeoutMs);
   for (;;) {
@@ -54,7 +61,8 @@ export const waitForOutcome = async <T>(
     if (value === expired || deadline - Date.now() <= 0) {
       return undefined;
     }
-    await pause(Math.min(intervalMs, deadline - Date.now()));
+    await pause(Math.min(pauseMs, deadline - Date.now()));
+    pauseMs = Math.min(pauseMs * 2, maxIntervalMs);
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
       return undefined;
