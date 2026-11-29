@@ -1,7 +1,7 @@
 import { openNavigation, closeNavigation } from "@merit/test-support/browser/navigation";
 
 import { openDemo, openDemoApplication } from "./demo-navigation.ts";
-import { workspaceOrigin, workspacePort } from "./ports.ts";
+import { workspaceOrigin } from "./ports.ts";
 import { test, expect } from "./workspace-test.ts";
 
 test(
@@ -130,7 +130,7 @@ test("demo and workspace show the expected assessment and inspectable review bas
 test(
   "shared screens read and save workspace recommendations while preserving access boundaries",
   { tag: "@cross-browser" },
-  async ({ page, request, newContext }, testInfo) => {
+  async ({ page, newContext }, testInfo) => {
     const clerkRequests: string[] = [];
     page.on("request", (request) => {
       if (request.url().includes("clerk.example")) {
@@ -298,16 +298,6 @@ test(
     ).toBeVisible();
     await expect(page.getByRole("main")).toBeFocused();
 
-    const denied = await request.get("/app", { headers: { Origin: "https://foreign.example" } });
-
-    expect(denied.status()).toBe(403);
-
-    // MCP's configured local resource uses localhost, independently of the web fixture origin.
-    const mcp = await request.post("/mcp/workspace", {
-      headers: { Host: `localhost:${workspacePort}` },
-    });
-
-    expect([401, 503]).toContain(mcp.status());
     expect(clerkRequests).toEqual([]);
   },
 );

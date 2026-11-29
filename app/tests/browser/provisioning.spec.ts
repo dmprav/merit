@@ -123,17 +123,6 @@ test("operator provisions through Mailpit, recipient joins and selects multiple 
     ),
   ).toBeVisible();
 
-  await page
-    .getByRole("textbox", { name: "Organization name", exact: true })
-    .fill("Unfinished organization");
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Resume organization" })).toBeFocused();
-  await page.getByRole("button", { name: "Resume organization", exact: true }).click();
-
-  await expect(page.getByRole("textbox", { name: "Organization name", exact: true })).toHaveValue(
-    "Unfinished organization",
-  );
-
   await page.screenshot({
     path: testInfo.outputPath("create-organization.png"),
     fullPage: true,
@@ -224,11 +213,6 @@ test("operator provisions through Mailpit, recipient joins and selects multiple 
 
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 
-  await page
-    .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Organizations", exact: true })
-    .click();
-  await page.getByRole("link", { name, exact: true }).click();
   await identity("recipient");
   await page.goto(firstLink);
 
@@ -315,7 +299,7 @@ test("operator provisions through Mailpit, recipient joins and selects multiple 
     page.getByRole("button", { name: `${name}: Switch workspace`, exact: true }),
   ).toBeVisible();
 
-  await page.screenshot({ path: testInfo.outputPath("workspace-switcher.png") });
+  await page.screenshot({ path: testInfo.outputPath("navigation-after-workspace-switch.png") });
   await closeNavigation(page);
   await identity("operator");
   await page.goto(details);

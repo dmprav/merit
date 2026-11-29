@@ -78,3 +78,10 @@ test("development tools switch local identities across the site, admin app and w
 
   await expect(panel).not.toBeVisible();
 });
+
+test("documentation exposes development tools", { tag: "@cross-browser" }, async ({ page }) => {
+  await page.goto("/docs");
+  await expect(
+    page.getByRole("button", { name: "Open TanStack Devtools", exact: true }),
+  ).toBeVisible();
+});
