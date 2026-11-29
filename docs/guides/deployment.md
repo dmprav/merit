@@ -120,7 +120,8 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
 - **A Temporal service** reachable from both the web server and the worker. Set
   `TEMPORAL_ADDRESS` (`host:port` of the frontend) and `TEMPORAL_NAMESPACE` for the namespace
   that holds Merit's workflows. Any address other than loopback (`localhost`, `127.0.0.1`, or
-  `[::1]`) uses TLS with the system trust store. A hosted service also needs `TEMPORAL_API_KEY`.
+  `[::1]`) uses TLS with the system trust store. An API key, CA, or client certificate forces
+  TLS even on loopback. A hosted service also needs `TEMPORAL_API_KEY`.
   A private CA is `TEMPORAL_TLS_CA` (PEM, replacing the system roots). Mutual TLS is
   `TEMPORAL_TLS_CERT` and `TEMPORAL_TLS_KEY`, and is not combined with the API key. Set
   `TEMPORAL_ALLOW_INSECURE=1` only when the frontend cannot speak TLS and is unreachable except

@@ -30,7 +30,8 @@ with `openssl rand -base64 32`.
 
 A loopback address (`localhost`, `127.0.0.1`, or `[::1]`) connects in plaintext, which
 is the Compose development server. Every other address uses TLS with the system trust
-store. An API key forces TLS even on loopback. `TEMPORAL_TLS_CA` replaces that trust
+store. An API key, a CA, or a client certificate forces TLS even on loopback, so those
+bytes never travel in the clear. `TEMPORAL_TLS_CA` replaces that trust
 store; it does not add to it. `TEMPORAL_TLS_CERT` and `TEMPORAL_TLS_KEY` are PEM text
 (a `\n` escape is accepted) and must be set together. An API key and a client
 certificate are alternative credentials, so setting both fails. `TEMPORAL_ALLOW_INSECURE=1`

@@ -173,6 +173,65 @@ describe("deployed configuration", () => {
     });
   });
 
+  it("keeps a CA or client certificate on a loopback connection", () => {
+    const withCa = readTemporalConfig({ TEMPORAL_TLS_CA: certificate }, { local: true });
+    if (withCa.tls === true || withCa.tls === false) {
+      throw new Error("Expected TLS material.");
+    }
+    expect(pemText(withCa.tls)).toEqual({
+      ca: normalizedCertificate,
+      cert: undefined,
+      key: undefined,
+    });
+
+    const withClient = readTemporalConfig(
+      { TEMPORAL_TLS_CERT: certificate, TEMPORAL_TLS_KEY: privateKey },
+      { local: true },
+    );
+    if (withClient.tls === true || withClient.tls === false) {
+      throw new Error("Expected TLS material.");
+    }
+    expect(pemText(withClient.tls)).toEqual({
+      ca: undefined,
+      cert: normalizedCertificate,
+      key: "-----BEGIN PRIVATE KEY-----\nQUFBQQ==\n-----END PRIVATE KEY-----",
+    });
+  });
+
+  it("sends a client certificate without a private CA", () => {
+    const config = readTemporalConfig(
+      { ...deployed, TEMPORAL_TLS_CERT: certificate, TEMPORAL_TLS_KEY: privateKey },
+      { local: false },
+    );
+
+    if (config.tls === true || config.tls === false) {
+      throw new Error("Expected TLS material.");
+    }
+    expect(config.apiKey).toBeUndefined();
+    expect(pemText(config.tls)).toEqual({
+      ca: undefined,
+      cert: normalizedCertificate,
+      key: "-----BEGIN PRIVATE KEY-----\nQUFBQQ==\n-----END PRIVATE KEY-----",
+    });
+  });
+
+  it("sends an API key with a private CA", () => {
+    const config = readTemporalConfig(
+      { ...deployed, TEMPORAL_API_KEY: "secret-token", TEMPORAL_TLS_CA: certificate },
+      { local: false },
+    );
+
+    if (config.tls === true || config.tls === false) {
+      throw new Error("Expected TLS material.");
+    }
+    expect(config.apiKey).toBe("secret-token");
+    expect(pemText(config.tls)).toEqual({
+      ca: normalizedCertificate,
+      cert: undefined,
+      key: undefined,
+    });
+  });
+
   it("uses TLS for an API key even on loopback", () => {
     expect(readTemporalConfig({ TEMPORAL_API_KEY: "secret-token" }, { local: true }).tls).toBe(
       true,

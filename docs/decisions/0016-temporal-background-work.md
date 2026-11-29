@@ -74,8 +74,8 @@ the only execution path.
 
 ## Secure the connection
 
-The frontend is reached over TLS except on loopback, which is the Compose development
-server. A hosted service uses an API key with the system trust store. A self-hosted
+The frontend is reached over TLS except a loopback address with no API key and no TLS
+material, which is the Compose development server. A hosted service uses an API key with the system trust store. A self-hosted
 service that uses private certificates supplies a CA and, when it requires mutual TLS,
 a client certificate and key. Those two credentials are not combined.
 
