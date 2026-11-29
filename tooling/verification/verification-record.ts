@@ -255,9 +255,9 @@ const GAP_SECTIONS = ["Could not verify", "Did not verify"] as const;
 const CI_DEFERRAL =
   /\b(?:left|leave|leaving|leaves|deferred|defer)\b[^\n]{0,40}?\b(?:to|for)\s+(?:the\s+)?(?:PR\s+|pull request\s+)?CI\b/iu;
 
-// Match affirmative clauses so references to missing coverage or earlier CI runs stay quiet.
+// Prefer explicit check references and quoted commands over guessing from every use of “runs”.
 const CI_RUNS_CHECK =
-  /(?:^|[.:;,(] |\band )(?:(?:PR )?CI|the pull request workflow) runs (?!(?:only|on|in|without|just|no|neither|none|nothing)\b)\S/iu;
+  /(?:^|[.:;,] |\band )(?:(?:PR )?CI|the pull request workflow) runs (?:`|(?:it|them|the|this|these|those)\b|(?:(?:smoke|unit|integration|browser) )?(?:tests?|checks?|suites?)\b)/iu;
 const VERIFIED_IN_CI = /(?:^|[.:;,] |\b(?:was|were) )verified in PR CI\b/iu;
 
 const MAX_QUOTE_LENGTH = 80;
