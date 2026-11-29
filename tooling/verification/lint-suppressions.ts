@@ -2,6 +2,23 @@ import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
 const SUPPRESSION_COMMENT = /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+|$)(.*)$/s;
 
+// The Playwright rule accepts a literal true when conditional annotations are enabled.
+const noAlwaysSkippedTest = defineRule({
+  meta: {
+    type: "problem",
+    messages: { alwaysSkipped: "Use a project or runtime condition for this annotation." },
+  },
+  createOnce(context) {
+    return {
+      "CallExpression[callee.object.name=/^(test|testInfo)$/][callee.property.name=/^(skip|fixme)$/][arguments.0.raw=true]"(
+        node,
+      ) {
+        context.report({ node, messageId: "alwaysSkipped" });
+      },
+    };
+  },
+});
+
 const hasSuppressionReason = (rest: string) => {
   const separator = rest.indexOf("--");
   if (separator < 0) {
@@ -42,5 +59,8 @@ const requireSuppressionReason = defineRule({
 
 export default definePlugin({
   meta: { name: "merit" },
-  rules: { "require-suppression-reason": requireSuppressionReason },
+  rules: {
+    "require-suppression-reason": requireSuppressionReason,
+    "no-always-skipped-test": noAlwaysSkippedTest,
+  },
 });

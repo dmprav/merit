@@ -22,6 +22,7 @@ export const lint = defineConfig({
     categories: { correctness: "error" },
     jsPlugins: [
       { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
+      { name: "playwright", specifier: "eslint-plugin-playwright" },
       {
         name: "merit",
         specifier: fileURLToPath(new URL("./lint-suppressions.ts", import.meta.url)),
@@ -78,6 +79,16 @@ export const lint = defineConfig({
       "vite-plus/prefer-vite-plus-imports": "error",
     },
     overrides: [
+      {
+        files: ["**/*.spec.ts"],
+        rules: {
+          "merit/no-always-skipped-test": "error",
+          "playwright/no-focused-test": "error",
+          "playwright/no-identical-title": "error",
+          "playwright/no-skipped-test": ["error", { allowConditional: true, disallowFixme: true }],
+          "playwright/no-wait-for-timeout": "error",
+        },
+      },
       {
         files: ["**/*.{jsx,tsx}"],
         rules: {

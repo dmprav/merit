@@ -113,6 +113,34 @@ export { third, fourth, low, high };
 const countedFunction = (lines: number) =>
   `export const count = () => {\nlet value = 0;\n${"value += 1;\n".repeat(lines - 4)}\n// Keep explanatory comments and spacing.\n\nreturn value;\n};\n`;
 
+it("checks focused, disabled, duplicate and timer-based Playwright specs", () => {
+  withSource(
+    "browser.spec.ts",
+    `import { test } from "@merit/test-support/browser";
+test.only("focused", () => {});
+test.skip("disabled", () => {});
+test.fixme("unfinished", () => {});
+test("duplicate", () => {});
+test("duplicate", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Only exercises the desktop layout");
+  test.fixme(true, "Always disabled");
+  await page.waitForTimeout(500);
+});`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+      expect(codes).toContain("merit(no-always-skipped-test)");
+      expect(codes.filter((code) => code.startsWith("playwright(")).sort()).toEqual([
+        "playwright(no-focused-test)",
+        "playwright(no-identical-title)",
+        "playwright(no-skipped-test)",
+        "playwright(no-skipped-test)",
+        "playwright(no-wait-for-timeout)",
+      ]);
+    },
+  );
+}, 30_000);
+
 it.each([
   ["length.ts", 80],
   ["length.js", 80],

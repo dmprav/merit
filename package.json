@@ -20,6 +20,7 @@
     "@vitest/coverage-v8": "catalog:",
     "drizzle-orm": "catalog:",
     "eslint-plugin-boundaries": "catalog:",
+    "eslint-plugin-playwright": "catalog:",
     "fallow": "catalog:",
     "oxc-transform-react": "catalog:",
     "remark": "catalog:",
