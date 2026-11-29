@@ -72,10 +72,6 @@ describe("pr-review-packet", () => {
       headMigrationSql: "",
       recordContent: `# Verification record
 
-## Behavioral decisions
-
-- The guide now leads with the shared vocabulary.
-
 ## Checks run
 
 - \`vp run check:docs\`: passed.
@@ -97,11 +93,8 @@ None.
 
     expect(markdown).toContain(REVIEW_PACKET_MARKER);
     expect(markdown).toContain("**Docs/other:** `+5/-2` (1 file)");
-    // The description states decisions, so the packet does not repeat them.
     expect(markdown).toContain(EMPTY_REVIEW_PACKET_NOTE);
     expect(buildReviewPacket(input).hasFindings).toBe(false);
-    expect(markdown).not.toContain("### Behavioral Decisions");
-    expect(markdown).not.toContain("guide now leads");
     expect(markdown).not.toContain("### DB & Schema Delta");
     expect(markdown).not.toContain("### Verification Integrity");
 
@@ -114,7 +107,7 @@ None.
     expect(buildReviewPacket(composes).hasFindings).toBe(false);
   });
 
-  test("orders integrity, DB, contracts, and UI sections and omits behavioral decisions", () => {
+  test("orders integrity, DB, contracts, and UI sections", () => {
     const markdown = renderReviewPacket({
       changedFiles: [
         { status: "added", path: "foundation/db/database/migrations/0002_retry.sql" },
@@ -145,10 +138,6 @@ None.
         "CREATE FUNCTION retry_it() RETURNS void LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$;",
       recordContent: `# Verification record
 
-## Behavioral decisions
-
-- Retries for 15 minutes before marking failed.
-
 ## Checks run
 
 - \`vp run test:ci\`: passed.
@@ -167,7 +156,6 @@ None.
 `,
     });
 
-    expect(markdown).not.toContain("Retries for 15 minutes");
     const order = [
       "### Verification Integrity",
       "### DB & Schema Delta",

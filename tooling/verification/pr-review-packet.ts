@@ -555,7 +555,6 @@ const reviewPacketBlocks = (input: ReviewPacketInput): string[][] => {
   const recordSections = input.recordContent
     ? extractRecordSections(input.recordContent)
     : new Map<string, string>();
-  // Behavioral decisions stay out: the PR description already states them for readers.
   return [
     renderVerificationIntegritySection(input.changedFiles, input.addedLines, recordSections),
     renderDbSection(input),
