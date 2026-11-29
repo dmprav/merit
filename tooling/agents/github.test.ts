@@ -12,6 +12,7 @@ import {
   createGitHubGitDataClient,
   createGitHubIssueClient,
   createGitHubRestClient,
+  MAX_LISTED_PULL_FILES,
   parseGitHubRemote,
   resolveRepoIdentity,
 } from "./github.ts";
@@ -100,9 +101,10 @@ const restPull = {
   number: 221,
   title: "refactor: tidy",
   body: "Closes #120",
-  draft: false,
-  created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T01:00:00Z",
+  user: { login: "agent" },
+  state: "closed",
+  merged_at: null,
+  closed_at: "2026-01-02T00:00:00Z",
   labels: [{ name: AGENT_LABELS.pr }],
   head: { ref: "claude/issue-120", sha: "abc1234" },
 };
@@ -112,13 +114,49 @@ const openedPull = { number: 221, html_url: "https://github.com/pr/221", head: {
 const respondLikeGitHub = (args: readonly string[]): unknown => {
   const endpoint = endpointOf(args);
   if (endpoint.includes("/check-runs")) {
-    return [{ check_runs: [{ id: 1, name: "verify", status: "completed", conclusion: null }] }];
+    return [
+      {
+        check_runs: [
+          {
+            id: 1,
+            name: "verify",
+            status: "completed",
+            conclusion: null,
+            completed_at: "2026-01-01T01:00:00Z",
+          },
+        ],
+      },
+    ];
   }
   if (endpoint.includes("/status")) {
     return [{ statuses: [{ context: "ci", state: "success" }] }];
   }
-  if (endpoint.includes("/actions/workflows/")) {
-    return { workflow_runs: [{ id: 9, run_attempt: 1, conclusion: "failure" }] };
+  if (endpoint.endsWith("/commits/abc1234")) {
+    return { commit: { committer: { date: "2026-01-01T00:30:00Z" } } };
+  }
+  if (endpoint.includes("/pulls/221/files?")) {
+    return [
+      [
+        { filename: "docs/a.md" },
+        { filename: "docs/new-name.md", previous_filename: "docs/old-name.md" },
+      ],
+    ];
+  }
+  if (endpoint.includes("/pulls/221/reviews?")) {
+    return [
+      [
+        {
+          user: { login: "dev" },
+          author_association: "OWNER",
+          body: "Please change this.",
+          submitted_at: "2026-01-01T02:00:00Z",
+        },
+      ],
+      [{ user: null, body: null, submitted_at: null }],
+    ];
+  }
+  if (endpoint.includes("/pulls?state=open&per_page")) {
+    return [[restPull]];
   }
   if (endpoint.includes("/pulls?state=open")) {
     return [];
@@ -127,12 +165,41 @@ const respondLikeGitHub = (args: readonly string[]): unknown => {
     return endpoint.endsWith("/pulls") ? openedPull : restPull;
   }
   if (endpoint.includes("/pulls/221/comments?")) {
-    return [[]];
+    return [
+      [
+        {
+          id: 5,
+          path: "a.ts",
+          author_association: "NONE",
+          user: { login: "coderabbitai" },
+          body: "Fix",
+          created_at: "2026-01-01T03:00:00Z",
+        },
+      ],
+    ];
   }
   if (endpoint.includes("/comments?")) {
-    return [[{ body: "first", author_association: "MEMBER" }], [{ body: null }]];
+    return [
+      [
+        {
+          id: 11,
+          body: "first",
+          author_association: "MEMBER",
+          created_at: "2026-01-01T04:00:00Z",
+          user: { login: "dmprav", type: "User" },
+        },
+      ],
+      [
+        {
+          id: 12,
+          body: null,
+          created_at: "2026-01-01T05:00:00Z",
+          user: { login: "coderabbitai[bot]", type: "Bot" },
+        },
+      ],
+    ];
   }
-  if (endpoint.includes("/issues?state=open")) {
+  if (endpoint.includes("/issues?state=")) {
     return [[restIssue(120), restIssue(221, { pull_request: {} })]];
   }
   if (endpoint.endsWith("/issues/120")) {
@@ -150,17 +217,20 @@ describe("GitHub REST client", () => {
     client.listOpenIssues(AGENT_LABELS.ready);
     client.listIssueComments(120);
     client.getPull(221);
+    client.listClosedIssues(AGENT_LABELS.pr, "2026-01-01T00:00:00Z");
     client.listReviewComments(221);
+    client.listReviews(221);
+    client.listPullFiles(221);
     client.listCommitChecks("abc1234");
-    client.listWorkflowRuns("verify.yml", "abc1234");
-    client.rerunFailedJobs(9);
+    client.getCommitDate("abc1234");
     client.postIssueComment(120, "hello");
     client.addLabels(221, [AGENT_LABELS.pr]);
+    client.removeLabel(221, AGENT_LABELS.skim);
+    client.closeIssueAsNotPlanned(120);
     client.findOpenPull({ head: "b", base: "main" });
     client.createPull({ title: "t", head: "b", base: "main", body: "x" });
-    client.replyToReviewComment(221, 5, "done");
 
-    expect(calls).toHaveLength(14);
+    expect(calls).toHaveLength(17);
     for (const args of calls) {
       expect(args.slice(0, 3)).toEqual(["api", "--hostname", "github.com"]);
       expect(endpointOf(args)).toMatch(/^repos\/dmprav\/merit\//);
@@ -173,8 +243,14 @@ describe("GitHub REST client", () => {
     const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
 
     expect(client.listIssueComments(120)).toEqual([
-      { body: "first", authorAssociation: "MEMBER" },
-      { body: "", authorAssociation: "" },
+      {
+        id: 11,
+        body: "first",
+        authorAssociation: "MEMBER",
+        createdAt: "2026-01-01T04:00:00Z",
+        isBot: false,
+      },
+      { id: 12, body: "", authorAssociation: "", createdAt: "2026-01-01T05:00:00Z", isBot: true },
     ]);
     expect(calls.at(-1)).toEqual([
       "api",
@@ -200,14 +276,96 @@ describe("GitHub REST client", () => {
     expect(client.getPull(221)).toMatchObject({
       headRefName: "claude/issue-120",
       headSha: "abc1234",
+      state: "closed",
+      mergedAt: null,
+      closedAt: "2026-01-02T00:00:00Z",
     });
     expect(client.listCommitChecks("abc1234")).toEqual({
-      checkRuns: [{ id: 1, name: "verify", status: "completed", conclusion: null }],
+      checkRuns: [
+        {
+          id: 1,
+          name: "verify",
+          status: "completed",
+          conclusion: null,
+          completedAt: "2026-01-01T01:00:00Z",
+        },
+      ],
       statuses: [{ context: "ci", state: "success" }],
     });
-    expect(client.listWorkflowRuns("verify.yml", "abc1234")).toEqual([
-      { id: 9, attempt: 1, conclusion: "failure" },
+    expect(client.getCommitDate("abc1234")).toBe("2026-01-01T00:30:00Z");
+    expect(client.listPullFiles(221)).toEqual([
+      "docs/a.md",
+      "docs/new-name.md",
+      "docs/old-name.md",
     ]);
+    expect(client.listReviews(221)).toEqual([
+      {
+        body: "Please change this.",
+        authorAssociation: "OWNER",
+        submittedAt: "2026-01-01T02:00:00Z",
+      },
+      { body: "", authorAssociation: "", submittedAt: null },
+    ]);
+    expect(client.listReviewComments(221)).toMatchObject([
+      { id: 5, user: { login: "coderabbitai" }, created_at: "2026-01-01T03:00:00Z" },
+    ]);
+  });
+
+  test("reports a pull request's files as unknown once GitHub's listing reaches its cap", () => {
+    const pageOf = (count: number, from: number) =>
+      Array.from({ length: count }, (_, index) => ({ filename: `docs/f${from + index}.md` }));
+
+    const listing = (count: number) =>
+      createGitHubRestClient({
+        repoRoot: "/repo",
+        repo,
+        exec: fakeGh(() =>
+          Array.from({ length: Math.ceil(count / 100) }, (_, page) =>
+            pageOf(Math.min(100, count - page * 100), page * 100),
+          ),
+        ).exec,
+      }).listPullFiles(221);
+
+    expect(MAX_LISTED_PULL_FILES).toBe(3000);
+    expect(listing(MAX_LISTED_PULL_FILES - 1)).toHaveLength(MAX_LISTED_PULL_FILES - 1);
+    expect(listing(MAX_LISTED_PULL_FILES)).toBeNull();
+  });
+
+  test("lists every open pull request, labeled or not", () => {
+    const { calls, exec } = fakeGh(respondLikeGitHub);
+    const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
+
+    expect(client.listOpenPulls().map((pr) => pr.number)).toEqual([221]);
+    expect(endpointOf(calls.at(-1) ?? [])).toBe("repos/dmprav/merit/pulls?state=open&per_page=100");
+  });
+
+  test("treats removing a label the issue no longer has as done, and rethrows other failures", () => {
+    const failWith = (message: string) => () => {
+      throw new Error(message);
+    };
+
+    const remove = (exec: () => string) =>
+      createGitHubRestClient({ repoRoot: "/repo", repo, exec }).removeLabel(
+        120,
+        AGENT_LABELS.inProgress,
+      );
+
+    expect(() => remove(failWith("gh: Label does not exist (HTTP 404)"))).not.toThrow();
+    expect(() => remove(failWith("gh: Server Error (HTTP 500)"))).toThrow("HTTP 500");
+    expect(() => remove(failWith("gh api issues/404/labels: Server Error (HTTP 500)"))).toThrow(
+      "HTTP 500",
+    );
+  });
+
+  test("lists closed issues updated since a time, as a labeled REST query", () => {
+    const { calls, exec } = fakeGh(respondLikeGitHub);
+    const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
+
+    client.listClosedIssues(AGENT_LABELS.pr, "2026-01-01T00:00:00Z");
+
+    expect(endpointOf(calls.at(-1) ?? [])).toBe(
+      "repos/dmprav/merit/issues?state=closed&per_page=100&labels=agent%3Apr&since=2026-01-01T00%3A00%3A00Z",
+    );
   });
 
   test("lists comment ids and authors, posts comments returning their id, and patches by id", () => {
@@ -262,20 +420,20 @@ describe("GitHub REST client", () => {
     ]);
   });
 
-  test("writes comments, labels, reruns, and pull requests as POST form fields", () => {
+  test("writes comments, labels, closures, and pull requests as form fields", () => {
     const { calls, exec } = fakeGh(respondLikeGitHub);
     const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
 
     client.postIssueComment(120, "body with = sign");
     client.addLabels(120, [AGENT_LABELS.needsHuman]);
-    client.rerunFailedJobs(9);
+    client.removeLabel(120, AGENT_LABELS.inProgress);
+    client.closeIssueAsNotPlanned(120);
     expect(client.findOpenPull({ head: "claude/x", base: "main" })).toBeNull();
     expect(client.createPull({ title: "T", head: "claude/x", base: "main", body: "B" })).toEqual({
       number: 221,
       url: "https://github.com/pr/221",
       headRefName: "b",
     });
-    client.replyToReviewComment(221, 5, "fixed");
 
     expect(calls).toEqual([
       [
@@ -302,9 +460,21 @@ describe("GitHub REST client", () => {
         "api",
         "--hostname",
         "github.com",
-        "repos/dmprav/merit/actions/runs/9/rerun-failed-jobs",
+        "repos/dmprav/merit/issues/120/labels/agent%3Ain-progress",
         "-X",
-        "POST",
+        "DELETE",
+      ],
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/issues/120",
+        "-X",
+        "PATCH",
+        "-f",
+        "state=closed",
+        "-f",
+        "state_reason=not_planned",
       ],
       [
         "api",
@@ -327,16 +497,6 @@ describe("GitHub REST client", () => {
         "base=main",
         "-f",
         "body=B",
-      ],
-      [
-        "api",
-        "--hostname",
-        "github.com",
-        "repos/dmprav/merit/pulls/221/comments/5/replies",
-        "-X",
-        "POST",
-        "-f",
-        "body=fixed",
       ],
     ]);
   });
@@ -445,7 +605,7 @@ describe("gh credentials", () => {
     vi.stubEnv("PATH", fixture.env().PATH);
     vi.stubEnv("GH_TOKEN", "runner-token");
 
-    createGitHubRestClient({ repoRoot: fixture.dir, repo }).rerunFailedJobs(9);
+    createGitHubRestClient({ repoRoot: fixture.dir, repo }).removeLabel(9, AGENT_LABELS.skim);
 
     expect(fixture.readCaptures()).toEqual([
       {
@@ -453,9 +613,9 @@ describe("gh credentials", () => {
           "api",
           "--hostname",
           "github.com",
-          "repos/dmprav/merit/actions/runs/9/rerun-failed-jobs",
+          "repos/dmprav/merit/issues/9/labels/agent%3Askim",
           "-X",
-          "POST",
+          "DELETE",
         ],
         token: "runner-token",
       },
@@ -467,7 +627,16 @@ describe("gh credentials", () => {
 const respondToIssueRequests = (args: readonly string[]): unknown => {
   const endpoint = endpointOf(args);
   if (endpoint.includes("/comments?")) {
-    return [[{ body: "Not now.", author_association: "OWNER" }]];
+    return [
+      [
+        {
+          id: 21,
+          body: "Not now.",
+          author_association: "OWNER",
+          created_at: "2026-11-20T10:00:00Z",
+        },
+      ],
+    ];
   }
   if (endpoint.includes("/issues?")) {
     return [

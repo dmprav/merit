@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { assert, expect } from "vite-plus/test";
 
+import type { TeamAccess } from "@merit/access";
 import { recordAuditEvent } from "@merit/audit/server/record";
 import type { Database } from "@merit/db";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
@@ -18,7 +19,7 @@ const serviceFor = (db: Database) =>
     sendInvitation: async () => {},
   });
 
-const administer = (db: Database, userId: string, administration: "none" | "administrator") =>
+const administer = (db: Database, userId: string, administration: TeamAccess["administration"]) =>
   db.execute(
     sql`update memberships set administration = ${administration} where organization_id = 'alder' and user_id = ${userId}`,
   );

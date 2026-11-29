@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { pgTable, text, timestamp, index, uniqueIndex, check } from "drizzle-orm/pg-core";
 
+import { administrationLevels, teamRoles } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
 
 import { organizations } from "./membership-schema";
@@ -16,12 +17,8 @@ export const invitations = pgTable(
     purpose: text({ enum: ["provisioning", "team"] })
       .notNull()
       .default("provisioning"),
-    administration: text({ enum: ["none", "administrator", "owner"] })
-      .notNull()
-      .default("owner"),
-    role: text({ enum: ["member", "program_manager", "reviewer"] })
-      .notNull()
-      .default("program_manager"),
+    administration: text({ enum: administrationLevels }).notNull().default("owner"),
+    role: text({ enum: teamRoles }).notNull().default("program_manager"),
     dispatchCiphertext: text("dispatch_ciphertext"),
     tokenHash: text("token_hash").notNull().unique(),
     invitedBy: text("invited_by")

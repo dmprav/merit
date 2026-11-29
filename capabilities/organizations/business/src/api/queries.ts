@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { OrganizationSubject } from "@merit/access";
+import type { OrganizationSubject, TeamAccess } from "@merit/access";
 import { auditPageInput } from "@merit/audit/api";
 import type { Provenance } from "@merit/auth";
 
@@ -42,8 +42,8 @@ export type Team = {
   invitations: {
     id: string;
     email: string;
-    administration: "none" | "administrator" | "owner";
-    role: "member" | "program_manager" | "reviewer";
+    administration: OrganizationSubject["administration"];
+    role: TeamAccess["role"];
     expiresAt: Date;
     delivery: "pending" | "sent" | "failed";
     invitedBy: string | null;
@@ -112,8 +112,8 @@ export type OrganizationDetails = Omit<OrganizationSummary, "invitation"> & {
 export type InvitationDetails = {
   organization: Organization;
   accepted: boolean;
-  administration: "none" | "administrator" | "owner";
-  role: "member" | "program_manager" | "reviewer";
+  administration: OrganizationSubject["administration"];
+  role: TeamAccess["role"];
 };
 
 export type Workspace = {

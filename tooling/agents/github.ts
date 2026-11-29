@@ -20,6 +20,9 @@ type GhProcess = { env?: NodeJS.ProcessEnv; execFile?: ExecFile };
 /** Paginated REST requests ask for GitHub's largest page; `gh api --paginate` follows every page. */
 const REST_PAGE_SIZE = 100;
 
+/** GitHub's pull request files endpoint lists at most this many files, however many pages it serves. */
+export const MAX_LISTED_PULL_FILES = 3000;
+
 /** Paginated responses with long issue bodies exceed Node's 1 MiB default output buffer. */
 const GH_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 
@@ -130,6 +133,8 @@ export type RestCheckRun = {
   name: string;
   status: string;
   conclusion: string | null;
+  /** When the run completed; absent or null while it is still running. */
+  completedAt?: string | null;
 };
 
 export type RestCommitStatus = {
@@ -137,7 +142,7 @@ export type RestCommitStatus = {
   state: string;
 };
 
-export type RestPullReviewComment = {
+type RestPullReviewComment = {
   id: number;
   in_reply_to_id?: number | null;
   path: string;
@@ -146,6 +151,23 @@ export type RestPullReviewComment = {
   author_association: string;
   user: { login: string } | null;
   body: string;
+  created_at: string;
+};
+
+type RestPullReview = {
+  /** The review's summary text, empty when the reviewer wrote only inline comments. */
+  body: string;
+  /** The reviewer's relation to the repository, such as `OWNER` or `NONE`. */
+  authorAssociation: string;
+  /** When the review was submitted, or null while it is still pending. */
+  submittedAt: string | null;
+};
+
+/** An issue or pull request comment with its id, when it arrived, and whether a bot wrote it. */
+export type IssueComment = IssueCommentRecord & {
+  id: number;
+  createdAt: string;
+  isBot: boolean;
 };
 
 type RestIssue = {
@@ -156,24 +178,20 @@ type RestIssue = {
   labels: string[];
   commentCount: number;
   isPullRequest: boolean;
+  /** Why the issue last changed state: `reopened` after a reopen. */
+  stateReason?: string | null;
 };
 
 type RestPull = {
   number: number;
   title: string;
   body: string;
-  draft: boolean;
-  createdAt: string;
-  updatedAt: string;
+  state: string;
+  mergedAt: string | null;
+  closedAt: string | null;
   labels: string[];
   headRefName: string;
   headSha: string;
-};
-
-type RestWorkflowRun = {
-  id: number;
-  attempt: number;
-  conclusion: string | null;
 };
 
 type RestOpenedPull = {
@@ -187,6 +205,21 @@ const restLabelSchema = z.object({ name: z.string() });
 const restCommentSchema = z.object({
   body: z.string().nullable().default(""),
   author_association: z.string().default(""),
+  created_at: z.string().default(""),
+  user: z.object({ login: z.string(), type: z.string().optional() }).nullable().default(null),
+});
+
+const restIssueCommentSchema = restCommentSchema.extend({
+  id: z.number(),
+  created_at: z.string(),
+});
+
+const toIssueComment = (comment: z.output<typeof restIssueCommentSchema>): IssueComment => ({
+  id: comment.id,
+  body: comment.body ?? "",
+  authorAssociation: comment.author_association,
+  createdAt: comment.created_at,
+  isBot: comment.user?.type === "Bot" || (comment.user?.login.endsWith("[bot]") ?? false),
 });
 
 const restCommentEntrySchema = z.object({
@@ -205,15 +238,16 @@ const restIssueSchema = z.object({
   labels: z.array(restLabelSchema),
   comments: z.number().default(0),
   pull_request: z.unknown().optional(),
+  state_reason: z.string().nullable().optional(),
 });
 
 const restPullSchema = z.object({
   number: z.number(),
   title: z.string(),
   body: z.string().nullable().default(""),
-  draft: z.boolean().default(false),
-  created_at: z.string(),
-  updated_at: z.string(),
+  state: z.string(),
+  merged_at: z.string().nullable().default(null),
+  closed_at: z.string().nullable().default(null),
   labels: z.array(restLabelSchema),
   head: z.object({
     ref: z.string(),
@@ -228,6 +262,7 @@ const restCheckRunsPageSchema = z.object({
       name: z.string(),
       status: z.string(),
       conclusion: z.string().nullable(),
+      completed_at: z.string().nullable().default(null),
     }),
   ),
 });
@@ -250,16 +285,22 @@ const restPullReviewCommentSchema = z.object({
   author_association: z.string().default(""),
   user: z.object({ login: z.string() }).nullable(),
   body: z.string(),
+  created_at: z.string(),
 });
 
-const restWorkflowRunsSchema = z.object({
-  workflow_runs: z.array(
-    z.object({
-      id: z.number(),
-      run_attempt: z.number().int().positive(),
-      conclusion: z.string().nullable(),
-    }),
-  ),
+const restPullReviewSchema = z.object({
+  body: z.string().nullable().default(""),
+  author_association: z.string().default(""),
+  submitted_at: z.string().nullable().default(null),
+});
+
+const restPullFileSchema = z.object({
+  filename: z.string(),
+  previous_filename: z.string().optional(),
+});
+
+const restCommitSchema = z.object({
+  commit: z.object({ committer: z.object({ date: z.string() }) }),
 });
 
 const restOpenedPullSchema = z.object({
@@ -278,6 +319,7 @@ const toRestIssue = (issue: z.output<typeof restIssueSchema>): RestIssue => ({
   labels: labelNames(issue.labels),
   commentCount: issue.comments,
   isPullRequest: issue.pull_request !== undefined,
+  stateReason: issue.state_reason ?? null,
 });
 
 const toOpenedPull = (pr: z.output<typeof restOpenedPullSchema>): RestOpenedPull => ({
@@ -290,9 +332,9 @@ const toRestPull = (pr: z.output<typeof restPullSchema>): RestPull => ({
   number: pr.number,
   title: pr.title,
   body: pr.body ?? "",
-  draft: pr.draft,
-  createdAt: pr.created_at,
-  updatedAt: pr.updated_at,
+  state: pr.state,
+  mergedAt: pr.merged_at,
+  closedAt: pr.closed_at,
   labels: labelNames(pr.labels),
   headRefName: pr.head.ref,
   headSha: pr.head.sha,
@@ -339,14 +381,28 @@ const createRestContext = (resolveRepo: () => RepoIdentity, exec: GhExec): RestC
 
 type IssueState = "open" | "closed";
 
-/** Lists issues and pull requests in `state`, optionally only those carrying `label`. */
+/** Whether a failed `gh api` call was answered HTTP 404, as its error output reports. */
+const isNotFound = (error: unknown): boolean => {
+  const stderr = error instanceof Error && "stderr" in error ? error.stderr : undefined;
+  // The error's message repeats the command line, which may itself contain "404" in a path.
+  const output = typeof stderr === "string" && stderr ? stderr : String(error);
+  return /\(HTTP 404\)|HTTP 404\b/.test(output);
+};
+
+/**
+ * Lists issues and pull requests in `state`, optionally only those carrying `label` and only those
+ * updated at or after `since` (an ISO timestamp).
+ */
 const listRestIssues = (
   { endpoint, paginate }: RestContext,
-  { state, label }: { state: IssueState; label?: AgentLabel },
+  { state, label, since }: { state: IssueState; label?: AgentLabel; since?: string },
 ): RestIssue[] => {
   const query = new URLSearchParams({ state, per_page: String(REST_PAGE_SIZE) });
   if (label) {
     query.set("labels", label);
+  }
+  if (since) {
+    query.set("since", since);
   }
   return paginate(endpoint(`issues?${query.toString()}`), z.array(restIssueSchema)).flatMap(
     (page) => page.map(toRestIssue),
@@ -359,16 +415,13 @@ const getRestIssue = ({ endpoint, api }: RestContext, number: number): RestIssue
 const listRestIssueComments = (
   { endpoint, paginate }: RestContext,
   number: number,
-): IssueCommentRecord[] =>
+): IssueComment[] =>
   paginate(
     endpoint(`issues/${number}/comments?per_page=${REST_PAGE_SIZE}`),
-    z.array(restCommentSchema),
+    z.array(restIssueCommentSchema),
   )
     .flat()
-    .map((comment) => ({
-      body: comment.body ?? "",
-      authorAssociation: comment.author_association,
-    }));
+    .map(toIssueComment);
 
 const listRestIssueCommentEntries = (
   { endpoint, paginate }: RestContext,
@@ -392,8 +445,11 @@ const restIssueOperations = (context: RestContext) => ({
   listOpenIssues: (label: AgentLabel): RestIssue[] =>
     listRestIssues(context, { state: "open", label }),
 
-  listIssueComments: (number: number): IssueCommentRecord[] =>
-    listRestIssueComments(context, number),
+  /** Lists closed issues and pull requests carrying `label` that were updated at or after `since`. */
+  listClosedIssues: (label: AgentLabel, since: string): RestIssue[] =>
+    listRestIssues(context, { state: "closed", label, since }),
+
+  listIssueComments: (number: number): IssueComment[] => listRestIssueComments(context, number),
 
   /** Lists every comment on an issue or pull request, oldest first, with its id and author. */
   listIssueCommentEntries: (number: number): RestIssueCommentEntry[] =>
@@ -416,6 +472,28 @@ const restIssueOperations = (context: RestContext) => ({
       labels.map((label) => `labels[]=${label}`),
     );
   },
+
+  /** Removes a label; one the issue no longer carries is already removed, so a 404 is not an error. */
+  removeLabel: (number: number, label: AgentLabel) => {
+    try {
+      context.send(
+        "DELETE",
+        context.endpoint(`issues/${number}/labels/${encodeURIComponent(label)}`),
+      );
+    } catch (error) {
+      if (!isNotFound(error)) {
+        throw error;
+      }
+    }
+  },
+
+  /** Closes an issue as not planned, the reason GitHub shows for a rejected request. */
+  closeIssueAsNotPlanned: (number: number) => {
+    context.send("PATCH", context.endpoint(`issues/${number}`), [
+      "state=closed",
+      "state_reason=not_planned",
+    ]);
+  },
 });
 
 const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext) => ({
@@ -427,6 +505,12 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
       endpoint(`pulls/${prNumber}/comments?per_page=${REST_PAGE_SIZE}`),
       z.array(restPullReviewCommentSchema),
     ).flat(),
+
+  /** Lists every open pull request, labeled or not. */
+  listOpenPulls: (): RestPull[] =>
+    paginate(endpoint(`pulls?state=open&per_page=${REST_PAGE_SIZE}`), z.array(restPullSchema))
+      .flat()
+      .map(toRestPull),
 
   /** Returns the first open pull request from `head` into `base`, if any. */
   findOpenPull: ({ head, base }: { head: string; base: string }) =>
@@ -453,43 +537,54 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
       ),
     ),
 
-  replyToReviewComment: (prNumber: number, commentId: number, body: string) => {
-    send("POST", endpoint(`pulls/${prNumber}/comments/${commentId}/replies`), [`body=${body}`]);
+  /** Lists the submitted reviews of a pull request; a review still pending has no `submittedAt`. */
+  listReviews: (prNumber: number): RestPullReview[] =>
+    paginate(
+      endpoint(`pulls/${prNumber}/reviews?per_page=${REST_PAGE_SIZE}`),
+      z.array(restPullReviewSchema),
+    )
+      .flat()
+      .map((review) => ({
+        body: review.body ?? "",
+        authorAssociation: review.author_association,
+        submittedAt: review.submitted_at,
+      })),
+
+  /**
+   * Lists the paths a pull request changes, including the old path of each renamed file, or null
+   * when it reaches `MAX_LISTED_PULL_FILES`: GitHub then leaves files out, so the paths are unknown.
+   */
+  listPullFiles: (prNumber: number): string[] | null => {
+    const files = paginate(
+      endpoint(`pulls/${prNumber}/files?per_page=${REST_PAGE_SIZE}`),
+      z.array(restPullFileSchema),
+    ).flat();
+    return files.length >= MAX_LISTED_PULL_FILES
+      ? null
+      : files.flatMap((file) =>
+          file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
+        );
   },
 });
 
-const restCheckOperations = ({ endpoint, api, paginate, send }: RestContext) => ({
+const restCheckOperations = ({ endpoint, api, paginate }: RestContext) => ({
   /** Lists every check run and commit status reported for `sha`, including superseded reruns. */
   listCommitChecks: (sha: string): { checkRuns: RestCheckRun[]; statuses: RestCommitStatus[] } => ({
     checkRuns: paginate(
       endpoint(`commits/${sha}/check-runs?per_page=${REST_PAGE_SIZE}`),
       restCheckRunsPageSchema,
-    ).flatMap((page) => page.check_runs),
+    ).flatMap((page) =>
+      page.check_runs.map(({ completed_at: completedAt, ...run }) => ({ ...run, completedAt })),
+    ),
     statuses: paginate(
       endpoint(`commits/${sha}/status?per_page=${REST_PAGE_SIZE}`),
       restCommitStatusPageSchema,
     ).flatMap((page) => page.statuses),
   }),
 
-  /** Lists the ten most recent runs of `workflowFile` for `headSha`. */
-  listWorkflowRuns: (workflowFile: string, headSha: string): RestWorkflowRun[] =>
-    restWorkflowRunsSchema
-      .parse(
-        api([
-          endpoint(
-            `actions/workflows/${workflowFile}/runs?head_sha=${encodeURIComponent(headSha)}&per_page=10`,
-          ),
-        ]),
-      )
-      .workflow_runs.map((run) => ({
-        id: run.id,
-        attempt: run.run_attempt,
-        conclusion: run.conclusion,
-      })),
-
-  rerunFailedJobs: (runId: number) => {
-    send("POST", endpoint(`actions/runs/${runId}/rerun-failed-jobs`));
-  },
+  /** The date a commit was committed, as an ISO timestamp. */
+  getCommitDate: (sha: string): string =>
+    restCommitSchema.parse(api([endpoint(`commits/${sha}`)])).commit.committer.date,
 });
 
 /** How a client finds its repository and runs `gh`; tests replace any of them. */
@@ -568,7 +663,12 @@ const listIssuesOnly = (
       body: issue.body,
       labels: issue.labels,
       comments:
-        withComments && issue.commentCount > 0 ? listRestIssueComments(context, issue.number) : [],
+        withComments && issue.commentCount > 0
+          ? listRestIssueComments(context, issue.number).map(({ body, authorAssociation }) => ({
+              body,
+              authorAssociation,
+            }))
+          : [],
     }));
 
 /** Files an issue and returns its URL, failing when GitHub drops a requested label. */

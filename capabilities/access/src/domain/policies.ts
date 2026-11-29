@@ -1,10 +1,28 @@
+/** Grant-work roles Team can grant through an invitation or an access change. */
+export const teamRoles = ["member", "program_manager", "reviewer"] as const;
+
+/** Every grant-work role a membership can hold; committee readership is not granted through Team. */
+export const membershipRoles = [...teamRoles, "committee_reader"] as const;
+
+/** Administrative responsibility Team can grant; ownership comes only from provisioning. */
+export const teamAdministrationLevels = ["none", "administrator"] as const;
+
+/** Every administrative responsibility a membership can hold. */
+export const administrationLevels = [...teamAdministrationLevels, "owner"] as const;
+
 /** Facts from current membership, never permission claims copied from a session. */
 export type OrganizationSubject = {
   userId: string;
   organizationId: string;
   active: boolean;
-  administration: "none" | "administrator" | "owner";
-  role: "member" | "program_manager" | "reviewer" | "committee_reader";
+  administration: (typeof administrationLevels)[number];
+  role: (typeof membershipRoles)[number];
+};
+
+/** Access Team can grant: a membership's administration and grant-work role. */
+export type TeamAccess = {
+  administration: (typeof teamAdministrationLevels)[number];
+  role: (typeof teamRoles)[number];
 };
 
 export type Subject = Partial<OrganizationSubject> & { operator?: boolean };
