@@ -143,7 +143,7 @@ decides which runs to start.
    gives each a claim id.
    It prints the runs it started as `{id, claim}` and, as `alreadyStarted`, any it
    found already in flight. Create one cloud session with `create_session` in the
-   same environment, with the run's `outcome_branch`, for each run in the `runs` it printed and for no other, then
+   same environment, for each run in the `runs` it printed and for no other, then
    go on to step 6 of the [protocol](#protocol); do not audit, file, or advance anything. Each session's prompt is
    `Follow .agents/tasks/scout.md run protocol for run <id> with claim <claim>`,
    carrying that run's id and claim id. If `start` fails, create no
@@ -175,7 +175,7 @@ parse, or that lost a race (below) is on no chain and is ignored.
 Every change is a compare-and-swap, first writer wins, as `take` reserves an issue. `start` and
 `advance` read all the comments, find the head, compute the new state from that state alone, post
 a comment with `seq` one past the head's and `parent` the head's id, then read the comments
-again. The write won if its comment is the earliest trusted one naming that head as its parent.
+again. The write won if its comment is on the winning chain, found by walking from the first link.
 Otherwise another writer computed from the same head and posted first: the command edits its own
 comment to say it was superseded (best effort, since readers ignore a loser anyway), waits a short
 random pause, and computes again from the new head, up to `MAX_STATE_WRITE_ATTEMPTS` times before
@@ -188,12 +188,14 @@ the comments are read back. So:
 - `advance` re-checks its claim on every attempt and, when the claim changed, fails as
   superseded without writing. A restart replaces a cursor only from the state it read in the
   same compare-and-swap, so it cannot overwrite a baseline an `advance` just wrote.
-- A winning comment whose state is unreadable fails every command until a maintainer edits it
+- A trusted, agent-footed comment that carries the `merit-scout-state-v2:` prefix but whose marker
+  does not parse, or a winning comment whose state is unreadable, fails every command until a maintainer edits it
   to valid cursors or deletes it, which makes the previous link the head.
 
 Overlapping checks are safe: they may start at the same time, and the in-flight limit holds
 across them. You do not need to run one check at a time. `due` only reads. State comments
-accumulate with every write; nothing compacts them.
+accumulate with every write. Nothing compacts them yet, so each check lists all of #219's
+comments; rolling over to a new state issue seeded from the head is a follow-up.
 
 While no state comment exists, the state comes from the legacy marker in the body of `#219`
 (`<!-- merit-scout-state: ... -->`), including seeding `records` from the old

@@ -1,9 +1,10 @@
 import type { ScoutPorts } from "./ports.ts";
 import {
-  earliestLinkOf,
   formatStateComment,
   formatSupersededComment,
   readStateHead,
+  readStateLinks,
+  winningChain,
 } from "./state-comments.ts";
 import { SCOUT_STATE_ISSUE_NUMBER, SCOUT_STATE_ISSUE_TITLE } from "./state-marker.ts";
 import { parseScoutState, parseScoutStateRuns, type RunCursor, type ScoutState } from "./state.ts";
@@ -12,6 +13,8 @@ import { parseScoutState, parseScoutStateRuns, type RunCursor, type ScoutState }
 export const MAX_STATE_WRITE_ATTEMPTS = 5;
 
 type StatePorts = Pick<ScoutPorts, "issues" | "stateComments" | "warn">;
+
+type WritePorts = StatePorts & Pick<ScoutPorts, "pause">;
 
 /** The state as one read saw it, with what a write built on it must name to be accepted. */
 type StateRead = {
@@ -91,7 +94,7 @@ export type StateChange<T> = {
  * landed, so the read-back looks for the body; when it is there the write counts as posted, and
  * when the read-back fails too, the write's outcome is unknown.
  */
-const postAndReadBack = (ports: StatePorts, body: string) => {
+const postAndReadBack = (ports: WritePorts, body: string) => {
   let postedId: number | undefined;
   let postError: unknown;
   try {
@@ -99,7 +102,7 @@ const postAndReadBack = (ports: StatePorts, body: string) => {
   } catch (error) {
     postError = error;
   }
-  let comments;
+  let comments: ReturnType<typeof ports.stateComments.listIssueComments>;
   try {
     comments = ports.stateComments.listIssueComments(SCOUT_STATE_ISSUE_NUMBER);
   } catch (readError) {
@@ -109,16 +112,27 @@ const postAndReadBack = (ports: StatePorts, body: string) => {
         `Check the state comments on the issue before rerunning.`,
     );
   }
-  const own = comments.find((comment) =>
-    postedId === undefined ? comment.body === body : comment.id === postedId,
-  );
-  if (!own) {
-    throw (
-      postError ??
-      new Error(
-        `The state comment posted on issue #${SCOUT_STATE_ISSUE_NUMBER} was not listed afterwards.`,
-      )
+
+  const find = (list: typeof comments) =>
+    list.find((comment) =>
+      postedId === undefined ? comment.body === body : comment.id === postedId,
     );
+
+  let own = find(comments);
+  if (!own && postedId !== undefined) {
+    // The post answered with an id, so the comment exists; the listing may only lag behind it.
+    ports.pause(1);
+    comments = ports.stateComments.listIssueComments(SCOUT_STATE_ISSUE_NUMBER);
+    own = find(comments);
+    if (!own) {
+      throw new Error(
+        `State comment ${postedId} was posted on issue #${SCOUT_STATE_ISSUE_NUMBER} but is not listed, so whether the write landed is unknown. ` +
+          `Check the state comments on the issue before rerunning.`,
+      );
+    }
+  }
+  if (!own) {
+    throw postError;
   }
   return { own, comments };
 };
@@ -138,15 +152,15 @@ const supersede = (ports: StatePorts, commentId: number) => {
  * Changes the state by compare-and-swap, first writer wins. Each attempt reads the state at one
  * comment (the head of the chain), computes the change from that state alone, and posts the new
  * state as a comment naming that head as its parent. It then reads the comments again: the write won
- * if its comment is the earliest to name that head, and otherwise it lost, because another writer
- * computed from the same head and posted first. A loser marks its comment superseded and starts
+ * if its comment is on the winning chain, and otherwise it lost, because another writer computed
+ * from the same head and posted first, or from a link that itself lost. A loser marks its comment superseded and starts
  * again from fresh state, so a change is never built on stale state.
  *
  * `compute` must be a pure function of the state it is given; it may throw to refuse the change,
  * which ends the write without posting. It returns what the posted change contains.
  */
 export const updateScoutState = <T>(
-  ports: StatePorts & Pick<ScoutPorts, "pause">,
+  ports: WritePorts,
   { verb, compute }: { verb: string; compute: (state: ScoutState) => StateChange<T> },
 ): T => {
   for (let attempt = 1; attempt <= MAX_STATE_WRITE_ATTEMPTS; attempt += 1) {
@@ -170,7 +184,15 @@ export const updateScoutState = <T>(
         summary: `Scout state: ${verb} ${Object.keys(cursors).toSorted().join(", ")}.`,
       }),
     );
-    if (earliestLinkOf(comments, parent)?.id === own.id) {
+    const links = readStateLinks(comments);
+    if (!links.some((link) => link.id === own.id)) {
+      throw new Error(
+        `State comment ${own.id} on issue #${SCOUT_STATE_ISSUE_NUMBER} was posted but does not read back as a state link ` +
+          `(author association ${own.authorAssociation}; it needs a trusted author, OWNER, MEMBER, or COLLABORATOR, and the agent footer). ` +
+          `Every later write would lose to it, so nothing was retried; fix the posting credentials before rerunning ${verb}.`,
+      );
+    }
+    if (winningChain(links).some((link) => link.id === own.id)) {
       return result;
     }
     supersede(ports, own.id);

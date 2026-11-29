@@ -25,21 +25,15 @@ export type StateLink = {
 };
 
 const STATE_COMMENT_PATTERN = /<!--\s*merit-scout-state-v2:\s*(\{[\s\S]*?\})\s*-->/;
+const STATE_COMMENT_PREFIX = "merit-scout-state-v2:";
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isWholeNumber = (value: unknown): value is number => Number.isSafeInteger(value);
 
-/** The comment's state link, or null for an untrusted, unsigned, or unreadable comment. */
-const readLink = (comment: StateCommentRecord): StateLink | null => {
-  if (
-    !TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation) ||
-    !isAgentAuthored(comment.body)
-  ) {
-    return null;
-  }
-  const raw = STATE_COMMENT_PATTERN.exec(comment.body)?.[1];
+const parseEnvelope = (body: string): Omit<StateLink, "id"> | null => {
+  const raw = STATE_COMMENT_PATTERN.exec(body)?.[1];
   if (!raw) {
     return null;
   }
@@ -57,46 +51,61 @@ const readLink = (comment: StateCommentRecord): StateLink | null => {
   ) {
     return null;
   }
-  return {
-    id: comment.id,
-    seq: envelope.seq,
-    parent: envelope.parent,
-    state: envelope.state,
-  };
+  return { seq: envelope.seq, parent: envelope.parent, state: envelope.state };
 };
-
-/** Every readable state link among `comments`. */
-const readLinks = (comments: readonly StateCommentRecord[]): StateLink[] =>
-  comments.flatMap((comment) => readLink(comment) ?? []);
-
-const earliestChildOf = (links: readonly StateLink[], parent: number | null): StateLink | null =>
-  links
-    .filter((link) => link.parent === parent)
-    .reduce<StateLink | null>((first, link) => (first && first.id < link.id ? first : link), null);
-
-/** The earliest state link whose parent is `parent` (null for the first link), by comment id. */
-export const earliestLinkOf = (
-  comments: readonly StateCommentRecord[],
-  parent: number | null,
-): StateLink | null => earliestChildOf(readLinks(comments), parent);
 
 /**
- * The current state: the head of the winning chain. The chain starts at the earliest link with no
- * parent, and each next link is the earliest one built on the current link, so a write that lost a
- * race, and any comment an outsider typed, is never on it. Null while no state comment exists.
+ * The comment's state link, or null for an untrusted, unsigned, or unrelated comment. A trusted,
+ * agent-footed comment that carries the state prefix but whose envelope does not parse is corrupt,
+ * and throws, because it may have been the winning link.
  */
-export const readStateHead = (comments: readonly StateCommentRecord[]): StateLink | null => {
-  const links = readLinks(comments);
-  let head = earliestChildOf(links, null);
-  while (head) {
-    const next = earliestChildOf(links, head.id);
-    if (!next) {
-      break;
-    }
-    head = next;
+const readLink = (comment: StateCommentRecord): StateLink | null => {
+  if (
+    !TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation) ||
+    !isAgentAuthored(comment.body) ||
+    !comment.body.includes(STATE_COMMENT_PREFIX)
+  ) {
+    return null;
   }
-  return head;
+  const envelope = parseEnvelope(comment.body);
+  if (envelope === null) {
+    throw new Error(
+      `State comment ${comment.id} carries "${STATE_COMMENT_PREFIX}" but its envelope is unreadable ` +
+        `(it must be one JSON object with integer "seq", integer or null "parent", and an object "state"). ` +
+        `Edit it to a valid envelope or delete it, which makes the previous link the head.`,
+    );
+  }
+  return { id: comment.id, ...envelope };
 };
+
+/** Every readable state link among `comments`; throws on a corrupt trusted state comment. */
+export const readStateLinks = (comments: readonly StateCommentRecord[]): StateLink[] =>
+  comments.flatMap((comment) => readLink(comment) ?? []);
+
+/**
+ * The winning chain, from the first link to the head. It starts at the earliest link with no parent,
+ * and each next link is the earliest one built on the current link, so a write that lost a race,
+ * and any comment an outsider typed, is never on it. Links are indexed by parent once, so the walk
+ * is linear.
+ */
+export const winningChain = (links: readonly StateLink[]): StateLink[] => {
+  const earliestByParent = new Map<number | null, StateLink>();
+  for (const link of links) {
+    const first = earliestByParent.get(link.parent);
+    if (!first || link.id < first.id) {
+      earliestByParent.set(link.parent, link);
+    }
+  }
+  const chain: StateLink[] = [];
+  for (let next = earliestByParent.get(null); next; next = earliestByParent.get(next.id)) {
+    chain.push(next);
+  }
+  return chain;
+};
+
+/** The current state: the head of the winning chain. Null while no state comment exists. */
+export const readStateHead = (comments: readonly StateCommentRecord[]): StateLink | null =>
+  winningChain(readStateLinks(comments)).at(-1) ?? null;
 
 /** The comment that records `state` as the successor of `parent`; it ends with the agent footer. */
 export const formatStateComment = ({

@@ -78,6 +78,11 @@ type FakeRepo = {
   afterLostResponse?: () => void;
   /** Makes the next edit of a comment fail with a server error. */
   failNextUpdate?: boolean;
+  /** The author association the next post lands with. */
+  nextPostAuthorAssociation?: string;
+  /** Hides the next post from this many listings after it lands, as a lagging read would. */
+  hideNextPostFor?: number;
+  hidden?: { id: number; remaining: number };
 };
 
 let commentCount = 100;
@@ -207,15 +212,23 @@ const createFakePorts = ({
       listIssues: (query) => record(`issues.listIssues ${describeQuery(query)}`, issues),
     },
     stateComments: {
-      listIssueComments: () =>
-        record(
+      listIssueComments: () => {
+        const hidden = repo.hidden;
+        const hide = hidden !== undefined && hidden.remaining > 0;
+        if (hide) {
+          hidden.remaining -= 1;
+        }
+        return record(
           "comments.list",
-          repo.comments.map((comment) => ({
-            ...comment,
-            createdAt: "",
-            isBot: false,
-          })),
-        ),
+          repo.comments
+            .filter((comment) => !hide || comment.id !== hidden.id)
+            .map((comment) => ({
+              ...comment,
+              createdAt: "",
+              isBot: false,
+            })),
+        );
+      },
       postIssueComment: (_number, body) => {
         calls.push("comments.post");
         const interleave = repo.interleave;
@@ -226,7 +239,12 @@ const createFakePorts = ({
           repo.failNextPost = false;
           throw serverError();
         }
-        const id = postComment(repo, body);
+        const id = postComment(repo, body, repo.nextPostAuthorAssociation);
+        repo.nextPostAuthorAssociation = undefined;
+        if (repo.hideNextPostFor !== undefined) {
+          repo.hidden = { id, remaining: repo.hideNextPostFor };
+          repo.hideNextPostFor = undefined;
+        }
         writes.push(stateInBody(body));
         writeIds.push(id);
         if (repo.loseResponseOfPost) {
@@ -1238,6 +1256,64 @@ describe("starting runs", () => {
       expect(loser!.body).toMatch(/Superseded/);
       expect(parentOf(retry!)).toBe(rival!.id);
     });
+
+    test("does not count as won when the parent it used is itself an off-chain loser", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const [seed] = repo.comments;
+      const earlier = landState(repo, { "change-batch": batchCursor }, { parent: seed!.id });
+      const off = landState(repo, { "change-batch": batchCursor }, { parent: seed!.id });
+      const fake = createFakePorts({ repo });
+      // The first listing lags: it lacks the earlier sibling, so the writer reads the off-chain one as head.
+      const list = fake.ports.stateComments.listIssueComments;
+      let listings = 0;
+      fake.ports.stateComments.listIssueComments = (number) => {
+        listings += 1;
+        return list(number).filter((comment) => listings > 1 || comment.id !== earlier);
+      };
+      expect(off).toBeGreaterThan(earlier);
+
+      start(fake.ports, [AREA]);
+
+      expect(fake.calls.filter((call) => call === "comments.update")).toHaveLength(1);
+      expect(fake.pauses).toEqual([1]);
+      const head = readStateHead(repo.comments);
+      expect(head?.parent).toBe(earlier);
+      expect(stateOf(repo)).toHaveProperty(AREA);
+    });
+
+    test("fails at once, naming the comment, when its own comment does not read back as a link", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.nextPostAuthorAssociation = "CONTRIBUTOR";
+
+      expect(() => start(fake.ports, [AREA])).toThrow(
+        new RegExp(`State comment ${commentCount + 1} .*CONTRIBUTOR`),
+      );
+      expect(fake.calls.filter((call) => call === "comments.post")).toHaveLength(1);
+      expect(fake.pauses).toEqual([]);
+    });
+
+    test("re-lists once after a pause when the read-back lags behind a post that answered", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.hideNextPostFor = 1;
+
+      start(fake.ports, [AREA]);
+
+      expect(fake.pauses).toEqual([1]);
+      expect(stateOf(repo)).toHaveProperty(AREA);
+    });
+
+    test("fails as unknown, naming the comment, when it is still not listed after the re-list", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.hideNextPostFor = 2;
+
+      expect(() => start(fake.ports, [AREA])).toThrow(
+        new RegExp(`State comment ${commentCount + 1} was posted .* unknown`),
+      );
+      expect(fake.pauses).toEqual([1]);
+    });
   });
 });
 
@@ -1365,7 +1441,7 @@ describe("reading the state comments", () => {
     expect(due.status === "due" ? due.runs.map(({ id }) => id) : []).not.toContain(AREA);
   });
 
-  test("reads only the chain: a comment from an untrusted author or without the footer, a loser, and an unreadable one are ignored", () => {
+  test("reads only the chain: a comment from an untrusted author or without the footer, and a loser are ignored", () => {
     const repo = createRepo({ state: inFlight });
     const [seed] = repo.comments;
     landState(repo, { [AREA]: batchCursor }, { authorAssociation: "NONE" });
@@ -1376,14 +1452,7 @@ describe("reading the state comments", () => {
         "",
       ),
     );
-    postComment(
-      repo,
-      "<!-- merit-scout-state-v2: {broken} -->\n\n_Generated by [Claude Code](https://claude.ai/code)_",
-    );
-    postComment(
-      repo,
-      `<!-- merit-scout-state-v2: ${JSON.stringify({ seq: "1", parent: null, state: {} })} -->\n\n_Generated by [Claude Code](https://claude.ai/code)_`,
-    );
+    postComment(repo, "<!-- merit-scout-state-v2: {broken} -->", "NONE");
     // A loser: built on the seed, but posted after the winner below.
     const winner = landState(repo, { ...inFlight, records: batchCursor }, { parent: seed!.id });
     landState(repo, { [AREA]: batchCursor }, { parent: seed!.id });
@@ -1404,6 +1473,37 @@ describe("reading the state comments", () => {
     expect(() => buildDue(fake.ports)).toThrow(/State comment \d+ on issue #219 is corrupt.*docs/);
     expect(() => start(fake.ports, ["records"])).toThrow(/corrupt/);
     expect(fake.writes).toEqual([]);
+  });
+
+  test("fails every command on a trusted, signed comment with the prefix whose envelope does not parse", () => {
+    const footer = "\n\n_Generated by [Claude Code](https://claude.ai/code)_";
+    for (const envelope of [
+      "{broken}",
+      JSON.stringify({ seq: "1", parent: null, state: {} }),
+      JSON.stringify({ seq: 1.5, parent: null, state: {} }),
+      JSON.stringify({ seq: 1, parent: "x", state: {} }),
+    ]) {
+      const fake = createFakePorts({ state: inFlight });
+      const bad = postComment(fake.repo, `<!-- merit-scout-state-v2: ${envelope} -->${footer}`);
+      const corrupt = new RegExp(`State comment ${bad} carries`);
+      expect(() => buildDue(fake.ports)).toThrow(corrupt);
+      expect(() => start(fake.ports, ["records"])).toThrow(corrupt);
+      expect(fake.writes).toEqual([]);
+    }
+  });
+
+  test("takes the lowest-id child as the head even when the listing is out of id order", () => {
+    const repo = createRepo({ state: inFlight });
+    const [seed] = repo.comments;
+    const early = landState(repo, { [AREA]: batchCursor }, { parent: seed!.id });
+    const late = landState(repo, { ...inFlight, records: batchCursor }, { parent: seed!.id });
+    repo.comments.reverse();
+    expect(repo.comments.map(({ id }) => id)).toEqual([late, early, seed!.id]);
+
+    expect(readStateHead(repo.comments)?.id).toBe(early);
+    expect(stateOf(repo)).toEqual({ [AREA]: batchCursor });
+    const { ports } = createFakePorts({ repo });
+    expect(buildContext(ports, AREA)).toMatchObject({ cursor: batchCursor });
   });
 
   test("reads the state without writing", () => {
