@@ -7,6 +7,7 @@ import {
   countMaintainerTouches,
   deskBodyChanged,
   formatDeskMarker,
+  GATE_PASSED_NOTE,
   pilotDay,
   readPilotStartedAt,
   reviewKindOf,
@@ -124,6 +125,67 @@ describe("measures", () => {
   });
 });
 
+describe("auto-merge gate", () => {
+  const skimPrs = (extra: Partial<PilotPr> = {}) => [
+    ...Array.from({ length: 10 }, (_, index) => pr(index + 1, { kind: "skim" })),
+    pr(11, { kind: "skim", ...extra }),
+  ];
+
+  const deskOf = (pilotPrs: PilotPr[]) =>
+    buildDesk({
+      pilotStartedAt: STARTED,
+      nowMs: NOW,
+      needsAnswer: [],
+      readySkim: [],
+      readyRead: [],
+      rejected: [],
+      pilotPrs,
+    });
+
+  test("passes with eleven untouched skim PRs and shows the note", () => {
+    const desk = deskOf(skimPrs());
+
+    expect(desk.gatePassed).toBe(true);
+    expect(desk.body).toContain(GATE_PASSED_NOTE);
+  });
+
+  test("does not pass when a merged agent PR was a bad merge", () => {
+    const desk = deskOf(skimPrs({ badMerge: true }));
+    const gate = desk.measures.find((measure) => measure.id === "auto-merge-gate");
+
+    expect(desk.gatePassed).toBe(false);
+    expect(desk.body).not.toContain(GATE_PASSED_NOTE);
+    expect(gate).toMatchObject({ result: "fail" });
+    expect(gate?.value).toContain("bad merge");
+  });
+
+  test("does not pass when a merged skim PR could not be read", () => {
+    const desk = deskOf(skimPrs({ touches: null, error: "reviews are gone" }));
+    const gate = desk.measures.find((measure) => measure.id === "auto-merge-gate");
+
+    expect(desk.gatePassed).toBe(false);
+    expect(desk.body).not.toContain(GATE_PASSED_NOTE);
+    expect(gate).toMatchObject({ result: "fail" });
+    expect(gate?.value).toContain("could not be read");
+  });
+
+  test("shortens an item's error to one capped line", () => {
+    const desk = buildDesk({
+      pilotStartedAt: STARTED,
+      nowMs: NOW,
+      needsAnswer: [{ number: 3, title: "Pick one", error: `first\n  second\n${"x".repeat(300)}` }],
+      readySkim: [],
+      readyRead: [],
+      rejected: [],
+      pilotPrs: [],
+    });
+    const line = desk.body.split("\n").find((text) => text.startsWith("- #3 "));
+
+    expect(line).toMatch(/^- #3 \(could not read: first second x+\.\.\.\)$/);
+    expect(line?.length).toBeLessThan(260);
+  });
+});
+
 describe("desk body", () => {
   test("renders the sections, the measures, the pilot day, and ends with the agent footer", () => {
     const desk = buildDesk({
@@ -147,7 +209,7 @@ describe("desk body", () => {
           [
             "## Pilot measures",
             [
-              "| Measure | Value | Pass | Result |",
+              "| Measure | Value | Threshold | Result |",
               "| --- | --- | --- | --- |",
               "| Yield | no closed agent PRs yet (1 open) | ≥ 60% | not enough data |",
               "| Maintainer touches, skim | no merged agent:skim PRs yet | ≤ 0.5 | not enough data |",

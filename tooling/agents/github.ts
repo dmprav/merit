@@ -150,6 +150,8 @@ export type RestPullReviewComment = {
   original_line?: number | null;
   author_association: string;
   user: { login: string } | null;
+  /** Whether a bot wrote the comment. */
+  isBot: boolean;
   body: string;
   created_at: string;
 };
@@ -219,6 +221,10 @@ const restCommentSchema = z.object({
   user: z.object({ login: z.string(), type: z.string().optional() }).nullable().default(null),
 });
 
+/** Whether a bot wrote it: GitHub types the user `Bot`, and an app's login ends in `[bot]`. */
+const isBotUser = (user: { login: string; type?: string | undefined } | null): boolean =>
+  user?.type === "Bot" || (user?.login.endsWith("[bot]") ?? false);
+
 const restIssueCommentSchema = restCommentSchema.extend({
   id: z.number(),
   created_at: z.string(),
@@ -229,7 +235,7 @@ const toIssueComment = (comment: z.output<typeof restIssueCommentSchema>): Issue
   body: comment.body ?? "",
   authorAssociation: comment.author_association,
   createdAt: comment.created_at,
-  isBot: comment.user?.type === "Bot" || (comment.user?.login.endsWith("[bot]") ?? false),
+  isBot: isBotUser(comment.user),
 });
 
 const restCommentEntrySchema = z.object({
@@ -295,7 +301,7 @@ const restPullReviewCommentSchema = z.object({
   line: z.number().nullable().optional(),
   original_line: z.number().nullable().optional(),
   author_association: z.string().default(""),
-  user: z.object({ login: z.string() }).nullable(),
+  user: z.object({ login: z.string(), type: z.string().optional() }).nullable(),
   body: z.string(),
   created_at: z.string(),
 });
@@ -569,7 +575,13 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
     paginate(
       endpoint(`pulls/${prNumber}/comments?per_page=${REST_PAGE_SIZE}`),
       z.array(restPullReviewCommentSchema),
-    ).flat(),
+    )
+      .flat()
+      .map(({ user, ...comment }) => ({
+        ...comment,
+        user: user && { login: user.login },
+        isBot: isBotUser(user),
+      })),
 
   /** Lists every open pull request, labeled or not. */
   listOpenPulls: (): RestPull[] =>
@@ -613,7 +625,7 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
         body: review.body ?? "",
         state: review.state,
         authorAssociation: review.author_association,
-        isBot: review.user?.type === "Bot" || (review.user?.login.endsWith("[bot]") ?? false),
+        isBot: isBotUser(review.user),
         submittedAt: review.submitted_at,
       })),
 

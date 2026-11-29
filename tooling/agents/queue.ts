@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { z } from "zod";
 
-import { parseCliArgs, parseWholeNumber, stripLeadingSeparator } from "../cli.ts";
+import { errorMessage, parseCliArgs, parseWholeNumber, stripLeadingSeparator } from "../cli.ts";
 import { REPO_ROOT } from "../paths.ts";
 import {
   AGENT_LABELS,
@@ -39,7 +39,7 @@ import {
   type PilotPr,
 } from "./queue/desk.ts";
 import { areaForPath, MS_PER_DAY, MS_PER_HOUR } from "./scout/runs.ts";
-import { extractLatestTrustedRejectionReason } from "./scout/tracked-issues.ts";
+import { compactReason, extractLatestTrustedRejectionReason } from "./scout/tracked-issues.ts";
 
 /** Open `agent:pr` pull requests, plus sessions yet to open one, that the pilot allows at once. */
 export const MAX_OPEN_AGENT_PRS = 5;
@@ -420,7 +420,7 @@ export const takeIssues = (
         report.taken.push(number);
       }
     } catch (error) {
-      report.failed.push({ number, error: error instanceof Error ? error.message : String(error) });
+      report.failed.push({ number, error: errorMessage(error) });
     }
   }
   return report;
@@ -971,15 +971,15 @@ const escalate = (client: GitHubRestClient, number: number, reason: string) => {
 };
 
 /** The reason in the latest escalation comment an agent session posted, or undefined. */
-export const latestEscalationReason = (comments: readonly IssueComment[]): string | undefined =>
-  comments
+export const latestEscalationReason = (comments: readonly IssueComment[]): string | undefined => {
+  const reason = comments
     .filter((comment) => isOwnerText(comment.body, comment.authorAssociation))
     .toSorted((a, b) => b.id - a.id)
     .map((comment) => stripAgentFooter(comment.body))
     .find((text) => text.startsWith(ESCALATION_PREFIX))
-    ?.slice(ESCALATION_PREFIX.length)
-    .replace(/\s+/g, " ")
-    .trim();
+    ?.slice(ESCALATION_PREFIX.length);
+  return reason === undefined ? undefined : compactReason(reason);
+};
 
 type ListedIssue = ReturnType<GitHubRestClient["listOpenIssues"]>[number];
 
@@ -995,7 +995,7 @@ const deskItem = (
     return {
       number: issue.number,
       title: issue.title,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage(error),
     };
   }
 };
@@ -1032,9 +1032,12 @@ const readNeedsAnswer = (client: GitHubRestClient): DeskItem[] => {
 };
 
 /** Open agent pull requests whose `verify` passed on the head and that wait for no answer. */
-const readReadyToMerge = (client: GitHubRestClient): { skim: DeskItem[]; read: DeskItem[] } => {
+const readReadyToMerge = (
+  client: GitHubRestClient,
+  openAgentIssues: readonly ListedIssue[],
+): { skim: DeskItem[]; read: DeskItem[] } => {
   const ready = { skim: [] as DeskItem[], read: [] as DeskItem[] };
-  const candidates = onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr))
+  const candidates = onlyPullRequests(openAgentIssues)
     .filter((pr) => !pr.labels.includes(AGENT_LABELS.needsHuman))
     .toSorted((a, b) => a.number - b.number);
   for (const pr of candidates) {
@@ -1048,7 +1051,7 @@ const readReadyToMerge = (client: GitHubRestClient): { skim: DeskItem[]; read: D
       group.push({
         number: pr.number,
         title: pr.title,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       });
     }
   }
@@ -1085,11 +1088,15 @@ const countTouchesOf = (client: GitHubRestClient, pr: ListedIssue): number => {
 };
 
 /** The agent pull requests opened at or after `pilotStartedAt`, with the touches of merged ones. */
-const readPilotPrs = (client: GitHubRestClient, pilotStartedAt: string): PilotPr[] => {
+const readPilotPrs = (
+  client: GitHubRestClient,
+  openAgentIssues: readonly ListedIssue[],
+  pilotStartedAt: string,
+): PilotPr[] => {
   const startedMs = Date.parse(pilotStartedAt);
   const seen = new Set<number>();
   const listed = [
-    ...onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr)),
+    ...onlyPullRequests(openAgentIssues),
     ...onlyPullRequests(client.listClosedIssues(AGENT_LABELS.pr, pilotStartedAt)),
   ].filter(
     (pr) => Date.parse(pr.createdAt) >= startedMs && !seen.has(pr.number) && seen.add(pr.number),
@@ -1113,7 +1120,7 @@ const readPilotPrs = (client: GitHubRestClient, pilotStartedAt: string): PilotPr
       try {
         return { ...base, touches: countTouchesOf(client, pr) };
       } catch (error) {
-        return { ...base, error: error instanceof Error ? error.message : String(error) };
+        return { ...base, error: errorMessage(error) };
       }
     });
 };
@@ -1150,7 +1157,8 @@ export const updateDesk = (
   const pilotStartedAt = existing
     ? readPilotStartedAt(existing.body, existing.createdAt)
     : new Date(nowMs).toISOString();
-  const ready = readReadyToMerge(client);
+  const openAgentPrs = client.listOpenIssues(AGENT_LABELS.pr);
+  const ready = readReadyToMerge(client, openAgentPrs);
   const desk = buildDesk({
     pilotStartedAt,
     nowMs,
@@ -1158,7 +1166,7 @@ export const updateDesk = (
     readySkim: ready.skim,
     readyRead: ready.read,
     rejected: readRecentRejections(client, nowMs),
-    pilotPrs: readPilotPrs(client, pilotStartedAt),
+    pilotPrs: readPilotPrs(client, openAgentPrs, pilotStartedAt),
   });
   const report: DeskReport = {
     applied: apply,

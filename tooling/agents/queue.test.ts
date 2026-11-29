@@ -572,6 +572,7 @@ const fakeRepository = (
         path: "a.ts",
         author_association: comment.authorAssociation ?? "OWNER",
         user: { login: comment.login ?? "someone" },
+        isBot: comment.login?.endsWith("[bot]") ?? false,
         body: comment.body,
         created_at: comment.createdAt,
       })),
@@ -2509,16 +2510,76 @@ describe("updateDesk", () => {
     },
   );
 
+  test.each([
+    {
+      name: "a bad merge",
+      extra: { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim, AGENT_LABELS.badMerge] },
+      reason: "bad merge",
+    },
+    { name: "an unreadable skim PR", extra: { unreadable: true }, reason: "could not be read" },
+  ])("withholds the auto-merge gate for $name among untouched skim PRs", ({ extra, reason }) => {
+    const skimLabels = [AGENT_LABELS.pr, AGENT_LABELS.skim];
+    const skim = Array.from({ length: 11 }, (_, index) =>
+      mergedPr(201 + index, {
+        body: "",
+        labels: index === 0 && "labels" in extra ? extra.labels : skimLabels,
+      }),
+    );
+    const { client } = fakeRepository([desk(5, marker(STARTED)), ...skim]);
+    const reading = guarded({
+      ...client,
+      listReviews: (number) => {
+        if ("unreadable" in extra && number === 201) {
+          throw new Error("reviews are gone");
+        }
+        return client.listReviews(number);
+      },
+    });
+
+    const report = JSON.parse(
+      runQueueCommand(parseQueueArgs(["desk"]), {
+        client: reading,
+        now: () => NOW,
+        readFile: () => "",
+        changedFiles: () => [],
+        warn: () => {},
+      }),
+    ) as ReturnType<typeof run>["report"] & { gatePassed: boolean };
+
+    expect(measure(report, "auto-merge-gate")).toMatchObject({ result: "fail" });
+    expect(measure(report, "auto-merge-gate")?.value).toContain(reason);
+    expect(report.gatePassed).toBe(false);
+    expect(report.body).not.toContain("Tier 1 auto-merge gate passed");
+  });
+
   test("lists an item it cannot read instead of failing the desk", () => {
     const { client } = fakeRepository([
       desk(5, marker(STARTED)),
       agentPr(121, { labels: [AGENT_LABELS.pr, AGENT_LABELS.needsHuman] }),
       { number: 30, title: "Design it", labels: [AGENT_LABELS.design] },
       mergedPr(101, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
+      agentPr(122),
+      {
+        number: 40,
+        title: "Nope",
+        labels: [AGENT_LABELS.wontfix],
+        state: "closed",
+        stateReason: "not_planned",
+        closedAt: daysAgo(1),
+      },
     ]);
     const failing = guarded({
       ...client,
+      getPull: (number) => {
+        if (number === 122) {
+          throw new Error("pull is gone");
+        }
+        return client.getPull(number);
+      },
       listIssueComments: (number) => {
+        if (number === 40) {
+          throw new Error("rejection comments are gone");
+        }
         if (number === 121) {
           throw new Error("comments are gone");
         }
@@ -2543,6 +2604,8 @@ describe("updateDesk", () => {
       "- #30 Design it (design)\n- #121 (could not read: comments are gone)",
     );
     expect(report.body).toContain("- #101 (could not read: reviews are gone)");
+    expect(report.body).toContain("- #122 (could not read: pull is gone)");
+    expect(report.body).toContain("- #40 (could not read: rejection comments are gone)");
     expect(report.unreadablePrs).toEqual([
       { number: 101, title: "PR 101", error: "reviews are gone" },
     ]);

@@ -8,6 +8,7 @@ import {
 } from "../../verification/agent-policy.ts";
 import type { IssueComment, RestPullReview, RestPullReviewComment } from "../github.ts";
 import { MS_PER_DAY } from "../scout/runs.ts";
+import { compactReason } from "../scout/tracked-issues.ts";
 
 /** The title of the one issue the check rewrites for the maintainer. */
 export const DESK_TITLE = "Agent desk";
@@ -134,8 +135,6 @@ const isMaintainerText = (comment: {
   !comment.isBot &&
   !isAgentAuthored(comment.body);
 
-const isBotLogin = (login: string | undefined): boolean => login?.endsWith("[bot]") ?? false;
-
 /**
  * How often the maintainer had to touch a pull request: their issue comments, reviews with a body
  * or a verdict other than `COMMENTED`, and review comments on it, plus their comments on the issue
@@ -160,7 +159,7 @@ export const countMaintainerTouches = ({
     isMaintainerText({
       body: comment.body,
       authorAssociation: comment.author_association,
-      isBot: isBotLogin(comment.user?.login),
+      isBot: comment.isBot,
     }),
   ).length +
   (issueComments ?? []).filter(
@@ -260,15 +259,24 @@ const gateMeasure = (merged: readonly PilotPr[]): DeskMeasure => {
   const measured = merged.filter((pr) => pr.kind === "skim" && pr.touches !== null);
   const untouched = measured.filter((pr) => pr.touches === 0).length;
   const enough = measured.length >= GATE_MIN_SKIM_PRS;
+  const blockers = [
+    ...(merged.some((pr) => pr.badMerge) ? ["a merged agent PR was a bad merge"] : []),
+    ...(merged.some((pr) => pr.kind === "skim" && pr.error !== undefined)
+      ? ["a merged agent:skim PR could not be read"]
+      : []),
+  ];
+  const ratio =
+    measured.length === 0
+      ? "no merged agent:skim PRs yet"
+      : `${percent(untouched, measured.length)} (${untouched} of ${measured.length} merged agent:skim, untouched)`;
   return {
     id: "auto-merge-gate",
     name: "Auto-merge gate",
-    value:
-      measured.length === 0
-        ? "no merged agent:skim PRs yet"
-        : `${percent(untouched, measured.length)} (${untouched} of ${measured.length} merged agent:skim, untouched)`,
+    value: enough && blockers.length > 0 ? `${ratio}; blocked: ${blockers.join(", ")}` : ratio,
     threshold: `≥ 90% over ≥ ${GATE_MIN_SKIM_PRS} PRs`,
-    result: enough ? resultOf(untouched * 10 >= measured.length * 9) : "not enough data",
+    result: !enough
+      ? "not enough data"
+      : resultOf(untouched * 10 >= measured.length * 9 && blockers.length === 0),
   };
 };
 
@@ -300,14 +308,14 @@ const NOTHING = "Nothing.";
 const renderItem = (item: DeskItem): string =>
   item.error === undefined
     ? `- #${item.number} ${item.title}${item.detail ? ` (${item.detail})` : ""}`
-    : `- #${item.number} (could not read: ${item.error})`;
+    : `- #${item.number} (could not read: ${compactReason(item.error)})`;
 
 const renderItems = (items: readonly DeskItem[]): string =>
   items.length === 0 ? NOTHING : items.map(renderItem).join("\n");
 
 const renderMeasures = (measures: readonly DeskMeasure[]): string =>
   [
-    "| Measure | Value | Pass | Result |",
+    "| Measure | Value | Threshold | Result |",
     "| --- | --- | --- | --- |",
     ...measures.map(
       (measure) =>

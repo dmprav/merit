@@ -45,6 +45,10 @@ const ELLIPSIS = "...";
 const truncate = (text: string, maxLength: number): string =>
   text.length > maxLength ? `${text.slice(0, maxLength - ELLIPSIS.length)}${ELLIPSIS}` : text;
 
+/** Collapses `text` to one line and cuts it to the length a rejection reason may have. */
+export const compactReason = (text: string): string =>
+  truncate(text.replace(/\s+/g, " ").trim(), REJECTION_REASON_MAX_LENGTH);
+
 /** Collapses a comment body to one line without HTML comments such as bot markers or the agent footer. */
 const compactCommentBody = (body: string): string =>
   stripAgentFooter(body)

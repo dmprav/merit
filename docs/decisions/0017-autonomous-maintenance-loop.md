@@ -77,7 +77,11 @@ and review activity until it merges, closes, or escalates. The scout and the
 builder share only the issue and its evidence branch, so the builder still tests
 whether the brief stands on its own. Follow-ups more than two steps from a
 finding wait for the maintainer. Work already covered or recently rejected is not
-filed again. A pinned agent desk issue lists what needs the maintainer. `queue.ts desk` rewrites it on every check and shows the pilot measures, so the maintainer labels a merged agent pull request `agent:bad-merge` when it was reverted or needed a fix; the pilot week starts when the desk is first written.
+filed again. A pinned agent desk issue lists what needs the maintainer.
+`queue.ts desk` rewrites it on every check and shows the pilot measures; the
+maintainer labels a merged agent pull request `agent:bad-merge` when it was
+reverted or needed a fix, and the pilot week starts when the desk is first
+written.
 
 ## Costs and reasons to reconsider
 
