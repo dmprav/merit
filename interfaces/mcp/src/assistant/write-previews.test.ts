@@ -36,6 +36,7 @@ const setup = () => {
     administration: "none",
     canViewTeam: true,
     canWorkOnGrants: true,
+    canAssessGrants: true,
     demoExpiresAt: null,
   });
   const partial = { deep: true, partial: true } as const;

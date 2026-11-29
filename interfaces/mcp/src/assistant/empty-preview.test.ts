@@ -21,6 +21,7 @@ it("refuses a write when its preview builder produces no targets", async () => {
       administration: "none",
       canWorkOnGrants: false,
       canViewTeam: false,
+      canAssessGrants: true,
       demoExpiresAt: null,
     }),
   };
