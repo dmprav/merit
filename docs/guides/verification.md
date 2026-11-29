@@ -161,7 +161,9 @@ the history, and leaves data for finding where verification repeatedly falls sho
 The `verification-record` job in the required `verify` check fails until the
 record is present and complete, and when the pull request adds or changes another
 pull request's record. Renovate and Dependabot pull requests, and pull requests
-that only remove records, need none.
+that only remove records, need none. The workflow's other checks start only once
+the record passes, so add it as soon as the pull request has a number: until then,
+CI reports no test results.
 
 ```md
 # Verification record

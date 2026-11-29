@@ -207,7 +207,7 @@ const pullRequestScope = (files: string[], workspacePackages: WorkspacePackage[]
   return affectedScope(files, workspacePackages);
 };
 
-/** Pushes, merge groups, and manual runs check everything; pull requests check what they touch. */
+/** Pushes and manual runs check everything; pull requests check what they touch. */
 const planChangedChecks = ({
   eventName,
   changedFiles,
@@ -276,7 +276,7 @@ const isMissingCommitError = (error: unknown) =>
   typeof error.stderr === "string" &&
   /Invalid revision range|bad object|unknown revision|bad revision/.test(error.stderr);
 
-// A push or merge group compares with the commit before it. A new branch has no such commit,
+// A push compares with the commit before it. A new branch has no such commit,
 // and a force push may name one this checkout lacks, so the diff is unknown.
 const pushedFiles = (repoRoot: string) => {
   const beforeSha = process.env.BEFORE_SHA;

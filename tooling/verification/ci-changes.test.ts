@@ -49,7 +49,7 @@ describe("ci-changes", () => {
   );
 
   test("runs full suite on non-PR events", () => {
-    for (const eventName of ["push", "merge_group", "workflow_dispatch"]) {
+    for (const eventName of ["push", "workflow_dispatch"]) {
       const result = classifyChangedFiles({
         eventName,
         changedFiles: ["docs/README.md"],
@@ -201,7 +201,6 @@ describe("ci-changes", () => {
     ["push", ["docs/README.md"], false],
     ["push", ["package.json"], true],
     ["push", null, true],
-    ["merge_group", null, true],
     ["workflow_dispatch", ["docs/README.md"], true],
   ] as const)(
     "marks dependency changes for %s of %j as %s",
