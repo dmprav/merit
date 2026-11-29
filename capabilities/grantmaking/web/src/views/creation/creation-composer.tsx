@@ -31,7 +31,7 @@ const CreationComposer = ({ data, locationKey, renderTrigger }: CreationActionPr
   const creation = useCreation(data, locationKey);
   const focusId = useId();
   const { target, open, saving, changeOpen } = creation;
-  const isApplication = target.kind === "application";
+  const isApplication = target.kind !== "round";
   const label = t(isApplication ? "intake.add" : "preparation.create");
   useCreationToasts(creation);
 
@@ -40,8 +40,8 @@ const CreationComposer = ({ data, locationKey, renderTrigger }: CreationActionPr
       {renderTrigger?.(creation.openEditor)}
       <FormDialog
         title={label}
-        context={isApplication ? target.roundTitle : undefined}
-        contextLabel={isApplication ? t("rounds.round") : undefined}
+        context={target.kind === "application" ? target.roundTitle : undefined}
+        contextLabel={target.kind === "application" ? t("rounds.round") : undefined}
         isOpen={open}
         isDismissDisabled={saving}
         onOpenChange={changeOpen}
@@ -81,6 +81,7 @@ const CreationDialogBody = ({
       draft={draft}
       target={target}
       pdfUpload={creation.pdfUpload}
+      pdfUploadForRound={creation.pdfUploadForRound}
       onChange={update}
       onClose={close}
       onDiscard={discard}

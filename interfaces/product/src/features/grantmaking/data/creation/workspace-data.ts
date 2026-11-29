@@ -21,6 +21,12 @@ export const workspaceCreationData = (
         }),
       }
     : {}),
+  ...(kind && target.kind === "workspaceApplication"
+    ? {
+        pdfUploadForRound: (roundId: string) =>
+          applicationPdfUpload(target.workspaceSlug, kind, { roundId }),
+      }
+    : {}),
   ...createCreationData(client, target, {
     grantWorkScope: grantWorkQueryKey(target.workspaceSlug),
     createRound: (data) => createRound({ data }),

@@ -38,7 +38,10 @@ vi.mock("../../data/server/creation/creation.functions", () => ({
   createRound: vi.fn(),
   createApplication: vi.fn(),
 }));
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   navigate.mockReset().mockResolvedValue(undefined);
@@ -48,8 +51,18 @@ beforeEach(() => {
     .mockResolvedValue({ status: "ok", publicId: "k7m2p9x4n6rt" });
 });
 
-const setup = (application = false, client = createQueryClient(), list?: ReactNode) => {
-  render(
+const rounds = [
+  { id: "r7m2p9x4n6rt", title: "Community grants" },
+  { id: "s8n3q0y5p7su", title: "Neighbourhood spaces" },
+];
+
+const setup = (
+  application = false,
+  client = createQueryClient(),
+  list?: ReactNode,
+  workspace?: { rounds?: typeof rounds; defaultRoundId?: string | null },
+) => {
+  const tree = (current = workspace) => (
     <QueryClientProvider client={client}>
       {list}
       <WebMessagesProvider>
@@ -57,24 +70,38 @@ const setup = (application = false, client = createQueryClient(), list?: ReactNo
           <CreateAction
             data={workspaceCreationData(
               client,
-              application
+              current
                 ? {
-                    kind: "application",
+                    kind: "workspaceApplication",
                     workspaceSlug: "alder",
-                    roundPublicId: "r7m2p9x4n6rt",
-                    roundTitle: "Community grants",
+                    rounds: current.rounds ?? rounds,
+                    defaultRoundId: current.defaultRoundId ?? null,
                   }
-                : { kind: "round", workspaceSlug: "alder", workspaceName: "Alder Foundation" },
+                : application
+                  ? {
+                      kind: "application",
+                      workspaceSlug: "alder",
+                      roundPublicId: "r7m2p9x4n6rt",
+                      roundTitle: "Community grants",
+                    }
+                  : { kind: "round", workspaceSlug: "alder", workspaceName: "Alder Foundation" },
               navigate,
+              current ? "demo" : undefined,
             )}
           />
         </GrantmakingDrafts>
         <Toasts />
       </WebMessagesProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
 
-  return userEvent.setup();
+  const view = render(tree());
+  const user = userEvent.setup();
+  Object.assign(user, {
+    rerenderWith: (next: NonNullable<typeof workspace>) => view.rerender(tree(next)),
+  });
+
+  return user as typeof user & { rerenderWith: (next: NonNullable<typeof workspace>) => void };
 };
 
 it("validates and retains all round fields on close, then retries the same creation and opens the round", async () => {
@@ -472,4 +499,98 @@ it("offers to open the saved record again if navigation fails without retrying c
   await user.click(screen.getByRole("button", { name: "Create funding round" }));
 
   expect(screen.getByRole("textbox", { name: "Round name" })).toHaveValue("");
+});
+
+it("saves a workspace application in the round chosen in the dialog", async () => {
+  const user = setup(true, createQueryClient(), undefined, {});
+  await user.click(screen.getByRole("button", { name: "Add application" }));
+  const dialog = within(screen.getByRole("dialog"));
+
+  expect(dialog.queryByText(/^Round: /)).not.toBeInTheDocument();
+  await waitFor(() => expect(dialog.getByRole("button", { name: /Round$/ })).toHaveFocus());
+  await user.type(dialog.getByRole("textbox", { name: "Project title" }), "Community meals");
+  await user.click(dialog.getByRole("button", { name: "Add application" }));
+
+  expect(createApplication).not.toHaveBeenCalled();
+  expect(dialog.getByRole("button", { name: /Round$/ })).toHaveAccessibleDescription(
+    /Choose a round\./,
+  );
+
+  await user.click(dialog.getByRole("button", { name: /Round$/ }));
+  await user.click(screen.getByRole("option", { name: "Neighbourhood spaces" }));
+  await user.click(dialog.getByRole("button", { name: "Add application" }));
+
+  const created: unknown = expect.objectContaining({
+    publicId: "s8n3q0y5p7su",
+    title: "Community meals",
+  });
+  await waitFor(() => expect(createApplication).toHaveBeenCalledExactlyOnceWith({ data: created }));
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/app/$workspaceSlug/applications/$applicationRef",
+      params: { workspaceSlug: "alder", applicationRef: "community-meals-k7m2p9x4n6rt" },
+      search: undefined,
+    }),
+  );
+});
+
+it("opens a new workspace application on its default round with the title focused", async () => {
+  const user = setup(true, createQueryClient(), undefined, { defaultRoundId: rounds[1]!.id });
+  await user.click(screen.getByRole("button", { name: "Add application" }));
+
+  expect(screen.getByRole("button", { name: /Round$/ })).toHaveTextContent("Neighbourhood spaces");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Project title" })).toHaveFocus());
+});
+
+it("restores the draft's round even when the default round has since changed", async () => {
+  const client = createQueryClient();
+  const user = setup(true, client, undefined, { defaultRoundId: rounds[0]!.id });
+  await user.click(screen.getByRole("button", { name: "Add application" }));
+  await user.click(screen.getByRole("button", { name: /Round$/ }));
+  await user.click(screen.getByRole("option", { name: "Neighbourhood spaces" }));
+  await user.type(screen.getByRole("textbox", { name: "Project title" }), "Draft");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  await user.click(screen.getByRole("button", { name: "Resume application" }));
+
+  expect(screen.getByRole("button", { name: /Round$/ })).toHaveTextContent("Neighbourhood spaces");
+  expect(screen.getByRole("textbox", { name: "Project title" })).toHaveValue("Draft");
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  user.rerenderWith({ defaultRoundId: rounds[0]!.id });
+  await user.click(screen.getByRole("button", { name: "Resume application" }));
+
+  expect(screen.getByRole("button", { name: /Round$/ })).toHaveTextContent("Neighbourhood spaces");
+});
+
+it("empties the round and drops the PDFs of a draft whose round no longer exists", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({ id: crypto.randomUUID(), filename: "budget.pdf", byteLength: 128 }),
+    ),
+  );
+  const user = setup(true, createQueryClient(), undefined, { defaultRoundId: rounds[1]!.id });
+  await user.click(screen.getByRole("button", { name: "Add application" }));
+  await user.type(screen.getByRole("textbox", { name: "Project title" }), "Draft");
+  await user.click(screen.getByRole("button", { name: "Choose a sample PDF" }));
+  await user.click(screen.getByRole("menuitem", { name: "Sample budget" }));
+  await screen.findByText("budget.pdf");
+  expect(fetch).toHaveBeenCalledWith(
+    expect.stringContaining(`roundId=${rounds[1]!.id}`),
+    expect.anything(),
+  );
+  expect(screen.getByRole("button", { name: /Round$/ })).toBeDisabled();
+  await user.keyboard("{Escape}");
+
+  user.rerenderWith({ rounds: [rounds[0]!] });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await user.click(screen.getByRole("button", { name: "Resume application" }));
+
+  expect(screen.getByRole("button", { name: /Round$/ })).not.toHaveTextContent("Neighbourhood");
+  expect(screen.getByRole("button", { name: /Round$/ })).toBeEnabled();
+  expect(screen.queryByRole("group", { name: "Submitted PDFs" })).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Project title" })).toHaveValue("Draft");
 });

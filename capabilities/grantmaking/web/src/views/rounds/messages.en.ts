@@ -11,8 +11,6 @@ export const roundsMessages = {
     intake: "Intake",
     ready: "Ready",
     empty: "No applications in this workspace yet.",
-    createIn: "New application in",
-    chooseRound: "Choose a round",
     createRoundFirst: "Create a funding round before adding an application.",
     roundsLink: "Go to funding rounds",
   },

@@ -9,14 +9,26 @@ import { GrantmakingMessagesProvider } from "../messages";
 import { CreateAction } from "../views/creation/creation-composer";
 import { GrantmakingDrafts } from "../views/drafts";
 
+const previewRounds = [
+  { id: "k7m2p9x4n6rt", title: "Community grants" },
+  { id: "m3q8w5j7c2df", title: "Neighbourhood spaces" },
+];
+
 /** Real creation interaction, with in-memory drafts and simulated transport/navigation. */
 export const ComposerPreview = ({
   application = false,
+  workspace = false,
+  rounds = previewRounds,
+  defaultRoundId = null,
   failure = false,
   pending = false,
   roundTitle = "Community grants",
 }: {
   application?: boolean;
+  /** An application whose round is chosen in the dialog, as on the workspace Applications page. */
+  workspace?: boolean;
+  rounds?: readonly { id: string; title: string }[];
+  defaultRoundId?: string | null;
   failure?: boolean;
   pending?: boolean;
   roundTitle?: string;
@@ -25,10 +37,21 @@ export const ComposerPreview = ({
   const [opened, setOpened] = useState<CreatedRecord | null>(null);
   const failedOnce = useRef(false);
   const data: CreationData = {
-    draftKey: application ? "preview-application" : "preview-round",
-    target: application
-      ? { kind: "application", workspaceSlug: "alder", roundPublicId: "k7m2p9x4n6rt", roundTitle }
-      : { kind: "round", workspaceSlug: "alder", workspaceName: "Alder Foundation" },
+    draftKey: workspace || application ? "preview-application" : "preview-round",
+    target: workspace
+      ? { kind: "workspaceApplication", workspaceSlug: "alder", rounds, defaultRoundId }
+      : application
+        ? { kind: "application", workspaceSlug: "alder", roundPublicId: "k7m2p9x4n6rt", roundTitle }
+        : { kind: "round", workspaceSlug: "alder", workspaceName: "Alder Foundation" },
+    pdfUploadForRound: workspace
+      ? () => ({
+          mode: "samples",
+          stage: async () => ({
+            status: "ok",
+            pdf: { id: crypto.randomUUID(), filename: "budget.pdf", byteLength: 128 },
+          }),
+        })
+      : undefined,
     create: async () => {
       if (pending) {
         return new Promise(() => {});

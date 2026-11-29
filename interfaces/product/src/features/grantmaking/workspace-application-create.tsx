@@ -1,12 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CreateAction } from "@merit/grantmaking-web/creation";
-import { Button } from "@merit/ui/button";
-import { Inline } from "@merit/ui/layout";
-import { Select } from "@merit/ui/select";
 
 import { RoutedLink } from "../../shared/routed-link";
 import type { ApplicationsSearch } from "./contracts/applications-location";
@@ -26,8 +22,6 @@ export const WorkspaceApplicationCreate = ({
   const { t } = useTranslation("fundingRounds");
   const client = useQueryClient();
   const navigate = useNavigate();
-  const [roundId, setRoundId] = useState<string | null>(null);
-  const round = rounds.find((item) => item.id === roundId);
   const returnSearch = { ...search, from: "applications" as const };
   if (!rounds.length) {
     return (
@@ -39,36 +33,23 @@ export const WorkspaceApplicationCreate = ({
       </div>
     );
   }
-  const data = round
-    ? workspaceCreationData(
+  // A filter round that is not in the list cannot be chosen, and one round needs no choosing.
+  const filtered = rounds.find((round) => round.id === search.round);
+  const defaultRound = filtered ?? (rounds.length === 1 ? rounds[0] : undefined);
+
+  return (
+    <CreateAction
+      data={workspaceCreationData(
         client,
         {
-          kind: "application",
+          kind: "workspaceApplication",
           workspaceSlug,
-          roundPublicId: round.id,
-          roundTitle: round.title,
+          rounds,
+          defaultRoundId: defaultRound?.id ?? null,
         },
         (location) => navigate({ ...location, search: returnSearch }),
         workspaceKind,
-      )
-    : null;
-
-  return (
-    <Inline align="end">
-      <Select
-        label={t("overview.createIn")}
-        placeholder={t("overview.chooseRound")}
-        selectedKey={round?.id ?? null}
-        onSelectionChange={setRoundId}
-        items={rounds.map((item) => ({ id: item.id, label: item.title }))}
-      />
-      {data ? (
-        <CreateAction data={data} />
-      ) : (
-        <Button variant="secondary" isDisabled>
-          {t("intake.add")}
-        </Button>
       )}
-    </Inline>
+    />
   );
 };

@@ -32,9 +32,12 @@ Reference workflows: [Record applications](../../../../docs/workflows/record-app
   - Filtering/sorting: `button[name="Filter"]` -> `button[name="Round All rounds"]` ->
     `option[name="Local Connections 2027"]`; desktop column sort `button[name="Application"]`
     (mobile `button[name=/Sort applications/]`)
-  - `button[name="Add application"]` is disabled until filtered to a specific round, or use
-    `Add application` on a round's **Applications** tab (`dialog[name="Add application"]`:
-    `textbox[name="Project title"]`, `textbox[name="Applicant"]`,
+  - `button[name="Add application"]` is always enabled (`Resume application` while an unsaved
+    draft has input). Its `dialog[name="Add application"]` starts with a required
+    `button[name=/Round$/]` select (`option[name="<round title>"]`), preselected from the list's
+    round filter or the workspace's only round, otherwise empty (error `Choose a round.`); it is
+    disabled while PDFs are attached. The same dialog on a round's **Applications** tab has no
+    Round field. Fields: `textbox[name="Project title"]`, `textbox[name="Applicant"]`,
     `textbox[name="Requested amount"]`, `textbox[name="Submitted material"]`).
 - **Application detail (`/app/$workspaceSlug/applications/$applicationRef`):**
   - Header & menu: `button[name="Mark ready for review"]`,

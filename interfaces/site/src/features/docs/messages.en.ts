@@ -129,7 +129,7 @@ export const docs = {
         overview:
           "Choose Applications in the sidebar to see applications across your workspace. Filter by Round and sort the list, then open an application or its round. Choose Applications in the breadcrumb above the application to return to the same filter, sort, and list position.",
         steps: {
-          open: "From Applications in the sidebar, choose a round under New application in, then choose Add application. You can also add an application from a funding round’s Applications section.",
+          open: "From Applications in the sidebar, choose Add application, then choose the round in the dialog. The round is preselected when the list is filtered to one round or the workspace has only one. You can also add an application from a funding round’s Applications section.",
           enter:
             "Enter the project title. Add the applicant, requested amount, and submitted material if you have them; only the title is required to start.",
           save: "Choose Add application to save and open the record. Its status is In preparation.",

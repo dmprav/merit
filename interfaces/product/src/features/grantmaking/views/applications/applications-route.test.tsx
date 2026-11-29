@@ -279,7 +279,7 @@ it.each([
 
     expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
     expect(screen.queryByRole("table", { name: "Applications" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /New application in/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add application" })).not.toBeInTheDocument();
   },
 );
 
@@ -464,10 +464,9 @@ it("keeps the list location on the breadcrumb of a newly created application", a
   vi.mocked(createApplication).mockResolvedValue({ status: "ok", publicId: "b8q3w5j7c2df" });
   const { user } = await renderApplications(listLocation);
 
-  await user.click(await screen.findByRole("button", { name: /New application in/ }));
-  await user.click(screen.getByRole("option", { name: "Neighbourhood grants" }));
-  await user.click(screen.getByRole("button", { name: "Add application" }));
+  await user.click(await screen.findByRole("button", { name: "Add application" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Add application" }));
+  expect(dialog.getByRole("button", { name: /Round$/ })).toHaveTextContent("Neighbourhood grants");
   await user.type(dialog.getByLabelText(/Project title/), "Zebra workshops");
   await user.click(dialog.getByRole("button", { name: "Add application" }));
 
@@ -482,6 +481,46 @@ it("keeps the list location on the breadcrumb of a newly created application", a
     sort: "application",
     direction: "descending",
   });
+});
+
+it("keeps one always-enabled Add application button and leaves the round empty without a filter", async () => {
+  const { user } = await renderApplications();
+
+  expect(screen.queryByRole("button", { name: /New application in/ })).not.toBeInTheDocument();
+  const add = await screen.findByRole("button", { name: "Add application" });
+  expect(add).toBeEnabled();
+  await user.click(add);
+  const dialog = within(await screen.findByRole("dialog", { name: "Add application" }));
+
+  const round = dialog.getByRole("button", { name: /Round$/ });
+  expect(round).not.toHaveTextContent("Neighbourhood grants");
+  expect(round).not.toHaveTextContent("Food grants");
+  await waitFor(() => expect(round).toHaveFocus());
+  await user.type(dialog.getByLabelText(/Project title/), "Zebra workshops");
+  await user.click(dialog.getByRole("button", { name: "Add application" }));
+
+  expect(await dialog.findByText("Choose a round.")).toBeVisible();
+  expect(createApplication).not.toHaveBeenCalled();
+});
+
+it("defaults the round to the only round when the filter does not name one", async () => {
+  vi.mocked(readFundingRounds).mockResolvedValue({ status: "ok", rounds: [rounds[1]!] });
+  const { user } = await renderApplications();
+
+  await user.click(await screen.findByRole("button", { name: "Add application" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Add application" }));
+
+  expect(dialog.getByRole("button", { name: /Round$/ })).toHaveTextContent("Food grants");
+  await waitFor(() => expect(dialog.getByLabelText(/Project title/)).toHaveFocus());
+});
+
+it("ignores a filter round that is not in the workspace's rounds", async () => {
+  const { user } = await renderApplications("?round=zzzzzzzzzzzz");
+
+  await user.click(await screen.findByRole("button", { name: "Add application" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Add application" }));
+
+  expect(dialog.getByRole("button", { name: /Round$/ })).not.toHaveTextContent("grants");
 });
 
 it("explains how to start in a workspace without rounds", async () => {

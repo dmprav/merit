@@ -1,20 +1,32 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useWorkflowRefresh } from "@merit/query/refresh";
 
-import type { CreationData, CreationDraft } from "../../contracts/creation";
+import type { CreationData, CreationDraft, CreationTarget } from "../../contracts/creation";
 import { useCreationDrafts } from "./drafts";
 
-const emptyDraft = (): CreationDraft => ({
+const emptyDraft = (target: CreationTarget): CreationDraft => ({
   requestId: crypto.randomUUID(),
+  ...(target.kind === "workspaceApplication" && target.defaultRoundId
+    ? { roundId: target.defaultRoundId }
+    : {}),
   title: "",
   body: "",
   amount: "",
   meetingDate: "",
   applicant: "",
 });
+
+/** A draft's round can disappear before it is reopened; its PDFs were staged for that round. */
+const reconcileRound = (draft: CreationDraft | undefined, target: CreationTarget) =>
+  draft &&
+  target.kind === "workspaceApplication" &&
+  draft.roundId &&
+  !target.rounds.some((round) => round.id === draft.roundId)
+    ? { ...draft, roundId: undefined, pdfs: undefined }
+    : draft;
 
 const hasInput = (draft: CreationDraft) =>
   Boolean(draft.pdfs?.length) ||
@@ -26,15 +38,16 @@ export const useCreation = (data: CreationData, locationKey?: string) => {
   const { t } = useTranslation("fundingRounds");
   const { drafts: creations, setDraft: setCreation, ready } = useCreationDrafts();
   const { target, draftKey: key } = data;
-  const draft = creations[key];
+  const stored = creations[key];
+  const draft = useMemo(() => reconcileRound(stored, target), [stored, target]);
   const [open, setOpen] = useState(false);
   // A shell-mounted composer closes on navigation without losing its draft or saved outcome.
   useEffect(() => setOpen(false), [locationKey]);
   useLayoutEffect(() => {
     if (open && ready && !draft) {
-      setCreation(key, emptyDraft());
+      setCreation(key, emptyDraft(target));
     }
-  }, [open, ready, draft, setCreation, key]);
+  }, [open, ready, draft, setCreation, key, target]);
   const [created, setCreated] = useState<{ title: string; publicId: string } | null>(null);
   const { refresh, refreshError } = useWorkflowRefresh(() => data.refresh());
   const [openFailed, setOpenFailed] = useState(false);
@@ -80,6 +93,7 @@ export const useCreation = (data: CreationData, locationKey?: string) => {
     ready,
     target,
     pdfUpload: data.pdfUpload,
+    pdfUploadForRound: data.pdfUploadForRound,
     open,
     created,
     refreshError,

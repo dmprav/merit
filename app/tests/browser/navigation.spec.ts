@@ -165,7 +165,7 @@ test(
         .filter({ hasText: `${4 + preceding} of ${4 + preceding} applications` }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Next year's meals", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add application", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Add application", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     await page.getByRole("button", { name: "Round All rounds", exact: true }).click();
     await page.getByRole("option", { name: "Local Connections 2027", exact: true }).click();
@@ -215,10 +215,14 @@ test(
         .violations,
     ).toEqual([]);
 
-    await page.getByRole("button", { name: /New application in/ }).click();
-    await page.getByRole("option", { name: "Community grants 2028", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Add application", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Add application", exact: true }).click();
     const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: /Round$/ })).toContainText(
+      "Local Connections 2027",
+    );
+    await dialog.getByRole("button", { name: /Round$/ }).click();
+    await page.getByRole("option", { name: "Community grants 2028", exact: true }).click();
     await dialog.getByRole("textbox", { name: /Project title/ }).fill("New community project");
     await dialog.getByRole("button", { name: "Add application", exact: true }).click();
     await expect(
