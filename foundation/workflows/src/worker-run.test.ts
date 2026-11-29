@@ -366,10 +366,10 @@ describe("further activity queues", () => {
         new Promise<void>((resolve) => {
           draining.shutdown.mockImplementation(() => {
             events.push("shutdown requested");
-            setTimeout(() => {
+            setImmediate(() => {
               events.push("sibling drained");
               resolve();
-            }, 5);
+            });
           });
         }),
     );

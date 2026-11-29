@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -149,11 +149,16 @@ describe("opening", () => {
   it.each(["   ", "\t \n"])("sends nothing for whitespace %j", async (text) => {
     const read = vi.fn();
     show(read);
-    typeText(await screen.findByRole("searchbox"), text);
-
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(read).not.toHaveBeenCalled();
-    expect(screen.getByPlaceholderText(hint)).toBeVisible();
+    const box = await screen.findByRole("searchbox");
+    vi.useFakeTimers();
+    try {
+      typeText(box, text);
+      await act(() => vi.runOnlyPendingTimersAsync());
+      expect(read).not.toHaveBeenCalled();
+      expect(screen.getByPlaceholderText(hint)).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([

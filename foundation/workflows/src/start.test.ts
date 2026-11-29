@@ -1,8 +1,12 @@
 import { WorkflowNotFoundError } from "@temporalio/client";
 import { WorkflowExecutionAlreadyStartedError } from "@temporalio/common";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createWorkflowStarter } from "./start.ts";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const request = {
   workflowType: "reviewerMessage",
@@ -105,7 +109,11 @@ describe("starting work", () => {
     const { workflow, report, starter } = setup();
     workflow.start.mockReturnValue(new Promise(() => {}));
 
-    expect(await starter(20).start(request)).toBe("failed");
+    vi.useFakeTimers();
+    const waiting = starter(20).start(request);
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(await waiting).toBe("failed");
     expect(report).toHaveBeenCalledExactlyOnceWith("reviewer-message.start");
   });
 });
@@ -150,7 +158,11 @@ describe("signaling work", () => {
     const { signal, report, starter } = setup();
     signal.mockReturnValue(new Promise(() => {}));
 
-    expect(await starter(20).signal(request)).toBe("failed");
+    vi.useFakeTimers();
+    const waiting = starter(20).signal(request);
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(await waiting).toBe("failed");
     expect(report).toHaveBeenCalledExactlyOnceWith("x.cancel");
   });
 });

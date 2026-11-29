@@ -200,22 +200,27 @@ test("consecutive sections are separated by the section spacing", async ({ page 
   expect(await pageGap()).toBeCloseTo(40, 0);
 });
 
-/** Centres of the title's first line and of the page actions, and the header's context and gap. */
-const measure = () => {
-  const title = document.querySelector("#storybook-root h1")!;
-  const style = getComputedStyle(title);
-  const top = title.getBoundingClientRect().top + Number.parseFloat(style.paddingTop);
-  const actions = document.querySelector("[data-page-actions]")!.getBoundingClientRect();
-  const header = document.querySelector("#storybook-root header")!;
-  const context = (
-    header.querySelector("[class*=description]") ?? title.parentElement!
-  ).getBoundingClientRect();
-  return {
-    title: top + Number.parseFloat(style.lineHeight) / 2,
-    actions: actions.top + actions.height / 2,
-    below: actions.top - context.bottom,
-    beside: actions.left > title.getBoundingClientRect().right,
-  };
+/** Centres of the title's first line and of the actions, and their gap below the description. */
+const measure = async (page: Page) => {
+  const header = page
+    .locator("#storybook-root header")
+    .filter({ has: page.getByRole("heading", { level: 1 }) });
+  const title = await header.getByRole("heading", { level: 1 }).evaluate((node) => {
+    const style = getComputedStyle(node);
+    return (
+      node.getBoundingClientRect().top +
+      Number.parseFloat(style.paddingTop) +
+      Number.parseFloat(style.lineHeight) / 2
+    );
+  });
+  const actions = await header.locator("[data-page-actions]").evaluate((node) => {
+    const { top, height } = node.getBoundingClientRect();
+    return { top, centre: top + height / 2 };
+  });
+  const context = await header
+    .getByText("Prepare the evidence and recommendations for committee.", { exact: true })
+    .evaluate((node) => node.getBoundingClientRect().bottom);
+  return { title, actions: actions.centre, below: actions.top - context };
 };
 
 test("page actions centre on the title, with and without a kicker", async ({ page }, testInfo) => {
@@ -236,7 +241,7 @@ test("page actions centre on the title, with and without a kicker", async ({ pag
     }
 
     await open(page, story);
-    const centres = await page.evaluate(measure);
+    const centres = await measure(page);
     if (narrow) {
       // Wrapped actions sit one header gap below the context, with no dead space.
       const gap = await page.evaluate(() => {
