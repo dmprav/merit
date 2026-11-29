@@ -2,6 +2,7 @@ import { useRef, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { IntakeState } from "@merit/applications-web/contracts";
+import type { ApplicationAuditAction } from "@merit/applications/domain";
 import { useFormat } from "@merit/i18n/format";
 import { decodeMoney } from "@merit/money";
 import { Attribution } from "@merit/ui/attribution";
@@ -181,7 +182,9 @@ const historySnapshot = (
   requested: value.requested === null ? null : decodeMoney(value.requested),
 });
 
-const inspectableActions = new Set([
+type HistoryAction = Exclude<ApplicationAuditAction, "application.deleted">;
+
+const inspectableActions: ReadonlySet<string> = new Set<HistoryAction>([
   "application.created",
   "application.material_changed",
   "application.marked_ready",
@@ -191,23 +194,24 @@ const inspectableActions = new Set([
   "application.contact_changed",
 ]);
 
-const historyLabelEntries = [
-  ["application.contact_changed", "intake.eventDetails"],
-  ["application.created", "intake.eventCreate"],
-  ["application.material_changed", "intake.eventContent"],
-  ["application.marked_ready", "intake.eventReady"],
-  ["application_working_revision.started", "intake.eventStart"],
-  ["application_working_revision.updated", "intake.eventDraft"],
-  ["application_working_revision.discarded", "intake.eventDiscard"],
-  ["application.revision_recorded", "intake.eventRevision"],
-  ["application.correction_recorded", "intake.eventCorrection"],
-  ["application.summary_changed", "intake.eventDetails"],
-  ["application.withdraw", "intake.eventWithdraw"],
-  ["application.reinstate", "intake.eventReinstate"],
-] as const;
+/** An application's history labels every action recorded on it except its deletion, which ends it. */
+const historyLabelKeys = {
+  "application.contact_changed": "intake.eventDetails",
+  "application.created": "intake.eventCreate",
+  "application.material_changed": "intake.eventContent",
+  "application.marked_ready": "intake.eventReady",
+  "application_working_revision.started": "intake.eventStart",
+  "application_working_revision.updated": "intake.eventDraft",
+  "application_working_revision.discarded": "intake.eventDiscard",
+  "application.revision_recorded": "intake.eventRevision",
+  "application.correction_recorded": "intake.eventCorrection",
+  "application.summary_changed": "intake.eventDetails",
+  "application.withdraw": "intake.eventWithdraw",
+  "application.reinstate": "intake.eventReinstate",
+} as const satisfies Record<HistoryAction, string>;
 
-const historyLabels: ReadonlyMap<string, (typeof historyLabelEntries)[number][1]> = new Map(
-  historyLabelEntries,
+const historyLabels: ReadonlyMap<string, (typeof historyLabelKeys)[HistoryAction]> = new Map(
+  Object.entries(historyLabelKeys),
 );
 
 const historyLabel = (action: string) => historyLabels.get(action) ?? "intake.history";

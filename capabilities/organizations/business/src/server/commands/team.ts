@@ -8,6 +8,7 @@ import type { memberInput, changeMemberInput, inviteMemberInput } from "../../ap
 import {
   evaluateMemberChange,
   grantsCommitteeReadership,
+  organizationAuditActions,
   revokesReviewAccess,
 } from "../../domain/index";
 import type { Dependencies } from "../dependencies";
@@ -88,7 +89,7 @@ export const inviteMember = (
     await recordOrganizationEvent(tx, {
       organizationId: organization.id,
       actor,
-      action: "team_invitation.issued",
+      action: organizationAuditActions.invitationIssued,
       target: { type: "team_invitation", id: invitation.record.id, name: input.email },
       details: {
         invitationId: invitation.record.id,
@@ -153,7 +154,7 @@ export const resendTeamInvitation = (
     await recordOrganizationEvent(tx, {
       organizationId: organization.id,
       actor,
-      action: "team_invitation.replaced",
+      action: organizationAuditActions.invitationReplaced,
       target: { type: "team_invitation", id: previous.id, name: previous.email },
       details: {
         invitationId: previous.id,
@@ -177,7 +178,7 @@ export const revokeTeamInvitation = (
     await recordOrganizationEvent(tx, {
       organizationId: organization.id,
       actor,
-      action: "team_invitation.revoked",
+      action: organizationAuditActions.invitationRevoked,
       target: { type: "team_invitation", id: invitationId, name: invitation.email },
       details: {
         invitationId,
@@ -264,7 +265,9 @@ const applyMemberAccess = async (
   await recordOrganizationEvent(tx, {
     organizationId,
     actor,
-    action: access ? "membership.access_changed" : "membership.removed",
+    action: access
+      ? organizationAuditActions.accessChanged
+      : organizationAuditActions.memberRemoved,
     target: { type: "membership", id: target.userId, name: targetName },
     details: {
       userId: target.userId,

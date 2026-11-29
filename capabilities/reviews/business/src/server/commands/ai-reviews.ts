@@ -1,5 +1,4 @@
 import { lockApplicationCase } from "@merit/applications/locks";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Database, DatabaseRunner, Transaction } from "@merit/db";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
@@ -23,6 +22,7 @@ import {
   type AiReviewer,
   type AiReviewOutput,
 } from "../../domain/ai-review";
+import { reviewAuditActions } from "../../domain/audit-actions";
 import {
   insertAiReview,
   readAiReviewByRun,
@@ -32,6 +32,7 @@ import {
   readCurrentAiReviewBasis,
   readLatestAiReviewBasis,
 } from "../persistence/ai-reviews";
+import { recordReviewAuditEvent } from "../persistence/commands/audit-events";
 import { readReviewCriteria } from "../persistence/commands/reviews";
 
 export type AiReviewDependencies = {
@@ -192,14 +193,14 @@ const saveRun = async (
         } as const)
       : undefined;
   }
-  await recordAuditEvent(tx, {
+  await recordReviewAuditEvent(tx, {
     organizationId: access.organizationId,
     actor: {
       userId: access.actor.userId,
       name: access.actor.name,
       provenance: actorProvenance(actor),
     },
-    action: "ai_review.recorded",
+    action: reviewAuditActions.aiReviewRecorded,
     target: { type: "ai_review", id, revision: null, name: basis.input.application.title },
     context: { roundId: basis.roundId, applicationId: request.publicId },
     details: {

@@ -4,6 +4,7 @@ import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor, type Provenance } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 
+import { applicationAuditActions } from "../../../domain/audit-actions";
 import { encodeApplicationHistory, type IntakeSnapshot } from "../history-encoding";
 import { applicationCreationReceipts } from "../schema";
 
@@ -24,22 +25,6 @@ export const intakeCreationReceipt = async (
       )
   )[0];
 
-const actions = {
-  create: "application.created",
-  save_content: "application.material_changed",
-  mark_ready: "application.marked_ready",
-  revision: "application.revision_recorded",
-  correction: "application.correction_recorded",
-  delete: "application.deleted",
-  withdraw: "application.withdraw",
-  reinstate: "application.reinstate",
-  start_revision: "application_working_revision.started",
-  save_revision: "application_working_revision.updated",
-  discard_revision: "application_working_revision.discarded",
-  details: "application.summary_changed",
-  contact: "application.contact_changed",
-} as const;
-
 export const recordApplicationChange = async (
   tx: Transaction,
   change: {
@@ -50,7 +35,7 @@ export const recordApplicationChange = async (
     provenance?: Provenance | null;
     recordedAt?: Date;
     actor: Actor;
-    action: keyof typeof actions;
+    action: keyof typeof applicationAuditActions;
     reason?: string | null;
     before?: IntakeSnapshot | null;
     after?: IntakeSnapshot | null;
@@ -63,7 +48,7 @@ export const recordApplicationChange = async (
       provenance:
         change.provenance === undefined ? actorProvenance(change.actor) : change.provenance,
     },
-    action: actions[change.action],
+    action: applicationAuditActions[change.action],
     recordedAt: change.recordedAt,
     target: {
       type: "application",

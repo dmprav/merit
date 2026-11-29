@@ -6,6 +6,19 @@ import { compare, parseMoney, isNegative, isZero, type Money } from "@merit/mone
 import type { FundingRound } from "./model";
 import { criteriaVersionSchema } from "./versions";
 
+/** Audit action names Rounds records, by the preparation change that records each. Stored
+ * events keep their names, so a value never changes once released. */
+export const roundAuditActions = {
+  create: "round.created",
+  details: "round.details_changed",
+  budget: "round.budget_changed",
+  criteria: "round.criteria_changed",
+  manager: "round.manager_changed",
+  delete: "round.deleted",
+} as const;
+
+export type RoundAuditAction = (typeof roundAuditActions)[keyof typeof roundAuditActions];
+
 export const roundPreparationLimits = {
   titleLength: 200,
   amountLength: 32,
