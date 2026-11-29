@@ -157,7 +157,7 @@ export const useRoundPreparation = ({
   onDeleted,
   onRestoreFocus,
 }: UseRoundPreparationOptions) => {
-  const { edits, setEdit, ready } = usePreparationDrafts();
+  const { drafts: edits, setDraft: setEdit, ready } = usePreparationDrafts();
   const [editing, setEditing] = useState<PreparationSection | null>(null);
   const [error, setError] = useState<PreparationProblem | null>(null);
   const [pending, setPending] = useState(false);
@@ -444,7 +444,7 @@ export const useRoundPreparation = ({
 };
 
 const clearPreparationDrafts = (
-  setEdit: ReturnType<typeof usePreparationDrafts>["setEdit"],
+  setEdit: ReturnType<typeof usePreparationDrafts>["setDraft"],
   key: (section: PreparationSection) => string,
 ) => {
   for (const section of [

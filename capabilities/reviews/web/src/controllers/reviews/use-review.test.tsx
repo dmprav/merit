@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { useState, type ReactNode } from "react";
+import { useState, type SetStateAction, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
@@ -33,7 +33,7 @@ const setup = (
     initialProps: props,
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>
-        <DraftContext value={{ ready: true, reviewEdits: {}, setReviewEdit: vi.fn() }}>
+        <DraftContext value={{ ready: true, drafts: {}, setDraft: vi.fn() }}>
           {children}
         </DraftContext>
       </QueryClientProvider>
@@ -215,13 +215,18 @@ const statefulWrapper =
   ({ children }: { children: ReactNode }) => {
     const [reviewEdits, setEdits] = useState(initialEdits);
 
-    const setReviewEdit = (key: string, next: ReviewDraft | undefined) => {
-      setEdits((current) => ({ ...current, [key]: next }));
+    const setReviewEdit = (key: string, next: SetStateAction<ReviewDraft | undefined>) => {
+      setEdits((current) => ({
+        ...current,
+        [key]: typeof next === "function" ? next(current[key]) : next,
+      }));
     };
 
     return (
       <QueryClientProvider client={client}>
-        <DraftContext value={{ ready: true, reviewEdits, setReviewEdit }}>{children}</DraftContext>
+        <DraftContext value={{ ready: true, drafts: reviewEdits, setDraft: setReviewEdit }}>
+          {children}
+        </DraftContext>
       </QueryClientProvider>
     );
   };

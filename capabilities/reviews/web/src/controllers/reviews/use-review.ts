@@ -282,7 +282,7 @@ const useReviewEditing = (
   pending: ReviewProps["application"]["reviews"]["requests"],
   key: string,
 ) => {
-  const { reviewEdits, setReviewEdit, ready } = useReviewDrafts();
+  const { drafts: reviewEdits, setDraft: setReviewEdit, ready } = useReviewDrafts();
   const draft = reviewEdits[key];
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<ReviewProblem | null>(null);
@@ -365,7 +365,7 @@ const buildReviewDraftMutators = (
   baseline: ReviewBaseline,
   pending: ReviewProps["application"]["reviews"]["requests"],
   key: string,
-  setReviewEdit: ReturnType<typeof useReviewDrafts>["setReviewEdit"],
+  setReviewEdit: ReturnType<typeof useReviewDrafts>["setDraft"],
 ) => ({
   updateValues: (values: ReviewFormValues) => {
     if (draft) {

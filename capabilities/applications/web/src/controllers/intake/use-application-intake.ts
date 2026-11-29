@@ -167,7 +167,7 @@ const useIntakeEditing = (
   busy: ReturnType<typeof useRef<boolean>>,
 ) => {
   const intake = data.state;
-  const { applicationEdits, setApplicationEdit, ready } = useIntakeDrafts();
+  const { drafts: applicationEdits, setDraft: setApplicationEdit, ready } = useIntakeDrafts();
   const [section, setSection] = useState<IntakeSection | null>(null);
   const latest = intakeSnapshot(application, intake.workingRevision);
 

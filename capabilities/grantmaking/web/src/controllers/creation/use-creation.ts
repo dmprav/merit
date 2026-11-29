@@ -24,7 +24,7 @@ const hasInput = (draft: CreationDraft) =>
 
 export const useCreation = (data: CreationData, locationKey?: string) => {
   const { t } = useTranslation("fundingRounds");
-  const { creations, setCreation, ready } = useCreationDrafts();
+  const { drafts: creations, setDraft: setCreation, ready } = useCreationDrafts();
   const { target, draftKey: key } = data;
   const draft = creations[key];
   const [open, setOpen] = useState(false);

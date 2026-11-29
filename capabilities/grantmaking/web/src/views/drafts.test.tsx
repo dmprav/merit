@@ -66,15 +66,15 @@ const updatedCreation = { ...creation, title: "Updated creation" };
 const updatedRecommendation = { ...recommendation.value, reasoning: "Updated judgment" };
 
 const Probe = () => {
-  const { edits: rounds, ready: roundsReady } = usePreparationDrafts();
-  const { applicationEdits: applications, ready: applicationsReady } = useIntakeDrafts();
-  const { creations, setCreation, ready: creationsReady } = useCreationDrafts();
+  const { drafts: rounds, ready: roundsReady } = usePreparationDrafts();
+  const { drafts: applications, ready: applicationsReady } = useIntakeDrafts();
+  const { drafts: creations, setDraft: setCreation, ready: creationsReady } = useCreationDrafts();
   const {
     drafts: recommendations,
     setDraft,
     ready: recommendationsReady,
   } = useRecommendationDrafts();
-  const { reviewEdits: reviews, setReviewEdit, ready: reviewsReady } = useReviewDrafts();
+  const { drafts: reviews, setDraft: setReviewEdit, ready: reviewsReady } = useReviewDrafts();
 
   return (
     <>
