@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, assert, beforeAll, expect, onTestFinished, vi } from "vite-plus/test";
+import { assert, expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { materialVersionSchema } from "@merit/applications/domain";
@@ -40,7 +40,6 @@ const config = readTestTemporalConfig(process.env);
 const workflowsPath = fileURLToPath(
   new URL("../src/worker/workflows.workflow.ts", import.meta.url),
 );
-const queues = { main: uniqueName("assistant"), turns: uniqueName("assistant-turns") };
 
 // Short pacing keeps each test to seconds; production waits longer between looks.
 const timing = {
@@ -52,72 +51,6 @@ const timing = {
   maxFailures: 3,
   stepsPerRun: 100,
 };
-
-type Turns = ReturnType<typeof createAssistantRuntime>["turns"];
-
-/** What the one shared worker does for the test that is running. */
-const current: {
-  database: <T>(operation: (db: Database) => Promise<T>) => Promise<T>;
-  advance: Turns["advance"];
-  running: (limit: number, after?: string) => ReturnType<TestStore["running"]>;
-  background: ReturnType<typeof createBackgroundWork>;
-} = {
-  database: () => Promise.reject(new Error("No test is running.")),
-  advance: () => Promise.reject(new Error("No test is running.")),
-  running: () => Promise.reject(new Error("No test is running.")),
-  background: undefined as never,
-};
-
-type TestStore = ReturnType<typeof createAssistantRuntime>["store"];
-
-let worker: TestWorker;
-
-const startWorker = () =>
-  startTestWorker(config, {
-    workflows: { workflowsPath },
-    taskQueue: queues.main,
-    // A stopped worker abandons a turn in flight after a second, as a crashed one would.
-    shutdownForceTime: "1s",
-    activities: createActivities({
-      database: (operation) => current.database(operation),
-      reviewerMessages: {
-        database: (operation) => current.database(operation),
-        send: async () => {},
-        reviewerUrl: () => "",
-        managerUrl: () => "",
-      },
-      invitations: {
-        database: (operation) => current.database(operation),
-        sendInvitation: async () => {},
-        invitationUrl: (token) => token,
-      },
-      assistant: {
-        configured: true,
-        running: (limit, after) => current.running(limit, after),
-        wake: (work) => current.background.wakeAssistantConversation(work),
-      },
-      invitationDispatch: { invitationKey: () => config.payloadKey, start: async () => false },
-      reconcileReviewerMessage: async () => "exists",
-    }),
-    activityQueues: [
-      {
-        taskQueue: queues.turns,
-        activities: createAssistantActivities({
-          configured: true,
-          turns: { advance: (...address) => current.advance(...address) },
-        }),
-        maxConcurrentActivities: assistantTurnConcurrency,
-      },
-    ],
-  });
-
-beforeAll(async () => {
-  worker = await startWorker();
-}, 120_000);
-
-afterAll(async () => {
-  await worker.stop();
-});
 
 const calls = (...tools: Array<[string, Record<string, unknown>]>) =>
   Response.json({
@@ -178,7 +111,7 @@ const snapshot = z.object({
 
 const it = roundTest
   .extend("runtime", { scope: "file" }, async ({ database }) => database.createRuntimeConnection())
-  .extend("scenario", async ({ database, db, rounds, runtime }) => {
+  .extend("scenario", async ({ database, db, rounds, runtime }, { onCleanup }) => {
     const address = await rounds.createApplication("Community gardens");
     const contactId = randomUUID();
     const contact = await changeWorkspaceContact(
@@ -261,22 +194,74 @@ const it = roundTest
     };
     const model = { apiKey: "test", model: "scripted" };
     const driver = createAssistantRuntime(dependencies, model);
+    const queues = { main: uniqueName("assistant"), turns: uniqueName("assistant-turns") };
+    let worker: TestWorker | undefined;
+
+    const client = () => {
+      assert.isDefined(worker, "The scenario worker is stopped");
+      return worker.client;
+    };
+
     const background = createBackgroundWork({
-      client: () => worker.client,
+      client,
       taskQueue: queues.main,
       turnTaskQueue: queues.turns,
       assistantTiming: timing,
     });
-    current.database = run;
-    current.advance = (...args) => driver.turns.advance(...args);
-    current.running = (limit, after) => driver.store.running(limit, after);
-    current.background = background;
+    const advance = vi.fn(driver.turns.advance);
+
+    const startWorker = () =>
+      startTestWorker(config, {
+        workflows: { workflowsPath },
+        taskQueue: queues.main,
+        // Abandon an activity after a second to simulate a crash during a model request.
+        shutdownForceTime: "1s",
+        activities: createActivities({
+          database: run,
+          reviewerMessages: {
+            database: run,
+            send: async () => {},
+            reviewerUrl: () => "",
+            managerUrl: () => "",
+          },
+          invitations: {
+            database: run,
+            sendInvitation: async () => {},
+            invitationUrl: (token) => token,
+          },
+          assistant: {
+            configured: true,
+            running: driver.store.running,
+            wake: background.wakeAssistantConversation,
+          },
+          invitationDispatch: { invitationKey: () => config.payloadKey, start: async () => false },
+          reconcileReviewerMessage: async () => "exists",
+        }),
+        activityQueues: [
+          {
+            taskQueue: queues.turns,
+            activities: createAssistantActivities({ configured: true, turns: { advance } }),
+            maxConcurrentActivities: assistantTurnConcurrency,
+          },
+        ],
+      });
+
+    const stopWorker = async () => {
+      const active = worker;
+      worker = undefined;
+      await active?.stop();
+    };
 
     const fetchModel = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchModel);
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
+    onCleanup(async () => {
+      try {
+        await stopWorker();
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
+    worker = await startWorker();
 
     const host = createAssistantHost(
       {
@@ -315,7 +300,7 @@ const it = roundTest
     const workflowId = assistantConversationWorkflowId;
 
     const status = async (id: string) =>
-      (await worker.client.workflow.getHandle(workflowId(id)).describe()).status.name;
+      (await client().workflow.getHandle(workflowId(id)).describe()).status.name;
 
     const closed = (id: string) =>
       vi.waitFor(async () => expect(await status(id)).toBe("COMPLETED"), {
@@ -324,9 +309,22 @@ const it = roundTest
       });
 
     const history = (id: string, text: string) =>
-      storedHistoryIncludes(worker.client, workflowId(id), config.namespace, text);
+      storedHistoryIncludes(client(), workflowId(id), config.namespace, text);
 
     return {
+      client,
+      queues,
+      advance,
+      restartWorker: async (whileStopped: () => Promise<void>) => {
+        await stopWorker();
+        await whileStopped();
+        worker = await startWorker();
+      },
+      reconcile: () =>
+        client().workflow.execute("reconcile", {
+          taskQueue: queues.main,
+          workflowId: uniqueName("reconcile"),
+        }),
       applicationId: address.publicId,
       requestId,
       rounds,
@@ -439,9 +437,9 @@ it(
   { timeout: 30_000 },
   async ({ scenario: s, rounds }) => {
     const small = createBackgroundWork({
-      client: () => worker.client,
-      taskQueue: queues.main,
-      turnTaskQueue: queues.turns,
+      client: s.client,
+      taskQueue: s.queues.main,
+      turnTaskQueue: s.queues.turns,
       assistantTiming: { ...timing, stepsPerRun: 1 },
     });
     s.fetchModel
@@ -461,7 +459,7 @@ it(
     expect((await s.settled(id)).status).toBe("completed");
     await s.closed(id);
     const [first] =
-      (await worker.client.workflow.getHandle(assistantConversationWorkflowId(id)).fetchHistory())
+      (await s.client().workflow.getHandle(assistantConversationWorkflowId(id)).fetchHistory())
         .events ?? [];
     expect(first?.workflowExecutionStartedEventAttributes?.continuedExecutionRunId).toBeTruthy();
   },
@@ -612,13 +610,13 @@ it(
     await s.begin(id, "Think.");
     await vi.waitFor(() => expect(s.fetchModel).toHaveBeenCalledTimes(1));
 
-    await worker.stop();
-    // The abandoned model attempt holds a two-minute lease; let it lapse as time would.
-    await database.client.query(
-      "update assistant_conversations set state = jsonb_set(state, '{modelAttempt,until}', '0') where id = $1",
-      [id],
-    );
-    worker = await startWorker();
+    await s.restartWorker(async () => {
+      // The abandoned model attempt holds a two-minute lease; let it lapse as time would.
+      await database.client.query(
+        "update assistant_conversations set state = jsonb_set(state, '{modelAttempt,until}', '0') where id = $1",
+        [id],
+      );
+    });
 
     const done = await s.settled(id);
     expect(done.messages.at(-1)?.text).toBe("Resumed.");
@@ -638,10 +636,7 @@ it(
     expect((await s.open(id)).status).toBe("running");
     expect(s.fetchModel).not.toHaveBeenCalled();
 
-    await worker.client.workflow.execute("reconcile", {
-      taskQueue: queues.main,
-      workflowId: uniqueName("reconcile"),
-    });
+    await s.reconcile();
 
     expect((await s.settled(id)).messages.at(-1)?.text).toBe("Recovered.");
     await s.closed(id);
@@ -683,8 +678,7 @@ it(
   "gives up after repeated failures and leaves the conversation to reconciliation",
   { timeout: 30_000 },
   async ({ scenario: s }) => {
-    const advance = current.advance;
-    current.advance = () => Promise.reject(new Error("The database is down."));
+    s.advance.mockRejectedValue(new Error("The database is down."));
     const id = await s.create();
     await s.driver.turns.start(actor, workspaceSlug, id, { message: "Go." });
 
@@ -696,12 +690,9 @@ it(
 
     await s.closed(id);
     expect(await s.open(id)).toMatchObject({ status: "running" });
-    current.advance = advance;
+    s.advance.mockReset();
     s.fetchModel.mockResolvedValue(answer("Back."));
-    await worker.client.workflow.execute("reconcile", {
-      taskQueue: queues.main,
-      workflowId: uniqueName("reconcile"),
-    });
+    await s.reconcile();
     expect((await s.settled(id)).messages.at(-1)?.text).toBe("Back.");
   },
 );
@@ -863,8 +854,7 @@ it(
     const { id, requests, answered } = await runningAiReview(s, false);
     // The database is unreachable to the worker from Stop onward, so the workflow gives up with
     // the stopped action still holding its claim.
-    const advance = current.advance;
-    current.advance = () => Promise.reject(new Error("The database is down."));
+    s.advance.mockRejectedValue(new Error("The database is down."));
     expect((await s.command({ action: "stop", id })).status).toBe(200);
     await vi.waitFor(() => expect(requests[0]?.aborted).toBe(true), {
       timeout: 10_000,
@@ -882,11 +872,8 @@ it(
     );
 
     // Nothing wakes a stopped chat except the sweep, which now reaches the one with a claim.
-    current.advance = advance;
-    await worker.client.workflow.execute("reconcile", {
-      taskQueue: queues.main,
-      workflowId: uniqueName("reconcile"),
-    });
+    s.advance.mockReset();
+    await s.reconcile();
     await vi.waitFor(
       async () =>
         expect(

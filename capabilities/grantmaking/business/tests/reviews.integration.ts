@@ -132,7 +132,6 @@ const recommendationFromAssessment = async (db: NodePgDatabase) => {
 it("checks criteria content again when saving a recommendation from an assessment", async ({
   db,
 }) => {
-  const content = assessmentContent();
   const { round, save, read } = await recommendationFromAssessment(db);
 
   const setCriteria = (
@@ -170,7 +169,7 @@ it.for(["corrected", "superseded"] as const)(
             action: "edit",
             id: record.id,
             note: "Corrected the amount",
-            content: { ...content, amount: encodeMoney(fromMinorUnits(1250000n)) },
+            content: { ...assessmentContent(), amount: encodeMoney(fromMinorUnits(1250000n)) },
           })
         : await review({ ...record, previousId: record.id, id: randomUUID() });
     expect(changed).toMatchObject({ status: "ok" });
