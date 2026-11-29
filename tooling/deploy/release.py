@@ -35,14 +35,8 @@ def parse_forwarded_trust(trust, override):
         peer = ipaddress.IPv4Address(override)
     except ipaddress.AddressValueError as error:
         raise ValueError("MERIT_DEPLOY_FORWARDED_PEER must be one IPv4 address") from error
-    if (
-        peer.is_unspecified
-        or peer.is_multicast
-        or peer.is_loopback
-        or peer.is_link_local
-        or peer.is_reserved
-    ):
-        raise ValueError("MERIT_DEPLOY_FORWARDED_PEER must be one IPv4 address")
+    if peer.is_loopback:
+        raise ValueError("MERIT_DEPLOY_FORWARDED_PEER must not be a loopback address")
     return True, peer
 
 

@@ -55,7 +55,25 @@ await rejects('release.parse_forwarded_trust("yes", "")', /MERIT_DEPLOY_TRUST_FO
 await rejects('release.parse_forwarded_trust("", "10.55.55.128")', /MERIT_DEPLOY_FORWARDED_PEER requires/);
 await rejects('release.parse_forwarded_trust("1", "0.0.0.0/0")', /one IPv4 address/);
 await rejects('release.parse_forwarded_trust("1", "10.0.0.0/8")', /one IPv4 address/);
-await rejects('release.parse_forwarded_trust("1", "127.0.0.1")', /one IPv4 address/);
+await rejects('release.parse_forwarded_trust("1", "127.0.0.1")', /loopback/);
+assert.deepEqual(
+  await evaluate(
+    '(lambda parsed: [parsed[0], str(parsed[1])])(release.parse_forwarded_trust("1", "192.0.2.10"))',
+  ),
+  [true, "192.0.2.10"],
+);
+assert.equal(
+  await evaluate(
+    '(lambda parsed: str(parsed[1]))(release.parse_forwarded_trust("1", "169.254.1.1"))',
+  ),
+  "169.254.1.1",
+);
+assert.equal(
+  await evaluate(
+    `str(release.choose_forwarded_peer(True, release.ipaddress.IPv4Address("192.0.2.10"), ${JSON.stringify(observedGateway)}, "10.55.55.2"))`,
+  ),
+  "192.0.2.10",
+);
 await rejects(
   `release.choose_forwarded_peer(True, release.ipaddress.IPv4Address("10.55.55.2"), ${JSON.stringify(observedGateway)}, "10.55.55.2")`,
   /proxy container address/,
@@ -69,6 +87,10 @@ const rendered = async (peer: string | null) =>
   );
 
 const trusted = await rendered("10.55.55.128");
+const override = await rendered("192.0.2.10");
+assert.match(override, /set_real_ip_from 192\.0\.2\.10;/);
+assert.match(override, /192\.0\.2\.10 1;/);
+assert.doesNotMatch(override, /10\.55\.55\.128/);
 assert.match(trusted, /set_real_ip_from 10\.55\.55\.128;/);
 assert.match(trusted, /real_ip_header X-Forwarded-For;/);
 assert.match(trusted, /real_ip_recursive on;/);
