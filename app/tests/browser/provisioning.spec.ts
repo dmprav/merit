@@ -384,3 +384,19 @@ test("joined organization presents its current owner and inline record actions",
     true,
   );
 });
+
+test("rejects a malformed organization identifier before reading the organization", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies([
+    { name: "merit-local-person", value: "operator", url: workspaceOrigin },
+  ]);
+
+  await page.goto("/admin/organizations/" + crypto.randomUUID());
+  await expect(page.getByText("Organization not found.")).toBeVisible();
+
+  const invalid = await context.request.get("/admin/organizations/" + "a".repeat(101));
+  expect(invalid.ok(), "malformed input must fail the request").toBe(false);
+  expect(invalid.status(), "the organization route must still match").not.toBe(404);
+});

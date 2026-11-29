@@ -8,35 +8,14 @@ import {
   replaceInvitationInput,
 } from "@merit/organizations/api";
 
+import { loadOrganization, loadOrganizations } from "./organizations.server";
+
 export const listOrganizations = createServerFn({ method: "GET" }).handler(({ context }) =>
-  withActor(context.currentIdentity, (actor) => context.organizations.list(actor)),
+  loadOrganizations(context),
 );
 export const readOrganization = createServerFn({ method: "GET" })
   .validator(organizationIdInput)
-  .handler(({ context, data }) =>
-    withActor(context.currentIdentity, async (actor) => {
-      const organizations = context.organizations;
-      const result = await organizations.read(actor, data);
-      if (result.status !== "ok") {
-        return result;
-      }
-
-      const workspaces = await organizations.workspaces(actor).catch(() => {
-        console.error("Organization workspace discovery failed.");
-        return null;
-      });
-
-      return {
-        status: "ok" as const,
-        value: {
-          ...result.value,
-          canOpenWorkspace:
-            workspaces?.status === "ok" &&
-            workspaces.value.some((workspace) => workspace.id === result.value.id),
-        },
-      };
-    }),
-  );
+  .handler(({ context, data }) => loadOrganization(context, data));
 export const createOrganization = createServerFn({ method: "POST" })
   .validator(createOrganizationInput)
   .handler(({ context, data }) =>

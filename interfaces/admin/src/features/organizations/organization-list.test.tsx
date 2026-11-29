@@ -5,15 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { OrganizationList } from "./screens";
 import { Wrapper, organization } from "./tests/setup";
 
-vi.mock("@tanstack/react-router", () => import("./tests/router"));
-vi.mock("./data/server/organizations.functions", () => ({
-  listOrganizations: vi.fn(),
-  createOrganization: vi.fn(),
-  inviteAdministrator: vi.fn(),
-  readOrganization: vi.fn(),
-  renameOrganization: vi.fn(),
-  revokeInvitation: vi.fn(),
-}));
+vi.mock("./data/server/organizations.functions");
 
 const summary = (id: string, name: string) => ({
   ...organization,

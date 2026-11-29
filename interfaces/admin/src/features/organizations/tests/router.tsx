@@ -1,39 +1,46 @@
-import type { ComponentProps, MouseEventHandler, ReactNode } from "react";
-import { vi } from "vite-plus/test";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { createContext, useContext, type ReactNode } from "react";
+import { beforeEach } from "vite-plus/test";
 
-import type { Link as SharedLink } from "@merit/ui/link";
+const PageContent = createContext<ReactNode>(null);
 
-export const navigate = vi.fn();
+const OrganizationPage = () => useContext(PageContent);
 
-export const useHydrated = () => true;
+const listPath = "/admin/organizations";
 
-export const useNavigate = () => navigate;
-
-export const useRouter = () => ({ invalidate: navigate });
-
-type Destination = {
-  to: string;
-  params?: Record<string, string>;
-  onClick?: MouseEventHandler<HTMLAnchorElement>;
+const createAdminRouter = () => {
+  const root = createRootRoute();
+  const list = createRoute({
+    getParentRoute: () => root,
+    path: listPath,
+    component: OrganizationPage,
+  });
+  const details = createRoute({
+    getParentRoute: () => root,
+    path: "/admin/organizations/$organizationId",
+    component: () => <p>Organization details</p>,
+  });
+  return createRouter({
+    routeTree: root.addChildren([list, details]),
+    history: createMemoryHistory({ initialEntries: [listPath] }),
+  });
 };
 
-/** Resolves a route's path and keeps navigation with the test. */
-const destination = ({ to, params = {}, onClick }: Destination) => ({
-  href: to.replace(/\$(\w+)/g, (segment, name: string) => params[name] ?? segment),
-  onClick: (event: Parameters<MouseEventHandler<HTMLAnchorElement>>[0]) => {
-    event.preventDefault();
-    onClick?.(event);
-  },
+export let router: ReturnType<typeof createAdminRouter>;
+
+beforeEach(async () => {
+  router = createAdminRouter();
+  await router.load();
 });
 
-type SharedLinkProps = ComponentProps<typeof SharedLink>;
-
-export const createLink =
-  (Anchor: (props: SharedLinkProps) => ReactNode) =>
-  ({ to, params, onClick, ...props }: Omit<SharedLinkProps, "href"> & Destination) => (
-    <Anchor {...props} {...destination({ to, params, onClick })} />
-  );
-
-export const Link = ({ children, ...link }: Destination & { children: ReactNode }) => (
-  <a {...destination(link)}>{children}</a>
+export const AdminTestRouter = ({ children }: { children: ReactNode }) => (
+  <PageContent value={children}>
+    <RouterProvider router={router} />
+  </PageContent>
 );

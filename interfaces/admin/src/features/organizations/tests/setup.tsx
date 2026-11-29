@@ -10,11 +10,14 @@ import { AdminMessages } from "../../../app/messages";
 import type { Organization } from "../contracts";
 import { AdminDrafts } from "../controllers/drafts";
 import {
+  createOrganization,
+  listOrganizations,
   inviteAdministrator,
   readOrganization,
   renameOrganization,
   revokeInvitation,
 } from "../data/server/organizations.functions";
+import { AdminTestRouter } from "./router";
 
 export const organization: Organization = {
   id: "org-1",
@@ -40,7 +43,9 @@ export const Wrapper = ({ children, scope }: { children: ReactNode; scope?: stri
   return (
     <QueryClientProvider client={client}>
       <AdminMessages>
-        <AdminDrafts scope={scope}>{children}</AdminDrafts>
+        <AdminDrafts scope={scope}>
+          <AdminTestRouter>{children}</AdminTestRouter>
+        </AdminDrafts>
         <Toasts />
       </AdminMessages>
     </QueryClientProvider>
@@ -48,9 +53,10 @@ export const Wrapper = ({ children, scope }: { children: ReactNode; scope?: stri
 };
 
 beforeEach(() => {
-  vi.resetAllMocks();
-  vi.mocked(readOrganization).mockResolvedValue({ status: "ok", value: organization });
-  vi.mocked(inviteAdministrator).mockResolvedValue({ status: "ok", value: null });
-  vi.mocked(renameOrganization).mockResolvedValue({ status: "ok", value: null });
-  vi.mocked(revokeInvitation).mockResolvedValue({ status: "ok", value: null });
+  vi.mocked(listOrganizations).mockReset();
+  vi.mocked(createOrganization).mockReset();
+  vi.mocked(readOrganization).mockReset().mockResolvedValue({ status: "ok", value: organization });
+  vi.mocked(inviteAdministrator).mockReset().mockResolvedValue({ status: "ok", value: null });
+  vi.mocked(renameOrganization).mockReset().mockResolvedValue({ status: "ok", value: null });
+  vi.mocked(revokeInvitation).mockReset().mockResolvedValue({ status: "ok", value: null });
 });
