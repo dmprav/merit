@@ -8,6 +8,7 @@ import type { PageSource } from "@merit/query/contracts";
 import { Toasts } from "@merit/ui/toast";
 
 import type { Contact, ContactApplication, ContactsData } from "../contracts";
+import { ContactDrafts } from "../drafts";
 import { ContactsMessagesProvider } from "../messages";
 import { ContactsDirectory } from "./contacts-directory";
 
@@ -43,14 +44,16 @@ const show = (contacts: Contact[] = [leah, sam]) => {
   render(
     <QueryClientProvider client={client}>
       <ContactsMessagesProvider>
-        <ContactsDirectory
-          workspaceSlug="alder"
-          data={data}
-          contacts={contacts}
-          renderApplicationLink={(item, children) => (
-            <a href={`/applications/${item.publicId}`}>{children}</a>
-          )}
-        />
+        <ContactDrafts>
+          <ContactsDirectory
+            workspaceSlug="alder"
+            data={data}
+            contacts={contacts}
+            renderApplicationLink={(item, children) => (
+              <a href={`/applications/${item.publicId}`}>{children}</a>
+            )}
+          />
+        </ContactDrafts>
         <Toasts />
       </ContactsMessagesProvider>
     </QueryClientProvider>,

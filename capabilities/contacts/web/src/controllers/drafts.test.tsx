@@ -30,3 +30,7 @@ it("shares drafts by workspace and contact while keeping creation drafts indepen
   expect(result.current.first.get("alder")).toEqual(creation);
   expect(result.current.first.get("birch", "sam")).toEqual(birch);
 });
+
+it("requires the provider that shares contact drafts between editors", () => {
+  expect(() => renderHook(useContactDrafts)).toThrow("ContactDrafts is required");
+});

@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import type { ContactsSource } from "@merit/contacts-web/contracts";
+import { ContactDrafts } from "@merit/contacts-web/drafts";
 import { ContactsProvider } from "@merit/contacts-web/provider";
 import { createQueryClient } from "@merit/query";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
@@ -94,7 +95,9 @@ const showPicker = async (save: ReviewData["save"]) => {
       <QueryClientProvider client={client}>
         <GrantmakingMessagesProvider>
           <ContactsProvider source={contacts}>
-            <GrantmakingDrafts storageScope="picker-test">{children}</GrantmakingDrafts>
+            <ContactDrafts>
+              <GrantmakingDrafts storageScope="picker-test">{children}</GrantmakingDrafts>
+            </ContactDrafts>
           </ContactsProvider>
         </GrantmakingMessagesProvider>
       </QueryClientProvider>

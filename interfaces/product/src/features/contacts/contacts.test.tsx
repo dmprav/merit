@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
+import { ContactDrafts } from "@merit/contacts-web/drafts";
 import { createQueryClient } from "@merit/query";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 
@@ -24,7 +25,9 @@ import {
 
 const ContactsDirectory = (props: ComponentProps<typeof BaseContactsDirectory>) => (
   <WorkspaceContacts>
-    <BaseContactsDirectory {...props} />
+    <ContactDrafts>
+      <BaseContactsDirectory {...props} />
+    </ContactDrafts>
   </WorkspaceContacts>
 );
 
