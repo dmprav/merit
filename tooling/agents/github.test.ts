@@ -113,6 +113,13 @@ const openedPull = { number: 221, html_url: "https://github.com/pr/221", head: {
 
 const respondLikeGitHub = (args: readonly string[]): unknown => {
   const endpoint = endpointOf(args);
+  if (args.includes("POST") && endpoint.endsWith("/issues")) {
+    return {
+      number: 400,
+      html_url: "https://github.com/dmprav/merit/issues/400",
+      labels: [{ name: AGENT_LABELS.desk }],
+    };
+  }
   if (endpoint.includes("/check-runs")) {
     return [
       {
@@ -149,10 +156,14 @@ const respondLikeGitHub = (args: readonly string[]): unknown => {
           user: { login: "dev" },
           author_association: "OWNER",
           body: "Please change this.",
+          state: "CHANGES_REQUESTED",
           submitted_at: "2026-01-01T02:00:00Z",
         },
       ],
-      [{ user: null, body: null, submitted_at: null }],
+      [
+        { user: { login: "coderabbitai[bot]", type: "Bot" }, body: "ok", state: "APPROVED" },
+        { user: null, body: null, submitted_at: null },
+      ],
     ];
   }
   if (endpoint.includes("/pulls?state=open&per_page")) {
@@ -227,10 +238,12 @@ describe("GitHub REST client", () => {
     client.addLabels(221, [AGENT_LABELS.pr]);
     client.removeLabel(221, AGENT_LABELS.skim);
     client.closeIssueAsNotPlanned(120);
+    client.createIssue({ title: "Agent desk", body: "B", labels: [AGENT_LABELS.desk] });
+    client.updateIssueBody(400, "B2");
     client.findOpenPull({ head: "b", base: "main" });
     client.createPull({ title: "t", head: "b", base: "main", body: "x" });
 
-    expect(calls).toHaveLength(17);
+    expect(calls).toHaveLength(19);
     for (const args of calls) {
       expect(args.slice(0, 3)).toEqual(["api", "--hostname", "github.com"]);
       expect(endpointOf(args)).toMatch(/^repos\/dmprav\/merit\//);
@@ -301,13 +314,104 @@ describe("GitHub REST client", () => {
     expect(client.listReviews(221)).toEqual([
       {
         body: "Please change this.",
+        state: "CHANGES_REQUESTED",
         authorAssociation: "OWNER",
+        isBot: false,
         submittedAt: "2026-01-01T02:00:00Z",
       },
-      { body: "", authorAssociation: "", submittedAt: null },
+      {
+        body: "ok",
+        state: "APPROVED",
+        authorAssociation: "",
+        isBot: true,
+        submittedAt: null,
+      },
+      { body: "", state: "COMMENTED", authorAssociation: "", isBot: false, submittedAt: null },
     ]);
     expect(client.listReviewComments(221)).toMatchObject([
       { id: 5, user: { login: "coderabbitai" }, created_at: "2026-01-01T03:00:00Z" },
+    ]);
+  });
+
+  test("reads when an issue or pull request opened, closed, and merged", () => {
+    const { exec } = fakeGh(() => [
+      [
+        restIssue(7, {
+          state: "closed",
+          created_at: "2026-01-01T00:00:00Z",
+          closed_at: "2026-01-02T00:00:00Z",
+        }),
+        restIssue(8, {
+          state: "closed",
+          created_at: "2026-01-01T01:00:00Z",
+          closed_at: "2026-01-02T01:00:00Z",
+          pull_request: { merged_at: "2026-01-02T01:00:00Z" },
+        }),
+        restIssue(9, { state: "closed", pull_request: { merged_at: null } }),
+      ],
+    ]);
+    const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
+
+    expect(
+      client
+        .listClosedIssues(AGENT_LABELS.pr, "2026-01-01T00:00:00Z")
+        .map(({ number, createdAt, closedAt, mergedAt }) => ({
+          number,
+          createdAt,
+          closedAt,
+          mergedAt,
+        })),
+    ).toEqual([
+      {
+        number: 7,
+        createdAt: "2026-01-01T00:00:00Z",
+        closedAt: "2026-01-02T00:00:00Z",
+        mergedAt: null,
+      },
+      {
+        number: 8,
+        createdAt: "2026-01-01T01:00:00Z",
+        closedAt: "2026-01-02T01:00:00Z",
+        mergedAt: "2026-01-02T01:00:00Z",
+      },
+      { number: 9, createdAt: "", closedAt: null, mergedAt: null },
+    ]);
+  });
+
+  test("files an issue with its labels and replaces an issue's body through REST", () => {
+    const { calls, exec } = fakeGh(respondLikeGitHub);
+    const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
+
+    expect(
+      client.createIssue({ title: "Agent desk", body: "B", labels: [AGENT_LABELS.desk] }),
+    ).toEqual({ number: 400, url: "https://github.com/dmprav/merit/issues/400" });
+    client.updateIssueBody(400, "B2");
+
+    expect(calls).toEqual([
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/issues",
+        "-X",
+        "POST",
+        "-f",
+        "title=Agent desk",
+        "-f",
+        "body=B",
+        "-f",
+        "labels[]=agent:desk",
+      ],
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/issues/400",
+        "-X",
+        "PATCH",
+        "-f",
+        "body=B2",
+      ],
     ]);
   });
 
@@ -649,6 +753,7 @@ const respondToIssueRequests = (args: readonly string[]): unknown => {
   }
   if (args.includes("POST")) {
     return {
+      number: 400,
       html_url: "https://github.com/dmprav/merit/issues/400",
       labels: [{ name: "Agent:Ready" }, { name: "type:maintenance" }],
     };
@@ -767,6 +872,7 @@ describe("GitHub issue client", () => {
 
   test("fails with the created issue's URL when GitHub silently drops a requested label", () => {
     const { exec } = fakeGh(() => ({
+      number: 401,
       html_url: "https://github.com/dmprav/merit/issues/401",
       labels: [{ name: "type:maintenance" }],
     }));

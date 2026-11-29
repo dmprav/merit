@@ -142,7 +142,7 @@ export type RestCommitStatus = {
   state: string;
 };
 
-type RestPullReviewComment = {
+export type RestPullReviewComment = {
   id: number;
   in_reply_to_id?: number | null;
   path: string;
@@ -150,15 +150,21 @@ type RestPullReviewComment = {
   original_line?: number | null;
   author_association: string;
   user: { login: string } | null;
+  /** Whether a bot wrote the comment. */
+  isBot: boolean;
   body: string;
   created_at: string;
 };
 
-type RestPullReview = {
+export type RestPullReview = {
   /** The review's summary text, empty when the reviewer wrote only inline comments. */
   body: string;
+  /** The review's verdict: `COMMENTED`, `APPROVED`, `CHANGES_REQUESTED`, `DISMISSED`, or `PENDING`. */
+  state: string;
   /** The reviewer's relation to the repository, such as `OWNER` or `NONE`. */
   authorAssociation: string;
+  /** Whether a bot wrote the review. */
+  isBot: boolean;
   /** When the review was submitted, or null while it is still pending. */
   submittedAt: string | null;
 };
@@ -180,6 +186,12 @@ type RestIssue = {
   isPullRequest: boolean;
   /** Why the issue last changed state: `reopened` after a reopen. */
   stateReason?: string | null;
+  /** When the issue or pull request was opened; empty when GitHub's response carries none. */
+  createdAt: string;
+  /** When it was closed, or null while open. */
+  closedAt: string | null;
+  /** When a pull request merged, or null for an issue or a pull request that has not merged. */
+  mergedAt: string | null;
 };
 
 type RestPull = {
@@ -189,6 +201,10 @@ type RestPull = {
   state: string;
   mergedAt: string | null;
   closedAt: string | null;
+  /** A draft cannot merge until it is marked ready for review. */
+  draft: boolean;
+  /** GitHub computes this lazily: `null` until it has checked the PR against its base. */
+  mergeable: boolean | null;
   labels: string[];
   headRefName: string;
   headSha: string;
@@ -209,6 +225,10 @@ const restCommentSchema = z.object({
   user: z.object({ login: z.string(), type: z.string().optional() }).nullable().default(null),
 });
 
+/** Whether a bot wrote it: GitHub types the user `Bot`, and an app's login ends in `[bot]`. */
+const isBotUser = (user: { login: string; type?: string | undefined } | null): boolean =>
+  user?.type === "Bot" || (user?.login.endsWith("[bot]") ?? false);
+
 const restIssueCommentSchema = restCommentSchema.extend({
   id: z.number(),
   created_at: z.string(),
@@ -219,7 +239,7 @@ const toIssueComment = (comment: z.output<typeof restIssueCommentSchema>): Issue
   body: comment.body ?? "",
   authorAssociation: comment.author_association,
   createdAt: comment.created_at,
-  isBot: comment.user?.type === "Bot" || (comment.user?.login.endsWith("[bot]") ?? false),
+  isBot: isBotUser(comment.user),
 });
 
 const restCommentEntrySchema = z.object({
@@ -237,8 +257,10 @@ const restIssueSchema = z.object({
   body: z.string().nullable().default(""),
   labels: z.array(restLabelSchema),
   comments: z.number().default(0),
-  pull_request: z.unknown().optional(),
+  pull_request: z.object({ merged_at: z.string().nullable().default(null) }).optional(),
   state_reason: z.string().nullable().optional(),
+  created_at: z.string().default(""),
+  closed_at: z.string().nullable().default(null),
 });
 
 const restPullSchema = z.object({
@@ -248,6 +270,8 @@ const restPullSchema = z.object({
   state: z.string(),
   merged_at: z.string().nullable().default(null),
   closed_at: z.string().nullable().default(null),
+  draft: z.boolean().default(false),
+  mergeable: z.boolean().nullable().default(null),
   labels: z.array(restLabelSchema),
   head: z.object({
     ref: z.string(),
@@ -283,15 +307,17 @@ const restPullReviewCommentSchema = z.object({
   line: z.number().nullable().optional(),
   original_line: z.number().nullable().optional(),
   author_association: z.string().default(""),
-  user: z.object({ login: z.string() }).nullable(),
+  user: z.object({ login: z.string(), type: z.string().optional() }).nullable(),
   body: z.string(),
   created_at: z.string(),
 });
 
 const restPullReviewSchema = z.object({
   body: z.string().nullable().default(""),
+  state: z.string().default("COMMENTED"),
   author_association: z.string().default(""),
   submitted_at: z.string().nullable().default(null),
+  user: z.object({ login: z.string(), type: z.string().optional() }).nullable().default(null),
 });
 
 const restPullFileSchema = z.object({
@@ -320,6 +346,9 @@ const toRestIssue = (issue: z.output<typeof restIssueSchema>): RestIssue => ({
   commentCount: issue.comments,
   isPullRequest: issue.pull_request !== undefined,
   stateReason: issue.state_reason ?? null,
+  createdAt: issue.created_at,
+  closedAt: issue.closed_at,
+  mergedAt: issue.pull_request?.merged_at ?? null,
 });
 
 const toOpenedPull = (pr: z.output<typeof restOpenedPullSchema>): RestOpenedPull => ({
@@ -335,6 +364,8 @@ const toRestPull = (pr: z.output<typeof restPullSchema>): RestPull => ({
   state: pr.state,
   mergedAt: pr.merged_at,
   closedAt: pr.closed_at,
+  draft: pr.draft,
+  mergeable: pr.mergeable,
   labels: labelNames(pr.labels),
   headRefName: pr.head.ref,
   headSha: pr.head.sha,
@@ -438,6 +469,42 @@ const listRestIssueCommentEntries = (
       authorLogin: comment.user?.login ?? null,
     }));
 
+const restCreatedIssueSchema = z.object({
+  number: z.number(),
+  html_url: z.string(),
+  labels: z.array(restLabelSchema).default([]),
+});
+
+/** Returns any requested labels missing from GitHub's created-issue response (case-insensitive). */
+const findMissingAppliedLabels = (
+  requestedLabels: readonly string[],
+  appliedLabels: readonly { name: string }[],
+): string[] => {
+  const applied = new Set(appliedLabels.map((label) => label.name.toLowerCase()));
+  return requestedLabels.filter((label) => !applied.has(label.toLowerCase()));
+};
+
+/** Files an issue and returns its number and URL, failing when GitHub drops a requested label. */
+const createRestIssue = (
+  { endpoint, send }: RestContext,
+  { title, body, labels }: { title: string; body: string; labels: readonly string[] },
+): { number: number; url: string } => {
+  const created = restCreatedIssueSchema.parse(
+    send("POST", endpoint("issues"), [
+      `title=${title}`,
+      `body=${body}`,
+      ...labels.map((label) => `labels[]=${label}`),
+    ]),
+  );
+  const missingLabels = findMissingAppliedLabels(labels, created.labels);
+  if (missingLabels.length > 0) {
+    throw new Error(
+      `Issue created at ${created.html_url}, but GitHub did not apply requested label(s): ${missingLabels.join(", ")}. Check token permissions and apply the missing labels manually.`,
+    );
+  }
+  return { number: created.number, url: created.html_url };
+};
+
 const restIssueOperations = (context: RestContext) => ({
   getIssue: (number: number): RestIssue => getRestIssue(context, number),
 
@@ -487,6 +554,18 @@ const restIssueOperations = (context: RestContext) => ({
     }
   },
 
+  /** Files an issue and returns its number and URL, failing when GitHub drops a requested label. */
+  createIssue: (issue: {
+    title: string;
+    body: string;
+    labels: readonly AgentLabel[];
+  }): { number: number; url: string } => createRestIssue(context, issue),
+
+  /** Replaces an issue's body. */
+  updateIssueBody: (number: number, body: string) => {
+    context.send("PATCH", context.endpoint(`issues/${number}`), [`body=${body}`]);
+  },
+
   /** Closes an issue as not planned, the reason GitHub shows for a rejected request. */
   closeIssueAsNotPlanned: (number: number) => {
     context.send("PATCH", context.endpoint(`issues/${number}`), [
@@ -504,7 +583,13 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
     paginate(
       endpoint(`pulls/${prNumber}/comments?per_page=${REST_PAGE_SIZE}`),
       z.array(restPullReviewCommentSchema),
-    ).flat(),
+    )
+      .flat()
+      .map(({ user, ...comment }) => ({
+        ...comment,
+        user: user && { login: user.login },
+        isBot: isBotUser(user),
+      })),
 
   /** Lists every open pull request, labeled or not. */
   listOpenPulls: (): RestPull[] =>
@@ -546,7 +631,9 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
       .flat()
       .map((review) => ({
         body: review.body ?? "",
+        state: review.state,
         authorAssociation: review.author_association,
+        isBot: isBotUser(review.user),
         submittedAt: review.submitted_at,
       })),
 
@@ -633,20 +720,6 @@ export type IssueListQuery = {
   withComments?: boolean;
 };
 
-const restCreatedIssueSchema = z.object({
-  html_url: z.string(),
-  labels: z.array(restLabelSchema).default([]),
-});
-
-/** Returns any requested labels missing from GitHub's created-issue response (case-insensitive). */
-const findMissingAppliedLabels = (
-  requestedLabels: readonly string[],
-  appliedLabels: readonly { name: string }[],
-): string[] => {
-  const applied = new Set(appliedLabels.map((label) => label.name.toLowerCase()));
-  return requestedLabels.filter((label) => !applied.has(label.toLowerCase()));
-};
-
 const upperCaseState = (state: string): "OPEN" | "CLOSED" =>
   state.toUpperCase() === "CLOSED" ? "CLOSED" : "OPEN";
 
@@ -671,27 +744,6 @@ const listIssuesOnly = (
           : [],
     }));
 
-/** Files an issue and returns its URL, failing when GitHub drops a requested label. */
-const createRestIssue = (
-  { endpoint, send }: RestContext,
-  { title, body, labels }: { title: string; body: string; labels: readonly string[] },
-): string => {
-  const created = restCreatedIssueSchema.parse(
-    send("POST", endpoint("issues"), [
-      `title=${title}`,
-      `body=${body}`,
-      ...labels.map((label) => `labels[]=${label}`),
-    ]),
-  );
-  const missingLabels = findMissingAppliedLabels(labels, created.labels);
-  if (missingLabels.length > 0) {
-    throw new Error(
-      `Issue created at ${created.html_url}, but GitHub did not apply requested label(s): ${missingLabels.join(", ")}. Check token permissions and apply the missing labels manually.`,
-    );
-  }
-  return created.html_url;
-};
-
 /** Reads and files issues for scout and proposal runs through the GitHub REST API. */
 export type GitHubIssueClient = ReturnType<typeof createGitHubIssueClient>;
 
@@ -712,7 +764,7 @@ export const createGitHubIssueClient = (options: ClientOptions) => {
     },
 
     createIssue: (issue: { title: string; body: string; labels: readonly string[] }): string =>
-      createRestIssue(context, issue),
+      createRestIssue(context, issue).url,
   };
 };
 

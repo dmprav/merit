@@ -9,7 +9,9 @@ state, starts sessions for work that needs one, and exits. Start with
 Use `vpx tooling/agents/queue.ts` (GitHub REST API) for every issue and pull
 request operation, and never `gh issue`, `gh pr`, or `gh api graphql`, because
 Claude Code cloud sessions reject GitHub GraphQL with HTTP 403. Start every session
-with `create_session` in this session's environment.
+with `create_session` in this session's environment, and pass `source_url`
+`https://github.com/dmprav/merit` on every call (work sessions, takeovers, and scout
+runs alike), because a session does not inherit the repository from the environment.
 
 ## Protocol
 
@@ -52,7 +54,9 @@ with `create_session` in this session's environment.
      issue was last released, so of two checks taking the same issue one takes it and
      the other reports it as `skipped`.
 5. Run the [scout check](#scout-check).
-6. Exit. Do not build, review, file, or advance anything yourself.
+6. `vpx tooling/agents/queue.ts desk --apply`. It rewrites the [agent desk](#agent-desk).
+   If it fails, say so in the final summary and why; the next check repeats it.
+7. Exit. Do not build, review, file, or advance anything yourself.
 
 [queue.ts](../../tooling/agents/queue.ts) sets how many agent pull requests and
 sessions may exist at once (`MAX_OPEN_AGENT_PRS`) and how long a dispatched
@@ -76,6 +80,43 @@ skips. To hand it back, the maintainer answers on the pull request and removes
 unanswered maintainer comment, once it is `DISPATCH_TIMEOUT_HOURS` old, lists it, and
 a takeover session continues from the answer.
 
+## Agent desk
+
+`queue.ts desk` rewrites the one open issue labeled `agent:desk`, titled `Agent desk`,
+so the maintainer sees everything that needs them in one place and can judge the pilot
+week from its measures. It creates the issue when none exists and replaces the body only
+when the rendered body changed; without `--apply` it prints the desk as JSON and writes
+nothing. When it creates the issue it prints a `pin` note, because REST cannot pin an
+issue: name it in the final summary so the maintainer pins the issue once in the GitHub
+UI. When more than one open issue carries `agent:desk`, it updates the lowest-numbered
+and lists the others as `duplicates`; name them in the final summary.
+
+The body lists, one line per item:
+
+- **Needs your answer**: open `agent:needs-human` issues and pull requests, with the latest
+  reason `escalate` recorded, and open `agent:design` and `agent:proposed` issues.
+- **Ready to merge**: open `agent:pr` pull requests whose `verify` passed on the head
+  commit and that are not `agent:needs-human`, as **Skim** (`agent:skim`) and **Read**
+  (`agent:read`, or no review label).
+- **Recently rejected**: issues closed as not planned with `wontfix` in the last 14 days,
+  with the recorded reason.
+- **Pilot measures**: yield, maintainer touches per merged `agent:skim` and `agent:read`
+  pull request, substance, bad merges, and the Tier 1 auto-merge gate, each with its
+  value, threshold, and pass, fail, or not enough data. The thresholds live in
+  [desk.ts](../../tooling/agents/queue/desk.ts).
+
+The body carries a marker `<!-- merit-desk: {"pilotStartedAt": "<ISO>"} -->`, written when
+the desk is first created and kept on every rewrite; a missing or corrupt marker falls
+back to the issue's creation time. Every measure counts only agent pull requests created
+at or after `pilotStartedAt`. A maintainer touch is a maintainer-written comment, review
+with a body or a verdict, or review comment on the pull request, or a maintainer-written
+comment on its closing issue after the pull request was created; the agent footer, not the
+login, tells an agent's text from the maintainer's. The maintainer labels a merged agent
+pull request `agent:bad-merge` when it was reverted or needed a fix pull request.
+
+An item whose data cannot be read is listed as `#<n> (could not read: <error>)` and does
+not fail the desk; a failure to list or write the desk itself exits non-zero.
+
 ## Scout check
 
 The scout audits Merit when enough has changed; see the
@@ -84,7 +125,7 @@ decides which runs to start.
 
 1. `vpx tooling/agents/scout.ts due`. It reads `origin/main` and the state on the
    `scout-state` branch, so the checkout need not be at the scan tip.
-2. `{"status": "idle"}`: done.
+2. `{"status": "idle"}`: go on to step 6 of the [protocol](#protocol).
 3. `{"status": "due", "runs": [...]}`: run
    `vpx tooling/agents/scout.ts start --run <id> [--run <id> ...]` for exactly the
    listed runs. It records each run as in flight in the state on the
@@ -93,10 +134,10 @@ decides which runs to start.
    It prints the runs it started as `{id, claim}` and, as `alreadyStarted`, any it
    found already in flight. Create one cloud session with `create_session` in the
    same environment for each run in the `runs` it printed and for no other, then
-   exit; do not audit, file, or advance anything. Each session's prompt is
+   go on to step 6 of the [protocol](#protocol); do not audit, file, or advance anything. Each session's prompt is
    `Follow .agents/tasks/scout.md run protocol for run <id> with claim <claim>`,
-   carrying that run's id and claim id. If `start` fails, exit without creating any
-   session. A run whose session could not be created stays in flight until
+   carrying that run's id and claim id. If `start` fails, create no
+   session and go on to step 6. A run whose session could not be created stays in flight until
    `check.startedRunTimeoutHours` pass, then is due again.
 
 `check.maxRunsInFlight` limits how many runs are in flight at once: `due` lists
