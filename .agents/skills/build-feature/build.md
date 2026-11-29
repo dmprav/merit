@@ -49,6 +49,8 @@ uncommitted but in place.
    if the rule broke.
 5. Run the checks under **Verification** and those the
    [verification guide](../../../docs/guides/verification.md#verification) selects.
+   After a later fix, rerun only the checks covering what it touched, and do not
+   disable task caching unless a run fails with `EBUSY`.
 
 ## Compare the UI
 

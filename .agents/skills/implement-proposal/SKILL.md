@@ -170,9 +170,8 @@ the PR description and verification record that the review was not independent.
    and report the number for the maintainer before exiting.
 5. Immediately add `verifications/<pr-number>.md` on the branch following
    [record verification](../../../docs/guides/verification.md#record-verification)
-   with all five required H2 headings (`Behavioral decisions`, `Checks run`,
-   `Could not verify`, `Did not verify`, `Dismissed review findings`). Commit
-   and push. If an error interrupts this step after opening the PR, call
+   with all four required H2 headings (`Checks run`, `Could not verify`,
+   `Did not verify`, `Dismissed review findings`). Commit and push. If an error interrupts this step after opening the PR, call
    `vpx tooling/agents/queue.ts escalate <pr-number> --reason "<failure>"`
    before exiting.
 6. Do not exit. Continue with the

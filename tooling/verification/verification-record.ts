@@ -7,7 +7,6 @@ export const RECORD_DIRECTORY = "verifications";
 
 /** Sections every record contains, in this order; the verification guide defines each one. */
 export const RECORD_SECTIONS = [
-  "Behavioral decisions",
   "Checks run",
   "Could not verify",
   "Did not verify",

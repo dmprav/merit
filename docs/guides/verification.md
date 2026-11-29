@@ -22,11 +22,19 @@ Repeat or broaden checks when subsequent edits, failures, or unresolved risks
 justify it. Report the checks performed and any remaining verification gaps in
 the pull request's [verification record](#record-verification).
 
-Run full workspace verification with `vp run ready` before merging or releasing
-completed changes, when explicitly requested, or when a change has broad effects
-that targeted checks cannot adequately cover. The
+Push once the targeted checks pass. Do not hold a push for `vp run ready`,
+`vp run -r test`, `vp run test:stories`, or full integration and browser suites:
+the [PR workflow](development.md#pull-request-verification) runs the affected
+`ready` checks on every push, so read its result instead. Run a broad suite
+locally only to reproduce a CI failure or for a check CI does not run. After a
+follow-up fix, rerun the checks covering the code it touched rather than the whole
+earlier set; task caching replays the tasks whose inputs did not change.
+
+Full workspace verification with `vp run ready` must pass before merging or
+releasing completed changes. The
 [PR workflow](development.md#pull-request-verification) runs the `ready` checks
-affected by a pull request. Its `verify` check is required by the
+affected by a pull request. Run `ready` locally only when explicitly requested or
+when a change has broad effects that neither targeted checks nor CI cover. Its `verify` check is required by the
 [branch rules](development.md#branch-protection); pending or failed verification
 blocks merging. A passing run on the current PR commit
 satisfies the required PR gate while its inputs remain unchanged.
@@ -62,7 +70,18 @@ Run cached checks through
 `vp run`; calling a tool directly, such as `vp check`, bypasses task caching.
 In environments where an inherited seccomp user-notify listener blocks Vite
 Task file tracking with `EBUSY` (such as WSL2 or sandboxed runners), set
-`MERIT_TASK_CACHE=off` to disable task caching globally.
+`MERIT_TASK_CACHE=off` to disable task caching globally. Set it only after a run
+fails that way: with caching off, every repeated run executes all of its tasks
+again. The [agent environment setup](../../.agents/install-environment.sh) sets it
+only when its probe run fails with `EBUSY`.
+
+To repeat a flaky test, select its file and line or test name and use
+`--repeat-each`. For example,
+`vp run @merit/app#test:workspace --repeat-each=2 navigation.spec.ts:440` reports
+`Running 2 tests`. Put the selector after an option: the task already passes
+`--project desktop`, which reads a selector that directly follows it as another
+project name. Check the reported test count before trusting the result: a filter
+that does not reach the test runner runs the whole suite.
 
 ### While developing
 
@@ -147,10 +166,6 @@ that only remove records, need none.
 ```md
 # Verification record
 
-## Behavioral decisions
-
-- Retries failed reviewer messages for 15 minutes before marking them failed.
-
 ## Checks run
 
 - `vp run @merit/reviews#test`: passed.
@@ -170,13 +185,14 @@ None.
 
 | Section                   | Contains                                                                                                 |
 | ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Behavioral decisions      | Defaults, timeouts, fallbacks, state transitions, permission rules, or tradeoffs chosen.                 |
 | Checks run                | Checks you ran for this change and their results. CI reports its own checks.                             |
 | Could not verify          | Checks the change needed that the environment prevented and CI does not run, with what blocked each one. |
 | Did not verify            | Checks the change needed that you chose not to run and CI does not run, with the reason.                 |
 | Dismissed review findings | Reviewer and automated review findings you did not act on, each with its reason.                         |
 
-Write "None." in a section with nothing to report. A check you left to CI is not a
+Write "None." in a section with nothing to report. Defaults, timeouts, fallbacks,
+state transitions, permission rules, and tradeoffs you chose belong in the pull
+request description, which reviewers read and the squash commit keeps. A check you left to CI is not a
 gap: CI reports its result, and listing it hides the checks nobody ran. The
 `verification-record` job warns about gap entries that leave a check to CI.
 Record facts about this change in the past tense. Advice for future work belongs in the pull request's
@@ -188,8 +204,7 @@ the diff shows a reviewer: the record's gaps and dismissed findings, deleted or
 skipped tests, added suppressions, protected paths and CI or coverage
 configuration touched, DB/schema DDL deltas, auth, MCP, email, route, dependency,
 and runtime configuration touches, changes to a shared mechanism's contract, UI
-modules changed, and desktop screenshots of affected stories. It leaves out
-**Behavioral decisions**, which the description states. A pull request with none
+modules changed, and desktop screenshots of affected stories. A pull request with none
 of these gets no new comment; an existing one is updated so earlier findings do
 not remain.
 

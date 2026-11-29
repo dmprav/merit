@@ -136,6 +136,24 @@ its contract, with the mechanism's summary. When it finds nothing, it posts no
 comment, but it still replaces an earlier revision's comment so stale findings do
 not remain.
 
+The packet's schema section comes from
+[`schema-delta.ts`](../../tooling/verification/schema-delta.ts), which compares
+the combined migrations and runtime grants at the base and head statement by
+statement in apply order, as a line diff does, so squashed migrations report only
+their net change, and a statement edited in place or moved past another shows as
+removed and added. It sorts statements by their opening
+words and interprets nothing else, so it can be noisy but never reports less than
+the SQL changed. Statements that change who can read, write, or run something
+(policies, row-level security, grants and revocations, roles, views and their
+security options, ownership, default privileges, enabled, disabled, or dropped
+triggers, `DO` blocks, and
+security-definer routines, shown without their bodies) are quoted as written and
+never capped; one longer than 160 characters is collapsed under its opening words
+with its original layout. Each table then gets one line counting its added and
+removed statements by kind, up to 12 tables, and every other statement is listed.
+A packet longer than a comment allows is trimmed, and the job summary keeps all
+of it.
+
 `pr-screenshots.ts select` chooses stories from the import graph in the
 `preview-stats.json` that the Storybook `build` task writes beside `index.json`.
 A story file is affected when it changed or imports a changed module, however
