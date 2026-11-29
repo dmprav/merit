@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useMemo, type SetStateAction } from "react";
 
 import { useDrafts } from "@merit/drafts";
 
@@ -8,9 +8,7 @@ import { preparationStorage } from "./storage";
 export const DraftContext = createContext<{
   ready: boolean;
   edits: Record<string, PreparationDraft | undefined>;
-  conflicts: ReadonlySet<string>;
-  resolveConflict: (key: string, choice: "keep" | "use_stored") => Promise<void> | void;
-  setEdit: (key: string, draft: PreparationDraft | undefined) => void;
+  setEdit: (key: string, draft: SetStateAction<PreparationDraft | undefined>) => void;
 } | null>(null);
 
 export const usePreparationDraftStore = (storageScope?: string) => {
@@ -20,11 +18,10 @@ export const usePreparationDraftStore = (storageScope?: string) => {
     storageUnavailable: unavailable,
     ready,
     status,
-    conflicts,
-    resolveConflict,
   } = useDrafts(storageScope, "rounds", {
     version: 1,
     schema: preparationStorage,
+    syncFields: true,
   });
 
   return {
@@ -35,12 +32,13 @@ export const usePreparationDraftStore = (storageScope?: string) => {
       () => ({
         ready,
         edits: drafts,
-        conflicts,
-        resolveConflict,
-        setEdit: (key: string, draft: PreparationDraft | undefined) =>
-          setDrafts((current) => ({ ...current, [key]: draft })),
+        setEdit: (key: string, draft: SetStateAction<PreparationDraft | undefined>) =>
+          setDrafts((current) => ({
+            ...current,
+            [key]: typeof draft === "function" ? draft(current[key]) : draft,
+          })),
       }),
-      [drafts, setDrafts, ready, conflicts, resolveConflict],
+      [drafts, setDrafts, ready],
     ),
   };
 };

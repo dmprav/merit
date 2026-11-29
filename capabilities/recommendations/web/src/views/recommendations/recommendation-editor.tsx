@@ -67,10 +67,9 @@ type RecommendationEditorProps = {
   }) => ReactNode;
   draft?: RecommendationDraft;
   conflict?: RecommendationConflict | null;
-  draftReset?: number;
-  onDraftChange: (draft: RecommendationDraft | undefined) => void;
+  onDraftChange: (draft: RecommendationDraft | undefined, cleanClose?: boolean) => void;
   onKeepDraft?: () => void;
-  onLoadLatest?: () => void;
+  onLoadLatest?: (latest: RecommendationDraft) => void;
   onSave: SaveRecommendation;
 };
 
@@ -83,7 +82,6 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
     showActionLabel = false,
     draft,
     conflict = null,
-    draftReset = 0,
     onDraftChange,
     onKeepDraft,
     onLoadLatest,
@@ -127,7 +125,7 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
     <EditorClose
       label={t("editor.close")}
       onClose={() => void editor.close()}
-      autoFocus={!ready || !draft}
+      autoFocus={!ready || !editor.draft}
       isDisabled={editor.isSaving}
       iconOnly
     />
@@ -136,14 +134,13 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
     isOpen: editor.isOpen,
     withdrawn,
     ready,
-    draft,
+    draft: editor.draft,
     conflict,
-    draftReset,
     application,
     round,
     onDraftChange,
     onKeepDraft,
-    onLoadLatest,
+    onLoadLatest: onLoadLatest ? () => onLoadLatest(editor.initialDraft) : undefined,
     onSave: editor.save,
     close: editor.close,
   };
@@ -218,13 +215,11 @@ const RecommendationSection = ({
 const RecommendationWriting = ({
   ready,
   draft,
-  draftReset = 0,
   closeAction,
   ...props
 }: Omit<RecommendationFormProps, "initialDraft"> & {
   ready: boolean;
   draft?: RecommendationDraft;
-  draftReset?: number;
   closeAction: ReactNode;
 }) => {
   const { t } = useTranslation("fundingRecommendations");
@@ -236,7 +231,7 @@ const RecommendationWriting = ({
       </DialogContent>
     );
   }
-  return <RecommendationForm key={draftReset} {...props} initialDraft={draft} />;
+  return <RecommendationForm {...props} initialDraft={draft} />;
 };
 
 const RecommendationAction = ({
@@ -369,6 +364,7 @@ const RecommendationForm = ({
 
   const { form, submission } = useForm({
     defaultValues: initialDraft,
+    syncValues: true,
     schema: useTranslatedSchema(formSchema),
     onChange: onDraftChange,
     submitErrorMessage: t("editor.saveError"),

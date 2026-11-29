@@ -27,7 +27,12 @@ export const useContactEditor = ({
 }: UseContactEditorOptions) => {
   const { t } = useTranslation("contacts");
   const [pending, setPending] = useState(false);
-  const { id, clear, ...editing } = useContactDraft({ workspaceSlug, contact, data, draftStore });
+  const { id, baseline, clear, ...editing } = useContactDraft({
+    workspaceSlug,
+    contact,
+    data,
+    draftStore,
+  });
 
   useEffect(() => {
     onPending(pending);
@@ -45,11 +50,13 @@ export const useContactEditor = ({
 
       let failure: string | null = null;
       try {
+        const values = contactDetailsSchema.parse(details);
         const result = await data.save({
           workspaceSlug,
           contactId: id,
-          details: contactDetailsSchema.parse(details),
-          action: contact ? "update" : "create",
+          ...(contact
+            ? { action: "update", details: changedFields(baseline, values) }
+            : { action: "create", details: values }),
         });
         if (result.status !== "ok") {
           failure = t(
@@ -84,28 +91,49 @@ const useContactDraft = ({
   const current = data.contacts.find((item) => item.id === id);
   const missing = Boolean(contact && !current);
 
-  const [value, setValue] = useState<ContactDetails>(
-    savedDraft?.value ?? {
-      name: contact?.name ?? "",
-      email: contact?.email ?? "",
-      affiliation: contact?.affiliation ?? "",
-    },
-  );
+  const [baseline] = useState<ContactDetails>(() => ({
+    name: current?.name ?? contact?.name ?? "",
+    email: current?.email ?? contact?.email ?? "",
+    affiliation: current?.affiliation ?? contact?.affiliation ?? "",
+  }));
+  // Older recovered snapshots did not record which fields the person edited.
+  const [reviewSaved] = useState(() => Boolean(contact && savedDraft && !savedDraft.baseline));
+  const [value, setValue] = useState<ContactDetails>(() => {
+    if (!savedDraft) {
+      return baseline;
+    }
+    return savedDraft.baseline
+      ? { ...baseline, ...changedFields(savedDraft.baseline, savedDraft.value) }
+      : savedDraft.value;
+  });
 
   const clear = () => draftStore.set(workspaceSlug, contact?.id, undefined);
 
   return {
     missing,
+    savedForComparison: reviewSaved ? current : undefined,
     value,
     change: (next: ContactDetails) => {
       setValue(next);
-      const unchanged =
-        next.name === (contact?.name ?? "") &&
-        next.email === (contact?.email ?? "") &&
-        next.affiliation === (contact?.affiliation ?? "");
-      draftStore.set(workspaceSlug, contact?.id, unchanged ? undefined : { id, value: next });
+      const changed = Object.keys(changedFields(baseline, next)).length > 0;
+      draftStore.set(
+        workspaceSlug,
+        contact?.id,
+        changed ? { id, value: next, baseline: reviewSaved ? undefined : baseline } : undefined,
+      );
     },
     id,
+    baseline,
     clear,
   };
+};
+
+const changedFields = (baseline: ContactDetails, edited: ContactDetails) => {
+  const changes: Partial<ContactDetails> = {};
+  for (const field of ["name", "email", "affiliation"] as const) {
+    if (baseline[field] !== edited[field]) {
+      changes[field] = edited[field];
+    }
+  }
+  return changes;
 };

@@ -59,6 +59,20 @@ it("reports a committed change separately from an injected refresh failure witho
   expect(data.resend).toHaveBeenCalledOnce();
 });
 
+it("acknowledges access that was already applied without claiming another change", async () => {
+  const member = teamFixture.members[1]!;
+  const data = teamData({
+    changeMember: vi.fn().mockResolvedValue({ status: "ok", value: { unchanged: true } }),
+  });
+  const { result, committed } = showTeam(data);
+  await act(async () => {
+    await result.current.editors
+      .memberEditor(member)
+      .onSave({ administration: "none", role: "member" });
+  });
+  expect(committed).toHaveBeenCalledWith(en.memberUnchanged, undefined);
+});
+
 type Rejection = Exclude<MutationResult, { status: "ok" }>["status"];
 
 it.each([

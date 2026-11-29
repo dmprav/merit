@@ -58,7 +58,27 @@ content. Keep the tab open until writing has been saved or discarded.
 
 Each record has an internal write token. A transaction compares the token read
 by this editor with the stored token before writing. Different records can save
-independently. When two tabs edit the same draft, the first successful write
+independently. Editors of the same record can use `syncFields: true` in their
+draft format. The keyed draft context enables it automatically. Seed the
+draft before editing, and render incoming changes in the open form. These
+editors share one local draft per account, workflow, and key. Each write applies
+only changed fields of the draft's `value` object to the current recovery
+copy in one transaction. Independent field edits survive, and the last committed
+edit to a field wins. Arrays such as ordered criteria count as one field.
+Reaffirming a changed server baseline applies to the writing the person reviewed.
+When a field merge combines different baselines, the stored draft carries a
+`mixedBasis` flag. The editor must require explicit review, even if the
+retained baseline matches the current server revision.
+Saving or discarding a shared draft clears the copy that was submitted or discarded.
+Subsequent edits remain available to the other editor. Closing an untouched
+editor removes the clean recovery copy and lets other open editors continue.
+
+If storage was unavailable and an unseen recovery copy conflicts with writing in
+this tab, the editor keeps both copies and shows a warning. Save records the
+writing from this tab. Discard releases it. Either action makes the stored copy
+available when the editor reopens.
+
+For workflows that keep a separate recovery copy in each editor, when two tabs edit the same draft, the first successful write
 remains stored and the other tab reports `conflict` while retaining its writing
 in memory. Save that writing through the feature or discard it before closing;
 reopen the page to restore the stored recovery copy. This is separate from a

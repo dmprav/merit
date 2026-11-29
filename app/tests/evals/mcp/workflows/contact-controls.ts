@@ -29,16 +29,13 @@ export const addSam = (link: boolean) => async (call: Call) => {
 };
 
 export const editJo = (action: "update" | "archive" | "restore") => async (call: Call) => {
-  const { workspaceSlug, contactId, contactRevision, name, affiliation } = await findContact(
-    call,
-    "Jo Bell",
-  );
+  const { workspaceSlug, contactId, contactRevision } = await findContact(call, "Jo Bell");
   const address = { workspaceSlug, contactId, expectedContactRevision: contactRevision };
   if (action === "update") {
     await checked(call, "update_contact", {
       workspaceSlug,
       contactId,
-      details: { name, affiliation, email: "jo.new@example.test" },
+      details: { email: "jo.new@example.test" },
     });
     return "Updated Jo Bell’s email.";
   }

@@ -1,20 +1,20 @@
 import { createContext, useContext, useMemo } from "react";
 import type { z } from "zod";
 
+import { sameDraftValue } from "./same-draft-value";
 import { useDrafts } from "./use-drafts";
 
-type Stored<Draft, Baseline> = { value: Draft; baseline: Baseline };
+type Stored<Draft, Baseline> = { value: Draft; baseline: Baseline; mixedBasis?: true };
 
 type KeyedDraftContext<Draft, Baseline> = {
   ready: boolean;
   drafts: Record<string, Stored<Draft, Baseline> | undefined>;
-  conflicts: ReadonlySet<string>;
-  resolveConflict: (key: string, choice: "keep" | "use_stored") => Promise<void> | void;
   setDraft: (
     key: string,
     value: Draft | undefined,
     baseline: Baseline,
     replaceBaseline?: boolean,
+    cleanClose?: boolean,
   ) => void;
   clearDrafts: () => void;
 };
@@ -38,9 +38,7 @@ export const createKeyedDrafts = <Draft, Baseline>(
       storageUnavailable: unavailable,
       ready,
       status,
-      conflicts,
-      resolveConflict,
-    } = useDrafts(storageScope, kind, { version: 1, schema });
+    } = useDrafts(storageScope, kind, { version: 1, schema, syncFields: true });
 
     return {
       unavailable,
@@ -50,21 +48,25 @@ export const createKeyedDrafts = <Draft, Baseline>(
         () => ({
           ready,
           drafts,
-          conflicts,
-          resolveConflict,
-          setDraft: (key, value, baseline, replaceBaseline = false) =>
-            setDrafts((current) => ({
-              ...current,
-              [key]: value
-                ? {
-                    value,
-                    baseline: replaceBaseline ? baseline : (current[key]?.baseline ?? baseline),
-                  }
-                : undefined,
-            })),
+          setDraft: (key, value, baseline, replaceBaseline = false, cleanClose = false) =>
+            setDrafts((current) => {
+              if (value === undefined && !sameDraftValue(drafts[key], current[key])) {
+                return current;
+              }
+              return {
+                ...current,
+                [key]: value
+                  ? {
+                      ...(replaceBaseline ? undefined : current[key]),
+                      value,
+                      baseline: replaceBaseline ? baseline : (current[key]?.baseline ?? baseline),
+                    }
+                  : undefined,
+              };
+            }, cleanClose),
           clearDrafts: () => setDrafts(() => ({})),
         }),
-        [drafts, setDrafts, ready, conflicts, resolveConflict],
+        [drafts, setDrafts, ready],
       ),
     };
   };

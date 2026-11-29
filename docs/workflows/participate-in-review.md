@@ -36,7 +36,9 @@ their separate staff rights. Private drafts remain private. Invitation links ope
 assignment in its workspace; signed-out recipients return there after signing in.
 
 Invitations expire after seven days. Resending extends the invitation for the same
-person and assignment. The assignment URL is not a bearer credential: the server
+person and assignment. A reviewer who already has it open can still accept it.
+Changes to participation, including a withdrawal or reinstatement, require a fresh
+review of the assignment. The assignment URL is not a bearer credential: the server
 checks the signed-in member and current access on every operation. Reviewer invitations
 have a one-minute per-recipient cooldown within the organization and limits of 20
 per hour and 100 per day. Inviting a reviewer returns once the first delivery attempt

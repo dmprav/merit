@@ -130,7 +130,7 @@ test("demo and workspace show the expected assessment and inspectable review bas
 test(
   "shared screens read and save workspace recommendations while preserving access boundaries",
   { tag: "@cross-browser" },
-  async ({ page, request }, testInfo) => {
+  async ({ page, request, newContext }, testInfo) => {
     const clerkRequests: string[] = [];
     page.on("request", (request) => {
       if (request.url().includes("clerk.example")) {
@@ -229,7 +229,12 @@ test(
 
     await expect(reasoning).toHaveValue(savedReasoning);
 
-    const competing = await page.context().newPage();
+    // A separate browser has its own local draft and can race the recorded recommendation.
+    const competingContext = await newContext({
+      ...testInfo.project.use,
+      storageState: await page.context().storageState(),
+    });
+    const competing = await competingContext.newPage();
     await competing.goto(applicationUrl);
 
     await expect(competing.getByRole("main")).toBeFocused();
@@ -270,7 +275,7 @@ test(
 
     await expect(competing.getByText(savedReasoning, { exact: true })).toBeVisible();
 
-    await competing.close();
+    await competingContext.close();
 
     await page.goto("/app/birch/rounds");
 

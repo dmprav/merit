@@ -81,7 +81,9 @@ or consequences require discarding the draft and reviewing current details.
 
 **Edit access** changes administrative responsibility and grant access separately.
 The interface offers only permitted actions; server operations recheck current
-membership and authority. Concurrent changes reject stale submissions and ask the
+membership and authority. If the same membership already has the requested access,
+Merit confirms that outcome without recording a second change. A replacement
+membership, different access, or changed revocation consequences require the
 administrator to review current details before trying again. Successful changes
 refresh the directory; a failed refresh preserves the confirmed outcome and offers
 a way to recover.

@@ -1,5 +1,9 @@
-import { database } from "./database";
+import { liveQuery } from "dexie";
+
+import { database, type StoredDraft } from "./database";
+import { mergeDraftFields } from "./field-sync";
 import { decodeDraft } from "./format";
+import { draftLifetime } from "./persistence";
 import type { DraftRecovery, DraftWrite, DraftWriteResult } from "./persistence";
 import type { DraftFormat, DraftValues } from "./types";
 
@@ -17,29 +21,132 @@ export const restoreDrafts = async <T>(
       };
       await database.scopes.add(owner);
     }
-    const rows = await database.drafts.where("[scope+kind]").equals([scope, kind]).toArray();
-    const drafts: DraftValues<T> = {};
-    const tokens = new Map<string, string>();
-    const incompatible = new Set<string>();
-    for (const row of rows) {
-      tokens.set(row.key, row.token);
-      if (row.value === undefined) {
-        continue;
-      }
-      try {
-        drafts[row.key] = decodeDraft(row, format);
-      } catch {
-        incompatible.add(row.key);
-      }
-    }
-    return { epoch: owner.epoch, drafts, tokens, incompatible };
+    return readRecords(scope, kind, format, owner.epoch);
   });
 
-export const writeDrafts = (
+const readRecords = async <T>(
+  scope: string,
+  kind: string,
+  format: DraftFormat<T>,
+  epoch: string,
+): Promise<DraftRecovery<T>> => {
+  const rows = await database.drafts.where("[scope+kind]").equals([scope, kind]).toArray();
+  const drafts: DraftValues<T> = {};
+  const tokens = new Map<string, string>();
+  const incompatible = new Set<string>();
+  const cleanClosures = new Set<string>();
+  for (const row of rows) {
+    tokens.set(row.key, row.token);
+    if (row.value === undefined) {
+      if (row.cleanClose) {
+        cleanClosures.add(row.key);
+      }
+      continue;
+    }
+    try {
+      drafts[row.key] = decodeDraft(row, format);
+    } catch {
+      incompatible.add(row.key);
+    }
+  }
+  return { epoch, drafts, tokens, incompatible, cleanClosures };
+};
+
+export const readCurrentDrafts = <T>(scope: string, kind: string, format: DraftFormat<T>) =>
+  database.transaction("r", database.scopes, database.drafts, async () => {
+    const owner = await database.scopes.get(scope);
+    return owner ? readRecords(scope, kind, format, owner.epoch) : undefined;
+  });
+
+export const observeDrafts = <T>(
+  read: () => Promise<DraftRecovery<T> | undefined>,
+  receive: (current: DraftRecovery<T> | undefined) => void,
+) => liveQuery(read).subscribe(receive);
+
+// Live tokens keep their draft lifetime across edits. A hard deletion establishes the
+// next lifetime. Pre-sync UUIDs are valid lifetime identifiers without a write suffix.
+
+const nextToken = (current?: StoredDraft) =>
+  draftLifetime(current?.token) + ":" + crypto.randomUUID();
+
+const clearReviewedCopy = <T>(
+  current: StoredDraft | undefined,
+  change: DraftWrite,
+  format: DraftFormat<T>,
+) => {
+  if (current?.token !== change.token) {
+    return "skip";
+  }
+  if (
+    current?.value !== undefined &&
+    (change.previous === undefined ||
+      JSON.stringify(decodeDraft(current, format)) !==
+        JSON.stringify(format.schema.parse(change.previous)))
+  ) {
+    return "skip";
+  }
+  return {
+    value: undefined,
+    cleanClose: change.cleanClose,
+    token: change.cleanClose ? nextToken(current) : crypto.randomUUID(),
+  };
+};
+
+const writeReviewedToken = (
+  current: StoredDraft | undefined,
+  change: DraftWrite,
+  syncFields?: boolean,
+) => {
+  if (current?.token !== change.token) {
+    return change.value === undefined ? "skip" : "conflict";
+  }
+  const token = syncFields && change.value !== undefined ? nextToken(current) : crypto.randomUUID();
+  return { value: change.value, token };
+};
+
+const prepareWrite = <T>(
+  current: StoredDraft | undefined,
+  change: DraftWrite,
+  format: DraftFormat<T>,
+) => {
+  if (!("previous" in change)) {
+    return writeReviewedToken(current, change, format.syncFields);
+  }
+  if (change.value === undefined) {
+    return clearReviewedCopy(current, change, format);
+  }
+  const sameLifetime = draftLifetime(current?.token) === draftLifetime(change.token);
+  if (current?.value !== undefined) {
+    const stored = decodeDraft(current, format);
+    if (!sameLifetime) {
+      return "skip";
+    }
+    const previous =
+      change.previous === undefined ? undefined : format.schema.parse(change.previous);
+    const merged = mergeDraftFields(
+      previous,
+      format.schema.parse(change.value),
+      stored,
+      current.mixedBasis,
+      change.editedFields,
+    );
+    return {
+      value: format.schema.parse(merged.value),
+      mixedBasis: merged.mixedBasis,
+      token: nextToken(current),
+    };
+  }
+  if (current?.cleanClose ? !sameLifetime : current?.token !== change.token) {
+    return "skip";
+  }
+  return { value: change.value, token: nextToken(current) };
+};
+
+export const writeDrafts = <T>(
   scope: string,
   kind: string,
   epoch: string | undefined,
-  version: number,
+  format: DraftFormat<T>,
   changes: DraftWrite[],
 ): Promise<DraftWriteResult> =>
   database.transaction("rw", database.scopes, database.drafts, async () => {
@@ -51,24 +158,21 @@ export const writeDrafts = (
     const conflicts = new Set<string>();
     for (const change of changes) {
       const current = await database.drafts.get([scope, kind, change.key]);
-      if (current?.token !== change.token) {
-        // Discarding this tab's edit must leave another tab's newer recovery copy intact.
-        if (change.value !== undefined) {
-          conflicts.add(change.key);
-        }
+      const write = prepareWrite(current, change, format);
+      if (write === "conflict") {
+        conflicts.add(change.key);
+      }
+      if (typeof write === "string") {
         continue;
       }
-      const token = crypto.randomUUID();
-      // Tombstones prevent an older tab from recreating a draft after another tab clears it.
       await database.drafts.put({
         scope,
         kind,
         key: change.key,
-        value: change.value,
-        version,
-        token,
+        version: format.version,
+        ...write,
       });
-      tokens.set(change.key, token);
+      tokens.set(change.key, write.token);
     }
     return { status: "saved", tokens, conflicts } as const;
   });

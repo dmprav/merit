@@ -15,14 +15,20 @@ type Values = z.infer<typeof schema>;
 const Example = ({
   onSubmit,
   validation = schema,
+  syncValues,
+  onChange,
   defaults = { title: "", notes: "" },
 }: {
   onSubmit: (values: Values) => string | null | Promise<string | null>;
   validation?: typeof schema;
+  syncValues?: boolean;
+  onChange?: (values: Values) => void;
   defaults?: Values;
 }) => {
   const { form, submission } = useForm({
     defaultValues: defaults,
+    syncValues,
+    onChange,
     schema: validation,
     onSubmit,
     submitErrorMessage: "Could not save. Try again.",
@@ -54,6 +60,24 @@ const Example = ({
 };
 
 describe("shared forms", () => {
+  it("applies shared draft edits to a mounted form without losing focus or echoing a write", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onSubmit = vi.fn(() => null);
+    const props = { syncValues: true, onChange, onSubmit };
+    const view = render(<Example {...props} defaults={{ title: "First", notes: "" }} />);
+    const notes = screen.getByLabelText("Notes");
+    await user.type(notes, "Mine");
+    onChange.mockClear();
+    view.rerender(<Example {...props} defaults={{ title: "Another tab", notes: "Mine" }} />);
+    expect(screen.getByLabelText("Title")).toHaveValue("Another tab");
+    expect(notes).toHaveFocus();
+    expect(notes).toHaveValue("Mine");
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ title: "Another tab", notes: "Mine" });
+  });
+
   it("validates on submit, focuses the first invalid field, and revalidates while correcting it", async () => {
     const user = userEvent.setup();
     const save = vi.fn(() => null);

@@ -3,9 +3,11 @@ import { z } from "zod";
 
 import { useDrafts, type DraftStatus } from "@merit/drafts";
 
+const fields = z.object({ name: z.string(), email: z.string(), affiliation: z.string() });
 const contactDraft = z.object({
   id: z.string(),
-  value: z.object({ name: z.string(), email: z.string(), affiliation: z.string() }),
+  value: fields,
+  baseline: fields.optional(),
 });
 
 type Draft = z.infer<typeof contactDraft>;

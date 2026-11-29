@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { expect, it, vi } from "vite-plus/test";
 
+import { deferred } from "../tests/deferred";
 import { useDraftEditor } from "./index";
 
 type Draft = { text: string };
@@ -51,7 +52,8 @@ it("drops an untouched draft on close, keeps an edited one, and drops it on disc
   untouched.view.rerender({ draft: initial });
   await act(() => untouched.view.result.current.close());
   expect(untouched.onClose).toHaveBeenCalled();
-  expect(untouched.onDraftChange).toHaveBeenCalledWith(undefined);
+  expect(untouched.onDraftChange).toHaveBeenCalledWith(undefined, true);
+  expect(untouched.view.result.current.canResume).toBe(false);
 
   const edited = setup();
   edited.view.rerender({ draft: { text: "started" } });
@@ -102,4 +104,38 @@ it("reports a save that throws as unavailable and a refusal as is", async () => 
     failure = await view.result.current.save("two");
   });
   expect(failure).toBeNull();
+});
+
+it("closes an open editor when its shared draft is cleared elsewhere", () => {
+  const { view, onClose, onDraftChange } = setup();
+  view.rerender({ draft: { text: "edited in both tabs" } });
+  act(() => view.result.current.open());
+  view.rerender({});
+  expect(view.result.current.isOpen).toBe(false);
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onDraftChange).not.toHaveBeenCalled();
+});
+
+it("retains the submitted writing when a peer clears it during a failed save", async () => {
+  const { promise, reject } = deferred<null>();
+  const draft = { text: "Submitted writing" };
+  const { view, onClose, onDraftChange } = setup({ onSave: () => promise });
+  view.rerender({ draft });
+  act(() => view.result.current.open());
+  let pending!: Promise<unknown>;
+  act(() => {
+    pending = view.result.current.save(draft.text);
+  });
+  view.rerender({});
+  expect(view.result.current.isOpen).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(view.result.current.draft).toEqual(draft);
+
+  await act(async () => {
+    reject(new Error("offline"));
+    expect(await pending).toEqual({ status: "unavailable" });
+    view.rerender({ draft });
+  });
+  expect(onDraftChange).toHaveBeenCalledWith(draft);
+  expect(view.result.current.isOpen).toBe(true);
 });

@@ -204,7 +204,7 @@ export const changeMember = (
     const { access, revokeIssuedInvitations } = decision.value;
     if (
       target.membershipId !== input.expectedMembershipId ||
-      target.version !== input.expectedMembershipVersion
+      target.version < input.expectedMembershipVersion
     ) {
       fail("conflict");
     }
@@ -215,7 +215,11 @@ export const changeMember = (
         membershipId: target.membershipId,
         membershipVersion: target.version,
         removed: false,
+        unchanged: true as const,
       };
+    }
+    if (target.version !== input.expectedMembershipVersion) {
+      fail("conflict");
     }
     const revokedInvitationIds = revokeIssuedInvitations
       ? await revokeMemberInvitations(tx, target, input.expectedInvitationIds)

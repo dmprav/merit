@@ -163,7 +163,9 @@ deciding whether to retry.
 Application preconditions come from `get_application`. If strict
 preconditions change before the write, the operation rejects the stale request with `conflict`.
 Independent metadata updates (round name, committee date, responsible manager, staff summary,
-applicant contact link, and contact profile details) apply last-write-wins without rejecting stale revisions. Contact
+applicant contact link, and contact profile details) apply last-write-wins per edited field.
+For `update_contact`, include only the name, email, or affiliation being changed; omitted
+fields retain their current values. The resulting contact must have a name or email. Contact
 archive and restore preserve its current details inside the same transaction;
 clients do not resubmit the entire contact to change its lifecycle.
 

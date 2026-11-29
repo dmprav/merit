@@ -9,10 +9,10 @@ import type { DraftFormat } from "./types";
  * conflict means another tab's recovery copy was preserved. Save or discard before closing.
  */
 export const useDrafts = <T>(scope: string | undefined, kind: string, format: DraftFormat<T>) => {
-  const { schema, version } = format;
+  const { schema, version, syncFields } = format;
   const session = useMemo(
-    () => createBrowserDraftSession(scope, kind, { schema, version }),
-    [scope, kind, schema, version],
+    () => createBrowserDraftSession(scope, kind, { schema, version, syncFields }),
+    [scope, kind, schema, version, syncFields],
   );
   const snapshot = useSyncExternalStore(
     session.subscribe,

@@ -111,6 +111,19 @@ describe("detecting collisions against a newer saved round", () => {
     });
   });
 
+  it("clears the mixed-basis marker when reaffirming on the same revision", () => {
+    const round = makePreparationRound({ purpose: "Current purpose" });
+    const combined = {
+      ...preparationDraft("purpose", round, 2),
+      mixedBasis: true as const,
+      value: { purpose: "Combined purpose" },
+    };
+    const reviewed = rebasePreparationDraft(combined, round, 2);
+
+    expect(reviewed.mixedBasis).toBeUndefined();
+    expect(reviewed.value).toEqual(combined.value);
+  });
+
   it("does not flag a collision when the author has not changed their field yet", () => {
     const round = makePreparationRound({ purpose: "Original purpose" });
     const draft = preparationDraft("purpose", round, 0);

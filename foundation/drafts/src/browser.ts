@@ -1,5 +1,5 @@
 import { sessions } from "./sessions";
-import { restoreDrafts, writeDrafts } from "./storage";
+import { observeDrafts, readCurrentDrafts, restoreDrafts, writeDrafts } from "./storage";
 import { DraftStore } from "./store";
 import type { DraftFormat } from "./types";
 
@@ -8,16 +8,20 @@ export const createBrowserDraftSession = <T>(
   kind: string,
   format: DraftFormat<T>,
 ) => {
+  const readCurrent =
+    scope && format.syncFields ? () => readCurrentDrafts(scope, kind, format) : undefined;
   const store = new DraftStore<T>(
     scope
       ? {
+          readCurrent,
           restore: () => restoreDrafts(scope, kind, format),
-          write: (epoch, changes) => writeDrafts(scope, kind, epoch, format.version, changes),
+          write: (epoch, changes) => writeDrafts(scope, kind, epoch, format, changes),
         }
       : undefined,
   );
 
   const mount = () => {
+    const observation = readCurrent ? observeDrafts(readCurrent, store.observe) : undefined;
     const unregister = sessions.register(scope, kind, store);
 
     const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -36,6 +40,7 @@ export const createBrowserDraftSession = <T>(
     }
     return () => {
       window.removeEventListener("beforeunload", beforeUnload);
+      observation?.unsubscribe();
       unregister();
     };
   };

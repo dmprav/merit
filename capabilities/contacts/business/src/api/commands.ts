@@ -17,7 +17,7 @@ export const contactCommands = {
   update: z.strictObject({
     ...contactAddress,
     action: z.literal("update"),
-    details: contactDetailsSchema,
+    details: z.strictObject(contactDetailsSchema.shape).partial(),
   }),
   archive: z.strictObject({ ...existingContact, action: z.literal("archive") }),
   restore: z.strictObject({ ...existingContact, action: z.literal("restore") }),
