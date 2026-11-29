@@ -83,9 +83,12 @@ client-IP handling at that boundary. This rehearsal exercises deploys while the
 single host and its dependencies stay available.
 
 The release nginx buffers incoming requests and enforces the same 26 MiB
-body ceiling as the Node listener. PDF uploads, assistant commands, and MCP
-retain their smaller limits. Allow large intake submissions at the TLS ingress
-as well. The assistant route allows an hour between upstream reads for quiet
+body ceiling as the Node listener. Budget up to 26 MiB per concurrent upload
+on the storage backing nginx's client-body temporary directory. Buffering can
+use that space before the application checks access and route-specific limits.
+PDF uploads, assistant commands, and MCP retain their smaller limits.
+Allow large intake submissions at the TLS ingress as well.
+The assistant route allows an hour between upstream reads for quiet
 conversation watches. Other proxied routes use the nginx default of 60 seconds.
 
 ## Build and preview
