@@ -299,7 +299,9 @@ test("a review label change reruns only the agent policy, loaded from the base r
   const verify = await readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
   const lines = workflow.split(/\r?\n/).map((line) => line.replace(/#.*$/, "").trimEnd());
 
-  expect(workflow).toContain("on:\n  pull_request:\n    types: [labeled, unlabeled]\n\n");
+  expect(workflow).toContain(
+    "on:\n  pull_request:\n    types: [opened, synchronize, reopened, labeled, unlabeled]\n\n",
+  );
   expect(verify).not.toMatch(/\b(?:un)?labeled\b/);
 
   // Only the agent-policy job, with read-only access under an empty top-level grant.

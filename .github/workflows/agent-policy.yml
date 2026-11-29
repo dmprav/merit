@@ -1,10 +1,11 @@
 name: Agent Policy
 
-# The agent policy reads the review labels, so a label change reruns it here alone.
-# Code pushes run it in verify.yml's verification-record job.
+# The agent policy reads the review labels, so it runs on every head commit and again
+# on each label change, as its own `agent-policy` check. verify.yml's
+# verification-record job also runs it on code pushes.
 on:
   pull_request:
-    types: [labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions: {}
 
