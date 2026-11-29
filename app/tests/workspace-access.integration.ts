@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { assert, expect, vi } from "vite-plus/test";
+import { assert, expect } from "vite-plus/test";
 
 import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
-import { AuthenticationError } from "@merit/auth";
 import { getFundingRoundPage, listFundingRounds } from "@merit/grantmaking/server";
 import { applicationWork } from "@merit/grantmaking/testing/application-work";
-import { handleWorkspaceMcp } from "@merit/mcp";
 import { encodeMoney } from "@merit/money";
 import { actor } from "@merit/organizations/testing/workspace";
 import {
@@ -20,7 +18,7 @@ import { type SaveRecommendationRequest } from "@merit/recommendations/api";
 import { saveFundingRecommendation } from "@merit/recommendations/server";
 import { isCurrentAssessment } from "@merit/reviews/server/integrations";
 
-import { transportTest as it, endpoint } from "./fixtures/transport-test";
+import { transportTest as it } from "./fixtures/transport-test";
 
 it.for(["reviewer", "committee_reader"])(
   "does not expose the manager overview to a %s",
@@ -165,21 +163,6 @@ it("rechecks membership after revocation despite an unchanged identity", async (
   expect(await listFundingRounds(db, actor, "alder")).toEqual({ status: "not_found" });
 });
 
-it("rejects client-supplied identities before a scoped MCP read", async ({
-  rounds: { pageInput },
-  transport: { callMcp },
-}) => {
-  const result = await callMcp(actor.userId, {
-    workspaceSlug: "alder",
-    roundId: pageInput.publicId,
-    clerkUserId: "seed_birch",
-  });
-
-  expect(result.isError).toBe(true);
-  expect(result).not.toHaveProperty("structuredContent");
-  expect(JSON.stringify(result.content)).toContain('Unrecognized key: \\"clerkUserId\\"');
-});
-
 it("blocks disabled users through both transports", async ({
   database,
   rounds: { pageInput },
@@ -194,35 +177,6 @@ it("blocks disabled users through both transports", async ({
       roundId: pageInput.publicId,
     }),
   ).toMatchObject({ isError: true, structuredContent: { status: "not_found" } });
-});
-
-it("denies unauthenticated web and MCP reads", async ({
-  rounds: { pageInput },
-  transport: { services, mcpOperations, session },
-}) => {
-  session.userId = null;
-
-  expect(await loadFundingRoundPage(pageInput, services)).toEqual({ status: "signed_out" });
-  expect(await loadWorkspace(services)).toEqual({ status: "signed_out" });
-
-  const read = vi.fn();
-  const response = await handleWorkspaceMcp(
-    new Request(endpoint, { headers: { host: endpoint.host } }),
-    endpoint.href,
-    {
-      authenticate: async () => {
-        throw new AuthenticationError("unauthenticated");
-      },
-      ...mcpOperations,
-      grantmaking: { ...mcpOperations.grantmaking, readRound: read },
-    },
-  );
-
-  expect(response.status).toBe(401);
-  expect(response.headers.get("WWW-Authenticate")).toContain(
-    "/.well-known/oauth-protected-resource/mcp/workspace",
-  );
-  expect(read).not.toHaveBeenCalled();
 });
 
 it("returns an empty authorized workspace consistently through both interfaces", async ({

@@ -1,6 +1,6 @@
 import { assert, afterEach, expect, it, vi } from "vite-plus/test";
 
-import { createEmailSender } from "../src/server/email-delivery.server";
+import { createEmailSender } from "./email-delivery.server";
 
 const message = {
   id: "invitation-id",

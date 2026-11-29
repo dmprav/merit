@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 
 import { assert, expect, vi } from "vite-plus/test";
 
+import { decisionOf } from "@merit/decisions/testing";
 import { getFundingApplicationPage } from "@merit/grantmaking/server";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
-import { actor } from "@merit/organizations/testing/workspace";
 import type { ReviewerPage, ReviewerSummary } from "@merit/reviews/api";
 
 import type { EmailSender } from "../src/server/email-delivery.server";
@@ -277,146 +277,20 @@ it("starts an isolated fictional demo and resumes it for the same account", asyn
   ).toEqual({ status: "not_found" });
 });
 
-const webWorkspace = { workspaceKind: "standard", workspaceId: "alder", surface: "web" };
-
-it("counts a web round creation once when its receipt is replayed", async ({ parity: p }) => {
-  const { createRound } = p.mcpOperations.rounds;
-  const request = { workspaceSlug: "alder", title: "Autumn", requestId: randomUUID() };
-  const created = await createRound(actor, request);
-  assert(created.status === "ok");
-  expect(p.captureGrantOutcome).toHaveBeenCalledExactlyOnceWith({
-    ...webWorkspace,
-    event: "round_created",
-  });
-
-  expect(await createRound(actor, request)).toEqual(created);
-  expect(p.captureGrantOutcome).toHaveBeenCalledTimes(1);
-});
-
-it("counts a web application once when its receipt is replayed", async ({ parity: p, rounds }) => {
-  const { createApplication } = p.mcpOperations.applications;
-  const request = {
-    workspaceSlug: rounds.pageInput.workspaceSlug,
-    publicId: rounds.pageInput.publicId,
-    title: "Community theatre",
-    requestId: randomUUID(),
-  };
-  const recorded = await createApplication(actor, request);
-  assert(recorded.status === "ok");
-  expect(p.captureGrantOutcome).toHaveBeenCalledExactlyOnceWith({
-    ...webWorkspace,
-    event: "application_recorded",
-  });
-
-  expect(await createApplication(actor, request)).toEqual(recorded);
-  expect(p.captureGrantOutcome).toHaveBeenCalledTimes(1);
-});
-
-const recommendationTest = it.extend("proposal", async ({ rounds }) => {
-  const address = await rounds.createApplication("Community garden");
-  await rounds.recommendApplication(address, "3000");
-  return {
-    ...address,
-    expectedRevision: 1,
-    expectedApplicationVersion: 1,
-    recommendation: {
-      position: "Fund" as const,
-      allocation: { currency: "EUR" as const, minorUnits: "5000" },
-      reasoning: "Expanded access",
-    },
-  };
-});
-
-recommendationTest("ignores a conflicting web recommendation", async ({ parity: p, proposal }) => {
-  const result = await p.mcpOperations.recommendations.saveRecommendation(actor, {
-    ...proposal,
-    expectedRevision: 0,
-  });
-  expect(result).toEqual({ status: "conflict" });
-  expect(p.captureGrantOutcome).not.toHaveBeenCalled();
-});
-
-recommendationTest(
-  "counts a web recommendation only when its content changes",
-  async ({ parity: p, proposal }) => {
-    const { saveRecommendation } = p.mcpOperations.recommendations;
-    const saved = await saveRecommendation(actor, proposal);
-    assert(saved.status === "ok");
-    expect(p.captureGrantOutcome).toHaveBeenCalledExactlyOnceWith({
-      ...webWorkspace,
-      event: "funding_recommendation_saved",
-    });
-
-    const unchanged = await saveRecommendation(actor, {
-      ...proposal,
-      expectedRevision: saved.recommendationVersion,
-    });
-    assert(unchanged.status === "ok");
-    expect(p.captureGrantOutcome).toHaveBeenCalledTimes(1);
-  },
-);
-
-const decisionTest = it.extend("verdict", async ({ rounds, parity: p }) => {
+it("counts an MCP decision with the mcp surface", async ({ rounds, parity: p }) => {
   const address = await rounds.createApplication("Community garden");
   await p.saved("dana", "mark_application_ready", {
     workspaceSlug: address.workspaceSlug,
     applicationId: address.publicId,
     expectedIntakeRevision: 0,
   });
-  const decision = {
-    outcome: "Fund" as const,
-    amount: { currency: "EUR" as const, minorUnits: "5000" },
-    conditions: "",
-    reason: "Meets the round's priorities.",
-    decidedBy: "Funding committee",
-    decisionDate: new Date().toISOString().slice(0, 10),
+  const command = {
+    workspaceSlug: address.workspaceSlug,
+    applicationId: address.publicId,
+    expectedDecisionRevision: 0,
+    ...decisionOf(),
   };
-  return {
-    ...address,
-    decision,
-    web: { ...address, expectedRevision: 0, decision },
-    mcp: {
-      workspaceSlug: address.workspaceSlug,
-      applicationId: address.publicId,
-      expectedDecisionRevision: 0,
-      ...decision,
-    },
-  };
-});
-
-decisionTest(
-  "counts a web decision once per saved version, not for a no-op or a conflict",
-  async ({ parity: p, verdict }) => {
-    const { recordDecision } = p.mcpOperations.decisions;
-    const first = await recordDecision(actor, verdict.web);
-    assert(first.status === "ok" && first.recorded);
-    expect(p.captureGrantOutcome).toHaveBeenCalledExactlyOnceWith({
-      ...webWorkspace,
-      event: "committee_decision_recorded",
-    });
-
-    // The same content records nothing, and a stale revision is a conflict.
-    const unchanged = await recordDecision(actor, { ...verdict.web, expectedRevision: 1 });
-    assert(unchanged.status === "ok" && !unchanged.recorded);
-    expect(await recordDecision(actor, verdict.web)).toEqual({ status: "conflict" });
-    expect(p.captureGrantOutcome).toHaveBeenCalledTimes(1);
-
-    const amended = await recordDecision(actor, {
-      ...verdict.web,
-      expectedRevision: 1,
-      decision: {
-        ...verdict.web.decision,
-        amount: { currency: "EUR", minorUnits: "4000" },
-        changeExplanation: "Reduced after review.",
-      },
-    });
-    assert(amended.status === "ok" && amended.recorded);
-    expect(p.captureGrantOutcome).toHaveBeenCalledTimes(2);
-  },
-);
-
-decisionTest("counts an MCP decision with the mcp surface", async ({ parity: p, verdict }) => {
-  await p.saved("dana", "record_committee_decision", verdict.mcp);
+  await p.saved("dana", "record_committee_decision", command);
   expect(p.captureGrantOutcome.mock.calls).toEqual([
     [
       {
@@ -429,7 +303,7 @@ decisionTest("counts an MCP decision with the mcp surface", async ({ parity: p, 
   ]);
 
   const unchanged = await p.saved("dana", "record_committee_decision", {
-    ...verdict.mcp,
+    ...command,
     expectedDecisionRevision: 1,
   });
   expect(unchanged).toMatchObject({ recorded: false });

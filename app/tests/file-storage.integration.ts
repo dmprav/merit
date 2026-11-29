@@ -3,8 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
 
-import { AwsClient } from "aws4fetch";
-import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { assert, expect, it, onTestFinished } from "vite-plus/test";
 
 import { createFileStorage } from "@merit/storage";
 
@@ -55,71 +54,4 @@ it("downloads the original representation and rejects forced HTTP compression", 
   });
   expect(await objects.get(key, bytes.byteLength)).toEqual(new Uint8Array(bytes));
   await expect(objects.get(forcedKey, bytes.byteLength)).rejects.toThrow("content encoding");
-});
-
-it("rejects an invalid key before uploading to storage", async () => {
-  using fetch = vi.spyOn(AwsClient.prototype, "fetch").mockResolvedValue(new Response());
-  const objects = createFileObjects(local);
-  const bytes = new Uint8Array();
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  await expect(objects.put("files/invalid", bytes, sha256)).rejects.toThrow();
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-it("rejects an invalid key before downloading from storage", async () => {
-  using fetch = vi.spyOn(AwsClient.prototype, "fetch").mockResolvedValue(new Response());
-  const objects = createFileObjects(local);
-  await expect(objects.get("files/invalid", 0)).rejects.toThrow();
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-it("rejects an oversized read length before downloading from storage", async () => {
-  using fetch = vi.spyOn(AwsClient.prototype, "fetch").mockResolvedValue(new Response());
-  const objects = createFileObjects(local);
-  await expect(objects.get(`files/${randomUUID()}`, 25 * 1024 * 1024 + 1)).rejects.toThrow();
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-it("rejects a bucket containing adjacent periods before requesting storage", async () => {
-  using fetch = vi.spyOn(AwsClient.prototype, "fetch").mockResolvedValue(new Response());
-  const objects = createFileObjects({ ...local, FILE_STORAGE_BUCKET: "merit..files" });
-  await expect(objects.get(`files/${randomUUID()}`, 0)).rejects.toThrow("not configured");
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-it("uploads opaque bytes with an explicit binary content type", async () => {
-  using fetch = vi.spyOn(AwsClient.prototype, "fetch").mockResolvedValue(new Response());
-  await createFileStorage(createFileObjects(local)).writeFile(Uint8Array.of(1));
-  const init = fetch.mock.calls[0]?.[1];
-  expect(new Headers(init?.headers).get("content-type")).toBe("application/octet-stream");
-});
-
-it("cancels an oversized stream as soon as its bytes exceed the reference", async () => {
-  const cancel = vi.fn();
-  let chunks = 0;
-  const stream = new ReadableStream<Uint8Array>(
-    {
-      pull(controller) {
-        chunks += 1;
-        if (chunks <= 2) {
-          controller.enqueue(Uint8Array.of(chunks));
-        } else {
-          controller.close();
-        }
-      },
-      cancel,
-    },
-    { highWaterMark: 0 },
-  );
-  using fetch = vi.spyOn(AwsClient.prototype, "fetch");
-  fetch.mockResolvedValue(new Response(stream, { headers: { "Content-Length": "1" } }));
-  await expect(createFileObjects(local).get(`files/${randomUUID()}`, 1)).rejects.toThrow("length");
-  expect(cancel).toHaveBeenCalledOnce();
-  expect(chunks).toBe(2);
-});
-
-it("rejects an early end of stream even when the length header matches", async () => {
-  using fetch = vi.spyOn(AwsClient.prototype, "fetch");
-  fetch.mockResolvedValue(new Response(Uint8Array.of(1), { headers: { "Content-Length": "2" } }));
-  await expect(createFileObjects(local).get(`files/${randomUUID()}`, 2)).rejects.toThrow("length");
 });

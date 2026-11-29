@@ -4,6 +4,7 @@ import { assert, expect } from "vite-plus/test";
 import { z } from "zod";
 
 import { editFundingApplication } from "@merit/applications/server";
+import { appUsers } from "@merit/auth/schema";
 import { migrate } from "@merit/db/migrate";
 import { encodeRoundOverview } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
@@ -349,3 +350,27 @@ it("resolves public identities under current permissions and preserves them acro
 
   expect(await getFundingApplicationPage(db, actor, request)).toBeNull();
 });
+
+databaseTest(
+  "does not issue another provisioning invitation for a seeded owner",
+  async ({ db }) => {
+    await seedExampleRounds(db);
+    const operator = { userId: "operator" };
+    await db.insert(appUsers).values({ id: operator.userId, name: "Operator" });
+    const { team } = createTransport(db, {
+      isOperator: async (actor) => actor.userId === operator.userId,
+      verifiedEmails: async () => [],
+      displayName: async () => null,
+    });
+
+    expect(await team.read(operator, { organizationId: "alder" })).toMatchObject({
+      status: "ok",
+      value: { hasOwner: true, owner: { name: "Dana Reed" }, invitation: null },
+    });
+    expect(
+      await team.invite(operator, { organizationId: "alder", email: "next@example.test" }),
+    ).toEqual({
+      status: "already_joined",
+    });
+  },
+);

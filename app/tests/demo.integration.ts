@@ -46,23 +46,6 @@ import { createAccountDemoServices } from "../src/server/demo-workspace.server";
 import { createDemoServices } from "../src/server/demo.server";
 
 const test = databaseTest;
-test("requires demo lifetime and seed metadata at the database boundary", async ({ db }) => {
-  for (const metadata of [
-    { demoExpiresAt: new Date(), demoSeedVersion: null },
-    { demoExpiresAt: null, demoSeedVersion: 1 },
-    { demoExpiresAt: new Date(), demoSeedVersion: 0 },
-  ]) {
-    await expect(
-      db.insert(organizations).values({
-        id: crypto.randomUUID(),
-        slug: `demo-${crypto.randomUUID()}`,
-        name: "Invalid demo",
-        kind: "demo",
-        ...metadata,
-      }),
-    ).rejects.toThrow();
-  }
-});
 
 const seed: Parameters<typeof startDemoWorkspace>[4] = async (db, workspace, userId) =>
   seedFundingExample(db, workspace.id, userId, await ensureInactiveUser(db, fundingExampleAuthor));

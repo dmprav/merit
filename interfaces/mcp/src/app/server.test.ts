@@ -89,25 +89,31 @@ describe("workspace MCP contracts", () => {
       await client.close();
     }
   });
-  it.each([{}, { roundId: id, userId: "other" }])(
-    "rejects round request %j before reading the round",
-    async (fields) => {
-      const operations = testOperations();
-      const captureMcpToolFinished = vi.fn();
-      const client = await connect({ ...operations, captureMcpToolFinished });
-      try {
-        const result = await client.callTool("get_funding_round", {
-          workspaceSlug: "alder",
-          ...fields,
-        });
-        expect(result.isError).toBe(true);
-        expect(operations.grantmaking.readRound).not.toHaveBeenCalled();
-        expect(captureMcpToolFinished.mock.calls).toEqual([["get_funding_round", "invalid_input"]]);
-      } finally {
-        await client.close();
-      }
+  it.each([
+    { fields: {}, issue: "roundId" },
+    { fields: { roundId: id, userId: "other" }, issue: 'Unrecognized key: "userId"' },
+    {
+      fields: { roundId: id, clerkUserId: "seed_birch" },
+      issue: 'Unrecognized key: "clerkUserId"',
     },
-  );
+  ])("rejects round request $fields before reading the round", async ({ fields, issue }) => {
+    const operations = testOperations();
+    const captureMcpToolFinished = vi.fn();
+    const client = await connect({ ...operations, captureMcpToolFinished });
+    try {
+      const result = await client.callTool("get_funding_round", {
+        workspaceSlug: "alder",
+        ...fields,
+      });
+      expect(result.isError).toBe(true);
+      expect(result).not.toHaveProperty("structuredContent");
+      expect(result.content).toHaveProperty([0, "text"], expect.stringContaining(issue));
+      expect(operations.grantmaking.readRound).not.toHaveBeenCalled();
+      expect(captureMcpToolFinished.mock.calls).toEqual([["get_funding_round", "invalid_input"]]);
+    } finally {
+      await client.close();
+    }
+  });
   it.each([
     ["create_funding_round", "grants:write", ["workspace:read"]],
     ["list_workspace_activity", "workspace:read", ["grants:write"]],
