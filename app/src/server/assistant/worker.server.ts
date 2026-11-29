@@ -47,6 +47,8 @@ const settleAttempt = async (
   }
 };
 
+const budgetMessage = "This workspace has reached its Merit AI limit. Ask again later.";
+
 const runModel = async (
   access: Access,
   row: Stored,
@@ -54,15 +56,49 @@ const runModel = async (
   cancellation?: AbortSignal,
 ) => {
   const id = randomUUID();
-  const work: { reply?: ReturnType<AssistantModel> } = {};
+  // `wait` writes nothing. `refused` wrote the failure and the step is done.
+  const work: {
+    reply?: ReturnType<AssistantModel>;
+    admissionId?: string;
+    settled: "call" | "wait" | "refused";
+  } = { settled: "wait" };
+  const finish = async (
+    update: Parameters<Access["locked"]>[1],
+  ) => {
+    const recorded = await settleAttempt(access, id, async (current, catalog, scope) => {
+      if (work.admissionId) {
+        await access.admission.finish(scope.tx, work.admissionId);
+      }
+      return update(current, catalog, scope);
+    });
+    if (!recorded && work.admissionId) {
+      await access.finishAdmission(work.admissionId);
+    }
+    return recorded;
+  };
   try {
-    const claimed = await access.locked(row, async (state, catalog) => {
+    const claimed = await access.locked(row, async (state, catalog, scope) => {
       if (state.steps >= 24) {
         state.error =
           "This turn reached its investigation limit. Ask a follow-up question to continue.";
         return change(state, "failed");
       }
       const tools = state.partialFailure ? [] : await catalog.list();
+      const admitted = await access.admission.admit(scope.tx, {
+        organizationId: scope.organizationId,
+        userId: scope.userId,
+        kind: "assistant_step",
+      });
+      if (!admitted.ok) {
+        if (admitted.reason === "in_flight") {
+          return null;
+        }
+        work.settled = "refused";
+        state.error = budgetMessage;
+        return change(state, "failed");
+      }
+      work.settled = "call";
+      work.admissionId = admitted.id;
       state.steps++;
       state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
       const request = beginModelRequest(row.id, id);
@@ -80,16 +116,20 @@ const runModel = async (
       void work.reply.catch(() => undefined);
       return change(state, "running");
     });
-    if (!claimed || !work.reply) {
+    if (!claimed) {
+      return false;
+    }
+    if (work.settled === "refused") {
+      return true;
+    }
+    if (!work.reply) {
       return false;
     }
     try {
       const decision = await work.reply;
-      return await settleAttempt(access, id, (current, catalog) =>
-        applyDecision(current, catalog, decision),
-      );
+      return await finish((current, catalog) => applyDecision(current, catalog, decision));
     } catch {
-      await settleAttempt(access, id, (current) => {
+      await finish((current) => {
         delete current.modelAttempt;
         current.error = "The assistant could not complete this step. Ask again to continue.";
         return change(current, "failed");

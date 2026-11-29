@@ -219,3 +219,30 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
   expect(await store.remove(admin, "birch", chat.id)).toBe(true);
   expect(await store.save(admin, "birch", chat.id, 2, { status: "stopped", state: {} })).toBeNull();
 });
+
+it("titles a conversation from the first user message in one summary query", async ({ store }) => {
+  await store.setConsent(admin, "birch", true);
+  const long = `${"Attention ".repeat(20)}tail`;
+  const titled = await store.create(admin, "birch", {
+    status: "idle",
+    state: {
+      messages: [
+        { role: "assistant", text: "Hello" },
+        { role: "user", text: `  ${long}  ` },
+        { role: "user", text: "A later question that must not become the title" },
+      ],
+    },
+  });
+  const untitled = await store.create(admin, "birch", {
+    status: "idle",
+    state: { notes: "not a message list" },
+  });
+  const listed = await store.listSummaries(admin, "birch");
+  expect(listed.find((row) => row.id === titled.id)).toMatchObject({
+    title: long.trim().slice(0, 120),
+    status: "idle",
+  });
+  expect(listed.find((row) => row.id === untitled.id)?.title).toBe("");
+  expect(listed[0]).not.toHaveProperty("state");
+  expect(listed[0]).not.toHaveProperty("messages");
+});

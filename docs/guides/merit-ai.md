@@ -142,11 +142,22 @@ repeats the identity. If the review had committed before the claim lapsed, becau
 the worker died after saving and before recording the outcome, the approved retry
 returns that review without calling the provider, and exactly one review exists.
 
-Two authorized requests that carry the same run identity at the same time can both
-reach the provider before either saves: the check for a saved run happens before the
-call, and the save is where the identity is enforced. The unique constraint keeps one
-saved review and both requests answer with it, but the application material may have
-been sent to the provider twice. Do not start the same run twice at once.
+Two authorized requests that carry the same run identity at the same time result in
+one provider call. The first holds a lease for that identity; the second is told the
+run is in progress and sends nothing further. A lease lasts 150 seconds. When it
+expires, a retry may call the provider again. A retry that finds the saved review
+returns it and does not call the provider.
+
+Assistant model steps and AI reviews share one workspace budget: 2 calls in flight,
+60 admitted in the last hour, and 300 in the last 24 hours. A call counts as soon as
+it is admitted, whether it later succeeds, fails, or is stopped. An unfinished call
+older than 150 seconds no longer holds an in-flight slot. A person may have one
+running assistant conversation across every workspace. `awaiting_approval` does not
+count. Starting another while one is running, or starting when the hourly or daily
+budget is spent, is refused before that conversation is marked running. An assistant
+step that cannot get an in-flight slot waits and retries. An assistant step refused
+for the hourly or daily budget fails the turn with no model call. One assistant-driven
+review spends one `ai_review` admission inside the review, not a second assistant step.
 
 ## Use the endpoint
 
@@ -167,7 +178,7 @@ const conversation = await response.json();
 | -------------------- | -------------------------------- | -------------------------------------------------------------------------------- |
 | `settings`           |                                  | Configured provider, model, and workspace consent                                |
 | `set_consent`        | `enabled`                        | Updated settings                                                                 |
-| `create`, `list`     |                                  | New private conversation or the owner's accessible conversations                 |
+| `create`, `list`     |                                  | New private conversation, or summaries: id, status, revision, updated time, title |
 | `start`              | `id`, `message`, optional `page` | Accepted turn. The optional page is a path inside the same workspace.            |
 | `open`, `watch`      | `id`                             | Current snapshot or a stream of committed snapshots                              |
 | `evidence`           | `id`, `key`                      | Saved source observations for a citation such as `E1`, subject to current access |
@@ -180,8 +191,11 @@ proposed changes, and external effects before asking for approval. Display the
 progress and individual outcomes from the returned snapshot. A conflict calls
 for reopening the conversation so the person can review the current proposal.
 
-`watch` responds with `text/event-stream`. Each `conversation` event carries a
-snapshot and its revision. An `unavailable` event ends observation when a fresh
-snapshot cannot be returned. Closing the stream detaches the reader. Reopen the
-conversation to see progress or results later. A `stop` request ends further
-assistant work. Already committed grant changes retain their ordinary history.
+`watch` responds with `text/event-stream`. The first event is a full snapshot. After
+that the stream reads only that conversation's revision and status, and sends another
+full snapshot when the revision changes. An `unavailable` event ends observation when
+a fresh snapshot cannot be returned. Ten minutes after the stream starts it sends
+`reconnect` with empty data and closes, even if the conversation is still running.
+Closing the stream detaches the reader. Reopen the conversation to see progress or
+results later. A `stop` request ends further assistant work. Already committed grant
+changes retain their ordinary history.

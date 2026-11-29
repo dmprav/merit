@@ -4,7 +4,12 @@ import { z } from "zod";
 import type { Transaction } from "@merit/db";
 import type { AssistantPreview, AssistantReceipt } from "@merit/mcp/assistant";
 
-import type { Stored, TurnDependencies } from "./access.server";
+import {
+  AssistantRateLimited,
+  type ProviderAdmissionPort,
+  type Stored,
+  type TurnDependencies,
+} from "./access.server";
 import { createOpenAiAssistantModel, type AssistantDecision } from "./openai.server";
 import { conversationState, recordReceipt } from "./state";
 import { AssistantTurnConflict, createAssistantTurns } from "./turns.server";
@@ -31,13 +36,21 @@ const calls = (name: string, ...recipients: string[]): AssistantDecision => ({
 
 const answer = (text: string): AssistantDecision => ({ kind: "answer", text });
 
-const fixture = async () => {
+const permissiveAdmission = (): ProviderAdmissionPort => ({
+  admit: vi.fn(async () => ({ ok: true as const, id: "admission" })),
+  finish: vi.fn(async () => {}),
+  refusal: vi.fn(async () => null),
+  running: vi.fn(async () => 0),
+});
+
+const fixture = async (admission: ProviderAdmissionPort = permissiveAdmission()) => {
   let row: Stored | null = null;
   // How many conversation locks are open: a slow tool must run while this is zero.
   const locks = { open: 0 };
   const tx = {
-    transaction: async <T>(work: (tx: Transaction) => Promise<T>) => work({} as Transaction),
-  } as Transaction;
+    execute: async () => ({ rows: [] }),
+    transaction: async <T>(work: (inner: Transaction) => Promise<T>) => work(tx as Transaction),
+  } as unknown as Transaction;
   const store: TurnDependencies["store"] = {
     getConsent: vi.fn(async () => true),
     create: async (_, workspaceSlug, initial) => {
@@ -54,6 +67,24 @@ const fixture = async () => {
       return row;
     },
     list: async () => (row ? [structuredClone(row)] : []),
+    listSummaries: vi.fn(async () =>
+      row
+        ? [
+            {
+              id: row.id,
+              status: row.status,
+              revision: row.revision,
+              updatedAt: row.updatedAt,
+              title: "What needs attention?",
+            },
+          ]
+        : [],
+    ),
+    head: async () =>
+      row && row.status !== "unavailable"
+        ? { revision: row.revision, status: row.status }
+        : null,
+    finishAdmission: vi.fn(async () => {}),
     read: async () => structuredClone(row),
     remove: async () => {
       row = null;
@@ -72,13 +103,14 @@ const fixture = async () => {
       }
       locks.open++;
       try {
-        return await store.save(
-          user,
-          slug,
-          id,
-          revision,
-          await operation(tx, structuredClone(row)),
-        );
+        const checkpoint = await operation(tx, {
+          ...structuredClone(row),
+          organizationId: "workspace",
+        });
+        if (!checkpoint) {
+          return null;
+        }
+        return await store.save(user, slug, id, revision, checkpoint);
       } finally {
         locks.open--;
       }
@@ -105,7 +137,7 @@ const fixture = async () => {
   };
   const model = vi.fn<TurnDependencies["model"]>(async () => answer("Done."));
   const create = vi.fn<TurnDependencies["catalog"]>(() => catalog);
-  const turns = createAssistantTurns({ store, model, catalog: create });
+  const turns = createAssistantTurns({ store, model, catalog: create, admission });
   await turns.create(actor, "workspace");
   await turns.start(...address, {
     message: "What needs attention?",
@@ -117,6 +149,7 @@ const fixture = async () => {
     create,
     locks,
     model,
+    admission,
     store,
     run: () => turns.run(...address),
     open: () => turns.open(...address),
@@ -250,7 +283,16 @@ it("withholds the entire chat and pending approval after access to an uncited re
     async (deps) => !deps.some((dep) => dep.kind === "grants"),
   );
   expect(await ctx.turns.approve(...address, { previewId: group.id })).toBeNull();
-  expect(await ctx.turns.list(actor, "workspace")).toEqual([]);
+  const permits = ctx.catalog.permits.mock.calls.length;
+  expect(await ctx.turns.list(actor, "workspace")).toEqual([
+    expect.objectContaining({
+      id: "chat",
+      status: "unavailable",
+      title: "What needs attention?",
+    }),
+  ]);
+  expect(ctx.store.listSummaries).toHaveBeenCalledTimes(1);
+  expect(ctx.catalog.permits.mock.calls).toHaveLength(permits);
   ctx.catalog.permits.mockResolvedValue(true);
   expect(await ctx.open()).toBeNull();
   expect(ctx.catalog.execute).not.toHaveBeenCalled();
@@ -1178,3 +1220,120 @@ it("leaves the claim for expiry recovery when looking for the committed review f
   expect(state.groups[0]?.actions[0]?.status).toBe("approved");
   expect(state.groups[0]?.actions[0]?.executing).toBeDefined();
 });
+
+const idleAgain = async (ctx: Awaited<ReturnType<typeof fixture>>) => {
+  const stored = await ctx.store.read(...address);
+  assert.isNotNull(stored);
+  assert.isNotNull(
+    await ctx.store.save(...address, stored.revision, {
+      status: "idle",
+      state: conversationState.parse(stored.state),
+    }),
+  );
+};
+
+it("refuses to start when the person already has a running conversation", async () => {
+  const admission = permissiveAdmission();
+  vi.mocked(admission.running).mockResolvedValueOnce(0).mockResolvedValue(1);
+  const ctx = await fixture(admission);
+  await idleAgain(ctx);
+  await expect(ctx.turns.start(...address, { message: "Another question" })).rejects.toMatchObject({
+    reason: "conversation",
+  });
+  expect(await ctx.open()).toMatchObject({ status: "idle" });
+  expect(ctx.admission.admit).not.toHaveBeenCalled();
+});
+
+it("refuses to start when the workspace budget is spent and does not admit a call", async () => {
+  const admission = permissiveAdmission();
+  vi.mocked(admission.refusal).mockResolvedValueOnce(null).mockResolvedValue("daily");
+  const ctx = await fixture(admission);
+  await idleAgain(ctx);
+  await expect(ctx.turns.start(...address, { message: "Another question" })).rejects.toBeInstanceOf(
+    AssistantRateLimited,
+  );
+  await expect(ctx.turns.start(...address, { message: "Another question" })).rejects.toMatchObject({
+    reason: "budget",
+  });
+  expect(await ctx.open()).toMatchObject({ status: "idle" });
+  expect(ctx.admission.admit).not.toHaveBeenCalled();
+});
+
+it("waits without calling the model when the workspace has two provider calls in flight", async () => {
+  const admission = permissiveAdmission();
+  vi.mocked(admission.admit).mockResolvedValue({ ok: false, reason: "in_flight" });
+  const ctx = await fixture(admission);
+  expect(await ctx.turns.advance(...address)).toBe("waiting");
+  expect(ctx.model).not.toHaveBeenCalled();
+  const state = conversationState.parse((await ctx.store.read(...address))?.state);
+  expect(state.steps).toBe(0);
+  expect(state.modelAttempt).toBeUndefined();
+  expect((await ctx.open())?.status).toBe("running");
+  expect(ctx.admission.finish).not.toHaveBeenCalled();
+});
+
+it("fails the turn when an assistant step is over the hourly budget", async () => {
+  const admission = permissiveAdmission();
+  vi.mocked(admission.admit).mockResolvedValue({ ok: false, reason: "hourly" });
+  const ctx = await fixture(admission);
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect(ctx.model).not.toHaveBeenCalled();
+  expect(await ctx.open()).toMatchObject({
+    status: "failed",
+    error: "This workspace has reached its Merit AI limit. Ask again later.",
+  });
+  expect(ctx.admission.finish).not.toHaveBeenCalled();
+});
+
+it("lists summaries from one query and does not open each conversation", async () => {
+  const ctx = await fixture();
+  const listed = await ctx.turns.list(actor, "workspace");
+  expect(listed).toEqual([
+    expect.objectContaining({
+      id: "chat",
+      status: "running",
+      title: "What needs attention?",
+    }),
+  ]);
+  expect(listed[0]).not.toHaveProperty("messages");
+  expect(listed[0]).not.toHaveProperty("state");
+  expect(ctx.store.listSummaries).toHaveBeenCalledTimes(1);
+});
+
+const approvedAiReview = async () => {
+  const ctx = await fixture();
+  ctx.model.mockResolvedValueOnce(calls("run_ai_review", "application"));
+  await ctx.run();
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  await ctx.turns.approve(...address, { previewId: group.id });
+  return { ...ctx, group };
+};
+
+it("leaves an in-progress AI review in place and asks again with the same run", async () => {
+  const ctx = await approvedAiReview();
+  ctx.catalog.execute.mockResolvedValueOnce({ ...ok, result: { status: "in_progress" } });
+  expect(await ctx.turns.advance(...address)).toBe("waiting");
+  const waiting = conversationState.parse((await ctx.store.read(...address))?.state);
+  expect(waiting.groups[0]?.actions[0]?.status).toBe("approved");
+  expect(waiting.groups[0]?.actions[0]?.executing).toBeUndefined();
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(2);
+  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
+});
+
+it.each(["rate_limited", "too_large"] as const)(
+  "fails an assistant AI review when the run is %s and does not treat it as still running",
+  async (availability) => {
+    const ctx = await approvedAiReview();
+    ctx.catalog.execute.mockResolvedValueOnce({
+      ...ok,
+      result: { status: "not_available", availability },
+    });
+    expect(await ctx.turns.advance(...address)).toBe("progressed");
+    expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
+      status: "failed",
+      result: { status: "not_available", availability },
+    });
+  },
+);

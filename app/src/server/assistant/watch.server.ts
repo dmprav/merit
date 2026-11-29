@@ -1,15 +1,24 @@
 import { setTimeout as delay } from "node:timers/promises";
 
+import { providerAdmissionLimits } from "@merit/organizations/provider-admission";
+
 import { assistantJson } from "./http.server";
 
-type Snapshot = { revision: number; status: string };
+type Head = { revision: number; status: string };
 
-/** Observe committed progress. Closing this response only detaches its reader. */
-export const watchAssistant = async (
-  open: () => Promise<Snapshot | null>,
+/**
+ * Observe committed progress. The first event is a full snapshot. Later polls read only the
+ * revision and status, and open the snapshot again when the revision changes. Closing this
+ * response only detaches its reader.
+ */
+export const watchAssistant = async <Snapshot extends Head>(
+  read: {
+    open: () => Promise<Snapshot | null>;
+    poll: () => Promise<Head | null>;
+  },
   requestSignal: AbortSignal,
 ) => {
-  const initial = await open();
+  const initial = await read.open();
   if (!initial) {
     return assistantJson({ status: "not_found" }, 404);
   }
@@ -17,6 +26,7 @@ export const watchAssistant = async (
   const reader = new AbortController();
   const signal = AbortSignal.any([reader.signal, requestSignal]);
   const encoder = new TextEncoder();
+  const started = Date.now();
 
   const event = (name: string, data: unknown) =>
     encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -34,9 +44,28 @@ export const watchAssistant = async (
           return;
         }
         await delay(750, undefined, { signal });
-        snapshot = await open();
+        if (Date.now() - started >= providerAdmissionLimits.watchLifetimeMs) {
+          yield event("reconnect", {});
+          return;
+        }
+        const head = await read.poll();
+        if (!head) {
+          yield event("unavailable", {});
+          return;
+        }
+        if (head.revision === revision) {
+          if (head.status !== "running") {
+            return;
+          }
+          continue;
+        }
+        snapshot = await read.open();
+        if (!snapshot) {
+          yield event("unavailable", {});
+          return;
+        }
       }
-      if (!signal.aborted) {
+      if (!signal.aborted && !snapshot) {
         yield event("unavailable", {});
       }
     } catch {

@@ -127,8 +127,14 @@ export const updateConversation = async (
   }
   const checkpoint =
     typeof change === "function"
-      ? await change(tx, storedConversation(current, owner.slug))
+      ? await change(tx, {
+          ...storedConversation(current, owner.slug),
+          organizationId: current.organizationId,
+        })
       : change;
+  if (!checkpoint) {
+    return null;
+  }
   const [row] = await tx
     .update(conversations)
     .set({

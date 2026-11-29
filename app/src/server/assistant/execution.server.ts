@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { providerAdmissionLimits } from "@merit/organizations/provider-admission";
+
 import { change, type Access, type AssistantRuntimeCatalog, type Stored } from "./access.server";
 import { applyReceipt, disposition, failNext, nextAction, type Receipt } from "./dispatch.server";
 import { beginModelRequest, endModelRequest } from "./model-request.server";
@@ -9,7 +11,7 @@ import { conversationState, recordReceipt, type ConversationState } from "./stat
  * How long a claim holds an action: the provider timeout plus the two short transactions around it
  * and a margin. Past it the worker is presumed dead and the action is reported as failed.
  */
-const claimWindowMs = 150_000;
+const claimWindowMs = providerAdmissionLimits.leaseWindowMs;
 
 /** The group and action that hold this claim, wherever Stop has left them. */
 const claimed = (state: ConversationState, claim: string) => {
@@ -217,6 +219,26 @@ export const executeSlow = async (access: Access, row: Stored, cancellation?: Ab
         receipt = await access.catalog().recover(current.action.preview);
       } catch {
         return false;
+      }
+    }
+    if (receipt?.result.status === "in_progress") {
+      // The run is already calling the provider. Leave the approved action in place so the next
+      // step asks again with the same runId, and do not treat the wait as a failure.
+      for (;;) {
+        const currentRow = await access.read();
+        if (!currentRow) {
+          return false;
+        }
+        const released = await access.locked(currentRow, (state) => {
+          const held = claimed(state, claim);
+          if (held?.action.status === "approved") {
+            delete held.action.executing;
+          }
+          return change(state, currentRow.status);
+        });
+        if (released || !(await access.consent())) {
+          return false;
+        }
       }
     }
     return await record(access, claim, current.action.preview.input.runId, receipt);

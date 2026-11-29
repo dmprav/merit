@@ -1,6 +1,12 @@
 import type { Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "@merit/mcp/assistant";
+import type {
+  admitProviderCall,
+  countRunningAssistantConversations,
+  finishProviderCall,
+  providerAdmissionRefusal,
+} from "@merit/organizations/provider-admission";
 import type { createAssistantStore } from "@merit/organizations/server/assistant";
 
 import { endModelRequest } from "./model-request.server";
@@ -60,8 +66,35 @@ type Store = ReturnType<typeof createAssistantStore>;
 
 export type Stored = NonNullable<Awaited<ReturnType<Store["read"]>>>;
 
+export type ProviderAdmissionPort = {
+  admit: typeof admitProviderCall;
+  finish: typeof finishProviderCall;
+  refusal: typeof providerAdmissionRefusal;
+  running: typeof countRunningAssistantConversations;
+};
+
+export type AssistantLock = {
+  tx: Transaction;
+  organizationId: string;
+  userId: string;
+};
+
 export type TurnDependencies = {
-  store: Pick<Store, "getConsent" | "create" | "list" | "read" | "save" | "runLocked" | "remove">;
+  store: Pick<
+    Store,
+    | "getConsent"
+    | "create"
+    | "list"
+    | "listSummaries"
+    | "read"
+    | "head"
+    | "save"
+    | "runLocked"
+    | "remove"
+    | "finishAdmission"
+  >;
+  /** Real admissions when omitted. Tests supply a port that does not touch a database. */
+  admission?: ProviderAdmissionPort;
   /**
    * `signal` aborts the model request of a slow tool that runs outside any transaction; it
    * has no effect on a catalog made for a transaction.
@@ -81,6 +114,20 @@ export class AssistantTurnConflict extends Error {
   }
 }
 
+/** Starting a turn was refused before the conversation was marked running. */
+export class AssistantRateLimited extends Error {
+  readonly reason: "conversation" | "budget";
+
+  constructor(reason: "conversation" | "budget") {
+    super(
+      reason === "budget"
+        ? "This workspace has reached its Merit AI limit. Ask again later."
+        : "A conversation is already running.",
+    );
+    this.reason = reason;
+  }
+}
+
 export const view = ({ state, ...row }: Stored) => ({
   ...row,
   ...publicState(conversationState.parse(state)),
@@ -95,6 +142,10 @@ export const conversationAccess = (
   id: string,
 ) => {
   const { store } = deps;
+  const admission = deps.admission;
+  if (!admission) {
+    throw new Error("Assistant turns need a provider admission port.");
+  }
 
   const catalog = (db?: Database, signal?: AbortSignal) =>
     deps.catalog(actor, workspace, db, signal);
@@ -119,7 +170,8 @@ export const conversationAccess = (
     update: (
       state: ConversationState,
       tools: AssistantRuntimeCatalog,
-    ) => Promise<ReturnType<typeof change>> | ReturnType<typeof change>,
+      scope: AssistantLock,
+    ) => Promise<ReturnType<typeof change> | null> | ReturnType<typeof change> | null,
   ) => {
     const result = await store.runLocked(
       actor,
@@ -132,13 +184,24 @@ export const conversationAccess = (
         if (current.status === "unavailable" || !(await tools.permits(state.dependencies))) {
           return change(state, "unavailable");
         }
-        return update(state, tools);
+        return update(state, tools, {
+          tx: db,
+          organizationId: current.organizationId,
+          userId: actor.userId,
+        });
       },
     );
     return result?.status === "unavailable" ? null : result;
   };
 
-  return { read, locked, catalog, consent: () => store.getConsent(actor, workspace) };
+  return {
+    read,
+    locked,
+    catalog,
+    consent: () => store.getConsent(actor, workspace),
+    admission,
+    finishAdmission: (admissionId: string) => store.finishAdmission(actor, workspace, admissionId),
+  };
 };
 
 export type Access = ReturnType<typeof conversationAccess>;

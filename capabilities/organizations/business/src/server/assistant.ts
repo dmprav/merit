@@ -3,12 +3,15 @@ import { sql } from "drizzle-orm";
 import type { Actor } from "@merit/auth";
 import type { DatabaseRunner, Transaction } from "@merit/db";
 
+import { finishProviderCall } from "./provider-admission";
 import {
   hasAssistantConsent,
   readAssistantOwner,
   type AssistantOwner,
 } from "./persistence/assistant-access";
 import {
+  readConversationHead,
+  readConversationSummaries,
   readConversations,
   type AssistantCheckpoint,
   type CheckpointOperation,
@@ -22,7 +25,7 @@ import {
 import { readWorkspace, writeWorkspace } from "./persistence/tenant";
 
 export { AssistantStoreError } from "./persistence/assistant-access";
-export type { AssistantCheckpoint } from "./persistence/assistant-conversations";
+export type { AssistantCheckpoint, AssistantSummary } from "./persistence/assistant-conversations";
 
 export const createAssistantStore = (database: DatabaseRunner) => {
   const scoped = <T>(
@@ -58,6 +61,12 @@ export const createAssistantStore = (database: DatabaseRunner) => {
         async (tx, owner) => (await readConversations(tx, owner, id))[0] ?? null,
       ),
     list: (actor: Actor, slug: string) => scoped(readWorkspace, actor, slug, readConversations),
+    listSummaries: (actor: Actor, slug: string) =>
+      scoped(readWorkspace, actor, slug, readConversationSummaries),
+    head: (actor: Actor, slug: string, id: string) =>
+      scoped(readWorkspace, actor, slug, (tx, owner) => readConversationHead(tx, owner, id)),
+    finishAdmission: (actor: Actor, slug: string, id: string) =>
+      scoped(writeWorkspace, actor, slug, (tx) => finishProviderCall(tx, id)),
     save: (actor: Actor, slug: string, id: string, revision: number, change: AssistantCheckpoint) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
         updateConversation(tx, owner, id, revision, change),

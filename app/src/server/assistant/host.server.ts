@@ -14,6 +14,7 @@ import type { AssistantWork } from "./conversation-work";
 import { assistantJson, type AssistantCommand } from "./http.server";
 import { createOpenAiAssistantModel } from "./openai.server";
 import {
+  AssistantRateLimited,
   AssistantTurnConflict,
   createAssistantTurns,
   type AssistantRuntimeCatalog,
@@ -191,18 +192,24 @@ const dispatch = async (
     case "watch": {
       // Waking is idempotent: opening a stream on running work makes sure something drives it.
       let woken = false;
-      return watchAssistant(async () => {
-        const snapshot = await turns.open(actor, workspace, input.id);
-        if (snapshot?.status === "running" && backend.configured && !woken) {
-          woken = true;
-          await backend.wake({
-            userId: actor.userId,
-            workspaceSlug: workspace,
-            conversationId: input.id,
-          });
-        }
-        return snapshot;
-      }, signal);
+      return watchAssistant(
+        {
+          open: async () => {
+            const snapshot = await turns.open(actor, workspace, input.id);
+            if (snapshot?.status === "running" && backend.configured && !woken) {
+              woken = true;
+              await backend.wake({
+                userId: actor.userId,
+                workspaceSlug: workspace,
+                conversationId: input.id,
+              });
+            }
+            return snapshot;
+          },
+          poll: () => backend.store.head(actor, workspace, input.id),
+        },
+        signal,
+      );
     }
     case "open":
       return show(await turns.open(actor, workspace, input.id));
@@ -265,6 +272,9 @@ export const createAssistantHost = (dependencies: Dependencies, config: Config) 
       } catch (error) {
         if (error instanceof AssistantTurnConflict) {
           return assistantJson({ status: "conflict" }, 409);
+        }
+        if (error instanceof AssistantRateLimited) {
+          return assistantJson({ status: "rate_limited", reason: error.reason }, 429);
         }
         if (error instanceof AssistantStoreError) {
           return assistantJson({ status: error.code }, 403);

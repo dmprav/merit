@@ -1275,19 +1275,32 @@ it(
   },
 );
 
-/** What a worker that saved its review under the action's run identity and then died leaves behind. */
+/**
+ * What a worker that saved its review under the action's run identity and then died leaves behind.
+ * The abandoned call still holds the run's lease, so drop that lease the way the save would have,
+ * then record the review the dead worker had already committed.
+ */
 const savedByDeadWorker = async (
+  database: { client: { query: (text: string, values?: unknown[]) => Promise<unknown> } },
   runtime: Runtime,
   applicationId: string,
   action: z.infer<typeof snapshot>["groups"][number]["actions"][number],
-) =>
-  runAiReview(
+) => {
+  const runId = z.uuid().parse(action.preview.input.runId);
+  await database.client.query(
+    `update provider_admissions set finished_at = statement_timestamp()
+     where id in (select admission_id from ai_review_run_leases where run_id = $1)
+       and finished_at is null`,
+    [runId],
+  );
+  await database.client.query("delete from ai_review_run_leases where run_id = $1", [runId]);
+  return runAiReview(
     (operation) => withDatabase(runtime, operation),
     actor,
     {
       workspaceSlug,
       publicId: applicationId,
-      runId: z.uuid().parse(action.preview.input.runId),
+      runId,
     },
     {
       reviewer: {
@@ -1297,6 +1310,7 @@ const savedByDeadWorker = async (
       },
     },
   );
+};
 
 it(
   "records an expired claim as succeeded with the review its run had already saved, without asking the provider again",
@@ -1309,7 +1323,7 @@ it(
     const [started] = (await read()).groups[0]?.actions ?? [];
     assert(started);
     // The worker saved the review under the action's run identity, then died before it could say so.
-    const saved = await savedByDeadWorker(runtime, applicationId, started);
+    const saved = await savedByDeadWorker(database, runtime, applicationId, started);
     assert(saved.status === "ok");
     await pause();
     await database.client.query(
@@ -1364,7 +1378,7 @@ it(
     assert(failed);
 
     // The worker saved the review after all, but nothing records its outcome on the action.
-    assert((await savedByDeadWorker(runtime, applicationId, failed)).status === "ok");
+    assert((await savedByDeadWorker(database, runtime, applicationId, failed)).status === "ok");
     expect((await database.client.query("select id from ai_reviews")).rows).toHaveLength(1);
     expect((await read()).groups[0]?.actions[0]?.status).toBe("failed");
 

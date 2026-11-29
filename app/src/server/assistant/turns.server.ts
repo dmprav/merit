@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
 
+import { sql } from "drizzle-orm";
+
 import type { Actor } from "@merit/auth";
+import {
+  admitProviderCall,
+  countRunningAssistantConversations,
+  finishProviderCall,
+  providerAdmissionRefusal,
+} from "@merit/organizations/provider-admission";
 
 import {
+  AssistantRateLimited,
   AssistantTurnConflict,
   change,
   conversationAccess,
@@ -20,7 +29,11 @@ import {
 } from "./state";
 import { advanceTurn, runTurn } from "./worker.server";
 
-export { AssistantTurnConflict, type AssistantRuntimeCatalog } from "./access.server";
+export {
+  AssistantRateLimited,
+  AssistantTurnConflict,
+  type AssistantRuntimeCatalog,
+} from "./access.server";
 
 type Address = [actor: Actor, workspace: string, id: string];
 
@@ -138,7 +151,16 @@ const stopTurn = async (deps: TurnDependencies, args: Address) => {
   }
 };
 
-export const createAssistantTurns = (deps: TurnDependencies) => {
+export const createAssistantTurns = (input: TurnDependencies) => {
+  const deps: TurnDependencies = {
+    ...input,
+    admission: input.admission ?? {
+      admit: admitProviderCall,
+      finish: finishProviderCall,
+      refusal: providerAdmissionRefusal,
+      running: countRunningAssistantConversations,
+    },
+  };
   const open = async (...args: Address) => {
     const row = await conversationAccess(deps, ...args).read();
     return row ? view(row) : null;
@@ -147,17 +169,7 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
   return {
     create: async (actor: Actor, workspace: string) =>
       view(await deps.store.create(actor, workspace, change(initialState(), "idle"))),
-    list: async (actor: Actor, workspace: string) => {
-      const rows = await deps.store.list(actor, workspace);
-      const result = [];
-      for (const row of rows) {
-        const chat = await open(actor, workspace, row.id);
-        if (chat) {
-          result.push(chat);
-        }
-      }
-      return result;
-    },
+    list: (actor: Actor, workspace: string) => deps.store.listSummaries(actor, workspace),
     open,
     evidence: async (actor: Actor, workspace: string, id: string, key: string) => {
       const row = await conversationAccess(deps, actor, workspace, id).read();
@@ -176,9 +188,20 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
       id: string,
       input: { message: string; page?: string },
     ) =>
-      commands(deps, [actor, workspace, id]).update((row) => (state) => {
+      commands(deps, [actor, workspace, id]).update((row) => async (state, _tools, scope) => {
         if (pending(row.status) || !input.message.trim()) {
           return conflict();
+        }
+        const { admission } = conversationAccess(deps, actor, workspace, id);
+        await scope.tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`assistant-user:${scope.userId}`}, 0))`,
+        );
+        if ((await admission.running(scope.tx, scope.userId)) > 0) {
+          throw new AssistantRateLimited("conversation");
+        }
+        const refusal = await admission.refusal(scope.tx, scope.organizationId);
+        if (refusal === "hourly" || refusal === "daily") {
+          throw new AssistantRateLimited("budget");
         }
         state.steps = 0;
         state.partialFailure = false;
