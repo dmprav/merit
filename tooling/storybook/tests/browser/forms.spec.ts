@@ -176,6 +176,33 @@ for (const theme of ["product", "site"]) {
   );
 }
 
+for (const [story, role, label, action] of [
+  ["components-search-field--populated", "searchbox", "Search applications", "Clear search"],
+  ["components-date-field--default", "textbox", "Committee date", "Choose date for Committee date"],
+  [
+    "patterns-collection-toolbar--long-values-panel",
+    "searchbox",
+    "Search projects",
+    "Clear search",
+  ],
+] as const) {
+  test(`grouped input focus moves from ${label} to ${action} on Tab`, async ({ page }) => {
+    await page.goto(`/iframe.html?id=${story}&viewMode=story`);
+    await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
+    const input = page.getByRole(role, { name: label });
+    const group = input.locator("..");
+    const button = group.getByRole("button", { name: action, exact: true });
+
+    await input.focus();
+    await expect(group).not.toHaveCSS("box-shadow", "none");
+    await expect(button).toHaveCSS("box-shadow", "none");
+    await input.press("Tab");
+    await expect(button).toBeFocused();
+    await expect(button).not.toHaveCSS("box-shadow", "none");
+    await expect(group).toHaveCSS("box-shadow", "none");
+  });
+}
+
 test("currency prefixes share field focus and preserve editing and disabled states", async ({
   page,
 }) => {

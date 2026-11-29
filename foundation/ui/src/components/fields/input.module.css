@@ -32,14 +32,14 @@
 }
 
 .input[data-focused],
-.inputGroup:focus-within {
+.inputGroup:has(.input[data-focused]) {
   border-color: var(--field-focus);
   background: color-mix(in srgb, var(--field-focus) 5%, var(--surface));
   box-shadow: inset 0 -2px var(--field-focus);
 }
 
 .input:read-only[data-focused],
-.inputGroup:has(.input:read-only):focus-within {
+.inputGroup:has(.input:read-only[data-focused]) {
   border-color: var(--border);
   background: var(--surface-muted);
   box-shadow: none;

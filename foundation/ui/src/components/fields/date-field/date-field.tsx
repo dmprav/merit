@@ -82,7 +82,7 @@ export const DateField = ({
               onKeyDown={onKeyDown}
               data-invalid-focus-target={isInvalid || undefined}
               placeholder="YYYY-MM-DD"
-              className={`${inputStyles.input} ${styles.input}`}
+              className={inputStyles.input}
             />
             {actions}
             {showCalendar && (
