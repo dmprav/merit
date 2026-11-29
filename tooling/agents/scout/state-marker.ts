@@ -1,17 +1,12 @@
 // This module imports nothing, so `prune-verifications.ts` can read the scout state in a workflow
 // that runs before dependencies are installed.
 //
-// Cursors live in `scout-state.json` on the `scout-state` branch, which `scout.ts` moves only by
-// compare-and-swap. The marker in the body of the pinned state issue is the legacy store: it is
-// read only while that branch does not exist, and is never written.
+// Cursors live in state comments on the pinned state issue (see `state-comments.ts`), which
+// `scout.ts` extends only by compare-and-swap. The marker in the body of that issue is the legacy
+// store: it is read only while no state comment exists, and is never written.
 
 export const SCOUT_STATE_ISSUE_NUMBER = 219;
 export const SCOUT_STATE_ISSUE_TITLE = "chore: agent scout state";
-
-/** The branch that holds the scout's state, and the file on it. The branch is never merged. */
-export const SCOUT_STATE_BRANCH = "scout-state";
-export const SCOUT_STATE_FILE = "scout-state.json";
-export const SCOUT_STATE_VERSION = 1;
 
 /** The `records` run's cursor key, and the lens key whose `lastPrNumber` seeds it. */
 export const RECORDS_RUN_ID = "records";
@@ -91,33 +86,20 @@ export const isValidRunCursor = (entry: unknown): boolean =>
   (entry.lastRunAt !== undefined || entry.startedAt !== undefined);
 
 /**
- * The `records` run's last read pull request in the text of `scout-state.json`, or null when the
- * scout would refuse the file: its JSON, its version, a key that is not a run id, or any cursor it
- * would reject. The scout refuses such a file as a whole, so no cursor in it is trusted.
+ * The `records` run's last read pull request in a state comment's `state`, or null when the scout
+ * would refuse it: a key that is not a run id, or any cursor it would reject. The scout refuses
+ * such a state as a whole, so no cursor in it is trusted.
  */
-export const readStateFileRecordsLastPrNumber = (text: string): number | null => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (
-    !isPlainObject(parsed) ||
-    parsed.version !== SCOUT_STATE_VERSION ||
-    !isPlainObject(parsed.runs)
-  ) {
-    return null;
-  }
-  const readable = Object.entries(parsed.runs).every(
+export const readRunsRecordsLastPrNumber = (runs: Record<string, unknown>): number | null => {
+  const readable = Object.entries(runs).every(
     ([runId, cursor]) => hasRunIdForm(runId) && isValidRunCursor(cursor),
   );
-  return readable ? (readLastPrNumber(parsed.runs[RECORDS_RUN_ID]) ?? null) : null;
+  return readable ? (readLastPrNumber(runs[RECORDS_RUN_ID]) ?? null) : null;
 };
 
 /**
- * The `records` run's last read pull request in the legacy body marker, used only while the state
- * branch does not exist: its `records` cursor, else the old `verification-flakes` lens cursor from
+ * The `records` run's last read pull request in the legacy body marker, used only while no state
+ * comment exists: its `records` cursor, else the old `verification-flakes` lens cursor from
  * before the first `records` run.
  */
 export const readLegacyRecordsLastPrNumber = (issueBody: string): number | null => {

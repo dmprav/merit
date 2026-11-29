@@ -34,8 +34,8 @@ jobs:
           run-install: false
 
       # A record is scouted once the `records` run's cursor has passed its pull request number. The
-      # cursor is read from `scout-state.json` on the `scout-state` branch (the `contents: write`
-      # permission covers the read), else, while that branch does not exist, from the legacy marker on
+      # cursor is read from the head of the state comments on pinned issue #219 (the `issues: read`
+      # permission covers the read), else, while no state comment exists, from the legacy marker on
       # pinned issue #219 or the old `verification-flakes` cursor.
       - name: Prune scouted verification records older than 30 days
         shell: bash

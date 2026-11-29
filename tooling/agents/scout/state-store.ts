@@ -1,29 +1,24 @@
 import type { ScoutPorts } from "./ports.ts";
 import {
-  SCOUT_STATE_BRANCH,
-  SCOUT_STATE_FILE,
-  SCOUT_STATE_ISSUE_NUMBER,
-  SCOUT_STATE_ISSUE_TITLE,
-} from "./state-marker.ts";
-import {
-  formatScoutStateFile,
-  parseScoutState,
-  parseScoutStateFile,
-  type RunCursor,
-  type ScoutState,
-} from "./state.ts";
+  earliestLinkOf,
+  formatStateComment,
+  formatSupersededComment,
+  readStateHead,
+} from "./state-comments.ts";
+import { SCOUT_STATE_ISSUE_NUMBER, SCOUT_STATE_ISSUE_TITLE } from "./state-marker.ts";
+import { parseScoutState, parseScoutStateRuns, type RunCursor, type ScoutState } from "./state.ts";
 
 /** How many times a write that lost a race recomputes from fresh state before it fails. */
 export const MAX_STATE_WRITE_ATTEMPTS = 5;
 
-type StatePorts = Pick<ScoutPorts, "issues" | "stateBranch" | "warn">;
+type StatePorts = Pick<ScoutPorts, "issues" | "stateComments" | "warn">;
 
 /** The state as one read saw it, with what a write built on it must name to be accepted. */
 type StateRead = {
-  /** The commit the state was read at, or null while the branch does not exist. */
-  head: string | null;
+  /** The state comment the state was read from, or null while none exists. */
+  head: { id: number; seq: number } | null;
   state: ScoutState;
-  /** Set while the branch does not exist and the legacy marker it would seed from is unreadable. */
+  /** Set while no state comment exists and the legacy marker it would seed from is unreadable. */
   legacyCorrupt?: string;
 };
 
@@ -45,37 +40,33 @@ const describeCorruptLegacyMarker = (error: string): string =>
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-const readBranchState = (ports: StatePorts, head: string): ScoutState => {
-  const text = ports.stateBranch.readFileAtCommit({ path: SCOUT_STATE_FILE, commitSha: head });
-  if (text === null) {
-    throw new Error(
-      `Branch "${SCOUT_STATE_BRANCH}" at ${head} has no ${SCOUT_STATE_FILE}. Restore the file from an earlier commit of the branch.`,
-    );
-  }
-  try {
-    return parseScoutStateFile(text);
-  } catch (error) {
-    throw new Error(
-      `${SCOUT_STATE_FILE} on branch "${SCOUT_STATE_BRANCH}" at ${head} is corrupt (${errorMessage(error)}). ` +
-        "Restore it from an earlier commit of the branch.",
-      { cause: error },
-    );
-  }
-};
-
 /**
- * Reads the state: the file on the `scout-state` branch, else, while the branch does not exist,
- * the legacy marker in the state issue's body. Once the branch exists the marker is never read.
+ * Reads the state: the head of the state comment chain on the pinned issue, else, while no state
+ * comment exists, the legacy marker in the issue's body. Once a state comment exists the marker is
+ * never read.
  */
 const readState = (ports: StatePorts): StateRead => {
-  const head = ports.stateBranch.getBranchHead(SCOUT_STATE_BRANCH);
+  const issue = fetchScoutStateIssue(ports.issues);
+  const head = readStateHead(ports.stateComments.listIssueComments(SCOUT_STATE_ISSUE_NUMBER));
   if (head !== null) {
-    return { head, state: readBranchState(ports, head) };
+    try {
+      return { head: { id: head.id, seq: head.seq }, state: parseScoutStateRuns(head.state) };
+    } catch (error) {
+      throw new Error(
+        `State comment ${head.id} on issue #${SCOUT_STATE_ISSUE_NUMBER} is corrupt (${errorMessage(error)}). ` +
+          "Edit it so its state holds valid run cursors, or delete it to fall back to the state before it.",
+        { cause: error },
+      );
+    }
   }
-  const legacy = parseScoutState(fetchScoutStateIssue(ports.issues).body);
+  const legacy = parseScoutState(issue.body);
   return legacy.kind === "parsed"
-    ? { head, state: legacy.state }
-    : { head, state: {}, ...(legacy.kind === "corrupt" ? { legacyCorrupt: legacy.error } : {}) };
+    ? { head: null, state: legacy.state }
+    : {
+        head: null,
+        state: {},
+        ...(legacy.kind === "corrupt" ? { legacyCorrupt: legacy.error } : {}),
+      };
 };
 
 /** Returns the recorded cursors for read-only use, warning instead of failing on a corrupt legacy marker. */
@@ -96,58 +87,63 @@ export type StateChange<T> = {
 };
 
 /**
- * Whether the branch holds `commit`: it points there, or at a later commit built on it. A later
- * commit is another writer's change computed from the state `commit` wrote, so it keeps that write.
+ * Posts `body` and reads the comments back. A post that fails without an answer may still have
+ * landed, so the read-back looks for the body; when it is there the write counts as posted, and
+ * when the read-back fails too, the write's outcome is unknown.
  */
-const branchHolds = (ports: StatePorts, commit: string): boolean => {
-  const head = ports.stateBranch.getBranchHead(SCOUT_STATE_BRANCH);
-  return (
-    head !== null &&
-    (head === commit || ports.stateBranch.isAncestor({ ancestor: commit, descendant: head }))
-  );
-};
-
-/** Reads the branch back after a failed write; when that fails too, the write's outcome is unknown. */
-const writeLanded = (ports: StatePorts, commit: string, writeError: unknown): boolean => {
+const postAndReadBack = (ports: StatePorts, body: string) => {
+  let postedId: number | undefined;
+  let postError: unknown;
   try {
-    return branchHolds(ports, commit);
+    postedId = ports.stateComments.postIssueComment(SCOUT_STATE_ISSUE_NUMBER, body);
+  } catch (error) {
+    postError = error;
+  }
+  let comments;
+  try {
+    comments = ports.stateComments.listIssueComments(SCOUT_STATE_ISSUE_NUMBER);
   } catch (readError) {
     throw new AggregateError(
-      [writeError, readError],
-      `Moving branch "${SCOUT_STATE_BRANCH}" to ${commit} failed (${errorMessage(writeError)}), and reading the branch back failed too (${errorMessage(readError)}), so whether the write landed is unknown. ` +
-        `Check whether the branch holds ${commit} before rerunning.`,
+      [postError, readError],
+      `Posting a state comment on issue #${SCOUT_STATE_ISSUE_NUMBER} and reading the comments back failed (${postError === undefined ? "" : `${errorMessage(postError)}; `}${errorMessage(readError)}), so whether the write landed is unknown. ` +
+        `Check the state comments on the issue before rerunning.`,
+    );
+  }
+  const own = comments.find((comment) =>
+    postedId === undefined ? comment.body === body : comment.id === postedId,
+  );
+  if (!own) {
+    throw (
+      postError ??
+      new Error(
+        `The state comment posted on issue #${SCOUT_STATE_ISSUE_NUMBER} was not listed afterwards.`,
+      )
+    );
+  }
+  return { own, comments };
+};
+
+/** Marks a losing comment as discarded; readers ignore it anyway, so a failure is only reported. */
+const supersede = (ports: StatePorts, commentId: number) => {
+  try {
+    ports.stateComments.updateIssueComment(commentId, formatSupersededComment());
+  } catch (error) {
+    ports.warn(
+      `Warning: could not mark state comment ${commentId} as superseded (${errorMessage(error)}); readers ignore it.`,
     );
   }
 };
 
 /**
- * Points the state branch at `commit`, creating it when `head` is null. Returns false when another
- * writer moved the branch first. When the request fails without an answer, the branch is read back:
- * if it holds `commit`, the write landed and its response was lost, so it counts.
- */
-const moveBranch = (ports: StatePorts, head: string | null, commit: string): boolean => {
-  try {
-    const outcome =
-      head === null
-        ? ports.stateBranch.createBranch(SCOUT_STATE_BRANCH, commit)
-        : ports.stateBranch.fastForwardBranch(SCOUT_STATE_BRANCH, commit);
-    return outcome === "created" || outcome === "updated";
-  } catch (error) {
-    if (writeLanded(ports, commit, error)) {
-      return true;
-    }
-    throw error;
-  }
-};
-
-/**
- * Changes the state by compare-and-swap. Each attempt reads the state at one commit, computes the
- * change from that state alone, commits the new file with that commit as its parent, and moves the
- * branch with a fast-forward-only update. GitHub refuses the update when anyone committed after the
- * read, and the write then starts again from fresh state, so a change is never built on stale state.
+ * Changes the state by compare-and-swap, first writer wins. Each attempt reads the state at one
+ * comment (the head of the chain), computes the change from that state alone, and posts the new
+ * state as a comment naming that head as its parent. It then reads the comments again: the write won
+ * if its comment is the earliest to name that head, and otherwise it lost, because another writer
+ * computed from the same head and posted first. A loser marks its comment superseded and starts
+ * again from fresh state, so a change is never built on stale state.
  *
  * `compute` must be a pure function of the state it is given; it may throw to refuse the change,
- * which ends the write without committing. It returns what the committed change contains.
+ * which ends the write without posting. It returns what the posted change contains.
  */
 export const updateScoutState = <T>(
   ports: StatePorts & Pick<ScoutPorts, "pause">,
@@ -164,20 +160,25 @@ export const updateScoutState = <T>(
     if (cursors === null) {
       return result;
     }
-    const commit = ports.stateBranch.createCommitWithFile({
-      path: SCOUT_STATE_FILE,
-      content: formatScoutStateFile({ ...state, ...cursors }),
-      message: `chore(scout): ${verb} ${Object.keys(cursors).toSorted().join(", ")}`,
-      parent: head,
-    });
-    if (moveBranch(ports, head, commit)) {
+    const parent = head?.id ?? null;
+    const { own, comments } = postAndReadBack(
+      ports,
+      formatStateComment({
+        seq: (head?.seq ?? 0) + 1,
+        parent,
+        state: { ...state, ...cursors },
+        summary: `Scout state: ${verb} ${Object.keys(cursors).toSorted().join(", ")}.`,
+      }),
+    );
+    if (earliestLinkOf(comments, parent)?.id === own.id) {
       return result;
     }
+    supersede(ports, own.id);
     if (attempt < MAX_STATE_WRITE_ATTEMPTS) {
       ports.pause(attempt);
     }
   }
   throw new Error(
-    `Branch "${SCOUT_STATE_BRANCH}" changed under ${MAX_STATE_WRITE_ATTEMPTS} attempts to ${verb}. Nothing was written; rerun the command.`,
+    `State comments on issue #${SCOUT_STATE_ISSUE_NUMBER} changed under ${MAX_STATE_WRITE_ATTEMPTS} attempts to ${verb}. Nothing was written; rerun the command.`,
   );
 };

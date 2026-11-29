@@ -3,13 +3,12 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-// git.ts and state-marker.ts import only Node built-ins, so this file runs before dependencies are installed.
+// git.ts, state-comments.ts and state-marker.ts reach only Node built-ins, so this file runs before dependencies are installed.
 import { runGit } from "../git.ts";
+import { readStateHead, type StateCommentRecord } from "./scout/state-comments.ts";
 import {
   readLegacyRecordsLastPrNumber,
-  readStateFileRecordsLastPrNumber,
-  SCOUT_STATE_BRANCH,
-  SCOUT_STATE_FILE,
+  readRunsRecordsLastPrNumber,
   SCOUT_STATE_ISSUE_NUMBER,
   SCOUT_STATE_ISSUE_TITLE,
 } from "./scout/state-marker.ts";
@@ -124,36 +123,31 @@ const runGh =
       stdio: ["ignore", "pipe", "pipe"],
     });
 
-const isNotFound = (error: unknown): boolean => {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-  const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
-  return /\bHTTP 404\b|\(HTTP 404\)/.test(`${error.message}\n${stderr}`);
-};
-
-/** The text of `scout-state.json` on the state branch, or null when the branch does not exist. */
-const fetchScoutStateFile = (gh: GhRunner): string | null => {
-  let head: unknown;
-  try {
-    head = JSON.parse(gh(["api", `repos/{owner}/{repo}/git/ref/heads/${SCOUT_STATE_BRANCH}`]));
-  } catch (error) {
-    if (isNotFound(error)) {
-      return null;
-    }
-    throw error;
-  }
-  const sha = isPlainRecord(head) && isPlainRecord(head.object) ? head.object.sha : undefined;
-  if (typeof sha !== "string") {
-    throw new Error(`Branch "${SCOUT_STATE_BRANCH}" did not report a head commit.`);
-  }
-  const file: unknown = JSON.parse(
-    gh(["api", `repos/{owner}/{repo}/contents/${SCOUT_STATE_FILE}?ref=${sha}`]),
+/** Every comment on the state issue, with the fields the state store reads. */
+const fetchStateComments = (gh: GhRunner): StateCommentRecord[] => {
+  const pages: unknown = JSON.parse(
+    gh([
+      "api",
+      "--paginate",
+      "--slurp",
+      `repos/{owner}/{repo}/issues/${SCOUT_STATE_ISSUE_NUMBER}/comments?per_page=100`,
+    ]),
   );
-  if (!isPlainRecord(file) || typeof file.content !== "string") {
-    throw new Error(`${SCOUT_STATE_FILE} on branch "${SCOUT_STATE_BRANCH}" is not a file.`);
+  if (!Array.isArray(pages)) {
+    throw new Error(`Comments of issue #${SCOUT_STATE_ISSUE_NUMBER} did not come back as pages.`);
   }
-  return Buffer.from(file.content, "base64").toString("utf8");
+  return pages.flat().flatMap((comment: unknown) =>
+    isPlainRecord(comment) && typeof comment.id === "number"
+      ? [
+          {
+            id: comment.id,
+            body: typeof comment.body === "string" ? comment.body : "",
+            authorAssociation:
+              typeof comment.author_association === "string" ? comment.author_association : "",
+          },
+        ]
+      : [],
+  );
 };
 
 const fetchLegacyScoutStateBody = (gh: GhRunner): string => {
@@ -174,15 +168,15 @@ const fetchLegacyScoutStateBody = (gh: GhRunner): string => {
 };
 
 /**
- * The last verification record pull request the `records` run read: its cursor in
- * `scout-state.json` on the state branch, or, only while that branch does not exist, in the
- * legacy marker on the state issue. A cursor the scout would reject is not trusted.
+ * The last verification record pull request the `records` run read: its cursor in the head of the
+ * state comments on the state issue, or, only while no state comment exists, in the legacy marker
+ * in the issue's body. A cursor the scout would reject is not trusted.
  */
 export const readLastScoutedPr = (gh: GhRunner): number | null => {
-  const stateFile = fetchScoutStateFile(gh);
-  return stateFile === null
+  const head = readStateHead(fetchStateComments(gh));
+  return head === null
     ? readLegacyRecordsLastPrNumber(fetchLegacyScoutStateBody(gh))
-    : readStateFileRecordsLastPrNumber(stateFile);
+    : readRunsRecordsLastPrNumber(head.state);
 };
 
 const listTrackedVerificationRecords = (

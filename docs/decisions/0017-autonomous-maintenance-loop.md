@@ -64,7 +64,9 @@ of one [architecture mechanism](../../tooling/verification/architecture/mechanis
 when enough merges touch it, and a records audit after new verification records.
 Each run checks every concern, weighted by its scope. Change arrives unevenly, so
 a rotation is too slow for the busiest areas and wasted on quiet ones, and
-automatic merging will raise the rate further.
+automatic merging will raise the rate further. The scout keeps each run's cursor in comments on
+a pinned issue, not on a branch, because cloud sessions cannot write through the Git Data API
+while issue writes work.
 
 ## One queue, one session per issue
 
