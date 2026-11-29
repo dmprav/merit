@@ -2156,6 +2156,9 @@ importers:
 
   foundation/analytics:
     dependencies:
+      '@merit/telemetry':
+        specifier: workspace:*
+        version: link:../telemetry
       posthog-js:
         specifier: 'catalog:'
         version: 1.444.2(@types/react@19.3.0)(react@19.3.1)

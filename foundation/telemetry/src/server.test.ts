@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { currentTraceId, withSpan } from "./index";
 import { FetchOtlpTraceExporter, parseOtlpHeaders, resolveTracesUrl } from "./otlp-exporter";
-import { describeHttpRoute } from "./route-label";
+import { describeHttpRoute, sanitizeAnalyticsPath } from "./route-label";
 import { createTraceSampler, resolveTraceFilter } from "./sampler";
 import { ensureServerTelemetry, traceServerRequest } from "./server";
 
@@ -46,6 +46,21 @@ describe("@merit/telemetry server and Checkly integration", () => {
     );
   });
 
+  it("keeps HTTP-only routes out of page analytics", () => {
+    expect(sanitizeAnalyticsPath("/api/assistant/private")).toBe("/*other");
+    expect(sanitizeAnalyticsPath("/docs/quickstart?private#section")).toBe("/docs/quickstart");
+  });
+
+  it.each([
+    ["/privacy", "/privacy", "site"],
+    ["/docs/quickstart", "/docs/quickstart", "site"],
+    ["/admin/access-requests", "/admin/access-requests", "admin"],
+    ["/api/assistant/private", "/api/assistant/:workspace", "product"],
+    ["/api/application-pdfs/private", "/api/application-pdfs/:workspace", "product"],
+  ])("describes %s with a safe route and its surface", (path, route, surface) => {
+    expect(describeHttpRoute(path)).toEqual({ route, surface });
+  });
+
   it("normalizes Merit paths into low-cardinality route templates", () => {
     expect(describeHttpRoute("/")).toEqual({ route: "/", surface: "site" });
     expect(describeHttpRoute("/demo")).toEqual({ route: "/demo", surface: "site" });
@@ -80,11 +95,11 @@ describe("@merit/telemetry server and Checkly integration", () => {
       surface: "product",
     });
     expect(describeHttpRoute("/app/alder/applications/workshop-123")).toEqual({
-      route: "/app/:workspace/applications/:id",
+      route: "/app/:workspace/applications/:application",
       surface: "product",
     });
     expect(describeHttpRoute("/app/alder/work/assign-123")).toEqual({
-      route: "/app/:workspace/work/:id",
+      route: "/app/:workspace/work/:assignment",
       surface: "product",
     });
     expect(describeHttpRoute("/app/alder/settings")).toEqual({

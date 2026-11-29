@@ -5,67 +5,91 @@ export type RouteDescriptor = {
   surface: RouteSurface;
 };
 
-const WORKSPACE_SECTIONS = new Set(["rounds", "applications", "contacts", "activity", "work"]);
+/**
+ * Route patterns analytics may record. Parameters name what they redact, and any
+ * path matching none of them is recorded as `/*other`.
+ */
+const pageRoutes = [
+  "/",
+  "/privacy",
+  "/demo",
+  "/demo/workshop-saturdays",
+  "/docs",
+  "/docs/applications",
+  "/docs/contacts",
+  "/docs/mcp",
+  "/docs/quickstart",
+  "/docs/recommendations",
+  "/docs/reviews",
+  "/docs/rounds",
+  "/docs/team",
+  "/docs/workspaces",
+  "/invitations/:token",
+  "/app",
+  "/app/sign-in",
+  "/app/:workspace",
+  "/app/:workspace/activity",
+  "/app/:workspace/applications",
+  "/app/:workspace/applications/:application",
+  "/app/:workspace/contacts",
+  "/app/:workspace/rounds",
+  "/app/:workspace/rounds/:round",
+  "/app/:workspace/settings",
+  "/app/:workspace/settings/members",
+  "/app/:workspace/work",
+  "/app/:workspace/work/:assignment",
+  "/admin",
+  "/admin/access-requests",
+  "/admin/organizations",
+  "/admin/organizations/:organization",
+].map((route) => ({ route, segments: route.split("/").filter(Boolean) }));
 
-const describeAppRoute = (segments: string[]): RouteDescriptor => {
-  if (segments.length === 1) {
-    return { route: "/app", surface: "product" };
-  }
-  if (segments[1] === "sign-in") {
-    return { route: "/app/sign-in", surface: "product" };
-  }
-  const section = segments[2];
-  if (section === undefined) {
-    return { route: "/app/:workspace", surface: "product" };
-  }
-  if (section === "settings") {
-    return {
-      route:
-        segments[3] === "members" ? "/app/:workspace/settings/members" : "/app/:workspace/settings",
-      surface: "product",
-    };
-  }
-  if (WORKSPACE_SECTIONS.has(section)) {
-    return {
-      route:
-        segments.length === 3 ? `/app/:workspace/${section}` : `/app/:workspace/${section}/:id`,
-      surface: "product",
-    };
-  }
-  return { route: "/app/:workspace/*", surface: "product" };
-};
+const pathSegments = (value: string) =>
+  value
+    .replace(/[?#].*$/su, "")
+    .toLowerCase()
+    .split("/")
+    .filter(Boolean);
 
-/** Normalize paths into low-cardinality route templates without tenant slugs, IDs, or tokens. */
+const matchesRoute = (pattern: string[], segments: string[]) =>
+  pattern.length === segments.length &&
+  pattern.every((part, index) => part.startsWith(":") || part === segments[index]);
+
+const matchRoute = (routes: typeof pageRoutes, segments: string[]) =>
+  routes.find(({ segments: pattern }) => matchesRoute(pattern, segments))?.route;
+
+export const sanitizeAnalyticsPath = (value: string) =>
+  matchRoute(pageRoutes, pathSegments(value)) ?? "/*other";
+
+const httpOnlyRoutes = [
+  "/api/application-pdfs/:workspace",
+  "/api/assistant/:workspace",
+  "/mcp/workspace",
+  "/.well-known/oauth-protected-resource/mcp/workspace",
+].map((route) => ({ route, segments: route.split("/").filter(Boolean) }));
+
+/** Classify requests using only allowlisted templates and bounded fallback labels. */
 export const describeHttpRoute = (pathname: string): RouteDescriptor => {
-  if (pathname === "/" || pathname === "/demo" || pathname === "/demo/workshop-saturdays") {
-    return { route: pathname, surface: "site" };
+  const segments = pathSegments(pathname);
+  const route = matchRoute(pageRoutes, segments) ?? matchRoute(httpOnlyRoutes, segments);
+  const [root] = segments;
+  if (root === "app") {
+    return { route: route ?? "/app/:workspace/*", surface: "product" };
   }
-  if (pathname === "/docs/mcp") {
-    return { route: "/docs/mcp", surface: "site" };
+  if (root === "admin") {
+    return { route: route ?? "/admin/*", surface: "admin" };
   }
-  if (
-    pathname === "/mcp/workspace" ||
-    pathname === "/.well-known/oauth-protected-resource/mcp/workspace"
-  ) {
-    return { route: pathname, surface: "mcp" };
-  }
-
-  const segments = pathname.split("/").filter(Boolean);
-  if (segments[0] === "invitations") {
-    return { route: "/invitations/:token", surface: "product" };
-  }
-  if (segments[0] === "app") {
-    return describeAppRoute(segments);
-  }
-  if (segments[0] === "admin") {
-    return {
-      route: segments[1] === "organizations" ? "/admin/organizations" : "/admin/*",
-      surface: "admin",
-    };
-  }
-  if (segments[0] === "_serverFn") {
+  if (root === "_serverfn") {
     return { route: "/_serverFn/:fn", surface: "product" };
   }
-
-  return { route: "/*other", surface: "other" };
+  if (!route) {
+    return { route: "/*other", surface: "other" };
+  }
+  if (root === "invitations" || root === "api") {
+    return { route, surface: "product" };
+  }
+  if (root === "mcp" || root === ".well-known") {
+    return { route, surface: "mcp" };
+  }
+  return { route, surface: "site" };
 };
