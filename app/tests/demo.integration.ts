@@ -366,6 +366,16 @@ test("a signed-out reset expires without provisioning a guest or setting a cooki
     });
   }
 
+  // A resume with a lapsed guest token expires the same way.
+  const resume = createDemoServices(
+    database,
+    async () => ({ status: "signed_out" }),
+    "a".repeat(64),
+    async () => false,
+    "192.0.2.9",
+  );
+  expect(await resume.start({ fresh: false })).toEqual({ state: { status: "expired" } });
+
   expect(await db.select().from(appUsers)).toHaveLength(before.length);
   expect(await db.select().from(guestSessions)).toHaveLength(0);
   expect(await db.select().from(organizations)).toHaveLength(0);
