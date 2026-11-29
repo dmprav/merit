@@ -277,20 +277,30 @@ it.skip("disabled", () => {});
   );
   withSource(
     "fixture.eval.ts",
-    `import { catalogTest as trial } from "../catalog-trial";
+    `import { test } from "vite-plus/test";
+import { catalogTest as trial } from "../catalog-trial";
 
 const extended = trial.extend("extra", async () => 1);
+const local = test.extend("extra", () => 1);
 
 trial.only("focused", () => {});
 extended["skip"]("disabled", () => {});
+local.only("locally focused", () => {});
+// trial("removed", () => {});
+// Call trial("some title", ...) when using catalog fixtures.
+// trial("title") registers a catalog test.
+export const example = '// trial("example", () => {});';
 trial.skipIf(process.platform === "win32")("conditional", () => {});
-export const other = (trial: { skip(): void }) => trial.skip();
+export const other = (trial: { skip(): void }) => {
+  // trial("unrelated", () => {});
+  return trial.skip();
+};
 `,
     (path) => {
       const result = run(["lint", "--format", "json", path]);
       const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
 
-      expect(codes.filter((code) => code === "merit(no-fixture-test-modifiers)")).toHaveLength(2);
+      expect(codes.filter((code) => code === "merit(no-fixture-test-modifiers)")).toHaveLength(4);
     },
     "app/tests/evals/mcp",
   );
