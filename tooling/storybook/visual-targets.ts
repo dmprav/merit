@@ -38,6 +38,7 @@ export const VISUAL_TARGETS: readonly VisualTarget[] = [
   appearanceTarget("components-text-field--states"),
   appearanceTarget("components-data-table--default"),
   appearanceTarget("features-applications-recommendation--resume-editing"),
+  appearanceTarget("features-applications-review-an-assigned-application--writing"),
   appearanceTarget("patterns-application-shell--workspace-switcher"),
   appearanceTarget("patterns-application-shell--workspace-switcher-long-name"),
 ];

@@ -179,7 +179,7 @@ writing only the delegation `report.md` and `results.json` (with `containerExitC
 ### Review visual changes
 
 The [visual suite](../../tooling/storybook/tests/browser/visual.spec.ts) compares a small set of
-focus, dialog, field, table, recommendation, and open workspace-switcher screenshots.
+focus, dialog, field, table, recommendation, reviewer writing, and open workspace-switcher screenshots.
 [`visual-targets.ts`](../../tooling/storybook/visual-targets.ts) lists those stories once;
 the suite registers a test for each, and `ui:verify` checks the same stories by default.
 Add or remove a baseline there. Baselines live in `tooling/storybook/snapshots` and standardize on Linux snapshots

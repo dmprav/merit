@@ -590,7 +590,7 @@ test("opening another round starts at its top instead of carrying the scroll pos
 
 test("personal pins stay under their object type and survive reloads @cross-browser", async ({
   page,
-  browser,
+  newContext,
   context,
   workspaceDatabase,
 }, testInfo) => {
@@ -771,13 +771,14 @@ test("personal pins stay under their object type and survive reloads @cross-brow
   ).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await expect(page.getByRole("main")).toBeFocused();
-  const serverPage = await browser.newPage({
+  const serverContext = await newContext({
     javaScriptEnabled: false,
     viewport: { width: 1425, height: 984 },
     isMobile: false,
     hasTouch: false,
     storageState: { cookies: await context.cookies(), origins: [] },
   });
+  const serverPage = await serverContext.newPage();
   try {
     await serverPage.goto(page.url());
     await expect(
@@ -796,7 +797,7 @@ test("personal pins stay under their object type and survive reloads @cross-brow
       }),
     ).toBeVisible();
   } finally {
-    await serverPage.close();
+    await serverContext.close();
   }
   navigation = await openNavigation(page);
   const applications = navigation.getByRole("list", { name: "Pinned applications", exact: true });
