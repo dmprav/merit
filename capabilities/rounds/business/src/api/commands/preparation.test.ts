@@ -1,10 +1,49 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { createRoundRequestSchema, editRoundRequestSchema } from "./preparation";
+import {
+  createRoundRequestSchema,
+  deleteRoundRequestSchema,
+  editRoundRequestSchema,
+} from "./preparation";
 
 const workspaceSlug = "alder";
 const requestId = "01a1bf9d-aa6f-7b30-9015-bcabb7406cbc";
 const publicId = "b8q3w5j7c2df";
+
+it("rejects a caller-supplied creator on round creation", () => {
+  const request = { workspaceSlug, requestId, title: "Round", createdBy: "another-user" };
+  expect(createRoundRequestSchema.safeParse(request).success).toBe(false);
+});
+
+it("rejects a caller-supplied editor on round changes", () => {
+  const request = {
+    workspaceSlug,
+    publicId,
+    change: { section: "details", title: "Updated" },
+    editedBy: "another-user",
+  };
+  expect(editRoundRequestSchema.safeParse(request).success).toBe(false);
+});
+
+describe("round deletion inputs", () => {
+  const address = { workspaceSlug, publicId };
+
+  it("accepts the initial revision", () => {
+    expect(
+      deleteRoundRequestSchema.parse({ ...address, expectedRevision: 0 }).expectedRevision,
+    ).toBe(0);
+  });
+
+  it("requires the revision the caller intends to delete", () => {
+    expect(deleteRoundRequestSchema.safeParse(address).success).toBe(false);
+  });
+
+  it.each([-1, 0.5])("rejects invalid deletion revision %s", (expectedRevision) => {
+    expect(deleteRoundRequestSchema.safeParse({ ...address, expectedRevision }).success).toBe(
+      false,
+    );
+  });
+});
 describe("round creation inputs", () => {
   it.each([undefined, "", "0", "12.34"])("accepts an optional nonnegative budget: %j", (budget) => {
     expect(

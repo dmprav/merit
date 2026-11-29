@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   applicationContentInput,
+  applicationHistoryInput,
   contactApplicationSummarySchema,
   roundListInput,
   reviewListInput,
@@ -9,6 +10,22 @@ import {
 
 const workspaceSlug = "alder";
 const applicationId = "0123456789ab";
+
+describe("application history pagination", () => {
+  const request = { workspaceSlug, applicationId, history: "decision" };
+
+  it("returns twenty entries by default", () => {
+    expect(applicationHistoryInput.parse(request).limit).toBe(20);
+  });
+
+  it.each([1, 50])("accepts a page size of %s", (limit) => {
+    expect(applicationHistoryInput.parse({ ...request, limit }).limit).toBe(limit);
+  });
+
+  it.each([0, 1.5, 51])("rejects an invalid page size of %s", (limit) => {
+    expect(applicationHistoryInput.safeParse({ ...request, limit }).success).toBe(false);
+  });
+});
 
 describe("contact application summaries", () => {
   const summary = {

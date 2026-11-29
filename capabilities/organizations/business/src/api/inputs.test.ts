@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  accessRequestInput,
   createOrganizationInput,
   inviteMemberInput,
   memberInput,
@@ -15,6 +16,12 @@ const input = {
   email: "person@example.test",
 };
 describe("organization input boundaries", () => {
+  it("accepts only the requester’s email on a public access request", () => {
+    const request = { email: input.email };
+    expect(accessRequestInput.parse(request)).toEqual(request);
+    expect(accessRequestInput.safeParse({ ...request, reviewed: true }).success).toBe(false);
+  });
+
   it("validates the target user and invitation IDs for a membership change", () => {
     const change = {
       workspaceSlug: input.slug,
