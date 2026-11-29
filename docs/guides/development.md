@@ -26,6 +26,11 @@ To update Node.js, run `vp env pin node@<version> --target node-version` with a
 version satisfying `engines.node` in `package.json`. Review the resulting exact
 pin and run `vp run ready` before committing the update.
 
+Local PDF uploads and the application PDF tests require Poppler. Install it with
+`brew install poppler` on macOS or `sudo apt-get install poppler-utils util-linux`
+on Debian or Ubuntu. The inspector runs under `taskpolicy -m` on macOS and
+`prlimit` on Linux. Both platforms need the launcher available to accept uploads.
+
 ### Security tools
 
 Secret scanning needs no separate installation. The

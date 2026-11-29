@@ -1,4 +1,8 @@
 import { Buffer } from "node:buffer";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { expect, it, vi } from "vite-plus/test";
 
@@ -117,4 +121,63 @@ it("reads bytes through the addressed case or assignment and serves a private in
   expect(opened.headers.get("content-disposition")).toContain("inline;");
   expect(opened.headers.get("cache-control")).toBe("private, no-store");
   expect(storage.readFile).toHaveBeenCalledExactlyOnceWith(reference);
+});
+
+it("refuses excess uploads before reading while storage holds the available slots", async () => {
+  const { send, storage } = transport();
+  const writing = new AbortController();
+  const stored = once(writing.signal, "abort");
+  storage.writeFile.mockImplementation(async () => {
+    await stored;
+    return reference;
+  });
+  const admitted = [send(roundUpload, upload), send(roundUpload, upload)];
+  try {
+    await vi.waitFor(() => expect(storage.writeFile).toHaveBeenCalledTimes(2));
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) =>
+      controller.close(),
+    );
+    const excess = {
+      ...upload,
+      body: new ReadableStream({ pull }, { highWaterMark: 0 }),
+      duplex: "half",
+    };
+    expect((await send(roundUpload, excess)).status).toBe(503);
+    expect(pull).not.toHaveBeenCalled();
+  } finally {
+    writing.abort();
+    await Promise.all(admitted);
+  }
+  expect((await send(roundUpload, upload)).status).toBe(201);
+});
+
+it("cancels a disconnected body and makes capacity available again", async () => {
+  const { send, storage } = transport();
+  const pull = vi.fn();
+  const abort = new AbortController();
+  const cancel = vi.fn();
+  const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+  const init = { ...upload, body, signal: abort.signal, duplex: "half" };
+  const stalled = send(roundUpload, init);
+  await vi.waitFor(() => expect(pull).toHaveBeenCalledOnce());
+  abort.abort();
+  expect((await stalled).status).toBe(408);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(storage.writeFile).not.toHaveBeenCalled();
+  expect((await send(roundUpload, upload)).status).toBe(201);
+});
+
+it("reports a terminated inspector as unavailable and accepts the next upload", async () => {
+  const { send, storage } = transport();
+  const dir = await mkdtemp(join(tmpdir(), "merit-pdf-test-"));
+  try {
+    await writeFile(join(dir, "pdfinfo"), "#!/bin/sh\nkill -KILL $$\n", { mode: 0o700 });
+    vi.stubEnv("PATH", dir);
+    expect((await send(roundUpload, upload)).status).toBe(503);
+    expect(storage.writeFile).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(dir, { recursive: true, force: true });
+  }
+  expect((await send(roundUpload, upload)).status).toBe(201);
 });
