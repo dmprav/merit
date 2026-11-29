@@ -466,7 +466,9 @@ it("keeps the list location on the breadcrumb of a newly created application", a
 
   await user.click(await screen.findByRole("button", { name: "Add application" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Add application" }));
-  expect(dialog.getByRole("button", { name: /Round$/ })).toHaveTextContent("Neighbourhood grants");
+  expect(await dialog.findByRole("button", { name: /Round$/ })).toHaveTextContent(
+    "Neighbourhood grants",
+  );
   await user.type(dialog.getByLabelText(/Project title/), "Zebra workshops");
   await user.click(dialog.getByRole("button", { name: "Add application" }));
 
@@ -492,7 +494,7 @@ it("keeps one always-enabled Add application button and leaves the round empty w
   await user.click(add);
   const dialog = within(await screen.findByRole("dialog", { name: "Add application" }));
 
-  const round = dialog.getByRole("button", { name: /Round$/ });
+  const round = await dialog.findByRole("button", { name: /Round$/ });
   expect(round).not.toHaveTextContent("Neighbourhood grants");
   expect(round).not.toHaveTextContent("Food grants");
   await waitFor(() => expect(round).toHaveFocus());
@@ -510,7 +512,7 @@ it("defaults the round to the only round when the filter does not name one", asy
   await user.click(await screen.findByRole("button", { name: "Add application" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Add application" }));
 
-  expect(dialog.getByRole("button", { name: /Round$/ })).toHaveTextContent("Food grants");
+  expect(await dialog.findByRole("button", { name: /Round$/ })).toHaveTextContent("Food grants");
   await waitFor(() => expect(dialog.getByLabelText(/Project title/)).toHaveFocus());
 });
 
@@ -520,7 +522,7 @@ it("ignores a filter round that is not in the workspace's rounds", async () => {
   await user.click(await screen.findByRole("button", { name: "Add application" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Add application" }));
 
-  expect(dialog.getByRole("button", { name: /Round$/ })).not.toHaveTextContent("grants");
+  expect(await dialog.findByRole("button", { name: /Round$/ })).not.toHaveTextContent("grants");
 });
 
 it("explains how to start in a workspace without rounds", async () => {

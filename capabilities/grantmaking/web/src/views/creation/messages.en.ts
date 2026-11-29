@@ -9,6 +9,7 @@ export const creationMessages = {
     openError: "Created “{{title}}”, but it could not be opened.",
     budget: "Budget",
     shortcut: "⌘ / Ctrl + Enter to create.",
+    chooseRound: "Choose a round",
     roundRequired: "Choose a round.",
     roundLocked: "Remove the PDFs to change the round.",
     titleRequired: "Enter a project title.",

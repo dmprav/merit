@@ -194,6 +194,7 @@ const RoundSelect = ({
       field={field}
       label={t("rounds.round")}
       description={locked ? t("creation.roundLocked") : undefined}
+      placeholder={t("creation.chooseRound")}
       isRequired
       isDisabled={locked}
       autoFocus={autoFocus}
