@@ -1,6 +1,6 @@
 import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
-import { hasCoverageIgnoreDirective } from "./coverage.ts";
+import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
 
@@ -57,9 +57,25 @@ const noCoverageIgnore = defineRule({
     return {
       Program() {
         for (const comment of context.sourceCode.getAllComments()) {
-          if (hasCoverageIgnoreDirective(comment.value)) {
+          if (coverageNodeHint.test(comment.value)) {
             context.report({ loc: comment.loc, messageId: "coverageIgnore" });
           }
+        }
+
+        let offset = 0;
+        for (const line of context.sourceCode.text.split("\n")) {
+          const hint = coverageRangeHint.exec(line);
+          if (hint) {
+            const start = offset + hint.index;
+            context.report({
+              loc: {
+                start: context.sourceCode.getLocFromIndex(start),
+                end: context.sourceCode.getLocFromIndex(start + hint[0].length),
+              },
+              messageId: "coverageIgnore",
+            });
+          }
+          offset += line.length + 1;
         }
       },
     };

@@ -115,6 +115,8 @@ None.
     ];
     const path = "capabilities/reviews/business/src/domain/policy.ts";
     const spec = "app/tests/browser/reviews.spec.ts";
+    const start = "v8 ignore " + "start";
+    const stop = "c8 ignore " + "stop";
     const markdown = renderReviewPacket({
       changedFiles: configPaths.map((path) => ({ path, status: "modified" })),
       numstat: [],
@@ -123,9 +125,12 @@ None.
         { path, line: 2, text: "// c8 ignore next" },
         { path, line: 3, text: "if (valid) /** istanbul ignore else */ accept();" },
         { path, line: 4, text: "/* node:coverage ignore file */" },
-        { path, line: 10, text: "/* @preserve v8 ignore start */" },
-        { path, line: 11, text: " * Restore coverage: c8 ignore stop */" },
-        { path, line: 5, text: 'const example = "/* v8 ignore start */";' },
+        { path, line: 10, text: `/* @preserve ${start} */` },
+        { path, line: 11, text: ` * Restore coverage: ${stop} */` },
+        { path, line: 5, text: `const opener = "${start}";` },
+        { path, line: 12, text: `const closer = "${stop}";` },
+        { path, line: 13, text: 'const example = "/* v8 ignore next */";' },
+        { path: "tooling/verification/pr-review-packet.ts", line: 20, text: `// ${start}` },
         { path: "tooling/testing/helper.ts", line: 8, text: "/* v8 ignore next */" },
         { path: spec, line: 6, text: "test.fixme('later', () => {});" },
         { path: spec, line: 9, text: 'const example = "test.fixme()";' },
@@ -135,10 +140,11 @@ None.
       headMigrationSql: "",
     });
 
-    for (const line of [1, 2, 3, 4, 10, 11]) {
+    for (const line of [1, 2, 3, 4, 5, 10, 11, 12]) {
       expect(markdown).toContain(`coverage ignore at ${path}:${line}`);
     }
-    expect(markdown).not.toContain(`${path}:5`);
+    expect(markdown).not.toContain(`${path}:13`);
+    expect(markdown).toContain("coverage ignore at tooling/verification/pr-review-packet.ts:20");
     expect(markdown).toContain("coverage ignore at tooling/testing/helper.ts:8");
     expect(markdown).toContain(`${spec}:6`);
     expect(markdown).not.toContain(`${spec}:7`);

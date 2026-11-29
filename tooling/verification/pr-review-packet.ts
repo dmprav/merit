@@ -11,7 +11,7 @@ import { runGit } from "../git.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { findProtectedPaths } from "./agent-policy.ts";
 import { classifyChangedPaths, type MatchedMechanism } from "./architecture/mechanisms.ts";
-import { hasCoverageIgnoreDirective } from "./coverage.ts";
+import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import {
   prScreenshotManifestSchema,
   type AffectedStoryFiles,
@@ -430,13 +430,17 @@ const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
   const suppressions: string[] = [];
   const testWeakenings: string[] = [];
   for (const entry of addedLines) {
-    if (entry.path === "tooling/verification/pr-review-packet.ts") {
-      continue;
-    }
     const location = `${entry.path}:${entry.line}`;
     const code = entry.text.replaceAll(QUOTED_STRING, '""');
-    if (isCodePath(entry.path) && code.split(/\/[*/]+/u).some(hasCoverageIgnoreDirective)) {
+    if (
+      isCodePath(entry.path) &&
+      (coverageRangeHint.test(entry.text) ||
+        code.split(/\/[*/]+/u).some((comment) => coverageNodeHint.test(comment)))
+    ) {
       suppressions.push(`coverage ignore at ${location}`);
+    }
+    if (entry.path === "tooling/verification/pr-review-packet.ts") {
+      continue;
     }
     if (isTestPath(entry.path)) {
       if (TEST_WEAKENING_PATTERN.test(code)) {

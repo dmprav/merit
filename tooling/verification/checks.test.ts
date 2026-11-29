@@ -336,7 +336,9 @@ it.only("must not hide other tests", () => { expect(1).toBe(1); });
   );
 }, 30_000);
 
-it("rejects coverage ignore directives in comments", () => {
+it("rejects node hints in comments and range hints on original source lines", () => {
+  const start = "v8 ignore " + "start";
+  const stop = "c8 ignore " + "stop";
   withSource(
     "coverage-hints.ts",
     [
@@ -348,21 +350,27 @@ it("rejects coverage ignore directives in comments", () => {
       "export const third = 3;",
       "/* node:coverage ignore file */",
       "export const fourth = 4;",
-      "/* @preserve v8 ignore start */",
+      `/* @preserve ${start} */`,
       "/* Kept for test coverage:",
-      " * c8 ignore stop */",
+      ` * ${stop} */`,
+      `export const opener = "${start}";`,
+      `export const closer = "${stop}";`,
     ].join("\n"),
     (path) => {
       const result = run(["lint", "--format", "json", path]);
       const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
       expect(diagnostics.map(({ code }) => code)).toEqual(
-        Array(6).fill("merit(no-coverage-ignore)"),
+        Array(8).fill("merit(no-coverage-ignore)"),
       );
 
       writeFileSync(
         path,
         [
-          'export const example = "/* v8 ignore start */";',
+          'export const example = "/* v8 ignore next */";',
+          "// oxlint-disable-next-line merit/no-coverage-ignore -- regression fixture for an approved range",
+          `export const opener = "${start}";`,
+          "/* Multiline marker below",
+          ` * ${stop} */ // oxlint-disable-line merit/no-coverage-ignore -- approved range end`,
           "// Documentation mentions istanbul ignore next as an example.",
           "// oxlint-disable-next-line merit/no-coverage-ignore -- regression fixture for an approved exception",
           "/* v8 ignore next */",
