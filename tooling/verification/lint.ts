@@ -23,6 +23,10 @@ export const lint = defineConfig({
     jsPlugins: [
       { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
       {
+        name: "playwright",
+        specifier: fileURLToPath(import.meta.resolve("eslint-plugin-playwright")),
+      },
+      {
         name: "merit",
         specifier: fileURLToPath(new URL("./lint-suppressions.ts", import.meta.url)),
       },
@@ -68,6 +72,7 @@ export const lint = defineConfig({
       ],
       "unicorn/no-abusive-eslint-disable": "error",
       "merit/require-suppression-reason": "error",
+      "merit/no-coverage-ignore": "error",
       "@stylistic/padding-line-between-statements": [
         "error",
         { blankLine: "always", prev: "import", next: "*" },
@@ -78,6 +83,16 @@ export const lint = defineConfig({
       "vite-plus/prefer-vite-plus-imports": "error",
     },
     overrides: [
+      {
+        files: ["**/*.spec.ts"],
+        rules: {
+          "merit/no-always-skipped-test": "error",
+          "playwright/no-focused-test": "error",
+          "playwright/no-identical-title": "error",
+          "playwright/no-skipped-test": ["error", { allowConditional: true, disallowFixme: true }],
+          "playwright/no-wait-for-timeout": "error",
+        },
+      },
       {
         files: ["**/*.{jsx,tsx}"],
         rules: {
@@ -134,7 +149,7 @@ export const lint = defineConfig({
         },
       },
       {
-        files: ["**/*.test.{ts,tsx}", "**/tests/**/*.integration.ts"],
+        files: ["**/*.test.{ts,tsx}", "**/*.integration.ts", "**/*.eval.ts"],
         plugins: ["unicorn", "typescript", "oxc", "vitest"],
         rules: {
           // Helpers and custom fixtures are valid assertion owners; mocks may infer their types.
@@ -144,6 +159,9 @@ export const lint = defineConfig({
           // The native rule misidentifies implicitly returned expect.poll chains.
           "vitest/require-awaited-expect-poll": "off",
           "vitest/no-focused-tests": "error",
+          "vitest/no-disabled-tests": "error",
+          "vitest/no-commented-out-tests": "error",
+          "merit/no-fixture-test-modifiers": "error",
           "vitest/valid-expect": ["error", { maxArgs: 2 }],
           "vitest/valid-describe-callback": "error",
           "vitest/no-identical-title": "error",

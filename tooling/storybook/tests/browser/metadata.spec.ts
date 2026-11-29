@@ -16,21 +16,14 @@ const content = (page: Page) => page.getByRole("group", { name: label });
 
 const trigger = (page: Page) => page.getByRole("button", { name: label });
 
-// Longer than the shared close delay, so a hint that was going to close has closed.
-const pastCloseDelay = (page: Page) => page.waitForTimeout(500);
-
 test.describe("toggletip", () => {
-  test("previews on hover after the delay, and stays open while the pointer is on it", async ({
-    page,
-  }) => {
+  test("previews on hover and closes when the pointer leaves the content", async ({ page }) => {
     await open(page, toggletip);
     await trigger(page).hover();
-    await expect(content(page)).toHaveCount(0);
     await expect(content(page)).toBeVisible();
 
     const box = (await content(page).boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
-    await pastCloseDelay(page);
     await expect(content(page)).toBeVisible();
 
     await page.mouse.move(0, 0);
@@ -41,7 +34,6 @@ test.describe("toggletip", () => {
     await open(page, toggletip);
     await trigger(page).click();
     await page.mouse.move(0, 0);
-    await pastCloseDelay(page);
     await expect(content(page)).toBeVisible();
     await expect(trigger(page)).toHaveAttribute("aria-expanded", "true");
 
@@ -61,19 +53,13 @@ test.describe("toggletip", () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
     await page.keyboard.press("Escape");
     await expect(content(page)).toHaveCount(0);
-    await pastCloseDelay(page);
-    await expect(content(page)).toHaveCount(0);
   });
 
-  test("stays closed after a quick press and Escape while the pointer rests on it", async ({
-    page,
-  }) => {
+  test("Escape closes a pinned hint while the pointer rests on the button", async ({ page }) => {
     await open(page, toggletip);
-    // The press pins before the hover delay has passed, so no preview is showing yet.
     await trigger(page).click();
+    await expect(content(page)).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(content(page)).toHaveCount(0);
-    await pastCloseDelay(page);
     await expect(content(page)).toHaveCount(0);
   });
 

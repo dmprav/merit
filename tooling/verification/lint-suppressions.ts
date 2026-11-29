@@ -1,5 +1,9 @@
 import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
+import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
+import { noAlwaysSkippedTest } from "./lint-playwright.ts";
+import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
+
 const SUPPRESSION_COMMENT = /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+|$)(.*)$/s;
 
 const hasSuppressionReason = (rest: string) => {
@@ -40,7 +44,50 @@ const requireSuppressionReason = defineRule({
   },
 });
 
+const noCoverageIgnore = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Flag coverage-ignore directives for explicit owner review." },
+    messages: {
+      coverageIgnore:
+        "Coverage-ignore directives require explicit owner approval under the testing guide.",
+    },
+  },
+  createOnce(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          if (coverageNodeHint.test(comment.value)) {
+            context.report({ loc: comment.loc, messageId: "coverageIgnore" });
+          }
+        }
+
+        let offset = 0;
+        for (const line of context.sourceCode.text.split("\n")) {
+          const hint = coverageRangeHint.exec(line);
+          if (hint) {
+            const start = offset + hint.index;
+            context.report({
+              loc: {
+                start: context.sourceCode.getLocFromIndex(start),
+                end: context.sourceCode.getLocFromIndex(start + hint[0].length),
+              },
+              messageId: "coverageIgnore",
+            });
+          }
+          offset += line.length + 1;
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "merit" },
-  rules: { "require-suppression-reason": requireSuppressionReason },
+  rules: {
+    "require-suppression-reason": requireSuppressionReason,
+    "no-always-skipped-test": noAlwaysSkippedTest,
+    "no-coverage-ignore": noCoverageIgnore,
+    "no-fixture-test-modifiers": noFixtureTestModifiers,
+  },
 });

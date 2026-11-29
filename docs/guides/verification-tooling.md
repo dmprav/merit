@@ -212,8 +212,10 @@ Run `vp run test:checks` when changing formatting, lint, or coverage policy. Run
 without other source checks or test commands, since its probes modify workspace
 source temporarily. Its
 [regression cases](../../tooling/verification/checks.test.ts) exercise exported arrow functions,
-type declarations, CSS Modules,
-focused-test rejection, and coverage enforcement through the actual tools.
+type declarations, CSS Modules, test integrity, and coverage enforcement through the actual tools.
+Vitest lint covers unit, integration, and eval suites. Playwright lint covers browser specs,
+including the Checkly demo monitor. It allows platform-specific skips and rejects focused tests,
+duplicate titles, unconditional skips and fixmes, and fixed waits.
 
 ## Check commit-message validation
 

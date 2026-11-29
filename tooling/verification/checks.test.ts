@@ -113,6 +113,85 @@ export { third, fourth, low, high };
 const countedFunction = (lines: number) =>
   `export const count = () => {\nlet value = 0;\n${"value += 1;\n".repeat(lines - 4)}\n// Keep explanatory comments and spacing.\n\nreturn value;\n};\n`;
 
+it("checks focused, disabled, duplicate and timer-based Playwright specs", () => {
+  withSource(
+    "browser.spec.ts",
+    `import { test } from "@merit/test-support/browser";
+test.only("focused", () => {});
+test.skip("disabled", () => {});
+test.fixme("unfinished", () => {});
+test.skip(() => true, "Disables this project");
+test("duplicate", () => {});
+test("duplicate", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Only exercises the desktop layout");
+  test.fixme(true, "Always disabled");
+  test.info().fixme(true, "Always disabled");
+  await page.waitForTimeout(500);
+});`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+      expect(codes.filter((code) => code === "merit(no-always-skipped-test)")).toHaveLength(3);
+      expect(codes.filter((code) => code.startsWith("playwright(")).sort()).toEqual([
+        "playwright(no-focused-test)",
+        "playwright(no-identical-title)",
+        "playwright(no-skipped-test)",
+        "playwright(no-skipped-test)",
+        "playwright(no-wait-for-timeout)",
+      ]);
+    },
+  );
+}, 30_000);
+
+it("resolves computed Playwright annotations and TestInfo callback bindings", () => {
+  const source = `import { test as browser } from "@playwright/test";
+import { test as workspace } from "./workspace-test.ts";
+import { test as checks } from "./checks";
+import { test } from "./unrelated";
+const extended = browser.extend({});
+const local = extended;
+local("local fixture", async ({}, details) => { details.fixme(true, "disabled"); });
+local.skip(true, "disabled");
+browser("computed", async ({ isMobile }, info) => {
+  browser.info().skip(); // "disabled"
+  if (isMobile) { browser.info().fixme(); }
+  browser["skip"](true, "disabled");
+  info["fixme"](true, "disabled");
+  browser["info"]().skip(true, "disabled");
+  browser[\`fixme\`](true, "disabled");
+  info.skip(isMobile, "runtime");
+  browser["fixme"](() => isMobile, "runtime");
+  function nested(info) { info.skip(true, "shadowed"); }
+});
+workspace.beforeEach(async ({}, details) => { details.skip(true, "disabled"); });
+checks("fixture", async ({}, info) => { info.fixme(true, "disabled"); });
+test("unrelated", async ({}, testInfo) => { testInfo.skip(true, "unrelated"); });
+test.fixme(true, "unrelated");`;
+  withSource(
+    "annotations.spec.ts",
+    source,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const { diagnostics } = z
+        .object({
+          diagnostics: z.array(
+            z.object({
+              code: z.string(),
+              labels: z.array(z.object({ span: z.object({ line: z.number() }) })),
+            }),
+          ),
+        })
+        .parse(JSON.parse(result.stdout));
+      const lines = source.split("\n");
+      const reported = diagnostics
+        .filter(({ code }) => code === "merit(no-always-skipped-test)")
+        .map(({ labels }) => lines[(labels[0]?.span.line ?? 0) - 1]);
+      expect(reported).toEqual(lines.filter((line) => line.includes('"disabled"')));
+    },
+    "app/tests/browser",
+  );
+}, 30_000);
+
 it.each([
   ["length.ts", 80],
   ["length.js", 80],
@@ -227,6 +306,62 @@ export const unsafe = <>
   );
 }, 30_000);
 
+it("checks disabled and commented tests in integration and eval suites", () => {
+  withSource(
+    "fixture.integration.ts",
+    `import { it } from "vite-plus/test";
+
+it.skip("disabled", () => {});
+// it("commented", () => {});
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+
+      expect(codes).toEqual(
+        expect.arrayContaining(["vitest(no-disabled-tests)", "vitest(no-commented-out-tests)"]),
+      );
+    },
+    "tooling/testing/database",
+  );
+  withSource(
+    "fixture.eval.ts",
+    `import { test } from "vite-plus/test";
+import { catalogTest as trial } from "../catalog-trial";
+
+const extended = trial.extend("extra", async () => 1);
+const local = test.extend("extra", () => 1);
+
+trial.only("focused", () => {});
+extended["skip"]("disabled", () => {});
+extended[\`skip\`]("disabled", () => {});
+local.only("locally focused", () => {});
+// trial("removed", () => {});
+// trial.each([
+//   "item",
+// ])("removed parameterized case", () => {});
+/* helper("setup", () => {});
+ * trial("removed block case", () => {});
+ */
+// Call trial("some title", ...) when using catalog fixtures.
+// trial("title") registers a catalog test.
+export const example = '// trial("example", () => {});';
+trial.skipIf(process.platform === "win32")("conditional", () => {});
+export const other = (trial: { skip(): void }) => {
+  // trial("unrelated", () => {});
+  return trial.skip();
+};
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+
+      expect(codes.filter((code) => code === "merit(no-fixture-test-modifiers)")).toHaveLength(7);
+    },
+    "app/tests/evals/mcp",
+  );
+}, 30_000);
+
 it("accepts assertion messages and returned polling helpers while rejecting focused tests", () => {
   withSource(
     "assertions.test.ts",
@@ -247,6 +382,53 @@ it.only("must not hide other tests", () => { expect(1).toBe(1); });
 
       expect(tests.status).not.toBe(0);
       expect(tests.stdout + tests.stderr).toMatch(/Unexpected \.only modifier/i);
+    },
+  );
+}, 30_000);
+
+it("rejects node hints in comments and range hints on original source lines", () => {
+  const start = "v8 ignore " + "start";
+  const stop = "c8 ignore " + "stop";
+  withSource(
+    "coverage-hints.ts",
+    [
+      "/* v8 ignore next -- @preserve */",
+      "export const first = 1;",
+      "// c8 ignore next",
+      "export const second = 2;",
+      "/** istanbul ignore if */",
+      "export const third = 3;",
+      "/* node:coverage ignore file */",
+      "export const fourth = 4;",
+      `/* @preserve ${start} */`,
+      "/* Kept for test coverage:",
+      ` * ${stop} */`,
+      `export const opener = "${start}";`,
+      `export const closer = "${stop}";`,
+    ].join("\n"),
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
+      expect(diagnostics.map(({ code }) => code)).toEqual(
+        Array(8).fill("merit(no-coverage-ignore)"),
+      );
+
+      writeFileSync(
+        path,
+        [
+          'export const example = "/* v8 ignore next */";',
+          "// oxlint-disable-next-line merit/no-coverage-ignore -- regression fixture for an approved range",
+          `export const opener = "${start}";`,
+          "/* Multiline marker below",
+          ` * ${stop} */ // oxlint-disable-line merit/no-coverage-ignore -- approved range end`,
+          "// Documentation mentions istanbul ignore next as an example.",
+          "// oxlint-disable-next-line merit/no-coverage-ignore -- regression fixture for an approved exception",
+          "/* v8 ignore next */",
+          "export const approved = 1;",
+        ].join("\n"),
+      );
+      const clean = run(["lint", "--format", "json", path]);
+      expect(clean.status, clean.stdout + clean.stderr).toBe(0);
     },
   );
 }, 30_000);

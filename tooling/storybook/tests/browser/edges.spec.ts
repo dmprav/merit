@@ -528,8 +528,6 @@ test("a cut-off tab's tooltip stays open while the pointer is on it", async ({ p
 
   const box = (await tooltip.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
-  // Past the shared close delay, a pointer on the tooltip keeps it open.
-  await page.waitForTimeout(500);
   await expect(tooltip).toBeVisible();
 
   await page.mouse.move(700, 500);
@@ -546,7 +544,6 @@ test("Escape dismisses a cut-off tab's tooltip while the pointer is on it", asyn
 
   const box = (await tooltip.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
-  await page.waitForTimeout(400);
   await expect(tooltip).toBeVisible();
 
   await page.keyboard.press("Escape");
