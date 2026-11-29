@@ -189,36 +189,22 @@ shared business capabilities.
 | `tooling/`                      | Development, build, and verification infrastructure.                                                                                 |
 
 Dependencies flow from application to interfaces to capabilities to foundation.
-Imports between interface packages are forbidden. Shared interactions belong in
-capability web packages. The app supplies the public access-request transport
-through router context.
-Capability web packages use browser-safe business entries and deliberate public
-integrations. Business packages never import web code. Capabilities never import
-interfaces or application assembly, including through types or TypeScript source
-inclusion. Foundation libraries remain independent of capabilities. Package
-relationships stay acyclic; shared business behavior belongs to its capability.
+Capabilities stay independent of interfaces and application assembly, including
+in tests, type imports, and TypeScript project inputs. Interfaces share interactions
+through capability web packages. The app supplies the public access-request
+transport through router context. The architecture guide lists the
+[enforced dependency directions](../guides/architecture-checks.md#what-the-checks-protect).
 
-Within a business package, domain rules evaluate explicit inputs without I/O or
-mutation. Authorized operations supply current facts, apply rules, and own
-transaction boundaries. Persistence keeps queries, locks, and writes private.
-Public entries separate browser-safe definitions from server operations; narrow
-schema and scope exports support cross-capability joins without transferring
-ownership of writes.
-
-Rounds, applications, reviews, recommendations, decisions, grantmaking, contacts, and organizations
-make these roles explicit with `domain/`, `api/`, and `server/`.
-Their browser-safe APIs define service interfaces independently of the server
-implementations. Commands and queries have separate handlers and persistence;
-command persistence includes the state reads needed for a consistent change.
-Shared schema, locks, projections, and encoding cannot depend on either group.
-Live storage and public payloads reuse pure capability encoders exported through
-`domain/` and `api/`; immutable stored-history encoding stays independent. The
-[grantmaking guide](../../capabilities/grantmaking/business/extending-api.md),
-[contacts guide](../../capabilities/contacts/business/README.md), and
-[organizations guide](../../capabilities/organizations/business/README.md) map these roles.
-The [architecture checks](../guides/architecture-checks.md) enforce the common
-production roles and privileged integrations. API definitions share one pure role;
-their internal organization and test placement remain design decisions.
+Within a business package, domain rules evaluate explicit inputs. Authorized
+operations supply current facts and own transactions. Persistence keeps queries,
+locks, and writes private. Browser-safe contracts let web and MCP callers use
+the same business vocabulary. Live storage and public payloads share pure
+encoders, while immutable history keeps its original encoding. See the
+[business role table](../guides/architecture-checks.md#extend-business-code-without-crossing-roles)
+for permitted dependencies and the
+[Grantmaking](../../capabilities/grantmaking/business/extending-api.md),
+[Contacts](../../capabilities/contacts/business/README.md), and
+[Organizations](../../capabilities/organizations/business/README.md) guides for examples.
 
 Grant work has five state owners. Rounds owns configuration and criteria.
 Applications owns intake, material, history recording, and creation receipts.
@@ -250,8 +236,14 @@ flowchart TD
     decisions --> rounds
 ```
 
-Arrows show package dependencies. Lifecycle collaborators supplied by assembly use
-a context containing the caller's transaction and locked resource IDs. Round deletion checks application usage,
+Arrows show package dependencies among application assembly, Grantmaking composition,
+and the five grant-work state owners. Supporting dependencies on Organizations,
+Audit, Contacts, and Access sit outside this view. The
+[integration table](../guides/architecture-checks.md#connect-capabilities-through-declared-integrations)
+describes how capabilities may use them.
+
+Assembly wires lifecycle collaborators so callers can pass their transaction and
+locked resource IDs. Round deletion checks application usage,
 and application deletion checks downstream work. Full intake history is composed
 under the same case lock. These contracts preserve atomicity without reverse package
 dependencies. The [grant-work ownership map](../../capabilities/grantmaking/business/README.md)
@@ -262,16 +254,6 @@ explicitly. Application assembly supplies services independently to browser and
 MCP adapters. Adapters resolve identity, parse inputs, and translate typed
 outcomes. Unexpected failures reach the interface boundary, which records a safe
 diagnostic and reports unavailability without exposing confidential details.
-
-Package exports define the supported consumer interface. Server imports between
-capabilities also require an approved consumer role and public entry. Application
-assembly connects service implementations and injected dependencies; ordinary
-commands and queries cannot call another capability's demo or service assembly.
-Organization read predicates and command locks have separate public entries.
-Internal helpers stay private and use relative imports. Integration tests and
-approved tooling may compose production code; runtime code stays independent of
-them. Capability tests and stories have the
-same prohibition on importing application or interface source.
 
 ### Application structure
 
