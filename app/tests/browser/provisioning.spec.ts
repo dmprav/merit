@@ -385,7 +385,7 @@ test("joined organization presents its current owner and inline record actions",
   );
 });
 
-test("rejects a malformed organization identifier before reading the organization", async ({
+test("distinguishes a missing organization from an identifier that fails request validation", async ({
   page,
   context,
 }) => {
@@ -393,10 +393,11 @@ test("rejects a malformed organization identifier before reading the organizatio
     { name: "merit-local-person", value: "operator", url: workspaceOrigin },
   ]);
 
-  await page.goto("/admin/organizations/" + crypto.randomUUID());
+  const missing = await page.goto("/admin/organizations/" + crypto.randomUUID());
+  expect(missing?.status()).toBe(200);
   await expect(page.getByText("Organization not found.")).toBeVisible();
 
   const invalid = await context.request.get("/admin/organizations/" + "a".repeat(101));
-  expect(invalid.ok(), "malformed input must fail the request").toBe(false);
-  expect(invalid.status(), "the organization route must still match").not.toBe(404);
+  expect(invalid.status()).toBe(500);
+  expect(await invalid.text()).toContain("too_big");
 });
