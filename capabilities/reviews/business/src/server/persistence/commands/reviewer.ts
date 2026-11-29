@@ -1,13 +1,13 @@
 import { and, eq, sql } from "drizzle-orm";
 
 import { lockCaseRow, type LockedApplicationCase } from "@merit/applications/locks";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, encodeProvenanceColumns, type Actor } from "@merit/auth";
 import { appUsers } from "@merit/auth/schema";
 import type { Database, Transaction } from "@merit/db";
 import { lockWorkspaceRow, lockGrantActor } from "@merit/organizations/locks";
 import { lockFundingRound } from "@merit/rounds/locks";
 
+import { reviewAuditActions } from "../../../domain/audit-actions";
 import type { ReviewerDraft } from "../../../domain/reviewer";
 import { latestReviewerMessage, readReviewerRecord } from "../reviewer-records";
 import {
@@ -18,6 +18,7 @@ import {
   reviewerMessages,
 } from "../reviewer-schema";
 import { reviewRequests, reviewStates } from "../schema";
+import { recordReviewAuditEvent } from "./audit-events";
 
 const assignmentLock = Symbol("locked reviewer assignment");
 
@@ -126,14 +127,14 @@ export const reviewerReceipt = async (tx: Transaction, assignmentId: string, com
   )[0];
 
 const reviewerActions = {
-  invite: "invited",
-  resend: "invitation_renewed",
-  accept: "accepted",
-  decline: "declined",
-  report_conflict: "conflict_reported",
-  clear_conflict: "conflict_cleared",
-  cancel: "access_ended",
-  reinstate: "reinstated",
+  invite: reviewAuditActions.reviewerInvited,
+  resend: reviewAuditActions.invitationRenewed,
+  accept: reviewAuditActions.reviewerAccepted,
+  decline: reviewAuditActions.reviewerDeclined,
+  report_conflict: reviewAuditActions.conflictReported,
+  clear_conflict: reviewAuditActions.conflictCleared,
+  cancel: reviewAuditActions.accessEnded,
+  reinstate: reviewAuditActions.reviewerReinstated,
 } as const;
 
 export const recordReviewerEvent = async (
@@ -150,14 +151,17 @@ export const recordReviewerEvent = async (
   if (!record) {
     throw new Error("Reviewer assignment disappeared while recording its action");
   }
-  await recordAuditEvent(tx, {
+  await recordReviewAuditEvent(tx, {
     organizationId: record.assignment.organizationId,
     actor: {
       userId: input.actor.userId,
       name: input.name,
       provenance: actorProvenance(input.actor),
     },
-    action: `review_assignment.${input.action === "decline" && record.assignment.acceptedAt ? "withdrawn" : reviewerActions[input.action]}`,
+    action:
+      input.action === "decline" && record.assignment.acceptedAt
+        ? reviewAuditActions.reviewerWithdrawn
+        : reviewerActions[input.action],
     target: {
       type: "review_assignment",
       id: input.assignmentId,

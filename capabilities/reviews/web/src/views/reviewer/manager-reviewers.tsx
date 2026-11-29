@@ -12,6 +12,8 @@ import {
   type ReviewerProblem,
   type ReviewerStatus,
   type ReviewState,
+  type ReviewAuditAction,
+  type reviewAuditActions,
 } from "@merit/reviews/domain";
 import { ActionMenu } from "@merit/ui/action-menu";
 import { Attribution } from "@merit/ui/attribution";
@@ -609,22 +611,27 @@ const ClearConflictDialog = ({
   );
 };
 
-const eventLabelEntries = [
-  ["review_assignment.invited", "invite"],
-  ["review_assignment.invitation_renewed", "resend"],
-  ["review_assignment.accepted", "accept"],
-  ["review_assignment.declined", "decline"],
-  ["review_assignment.withdrawn", "withdrawn"],
-  ["review_assignment.conflict_reported", "report_conflict"],
-  ["review_assignment.conflict_cleared", "clear_conflict"],
-  ["review_assignment.access_ended", "cancel"],
-  ["review_assignment.reinstated", "reinstate"],
-  ["assessment.submitted", "submit"],
-  ["assessment.amended", "amend"],
-] as const;
+type AssignmentAction =
+  | Extract<ReviewAuditAction, `review_assignment.${string}`>
+  | (typeof reviewAuditActions)["assessmentSubmitted" | "assessmentAmended"];
 
-const eventLabels: ReadonlyMap<string, (typeof eventLabelEntries)[number][1]> = new Map(
-  eventLabelEntries,
+/** Every action recorded with an assignment: its participation and the reviewer's submissions. */
+const eventLabelKeys = {
+  "review_assignment.invited": "invite",
+  "review_assignment.invitation_renewed": "resend",
+  "review_assignment.accepted": "accept",
+  "review_assignment.declined": "decline",
+  "review_assignment.withdrawn": "withdrawn",
+  "review_assignment.conflict_reported": "report_conflict",
+  "review_assignment.conflict_cleared": "clear_conflict",
+  "review_assignment.access_ended": "cancel",
+  "review_assignment.reinstated": "reinstate",
+  "assessment.submitted": "submit",
+  "assessment.amended": "amend",
+} as const satisfies Record<AssignmentAction, string>;
+
+const eventLabels: ReadonlyMap<string, (typeof eventLabelKeys)[AssignmentAction]> = new Map(
+  Object.entries(eventLabelKeys),
 );
 
 const eventLabel = (action: string) => eventLabels.get(action) ?? "changed";

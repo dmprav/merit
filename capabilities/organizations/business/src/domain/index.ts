@@ -1,5 +1,7 @@
 import { evaluateMemberAccess, type OrganizationSubject } from "@merit/access";
 
+export * from "./audit-actions";
+
 export type WorkspaceChange = {
   workspaceId: string;
   workspaceKind: "standard" | "demo";

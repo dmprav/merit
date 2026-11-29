@@ -1,5 +1,4 @@
 import { lockApplicationCase } from "@merit/applications/locks";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 import { decodeMoney, type Money } from "@merit/money";
@@ -7,9 +6,11 @@ import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import { writeObservedWorkspace } from "@merit/organizations/transactions";
 
 import { recordDecisionRequestSchema, type RecordDecisionRequest } from "../../api/commands";
+import { decisionAuditAction } from "../../domain/audit-actions";
 import { previewCommitment, readyForFunding } from "../../domain/commitment";
 import { prepareDecision, type Decision } from "../../domain/decision";
 import { commitsFunding } from "../../domain/decision-outcome";
+import { recordDecisionAuditEvent } from "../persistence/commands/audit-events";
 import { readDecisionState, writeDecision } from "../persistence/commands/decisions";
 
 type DecisionState = NonNullable<Awaited<ReturnType<typeof readDecisionState>>>;
@@ -187,14 +188,14 @@ const recordDecisionEvent = async (
     decision: Decision;
   },
 ) => {
-  await recordAuditEvent(tx, {
+  await recordDecisionAuditEvent(tx, {
     organizationId: identity.organizationId,
     actor: {
       userId: identity.actor.userId,
       name: identity.actor.name,
       provenance: actorProvenance(actor),
     },
-    action: revision === 1 ? "decision.recorded" : "decision.amended",
+    action: decisionAuditAction(revision),
     target: { type: "decision", id: request.publicId, revision, name: row.title },
     context: { roundId: row.roundId, applicationId: request.publicId },
     details: {

@@ -1,5 +1,4 @@
 import { lockApplicationCase, type LockedApplicationCase } from "@merit/applications/locks";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 import { compare } from "@merit/money";
@@ -10,8 +9,10 @@ import {
   saveRecommendationRequestSchema,
   type SaveRecommendationRequest,
 } from "../../api/commands";
+import { recommendationAuditActions } from "../../domain/audit-actions";
 import { decodeRecommendation } from "../../domain/encoding";
 import { prepareRecommendation } from "../../domain/recommendation";
+import { recordRecommendationAuditEvent } from "../persistence/commands/audit-events";
 import {
   readRecommendationState,
   writeRecommendation,
@@ -141,14 +142,14 @@ const recordRecommendationEvent = async (
     >["application"]["managerRecommendation"];
   },
 ) => {
-  await recordAuditEvent(tx, {
+  await recordRecommendationAuditEvent(tx, {
     organizationId: identity.organizationId,
     actor: {
       userId: identity.actor.userId,
       name: identity.actor.name,
       provenance: actorProvenance(actor),
     },
-    action: "recommendation.recorded",
+    action: recommendationAuditActions.recorded,
     target: {
       type: "recommendation",
       id: request.publicId,

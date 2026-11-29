@@ -5,7 +5,11 @@ import { type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 
 import type { memberInput, changeMemberInput, inviteMemberInput } from "../../api/commands";
-import { evaluateMemberChange, revokesReviewAccess } from "../../domain/index";
+import {
+  evaluateMemberChange,
+  organizationAuditActions,
+  revokesReviewAccess,
+} from "../../domain/index";
 import type { Dependencies } from "../dependencies";
 import { recordOrganizationEvent } from "../persistence/commands/events";
 import type { Invitation } from "../persistence/commands/invitations";
@@ -84,7 +88,7 @@ export const inviteMember = (
     await recordOrganizationEvent(tx, {
       organizationId: organization.id,
       actor,
-      action: "team_invitation.issued",
+      action: organizationAuditActions.invitationIssued,
       target: { type: "team_invitation", id: invitation.record.id, name: input.email },
       details: {
         invitationId: invitation.record.id,
@@ -149,7 +153,7 @@ export const resendTeamInvitation = (
     await recordOrganizationEvent(tx, {
       organizationId: organization.id,
       actor,
-      action: "team_invitation.replaced",
+      action: organizationAuditActions.invitationReplaced,
       target: { type: "team_invitation", id: previous.id, name: previous.email },
       details: {
         invitationId: previous.id,
@@ -173,7 +177,7 @@ export const revokeTeamInvitation = (
     await recordOrganizationEvent(tx, {
       organizationId: organization.id,
       actor,
-      action: "team_invitation.revoked",
+      action: organizationAuditActions.invitationRevoked,
       target: { type: "team_invitation", id: invitationId, name: invitation.email },
       details: {
         invitationId,
@@ -232,7 +236,9 @@ export const changeMember = (
     await recordOrganizationEvent(tx, {
       organizationId: organization.id,
       actor,
-      action: access ? "membership.access_changed" : "membership.removed",
+      action: access
+        ? organizationAuditActions.accessChanged
+        : organizationAuditActions.memberRemoved,
       target: { type: "membership", id: target.userId, name: targetName },
       details: {
         userId: target.userId,

@@ -1,8 +1,13 @@
 import { z } from "zod";
 
+import type { ApplicationAuditAction } from "@merit/applications/domain";
 import { provenanceSchema } from "@merit/auth";
 import { publicIdSchema } from "@merit/db/identifiers";
+import type { DecisionAuditAction } from "@merit/decisions/domain";
 import { workspaceSlugSchema } from "@merit/organizations/api";
+import type { RecommendationAuditAction } from "@merit/recommendations/domain";
+import type { ReviewAuditAction } from "@merit/reviews/domain";
+import type { RoundAuditAction } from "@merit/rounds/domain";
 
 export const workspaceActivityInput = z.strictObject({
   workspaceSlug: workspaceSlugSchema,
@@ -18,6 +23,14 @@ export const workspaceActivityInput = z.strictObject({
     .optional(),
   limit: z.number().int().min(1).max(50).default(50),
 });
+
+/** Every action the owners of the feed's subjects record; interfaces label each one. */
+export type ActivityAction =
+  | RoundAuditAction
+  | ApplicationAuditAction
+  | ReviewAuditAction
+  | RecommendationAuditAction
+  | DecisionAuditAction;
 
 const activityRecordSchema = z.object({
   kind: z.enum(["application", "round"]),
