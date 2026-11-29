@@ -494,6 +494,28 @@ describe("application history comparison", () => {
     expect(screen.getByRole("button", { name: /Compare from/ })).toHaveTextContent("Version 2");
   });
 
+  it("keeps To on the current version when the person chooses only From", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <ApplicationHistory application={application(3)} history={[entry(1, 2), entry(2, 3)]} />,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+
+    await user.click(screen.getByRole("button", { name: /Compare from/ }));
+    await user.click(screen.getByRole("option", { name: "Version 1" }));
+    rerender(
+      <ApplicationHistory
+        application={application(4)}
+        history={[entry(1, 2), entry(2, 3), entry(3, 4)]}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Compare from/ })).toHaveTextContent("Version 1");
+    expect(screen.getByRole("button", { name: /Compare to/ })).toHaveTextContent(
+      "Version 4 (current)",
+    );
+  });
+
   it("does not offer a fabricated earlier version for records without history", () => {
     render(<ApplicationHistory application={application(3)} history={[]} />, {
       wrapper: GrantmakingMessagesProvider,

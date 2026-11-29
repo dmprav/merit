@@ -121,10 +121,12 @@ export const ApplicationHistory = ({
           items={fromItems}
           onSelectionChange={(key) => {
             const from = Number(key);
+            if (from < selection.to) {
+              setChosen({ ...chosen, from });
+              return;
+            }
             const to =
-              from < selection.to
-                ? selection.to
-                : (snapshots.find((snapshot) => snapshot.version > from)?.version ?? selection.to);
+              snapshots.find((snapshot) => snapshot.version > from)?.version ?? selection.to;
             setChosen({ from, to });
           }}
         />
