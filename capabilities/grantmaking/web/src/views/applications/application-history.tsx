@@ -56,13 +56,16 @@ export const ApplicationHistory = ({
   const snapshots = applicationHistorySnapshots(application, history);
   const last = snapshots.at(-1);
 
-  const [selection, setSelection] = useState(() => ({
+  // Only the person's explicit choices are state; the default follows the loaded snapshots.
+  const [chosen, setChosen] = useState<{ from?: number; to?: number }>({});
+  const selection = {
     from:
-      initialFromVersion !== undefined && initialFromVersion !== last?.version
+      chosen.from ??
+      (initialFromVersion !== undefined && initialFromVersion !== last?.version
         ? initialFromVersion
-        : (snapshots.at(-2)?.version ?? application.version),
-    to: last?.version ?? application.version,
-  }));
+        : (snapshots.at(-2)?.version ?? application.version)),
+    to: chosen.to ?? last?.version ?? application.version,
+  };
 
   const before = snapshots.find((snapshot) => snapshot.version === selection.from);
   const after = snapshots.find((snapshot) => snapshot.version === selection.to);
@@ -111,7 +114,7 @@ export const ApplicationHistory = ({
               from < selection.to
                 ? selection.to
                 : (snapshots.find((snapshot) => snapshot.version > from)?.version ?? selection.to);
-            setSelection({ from, to });
+            setChosen({ from, to });
           }}
         />
         <Select
@@ -126,7 +129,7 @@ export const ApplicationHistory = ({
               label: versionLabel(snapshot.version),
             }))}
           onSelectionChange={(key) =>
-            setSelection({ ...selection, to: materialVersionSchema.parse(Number(key)) })
+            setChosen({ ...chosen, to: materialVersionSchema.parse(Number(key)) })
           }
         />
       </div>
