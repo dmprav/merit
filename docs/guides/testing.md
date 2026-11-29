@@ -88,8 +88,8 @@ concurrency, transactions, and changes to verification policy.
 Business packages and selected foundation libraries, such as money and
 dates, require 100% line, branch, function, and statement coverage for their
 measured source areas: domain rules, public API formats, and selected encoding.
-The [coverage probe tests](../../tooling/verification/checks.test.ts) list each
-measured package and source area.
+The [coverage probe tests](../../tooling/verification/checks.test.ts) discover workspace
+packages and check each coverage configuration against the expected source areas.
 
 Run an affected package's full suite to check its coverage, for example:
 
@@ -116,7 +116,8 @@ executable file to each measured source area. They group probes by package, asse
 that all four thresholds remain at 100%, and run the package's normal test command
 once without caching. The command must fail for uncovered code and report every
 probe file with zero coverage. This checks the enforcement mechanism as well as
-the configured scope. The probe files and their reports are removed afterward.
+the configured scope. The applications probe also checks that both named history
+files appear in the report. The probe files and their reports are removed afterward.
 
 When coverage fails, inspect the uncovered behavior and add a focused test at the
 owning boundary. Failure injection is appropriate when it establishes a meaningful
@@ -229,9 +230,9 @@ Business integration tests live with the capability or foundation library they
 exercise. The application retains cross-capability, transport, identity-mode, demo,
 and email integration. Shared database support lives in `tooling/testing/database`, outside
 production exports and without a reverse dependency on capability test code.
-The application integration task discovers both groups, preserving one command for
-the complete persisted suite. Application suites separate demo seeding, workspace
-access, and MCP intake, contacts, and reviews. The
+Each owning package exposes a `test:integration` task for its suites. The
+application integration task discovers all suites, including shared database
+support. Application suites separate demo seeding, workspace access, and MCP intake, contacts, and reviews. The
 [MCP grant-work journey](../../app/tests/mcp-workflow.integration.ts) retains a
 representative complete flow; independent rules have their own setup and tests.
 The [round fixture](../../capabilities/rounds/business/tests/round-test.ts) supplies empty
