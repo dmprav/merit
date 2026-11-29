@@ -44,6 +44,10 @@ const administrators: Requirement = {
   values: ["owner", "administrator"],
 };
 const owner: Requirement = { attribute: "subject.administration", values: ["owner"] };
+const assessors: Requirement = {
+  attribute: "subject.role",
+  values: ["reviewer", "program_manager"],
+};
 const anotherMember: Requirement = {
   attribute: "subject.userId",
   differsFrom: "resource.userId",
@@ -63,9 +67,7 @@ const policies = {
       { attribute: "subject.role", values: ["member", "program_manager", "committee_reader"] },
     ],
   ],
-  assess_grants: [
-    [...workspace, { attribute: "subject.role", values: ["reviewer", "program_manager"] }],
-  ],
+  assess_grants: [[...workspace, assessors]],
   configure_assistant: [[...workspace, administrators]],
   manage_members: [[...workspace, administrators]],
   manage_administrators: [[...workspace, owner]],
@@ -73,7 +75,7 @@ const policies = {
   work_on_review: [
     [
       ...workspace,
-      { attribute: "subject.role", values: ["reviewer", "program_manager"] },
+      assessors,
       { attribute: "subject.userId", equals: "resource.reviewerUserId" },
       { attribute: "resource.reviewStatus", values: ["accepted", "submitted"] },
       { attribute: "resource.reviewMembershipCurrent", values: [true] },

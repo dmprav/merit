@@ -84,7 +84,11 @@ it("records team access for a member's team read and rechecks it after a role ch
     status: "ok",
     value: { members: [], nextCursor: null },
   });
-  expect((await catalog.list()).map((tool) => tool.name)).toContain("list_team_members");
+  const names = (await catalog.list()).map((tool) => tool.name);
+  expect(names).toContain("list_team_members");
+  expect(names).not.toContain("list_my_reviews");
+  expect(names).not.toContain("respond_to_review");
+  expect(await catalog.permits([{ kind: "reviewer" }])).toBe(false);
   const receipt = await catalog.read("list_team_members", {});
   expect(receipt.result.status).toBe("ok");
   expect(receipt.dependencies).toEqual([{ kind: "team" }]);
