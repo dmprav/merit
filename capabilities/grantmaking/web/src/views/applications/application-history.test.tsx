@@ -436,10 +436,39 @@ describe("application history comparison", () => {
 
     rerender(<ApplicationHistory application={application(3)} history={[correction, revision]} />);
 
-    expect(screen.getByRole("button", { name: /Compare from/ })).toHaveTextContent("Version 2");
+    const from = screen.getByRole("button", { name: /Compare from/ });
+    expect(from).toHaveTextContent("Version 2");
+    expect(from).not.toHaveTextContent("not available");
     expect(screen.getByRole("button", { name: /Compare to/ })).toHaveTextContent(
       "Version 3 (current)",
     );
+    expect(screen.getByRole("tab", { name: "Changes" })).toBeVisible();
+  });
+
+  it("compares from an unavailable reviewed basis once its history page loads", () => {
+    const { rerender } = render(
+      <ApplicationHistory
+        application={application(3)}
+        history={[entry(2, 3)]}
+        initialFromVersion={1}
+        hasMore
+      />,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+    expect(screen.queryByRole("tab", { name: "Changes" })).not.toBeInTheDocument();
+
+    rerender(
+      <ApplicationHistory
+        application={application(3)}
+        history={[entry(1, 2), entry(2, 3)]}
+        initialFromVersion={1}
+      />,
+    );
+
+    const from = screen.getByRole("button", { name: /Compare from/ });
+    expect(from).toHaveTextContent("Version 1");
+    expect(from).not.toHaveTextContent("not available");
+    expect(screen.getByRole("tab", { name: "Changes" })).toBeVisible();
   });
 
   it("keeps a chosen From version when later history pages load", async () => {
