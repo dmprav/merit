@@ -1,11 +1,13 @@
 import { defineConfig } from "vite-plus";
 import { configDefaults } from "vite-plus/test/config";
 
+import { packageIntegrationTask } from "../verification/package-integration-task";
 import { componentTestTimeout } from "./component-tests";
 
 export default defineConfig({
   run: {
     tasks: {
+      "test:integration": packageIntegrationTask("../../app"),
       test: "vp test",
       "test:browser": {
         command: "playwright test --config playwright.config.ts --project=desktop",

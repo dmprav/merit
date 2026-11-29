@@ -227,7 +227,7 @@ describe("ci-changes", () => {
     ).toEqual([]);
   });
 
-  test("routes agent, hook, and review-config changes to the tooling job", () => {
+  test("routes package configs, agent, hook, and review-config changes to the tooling job", () => {
     for (const files of [
       [".agents/hooks/guard-git.mjs"],
       [".agents/skills/build-feature/review.md"],
@@ -235,6 +235,8 @@ describe("ci-changes", () => {
       [".claude/agents/feature-reviewer.md"],
       [".greptile/files.json"],
       [".coderabbit.yaml"],
+      ["foundation/http/vite.config.ts"],
+      ["capabilities/decisions/web/vite.config.ts"],
     ]) {
       const result = classifyChangedFiles({
         eventName: "pull_request",

@@ -155,7 +155,9 @@ const STORYBOOK_PACKAGE = "@merit/storybook";
 const TOOLING_PATH_PREFIXES = ["tooling/", ".agents/", ".claude/", ".greptile/"];
 
 const isToolingFile = (file: string) =>
-  TOOLING_PATH_PREFIXES.some((prefix) => file.startsWith(prefix)) || file === ".coderabbit.yaml";
+  TOOLING_PATH_PREFIXES.some((prefix) => file.startsWith(prefix)) ||
+  file === ".coderabbit.yaml" ||
+  file.endsWith("/vite.config.ts");
 
 /** Which checks a change needs: none beyond the light ones, every check, or the affected areas. */
 type ChangeScope =

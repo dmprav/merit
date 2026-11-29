@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
@@ -337,29 +337,71 @@ export const suppressed = (value: string | null) => value!;
   );
 }, 30_000);
 
-it.each([
-  ["access", "capabilities/access", ["src/domain"]],
-  ["audit", "capabilities/audit/business", ["src/domain"]],
-  ["grantmaking", "capabilities/grantmaking/business", ["src/domain", "src/api", "src/examples"]],
-  ["rounds", "capabilities/rounds/business", ["src/domain", "src/api"]],
-  ["applications", "capabilities/applications/business", ["src/domain", "src/api"]],
-  ["recommendations", "capabilities/recommendations/business", ["src/domain", "src/api"]],
-  ["reviews", "capabilities/reviews/business", ["src/domain", "src/api"]],
-  ["organizations", "capabilities/organizations/business", ["src/domain", "src/api"]],
-  ["contacts", "capabilities/contacts/business", ["src/domain", "src/api"]],
-  ["storage", "foundation/storage", ["src"]],
-  ["workflows", "foundation/workflows", ["src"]],
-  ["money", "foundation/money", ["src"]],
-  ["dates", "foundation/dates", ["src"]],
-] as const)(
-  "%s rejects unimported executable source in every measured area",
-  async (name, packageDirectory, sourceAreas) => {
-    const loaded = await loadConfigFromFile(
-      { command: "serve", mode: "test" },
-      join(REPO_ROOT, packageDirectory, "vite.config.ts"),
-    );
+const workspaceListing = execFileSync("pnpm", ["list", "-r", "--depth=-1", "--json"], {
+  cwd: REPO_ROOT,
+  encoding: "utf8",
+});
+const workspacePackages = z
+  .array(z.object({ name: z.string(), path: z.string() }))
+  .parse(JSON.parse(workspaceListing))
+  .map(({ name, path }) => ({ name, dir: relative(REPO_ROOT, path) }))
+  .filter(({ dir }) => dir !== "");
+
+const measuredFoundations = new Set([
+  "foundation/crypto",
+  "foundation/dates",
+  "foundation/http",
+  "foundation/money",
+  "foundation/storage",
+  "foundation/telemetry",
+  "foundation/workflows",
+]);
+
+// Keep the expected measurement independent of the coverage config under test.
+const coverageProbeAreas = (dir: string) => {
+  if (measuredFoundations.has(dir)) {
+    return ["src"];
+  }
+  if (dir === "capabilities/access" || dir === "capabilities/audit/business") {
+    return ["src/domain"];
+  }
+  if (dir === "capabilities/grantmaking/business") {
+    return ["src/domain", "src/api", "src/examples"];
+  }
+  if (/^capabilities\/[^/]+\/business$/.test(dir)) {
+    return ["src/domain", "src/api"];
+  }
+  return [];
+};
+
+const packageConfig = async (dir: string) => {
+  const file = join(REPO_ROOT, dir, "vite.config.ts");
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  const loaded = await loadConfigFromFile({ command: "serve", mode: "test" }, file);
+  return loaded?.config;
+};
+
+const packagesWithProbeAreas = workspacePackages.map(({ name, dir }) => ({
+  name,
+  dir,
+  sourceAreas: coverageProbeAreas(dir),
+}));
+
+it.each(packagesWithProbeAreas.filter(({ sourceAreas }) => sourceAreas.length === 0))(
+  "$name has no coverage configuration outside the probed packages",
+  async ({ dir }) => {
+    expect((await packageConfig(dir))?.test?.coverage).toBeUndefined();
+  },
+);
+
+it.each(packagesWithProbeAreas.filter(({ sourceAreas }) => sourceAreas.length > 0))(
+  "$name rejects unimported executable source in every measured area",
+  async ({ name, dir: packageDirectory, sourceAreas }) => {
+    const config = await packageConfig(packageDirectory);
     // Batched probes must not mask a lowered threshold with more uncovered code.
-    expect(loaded?.config.test?.coverage?.thresholds).toEqual({
+    expect(config?.test?.coverage?.thresholds).toEqual({
       lines: 100,
       branches: 100,
       functions: 100,
@@ -386,7 +428,7 @@ it.each([
       const result = run([
         "run",
         "--no-cache",
-        `@merit/${name}#test`,
+        `${name}#test`,
         `--coverage.reportsDirectory=${reports}`,
       ]);
       const output = result.stdout + result.stderr;
@@ -405,6 +447,13 @@ it.each([
         readFileSync(join(reports, "coverage-summary.json"), "utf8"),
       );
 
+      if (name === "@merit/applications") {
+        for (const file of ["history-encoding.ts", "history-format.ts"]) {
+          expect(report).toHaveProperty([
+            join(REPO_ROOT, packageDirectory, "src/server/persistence", file),
+          ]);
+        }
+      }
       for (const source of sources) {
         expect(
           z.object({ [source]: uncovered }).safeParse(report).success,
@@ -593,23 +642,12 @@ it("requires tokens for spacing, corners, motion, layers, and icon sizes in shar
   expect(await rules(flagged.join("\n\n"), "foundation/ui/src/foundations/tokens.css")).toEqual([]);
 });
 
-it.each([
-  "applications",
-  "contacts",
-  "grantmaking",
-  "organizations",
-  "recommendations",
-  "reviews",
-  "rounds",
-])(
-  "%s keeps both test projects and package-local UI setup with the shared preset",
-  async (capability) => {
-    const loaded = await loadConfigFromFile(
-      { command: "serve", mode: "test" },
-      join(REPO_ROOT, `capabilities/${capability}/web/vite.config.ts`),
-    );
+it.each(workspacePackages.filter(({ dir }) => /^capabilities\/[^/]+\/web$/.test(dir)))(
+  "$name keeps both test projects and package-local UI setup with the shared preset",
+  async ({ dir }) => {
+    const config = await packageConfig(dir);
     const { workspaceUiSetup } = await import("../testing/web-config");
-    expect(loaded?.config).toMatchObject({
+    expect(config).toMatchObject({
       run: {
         tasks: {
           test: "vp test",
