@@ -101,7 +101,8 @@ can contain the complete submission. Budget details can be included in the text.
 The browser also accepts up to five submitted PDFs per material version, up to
 25 MB each. Choose unencrypted PDFs with at least one page and readable page
 dimensions throughout. A manager can attach them during creation or while editing
-a submission. The public demo offers a sample proposal, budget, and revised budget.
+a submission. If the page or metadata report exceeds the 2 MiB inspection limit,
+export a simpler copy and attach it again. The public demo offers a sample proposal, budget, and revised budget.
 Enter the applicant, amount, and answers manually. A PDF is optional and does
 not satisfy the answer requirement for readiness.
 

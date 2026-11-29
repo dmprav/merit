@@ -167,13 +167,16 @@ it("cancels a disconnected body and makes capacity available again", async () =>
   expect((await send(roundUpload, upload)).status).toBe(201);
 });
 
-it("reports a terminated inspector as unavailable and accepts the next upload", async () => {
+it.each([
+  ["terminated", "kill -KILL $$", 503],
+  ["over its output limit", "exec /bin/dd if=/dev/zero bs=1048576 count=3", 415],
+] as const)("recovers from an inspector %s", async (_reason, command, status) => {
   const { send, storage } = transport();
   const dir = await mkdtemp(join(tmpdir(), "merit-pdf-test-"));
   try {
-    await writeFile(join(dir, "pdfinfo"), "#!/bin/sh\nkill -KILL $$\n", { mode: 0o700 });
+    await writeFile(join(dir, "pdfinfo"), "#!/bin/sh\n" + command + "\n", { mode: 0o700 });
     vi.stubEnv("PATH", dir);
-    expect((await send(roundUpload, upload)).status).toBe(503);
+    expect((await send(roundUpload, upload)).status).toBe(status);
     expect(storage.writeFile).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllEnvs();

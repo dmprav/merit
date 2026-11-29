@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { reportError } from "@merit/telemetry/errors";
 
 // pdfinfo prints document-supplied metadata first, then its own page summary.
-// Inspect only the final summary, in the C locale, and request every MediaBox.
+// Inspect only the final summary, in the C locale, and check both the physical and visible area of every page.
 const hasReadablePages = (output: string) => {
   const summary = output.slice(output.lastIndexOf("\nPages:"));
   const count = /^\nPages:\s+(\d+)\nEncrypted:\s+no\n/u.exec(summary);
@@ -11,14 +11,15 @@ const hasReadablePages = (output: string) => {
     return false;
   }
 
-  let pages = 0;
-  const mediaBox = /^Page +(\d+) MediaBox: +(\S+) +(\S+) +(\S+) +(\S+)[ \t]*$/gmu;
-  for (const [, page, left, bottom, right, top] of summary.matchAll(mediaBox)) {
+  let mediaPages = 0;
+  let cropPages = 0;
+  const pageBox = /^Page +(\d+) (MediaBox|CropBox): +(\S+) +(\S+) +(\S+) +(\S+)[ \t]*$/gmu;
+  for (const [, page, box, left, bottom, right, top] of summary.matchAll(pageBox)) {
     const width = Number(right) - Number(left);
     const height = Number(top) - Number(bottom);
-    pages++;
+    const expectedPage = box === "MediaBox" ? ++mediaPages : ++cropPages;
     if (
-      Number(page) !== pages ||
+      Number(page) !== expectedPage ||
       !Number.isFinite(width) ||
       !Number.isFinite(height) ||
       width <= 0 ||
@@ -27,7 +28,7 @@ const hasReadablePages = (output: string) => {
       return false;
     }
   }
-  return pages > 0 && pages === Number(count[1]);
+  return mediaPages > 0 && mediaPages === Number(count[1]) && cropPages === mediaPages;
 };
 
 // Both launchers exec the inspector with an OS memory limit. SIGKILL on the
@@ -53,6 +54,12 @@ export const inspectSubmittedPdf = (bytes: Uint8Array, signal: AbortSignal) =>
           return resolve(
             !/^Syntax Error/mu.test(stderr) && hasReadablePages(stdout) ? "valid" : "invalid",
           );
+        }
+        if (error.code === 99 && /^Syntax Error: Invalid page count 0$/mu.test(stderr)) {
+          return resolve("invalid");
+        }
+        if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+          return resolve("invalid");
         }
         if (
           error.code === 1 &&
