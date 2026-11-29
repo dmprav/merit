@@ -218,6 +218,22 @@ while (true) {
   }
 }
 await workerHealth();
+// Readiness ignores the body, so a 413 here must come from the release proxy.
+const requestLimit = 26 * 1024 * 1024;
+const body = Buffer.alloc(requestLimit + 1);
+for (const bytes of [requestLimit, requestLimit + 1]) {
+  for (const payload of [body.subarray(0, bytes), new Blob([body.subarray(0, bytes)]).stream()]) {
+    const options = {
+      method: "POST",
+      body: payload,
+      duplex: "half",
+      signal: AbortSignal.timeout(15_000),
+    };
+    const response = await fetch(origin + "/_ready", options);
+    assert.equal(response.status, bytes <= requestLimit ? 204 : 413);
+    await response.arrayBuffer();
+  }
+}
 let requests = 0;
 let monitoring = true;
 const failures: string[] = [];

@@ -82,6 +82,12 @@ explicit trusted-proxy configuration. Verify HTTPS headers, streaming, and
 client-IP handling at that boundary. This rehearsal exercises deploys while the
 single host and its dependencies stay available.
 
+The release nginx buffers incoming requests and enforces the same 26 MiB
+body ceiling as the Node listener. PDF uploads, assistant commands, and MCP
+retain their smaller limits. Allow large intake submissions at the TLS ingress
+as well. The assistant route allows an hour between upstream reads for quiet
+conversation watches. Other proxied routes use the nginx default of 60 seconds.
+
 ## Build and preview
 
 To exercise the built application locally, start the Compose services, apply
