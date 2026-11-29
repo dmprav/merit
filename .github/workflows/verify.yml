@@ -265,6 +265,9 @@ jobs:
         with:
           download-build: "true"
 
+      - name: Install PDF inspection tools
+        run: command -v pdfinfo || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+
       - name: Run package unit and component tests
         env:
           TMPDIR: ${{ runner.temp }}
@@ -627,13 +630,17 @@ jobs:
           # installed workspace come from the runner, and Compose services stay on loopback.
           node_bin="$(dirname "$(node -p process.execPath)")"
           node_root="$(dirname "$node_bin")"
+          docker build -t merit-workspace-browser - <<EOF
+          FROM ${PLAYWRIGHT_IMAGE}
+          RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
+          EOF
           docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
             -e CI -e HOME="$RUNNER_TEMP/home" -e TMPDIR="$RUNNER_TEMP" \
             -e MERIT_CI_REPORT_DIR=/tmp/ci-reports \
             -e PATH="$GITHUB_WORKSPACE/node_modules/.bin:$node_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" \
             -v /tmp/ci-reports:/tmp/ci-reports -v "$node_root:$node_root:ro" \
-            -w "$GITHUB_WORKSPACE" "$PLAYWRIGHT_IMAGE" \
+            -w "$GITHUB_WORKSPACE" merit-workspace-browser \
             vp run --no-cache @merit/app#test:workspace:all --shard=${{ matrix.shard }}
 
       - name: Publish test summary

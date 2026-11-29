@@ -1,7 +1,7 @@
 export const intakeMessages = {
   pdfs: {
     title: "Submitted PDFs",
-    hint: "Up to five PDFs, 25 MB each.",
+    hint: "Up to five unencrypted PDFs, 25 MB each.",
     add: "Choose PDFs",
     addSample: "Choose a sample PDF",
     replace: "Replace",
@@ -10,7 +10,7 @@ export const intakeMessages = {
     removeNamed: "Remove {{name}}",
     uploading: "Attaching PDFs…",
     limit: "Each application version can have up to five PDFs. Remove a file to add another.",
-    invalid: "{{name}} could not be attached. Choose a PDF file.",
+    invalid: "{{name}} could not be attached. Try exporting a simpler, unencrypted PDF.",
     oversized: "{{name}} exceeds 25 MB. Choose a smaller PDF.",
     unavailable: "Could not attach {{name}}. Try again.",
     samples: {
