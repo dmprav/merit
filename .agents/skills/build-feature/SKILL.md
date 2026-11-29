@@ -174,8 +174,9 @@ keeping the description concise rather than pasting the approved brief:
 - **Why:** 1–2 sentences on the outcome and the issue link.
 - **What changed:** concise bullets for the resulting behavior, key departures,
   and the **precedents** reused (file/story paths for review).
-- **Follow-ups:** only unresolved findings or concrete friction that needs
-  action; omit when empty.
+- **Follow-ups:** links to [follow-up issues](../../../docs/guides/development.md#file-follow-ups-as-issues)
+  filed for unresolved findings or concrete friction, and open decisions for the
+  maintainer; omit when empty.
 
 Then add the [verification record](../../../docs/guides/verification.md#record-verification):
 the checks from the brief's **Verification** and their results, gaps, review

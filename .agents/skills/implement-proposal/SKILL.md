@@ -152,7 +152,9 @@ the PR description and verification record that the review was not independent.
      [queue.ts](../../../tooling/agents/queue.ts)).
    - **What changed:** 3–6 concise bullets covering resulting behavior and named
      precedents. Delete HTML template comments; do not paste logs or file lists.
-   - **Follow-ups:** include only concrete remaining items; omit when empty.
+   - **Follow-ups:** links to [follow-up issues](../../../docs/guides/development.md#file-follow-ups-as-issues)
+     filed for concrete remaining work with `"parent": { "type": "issue", "number": <issue-number> }`,
+     and open decisions as bullets; omit when empty.
 3. Open the pull request via REST (non-draft, because GitHub's
    `markPullRequestReadyForReview` is GraphQL-only and blocked in Claude Code
    cloud sessions; pushing the verification record in the next step cancels the

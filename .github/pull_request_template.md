@@ -18,5 +18,7 @@ not here. Leave out links that expire or are private, such as Actions runs. -->
 
 ## Follow-ups
 
-<!-- Brief bullets for concrete follow-up work or open decisions only. Omit this
+<!-- Links to follow-up issues filed for this pull request, and brief bullets for
+open decisions the maintainer must make. File follow-up work as issues, not
+bullets (docs/guides/development.md#file-follow-ups-as-issues). Omit this
 section if nothing needs follow-up. -->

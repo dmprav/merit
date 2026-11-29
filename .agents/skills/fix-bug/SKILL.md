@@ -66,8 +66,8 @@ Otherwise, or once the requester has settled it, finish
 step, prove the fix, and clean up.
 
 Before finishing, search for the same flawed pattern in neighboring code. Fix
-instances that share the root cause in this change; list others under
-**Follow-ups**.
+instances that share the root cause in this change; file others as
+[follow-up issues](../../../docs/guides/development.md#file-follow-ups-as-issues).
 
 ## 3. Review
 
@@ -94,7 +94,8 @@ draft pull request with the [repository template](../../../.github/pull_request_
 
 - **Why:** the problem in one sentence, and the issue link.
 - **What changed:** the root cause, the fix, and the intended-behavior source.
-- **Follow-ups:** other instances or related problems left out of scope.
+- **Follow-ups:** links to [follow-up issues](../../../docs/guides/development.md#file-follow-ups-as-issues)
+  filed for other instances or related problems left out of scope.
 
 Add the [verification record](../../../docs/guides/verification.md#record-verification)
 with the reproduction command, its failing result without the fix and passing
