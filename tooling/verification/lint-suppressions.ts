@@ -1,5 +1,7 @@
 import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
+import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
+
 const SUPPRESSION_COMMENT = /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+|$)(.*)$/s;
 
 // The Playwright rule accepts a literal true when conditional annotations are enabled.
@@ -88,5 +90,6 @@ export default definePlugin({
     "require-suppression-reason": requireSuppressionReason,
     "no-always-skipped-test": noAlwaysSkippedTest,
     "no-coverage-ignore": noCoverageIgnore,
+    "no-fixture-test-modifiers": noFixtureTestModifiers,
   },
 });

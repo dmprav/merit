@@ -146,7 +146,7 @@ export const lint = defineConfig({
         },
       },
       {
-        files: ["**/*.test.{ts,tsx}", "**/tests/**/*.integration.ts"],
+        files: ["**/*.test.{ts,tsx}", "**/*.integration.ts", "**/*.eval.ts"],
         plugins: ["unicorn", "typescript", "oxc", "vitest"],
         rules: {
           // Helpers and custom fixtures are valid assertion owners; mocks may infer their types.
@@ -156,6 +156,9 @@ export const lint = defineConfig({
           // The native rule misidentifies implicitly returned expect.poll chains.
           "vitest/require-awaited-expect-poll": "off",
           "vitest/no-focused-tests": "error",
+          "vitest/no-disabled-tests": "error",
+          "vitest/no-commented-out-tests": "error",
+          "merit/no-fixture-test-modifiers": "error",
           "vitest/valid-expect": ["error", { maxArgs: 2 }],
           "vitest/valid-describe-callback": "error",
           "vitest/no-identical-title": "error",

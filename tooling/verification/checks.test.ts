@@ -255,6 +255,45 @@ export const unsafe = <>
   );
 }, 30_000);
 
+it("checks disabled and commented tests in integration and eval suites", () => {
+  withSource(
+    "fixture.integration.ts",
+    `import { it } from "vite-plus/test";
+
+it.skip("disabled", () => {});
+// it("commented", () => {});
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+
+      expect(codes).toEqual(
+        expect.arrayContaining(["vitest(no-disabled-tests)", "vitest(no-commented-out-tests)"]),
+      );
+    },
+    "tooling/testing/database",
+  );
+  withSource(
+    "fixture.eval.ts",
+    `import { catalogTest as trial } from "../catalog-trial";
+
+const extended = trial.extend("extra", async () => 1);
+
+trial.only("focused", () => {});
+extended["skip"]("disabled", () => {});
+trial.skipIf(process.platform === "win32")("conditional", () => {});
+export const other = (trial: { skip(): void }) => trial.skip();
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
+
+      expect(codes.filter((code) => code === "merit(no-fixture-test-modifiers)")).toHaveLength(2);
+    },
+    "app/tests/evals/mcp",
+  );
+}, 30_000);
+
 it("accepts assertion messages and returned polling helpers while rejecting focused tests", () => {
   withSource(
     "assertions.test.ts",
