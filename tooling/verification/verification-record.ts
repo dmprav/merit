@@ -257,7 +257,7 @@ const CI_DEFERRAL =
 
 const VERIFIED_IN_CI = /(?:^|[.:;,] |\b(?:was|were) )verified in PR CI\b/iu;
 const CI_RUNS_CLAUSE =
-  /(?:^|[.:;,] |\band )(?:(?:PR )?CI|the pull request workflow) runs (.+?)(?=[.!?](?:\s|$)|$)/giu;
+  /(?:^|[.:;,] |\b(?:and|because|since) )(?:(?:PR )?CI|the pull request workflow) runs (.+?)(?=[.!?](?:\s|$)|$)/giu;
 const CHECK_REFERENCE =
   /^(?:`|(?:it|them|the|this|these|those)\b|(?:[\w-]+ )*(?:tests?|checks?|suites?)\b)/iu;
 const COVERAGE_LIMIT =

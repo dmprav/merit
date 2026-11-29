@@ -216,6 +216,7 @@ describe("verification record", () => {
     "Local smoke suite unavailable. CI runs smoke tests.",
     "PR CI runs all integration tests.",
     "PR CI runs all lint checks.",
+    "Browser checks are covered because PR CI runs all browser tests.",
     "The pull request workflow runs type checks.",
     "Skipped the other shards locally. CI runs them.",
     "The commit hook failed locally. CI runs `architecture` on a built tree.",
@@ -229,6 +230,7 @@ describe("verification record", () => {
 
   test.each([
     "CI does not run the macOS suite.",
+    "Unknown whether CI runs all browser tests.",
     "macOS suite: CI runs neither macOS nor Windows checks.",
     "PR CI runs none of the required integration tests.",
     "PR CI runs zero integration tests.",
