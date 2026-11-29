@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { OrganizationSubject } from "@merit/access";
 
-import { evaluateMemberChange, invitationProblem, revokesReviewAccess } from ".";
+import {
+  evaluateMemberChange,
+  grantsCommitteeReadership,
+  invitationProblem,
+  revokesReviewAccess,
+} from ".";
 
 const owner: OrganizationSubject = {
   userId: "owner",
@@ -78,18 +83,14 @@ describe("membership decisions", () => {
 });
 
 describe("committee readership in Team", () => {
-  const reader: OrganizationSubject = { ...manager, userId: "reader", role: "committee_reader" };
-  const keepReading = { administration: "administrator", role: "committee_reader" } as const;
-
-  it("keeps an existing committee reader's role", () => {
-    expect(evaluateMemberChange(owner, reader, keepReading)).toEqual({
-      status: "ok",
-      value: { access: keepReading, revokeIssuedInvitations: false },
-    });
-  });
-
-  it("does not grant committee readership to another member", () => {
-    expect(evaluateMemberChange(owner, manager, keepReading)).toEqual({ status: "invalid_input" });
+  it.each([
+    ["committee_reader", "committee_reader", false],
+    ["reviewer", "committee_reader", true],
+    ["member", "committee_reader", true],
+    ["committee_reader", "reviewer", false],
+    ["committee_reader", null, false],
+  ] as const)("changing %s to %s grants committee readership: %s", (before, after, expected) => {
+    expect(grantsCommitteeReadership(before, after)).toBe(expected);
   });
 });
 

@@ -25,18 +25,14 @@ export const revokesReviewAccess = (
   after !== "reviewer" &&
   after !== "program_manager";
 
-type MemberChange = Parameters<typeof evaluateMemberAccess>;
-
 /** Team keeps a committee reader's existing role but cannot grant it to anyone else. */
-export const evaluateMemberChange = (
-  actor: MemberChange[0],
-  target: MemberChange[1] & Pick<OrganizationSubject, "role">,
-  change: MemberChange[2],
-) => {
-  if (change?.role === "committee_reader" && target.role !== "committee_reader") {
-    return { status: "invalid_input" as const };
-  }
-  const decision = evaluateMemberAccess(actor, target, change);
+export const grantsCommitteeReadership = (
+  before: OrganizationSubject["role"],
+  after: OrganizationSubject["role"] | null,
+) => after === "committee_reader" && before !== "committee_reader";
+
+export const evaluateMemberChange = (...args: Parameters<typeof evaluateMemberAccess>) => {
+  const decision = evaluateMemberAccess(...args);
   if (decision.status !== "ok") {
     return decision;
   }
@@ -46,7 +42,7 @@ export const evaluateMemberChange = (
     value: {
       access: decision.value,
       revokeIssuedInvitations: revokesIssuedInvitations(
-        target.administration,
+        args[1].administration,
         decision.value?.administration ?? null,
       ),
     },

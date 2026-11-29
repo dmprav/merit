@@ -154,6 +154,12 @@ export const memberAccessValues = (member: Member): Access => ({
   role: member.role,
 });
 
+// A kept committee readership no longer applies once the member holds another role.
+const rebasedAccess = (value: Access, member: Member): Access =>
+  value.role === "committee_reader" && member.role !== "committee_reader"
+    ? { ...value, role: member.role }
+    : value;
+
 const matchesMemberAccess = (value: Access, member: Member) =>
   value.role === member.role && value.administration === memberAccessValues(member).administration;
 
@@ -260,7 +266,10 @@ const buildMemberEditor = ({
       if (saved && serverConflict) {
         updateAccess((current) => ({
           ...current,
-          [draftScopeKey]: { ...memberBaseline(team, member), value: saved.value },
+          [draftScopeKey]: {
+            ...memberBaseline(team, member),
+            value: rebasedAccess(saved.value, member),
+          },
         }));
       }
     },

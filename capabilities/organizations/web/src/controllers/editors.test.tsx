@@ -244,3 +244,40 @@ it("treats an unchanged committee reader draft as no change", () => {
 
   expect(result.current.hasMemberDraft(member)).toBe(false);
 });
+
+it("keeps a draft's other changes but not a committee readership the member no longer holds", () => {
+  const member = { ...teamFixture.members[1]!, role: "reviewer" as const };
+  const team = { ...teamFixture, members: [teamFixture.members[0]!, member] };
+  const key = `${team.organization.slug}/${member.userId}`;
+  let drafts: Record<string, unknown> = {
+    [key]: {
+      value: { administration: "none", role: "committee_reader" },
+      expectedMembershipId: member.membershipId,
+      expectedVersion: member.version - 1,
+      expectedInvitationIds: ["pending"],
+    },
+  };
+  vi.mocked(useDrafts).mockImplementation(() => ({
+    drafts,
+    ready: true,
+    status: "saved",
+    storageUnavailable: false,
+    conflicts: new Set(),
+    update: (change) => {
+      drafts = change(drafts);
+    },
+    resolveConflict: vi.fn(),
+  }));
+  const { result, rerender } = renderHook(() =>
+    useTeamEditors({ team, onInvite: vi.fn(), onChangeMember: vi.fn(), onClose: vi.fn() }),
+  );
+  expect(result.current.memberEditor(member).conflict).toBe(true);
+
+  act(() => result.current.memberEditor(member).onKeepDraft());
+  rerender();
+  expect(result.current.memberEditor(member).conflict).toBe(false);
+  expect(result.current.memberEditor(member).draft).toEqual({
+    administration: "none",
+    role: "reviewer",
+  });
+});

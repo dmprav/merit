@@ -153,3 +153,51 @@ it("shows and keeps a committee reader's role unless another role is chosen", as
   await user.click(screen.getByRole("button", { name: en.save }));
   expect(save).toHaveBeenLastCalledWith({ administration: "administrator", role: "reviewer" });
 });
+
+it("offers committee readership only to a member who holds it", async () => {
+  render(
+    <MessagesProvider messages={{ team: en }}>
+      <EditForm
+        member={{ ...teamFixture.members[1]!, role: "reviewer" }}
+        team={teamFixture}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+        onDiscard={vi.fn()}
+        onChange={vi.fn()}
+        conflict={false}
+      />
+    </MessagesProvider>,
+  );
+  await userEvent.setup().click(screen.getByRole("button", { name: /Grant-work access/ }));
+  const options = screen.getAllByRole("option");
+  expect(options).toHaveLength(3);
+  [en.program_manager, en.reviewer, en.member].forEach((label, index) =>
+    expect(options[index]).toHaveAccessibleName(new RegExp(`^${label} `)),
+  );
+});
+
+it("shows a conflicting draft's committee readership without offering it", async () => {
+  render(
+    <MessagesProvider messages={{ team: en }}>
+      <EditForm
+        member={{ ...teamFixture.members[1]!, administration: "none", role: "reviewer" }}
+        team={teamFixture}
+        draft={{ administration: "none", role: "committee_reader" }}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+        onDiscard={vi.fn()}
+        onChange={vi.fn()}
+        onKeepDraft={vi.fn()}
+        onLoadLatest={vi.fn()}
+        conflict
+      />
+    </MessagesProvider>,
+  );
+  const role = screen.getByRole("button", { name: /Grant-work access/ });
+  expect(role).toHaveTextContent(en.committee_reader);
+  await userEvent.setup().click(role);
+  expect(screen.getByRole("option", { name: /^Committee reader/ })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});

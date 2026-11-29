@@ -1141,6 +1141,45 @@ it("keeps a committee reader's role but does not grant it to another member", as
   expect(await team()).toEqual(before);
 });
 
+it("reports a conflict when keeping a committee reader's role after someone changed it", async () => {
+  await join("member", "none", "reviewer");
+  await database.client.query(
+    "UPDATE memberships SET role = 'committee_reader' WHERE user_id = $1",
+    ["member"],
+  );
+  const stale = await memberRequest("member");
+  expect(
+    await service().changeMember(
+      { userId: "owner" },
+      { ...stale, administration: "none", role: "reviewer" },
+    ),
+  ).toMatchObject({ status: "ok" });
+  const before = await team();
+  const events = (await database.client.query("SELECT * FROM audit_events ORDER BY id")).rows;
+
+  expect(
+    await service().changeMember(
+      { userId: "owner" },
+      { ...stale, administration: "administrator", role: "committee_reader" },
+    ),
+  ).toEqual({ status: "conflict" });
+  expect(
+    await service().changeMember(
+      { userId: "owner" },
+      {
+        ...(await memberRequest("member")),
+        expectedMembershipId: randomUUID(),
+        administration: "none",
+        role: "committee_reader",
+      },
+    ),
+  ).toEqual({ status: "conflict" });
+  expect(await team()).toEqual(before);
+  expect((await database.client.query("SELECT * FROM audit_events ORDER BY id")).rows).toEqual(
+    events,
+  );
+});
+
 it("lets an administrator invite a reviewer without granting grant or directory access", async () => {
   await join("admin", "administrator", "member");
   const invitation = await invite("recipient", "none", "reviewer", "admin");

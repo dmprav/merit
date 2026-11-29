@@ -54,12 +54,18 @@ const useAccessChoices = () => {
       { id: "administrator", label: t("administrator"), description: t("administrationHelp") },
     ] as const,
     roleItems,
-    // Team cannot grant committee readership, so offer it only to keep a member's current role.
-    memberRoleItems: (role: Member["role"]) =>
-      role === "committee_reader"
+    // Team cannot grant committee readership: it is selectable only as the member's current role,
+    // and a draft that still holds it after the role changed shows it unavailable.
+    memberRoleItems: (role: Member["role"], draftRole?: Access["role"]) =>
+      role === "committee_reader" || draftRole === "committee_reader"
         ? [
             ...roleItems,
-            { id: role, label: t("committee_reader"), description: t("committeeReaderHelp") },
+            {
+              id: "committee_reader" as const,
+              label: t("committee_reader"),
+              description: t("committeeReaderHelp"),
+              isDisabled: role !== "committee_reader",
+            },
           ]
         : roleItems,
   };
@@ -218,7 +224,7 @@ export const EditForm = ({
   conflict,
 }: EditFormProps) => {
   const { t, administrationItems, memberRoleItems } = useAccessChoices();
-  const roleItems = memberRoleItems(member.role);
+  const roleItems = memberRoleItems(member.role, draft?.role);
   const allowed = memberActions(team.subject, member);
 
   const [submitted, setSubmitted] = useState<Access>();

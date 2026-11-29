@@ -41,7 +41,7 @@ export const en = {
   reviewer: "Reviewer",
   reviewerHelp: "Can assess assigned applications only.",
   committee_reader: "Committee reader",
-  committeeReaderHelp: "Current role. It can’t be assigned to other members.",
+  committeeReaderHelp: "Can view the team, not grant work. Team can’t give this role to others.",
   unknownName: "Member",
   unknownEmail: "Email not recorded",
   you: "You",

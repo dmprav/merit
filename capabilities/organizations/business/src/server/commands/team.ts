@@ -5,7 +5,11 @@ import { type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 
 import type { memberInput, changeMemberInput, inviteMemberInput } from "../../api/commands";
-import { evaluateMemberChange, revokesReviewAccess } from "../../domain/index";
+import {
+  evaluateMemberChange,
+  grantsCommitteeReadership,
+  revokesReviewAccess,
+} from "../../domain/index";
 import type { Dependencies } from "../dependencies";
 import { recordOrganizationEvent } from "../persistence/commands/events";
 import type { Invitation } from "../persistence/commands/invitations";
@@ -220,6 +224,10 @@ export const changeMember = (
     }
     if (target.version !== input.expectedMembershipVersion) {
       fail("conflict");
+    }
+    // Checked after conflicts so a stale request to keep a changed role asks for a fresh review.
+    if (grantsCommitteeReadership(target.role, access?.role ?? null)) {
+      fail("invalid_input");
     }
     const revokedInvitationIds = revokeIssuedInvitations
       ? await revokeMemberInvitations(tx, target, input.expectedInvitationIds)

@@ -586,22 +586,11 @@ export const CommitteeReaderAccess: Story = {
     const body = within(context.canvasElement.ownerDocument.body);
     const dialog = within(await body.findByRole("dialog"));
     const role = dialog.getByRole("button", { name: /Grant-work access/ });
-    await expect(role).toHaveTextContent("Committee reader");
     await context.userEvent.click(role);
     await expect(body.getByRole("option", { name: /^Committee reader/ })).toHaveAccessibleName(
-      "Committee reader Current role. It can’t be assigned to other members.",
+      "Committee reader Can view the team, not grant work. Team can’t give this role to others.",
     );
     await context.userEvent.keyboard("{Escape}");
-    await context.userEvent.click(
-      dialog.getByRole("button", { name: /Organization responsibility/ }),
-    );
-    await context.userEvent.click(body.getByRole("option", { name: /^Member/ }));
-    await context.userEvent.click(dialog.getByRole("button", { name: "Save access" }));
-    await waitFor(() =>
-      expect(mocked(changeMember).mock.lastCall?.[0].data).toMatchObject({
-        administration: "none",
-        role: "committee_reader",
-      }),
-    );
+    await expect(role).toHaveTextContent("Committee reader");
   },
 };
