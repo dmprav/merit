@@ -35,7 +35,10 @@ export type WorkerActivityDependencies = {
   assistant: {
     /** False when no model is configured: nothing is started. */
     configured: boolean;
-    /** The privileged read of running conversations across workspaces, in pages by conversation ID. */
+    /**
+     * The privileged read of conversations a worker still has to drive, across workspaces, in pages
+     * by conversation ID: running ones, and stopped ones whose slow action holds a claim.
+     */
     running: (
       limit: number,
       after?: string,
@@ -75,7 +78,8 @@ const reconcileReviewerMessages = async ({
 };
 
 /**
- * Wake the workflow of every running conversation: signal the one that runs, start the one a
+ * Wake the workflow of every running conversation, and of every stopped one whose slow action
+ * still holds a claim that only a step can settle: signal the one that runs, start the one a
  * crash or an outage left without. It returns counts only; the workflow reads the rest from
  * Postgres under the owner's current access.
  */

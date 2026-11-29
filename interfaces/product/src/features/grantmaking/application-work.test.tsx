@@ -27,6 +27,7 @@ const dataFor = (id: string): ApplicationData => ({
   decision: { revision: 0, versions: [], save: vi.fn() },
   intake: null,
   reviews: null,
+  aiReview: null,
 });
 
 const wrapper = ({ children }: { children: ReactNode }) => (
