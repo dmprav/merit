@@ -393,6 +393,24 @@ describe("duplicate detection", () => {
       ]).duplicate,
     ).toBe(false);
 
+    // A follow-up is work its open parent issue left out, so the parent never matches it.
+    const parentIssue = {
+      number: 108,
+      title: "Consolidate repeated withdrawal assertions in reviews",
+      state: "OPEN" as const,
+      labels: ["agent:ready"],
+      body: '<!-- merit-proposal: {"paths":["capabilities/reviews/business/tests/reviewer.integration.ts"]} -->',
+    };
+    const { run: _run, ...followUp } = proposal;
+    expect(
+      findDuplicateProposal({ ...followUp, parent: { type: "issue", number: 108 } }, [parentIssue])
+        .duplicate,
+    ).toBe(false);
+    expect(
+      findDuplicateProposal({ ...followUp, parent: { type: "issue", number: 7 } }, [parentIssue])
+        .duplicate,
+    ).toBe(true);
+
     // Ordinary closed issues without wontfix/duplicate do not block re-filing.
     expect(
       findDuplicateProposal(proposal, [

@@ -303,8 +303,9 @@ const duplicateReason = (
   return null;
 };
 
+/** A follow-up is work its parent issue left out, so the still-open parent never duplicates it. */
 export const findDuplicateProposal = (
-  proposal: Pick<ProposalInput, "title" | "paths">,
+  proposal: Pick<ProposalInput, "title" | "paths" | "parent">,
   existingIssues: readonly ExistingIssueSummary[],
 ): DuplicateCheckResult => {
   const fingerprint: ProposalFingerprint = {
@@ -312,7 +313,10 @@ export const findDuplicateProposal = (
     titleTokens: tokenize(proposal.title),
     paths: new Set(proposal.paths.map(normalizeRepoPath)),
   };
-  for (const issue of existingIssues.filter(blocksMatchingProposals)) {
+  const parentIssue = proposal.parent?.type === "issue" ? proposal.parent.number : undefined;
+  for (const issue of existingIssues.filter(
+    (candidate) => candidate.number !== parentIssue && blocksMatchingProposals(candidate),
+  )) {
     const reason = duplicateReason(fingerprint, issue);
     if (reason !== null) {
       return { duplicate: true, matchedIssue: issue, reason };
