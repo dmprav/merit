@@ -300,7 +300,7 @@ test("a review label change reruns only the agent policy, loaded from the base r
   const lines = workflow.split(/\r?\n/).map((line) => line.replace(/#.*$/, "").trimEnd());
 
   expect(workflow).toContain(
-    "on:\n  pull_request:\n    types: [opened, synchronize, reopened, labeled, unlabeled]\n\n",
+    "on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited, labeled, unlabeled]\n\n",
   );
   expect(verify).not.toMatch(/\b(?:un)?labeled\b/);
 

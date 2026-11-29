@@ -1,11 +1,12 @@
 name: Agent Policy
 
-# The agent policy reads the review labels, so it runs on every head commit and again
+# The agent policy reads the review labels and the base, so it runs on every head commit,
+# when the pull request is edited (a base change), and again
 # on each label change, as its own `agent-policy` check. verify.yml's
 # verification-record job also runs it on code pushes.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 
 permissions: {}
 
