@@ -47,6 +47,11 @@ Capability web, product, and app Vitest configurations use
 configs retain their additional coverage paths and exclusions. The presets preserve
 package-relative test discovery, UI setup, compiler options, and coverage thresholds.
 
+The CI discovery test checks every tooling unit test against the files Vitest collects
+through the root verification tasks and the tooling packages. Foundation packages
+collect unit tests from both `src/` and `tests/`. App browser specs default to the
+workspace suite, with `*.demo.spec.ts` owned by the demo suite.
+
 When moving tooling, update its consumers, package exports, TypeScript inclusion,
 test discovery, and documentation links together. Keep all existing scenarios and
 browser projects discoverable, including the browser-fixture tests in

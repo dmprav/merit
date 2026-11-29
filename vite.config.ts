@@ -145,7 +145,7 @@ export default defineConfig({
       },
       "test:ci": {
         command:
-          "vp test tooling/verification/ci.test.ts tooling/verification/ci-changes.test.ts tooling/verification/ci-summary.test.ts tooling/verification/ci-browser-history.test.ts tooling/verification/verification-record.test.ts tooling/verification/agent-policy.test.ts tooling/verification/pr-review-packet.test.ts tooling/verification/schema-delta.test.ts tooling/verification/pr-screenshots.test.ts",
+          "vp test tooling/verification/ci tooling/verification/verification-record.test.ts tooling/verification/agent-policy.test.ts tooling/verification/pr-review-packet.test.ts tooling/verification/schema-delta.test.ts tooling/verification/pr-screenshots.test.ts",
         cache: false,
       },
       "ci:review-packet": {
@@ -190,18 +190,16 @@ export default defineConfig({
       "test:fallow": { command: "vp test tooling/verification/fallow.test.ts", cache: false },
       "test:architecture": {
         command:
-          "vp test tooling/verification/architecture/architecture.test.ts tooling/verification/architecture/capabilities.test.ts tooling/verification/architecture/mechanisms.test.ts",
+          "vp test tooling/verification/architecture/ --exclude=tooling/verification/architecture/typescript.test.ts",
         cache: false,
       },
       "test:checks": {
-        command:
-          "vp test tooling/verification/checks.test.ts tooling/scripts/reset-db.test.ts tooling/scripts/start-services.test.ts",
+        command: "vp test tooling/verification/checks.test.ts tooling/scripts/",
         cache: false,
       },
       "test:docs": { command: "vp test tooling/verification/docs.test.ts", cache: false },
       "test:design-system": {
-        command:
-          "vp test tooling/storybook/catalog.test.ts tooling/storybook/design-system/tokens.test.ts tooling/storybook/design-system/fonts.test.ts tooling/storybook/design-system/bundle.test.ts tooling/storybook/design-system/build.test.ts",
+        command: "vp test tooling/storybook/catalog.test.ts tooling/storybook/design-system/",
         cache: false,
       },
       "test:react-compiler": {

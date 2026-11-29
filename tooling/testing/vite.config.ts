@@ -1,4 +1,5 @@
 import { defineConfig } from "vite-plus";
+import { configDefaults } from "vite-plus/test/config";
 
 import { packageIntegrationTask } from "../verification/package-integration-task";
 import { componentTestTimeout } from "./component-tests";
@@ -26,7 +27,8 @@ export default defineConfig({
         test: {
           name: "node",
           environment: "node",
-          include: ["*.test.ts"],
+          include: ["**/*.test.{ts,tsx}"],
+          exclude: [...configDefaults.exclude, "ui/**"],
         },
       },
       {
@@ -36,7 +38,7 @@ export default defineConfig({
           environment: "jsdom",
           testTimeout: componentTestTimeout,
           environmentOptions: { jsdom: { url: "http://localhost:3000/" } },
-          include: ["ui/**/*.test.ts"],
+          include: ["ui/**/*.test.{ts,tsx}"],
           setupFiles: ["./ui/setup-workspace.ts"],
         },
       },

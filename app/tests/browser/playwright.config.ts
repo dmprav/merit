@@ -7,7 +7,7 @@ import { browserConfig } from "@merit/test-support/browser/config";
 import { appOrigin, appPort } from "./ports.ts";
 
 export default defineConfig(browserConfig, {
-  testMatch: "application.spec.ts",
+  testMatch: "**/*.demo.spec.ts",
   use: { baseURL: appOrigin },
   webServer: {
     command: `../node_modules/.bin/vp dev --port ${appPort}`,

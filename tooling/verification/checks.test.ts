@@ -661,7 +661,7 @@ it.each(workspacePackages.filter(({ dir }) => /^capabilities\/[^/]+\/web$/.test(
           {
             test: {
               name: "ui",
-              include: ["src/**/*.test.tsx"],
+              include: ["{src,tests}/**/*.test.tsx"],
               environment: "jsdom",
               environmentOptions: { jsdom: { url: "http://localhost:3000/" } },
               setupFiles: [workspaceUiSetup],

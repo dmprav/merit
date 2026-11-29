@@ -19,15 +19,15 @@ test("summarizes Playwright stats along with failed and flaky tests", () => {
       stats: { duration: 125_400, expected: 40, skipped: 1, unexpected: 1, flaky: 1 },
       suites: [
         {
-          title: "application.spec.ts",
-          file: "app/tests/browser/application.spec.ts",
+          title: "application.demo.spec.ts",
+          file: "app/tests/browser/application.demo.spec.ts",
           suites: [
             {
               title: "demo flow",
               specs: [
                 {
                   title: "creates a round",
-                  file: "app/tests/browser/application.spec.ts",
+                  file: "app/tests/browser/application.demo.spec.ts",
                   line: 42,
                   tests: [
                     {
@@ -46,7 +46,7 @@ test("summarizes Playwright stats along with failed and flaky tests", () => {
                 },
                 {
                   title: "reloads draft",
-                  file: "app/tests/browser/application.spec.ts",
+                  file: "app/tests/browser/application.demo.spec.ts",
                   line: 88,
                   tests: [
                     {
@@ -75,14 +75,14 @@ test("summarizes Playwright stats along with failed and flaky tests", () => {
     findings: [
       {
         kind: "failed",
-        title: "application.spec.ts › demo flow › creates a round [desktop]",
-        location: "app/tests/browser/application.spec.ts:42",
+        title: "application.demo.spec.ts › demo flow › creates a round [desktop]",
+        location: "app/tests/browser/application.demo.spec.ts:42",
         message: "Error: timed out waiting",
       },
       {
         kind: "flaky",
-        title: "application.spec.ts › demo flow › reloads draft [mobile]",
-        location: "app/tests/browser/application.spec.ts:88",
+        title: "application.demo.spec.ts › demo flow › reloads draft [mobile]",
+        location: "app/tests/browser/application.demo.spec.ts:88",
         message: "Timeout",
       },
     ],

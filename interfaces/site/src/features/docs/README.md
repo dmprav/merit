@@ -58,7 +58,7 @@ readable at every size and easier to maintain as the interface changes.
 
 Run `vp run test:browser:app` from the repository root after the
 [browser setup](../../../../../docs/guides/verification.md#verification). The
-[application suite](../../../../../app/tests/browser/application.spec.ts) checks documentation
+[application suite](../../../../../app/tests/browser/application.demo.spec.ts) checks documentation
 navigation and interactions. When changing a guide, check its topic links,
 section anchors, keyboard access, and narrow-screen layout. The topic navigation
 and article contents collapse independently. Check that consulting help from the
