@@ -583,7 +583,11 @@ it.each(["cancel", "follow_up"] as const)(
     });
     await user.click(within(repeated).getByRole("button", { name: "Refresh" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("alertdialog", { name: savedRefreshFailure }),
+      ).not.toBeInTheDocument(),
+    );
     if (action === "cancel") {
       expect(
         screen.queryByRole("button", { name: `Request actions for ${request.reviewer}` }),

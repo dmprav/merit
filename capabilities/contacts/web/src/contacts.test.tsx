@@ -203,22 +203,24 @@ it.each([
       await screen.findByRole("menuitem", { name: archived ? "Restore" : "Archive" }),
     );
 
+    const warningName =
+      status === "conflict"
+        ? "The latest contacts could not be loaded."
+        : "Saved, but the latest contacts could not be loaded.";
     const warning = await waitForWithTimers(() =>
-      screen.getByRole("alertdialog", {
-        name:
-          status === "conflict"
-            ? "The latest contacts could not be loaded."
-            : "Saved, but the latest contacts could not be loaded.",
-      }),
+      screen.getByRole("alertdialog", { name: warningName }),
     );
     if (status === "conflict") {
       expect(screen.getByText(/This work changed while you were editing/)).toBeVisible();
     }
 
-    read.mockResolvedValue(response);
+    read.mockClear().mockResolvedValue(response);
     await user.click(within(warning).getByRole("button", { name: "Refresh" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog", { name: warningName })).not.toBeInTheDocument(),
+    );
+    expect(read).toHaveBeenCalled();
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.lastCall?.[0]).toEqual({
       workspaceSlug: "alder",

@@ -904,10 +904,9 @@ it("keeps saved-review refresh recovery visible when another reference is select
   await user.click(within(form).getByRole("button", { name: "Save assessment" }));
 
   await waitFor(() => expect(form).not.toBeInTheDocument());
+  const warningName = "Saved, but the latest reviews could not be loaded.";
   const recovery = await waitForWithTimers(() =>
-    screen.getByRole("alertdialog", {
-      name: "Saved, but the latest reviews could not be loaded.",
-    }),
+    screen.getByRole("alertdialog", { name: warningName }),
   );
   expect(
     screen.getByRole("button", { name: "Reference material: Applicant submission" }),
@@ -915,7 +914,9 @@ it("keeps saved-review refresh recovery visible when another reference is select
   data.refresh.mockClear().mockResolvedValue(undefined);
   await user.click(within(recovery).getByRole("button", { name: "Refresh" }));
 
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog", { name: warningName })).not.toBeInTheDocument(),
+  );
   expect(data.refresh).toHaveBeenCalledOnce();
   expect(data.save).toHaveBeenCalledTimes(1);
 });

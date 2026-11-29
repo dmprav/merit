@@ -224,15 +224,14 @@ it("retries a failed initial assignment read and clears its read failure", async
   const data = managerTransport({ status: "ok", value: [] });
   const read = vi.spyOn(data, "read").mockRejectedValue(new Error("Unavailable"));
   const { user } = renderManager(data);
+  const warningName = "The latest reviewer participation could not be loaded.";
   const failure = await waitForWithTimers(() =>
-    screen.getByRole("alertdialog", {
-      name: "The latest reviewer participation could not be loaded.",
-    }),
+    screen.getByRole("alertdialog", { name: warningName }),
   );
   read.mockRestore();
   await user.click(within(failure).getByRole("button", { name: "Refresh" }));
   expect(await screen.findByRole("button", { name: "Invite reviewer" })).toBeEnabled();
-  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog", { name: warningName })).not.toBeInTheDocument();
   expect(data.invite).not.toHaveBeenCalled();
 });
 

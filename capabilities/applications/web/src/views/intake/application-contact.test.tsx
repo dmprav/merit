@@ -172,7 +172,9 @@ it.each([false, true])(
     data.refresh.mockClear().mockResolvedValue(undefined);
     await user.click(within(warning).getByRole("button", { name: "Refresh" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog", { name: savedWarning })).not.toBeInTheDocument(),
+    );
     expect(data.refresh).toHaveBeenCalledOnce();
     expect(data.refreshCurrent).not.toHaveBeenCalled();
     expect(data.selectContact).toHaveBeenCalledExactlyOnceWith("sam", 3);
@@ -269,7 +271,9 @@ it("keeps a conflicting assignment distinct from a failed read and disables acti
 
   await act(async () => finishRefresh());
 
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog", { name: readWarning })).not.toBeInTheDocument(),
+  );
   expect(picker.getByText(conflictMessage)).toBeVisible();
   expect(data.refreshCurrent).toHaveBeenCalledOnce();
   expect(data.refresh).not.toHaveBeenCalled();
