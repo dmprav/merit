@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Identity } from "@merit/auth";
@@ -94,7 +96,7 @@ describe("organization request adapters", () => {
       value: { ...alder, canOpenWorkspace: false },
     });
     expect(log).toHaveBeenCalled();
-    expect(String(log.mock.calls)).not.toContain("private database information");
+    expect(inspect(log.mock.calls, { depth: null })).not.toContain("private database information");
   });
 
   it("returns a safe unavailable response when the capability throws", async () => {
@@ -106,6 +108,6 @@ describe("organization request adapters", () => {
       status: "unavailable",
     });
     expect(log).toHaveBeenCalled();
-    expect(String(log.mock.calls)).not.toContain("private database information");
+    expect(inspect(log.mock.calls, { depth: null })).not.toContain("private database information");
   });
 });

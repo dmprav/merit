@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Identity } from "@merit/auth";
@@ -67,7 +69,9 @@ describe("administration context", () => {
         draftScope: "operator",
       });
       expect(log).toHaveBeenCalled();
-      expect(String(log.mock.calls)).not.toContain("private database information");
+      expect(inspect(log.mock.calls, { depth: null })).not.toContain(
+        "private database information",
+      );
     },
   );
 
@@ -82,6 +86,6 @@ describe("administration context", () => {
     expect(services.organizations.canAdminister).not.toHaveBeenCalled();
     expect(services.organizations.workspaces).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalled();
-    expect(String(log.mock.calls)).not.toContain("private identity information");
+    expect(inspect(log.mock.calls, { depth: null })).not.toContain("private identity information");
   });
 });
