@@ -1,5 +1,5 @@
 import { isBuiltin } from "node:module";
-import { dirname } from "node:path";
+import { dirname, resolve as resolvePath } from "node:path";
 
 import { ResolverFactory } from "unrs-resolver";
 
@@ -24,7 +24,15 @@ export const resolve = (source, file) => {
 
   const specifier = source.replace(/\?.*$/, "");
   const directory = dirname(file);
-  const resolved = typescript.resolveFileSync(file, specifier);
+  let resolved = typescript.resolveFileSync(file, specifier);
+  // The production launcher has a declaration for the entry Vite emits during the build.
+  if (
+    !resolved.path &&
+    source === "../dist/server/server.js" &&
+    file === resolvePath("app/scripts/serve.ts")
+  ) {
+    resolved = typescript.resolveFileSync(file, "./server-build.d.ts");
+  }
 
   // Aliases may resolve imports, but cannot replace a workspace package's public exports.
   if (
