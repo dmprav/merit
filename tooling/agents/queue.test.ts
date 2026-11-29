@@ -340,6 +340,8 @@ describe("queue arguments", () => {
     expect(parseQueueArgs(["sweep"])).toEqual({ command: "sweep", apply: false });
     expect(parseQueueArgs(["sweep", "--apply"])).toEqual({ command: "sweep", apply: true });
     expect(parseQueueArgs(["stale"])).toEqual({ command: "stale" });
+    expect(parseQueueArgs(["desk"])).toEqual({ command: "desk", apply: false });
+    expect(parseQueueArgs(["desk", "--apply"])).toEqual({ command: "desk", apply: true });
     expect(parseQueueArgs(["escalate", "221", "--reason", " CI is red "])).toEqual({
       command: "escalate",
       targetNumber: 221,
@@ -371,6 +373,7 @@ describe("queue arguments", () => {
     { args: ["take"], error: /Usage: queue\.ts take/ },
     { args: ["ready", "130"], error: /Unexpected argument/ },
     { args: ["stale", "--apply"], error: /Unknown option '--apply'/ },
+    { args: ["desk", "--aply"], error: /Unknown option '--aply'/ },
     { args: ["escalate", "221"], error: /Usage: queue\.ts escalate/ },
     { args: ["open-pr", "--title", "T", "--head", "b"], error: /Usage: queue\.ts open-pr/ },
     {
@@ -412,6 +415,10 @@ type FakeItem = {
   labels?: string[];
   isPullRequest?: boolean;
   comments?: IssueComment[];
+  createdAt?: string;
+  closedAt?: string | null;
+  /** When a pull request merged; GitHub reports it on the issue listing too. */
+  mergedAt?: string | null;
 };
 
 type FakePull = {
@@ -428,8 +435,19 @@ type FakePull = {
     completedAt?: string | null;
   }>;
   /** Reviews and replies come from the shared maintainer login unless they name another author. */
-  reviews?: Array<{ body: string; submittedAt: string | null; authorAssociation?: string }>;
-  reviewComments?: Array<{ body: string; createdAt: string; authorAssociation?: string }>;
+  reviews?: Array<{
+    body: string;
+    submittedAt: string | null;
+    authorAssociation?: string;
+    state?: string;
+    isBot?: boolean;
+  }>;
+  reviewComments?: Array<{
+    body: string;
+    createdAt: string;
+    authorAssociation?: string;
+    login?: string;
+  }>;
   /** Null stands for a listing GitHub cut short. */
   files?: string[] | null;
 };
@@ -458,6 +476,9 @@ const fakeRepository = (
     labels: [] as string[],
     isPullRequest: false,
     comments: [] as IssueComment[],
+    createdAt: hoursAgo(0),
+    closedAt: null as string | null,
+    mergedAt: null as string | null,
     ...entry,
   }));
 
@@ -491,6 +512,9 @@ const fakeRepository = (
     commentCount: entry.comments.length,
     isPullRequest: entry.isPullRequest,
     stateReason: entry.stateReason,
+    createdAt: entry.createdAt,
+    closedAt: entry.closedAt,
+    mergedAt: entry.mergedAt,
   });
 
   const client: Partial<GitHubRestClient> = {
@@ -536,13 +560,18 @@ const fakeRepository = (
         .map((entry) => client.getPull?.(entry.number) as ReturnType<GitHubRestClient["getPull"]>),
     listPullFiles: (number) => pull(number).files,
     listReviews: (number) =>
-      pull(number).reviews.map((review) => ({ authorAssociation: "OWNER", ...review })),
+      pull(number).reviews.map((review) => ({
+        authorAssociation: "OWNER",
+        state: "COMMENTED",
+        isBot: false,
+        ...review,
+      })),
     listReviewComments: (number) =>
       pull(number).reviewComments.map((comment, index) => ({
         id: index + 1,
         path: "a.ts",
         author_association: comment.authorAssociation ?? "OWNER",
-        user: { login: "someone" },
+        user: { login: comment.login ?? "someone" },
         body: comment.body,
         created_at: comment.createdAt,
       })),
@@ -573,6 +602,28 @@ const fakeRepository = (
     closeIssueAsNotPlanned: (number) => {
       writes.push(`close ${number} not_planned`);
       find(number).state = "closed";
+    },
+    createIssue: ({ title, body, labels }) => {
+      const number = Math.max(0, ...store.map((entry) => entry.number)) + 1;
+      writes.push(`create ${title} [${labels.join(",")}] ${body}`);
+      store.push({
+        number,
+        title,
+        body,
+        state: "open",
+        stateReason: null,
+        labels: [...labels],
+        isPullRequest: false,
+        comments: [],
+        createdAt: hoursAgo(0),
+        closedAt: null,
+        mergedAt: null,
+      });
+      return { number, url: `https://github.com/issues/${number}` };
+    },
+    updateIssueBody: (number, body) => {
+      writes.push(`body ${number} ${body}`);
+      find(number).body = body;
     },
   };
 
@@ -1725,6 +1776,9 @@ describe("openAgentPr", () => {
         labels,
         commentCount: comments.length,
         isPullRequest: false,
+        createdAt: hoursAgo(0),
+        closedAt: null,
+        mergedAt: null,
       }),
       listIssueComments: () => comments,
     };
@@ -2132,5 +2186,405 @@ describe("runQueueCommand", () => {
         2,
       ),
     );
+  });
+});
+
+describe("updateDesk", () => {
+  const DAY = 24 * HOUR;
+
+  const daysAgo = (days: number) => new Date(NOW - days * DAY).toISOString();
+
+  const STARTED = daysAgo(3);
+
+  const marker = (startedAt: string) => `<!-- merit-desk: {"pilotStartedAt":"${startedAt}"} -->`;
+
+  const desk = (number: number, body: string, extra: Partial<FakeItem> = {}): FakeItem => ({
+    number,
+    title: "Agent desk",
+    body,
+    labels: [AGENT_LABELS.desk],
+    createdAt: daysAgo(5),
+    ...extra,
+  });
+
+  const agentPr = (number: number, extra: Partial<FakeItem> = {}): FakeItem => ({
+    number,
+    title: `PR ${number}`,
+    body: `Closes #${number - 100}`,
+    isPullRequest: true,
+    labels: [AGENT_LABELS.pr, AGENT_LABELS.read],
+    createdAt: daysAgo(2),
+    ...extra,
+  });
+
+  const mergedPr = (number: number, extra: Partial<FakeItem> = {}): FakeItem =>
+    agentPr(number, { state: "closed", mergedAt: daysAgo(1), closedAt: daysAgo(1), ...extra });
+
+  const passing = (id = 1) => ({
+    checkRuns: [{ id, name: "verify", status: "completed", conclusion: "success" }],
+  });
+
+  const run = (
+    items: FakeItem[],
+    { apply = false, pulls = {} as Record<number, FakePull> } = {},
+  ) => {
+    const repository = fakeRepository(items, pulls);
+    const report = JSON.parse(
+      runQueueCommand(parseQueueArgs(["desk", ...(apply ? ["--apply"] : [])]), {
+        client: repository.client,
+        now: () => NOW,
+        readFile: () => "",
+        changedFiles: () => [],
+        warn: () => {},
+      }),
+    ) as {
+      applied: boolean;
+      pilotStartedAt: string;
+      needsAnswer: unknown[];
+      readyToMerge: { skim: unknown[]; read: unknown[] };
+      recentlyRejected: unknown[];
+      measures: Array<{ id: string; value: string; result: string }>;
+      unreadablePrs: unknown[];
+      duplicates: number[];
+      desk: { number: number | null; action: string };
+      pin?: string;
+      body: string;
+    };
+    return { ...repository, report };
+  };
+
+  const measure = (report: ReturnType<typeof run>["report"], id: string) =>
+    report.measures.find((entry) => entry.id === id);
+
+  test("reports a new desk without writing, then creates it with the pilot's start and a pin note", () => {
+    const dry = run([]);
+
+    expect(dry.report).toMatchObject({
+      applied: false,
+      pilotStartedAt: new Date(NOW).toISOString(),
+      desk: { number: null, action: "create" },
+    });
+    expect(dry.report).not.toHaveProperty("pin");
+    expect(dry.writes).toEqual([]);
+
+    const applied = run([], { apply: true });
+    expect(applied.report).toMatchObject({
+      desk: { number: 1, action: "create" },
+      pin: "pin this issue once in the GitHub UI",
+    });
+    expect(applied.writes).toEqual([`create Agent desk [agent:desk] ${applied.report.body}`]);
+    expect(applied.report.body).toContain(marker(new Date(NOW).toISOString()));
+    expect(isAgentAuthored(applied.report.body)).toBe(true);
+  });
+
+  test("says Nothing for every empty section", () => {
+    const { report } = run([desk(5, marker(STARTED))]);
+
+    expect(report.body.match(/^Nothing\.$/gm)).toHaveLength(4);
+  });
+
+  test("lists what needs the maintainer, with the latest escalation reason", () => {
+    const { report } = run([
+      desk(5, marker(STARTED)),
+      agentPr(121, {
+        labels: [AGENT_LABELS.pr, AGENT_LABELS.needsHuman],
+        comments: [
+          commentAgo(5, agentText("Escalating to human: first problem")),
+          commentAgo(3, "Maintainer chat."),
+          commentAgo(2, agentText("Escalating to human: CI is\nred")),
+        ],
+      }),
+      { number: 30, title: "Design it", labels: [AGENT_LABELS.design] },
+      { number: 31, title: "Propose it", labels: [AGENT_LABELS.proposed] },
+      { number: 32, title: "Closed", state: "closed", labels: [AGENT_LABELS.design] },
+      agentPr(122, { labels: [AGENT_LABELS.design] }),
+    ]);
+
+    expect(report.body).toContain(
+      [
+        "## Needs your answer",
+        "",
+        "- #30 Design it (design)",
+        "- #31 Propose it (proposed)",
+        "- #121 PR 121 (needs human: CI is red)",
+      ].join("\n"),
+    );
+  });
+
+  test("lists ready pull requests whose verify passed, split by review label", () => {
+    const { report } = run(
+      [
+        desk(5, marker(STARTED)),
+        agentPr(111, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
+        agentPr(112, { labels: [AGENT_LABELS.pr, AGENT_LABELS.read] }),
+        agentPr(113, { labels: [AGENT_LABELS.pr] }),
+        agentPr(114, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
+        agentPr(115, { labels: [AGENT_LABELS.pr, AGENT_LABELS.read, AGENT_LABELS.needsHuman] }),
+        agentPr(116, { labels: [AGENT_LABELS.pr, AGENT_LABELS.read] }),
+      ],
+      {
+        pulls: {
+          111: { headSha: "s111", ...passing() },
+          112: { headSha: "s112", ...passing() },
+          113: { headSha: "s113", ...passing() },
+          114: {
+            headSha: "s114",
+            checkRuns: [{ id: 1, name: "verify", status: "completed", conclusion: "failure" }],
+          },
+          115: { headSha: "s115", ...passing() },
+          116: {
+            headSha: "s116",
+            checkRuns: [{ id: 1, name: "verify", status: "in_progress", conclusion: null }],
+          },
+        },
+      },
+    );
+
+    expect(report.readyToMerge).toEqual({
+      skim: [{ number: 111, title: "PR 111" }],
+      read: [
+        { number: 112, title: "PR 112" },
+        { number: 113, title: "PR 113" },
+      ],
+    });
+  });
+
+  test("lists issues rejected in the last 14 days with their recorded reason", () => {
+    const rejected = (number: number, closedDaysAgo: number, extra: Partial<FakeItem> = {}) => ({
+      number,
+      title: `Rejected ${number}`,
+      state: "closed" as const,
+      stateReason: "not_planned",
+      closedAt: daysAgo(closedDaysAgo),
+      labels: [AGENT_LABELS.wontfix],
+      comments: [commentAgo(closedDaysAgo * 24, "Not worth it.")],
+      ...extra,
+    });
+
+    const { report } = run([
+      desk(5, marker(STARTED)),
+      rejected(40, 2),
+      rejected(41, 1),
+      rejected(42, 15),
+      rejected(43, 2, { stateReason: "completed" }),
+    ]);
+
+    expect(report.recentlyRejected).toEqual([
+      { number: 41, title: "Rejected 41", detail: "Not worth it." },
+      { number: 40, title: "Rejected 40", detail: "Not worth it." },
+    ]);
+  });
+
+  test("keeps the pilot's start when it rewrites the desk, and writes nothing when the body is unchanged", () => {
+    const first = run([desk(5, marker(STARTED))], { apply: true });
+
+    expect(first.report).toMatchObject({
+      pilotStartedAt: STARTED,
+      desk: { number: 5, action: "update" },
+    });
+    expect(first.writes).toEqual([`body 5 ${first.report.body}`]);
+    expect(first.report.body).toContain(marker(STARTED));
+
+    const second = run([desk(5, first.report.body)], { apply: true });
+    expect(second.report.desk).toEqual({ number: 5, action: "none" });
+    expect(second.writes).toEqual([]);
+  });
+
+  test.each([
+    { name: "missing", body: "Hand-written desk." },
+    { name: "corrupt", body: "<!-- merit-desk: {not json} -->" },
+    { name: "undated", body: '<!-- merit-desk: {"pilotStartedAt":"yesterday-ish"} -->' },
+  ])("falls back to the issue's creation time for a $name marker", ({ body }) => {
+    const { report } = run([desk(5, body, { createdAt: daysAgo(4) })], { apply: true });
+
+    expect(report.pilotStartedAt).toBe(daysAgo(4));
+    expect(report.body).toContain(marker(daysAgo(4)));
+  });
+
+  test("updates the lowest-numbered desk and reports the others", () => {
+    const { report, writes } = run(
+      [desk(9, marker(STARTED)), desk(5, marker(STARTED)), desk(7, marker(STARTED))],
+      { apply: true },
+    );
+
+    expect(report.duplicates).toEqual([7, 9]);
+    expect(writes).toEqual([`body 5 ${report.body}`]);
+  });
+
+  test("counts maintainer touches on agent pull requests opened since the pilot started", () => {
+    const { report } = run(
+      [
+        desk(5, marker(STARTED)),
+        // Untouched: only agent text, a bot, and an outside author.
+        mergedPr(101, {
+          labels: [AGENT_LABELS.pr, AGENT_LABELS.skim],
+          comments: [
+            commentAgo(20, agentText("Pushed a fix.")),
+            commentAgo(20, "Coverage report", { isBot: true }),
+            commentAgo(20, "Drive-by", { authorAssociation: "NONE" }),
+          ],
+        }),
+        // Touched by a comment, two reviews, a review comment, and a comment on its issue.
+        mergedPr(102, {
+          labels: [AGENT_LABELS.pr, AGENT_LABELS.skim],
+          comments: [commentAgo(20, "Please rename.")],
+        }),
+        mergedPr(103, { labels: [AGENT_LABELS.pr, AGENT_LABELS.read, AGENT_LABELS.badMerge] }),
+        // Opened before the pilot started.
+        mergedPr(104, { createdAt: daysAgo(4) }),
+        agentPr(105),
+        mergedPr(106, { mergedAt: null }),
+        { number: 1, title: "Issue 1" },
+        {
+          number: 2,
+          title: "Issue 2",
+          comments: [
+            commentAgo(60, "Before the PR."),
+            commentAgo(2, "Context from the maintainer."),
+          ],
+        },
+        { number: 3, title: "Issue 3" },
+      ],
+      {
+        pulls: {
+          102: {
+            reviews: [
+              { body: "", submittedAt: hoursAgo(10) },
+              { body: "Rename this.", submittedAt: hoursAgo(9) },
+              { body: "", state: "APPROVED", submittedAt: hoursAgo(8) },
+              { body: "A bot's review.", isBot: true, submittedAt: hoursAgo(7) },
+              { body: agentText("Reply."), submittedAt: hoursAgo(6) },
+              { body: "Still pending.", submittedAt: null },
+            ],
+            reviewComments: [
+              { body: "Nit.", createdAt: hoursAgo(5) },
+              { body: "A bot's nit.", createdAt: hoursAgo(5), login: "coderabbitai[bot]" },
+              { body: agentText("Done."), createdAt: hoursAgo(4) },
+            ],
+          },
+        },
+      },
+    );
+
+    expect(report.measures.map(({ id, value, result }) => ({ id, value, result }))).toEqual([
+      { id: "yield", value: "75% (3 merged of 4 closed; 1 open)", result: "pass" },
+      { id: "touches-skim", value: "2.5 (2 merged)", result: "fail" },
+      { id: "touches-read", value: "0 (1 merged)", result: "pass" },
+      { id: "substance", value: "60% (3 agent:read of 5 opened)", result: "pass" },
+      { id: "bad-merges", value: "1 of 3 merged", result: "fail" },
+      {
+        id: "auto-merge-gate",
+        value: "50% (1 of 2 merged agent:skim, untouched)",
+        result: "not enough data",
+      },
+    ]);
+    expect(report.body).toContain("Pilot started");
+    expect(report.body).toContain("day 4 of 7.");
+    expect(report.body).not.toContain("auto-merge gate passed");
+  });
+
+  test.each([
+    { untouched: 10, total: 10, passes: true },
+    { untouched: 9, total: 10, passes: true },
+    { untouched: 8, total: 10, passes: false },
+    { untouched: 9, total: 9, passes: false },
+  ])(
+    "judges the auto-merge gate on $untouched untouched of $total merged skim PRs",
+    ({ untouched, total, passes }) => {
+      const skim = Array.from({ length: total }, (_, index) =>
+        mergedPr(201 + index, {
+          body: "",
+          labels: [AGENT_LABELS.pr, AGENT_LABELS.skim],
+          comments: index < untouched ? [] : [commentAgo(20, "Fix this.")],
+        }),
+      );
+      const { report } = run([desk(5, marker(STARTED)), ...skim]);
+
+      expect(measure(report, "auto-merge-gate")?.result).toBe(
+        total < 10 ? "not enough data" : passes ? "pass" : "fail",
+      );
+      expect(
+        report.body.includes("Tier 1 auto-merge gate passed: enable it per decision 0017"),
+      ).toBe(passes && total >= 10);
+    },
+  );
+
+  test("lists an item it cannot read instead of failing the desk", () => {
+    const { client } = fakeRepository([
+      desk(5, marker(STARTED)),
+      agentPr(121, { labels: [AGENT_LABELS.pr, AGENT_LABELS.needsHuman] }),
+      { number: 30, title: "Design it", labels: [AGENT_LABELS.design] },
+      mergedPr(101, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
+    ]);
+    const failing = guarded({
+      ...client,
+      listIssueComments: (number) => {
+        if (number === 121) {
+          throw new Error("comments are gone");
+        }
+        return client.listIssueComments(number);
+      },
+      listReviews: () => {
+        throw new Error("reviews are gone");
+      },
+    });
+
+    const report = JSON.parse(
+      runQueueCommand(parseQueueArgs(["desk"]), {
+        client: failing,
+        now: () => NOW,
+        readFile: () => "",
+        changedFiles: () => [],
+        warn: () => {},
+      }),
+    ) as { body: string; unreadablePrs: unknown[] };
+
+    expect(report.body).toContain(
+      "- #30 Design it (design)\n- #121 (could not read: comments are gone)",
+    );
+    expect(report.body).toContain("- #101 (could not read: reviews are gone)");
+    expect(report.unreadablePrs).toEqual([
+      { number: 101, title: "PR 101", error: "reviews are gone" },
+    ]);
+    expect(report.body).toContain("no merged agent:skim PRs yet");
+  });
+
+  test("fails when the desk itself cannot be listed or written", () => {
+    const { client } = fakeRepository([desk(5, "old")]);
+
+    const deps = (api: GitHubRestClient) => ({
+      client: api,
+      now: () => NOW,
+      readFile: () => "",
+      changedFiles: () => [],
+      warn: () => {},
+    });
+
+    expect(() =>
+      runQueueCommand(
+        parseQueueArgs(["desk"]),
+        deps(
+          guarded({
+            ...client,
+            listOpenIssues: () => {
+              throw new Error("HTTP 502");
+            },
+          }),
+        ),
+      ),
+    ).toThrow("HTTP 502");
+    expect(() =>
+      runQueueCommand(
+        parseQueueArgs(["desk", "--apply"]),
+        deps(
+          guarded({
+            ...client,
+            updateIssueBody: () => {
+              throw new Error("HTTP 403");
+            },
+          }),
+        ),
+      ),
+    ).toThrow("HTTP 403");
   });
 });

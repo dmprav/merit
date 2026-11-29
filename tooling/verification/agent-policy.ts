@@ -30,6 +30,10 @@ export const AGENT_LABELS = {
   /** Work the autonomous workflow has handed to a maintainer. */
   needsHuman: "agent:needs-human",
   maintenance: "type:maintenance",
+  /** The one standing issue the check rewrites to list what needs the maintainer. */
+  desk: "agent:desk",
+  /** A merged agent pull request the maintainer reverted or had to fix; the maintainer applies it. */
+  badMerge: "agent:bad-merge",
   wontfix: "wontfix",
   duplicate: "duplicate",
 } as const;
