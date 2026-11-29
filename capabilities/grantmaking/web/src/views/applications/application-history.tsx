@@ -44,6 +44,22 @@ const HistoryFrame = ({ label, children }: { label: string; children: ReactNode 
   </section>
 );
 
+type VersionPair = { from: number; to: number };
+
+/** Compares the latest loaded pair, or the reviewed basis with the latest when one is given. */
+const defaultVersionPair = (
+  snapshots: readonly HistorySnapshot[],
+  currentVersion: number,
+  initialFromVersion: number | undefined,
+): VersionPair => {
+  const to = snapshots.at(-1)?.version ?? currentVersion;
+  const from =
+    initialFromVersion !== undefined && initialFromVersion !== to
+      ? initialFromVersion
+      : (snapshots.at(-2)?.version ?? currentVersion);
+  return { from, to };
+};
+
 /** Key by application and requested basis when opening a different review's comparison. */
 export const ApplicationHistory = ({
   application,
@@ -54,17 +70,12 @@ export const ApplicationHistory = ({
   const { t } = useTranslation(["fundingRounds", "common"]);
   const missing = hasMore ? missingHistoryMessages.partial : missingHistoryMessages.complete;
   const snapshots = applicationHistorySnapshots(application, history);
-  const last = snapshots.at(-1);
 
   // Only the person's explicit choices are state; the default follows the loaded snapshots.
-  const [chosen, setChosen] = useState<{ from?: number; to?: number }>({});
+  const [chosen, setChosen] = useState<Partial<VersionPair>>({});
   const selection = {
-    from:
-      chosen.from ??
-      (initialFromVersion !== undefined && initialFromVersion !== last?.version
-        ? initialFromVersion
-        : (snapshots.at(-2)?.version ?? application.version)),
-    to: chosen.to ?? last?.version ?? application.version,
+    ...defaultVersionPair(snapshots, application.version, initialFromVersion),
+    ...chosen,
   };
 
   const before = snapshots.find((snapshot) => snapshot.version === selection.from);
