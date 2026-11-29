@@ -94,7 +94,8 @@ test("new tests are discovered by their owning suites", ({ onTestFinished }) => 
   const integration = write("foundation/db/tests/example.integration.ts");
   const unit = write("foundation/forms/src/example.test.ts");
   const nested = write("tooling/testing/database/example.test.ts");
-  const ui = write("tooling/testing/ui/example.test.ts");
+  const nodeTsx = write("tooling/testing/browser/example.test.tsx");
+  const ui = write("tooling/testing/ui/nested/example.test.tsx");
   const browser = join(fixture, "app/tests/browser");
   const spec = 'import { test } from "@playwright/test"; test("probe", () => {});';
   write("app/tests/browser/example.spec.ts", spec);
@@ -113,7 +114,9 @@ test("new tests are discovered by their owning suites", ({ onTestFinished }) => 
 
   expect(collect("app", "vitest.integration.config.ts")).toEqual([integration]);
   expect(collect("foundation/forms", "vite.config.ts")).toEqual([unit]);
-  expect(collect("tooling/testing", "vite.config.ts", "--project=node")).toEqual([nested]);
+  expect(collect("tooling/testing", "vite.config.ts", "--project=node").sort()).toEqual(
+    [nodeTsx, nested].sort(),
+  );
   expect(collect("tooling/testing", "vite.config.ts", "--project=ui")).toEqual([ui]);
 
   // Playwright resolves testDir relative to its entry config. Load the real suites from the fixture.
