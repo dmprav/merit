@@ -295,14 +295,16 @@ test("record, complete, recommend, and revise an application without a budget", 
   await expect(page.getByRole("link", { name: "Weekly meals", exact: true })).toBeVisible();
 });
 
-test("create and continue preparing a round and application", async ({ page }, testInfo) => {
-  const title = `Community grants ${testInfo.project.name === "desktop" ? "2027" : "2028"}`;
+test("resumes round creation with the selected committee date @cross-browser", async ({
+  page,
+}, testInfo) => {
+  const title = "Neighbourhood grants";
   await page.goto("/app/alder/rounds");
 
   await expect(page.getByRole("main")).toBeFocused();
 
   await page.getByRole("button", { name: "Create funding round", exact: true }).click();
-  let dialog = page.getByRole("dialog", { name: "Create funding round" });
+  const dialog = page.getByRole("dialog", { name: "Create funding round" });
 
   await expect(dialog.getByRole("textbox", { name: "Round name" })).toBeFocused();
   await expect(dialog.getByText("Purpose", { exact: true })).toBeVisible();
@@ -350,6 +352,7 @@ test("create and continue preparing a round and application", async ({ page }, t
     "Support neighbourhood projects that bring people together.",
   );
   await expect(dialog.getByRole("textbox", { name: "Budget" })).toHaveValue("50000.00");
+  await expect(dialog.getByLabel("Committee date", { exact: true })).toHaveValue("2027-03-15");
 
   await dialog.screenshot({ path: testInfo.outputPath("round-creation.png") });
   await dialog.getByRole("textbox", { name: "Purpose" }).fill("Long grant evidence. ".repeat(400));
@@ -361,8 +364,7 @@ test("create and continue preparing a round and application", async ({ page }, t
   await dialog
     .getByRole("textbox", { name: "Purpose" })
     .fill("Support neighbourhood projects that bring people together.");
-  if (testInfo.project.name === "mobile") {
-    const viewport = page.viewportSize()!;
+  if (testInfo.project.use.isMobile) {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.screenshot({
       path: testInfo.outputPath("round-creation-narrow.png"),
@@ -375,8 +377,6 @@ test("create and continue preparing a round and application", async ({ page }, t
     await expect(
       dialog.getByRole("button", { name: "Create funding round", exact: true }),
     ).toBeInViewport();
-
-    await page.setViewportSize(viewport);
   }
   await dialog.getByRole("textbox", { name: "Round name" }).focus();
   await page.keyboard.press("Control+Enter");
@@ -391,10 +391,21 @@ test("create and continue preparing a round and application", async ({ page }, t
     page.getByText("Support neighbourhood projects that bring people together.", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("definition").filter({ hasText: "€50,000" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Edit committee date: 15 March 2027" }),
+  ).toBeVisible();
+});
 
+test("creates an application and continues preparing its saved material", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/app/alder/rounds");
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
+  await expect(page.getByRole("main")).toBeFocused();
   await page.getByRole("tab", { name: /Applications/ }).click();
   await page.getByRole("button", { name: "Add application", exact: true }).click();
-  dialog = page.getByRole("dialog", { name: "Add application" });
+  const dialog = page.getByRole("dialog", { name: "Add application" });
 
   await expect(dialog.getByRole("textbox", { name: "Project title" })).toBeFocused();
   await expect(dialog.getByText("Submitted material", { exact: true })).toBeVisible();
