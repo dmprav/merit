@@ -4,7 +4,7 @@ const fixtureMethods = new Set(["extend", "each", "for", "runIf", "skipIf"]);
 const fixtureModifiers = new Set(["concurrent", "sequential", "fails"]);
 
 const commentedCall =
-  /^\s*\*?\s*([$\w]+)(?:\.(?:only|skip|concurrent|sequential|fails|each|for|runIf|skipIf))*\s*\((?:.*[(){},;])?\s*$/m;
+  /^\s*\*?\s*([$\w]+)(?:\.(?:only|skip|concurrent|sequential|fails|each|for|runIf|skipIf))*\s*\((?:.*[[\](){},;])?\s*$/gm;
 
 // Comments have no identifier reference. Resolve both live and commented calls
 // against the binding in scope so an unrelated, shadowing name stays valid.
@@ -79,13 +79,12 @@ export const noFixtureTestModifiers = defineRule({
       Program(program) {
         const source = context.sourceCode;
         for (const comment of source.getAllComments()) {
-          const name = commentedCall.exec(comment.value)?.[1];
-          if (!name) {
-            continue;
-          }
-          const node = source.getNodeByRangeIndex(comment.range[0]) ?? program;
-          if (isFixtureBinding(source, node, name)) {
-            context.report({ loc: comment.loc, messageId: "commented" });
+          for (const match of comment.value.matchAll(commentedCall)) {
+            const node = source.getNodeByRangeIndex(comment.range[0]) ?? program;
+            if (match[1] && isFixtureBinding(source, node, match[1])) {
+              context.report({ loc: comment.loc, messageId: "commented" });
+              break;
+            }
           }
         }
       },

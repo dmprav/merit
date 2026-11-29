@@ -287,6 +287,12 @@ trial.only("focused", () => {});
 extended["skip"]("disabled", () => {});
 local.only("locally focused", () => {});
 // trial("removed", () => {});
+// trial.each([
+//   "item",
+// ])("removed parameterized case", () => {});
+/* helper("setup", () => {});
+ * trial("removed block case", () => {});
+ */
 // Call trial("some title", ...) when using catalog fixtures.
 // trial("title") registers a catalog test.
 export const example = '// trial("example", () => {});';
@@ -300,7 +306,7 @@ export const other = (trial: { skip(): void }) => {
       const result = run(["lint", "--format", "json", path]);
       const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
 
-      expect(codes.filter((code) => code === "merit(no-fixture-test-modifiers)")).toHaveLength(4);
+      expect(codes.filter((code) => code === "merit(no-fixture-test-modifiers)")).toHaveLength(6);
     },
     "app/tests/evals/mcp",
   );
