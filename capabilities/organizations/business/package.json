@@ -17,7 +17,9 @@
     "./server/assistant": "./src/server/assistant.ts",
     "./server/workflow": "./src/server/organization-invitation.workflow.ts",
     "./server/testing": "./src/server/testing.ts",
-    "./server/demo": "./src/server/demo.ts"
+    "./server/demo": "./src/server/demo.ts",
+    "./provider-admission": "./src/server/provider-admission.ts",
+    "./provider-admission-schema": "./src/server/persistence/provider-admission-schema.ts"
   },
   "dependencies": {
     "@merit/access": "workspace:*",
