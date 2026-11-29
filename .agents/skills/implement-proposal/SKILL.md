@@ -145,9 +145,9 @@ the PR description and verification record that the review was not independent.
      it).
    - **What changed:** 3–6 concise bullets covering resulting behavior and named
      precedents. Delete HTML template comments; do not paste logs or file lists.
-   - **Follow-ups:** include only concrete remaining items; omit when empty. File
-     each as an issue as the work session describes; this section does not replace
-     that.
+   - **Follow-ups:** open decisions for the maintainer only; omit when empty.
+     File remaining work as [follow-up issues](../../../docs/guides/development.md#file-follow-ups-as-issues)
+     once the pull request exists, as the work session describes.
 3. Confirm the session still owns the issue before opening anything: run
    `vpx tooling/agents/queue.ts issue <issue-number>` again, and if its
    `dispatchedAt` is not the one in the prompt (step 1.1), or the issue is closed or

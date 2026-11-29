@@ -195,8 +195,9 @@ state transitions, permission rules, and tradeoffs you chose belong in the pull
 request description, which reviewers read and the squash commit keeps. A check you left to CI is not a
 gap: CI reports its result, and listing it hides the checks nobody ran. The
 `verification-record` job warns about gap entries that leave a check to CI.
-Record facts about this change in the past tense. Advice for future work belongs in the pull request's
-**Follow-ups**, where it can become an issue or a guide change.
+Record facts about this change in the past tense. Future work becomes a
+[follow-up issue](development.md#file-follow-ups-as-issues) linked from the pull
+request's **Follow-ups**, or a guide change.
 
 The [Review Packet workflow](../../.github/workflows/review-packet.yml) posts one
 sticky comment on same-repo pull requests with what neither the description nor
