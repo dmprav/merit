@@ -1,5 +1,6 @@
 import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
+import { hasCoverageIgnoreDirective } from "./coverage.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
 
 const SUPPRESSION_COMMENT = /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+|$)(.*)$/s;
@@ -59,9 +60,6 @@ const requireSuppressionReason = defineRule({
   },
 });
 
-const COVERAGE_IGNORE_COMMENT =
-  /^\s*\*?\s*(?:v8|istanbul|c8|node:coverage)\s+ignore\s+(?:next|if|else|file|start|stop)\b/u;
-
 const noCoverageIgnore = defineRule({
   meta: {
     type: "problem",
@@ -75,7 +73,7 @@ const noCoverageIgnore = defineRule({
     return {
       Program() {
         for (const comment of context.sourceCode.getAllComments()) {
-          if (COVERAGE_IGNORE_COMMENT.test(comment.value)) {
+          if (hasCoverageIgnoreDirective(comment.value)) {
             context.report({ loc: comment.loc, messageId: "coverageIgnore" });
           }
         }

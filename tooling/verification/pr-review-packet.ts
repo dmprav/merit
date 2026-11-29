@@ -11,6 +11,7 @@ import { runGit } from "../git.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { findProtectedPaths } from "./agent-policy.ts";
 import { classifyChangedPaths, type MatchedMechanism } from "./architecture/mechanisms.ts";
+import { hasCoverageIgnoreDirective } from "./coverage.ts";
 import {
   prScreenshotManifestSchema,
   type AffectedStoryFiles,
@@ -214,9 +215,6 @@ const SUPPRESSION_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
   { label: "fallow-ignore", regex: /\bfallow-ignore\b/u },
   { label: "thresholdOverrides", regex: /"thresholdOverrides"/u },
 ];
-
-const COVERAGE_IGNORE_LINE =
-  /(?:\/\/|\/\*+|^\s*\*?)\s*(?:v8|istanbul|c8|node:coverage)\s+ignore\s+(?:next|if|else|file|start|stop)\b/u;
 
 // A diff line can contain a quoted example of a directive, including in a lint regression fixture.
 const QUOTED_STRING = /(["'`])(?:\\.|(?!\1)[^\\])*\1/gu;
@@ -437,7 +435,7 @@ const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
     }
     const location = `${entry.path}:${entry.line}`;
     const code = entry.text.replaceAll(QUOTED_STRING, '""');
-    if (isCodePath(entry.path) && COVERAGE_IGNORE_LINE.test(code)) {
+    if (isCodePath(entry.path) && code.split(/\/[*/]+/u).some(hasCoverageIgnoreDirective)) {
       suppressions.push(`coverage ignore at ${location}`);
     }
     if (isTestPath(entry.path)) {

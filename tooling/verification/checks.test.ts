@@ -330,18 +330,21 @@ it("rejects coverage ignore directives in comments", () => {
       "export const third = 3;",
       "/* node:coverage ignore file */",
       "export const fourth = 4;",
+      "/* @preserve v8 ignore start */",
+      "/* Kept for test coverage:",
+      " * c8 ignore stop */",
     ].join("\n"),
     (path) => {
       const result = run(["lint", "--format", "json", path]);
       const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
       expect(diagnostics.map(({ code }) => code)).toEqual(
-        Array(4).fill("merit(no-coverage-ignore)"),
+        Array(6).fill("merit(no-coverage-ignore)"),
       );
 
       writeFileSync(
         path,
         [
-          'export const example = "/* v8 ignore next */";',
+          'export const example = "/* v8 ignore start */";',
           "// Documentation mentions istanbul ignore next as an example.",
           "// oxlint-disable-next-line merit/no-coverage-ignore -- regression fixture for an approved exception",
           "/* v8 ignore next */",

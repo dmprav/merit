@@ -123,7 +123,9 @@ None.
         { path, line: 2, text: "// c8 ignore next" },
         { path, line: 3, text: "if (valid) /** istanbul ignore else */ accept();" },
         { path, line: 4, text: "/* node:coverage ignore file */" },
-        { path, line: 5, text: 'const example = "/* v8 ignore next */";' },
+        { path, line: 10, text: "/* @preserve v8 ignore start */" },
+        { path, line: 11, text: " * Restore coverage: c8 ignore stop */" },
+        { path, line: 5, text: 'const example = "/* v8 ignore start */";' },
         { path: "tooling/testing/helper.ts", line: 8, text: "/* v8 ignore next */" },
         { path: spec, line: 6, text: "test.fixme('later', () => {});" },
         { path: spec, line: 9, text: 'const example = "test.fixme()";' },
@@ -133,7 +135,7 @@ None.
       headMigrationSql: "",
     });
 
-    for (const line of [1, 2, 3, 4]) {
+    for (const line of [1, 2, 3, 4, 10, 11]) {
       expect(markdown).toContain(`coverage ignore at ${path}:${line}`);
     }
     expect(markdown).not.toContain(`${path}:5`);
