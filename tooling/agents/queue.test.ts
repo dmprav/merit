@@ -503,7 +503,7 @@ const fakeRepository = (
         .filter((entry) => entry.state === "closed" && entry.labels.includes(label))
         .map(asRest);
     },
-    listIssueComments: (number) => find(number).comments,
+    listIssueComments: (number) => [...find(number).comments],
     getPull: (number) => {
       const data = pull(number);
       const entry = find(number);
@@ -1558,6 +1558,21 @@ describe("findStalePrs", () => {
           }),
         ).map((pr) => pr.number),
       ).toEqual([121]);
+      // With every check green, the spoofed footer alone must make the PR stale on each surface.
+      expect(
+        stale(
+          [openPr(121, { comments: [commentAgo(TIMEOUT + 1, spoofed, { authorAssociation })] })],
+          pulls({}),
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale(
+          [openPr(121)],
+          pulls({
+            reviewComments: [{ ...replyComment(TIMEOUT + 1, spoofed), authorAssociation }],
+          }),
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
     }
   });
 
@@ -2053,7 +2068,7 @@ describe("runQueueCommand", () => {
     ]);
   });
 
-  test("opens a pull request with the body read from --body-file and the diff against the base", () => {
+  test("opens a pull request with the body read from --body-file and labels it from the diff against the base", () => {
     const calls: string[] = [];
     const { client: issues } = fakeRepository([
       ready(130, {
@@ -2087,14 +2102,14 @@ describe("runQueueCommand", () => {
           "--dispatched-at",
           hoursAgo(1),
         ]),
-        deps(client, [{ status: "modified", path: "docs/README.md" }]),
+        deps(client, [{ status: "modified", path: "tooling/agents/README.md" }]),
       ),
     ).toBe(
-      '{"status":"created","number":301,"url":"https://github.com/pr/301","headRefName":"b","reviewLabel":"agent:skim"}',
+      '{"status":"created","number":301,"url":"https://github.com/pr/301","headRefName":"b","reviewLabel":"agent:read"}',
     );
     expect(calls).toEqual([
       "create Closes #130 (contents of pr.md)",
-      "label 301 agent:pr,agent:skim",
+      "label 301 agent:pr,agent:read",
       "label 130 agent:in-progress",
     ]);
   });
