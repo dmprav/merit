@@ -311,7 +311,7 @@ it("retries failed application creation with the keyboard without duplicating th
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("offers to open the saved record again if navigation fails without retrying creation", async () => {
+it("opens the saved record again after navigation fails without repeating creation", async () => {
   const { user, createRound, open } = setup();
   open.mockRejectedValueOnce(new Error("Offline"));
   await user.click(screen.getByRole("button", { name: "Create funding round" }));
@@ -322,7 +322,10 @@ it("offers to open the saved record again if navigation fails without retrying c
   const toast = await screen.findByRole("alertdialog", {
     name: "Created “Saved round”, but it could not be opened.",
   });
-  expect(within(toast).getByRole("button", { name: "Open round" })).toBeVisible();
+  await user.click(within(toast).getByRole("button", { name: "Open round" }));
+  await waitFor(() => expect(toast).not.toBeInTheDocument());
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(open).toHaveBeenNthCalledWith(2, { title: "Saved round", publicId: "k7m2p9x4n6rt" });
   expect(createRound).toHaveBeenCalledTimes(1);
 
   await user.click(screen.getByRole("button", { name: "Create funding round" }));

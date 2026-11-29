@@ -11,27 +11,35 @@ vi.mock("../server/preparation/preparation.functions", () => ({
   deleteRound: vi.fn(),
 }));
 
-it("sends edits and deletion to the selected workspace round and refreshes its grant work", async () => {
-  const client = createQueryClient();
-  const workspaceSlug = "alder";
-  const publicId = "k7m2p9x4n6rt";
-  const roundKey = roundOptions(workspaceSlug, publicId).queryKey;
-  const listKey = roundsOptions(workspaceSlug).queryKey;
-  const otherListKey = roundsOptions("birch").queryKey;
-  for (const key of [roundKey, listKey, otherListKey]) {
-    client.setQueryData(key, { status: "not_found" });
-  }
-  const data = workspacePreparationData(client, workspaceSlug, publicId, {
+const workspaceSlug = "alder";
+const publicId = "k7m2p9x4n6rt";
+
+const preparationData = (client = createQueryClient()) =>
+  workspacePreparationData(client, workspaceSlug, publicId, {
     revision: 3,
     managers: [],
     budgetHistory: [],
   });
+
+it("sends the edit and its expected revision to the selected workspace round", async () => {
+  const data = preparationData();
   const change = { section: "details" as const, purpose: "Support local activities." };
   vi.mocked(editRound).mockResolvedValue({ status: "ok", revision: 4 });
   await expect(data.save(change, 3)).resolves.toEqual({ status: "ok", revision: 4 });
   expect(editRound).toHaveBeenCalledWith({
     data: { workspaceSlug, publicId, expectedRevision: 3, change },
   });
+});
+
+it("removes the deleted round from the cache and invalidates grant work in its workspace", async () => {
+  const client = createQueryClient();
+  const data = preparationData(client);
+  const roundKey = roundOptions(workspaceSlug, publicId).queryKey;
+  const listKey = roundsOptions(workspaceSlug).queryKey;
+  const otherListKey = roundsOptions("birch").queryKey;
+  for (const key of [roundKey, listKey, otherListKey]) {
+    client.setQueryData(key, { status: "not_found" });
+  }
 
   vi.mocked(deleteRound).mockResolvedValue({ status: "ok" });
   await expect(data.delete(4)).resolves.toEqual({ status: "ok" });
