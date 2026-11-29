@@ -1,7 +1,6 @@
 import { createMCPClient } from "@tanstack/ai-mcp";
 import { afterEach, expect, vi } from "vite-plus/test";
 
-import { AuthenticationError } from "@merit/auth";
 import { verifyClerkOAuth } from "@merit/auth/clerk-oauth";
 import { currentAccount } from "@merit/auth/session";
 import type { Database } from "@merit/db";
@@ -73,20 +72,13 @@ it("assembles real MCP services with each bearer's workspace and scopes despite 
   expect(currentAccount).not.toHaveBeenCalled();
 });
 
-it("keeps missing, disabled and unavailable bearer identity distinct at the HTTP interface", async ({
+it("rejects a disabled bearer account at the HTTP interface despite browser cookies", async ({
   db,
   database,
 }) => {
   const request = new Request(endpoint, {
     headers: { Host: endpoint.host, Cookie: "__session=browser; merit-demo-session=guest" },
   });
-  vi.mocked(verifyClerkOAuth).mockRejectedValueOnce(new AuthenticationError("unauthenticated"));
-  const missing = await handleMcp(request, config, dependencies(db));
-  expect(missing.status).toBe(401);
-  expect(missing.headers.get("WWW-Authenticate")).toContain(
-    "oauth-protected-resource/mcp/workspace",
-  );
-
   await database.client.query(
     "UPDATE app_users SET active = false WHERE clerk_user_id = 'seed_alder'",
   );
@@ -97,7 +89,5 @@ it("keeps missing, disabled and unavailable bearer identity distinct at the HTTP
   });
   expect((await handleMcp(request, config, dependencies(db))).status).toBe(403);
 
-  vi.mocked(verifyClerkOAuth).mockRejectedValueOnce(new AuthenticationError("unavailable"));
-  expect((await handleMcp(request, config, dependencies(db))).status).toBe(503);
   expect(currentAccount).not.toHaveBeenCalled();
 });

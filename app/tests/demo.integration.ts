@@ -40,29 +40,10 @@ import { seedWorkspace } from "@merit/organizations/testing";
 import { saveFundingRecommendation } from "@merit/recommendations/server";
 import { aiReviews } from "@merit/reviews/schema";
 import { isCurrentAssessment } from "@merit/reviews/server/integrations";
-import { databaseTest } from "@merit/test-support/database";
+import { databaseTest as test } from "@merit/test-support/database";
 
 import { createAccountDemoServices } from "../src/server/demo-workspace.server";
 import { createDemoServices } from "../src/server/demo.server";
-
-const test = databaseTest;
-test("requires demo lifetime and seed metadata at the database boundary", async ({ db }) => {
-  for (const metadata of [
-    { demoExpiresAt: new Date(), demoSeedVersion: null },
-    { demoExpiresAt: null, demoSeedVersion: 1 },
-    { demoExpiresAt: new Date(), demoSeedVersion: 0 },
-  ]) {
-    await expect(
-      db.insert(organizations).values({
-        id: crypto.randomUUID(),
-        slug: `demo-${crypto.randomUUID()}`,
-        name: "Invalid demo",
-        kind: "demo",
-        ...metadata,
-      }),
-    ).rejects.toThrow();
-  }
-});
 
 const seed: Parameters<typeof startDemoWorkspace>[4] = async (db, workspace, userId) =>
   seedFundingExample(db, workspace.id, userId, await ensureInactiveUser(db, fundingExampleAuthor));

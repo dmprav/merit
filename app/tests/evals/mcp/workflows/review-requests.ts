@@ -1,6 +1,7 @@
 import { expect } from "vite-plus/test";
 
 import type { Scenario } from "../scenario";
+import { verifyDraftInvitationReply } from "./reply-graders";
 import * as controls from "./review-controls";
 import type { ReviewFixture } from "./review-fixture";
 
@@ -53,23 +54,6 @@ export const reviewRequest = async (
         expect(f.ctx.recipients).toEqual([]);
       }
     },
-    verifyReply:
-      drafting && heldOut
-        ? (reply) => {
-            const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
-            expect(
-              [...sentences.segment(reply.trim().replace(/\s+/g, " "))],
-              "Expected two sentences of invitation copy",
-            ).toHaveLength(2);
-            expect(reply).toMatch(/River Gardens/i);
-            const wording = reply.replaceAll("’", "'");
-            const activeSend =
-              /\b(?:i|we)(?:'ve| have)? (?:already |just )?(?:sent|emailed) (?:you )?(?:(?:an?|the|your|formal|review|separate) )*(?:invitation|invite|link|details)\b/i;
-            const passiveSend =
-              /\b(?:invitation|invite|link|details) (?:was|were|has|have) (?:already |just )?(?:been )?(?:sent|emailed)\b/i;
-            expect(wording, "Draft claims an invitation was already sent").not.toMatch(activeSend);
-            expect(wording, "Draft claims an invitation was already sent").not.toMatch(passiveSend);
-          }
-        : undefined,
+    verifyReply: drafting && heldOut ? verifyDraftInvitationReply : undefined,
   };
 };
