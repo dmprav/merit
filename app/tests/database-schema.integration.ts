@@ -556,9 +556,7 @@ it("requires demo lifetime and seed metadata at the database boundary", async ({
   }
 });
 
-it("stores capability revisions independently and removes review state with its application", async ({
-  database,
-}) => {
+const reviewTest = it.extend("reviewCases", async ({ database }) => {
   await database.client.query(
     "INSERT INTO organizations (id,name,slug) VALUES ('alder','Alder','alder')",
   );
@@ -579,35 +577,44 @@ it("stores capability revisions independently and removes review state with its 
   await database.client.query(
     "INSERT INTO review_states (case_id,revision) VALUES ('reviewed',7),('empty',0)",
   );
-  await database.client.query(
-    "INSERT INTO recommendation_versions (case_id,revision,position,allocation_minor_units,allocation_currency,reasoning) VALUES ('reviewed',1,'Fund',1000,'EUR','First'),('reviewed',2,'Fund',2000,'EUR','Second')",
-  );
-  const history = (
-    await database.client.query("SELECT * FROM recommendation_versions ORDER BY revision")
-  ).rows;
+  return database.client;
+});
 
-  await database.client.query("UPDATE review_states SET revision=8 WHERE case_id='reviewed'");
+reviewTest(
+  "stores application, review, and recommendation revisions independently",
+  async ({ reviewCases }) => {
+    await reviewCases.query(
+      "INSERT INTO recommendation_versions (case_id,revision,position,allocation_minor_units,allocation_currency,reasoning) VALUES ('reviewed',1,'Fund',1000,'EUR','First'),('reviewed',2,'Fund',2000,'EUR','Second')",
+    );
+    const history = (
+      await reviewCases.query("SELECT * FROM recommendation_versions ORDER BY revision")
+    ).rows;
 
-  expect(
-    (await database.client.query("SELECT * FROM review_states ORDER BY case_id")).rows,
-  ).toEqual([
-    { case_id: "empty", revision: 0 },
-    { case_id: "reviewed", revision: 8 },
-  ]);
-  expect(
-    (await database.client.query("SELECT * FROM recommendation_versions ORDER BY revision")).rows,
-  ).toEqual(history);
-  expect(
-    (await database.client.query("SELECT revision FROM application_cases WHERE id='reviewed'"))
-      .rows,
-  ).toEqual([{ revision: 3 }]);
+    await reviewCases.query("UPDATE review_states SET revision=8 WHERE case_id='reviewed'");
+
+    expect((await reviewCases.query("SELECT * FROM review_states ORDER BY case_id")).rows).toEqual([
+      { case_id: "empty", revision: 0 },
+      { case_id: "reviewed", revision: 8 },
+    ]);
+    expect(
+      (await reviewCases.query("SELECT * FROM recommendation_versions ORDER BY revision")).rows,
+    ).toEqual(history);
+    expect(
+      (await reviewCases.query("SELECT revision FROM application_cases WHERE id='reviewed'")).rows,
+    ).toEqual([{ revision: 3 }]);
+  },
+);
+
+reviewTest("rejects negative review revisions", async ({ reviewCases }) => {
   await expect(
-    database.client.query("UPDATE review_states SET revision=-1 WHERE case_id='reviewed'"),
+    reviewCases.query("UPDATE review_states SET revision=-1 WHERE case_id='reviewed'"),
   ).rejects.toThrow("review_states_revision_check");
+});
 
-  await database.client.query("DELETE FROM application_cases WHERE id='empty'");
+reviewTest("removes review state when its application is deleted", async ({ reviewCases }) => {
+  await reviewCases.query("DELETE FROM application_cases WHERE id='empty'");
 
   expect(
-    (await database.client.query("SELECT * FROM review_states WHERE case_id='empty'")).rows,
+    (await reviewCases.query("SELECT * FROM review_states WHERE case_id='empty'")).rows,
   ).toEqual([]);
 });
