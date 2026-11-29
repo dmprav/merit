@@ -23,7 +23,7 @@ import { reviewRevisionSchema } from "@merit/reviews/domain";
 import type { ReviewChange } from "@merit/reviews/domain";
 import { saveApplicationReview } from "@merit/reviews/server";
 import { isCurrentAssessment } from "@merit/reviews/server/integrations";
-import { contact, content, unknownBasisRecord } from "@merit/reviews/testing/assessment";
+import { assessmentContent, contact, unknownBasisRecord } from "@merit/reviews/testing/assessment";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { createFundingRound, editFundingRound } from "@merit/rounds/server";
 
@@ -82,6 +82,7 @@ const setup = async (db: NodePgDatabase) => {
 };
 
 const recommendationFromAssessment = async (db: NodePgDatabase) => {
+  const content = assessmentContent();
   const { round, address, read, review } = await setup(db);
   const sam = await contact(db);
   const id = randomUUID();
@@ -131,6 +132,7 @@ const recommendationFromAssessment = async (db: NodePgDatabase) => {
 it("checks criteria content again when saving a recommendation from an assessment", async ({
   db,
 }) => {
+  const content = assessmentContent();
   const { round, save, read } = await recommendationFromAssessment(db);
 
   const setCriteria = (
@@ -180,6 +182,7 @@ it.for(["corrected", "superseded"] as const)(
 it("recreates the changed-budget scenario, keeps history, and distinguishes follow-up work", async ({
   db,
 }) => {
+  const content = assessmentContent();
   const { round, address, read, review } = await setup(db);
   const sam = await contact(db);
   const jules = await contact(db, "Jules");
@@ -519,6 +522,7 @@ it("marks an assessment recorded without an application or criteria basis as unk
 it("supports contacts and reviews with the documented runtime grants and immutable history", async ({
   db,
 }) => {
+  const content = assessmentContent();
   const { address } = await setup(db);
   const role = `review_runtime_${randomUUID().replaceAll("-", "")}`;
   const rollback = new Error("Remove the temporary role and grants");

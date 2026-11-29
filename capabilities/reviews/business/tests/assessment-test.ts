@@ -24,7 +24,7 @@ export const contact = async (db: NodePgDatabase, name = "Sam") => {
   return result.contact;
 };
 
-export const content = {
+export const assessmentContent = () => ({
   applicationVersion: materialVersionSchema.parse(1),
   criteriaVersion: criteriaVersionSchema.parse(1),
   date: null,
@@ -32,7 +32,7 @@ export const content = {
   amount: encodeMoney(fromMinorUnits(1800000n)),
   reasoning: "Practical plan with a confirmed free venue.",
   observations: [],
-};
+});
 
 export const unknownBasisRecord = (contactId: string) => ({
   action: "record" as const,
@@ -41,7 +41,7 @@ export const unknownBasisRecord = (contactId: string) => ({
   requestId: null,
   previousId: null,
   content: {
-    ...content,
+    ...assessmentContent(),
     applicationVersion: null,
     criteriaVersion: null,
     position: null,

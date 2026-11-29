@@ -18,7 +18,7 @@ import { reviewerTest } from "./reviewer-test";
 
 export const questionId = "9841b190-2a06-5fe1-a7af-5e5b534662c5";
 
-export const criteria = [
+export const reviewCriteria = () => [
   {
     id: "6ab5c8b6-9ad8-5941-b120-30092274597f",
     title: "Community benefit",
@@ -83,12 +83,12 @@ export const aiReviewTest = reviewerTest.extend(
   async ({ db, database, runtimeUrl }) =>
     async ({
       withCriteria = true,
-      roundCriteria = criteria,
+      roundCriteria = reviewCriteria(),
       answers = [{ questionId, question: "Plan", response: "Repair workshops with a free venue." }],
     }: {
       withCriteria?: boolean;
       /** The round's criteria, when it has any. */
-      roundCriteria?: typeof criteria;
+      roundCriteria?: ReturnType<typeof reviewCriteria>;
       /** The submitted answers; none reviews an application that has submitted nothing. */
       answers?: { questionId: string; question: string; response: string }[];
     } = {}) => {

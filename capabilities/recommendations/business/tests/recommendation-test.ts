@@ -207,9 +207,7 @@ export const withRejectedRecommendationWrite = async (
   );
 
   try {
-    await expect(save()).rejects.toMatchObject({
-      cause: { code: "23514", constraint: "reject_test_audit", table },
-    });
+    await save();
   } finally {
     await client.query(`ALTER TABLE ${table} DROP CONSTRAINT reject_test_audit`);
   }

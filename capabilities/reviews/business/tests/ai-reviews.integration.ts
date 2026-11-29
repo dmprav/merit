@@ -16,7 +16,7 @@ import { applicationReviewWork } from "@merit/reviews/server/integrations";
 import {
   aiReviewTest as it,
   questionId,
-  criteria,
+  reviewCriteria,
   manyCriteria,
   stub,
   validReply,
@@ -27,7 +27,8 @@ it("saves a verified run with its basis, provenance, audit event and analytics o
   aiReviewSetup,
   database,
 }) => {
-  const { address, run, rows, edit } = await aiReviewSetup();
+  const criteria = reviewCriteria();
+  const { address, run, rows, edit } = await aiReviewSetup({ roundCriteria: criteria });
   // Private notes exist, and none of them may reach the provider.
   expect(await edit({ action: "details", summary: "PRIVATE-MANAGER-NOTE" })).toMatchObject({
     status: "ok",
@@ -48,7 +49,7 @@ it("saves a verified run with its basis, provenance, audit event and analytics o
       submittedOn: null,
       answers: [{ questionId, question: "Plan", response: "Repair workshops with a free venue." }],
     },
-    criteria: criteria.map(({ id, title, description }) => ({ id, title, description })),
+    criteria,
   });
   expect(JSON.stringify(calls)).not.toContain("PRIVATE-MANAGER-NOTE");
 
