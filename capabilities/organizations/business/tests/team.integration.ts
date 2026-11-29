@@ -1,159 +1,147 @@
 import { randomUUID } from "node:crypto";
 
-import { assert, beforeAll, afterAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { assert, describe, expect, vi } from "vite-plus/test";
 
 import type { TeamAccess } from "@merit/access";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
-import { migrate } from "@merit/db/migrate";
 import type { InvitationMessage } from "@merit/organizations/api";
 import {
   createOrganizationService,
   reconcileOrganizationInvitations,
 } from "@merit/organizations/server";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
-import { createTestDatabase } from "@merit/test-support/test-database";
 
-let database: Awaited<ReturnType<typeof createTestDatabase>>;
-let runtimeUrl: string;
-let messages: InvitationMessage[];
-let sendingFails: boolean;
-
-const service = (emails?: string[]) =>
-  createInlineOrganizationService({
-    revokeReviewAccess: async () => {},
-    database: (operation) => withDatabase(runtimeUrl, operation),
-    isOperator: async (actor) => actor.userId === "operator",
-    verifiedEmails: async (actor) => emails ?? [`${actor.userId}@example.test`],
-    displayName: async (actor) => actor.userId,
-    sendInvitation: async (message) => {
-      if (sendingFails) {
-        throw new Error("offline");
-      }
-
-      messages.push(message);
-    },
-    invitationUrl: (token) => new URL(`/invitations/${token}`, "https://merit.example.test").href,
-  });
-
-const token = () => messages.at(-1)!.url.split("/").at(-1)!;
+import { invitationTest } from "./invitation-test";
 
 const input = { workspaceSlug: "team" };
 
-const ageInvitations = (email: string) =>
-  database.client.query(
-    "UPDATE organization_invitations SET created_at=clock_timestamp()-interval '2 minutes' WHERE email=$1",
-    [email],
-  );
-
-const team = async (id = "owner") => {
-  const result = await service().team({ userId: id }, input);
-
-  if (result.status !== "ok") {
-    throw new Error(result.status);
-  }
-
-  return result.value;
-};
-
-const memberRequest = async (name: string) => {
-  const data = await team();
-  const member = data.members.find((m) => m.name === name)!;
-
-  return {
-    ...input,
-    userId: member.userId,
-    expectedMembershipId: member.membershipId,
-    expectedMembershipVersion: member.version,
-    expectedInvitationIds: data.invitations
-      .filter((i) => i.invitedBy === member.userId)
-      .map((i) => i.id),
-  };
-};
-
-const invite = async (
-  name: string,
-  administration: TeamAccess["administration"] = "none",
-  role: TeamAccess["role"] = "program_manager",
-  issuer = "owner",
-) => {
-  const requestId = randomUUID();
-  expect(
-    await service().inviteMember(
-      { userId: issuer },
-      {
-        ...input,
-        requestId,
-        email: `${name}@example.test`,
-        administration,
-        role,
-      },
-    ),
-  ).toEqual({ status: "ok", value: { invitationId: requestId } });
-
-  return token();
-};
-
-const join = async (
-  name: string,
-  administration: TeamAccess["administration"] = "none",
-  role: TeamAccess["role"] = "program_manager",
-) => {
-  const invitation = await invite(name, administration, role);
-
-  expect((await service().accept({ userId: name }, { token: invitation })).status).toBe("ok");
-
-  return invitation;
-};
-
-beforeAll(async () => {
-  database = await createTestDatabase();
-  await migrate(database.client);
-  runtimeUrl = await database.createRuntimeConnection();
-});
-afterAll(async () => database.dispose());
-beforeEach(async () => {
-  await database.client.query("TRUNCATE organizations, app_users CASCADE");
-  await database.client.query(
-    "INSERT INTO app_users(id, clerk_user_id, name) SELECT value, value, value FROM unnest($1::text[]) value",
-    [
+const it = invitationTest.extend(
+  "members",
+  { auto: true },
+  async ({ database, runtimeUrl, mail }) => {
+    await database.client.query(
+      "INSERT INTO app_users(id, clerk_user_id, name) SELECT value, value, value FROM unnest($1::text[]) value",
       [
-        "admin",
-        "colleague",
-        "first",
-        "manager",
-        "member",
-        "operator",
-        "other",
-        "outsider",
-        "owner",
-        "peer",
-        "recipient",
-        "second",
-        "waiting",
+        [
+          "admin",
+          "colleague",
+          "first",
+          "manager",
+          "member",
+          "operator",
+          "other",
+          "outsider",
+          "owner",
+          "peer",
+          "recipient",
+          "second",
+          "waiting",
+        ],
       ],
-    ],
-  );
-  messages = [];
-  sendingFails = false;
+    );
 
-  expect(
-    (
-      await service().create(
-        { userId: "operator" },
+    const service = (emails?: string[]) =>
+      createInlineOrganizationService({
+        revokeReviewAccess: async () => {},
+        database: (operation) => withDatabase(runtimeUrl, operation),
+        isOperator: async (actor) => actor.userId === "operator",
+        verifiedEmails: async (actor) => emails ?? [`${actor.userId}@example.test`],
+        displayName: async (actor) => actor.userId,
+        sendInvitation: mail.sendInvitation,
+        invitationUrl: (token) =>
+          new URL(`/invitations/${token}`, "https://merit.example.test").href,
+      });
+
+    const token = () => mail.messages.at(-1)!.url.split("/").at(-1)!;
+
+    const ageInvitations = (email: string) =>
+      database.client.query(
+        "UPDATE organization_invitations SET created_at=clock_timestamp()-interval '2 minutes' WHERE email=$1",
+        [email],
+      );
+
+    const team = async (id = "owner") => {
+      const result = await service().team({ userId: id }, input);
+
+      if (result.status !== "ok") {
+        throw new Error(result.status);
+      }
+
+      return result.value;
+    };
+
+    const memberRequest = async (name: string) => {
+      const data = await team();
+      const member = data.members.find((m) => m.name === name)!;
+
+      return {
+        ...input,
+        userId: member.userId,
+        expectedMembershipId: member.membershipId,
+        expectedMembershipVersion: member.version,
+        expectedInvitationIds: data.invitations
+          .filter((i) => i.invitedBy === member.userId)
+          .map((i) => i.id),
+      };
+    };
+
+    const invite = async (
+      name: string,
+      administration: TeamAccess["administration"] = "none",
+      role: TeamAccess["role"] = "program_manager",
+      issuer = "owner",
+    ) => {
+      const requestId = randomUUID();
+      const result = await service().inviteMember(
+        { userId: issuer },
         {
-          requestId: randomUUID(),
-          name: "Team",
-          slug: "team",
-          email: "owner@example.test",
+          ...input,
+          requestId,
+          email: `${name}@example.test`,
+          administration,
+          role,
         },
-      )
-    ).status,
-  ).toBe("ok");
-  expect((await service().accept({ userId: "owner" }, { token: token() })).status).toBe("ok");
-});
+      );
+      assert(result.status === "ok", "Could not invite the team member");
+
+      return token();
+    };
+
+    const join = async (
+      name: string,
+      administration: TeamAccess["administration"] = "none",
+      role: TeamAccess["role"] = "program_manager",
+    ) => {
+      const invitation = await invite(name, administration, role);
+
+      const accepted = await service().accept({ userId: name }, { token: invitation });
+      assert(accepted.status === "ok", "Could not accept the team invitation");
+
+      return invitation;
+    };
+
+    const created = await service().create(
+      { userId: "operator" },
+      {
+        requestId: randomUUID(),
+        name: "Team",
+        slug: "team",
+        email: "owner@example.test",
+      },
+    );
+    assert(created.status === "ok", "Could not create the team workspace");
+    const joined = await service().accept({ userId: "owner" }, { token: token() });
+    assert(joined.status === "ok", "Could not accept the team owner invitation");
+
+    return { service, token, ageInvitations, team, memberRequest, invite, join };
+  },
+);
 
 describe("organization team", () => {
-  it("rejects an invitation request ID used in another workspace", async () => {
+  it("rejects an invitation request ID used in another workspace", async ({
+    mail,
+    members: { service, team, token },
+  }) => {
     await service().create(
       { userId: "operator" },
       { requestId: randomUUID(), name: "Other", slug: "other", email: "other@example.test" },
@@ -169,15 +157,17 @@ describe("organization team", () => {
       (await service().inviteMember({ userId: "other" }, { ...request, workspaceSlug: "other" }))
         .status,
     ).toBe("ok");
-    const sent = messages.length;
+    const sent = mail.messages.length;
     expect(await service().inviteMember({ userId: "owner" }, { ...input, ...request })).toEqual({
       status: "invalid_input",
     });
-    expect(messages).toHaveLength(sent);
+    expect(mail.messages).toHaveLength(sent);
     expect((await team()).invitations).toEqual([]);
   });
 
-  it("keeps organization responsibility separate from grant access", async () => {
+  it("keeps organization responsibility separate from grant access", async ({
+    members: { service, team, join },
+  }) => {
     await join("admin", "administrator", "member");
 
     expect((await team()).subject).toMatchObject({
@@ -194,7 +184,9 @@ describe("organization team", () => {
     });
   });
 
-  it("shows program managers the member directory without invitations or invitation authority", async () => {
+  it("shows program managers the member directory without invitations or invitation authority", async ({
+    members: { service, team, invite, join },
+  }) => {
     await join("manager");
     await invite("waiting");
 
@@ -216,17 +208,22 @@ describe("organization team", () => {
     ).toEqual({ status: "forbidden" });
   });
 
-  it.each(["operator", "outsider"])("hides the team from the nonmember %s", async (userId) => {
-    for (const workspaceSlug of [input.workspaceSlug, "missing"]) {
-      expect(await service().team({ userId }, { workspaceSlug })).toEqual({ status: "not_found" });
-    }
-  });
+  it.for(["operator", "outsider"])(
+    "hides the team from the nonmember %s",
+    async (userId, { members: { service } }) => {
+      for (const workspaceSlug of [input.workspaceSlug, "missing"]) {
+        expect(await service().team({ userId }, { workspaceSlug })).toEqual({
+          status: "not_found",
+        });
+      }
+    },
+  );
 
   describe("membership authority", () => {
     const appointment = { administration: "administrator", role: "program_manager" } as const;
     const relinquished = { administration: "none", role: "program_manager" } as const;
 
-    it.each([
+    it.for([
       {
         rule: "reserves appointing administrators to the owner",
         actor: "admin",
@@ -276,23 +273,31 @@ describe("organization team", () => {
         change: relinquished,
         status: "owner_protected",
       },
-    ] as const)("$rule without changing the team", async ({ actor, target, change, status }) => {
-      await join("admin", "administrator", "member");
-      await join("peer", "administrator");
-      await join("manager");
-      const before = await team();
-      const request = await memberRequest(target);
+    ] as const)(
+      "$rule without changing the team",
+      async (
+        { actor, target, change, status },
+        { members: { service, team, memberRequest, join } },
+      ) => {
+        await join("admin", "administrator", "member");
+        await join("peer", "administrator");
+        await join("manager");
+        const before = await team();
+        const request = await memberRequest(target);
 
-      const result =
-        change === null
-          ? await service().removeMember({ userId: actor }, request)
-          : await service().changeMember({ userId: actor }, { ...request, ...change });
+        const result =
+          change === null
+            ? await service().removeMember({ userId: actor }, request)
+            : await service().changeMember({ userId: actor }, { ...request, ...change });
 
-      expect(result).toEqual({ status });
-      expect(await team()).toEqual(before);
-    });
+        expect(result).toEqual({ status });
+        expect(await team()).toEqual(before);
+      },
+    );
 
-    it("reserves inviting administrators to the owner", async () => {
+    it("reserves inviting administrators to the owner", async ({
+      members: { service, team, join },
+    }) => {
       await join("admin", "administrator", "member");
 
       expect(
@@ -309,7 +314,9 @@ describe("organization team", () => {
       expect((await team()).invitations).toEqual([]);
     });
 
-    it("lets an administrator change their own grant access explicitly", async () => {
+    it("lets an administrator change their own grant access explicitly", async ({
+      members: { service, team, memberRequest, join },
+    }) => {
       await join("admin", "administrator", "member");
 
       const result = await service().changeMember(
@@ -321,7 +328,9 @@ describe("organization team", () => {
       expect((await team("admin")).subject).toMatchObject(appointment);
     });
 
-    it("lets the owner appoint an administrator", async () => {
+    it("lets the owner appoint an administrator", async ({
+      members: { service, team, memberRequest, join },
+    }) => {
       await join("manager");
 
       const result = await service().changeMember(
@@ -344,78 +353,99 @@ describe("organization team", () => {
     });
 
     describe("dispatch recovery", () => {
-      const run: DatabaseRunner = (operation) => withDatabase(runtimeUrl, operation);
-
-      const invitationKey = () => new Uint8Array(32);
-
       const owner = { userId: "owner" };
+      const dispatchTest = it.extend("dispatch", ({ database, runtimeUrl }) => {
+        const run: DatabaseRunner = (operation) => withDatabase(runtimeUrl, operation);
 
-      const issue = async (acceptedByTemporal: boolean) => {
-        const invitations = createOrganizationService({
-          database: run,
-          invitationKey,
-          revokeReviewAccess: async () => {},
-          isOperator: async () => false,
-          verifiedEmails: async () => [],
-          start: async () => acceptedByTemporal,
-          wait: { timeoutMs: 0, intervalMs: 0 },
-        });
-        const invitation = request();
-        expect(await invitations.inviteMember(owner, invitation)).toEqual({
-          status: "ok",
-          value: { invitationId: invitation.requestId },
-        });
-        return invitation.requestId;
-      };
+        const invitationKey = () => new Uint8Array(32);
 
-      const hasEnvelope = async (id: string) => {
-        const { rows } = await database.client.query<{ present: boolean }>(
-          "SELECT dispatch_ciphertext IS NOT NULL AS present FROM organization_invitations WHERE id = $1",
-          [id],
-        );
-        assert(rows[0]);
-        return rows[0].present;
-      };
+        const issue = async (acceptedByTemporal: boolean) => {
+          const invitations = createOrganizationService({
+            database: run,
+            invitationKey,
+            revokeReviewAccess: async () => {},
+            isOperator: async () => false,
+            verifiedEmails: async () => [],
+            start: async () => acceptedByTemporal,
+            wait: { timeoutMs: 0, intervalMs: 0 },
+          });
+          const invitation = request();
+          const result = await invitations.inviteMember(owner, invitation);
+          assert(result.status === "ok", "Could not issue the team invitation");
+          return result.value.invitationId;
+        };
 
-      const reconcileWithoutStarting = async () => {
-        const start = vi.fn(async () => true);
-        expect(
-          await reconcileOrganizationInvitations({ database: run, invitationKey, start }),
-        ).toEqual({ listed: 0, handedOff: 0 });
-        expect(start).not.toHaveBeenCalled();
-      };
+        const hasEnvelope = async (id: string) => {
+          const { rows } = await database.client.query<{ present: boolean }>(
+            "SELECT dispatch_ciphertext IS NOT NULL AS present FROM organization_invitations WHERE id = $1",
+            [id],
+          );
+          assert(rows[0]);
+          return rows[0].present;
+        };
 
-      it("clears a revoked invitation's envelope before a worker scans", async () => {
-        const invitationId = await issue(false);
-        expect(await hasEnvelope(invitationId)).toBe(true);
-        expect(
-          await service().revokeMemberInvitation(owner, { ...input, invitationId }),
-        ).toMatchObject({ status: "ok" });
-        expect(await hasEnvelope(invitationId)).toBe(false);
-        await reconcileWithoutStarting();
+        const reconcile = async () => {
+          const start = vi.fn(async () => true);
+          const result = await reconcileOrganizationInvitations({
+            database: run,
+            invitationKey,
+            start,
+          });
+          return { result, start };
+        };
+
+        return { issue, hasEnvelope, reconcile };
       });
 
-      it("discards an expired envelope without starting delivery", async () => {
-        const id = await issue(false);
-        await database.client.query(
-          "UPDATE organization_invitations SET expires_at = now() WHERE id = $1",
-          [id],
-        );
-        expect(await hasEnvelope(id)).toBe(true);
-        await reconcileWithoutStarting();
-        expect(await hasEnvelope(id)).toBe(false);
-      });
+      dispatchTest(
+        "clears a revoked invitation's envelope before a worker scans",
+        async ({ members: { service }, dispatch: { issue, hasEnvelope, reconcile } }) => {
+          const invitationId = await issue(false);
+          expect(await hasEnvelope(invitationId)).toBe(true);
+          expect(
+            await service().revokeMemberInvitation(owner, { ...input, invitationId }),
+          ).toMatchObject({ status: "ok" });
+          expect(await hasEnvelope(invitationId)).toBe(false);
+          const { result, start } = await reconcile();
+          expect(result).toEqual({ listed: 0, handedOff: 0 });
+          expect(start).not.toHaveBeenCalled();
+        },
+      );
 
-      it("skips a handoff already accepted by Temporal", async () => {
-        const id = await issue(true);
-        expect(await hasEnvelope(id)).toBe(false);
-        await reconcileWithoutStarting();
-      });
+      dispatchTest(
+        "discards an expired envelope without starting delivery",
+        async ({ database, dispatch: { issue, hasEnvelope, reconcile } }) => {
+          const id = await issue(false);
+          await database.client.query(
+            "UPDATE organization_invitations SET expires_at = now() WHERE id = $1",
+            [id],
+          );
+          expect(await hasEnvelope(id)).toBe(true);
+          const { result, start } = await reconcile();
+          expect(result).toEqual({ listed: 0, handedOff: 0 });
+          expect(start).not.toHaveBeenCalled();
+          expect(await hasEnvelope(id)).toBe(false);
+        },
+      );
+
+      dispatchTest(
+        "skips a handoff already accepted by Temporal",
+        async ({ dispatch: { issue, hasEnvelope, reconcile } }) => {
+          const id = await issue(true);
+          expect(await hasEnvelope(id)).toBe(false);
+          const { result, start } = await reconcile();
+          expect(result).toEqual({ listed: 0, handedOff: 0 });
+          expect(start).not.toHaveBeenCalled();
+        },
+      );
     });
 
-    it("delivers one invitation when the same request is retried", async () => {
+    it("delivers one invitation when the same request is retried", async ({
+      mail,
+      members: { service, team },
+    }) => {
       const invitation = request();
-      const before = messages.length;
+      const before = mail.messages.length;
 
       expect(await service().inviteMember({ userId: "owner" }, invitation)).toEqual({
         status: "ok",
@@ -425,13 +455,15 @@ describe("organization team", () => {
         status: "ok",
         value: { invitationId: invitation.requestId },
       });
-      expect(messages).toHaveLength(before + 1);
+      expect(mail.messages).toHaveLength(before + 1);
       expect((await team()).invitations.map((pending) => pending.id)).toEqual([
         invitation.requestId,
       ]);
     });
 
-    it("rejects a second invitation to an address that already has one outstanding", async () => {
+    it("rejects a second invitation to an address that already has one outstanding", async ({
+      members: { service, team },
+    }) => {
       const first = request();
       await service().inviteMember({ userId: "owner" }, first);
 
@@ -444,7 +476,9 @@ describe("organization team", () => {
       expect((await team()).invitations.map((pending) => pending.id)).toEqual([first.requestId]);
     });
 
-    it("does not change a current member's access through an invitation", async () => {
+    it("does not change a current member's access through an invitation", async ({
+      members: { service, team, join },
+    }) => {
       await join("member");
       const before = await team();
 
@@ -458,7 +492,10 @@ describe("organization team", () => {
     });
   });
 
-  it("preserves ownership and issued invitations when an administrator changes the owner's grant access", async () => {
+  it("preserves ownership and issued invitations when an administrator changes the owner's grant access", async ({
+    database,
+    members: { service, team, memberRequest, invite, join },
+  }) => {
     await join("admin", "administrator");
     const pending = await invite("waiting");
     const request = await memberRequest("owner");
@@ -494,7 +531,11 @@ describe("organization team", () => {
     expect((await service().accept({ userId: "waiting" }, { token: pending })).status).toBe("ok");
   });
 
-  it("delivers the committed team invitation and retains its responsibilities when resending", async () => {
+  it("delivers the committed team invitation and retains its responsibilities when resending", async ({
+    database,
+    runtimeUrl,
+    members: { service, team, ageInvitations },
+  }) => {
     const delivered: InvitationMessage[] = [];
     const invitations = createInlineOrganizationService({
       revokeReviewAccess: async () => {},
@@ -604,13 +645,13 @@ describe("organization team", () => {
     });
   });
 
-  it.each([
+  it.for([
     { step: "acknowledgement", failure: "fails" },
     { step: "acknowledgement", failure: "stalls" },
     { step: "outcome read", failure: "fails" },
   ])(
     "keeps a committed invitation and answers when the $step $failure",
-    async ({ step, failure }) => {
+    async ({ step, failure }, { runtimeUrl, members: { team } }) => {
       let postCommitCalls = 0;
       let started = false;
       const reported = vi.fn();
@@ -658,11 +699,14 @@ describe("organization team", () => {
     },
   );
 
-  it("recovers failed email delivery and replaces one invitation without revoking others", async () => {
+  it("recovers failed email delivery and replaces one invitation without revoking others", async ({
+    mail,
+    members: { service, team, invite, token, ageInvitations },
+  }) => {
     const first = await invite("first");
     await invite("second");
     const firstInvite = (await team()).invitations.find((i) => i.email === "first@example.test")!;
-    sendingFails = true;
+    mail.sendingFails = true;
     await ageInvitations("first@example.test");
 
     expect(
@@ -685,7 +729,7 @@ describe("organization team", () => {
 
     expect(failed.delivery).toBe("failed");
 
-    sendingFails = false;
+    mail.sendingFails = false;
     await ageInvitations("first@example.test");
 
     expect(
@@ -696,11 +740,14 @@ describe("organization team", () => {
         )
       ).status,
     ).toBe("ok");
-    expect(messages.at(-1)).toMatchObject({ administration: "none", role: "program_manager" });
+    expect(mail.messages.at(-1)).toMatchObject({ administration: "none", role: "program_manager" });
     expect((await service().accept({ userId: "first" }, { token: token() })).status).toBe("ok");
   });
 
-  it("removes the membership while keeping the person's account", async () => {
+  it("removes the membership while keeping the person's account", async ({
+    database,
+    members: { service, memberRequest, join },
+  }) => {
     await join("admin", "administrator");
 
     expect(
@@ -715,7 +762,10 @@ describe("organization team", () => {
     ).toHaveLength(1);
   });
 
-  it("revokes the invitations a removed member issued and records them with the removal", async () => {
+  it("revokes the invitations a removed member issued and records them with the removal", async ({
+    database,
+    members: { service, memberRequest, invite, join },
+  }) => {
     await join("admin", "administrator");
     const pending = await invite("colleague", "none", "program_manager", "admin");
     const request = await memberRequest("admin");
@@ -735,7 +785,9 @@ describe("organization team", () => {
     expect(event.details.userId).toBe("admin");
   });
 
-  it("does not restore a removed membership through the member's accepted link", async () => {
+  it("does not restore a removed membership through the member's accepted link", async ({
+    members: { service, memberRequest, join },
+  }) => {
     const accepted = await join("admin", "administrator");
 
     expect(
@@ -750,7 +802,9 @@ describe("organization team", () => {
     });
   });
 
-  it("rejoins a removed administrator with only the access of the new invitation", async () => {
+  it("rejoins a removed administrator with only the access of the new invitation", async ({
+    members: { service, team, memberRequest, join, ageInvitations },
+  }) => {
     await join("admin", "administrator");
     expect(
       (await service().removeMember({ userId: "owner" }, await memberRequest("admin"))).status,
@@ -762,7 +816,9 @@ describe("organization team", () => {
     expect((await team("admin")).subject.administration).toBe("none");
   });
 
-  it("rejects removal when the administrator issued invitations after the form opened", async () => {
+  it("rejects removal when the administrator issued invitations after the form opened", async ({
+    members: { service, team, memberRequest, invite, join },
+  }) => {
     await join("admin", "administrator");
     const opened = await memberRequest("admin");
     const link = await invite("colleague", "none", "program_manager", "admin");
@@ -774,7 +830,9 @@ describe("organization team", () => {
     expect((await service().accept({ userId: "colleague" }, { token: link })).status).toBe("ok");
   });
 
-  it("accepts only one of two concurrent changes to the same membership version", async () => {
+  it("accepts only one of two concurrent changes to the same membership version", async ({
+    members: { service, team, memberRequest, join },
+  }) => {
     await join("admin", "administrator");
     const request = await memberRequest("admin");
 
@@ -794,7 +852,10 @@ describe("organization team", () => {
     expect(member?.version).toBe(request.expectedMembershipVersion + 1);
   });
 
-  it("acknowledges an already-applied access change without repeating its effects", async () => {
+  it("acknowledges an already-applied access change without repeating its effects", async ({
+    database,
+    members: { service, team, memberRequest, join },
+  }) => {
     await join("manager");
     const request = {
       ...(await memberRequest("manager")),
@@ -824,7 +885,9 @@ describe("organization team", () => {
     ).toEqual({ status: "conflict" });
   });
 
-  it("revokes invitations an administrator issued when they are demoted", async () => {
+  it("revokes invitations an administrator issued when they are demoted", async ({
+    members: { service, memberRequest, invite, join },
+  }) => {
     await join("admin", "administrator");
     const link = await invite("colleague", "none", "program_manager", "admin");
 
@@ -841,7 +904,9 @@ describe("organization team", () => {
     });
   });
 
-  it("rejects a form opened before removal and reinvitation of the same person", async () => {
+  it("rejects a form opened before removal and reinvitation of the same person", async ({
+    members: { service, team, memberRequest, join, ageInvitations },
+  }) => {
     await join("manager");
     const old = await memberRequest("manager");
 
@@ -872,7 +937,9 @@ describe("organization team", () => {
     expect((await team("manager")).subject.administration).toBe("none");
   });
 
-  it("keeps contact emails and membership scoped to each organization", async () => {
+  it("keeps contact emails and membership scoped to each organization", async ({
+    members: { service, team, memberRequest, join, token },
+  }) => {
     await join("manager");
 
     expect(
@@ -904,7 +971,9 @@ describe("organization team", () => {
     });
   });
 
-  it("serializes invitation acceptance against revocation", async () => {
+  it("serializes invitation acceptance against revocation", async ({
+    members: { service, team, invite },
+  }) => {
     const link = await invite("manager");
     const invitationId = (
       (await team()).invitations[0] ?? assert.fail("Expected (await team()).invitations[0]")
@@ -918,28 +987,34 @@ describe("organization team", () => {
     expect(["revoked", "already_joined"]).toContain(results.find((r) => r.status !== "ok")?.status);
   });
 
-  it("keeps the current link when a resend is still in cooldown", async () => {
+  it("keeps the current link when a resend is still in cooldown", async ({
+    mail,
+    members: { service, team, invite },
+  }) => {
     const link = await invite("waiting");
     const invitationId = (
       (await team()).invitations[0] ?? assert.fail("Expected an outstanding invitation")
     ).id;
-    const before = messages.length;
+    const before = mail.messages.length;
 
     expect(
       await service().resendMemberInvitation({ userId: "owner" }, { ...input, invitationId }),
     ).toEqual({ status: "invitation_cooldown" });
-    expect(messages).toHaveLength(before);
+    expect(mail.messages).toHaveLength(before);
     expect((await team()).invitations.map((pending) => pending.id)).toEqual([invitationId]);
     expect((await service().accept({ userId: "waiting" }, { token: link })).status).toBe("ok");
   });
 
-  it("applies the cooldown to a new invitation after the previous one was revoked", async () => {
+  it("applies the cooldown to a new invitation after the previous one was revoked", async ({
+    mail,
+    members: { service, team, invite, ageInvitations },
+  }) => {
     await invite("waiting");
     const invitationId = (
       (await team()).invitations[0] ?? assert.fail("Expected an outstanding invitation")
     ).id;
     await service().revokeMemberInvitation({ userId: "owner" }, { ...input, invitationId });
-    const before = messages.length;
+    const before = mail.messages.length;
     const reinvitation = {
       ...input,
       requestId: randomUUID(),
@@ -951,15 +1026,19 @@ describe("organization team", () => {
     expect(await service().inviteMember({ userId: "owner" }, reinvitation)).toEqual({
       status: "invitation_cooldown",
     });
-    expect(messages).toHaveLength(before);
+    expect(mail.messages).toHaveLength(before);
 
     await ageInvitations("waiting@example.test");
 
     expect((await service().inviteMember({ userId: "owner" }, reinvitation)).status).toBe("ok");
-    expect(messages).toHaveLength(before + 1);
+    expect(mail.messages).toHaveLength(before + 1);
   });
 
-  it("serializes the last hourly slot across callers and counts failed sends", async () => {
+  it("serializes the last hourly slot across callers and counts failed sends", async ({
+    database,
+    mail,
+    members: { service },
+  }) => {
     // The accepted owner invitation and these 18 failed, revoked invitations use 19 slots.
     await database.client.query(`
       INSERT INTO organization_invitations
@@ -987,7 +1066,7 @@ describe("organization team", () => {
       "invitation_hourly_limit",
       "ok",
     ]);
-    expect(messages).toHaveLength(2);
+    expect(mail.messages).toHaveLength(2);
     expect(
       (
         await database.client.query<{ count: number }>(
@@ -997,7 +1076,11 @@ describe("organization team", () => {
     ).toBe(20);
   });
 
-  it("enforces the rolling daily quota and releases it after the window", async () => {
+  it("enforces the rolling daily quota and releases it after the window", async ({
+    database,
+    mail,
+    members: { service },
+  }) => {
     await database.client.query(`
       INSERT INTO organization_invitations
         (id, organization_id, email, token_hash, invited_by, expires_at, revoked_at, created_at)
@@ -1016,7 +1099,7 @@ describe("organization team", () => {
     expect(await service().inviteMember({ userId: "owner" }, request)).toEqual({
       status: "invitation_daily_limit",
     });
-    expect(messages).toHaveLength(1);
+    expect(mail.messages).toHaveLength(1);
     // Another organization has its own allowance, even for the same recipient.
     expect(
       (
@@ -1039,7 +1122,10 @@ describe("organization team", () => {
     expect((await service().inviteMember({ userId: "owner" }, request)).status).toBe("ok");
   });
 
-  it("rejects team changes by a deactivated administrator", async () => {
+  it("rejects team changes by a deactivated administrator", async ({
+    database,
+    members: { service, team, memberRequest, join },
+  }) => {
     await join("admin", "administrator");
     await join("manager");
     const member = await memberRequest("manager");
@@ -1051,7 +1137,9 @@ describe("organization team", () => {
     expect((await team()).members.map((m) => m.name)).toContain("manager");
   });
 
-  it("rejects team changes by another workspace's owner", async () => {
+  it("rejects team changes by another workspace's owner", async ({
+    members: { service, team, memberRequest, join, token },
+  }) => {
     await join("manager");
     const member = await memberRequest("manager");
     expect(
@@ -1086,7 +1174,10 @@ describe("organization team", () => {
   });
 });
 
-it("leaves membership and audit unchanged when access is saved unchanged", async () => {
+it("leaves membership and audit unchanged when access is saved unchanged", async ({
+  database,
+  members: { service, team, memberRequest, join },
+}) => {
   await join("manager");
   const request = await memberRequest("manager");
   const before = await team();
@@ -1106,7 +1197,10 @@ it("leaves membership and audit unchanged when access is saved unchanged", async
   );
 });
 
-it("keeps a committee reader's role but does not grant it to another member", async () => {
+it("keeps a committee reader's role but does not grant it to another member", async ({
+  database,
+  members: { service, team, memberRequest, join },
+}) => {
   await join("member", "none", "reviewer");
   await join("manager");
   await database.client.query(
@@ -1142,7 +1236,10 @@ it("keeps a committee reader's role but does not grant it to another member", as
   expect(await team()).toEqual(before);
 });
 
-it("reports a conflict when keeping a committee reader's role after someone changed it", async () => {
+it("reports a conflict when keeping a committee reader's role after someone changed it", async ({
+  database,
+  members: { service, team, memberRequest, join },
+}) => {
   await join("member", "none", "reviewer");
   await database.client.query(
     "UPDATE memberships SET role = 'committee_reader' WHERE user_id = $1",
@@ -1181,7 +1278,9 @@ it("reports a conflict when keeping a committee reader's role after someone chan
   );
 });
 
-it("lets an administrator invite a reviewer without granting grant or directory access", async () => {
+it("lets an administrator invite a reviewer without granting grant or directory access", async ({
+  members: { service, invite, join },
+}) => {
   await join("admin", "administrator", "member");
   const invitation = await invite("recipient", "none", "reviewer", "admin");
   expect(await service().accept({ userId: "wrong" }, { token: invitation })).toEqual({
@@ -1206,13 +1305,13 @@ it("lets an administrator invite a reviewer without granting grant or directory 
   });
 });
 
-it.each([
+it.for([
   ["administrator", "member", false],
   ["none", "reviewer", true],
   ["none", "program_manager", true],
 ] as const)(
   "lists whether a %s/%s may assess grants",
-  async (administration, role, canAssessGrants) => {
+  async ([administration, role, canAssessGrants], { members: { service, join } }) => {
     await join("recipient", administration, role);
     expect(await service().workspaces({ userId: "recipient" })).toMatchObject({
       status: "ok",
@@ -1221,13 +1320,16 @@ it.each([
   },
 );
 
-it.each([
+it.for([
   ["administrator", "member", false, true],
   ["none", "reviewer", false, false],
   ["none", "program_manager", true, true],
 ] as const)(
   "returns canonical home permissions after accepting %s/%s membership and on retry",
-  async (administration, role, canWorkOnGrants, canViewTeam) => {
+  async (
+    [administration, role, canWorkOnGrants, canViewTeam],
+    { members: { service, invite } },
+  ) => {
     const invitation = await invite("recipient", administration, role);
     for (const attempt of ["accept", "retry"]) {
       expect(
