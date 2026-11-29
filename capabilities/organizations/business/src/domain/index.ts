@@ -27,6 +27,12 @@ export const revokesReviewAccess = (
   after !== "reviewer" &&
   after !== "program_manager";
 
+/** Team keeps a committee reader's existing role but cannot grant it to anyone else. */
+export const grantsCommitteeReadership = (
+  before: OrganizationSubject["role"],
+  after: OrganizationSubject["role"] | null,
+) => after === "committee_reader" && before !== "committee_reader";
+
 export const evaluateMemberChange = (...args: Parameters<typeof evaluateMemberAccess>) => {
   const decision = evaluateMemberAccess(...args);
   if (decision.status !== "ok") {

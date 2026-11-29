@@ -76,7 +76,8 @@ type MemberAccess =
 export const evaluateMemberAccess = (
   actor: OrganizationSubject,
   target: Member,
-  change: TeamAccess | null,
+  // Team can also keep a role it cannot grant, such as committee readership.
+  change: (Pick<TeamAccess, "administration"> & Pick<OrganizationSubject, "role">) | null,
 ): MemberAccess => {
   const allowed = memberActions(actor, target);
   if (!allowed.canEdit) {

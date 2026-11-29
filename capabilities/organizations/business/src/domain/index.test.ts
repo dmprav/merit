@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { OrganizationSubject } from "@merit/access";
 
-import { evaluateMemberChange, invitationProblem, revokesReviewAccess } from ".";
+import {
+  evaluateMemberChange,
+  grantsCommitteeReadership,
+  invitationProblem,
+  revokesReviewAccess,
+} from ".";
 
 const owner: OrganizationSubject = {
   userId: "owner",
@@ -74,6 +79,18 @@ describe("membership decisions", () => {
         revokeIssuedInvitations: false,
       },
     });
+  });
+});
+
+describe("committee readership in Team", () => {
+  it.each([
+    ["committee_reader", "committee_reader", false],
+    ["reviewer", "committee_reader", true],
+    ["member", "committee_reader", true],
+    ["committee_reader", "reviewer", false],
+    ["committee_reader", null, false],
+  ] as const)("changing %s to %s grants committee readership: %s", (before, after, expected) => {
+    expect(grantsCommitteeReadership(before, after)).toBe(expected);
   });
 });
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { teamAdministrationLevels, teamRoles } from "@merit/access";
+import { membershipRoles, teamAdministrationLevels, teamRoles } from "@merit/access";
 
 import { workspaceSlugSchema, organizationIdInput, teamInput } from "./identifiers";
 
@@ -55,7 +55,10 @@ export const memberInput = teamInput.extend({
   expectedInvitationIds: z.array(z.uuid()),
 });
 
-export const changeMemberInput = memberInput.extend(teamAccess.shape);
+/** Team access plus roles a member can keep but Team cannot newly grant. */
+export const memberAccess = teamAccess.extend({ role: z.enum(membershipRoles) });
+
+export const changeMemberInput = memberInput.extend(memberAccess.shape);
 
 export type RequestAccessResult = { status: "ok" | "limited" | "invalid_input" | "unavailable" };
 

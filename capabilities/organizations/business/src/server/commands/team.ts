@@ -7,6 +7,7 @@ import type { Database, Transaction } from "@merit/db";
 import type { memberInput, changeMemberInput, inviteMemberInput } from "../../api/commands";
 import {
   evaluateMemberChange,
+  grantsCommitteeReadership,
   organizationAuditActions,
   revokesReviewAccess,
 } from "../../domain/index";
@@ -225,37 +226,65 @@ export const changeMember = (
     if (target.version !== input.expectedMembershipVersion) {
       fail("conflict");
     }
-    const revokedInvitationIds = revokeIssuedInvitations
-      ? await revokeMemberInvitations(tx, target, input.expectedInvitationIds)
-      : [];
-    if (revokesReviewAccess(target.role, access?.role ?? null)) {
-      await revokeMemberReviews(tx, actor, target, revokeReviewAccess);
+    // Checked after conflicts so a stale request to keep a changed role asks for a fresh review.
+    if (grantsCommitteeReadership(target.role, access?.role ?? null)) {
+      fail("invalid_input");
     }
-    await persistence.writeMemberAccess(tx, organization.id, target.userId, access);
-    const targetName = target.name ?? target.email;
-    await recordOrganizationEvent(tx, {
-      organizationId: organization.id,
-      actor,
-      action: access
-        ? organizationAuditActions.accessChanged
-        : organizationAuditActions.memberRemoved,
-      target: { type: "membership", id: target.userId, name: targetName },
-      details: {
-        userId: target.userId,
-        targetName,
-        before: { role: target.role, administration: target.administration },
-        after: access,
-        revokedInvitationIds,
-      },
+    return applyMemberAccess(tx, actor, organization.id, target, {
+      access,
+      revokeIssuedInvitations,
+      expectedInvitationIds: input.expectedInvitationIds,
+      revokeReviewAccess,
     });
-
-    return {
-      userId: target.userId,
-      membershipId: target.membershipId,
-      membershipVersion: access ? target.version + 1 : null,
-      removed: access === null,
-    };
   });
+
+type MemberTarget = NonNullable<Awaited<ReturnType<typeof persistence.readMember>>>;
+
+/** Writes an already-authorized access change and its audit event. */
+const applyMemberAccess = async (
+  tx: Transaction,
+  actor: Actor,
+  organizationId: string,
+  target: MemberTarget,
+  change: {
+    access: Parameters<typeof persistence.writeMemberAccess>[3];
+    revokeIssuedInvitations: boolean;
+    expectedInvitationIds: Parameters<typeof revokeMemberInvitations>[2];
+    revokeReviewAccess: Dependencies["revokeReviewAccess"];
+  },
+) => {
+  const { access } = change;
+  const revokedInvitationIds = change.revokeIssuedInvitations
+    ? await revokeMemberInvitations(tx, target, change.expectedInvitationIds)
+    : [];
+  if (revokesReviewAccess(target.role, access?.role ?? null)) {
+    await revokeMemberReviews(tx, actor, target, change.revokeReviewAccess);
+  }
+  await persistence.writeMemberAccess(tx, organizationId, target.userId, access);
+  const targetName = target.name ?? target.email;
+  await recordOrganizationEvent(tx, {
+    organizationId,
+    actor,
+    action: access
+      ? organizationAuditActions.accessChanged
+      : organizationAuditActions.memberRemoved,
+    target: { type: "membership", id: target.userId, name: targetName },
+    details: {
+      userId: target.userId,
+      targetName,
+      before: { role: target.role, administration: target.administration },
+      after: access,
+      revokedInvitationIds,
+    },
+  });
+
+  return {
+    userId: target.userId,
+    membershipId: target.membershipId,
+    membershipVersion: access ? target.version + 1 : null,
+    removed: access === null,
+  };
+};
 
 const revokeMemberReviews = async (
   tx: Transaction,

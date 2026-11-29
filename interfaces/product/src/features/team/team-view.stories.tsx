@@ -571,3 +571,26 @@ export const ReviewerRemoval: Story = {
   args: { initial: reviewerTeam },
   play: RemovalConsequences.play,
 };
+
+export const CommitteeReaderAccess: Story = {
+  args: {
+    initial: {
+      ...teamFixture,
+      members: teamFixture.members.map((member) =>
+        member.userId === "admin" ? { ...member, role: "committee_reader" as const } : member,
+      ),
+    },
+  },
+  play: async (context) => {
+    await EditingAccess.play!(context);
+    const body = within(context.canvasElement.ownerDocument.body);
+    const dialog = within(await body.findByRole("dialog"));
+    const role = dialog.getByRole("button", { name: /Grant-work access/ });
+    await context.userEvent.click(role);
+    await expect(body.getByRole("option", { name: /^Committee reader/ })).toHaveAccessibleName(
+      "Committee reader Can view the team, not grant work. Team can’t give this role to others.",
+    );
+    await context.userEvent.keyboard("{Escape}");
+    await expect(role).toHaveTextContent("Committee reader");
+  },
+};

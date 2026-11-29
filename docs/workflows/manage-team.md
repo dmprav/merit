@@ -80,6 +80,9 @@ or consequences require discarding the draft and reviewing current details.
 ## Change access and remove members
 
 **Edit access** changes administrative responsibility and grant access separately.
+A committee reader keeps that role unless the administrator chooses another; Team
+cannot grant committee readership to anyone else. Keeping a draft after their role
+changed elsewhere keeps its other changes with the member's current role.
 The interface offers only permitted actions; server operations recheck current
 membership and authority. If the same membership already has the requested access,
 Merit confirms that outcome without recording a second change. A replacement
