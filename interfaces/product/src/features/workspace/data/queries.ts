@@ -22,8 +22,3 @@ export const invitationOptions = (token: string, fingerprint: string) =>
     queryKey: [...privateKey, "invitation", fingerprint],
     queryFn: async ({ signal }) => available(await readInvitation({ signal, data: { token } })),
   });
-
-export const invitationFingerprint = async (token: string) => {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-};

@@ -17,6 +17,7 @@ import {
   requestedMoneyData,
 } from "@merit/applications/scope";
 import { auditEvents } from "@merit/audit/schema";
+import { sha256Hex } from "@merit/crypto";
 import type { Database } from "@merit/db";
 import { committeeDecisionVersions } from "@merit/decisions/schema";
 import {
@@ -292,10 +293,7 @@ export const readApplicationContext = async (
 // with a content fingerprint binding every subsequent chunk to the same snapshot.
 const sliceJsonValue = async (value: unknown, offset: number, length: number) => {
   const json = JSON.stringify(value);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json));
-  const fingerprint = Array.from(new Uint8Array(digest).subarray(0, 16), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
+  const fingerprint = (await sha256Hex(json)).slice(0, 32);
   // JSON.stringify escapes lone surrogates. Each low surrogate left in the text is
   // the second UTF-16 unit of one code point, including when a chunk ends on it.
   let start = offset;

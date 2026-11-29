@@ -1,16 +1,11 @@
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 
+import { sha256Hex } from "@merit/crypto";
 import type { Database } from "@merit/db";
 
 import { appUsers, guestSessions } from "./schema";
 
 const guestLifetime = 7 * 24 * 60 * 60 * 1000;
-
-const tokenHash = async (token: string) =>
-  Array.from(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))),
-    (byte) => byte.toString(16).padStart(2, "0"),
-  ).join("");
 
 /** The subject must already be verified by the identity provider; existing disabled users stay disabled. */
 export const resolveAccountUser = async (
@@ -39,7 +34,7 @@ export const createGuestSession = async (db: Database, name: string) => {
   ).join("");
   const userId = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + guestLifetime);
-  const hash = await tokenHash(token);
+  const hash = await sha256Hex(token);
   await db.transaction(async (tx) => {
     await tx.insert(appUsers).values({ id: userId, name });
     await tx.insert(guestSessions).values({ tokenHash: hash, userId, expiresAt });
@@ -59,7 +54,7 @@ export const resolveGuestSession = async (db: Database, token: string) => {
     .innerJoin(appUsers, eq(appUsers.id, guestSessions.userId))
     .where(
       and(
-        eq(guestSessions.tokenHash, await tokenHash(token)),
+        eq(guestSessions.tokenHash, await sha256Hex(token)),
         gt(guestSessions.expiresAt, sql`statement_timestamp()`),
         eq(appUsers.active, true),
       ),
@@ -80,7 +75,7 @@ export const renewGuestSession = async (db: Database, token: string) => {
     .set({ expiresAt })
     .where(
       and(
-        eq(guestSessions.tokenHash, await tokenHash(token)),
+        eq(guestSessions.tokenHash, await sha256Hex(token)),
         gt(guestSessions.expiresAt, sql`statement_timestamp()`),
         sql`EXISTS (SELECT 1 FROM ${appUsers} WHERE ${appUsers.id} = ${guestSessions.userId} AND ${appUsers.active} = true)`,
       ),

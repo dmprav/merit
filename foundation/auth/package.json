@@ -17,6 +17,7 @@
   "dependencies": {
     "@clerk/backend": "catalog:",
     "@clerk/tanstack-react-start": "catalog:",
+    "@merit/crypto": "workspace:*",
     "@merit/db": "workspace:*",
     "drizzle-orm": "catalog:",
     "zod": "catalog:"

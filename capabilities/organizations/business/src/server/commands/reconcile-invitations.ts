@@ -1,5 +1,7 @@
+import { sha256Hex } from "@merit/crypto";
+
 import type { Dependencies } from "../dependencies";
-import { hashToken, openInvitationToken } from "../invitation-token";
+import { openInvitationToken } from "../invitation-token";
 import {
   acknowledgeInvitationDispatch,
   listPendingInvitationDispatches,
@@ -29,7 +31,7 @@ export const reconcileOrganizationInvitations = async ({
         continue;
       }
       if (await start({ invitationId, token })) {
-        const hash = await hashToken(token);
+        const hash = await sha256Hex(token);
         await database((db) => acknowledgeInvitationDispatch(db, invitationId, hash));
         handedOff += 1;
       }

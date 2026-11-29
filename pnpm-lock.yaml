@@ -1280,6 +1280,9 @@ importers:
       '@merit/contacts':
         specifier: workspace:*
         version: link:../../contacts/business
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../../../foundation/crypto
       '@merit/db':
         specifier: workspace:*
         version: link:../../../foundation/db
@@ -1490,6 +1493,9 @@ importers:
       '@merit/auth':
         specifier: workspace:*
         version: link:../../../foundation/auth
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../../../foundation/crypto
       '@merit/db':
         specifier: workspace:*
         version: link:../../../foundation/db
@@ -2190,6 +2196,9 @@ importers:
       '@clerk/tanstack-react-start':
         specifier: 'catalog:'
         version: 1.7.20(@tanstack/react-router@1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@tanstack/react-start@1.169.7(@voidzero-dev/vite-plus-core@1.5.0(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(webpack@5.113.0(@swc/core@1.16.22(@swc/helpers@0.5.24))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.32)(sharp@0.35.5(@types/node@24.19.2))(uglify-js@3.19.3)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../crypto
       '@merit/db':
         specifier: workspace:*
         version: link:../db
@@ -2206,6 +2215,15 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.5.0(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/browser-playwright@5.1.0)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.64.1)(terser@5.51.4)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
+
+  foundation/crypto:
+    devDependencies:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2890,6 +2908,9 @@ importers:
       '@merit/contacts-web':
         specifier: workspace:*
         version: link:../../capabilities/contacts/web
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../../foundation/crypto
       '@merit/dates':
         specifier: workspace:*
         version: link:../../foundation/dates
