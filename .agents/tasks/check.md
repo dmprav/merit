@@ -125,7 +125,7 @@ decides which runs to start.
 
 1. `vpx tooling/agents/scout.ts due`. It reads `origin/main` and the state on the
    `scout-state` branch, so the checkout need not be at the scan tip.
-2. `{"status": "idle"}`: done.
+2. `{"status": "idle"}`: go on to step 6 of the [protocol](#protocol).
 3. `{"status": "due", "runs": [...]}`: run
    `vpx tooling/agents/scout.ts start --run <id> [--run <id> ...]` for exactly the
    listed runs. It records each run as in flight in the state on the
@@ -134,10 +134,10 @@ decides which runs to start.
    It prints the runs it started as `{id, claim}` and, as `alreadyStarted`, any it
    found already in flight. Create one cloud session with `create_session` in the
    same environment for each run in the `runs` it printed and for no other, then
-   exit; do not audit, file, or advance anything. Each session's prompt is
+   go on to step 6 of the [protocol](#protocol); do not audit, file, or advance anything. Each session's prompt is
    `Follow .agents/tasks/scout.md run protocol for run <id> with claim <claim>`,
-   carrying that run's id and claim id. If `start` fails, exit without creating any
-   session. A run whose session could not be created stays in flight until
+   carrying that run's id and claim id. If `start` fails, create no
+   session and go on to step 6. A run whose session could not be created stays in flight until
    `check.startedRunTimeoutHours` pass, then is due again.
 
 `check.maxRunsInFlight` limits how many runs are in flight at once: `due` lists

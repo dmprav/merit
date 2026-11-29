@@ -201,6 +201,8 @@ type RestPull = {
   state: string;
   mergedAt: string | null;
   closedAt: string | null;
+  /** A draft cannot merge until it is marked ready for review. */
+  draft: boolean;
   labels: string[];
   headRefName: string;
   headSha: string;
@@ -266,6 +268,7 @@ const restPullSchema = z.object({
   state: z.string(),
   merged_at: z.string().nullable().default(null),
   closed_at: z.string().nullable().default(null),
+  draft: z.boolean().default(false),
   labels: z.array(restLabelSchema),
   head: z.object({
     ref: z.string(),
@@ -358,6 +361,7 @@ const toRestPull = (pr: z.output<typeof restPullSchema>): RestPull => ({
   state: pr.state,
   mergedAt: pr.merged_at,
   closedAt: pr.closed_at,
+  draft: pr.draft,
   labels: labelNames(pr.labels),
   headRefName: pr.head.ref,
   headSha: pr.head.sha,

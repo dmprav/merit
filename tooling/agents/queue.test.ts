@@ -8,6 +8,7 @@ import {
   DISPATCH_TIMEOUT_HOURS,
   findStalePrs,
   formatDispatchComment,
+  hasPassedRequiredCheck,
   isDispatchable,
   latestDispatchMs,
   MAX_OPEN_AGENT_PRS,
@@ -326,6 +327,25 @@ describe("check normalization", () => {
       { name: "CodeRabbit", status: "IN_PROGRESS", conclusion: null },
     ]);
   });
+
+  test("passes verify only when every result under its name succeeded", () => {
+    const passed = (statuses: Array<{ context: string; state: string }>) =>
+      hasPassedRequiredCheck(
+        normalizeRestChecks({
+          checkRuns: [{ id: 1, name: "verify", status: "completed", conclusion: "success" }],
+          statuses,
+        }),
+      );
+
+    expect(passed([])).toBe(true);
+    expect(passed([{ context: "verify", state: "success" }])).toBe(true);
+    expect(passed([{ context: "verify", state: "failure" }])).toBe(false);
+    expect(passed([{ context: "verify", state: "pending" }])).toBe(false);
+    expect(hasPassedRequiredCheck([])).toBe(false);
+    expect(
+      hasPassedRequiredCheck([{ name: "verify", status: "COMPLETED", conclusion: "SKIPPED" }]),
+    ).toBe(false);
+  });
 });
 
 describe("queue arguments", () => {
@@ -423,6 +443,7 @@ type FakeItem = {
 
 type FakePull = {
   headSha?: string;
+  draft?: boolean;
   headRefName?: string;
   mergedAt?: string | null;
   closedAt?: string | null;
@@ -493,6 +514,7 @@ const fakeRepository = (
   const pull = (number: number): Required<FakePull> => ({
     headSha: "abcdef1234567",
     headRefName: `claude/issue-${number}`,
+    draft: false,
     mergedAt: null,
     closedAt: null,
     committedAt: hoursAgo(0),
@@ -538,6 +560,7 @@ const fakeRepository = (
         state: entry.state,
         mergedAt: data.mergedAt,
         closedAt: data.closedAt,
+        draft: data.draft,
         labels: entry.labels,
         headRefName: data.headRefName,
         headSha: data.headSha,
@@ -2312,7 +2335,7 @@ describe("updateDesk", () => {
     );
   });
 
-  test("lists ready pull requests whose verify passed, split by review label", () => {
+  test("lists ready, non-draft pull requests whose verify passed, split by review label", () => {
     const { report } = run(
       [
         desk(5, marker(STARTED)),
@@ -2322,6 +2345,7 @@ describe("updateDesk", () => {
         agentPr(114, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
         agentPr(115, { labels: [AGENT_LABELS.pr, AGENT_LABELS.read, AGENT_LABELS.needsHuman] }),
         agentPr(116, { labels: [AGENT_LABELS.pr, AGENT_LABELS.read] }),
+        agentPr(117, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
       ],
       {
         pulls: {
@@ -2337,6 +2361,7 @@ describe("updateDesk", () => {
             headSha: "s116",
             checkRuns: [{ id: 1, name: "verify", status: "in_progress", conclusion: null }],
           },
+          117: { headSha: "s117", draft: true, ...passing() },
         },
       },
     );

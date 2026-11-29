@@ -208,14 +208,18 @@ export const hasFailedRequiredCheck = (checks: readonly PrCheckStatus[]): boolea
       !isPassingConclusion(check.conclusion),
   );
 
-/** Whether the aggregate required check finished and passed on the head. */
-export const hasPassedRequiredCheck = (checks: readonly PrCheckStatus[]): boolean =>
-  checks.some(
-    (check) =>
-      check.name === VERIFY_CHECK_NAME &&
-      check.status === "COMPLETED" &&
-      isPassingConclusion(check.conclusion),
+/**
+ * Whether the aggregate required check ran on the head and every result under its name (a check
+ * run and a commit status can share it) finished with success; a skipped or neutral verify is no
+ * evidence the verification ran.
+ */
+export const hasPassedRequiredCheck = (checks: readonly PrCheckStatus[]): boolean => {
+  const verify = checks.filter((check) => check.name === VERIFY_CHECK_NAME);
+  return (
+    verify.length > 0 &&
+    verify.every((check) => check.status === "COMPLETED" && check.conclusion === "SUCCESS")
   );
+};
 
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
@@ -1031,7 +1035,7 @@ const readNeedsAnswer = (client: GitHubRestClient): DeskItem[] => {
     );
 };
 
-/** Open agent pull requests whose `verify` passed on the head and that wait for no answer. */
+/** Open, non-draft agent pull requests whose `verify` passed on the head and that wait for no answer. */
 const readReadyToMerge = (
   client: GitHubRestClient,
   openAgentIssues: readonly ListedIssue[],
@@ -1043,8 +1047,8 @@ const readReadyToMerge = (
   for (const pr of candidates) {
     const group = reviewKindOf(pr.labels) === "skim" ? ready.skim : ready.read;
     try {
-      const { headSha } = client.getPull(pr.number);
-      if (hasPassedRequiredCheck(normalizeRestChecks(client.listCommitChecks(headSha)))) {
+      const { headSha, draft } = client.getPull(pr.number);
+      if (!draft && hasPassedRequiredCheck(normalizeRestChecks(client.listCommitChecks(headSha)))) {
         group.push(deskItem(pr));
       }
     } catch (error) {
