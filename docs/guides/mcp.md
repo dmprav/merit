@@ -228,14 +228,15 @@ to name the run; the server generates one when you omit it. Repeating a run with
 the same `runId`, after a lost response for example, returns the review it already
 saved without asking the provider again, even if consent has since been turned off.
 A `runId` used for another application returns `not_found`. Reuse a `runId` only to
-retry that run: a new run, which saves another review, needs a new one. Do not send
-the same `runId` twice at once: both requests can reach the provider before either
-saves, so only one review is kept but the material may be sent twice. The result
-is the saved review in `aiReview`, or:
+retry that run: a new run, which saves another review, needs a new one. Sending the
+same `runId` while that run is still going returns `in_progress`: retry the same
+`runId` and do not start another. Nothing further is sent while the lease is live.
+The result is the saved review in `aiReview`, or:
 
 | Result                              | Meaning                                                                                                                                                                                                          |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_available` with `availability` | `consent_required`, `provider_unconfigured`, `withdrawn` or `demo`. Nothing was sent when the first check refused; a refusal at save time came after the provider had the material, and no new review was saved. |
+| `not_available` with `availability` | `consent_required`, `provider_unconfigured`, `withdrawn`, `demo`, `rate_limited` or `too_large`. Nothing was sent when the first check refused; a refusal at save time came after the provider had the material, and no new review was saved. |
+| `in_progress`                       | This `runId` is already running. Retry the same `runId`. Nothing further is sent while the lease is live.                                                                                                        |
 | `failed`                            | The provider, its output or a citation could not be trusted. Nothing was saved. Retrying runs it again.                                                                                                          |
 | `not_found`                         | The application does not exist for you, or you do not work on grants in the workspace.                                                                                                                           |
 

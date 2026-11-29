@@ -583,6 +583,9 @@ it.each(["expired", "limited", "unavailable"] as const)(
 it.each([
   { status: "not_available", availability: "consent_required" },
   { status: "not_available", availability: "demo" },
+  { status: "not_available", availability: "rate_limited" },
+  { status: "not_available", availability: "too_large" },
+  { status: "in_progress" },
   { status: "failed" },
   { status: "not_found" },
 ] as const)(

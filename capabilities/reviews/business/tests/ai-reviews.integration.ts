@@ -8,6 +8,7 @@ import { createFundingApplication, editFundingApplication } from "@merit/applica
 import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
 import type { DatabaseRunner } from "@merit/db";
+import { providerAdmissionLimits } from "@merit/organizations/provider-admission";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
 import { readApplicationAiReviews } from "@merit/reviews/server";
@@ -472,42 +473,110 @@ it("refuses a run identity that belongs to another application", async ({ db, ai
   expect(await rows()).toBe(1);
 });
 
-it("saves one review when two runs with the same identity finish together", async ({
+it("makes one provider call when two runs share an identity, and the other is told it is in progress", async ({
   aiReviewSetup,
   database,
 }) => {
   const { run, rows } = await aiReviewSetup();
   const runId = randomUUID();
-  let arrived = 0;
-
   let release = () => {};
-
-  const bothArrived = new Promise<void>((resolve) => {
+  const entered = new Promise<void>((resolve) => {
     release = resolve;
   });
-
-  // Neither run has saved when the other asks the provider, so only the unique identity decides.
-  const together = async (request: AiReviewerRequest) => {
-    arrived += 1;
-    if (arrived === 2) {
-      release();
-    }
-    await bothArrived;
+  let proceed = () => {};
+  const gate = new Promise<void>((resolve) => {
+    proceed = resolve;
+  });
+  const { reviewer, calls } = stub(async (request) => {
+    release();
+    await gate;
     return validReply(request);
-  };
-
+  });
   const onSaved = vi.fn();
-
-  const results = await Promise.all([
-    run(stub(together).reviewer, { runId, onSaved }),
-    run(stub(together).reviewer, { runId, onSaved }),
-  ]);
-
-  assert(results[0].status === "ok" && results[1].status === "ok");
-  expect(results[0].review.id).toBe(results[1].review.id);
+  const first = run(reviewer, { runId, onSaved });
+  await entered;
+  const second = await run(stub().reviewer, { runId, onSaved });
+  expect(second).toEqual({ status: "in_progress" });
+  expect(calls).toHaveLength(1);
+  proceed();
+  const saved = await first;
+  assert(saved.status === "ok");
   expect(await rows()).toBe(1);
   expect(onSaved).toHaveBeenCalledOnce();
   expect(await recordedEvents(database.client, "action = 'ai_review.recorded'")).toHaveLength(1);
+  const again = stub();
+  expect(await run(again.reviewer, { runId })).toEqual(saved);
+  expect(again.calls).toEqual([]);
+  const leases = await database.client.query<{ count: string }>(
+    "select count(*) from ai_review_run_leases",
+  );
+  expect(leases.rows[0]?.count).toBe("0");
+});
+
+const fillAdmissions = (
+  database: { client: { query: (text: string, values?: unknown[]) => Promise<unknown> } },
+  count: number,
+  age: string,
+  finished: boolean,
+) =>
+  database.client.query(
+    `insert into provider_admissions (organization_id, user_id, kind, started_at, finished_at)
+     select 'alder', 'dana', 'assistant_step', statement_timestamp() - $2::interval,
+       case when $3 then statement_timestamp() - $2::interval else null end
+     from generate_series(1, $1)`,
+    [count, age, finished],
+  );
+
+it.for([
+  ["hourly", providerAdmissionLimits.hourly, "0 seconds", true],
+  ["daily", providerAdmissionLimits.daily, "2 hours", true],
+  ["in_flight", providerAdmissionLimits.inFlight, "0 seconds", false],
+] as const)(
+  "sends nothing when the workspace is at its %s provider cap",
+  async ([_cap, count, age, finished], { aiReviewSetup, database }) => {
+    const { run, rows } = await aiReviewSetup();
+    await fillAdmissions(database, count, age, finished);
+    const { reviewer } = stub();
+    expect(await run(reviewer)).toEqual({ status: "not_available", availability: "rate_limited" });
+    expect(reviewer.review).not.toHaveBeenCalled();
+    expect(await rows()).toBe(0);
+    const leases = await database.client.query<{ count: string }>(
+      "select count(*) from ai_review_run_leases",
+    );
+    expect(leases.rows[0]?.count).toBe("0");
+  },
+);
+
+it("sends nothing when the application is too long to review in one pass", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const answers = Array.from({ length: 15 }, (_, index) => ({
+    questionId: randomUUID(),
+    question: `Question ${index + 1}`,
+    response: "x".repeat(30_000),
+  }));
+  const { run, rows } = await aiReviewSetup({ answers });
+  const { reviewer } = stub();
+  expect(await run(reviewer)).toEqual({ status: "not_available", availability: "too_large" });
+  expect(reviewer.review).not.toHaveBeenCalled();
+  expect(await rows()).toBe(0);
+  const admissions = await database.client.query<{ count: string }>(
+    "select count(*) from provider_admissions",
+  );
+  expect(admissions.rows[0]?.count).toBe("0");
+});
+
+it("calls the provider again when a failed run is retried with the same identity", async ({
+  aiReviewSetup,
+}) => {
+  const { run } = await aiReviewSetup();
+  const runId = randomUUID();
+  const failed = stub(() => Promise.reject(new Error("provider down")));
+  expect(await run(failed.reviewer, { runId })).toEqual({ status: "failed" });
+  const retry = stub();
+  expect((await run(retry.reviewer, { runId })).status).toBe("ok");
+  expect(retry.calls).toHaveLength(1);
 });
 
 it("keeps AI reviews away from reviewer members in every read and run", async ({
@@ -831,45 +900,39 @@ it("refuses a run whose application changed after it was shown, once the applica
   expect(await rows()).toBe(0);
 });
 
-it("returns the review a concurrent run with the same identity saved when this run's provider fails", async ({
+it("fails a run whose provider fails while another caller is told the same identity is in progress", async ({
   aiReviewSetup,
 }) => {
   const { run, rows } = await aiReviewSetup();
   const runId = randomUUID();
-
-  let finishOther = () => {};
-
-  const otherSaved = new Promise<void>((resolve) => {
-    finishOther = resolve;
+  let finish = () => {};
+  const release = new Promise<void>((resolve) => {
+    finish = resolve;
   });
-
   let enter = () => {};
-
   const failingEntered = new Promise<void>((resolve) => {
     enter = resolve;
   });
   const failing = run(
     stub(async () => {
       enter();
-      await otherSaved;
+      await release;
       throw new Error("The provider timed out.");
     }).reviewer,
     { runId },
   );
 
-  // The other run starts only once the failing one is inside its provider call.
   await failingEntered;
-  const other = await run(stub().reviewer, { runId });
-  assert(other.status === "ok");
-  finishOther();
-  const result = await failing;
+  const other = stub();
+  expect(await run(other.reviewer, { runId })).toEqual({ status: "in_progress" });
+  expect(other.calls).toEqual([]);
+  finish();
 
-  assert(result.status === "ok");
-  expect(result.review.id).toBe(other.review.id);
-  expect(await rows()).toBe(1);
+  expect(await failing).toEqual({ status: "failed" });
+  expect(await rows()).toBe(0);
 });
 
-it("answers not found, and keeps only the other application's review, when a run's identity was saved for another application meanwhile", async ({
+it("keeps a live run identity from another application, then refuses it once that application saved it", async ({
   db,
   aiReviewSetup,
   database,
@@ -908,11 +971,18 @@ it("answers not found, and keeps only the other application's review, when a run
     { runId },
   );
   await entered;
-  // The same identity is saved for the other application while it waits.
-  assert((await run(stub().reviewer, { runId, publicId: other.publicId })).status === "ok");
+  // The same identity cannot start a second call, for this application or another, while the lease is live.
+  const intruder = stub();
+  expect(await run(intruder.reviewer, { runId, publicId: other.publicId })).toEqual({
+    status: "in_progress",
+  });
+  expect(intruder.calls).toEqual([]);
   fail();
+  expect(await first).toEqual({ status: "failed" });
 
-  expect(await first).toEqual({ status: "not_found" });
+  // Once the lease is gone, the other application can save that identity, and this one cannot use it.
+  assert((await run(stub().reviewer, { runId, publicId: other.publicId })).status === "ok");
+  expect(await run(stub().reviewer, { runId })).toEqual({ status: "not_found" });
   const saved = await database.client.query<{ case_id: string }>("SELECT case_id FROM ai_reviews");
   expect(saved.rows).toEqual([{ case_id: other.publicId }]);
 });
@@ -945,7 +1015,7 @@ it("does not look for a saved run under another application's authority when the
   expect(await rows()).toBe(1);
 });
 
-it("answers not found, and does not return the saved run, when the caller lost access while the provider failed", async ({
+it("answers not found when the caller lost access while the provider failed", async ({
   aiReviewSetup,
   database,
 }) => {
@@ -972,15 +1042,13 @@ it("answers not found, and does not return the saved run, when the caller lost a
     { runId },
   );
 
-  // A concurrent run with this identity saves while the manager's provider call is in flight,
-  // and then the manager's role is revoked before that call fails.
+  // The manager's role is revoked while the provider call is in flight, before it fails.
   await entered;
-  assert((await run(stub().reviewer, { runId })).status === "ok");
   await database.client.query("UPDATE memberships SET role = 'reviewer' WHERE user_id = 'dana'");
   fail();
 
   expect(await failing).toEqual({ status: "not_found" });
-  expect(await rows()).toBe(1);
+  expect(await rows()).toBe(0);
 });
 
 it.for([
@@ -994,7 +1062,7 @@ it.for([
   ],
 ] as const)(
   "saves nothing and reports a stopped run when %s",
-  async ([_name, answer], { aiReviewSetup }) => {
+  async ([_name, answer], { aiReviewSetup, database }) => {
     const { run, rows } = await aiReviewSetup();
     const stopped = new AbortController();
     const { reviewer, calls } = stub((request) => answer(() => stopped.abort(), request));
@@ -1007,6 +1075,10 @@ it.for([
     expect(calls[0]?.signal).toBe(stopped.signal);
     expect(await rows()).toBe(0);
     expect(onSaved).not.toHaveBeenCalled();
+    const leases = await database.client.query<{ count: string }>(
+      "select count(*) from ai_review_run_leases",
+    );
+    expect(leases.rows[0]?.count).toBe("0");
   },
 );
 

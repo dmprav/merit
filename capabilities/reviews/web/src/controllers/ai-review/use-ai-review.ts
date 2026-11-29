@@ -5,6 +5,14 @@ import type { AiReviewAvailability } from "@merit/reviews/domain";
 
 import type { AiReviewData, AiReviewRunResponse } from "../../contracts/ai-review";
 
+/** How long to keep asking about a run that is already in progress. The lease lasts 150 seconds. */
+const inProgressForMs = 160_000;
+
+const wait = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
 /** Why the last run saved nothing. A refused run carries the reason that now applies. */
 type AiReviewFailure =
   | { kind: "failed" }
@@ -31,6 +39,8 @@ const failureOf = (result: AiReviewRunResponse): AiReviewFailure | null => {
       return { kind: "accessLost" };
     case "unavailable":
       return { kind: "unconfirmed" };
+    case "in_progress":
+      return { kind: "failed" };
   }
 };
 
@@ -50,7 +60,16 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
     await data?.refresh();
     // A refusal at save time speaks for the page as it was. Once the page has been read again,
     // whatever it now says replaces it, even when that is the same as before.
-    setFailure((current) => (current?.kind === "not_available" ? null : current));
+    setFailure((current) => {
+      if (current?.kind !== "not_available") {
+        return current;
+      }
+      // A limit or an oversized application is this run's outcome, not a fact the page reloads.
+      if (current.availability === "rate_limited" || current.availability === "too_large") {
+        return current;
+      }
+      return null;
+    });
   });
 
   if (!data) {
@@ -70,16 +89,25 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
     setFailure(null);
     const id = runId.current ?? crypto.randomUUID();
     runId.current = id;
-    const result = await attempt(() => data.run(id));
-    if (result.status !== "unavailable") {
+    const started = Date.now();
+    let result = await attempt(() => data.run(id));
+    while (result.status === "in_progress" && Date.now() - started < inProgressForMs) {
+      await wait(1_000);
+      if (Date.now() - started >= inProgressForMs) {
+        break;
+      }
+      result = await attempt(() => data.run(id));
+    }
+    const settled = result.status === "in_progress" ? { status: "failed" as const } : result;
+    if (settled.status !== "unavailable") {
       runId.current = null;
     }
-    setFailure(failureOf(result));
-    if (result.status === "ok") {
+    setFailure(failureOf(settled));
+    if (settled.status === "ok") {
       setSaved((value) => value + 1);
     }
-    if (result.status === "ok" || result.status === "not_available") {
-      await refresh(result.status === "ok" ? "saved" : "read");
+    if (settled.status === "ok" || settled.status === "not_available") {
+      await refresh(settled.status === "ok" ? "saved" : "read");
     }
     running.current = false;
     setPending(false);

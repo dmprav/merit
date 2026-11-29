@@ -2,6 +2,7 @@ import { lockApplicationCase } from "@merit/applications/locks";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Database, DatabaseRunner, Transaction } from "@merit/db";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
+import { providerAdmissionLimits } from "@merit/organizations/provider-admission";
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 
 import {
@@ -23,6 +24,7 @@ import {
   type AiReviewOutput,
 } from "../../domain/ai-review";
 import { reviewAuditActions } from "../../domain/audit-actions";
+import { claimAiReviewRun, releaseAiReviewLease } from "../persistence/ai-review-leases";
 import {
   insertAiReview,
   readAiReviewByRun,
@@ -242,9 +244,31 @@ const startRun = (
       if (!basis) {
         return { status: "not_found" } as const;
       }
-      return differsFromExpected(request, basis)
-        ? ({ status: "conflict" } as const)
-        : ({ status: "ready", basis, reviewer: opened.reviewer } as const);
+      if (differsFromExpected(request, basis)) {
+        return { status: "conflict" } as const;
+      }
+      // The whole application is the request. An oversized one is refused before any call is admitted.
+      if (JSON.stringify(basis.input).length > providerAdmissionLimits.reviewInputCharacters) {
+        return { status: "not_available", availability: "too_large" } as const;
+      }
+      const claimed = await claimAiReviewRun(tx, {
+        organizationId: opened.access.organizationId,
+        caseId: request.publicId,
+        runId: request.runId,
+        userId: opened.access.actor.userId,
+      });
+      if (claimed.status === "in_progress") {
+        return { status: "in_progress" } as const;
+      }
+      if (claimed.status === "rate_limited") {
+        return { status: "not_available", availability: "rate_limited" } as const;
+      }
+      return {
+        status: "ready",
+        basis,
+        reviewer: opened.reviewer,
+        organizationId: opened.access.organizationId,
+      } as const;
     }),
   );
 
@@ -252,9 +276,15 @@ const startRun = (
  * A provider that failed may still have a run saved under this identity, by a concurrent run that
  * finished first. Look before reporting a failure, under the same authorization.
  */
-const recheckFailedRun = (database: DatabaseRunner, actor: Actor, request: AiReviewRunRequest) =>
+const recheckFailedRun = (
+  database: DatabaseRunner,
+  actor: Actor,
+  request: AiReviewRunRequest,
+  organizationId: string,
+) =>
   database((db) =>
     writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
+      await releaseAiReviewLease(tx, organizationId, request.runId);
       const access = await lockApplicationCase(tx, actor.userId, request);
       if (!access) {
         return { status: "not_found" } as const;
@@ -264,6 +294,19 @@ const recheckFailedRun = (database: DatabaseRunner, actor: Actor, request: AiRev
         ? ({ status: "ok", review: saved.review } as const)
         : (saved ?? ({ status: "failed" } as const));
     }),
+  );
+
+/** The call is over: drop its lease and free the in-flight slot. */
+const releaseRun = (
+  database: DatabaseRunner,
+  actor: Actor,
+  request: AiReviewRunRequest,
+  organizationId: string,
+) =>
+  database((db) =>
+    writeWorkspace(db, actor.userId, request.workspaceSlug, (tx) =>
+      releaseAiReviewLease(tx, organizationId, request.runId),
+    ),
   );
 
 /**
@@ -292,14 +335,16 @@ export const runAiReview = async (
   const output = await askProvider(started.reviewer, started.basis);
   // A stopped run saves nothing, whatever the provider answered before it was told to stop.
   if (started.reviewer.signal?.aborted) {
+    await releaseRun(database, actor, request, started.organizationId);
     return { status: "stopped" } as const;
   }
   if (!output) {
-    return recheckFailedRun(database, actor, request);
+    return recheckFailedRun(database, actor, request, started.organizationId);
   }
 
   return database((db) =>
     writeObservedWorkspace(db, actor, request, onSaved, async (tx, changed) => {
+      await releaseAiReviewLease(tx, started.organizationId, request.runId);
       // Permission, consent and withdrawal may have changed while the provider worked.
       const opened = await openRun(tx, actor, request, reviewer);
       if (opened.status === "saved") {

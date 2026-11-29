@@ -127,6 +127,40 @@ export const Failed: Story = {
   },
 };
 
+export const RateLimitedDuringRun: Story = {
+  beforeEach: () => {
+    mocked(runAiReview).mockResolvedValueOnce({
+      status: "not_available",
+      availability: "rate_limited",
+    });
+  },
+  play: async (context) => {
+    const section = await startRun(context);
+    const explanation = await section.findByRole("status");
+    await expect(explanation).toHaveTextContent(/reached its Merit AI limit/);
+    await expect(explanation).toHaveTextContent(/Nothing was sent/);
+    await expect(explanation).toHaveFocus();
+    await expect(section.queryByRole("button", { name: /Run/ })).not.toBeInTheDocument();
+  },
+};
+
+export const TooLargeDuringRun: Story = {
+  beforeEach: () => {
+    mocked(runAiReview).mockResolvedValueOnce({
+      status: "not_available",
+      availability: "too_large",
+    });
+  },
+  play: async (context) => {
+    const section = await startRun(context);
+    const explanation = await section.findByRole("status");
+    await expect(explanation).toHaveTextContent(/too long to review in one pass/);
+    await expect(explanation).toHaveTextContent(/Nothing was sent/);
+    await expect(explanation).toHaveFocus();
+    await expect(section.queryByRole("button", { name: /Run/ })).not.toBeInTheDocument();
+  },
+};
+
 export const ConsentWithdrawnDuringRun: Story = {
   args: { reloaded: "consent_required" },
   beforeEach: () => {

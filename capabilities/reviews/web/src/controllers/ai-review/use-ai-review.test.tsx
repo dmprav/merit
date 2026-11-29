@@ -224,3 +224,64 @@ it("sends a new run ID for each submission but keeps it when the outcome is unco
   expect(ids[1]).toBe(ids[0]);
   expect(ids[2]).not.toBe(ids[0]);
 });
+
+it("keeps the same run id while a review is already in progress, then saves it", async () => {
+  vi.useFakeTimers();
+  try {
+    const run = vi
+      .fn<AiReviewData["run"]>()
+      .mockResolvedValueOnce({ status: "in_progress" })
+      .mockResolvedValue({ status: "ok", review: aiReviewFixture() });
+    const { result } = setup({ run });
+    const pending = result.current!.run();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await act(async () => {
+      await pending;
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1]?.[0]).toBe(run.mock.calls[0]?.[0]);
+    expect(result.current?.failure).toBeNull();
+    expect(result.current?.saved).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shows the failed review after an in-progress run is still unfinished at 160 seconds", async () => {
+  vi.useFakeTimers();
+  try {
+    const run = vi.fn<AiReviewData["run"]>().mockResolvedValue({ status: "in_progress" });
+    const { result } = setup({ run });
+    const pending = result.current!.run();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(160_000);
+    });
+    await act(async () => {
+      await pending;
+    });
+    const ids = new Set(run.mock.calls.map(([id]) => id));
+    expect(ids.size).toBe(1);
+    expect(run.mock.calls.length).toBeGreaterThan(1);
+    expect(run.mock.calls.length).toBeLessThanOrEqual(160);
+    expect(result.current?.failure).toEqual({ kind: "failed" });
+    expect(result.current?.running).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["rate_limited", "too_large"] as const)(
+  "keeps %s on the section after the page is read again",
+  async (availability) => {
+    const { result, page } = setupPage({ status: "not_available", availability });
+
+    await act(() => result.current!.run());
+
+    expect(result.current?.availability).toBe(availability);
+    expect(result.current?.failure).toEqual({ kind: "not_available", availability });
+    await act(() => result.current!.run());
+    expect(page.run).toHaveBeenCalledOnce();
+  },
+);

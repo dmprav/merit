@@ -50,6 +50,8 @@ export type AiReviewRunResult =
   | { status: "ok"; review: z.output<typeof aiReviewEntrySchema> }
   | { status: "not_found" }
   | { status: "not_available"; availability: AiReviewUnavailable }
+  /** This run is already calling the provider. Retry the same runId; nothing further is sent. */
+  | { status: "in_progress" }
   /** The application or its criteria changed since the caller's expected versions; nothing was sent. */
   | { status: "conflict" }
   /** The run was stopped before it saved; nothing was saved. */

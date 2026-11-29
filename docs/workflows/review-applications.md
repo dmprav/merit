@@ -124,8 +124,14 @@ tool returns `not_available` with the reason:
 | `provider_unconfigured` | The server has no model provider.                                                    |
 | `withdrawn`             | Withdrawn applications are not reviewed.                                             |
 | `demo`                  | A public demo shows a prepared example for each application and runs no new review.  |
+| `rate_limited`          | The workspace has reached its Merit AI limit. Nothing was sent. Wait, then try again. |
+| `too_large`             | The application is too long to review in one pass. Nothing was sent.                |
 
-A run takes up to about two minutes. If the provider fails, times out, or returns
+A run takes up to about two minutes. The workspace shares one Merit AI budget with the
+assistant: 2 calls in flight, 60 in the last hour, and 300 in the last 24 hours. An
+application whose review input is longer than 400,000 characters is refused whole.
+A run already in progress for the same identity reports `in_progress` and sends
+nothing further until that attempt finishes. If the provider fails, times out, or returns
 output that does not validate, **nothing is saved** and the manager can try again.
 Permission, consent and withdrawal are checked again when saving. The saved review
 records the application and criteria versions read when the run started, the

@@ -16,6 +16,7 @@ import {
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
 import { contacts } from "@merit/contacts/schema";
+import { providerAdmissions } from "@merit/organizations/provider-admission-schema";
 import {
   enumCheck,
   moneyMinorUnits,
@@ -341,6 +342,37 @@ export const aiReviews = pgTable(
     ),
     // Both columns are NOT NULL, so a run always records who ran it; the helper rejects the rest.
     provenanceCheck("ai_reviews_provenance_check", t.provenanceInterface, t.provenanceClientId),
+  ],
+);
+
+/**
+ * One live provider call for an AI review run. The row exists only while the call is in
+ * flight; the review itself stays in `ai_reviews`. Removing the application removes the lease.
+ */
+export const aiReviewRunLeases = pgTable(
+  "ai_review_run_leases",
+  {
+    organizationId: text("organization_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    caseId: text("case_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => appUsers.id),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull(),
+    // A leftover lease disappears with its admission when calls older than a day are pruned.
+    admissionId: uuid("admission_id")
+      .notNull()
+      .references(() => providerAdmissions.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.runId] }),
+    foreignKey({
+      columns: [t.organizationId, t.caseId],
+      foreignColumns: [applicationCases.organizationId, applicationCases.id],
+    }).onDelete("cascade"),
+    index("ai_review_run_leases_case_idx").on(t.organizationId, t.caseId),
+    index("ai_review_run_leases_user_idx").on(t.userId),
+    index("ai_review_run_leases_admission_idx").on(t.admissionId),
   ],
 );
 

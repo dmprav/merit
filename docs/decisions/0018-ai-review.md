@@ -47,8 +47,9 @@ minutes, so a person chooses when it happens. Nothing runs automatically on inta
 or revision. Freshness tells the manager when a saved review no longer matches the
 application, and **Run again** is available whenever a run is: the workspace has
 consented, a provider is configured, the application is not withdrawn, and the
-workspace is not the public demo. Automatic runs, and any rate
-limit or quota, are follow-ups to consider after use shows whether they are needed.
+workspace is not the public demo. Automatic runs remain a follow-up. The shared
+workspace budget and the run lease are recorded in
+[provider admission](0019-provider-admission.md).
 
 The model call happens outside any database transaction or row lock. Permission,
 consent and withdrawal are checked before the call and again when saving. The

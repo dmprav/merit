@@ -26,6 +26,7 @@ GRANT UPDATE (status, state, revision, updated_at) ON assistant_conversations TO
 GRANT SELECT, INSERT ON provider_admissions TO :"runtime_role";
 GRANT UPDATE (finished_at) ON provider_admissions TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_prune_provider_admissions(text) TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON ai_review_run_leases TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_running_assistant_conversations(integer, text) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_user_running_assistant_conversations(text) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_pending_reviewer_messages(integer, uuid) TO :"runtime_role";
