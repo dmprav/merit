@@ -6,6 +6,7 @@ import {
   FormActions,
   FormTextField,
   RetainedDraftNotice,
+  SavedValue,
   useForm,
   useTranslatedSchema,
 } from "@merit/forms";
@@ -20,6 +21,7 @@ import type { useContactDrafts } from "../controllers/drafts";
 const ContactForm = ({
   isNew,
   value,
+  savedForComparison,
   onChange,
   onSave,
   onClose,
@@ -28,6 +30,7 @@ const ContactForm = ({
   /** Adding, not editing: also explain that a contact grants no account or access. */
   isNew: boolean;
   value: ContactDetails;
+  savedForComparison?: ContactDetails;
   onChange: (value: ContactDetails) => void;
   onSave: (value: ContactDetails) => Promise<string | null>;
   onClose: () => void;
@@ -45,6 +48,13 @@ const ContactForm = ({
     onSubmit: onSave,
     submitErrorMessage: t("error"),
   });
+
+  const saved = (field: keyof ContactDetails) =>
+    savedForComparison && savedForComparison[field] !== value[field] ? (
+      <SavedValue label={t("currentlySaved")}>
+        {savedForComparison[field] || t("notProvided")}
+      </SavedValue>
+    ) : null;
 
   return (
     <Form
@@ -69,14 +79,17 @@ const ContactForm = ({
         <form.Field name="name">
           {(field) => <FormTextField field={field} label={t("name")} autoFocus maxLength={200} />}
         </form.Field>
+        {saved("name")}
         <form.Field name="email">
           {(field) => (
             <FormTextField field={field} label={t("email")} type="email" maxLength={320} />
           )}
         </form.Field>
+        {saved("email")}
         <form.Field name="affiliation">
           {(field) => <FormTextField field={field} label={t("affiliation")} maxLength={200} />}
         </form.Field>
+        {saved("affiliation")}
       </Stack>
     </Form>
   );
@@ -125,6 +138,7 @@ const ReadyContactEditor = (props: ContactEditorProps) => {
     <ContactForm
       isNew={!props.contact}
       value={value}
+      savedForComparison={editor.savedForComparison}
       onChange={editor.change}
       onClose={props.onClose}
       onDiscard={editor.discard}

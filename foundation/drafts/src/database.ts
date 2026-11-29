@@ -1,12 +1,14 @@
 import { Dexie, type Table } from "dexie";
 
-type StoredDraft = {
+export type StoredDraft = {
   scope: string;
   kind: string;
   key: string;
   token: string;
   version: number;
   value?: unknown;
+  mixedBasis?: boolean;
+  cleanClose?: boolean;
 };
 
 type DraftScope = { scope: string; epoch: string };

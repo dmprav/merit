@@ -202,7 +202,8 @@ const setupRecommended = async (db: NodePgDatabase) => {
 };
 
 const stageRevision = async (scenario: Awaited<ReturnType<typeof setup>>) => {
-  assert((await scenario.change({ action: "start_revision", kind: "revision" })).status === "ok");
+  const started = await scenario.change({ action: "start_revision", kind: "revision" });
+  assert(started.status === "ok");
   assert(
     (
       await scenario.change({
@@ -215,6 +216,7 @@ const stageRevision = async (scenario: Awaited<ReturnType<typeof setup>>) => {
       })
     ).status === "ok",
   );
+  expect((await scenario.read()).intake.workingRevisionStart).toBe(started.revision);
 };
 
 it("rejects funding for an application still in preparation without recording a recommendation", async ({

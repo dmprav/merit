@@ -12,7 +12,13 @@ const values = z.object({
 });
 
 const preparationSection = <S extends string, V extends z.ZodType>(section: S, value: V) =>
-  z.object({ section: z.literal(section), revision, baseline: values, value });
+  z.object({
+    section: z.literal(section),
+    revision,
+    baseline: values,
+    value,
+    mixedBasis: z.literal(true).optional(),
+  });
 
 export const preparationStorage = z.discriminatedUnion("section", [
   preparationSection("title", values.pick({ title: true })),

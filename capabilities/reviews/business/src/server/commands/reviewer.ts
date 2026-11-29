@@ -175,13 +175,11 @@ export const manageReviewer = async (
       return { status: "conflict" } as const;
     }
     const managerName = manager.name ?? assignment.managerName;
-    const revision =
-      request.action === "retry_notification" ? assignment.revision : assignment.revision + 1;
     const changed = await applyManagerAction(tx, assignment, actor, managerName, request);
     if (changed.status !== "ok") {
       return changed;
     }
-    await recordReviewerReceipt(tx, { ...request, revision });
+    await recordReviewerReceipt(tx, { ...request, revision: changed.revision });
     if (request.action !== "retry_notification") {
       await recordReviewerEvent(tx, {
         assignmentId: assignment.id,
@@ -467,7 +465,7 @@ const changeReviewerParticipation = async (
     actor,
     name,
   );
-  return { status: "ok" } as const;
+  return { status: "ok", revision } as const;
 };
 
 const recordOwnAssessment = async (
@@ -562,7 +560,6 @@ const applyManagerAction = async (
       () =>
         updateReviewerAssignment(tx, assignment.id, {
           expiresAt: expires(),
-          revision: assignment.revision + 1,
         }),
     );
     if (!queued) {
@@ -571,7 +568,7 @@ const applyManagerAction = async (
   } else if (request.action === "retry_notification") {
     await resetFailedSubmissionMessage(tx, assignment.id);
   } else {
-    const changed = await changeReviewerParticipation(
+    return changeReviewerParticipation(
       tx,
       assignment,
       actor,
@@ -579,11 +576,8 @@ const applyManagerAction = async (
       request.action,
       decision.status,
     );
-    if (changed.status !== "ok") {
-      return changed;
-    }
   }
-  return { status: "ok" } as const;
+  return { status: "ok", revision: assignment.revision } as const;
 };
 
 const completeReviewerSubmission = async (

@@ -427,7 +427,7 @@ it("resumes an edited contact from its row and blocks dismissal while it saves",
     expect.objectContaining({
       action: "update",
       contactId: "contact-test",
-      details: { name: "Sam Taylor", email: "", affiliation: "" },
+      details: { name: "Sam Taylor" },
     }),
   );
 

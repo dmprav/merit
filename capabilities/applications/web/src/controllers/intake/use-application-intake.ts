@@ -12,7 +12,12 @@ import {
 } from "@merit/applications/domain";
 import { useWorkflowRefresh } from "@merit/query/refresh";
 
-import type { IntakeActivity, IntakeData, IntakeFailure } from "../../contracts/intake";
+import type {
+  CurrentIntake,
+  IntakeActivity,
+  IntakeData,
+  IntakeFailure,
+} from "../../contracts/intake";
 import { useIntakeDrafts } from "./drafts";
 import {
   intakeSnapshot,
@@ -29,7 +34,6 @@ import {
   type IntakeConfirmationValues,
   type IntakeDraft,
   type IntakeSection,
-  type IntakeSnapshot,
 } from "./intake-state";
 
 type UseApplicationIntakeOptions = {
@@ -76,7 +80,7 @@ export const useApplicationIntake = ({
       workingRevision: intake.workingRevision,
       pending: saving.pending,
       reason: editing.reason,
-      conflict: intakeDraftConflict(editing.draft, editing.reasonDraft, intake.revision),
+      conflict: intakeDraftConflict(editing, intake),
       discard: editing.discard,
       updateDraft: editing.updateDraft,
       changeReason: editing.changeReason,
@@ -202,13 +206,11 @@ const useIntakeEditing = (
     });
 
   const reconcile = (source: "mine" | "saved") => {
-    if (!draft) {
-      return;
-    }
-
-    updateDraft(resolveIntakeDraft(draft, latest, intake.revision, source));
-    if (section !== "details" && reasonDraft) {
-      updateDraft(resolveIntakeDraft(reasonDraft, latest, intake.revision, source));
+    if (draft) {
+      const parts = draft.section === "details" || !reasonDraft ? [draft] : [draft, reasonDraft];
+      for (const part of parts) {
+        updateDraft(reconcileIntake(part, latest, intake.revision, source));
+      }
     }
   };
 
@@ -251,27 +253,33 @@ const useIntakeEditing = (
   };
 };
 
-const resolveIntakeDraft = (
-  draft: IntakeDraft,
-  latest: IntakeSnapshot,
-  revision: number,
-  source: "mine" | "saved",
-): IntakeDraft => {
-  if (source === "saved") {
-    return buildIntakeDraft(draft.section, latest, revision);
+type DraftCommand = ReturnType<typeof intakeDraftCommand>;
+
+type IntakeWrite = {
+  change: IntakeChange;
+  revision: number;
+  reconcile?: (current: CurrentIntake) => DraftCommand;
+};
+
+const persistIntake = async (data: IntakeData, { change, revision, reconcile }: IntakeWrite) => {
+  const first = await data.save(change, revision);
+  if (first.status !== "conflict") {
+    return first;
   }
-  switch (draft.section) {
-    case "title":
-      return reconcileIntake(draft, latest, revision);
-    case "metadata":
-      return reconcileIntake(draft, latest, revision);
-    case "content":
-      return reconcileIntake(draft, latest, revision);
-    case "details":
-      return reconcileIntake(draft, latest, revision);
-    case "reason":
-      return reconcileIntake(draft, latest, revision);
+  // A refresh failure cannot replace the known write outcome or authorize a retry.
+  const latest = await data.refreshCurrent().catch(() => undefined);
+  if (!latest || !reconcile || latest.state.revision <= revision) {
+    return first;
   }
+  const next = reconcile(latest);
+  if (next.status !== "ok") {
+    return next;
+  }
+  const retried = await data.save(next.change, next.revision);
+  if (retried.status === "conflict") {
+    await data.refreshCurrent().catch(() => undefined);
+  }
+  return retried;
 };
 
 const useIntakeSave = (
@@ -288,8 +296,7 @@ const useIntakeSave = (
   } = useWorkflowRefresh(() => data.refresh());
   const [saved, setSaved] = useState(0);
   const mutation = useMutation({
-    mutationFn: ({ change, revision }: { change: IntakeChange; revision: number }) =>
-      data.save(change, revision),
+    mutationFn: (write: IntakeWrite) => persistIntake(data, write),
   });
   const busy = useRef(false);
 
@@ -297,6 +304,7 @@ const useIntakeSave = (
     change: IntakeChange,
     expectedRevision?: number,
     onCommitted?: (revision: number) => void,
+    reconcile?: IntakeWrite["reconcile"],
   ): Promise<IntakeFailure | null> => {
     if (busy.current) {
       return { status: "busy" };
@@ -310,13 +318,10 @@ const useIntakeSave = (
       const response = await mutation.mutateAsync({
         change,
         revision: expectedRevision ?? intake.revision,
+        reconcile,
       });
       if (response.status !== "ok") {
         failure = response;
-        if (response.status === "conflict") {
-          // Refreshing cannot replace the known write outcome with a generic failure.
-          await data.refreshCurrent().catch(() => {});
-        }
       } else {
         setSaved((value) => value + 1);
         if (change.action === "delete") {
@@ -358,29 +363,29 @@ const intakeActions = (
   setConfirmation: (confirmation: null) => void,
 ) => {
   const intake = data.state;
-  const { reasonDraft, reason, setApplicationEdit, key, setSection } = editing;
+  const { reasonDraft, setApplicationEdit, key, setSection } = editing;
   const { save, setError } = saving;
 
   const saveDraft = async (next: IntakeDraft) => {
-    const command = intakeDraftCommand(
-      next,
-      application,
-      intake.workingRevision,
-      intake.revision,
-      reasonDraft,
-      reason,
-    );
+    const prepare = (current: CurrentIntake) => intakeDraftCommand(next, current, reasonDraft);
+
+    const command = prepare({ application, state: intake });
     if (command.status !== "ok") {
       return command;
     }
 
-    return save(command.change, command.revision, () => {
-      setApplicationEdit(key(next.section), undefined);
-      if (next.section !== "details") {
-        setApplicationEdit(key("reason"), undefined);
-      }
-      setSection(null);
-    });
+    return save(
+      command.change,
+      command.revision,
+      () => {
+        setApplicationEdit(key(next.section), undefined);
+        if (next.section !== "details") {
+          setApplicationEdit(key("reason"), undefined);
+        }
+        setSection(null);
+      },
+      prepare,
+    );
   };
 
   const act = async (change: IntakeChange) => {

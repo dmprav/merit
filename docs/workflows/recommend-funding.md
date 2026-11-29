@@ -57,6 +57,11 @@ Saved recommendations persist on the server. The
 [demo's progress rules](public-demo-and-access.md#keep-the-visitors-progress)
 define the lifetime and reset behavior of its isolated workspace.
 
+Tabs signed into the same account in one browser share the unfinished recommendation. Editing
+the amount in one tab and the reasoning in another preserves both changes. When both edit
+the same field, the last local write to that field wins. Saving from either tab commits the
+recommendation. Discarding the shared draft closes it across tabs.
+
 A workspace save checks current manager access and the recommendation revision and
 application version on which the draft was started. If either has changed, the
 manager retains their draft and can inspect the latest saved information. They

@@ -43,6 +43,23 @@ it("returns the current contact when a creation request is retried", async ({ db
   expect(await read()).toEqual(saved);
 });
 
+it("applies independent profile edits to the current contact and validates the result", async ({
+  db,
+}) => {
+  const { address, change } = await setup(db);
+
+  const update = (patch: Partial<typeof details>) =>
+    change({ ...address, action: "update", details: patch });
+
+  await update({ email: "new@example.test" });
+  expect(await update({ affiliation: "New panel" })).toMatchObject({
+    status: "ok",
+    contact: { name: details.name, email: "new@example.test", affiliation: "New panel" },
+  });
+  await update({ name: "" });
+  expect(await update({ email: "" })).toEqual({ status: "invalid", error: "invalid_contact" });
+});
+
 it("returns the current contact for an unchanged update without advancing its revision", async ({
   db,
 }) => {
@@ -50,6 +67,7 @@ it("returns the current contact for an unchanged update without advancing its re
   const initial = await read();
 
   expect(await change({ ...address, action: "update", details })).toEqual(created);
+  expect(await change({ ...address, action: "update", details: {} })).toEqual(created);
   expect(await read()).toEqual(initial);
 });
 

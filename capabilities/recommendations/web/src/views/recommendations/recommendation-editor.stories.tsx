@@ -35,21 +35,18 @@ const EditablePreview = ({
 }: PreviewProps) => {
   const [draft, setDraft] = useState(initialDraft);
   const [conflict, setConflict] = useState(initialConflict);
-  const [draftReset, setDraftReset] = useState(0);
   return (
     <RecommendationEditor
       application={{ ...application, managerRecommendation: recommendations[saved] }}
       round={roundForRecommendation(recommendations[saved])}
       disabled={false}
       draft={draft}
-      draftReset={draftReset}
       conflict={conflict}
       onDraftChange={setDraft}
       onKeepDraft={() => setConflict(null)}
-      onLoadLatest={() => {
+      onLoadLatest={(latest) => {
         setConflict(null);
-        setDraft(undefined);
-        setDraftReset((count) => count + 1);
+        setDraft(latest);
       }}
       onSave={(value) => onSave(encodeRecommendation(value))}
     />

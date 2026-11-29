@@ -9,7 +9,7 @@ Reference workflow: [Recommend funding](../../../../docs/workflows/recommend-fun
   and reasoning
 - Live round budget preview (`Remaining with draft` / `Remaining if approved`)
 - IndexedDB draft persistence across reloads, tab closure, and opening central Docs
-- Multi-tab draft conflict detection and discard/reconcile actions
+- Editing and saving a shared browser draft from two tabs
 
 ## How to reach it (user POV)
 
@@ -36,8 +36,7 @@ Reference workflow: [Recommend funding](../../../../docs/workflows/recommend-fun
 - **Commit / close / conflict controls:**
   - Save: `button[name="Save recommendation"]`
   - Close preserving draft: `form` -> `button[name="Close"]`
-  - Multi-tab conflict banner text: `/Another tab changed a saved draft/` with
-    `button[name="Discard changes"]`
+  - Discard the shared draft: `button[name="Discard changes"]`
 
 ## Gotchas
 
@@ -46,7 +45,8 @@ Reference workflow: [Recommend funding](../../../../docs/workflows/recommend-fun
 - Drafts are stored in IndexedDB database `merit-drafts` (object store `drafts`). Switching
   accounts, signing out, or clicking **Reset demo** clears stored drafts; opening `/docs` in a
   new tab preserves the draft untouched.
-- Server saves enforce optimistic concurrency (revision checks); stale edits from another tab
-  require reconciling before saving.
+- Open the same recommendation in two tabs in one browser context. Edit its allocation in one
+  and its reasoning in the other. Both editors show both changes before either person saves.
+- A change to the saved recommendation or its application evidence still requires review.
 - On the application detail screen, closing the recommendation editor keeps the reading
   position and selected reference material intact.

@@ -6,7 +6,12 @@ import { decisionUsage } from "@merit/decisions/domain";
 import { fromMinorUnits } from "@merit/money";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 import { readWorkspace } from "@merit/organizations/transactions";
-import { reviewProgress } from "@merit/reviews/domain";
+import {
+  aiReviewAvailability,
+  aiReviewEntry,
+  reviewProgress,
+  type AiReviewer,
+} from "@merit/reviews/domain";
 import type { PreparationState } from "@merit/rounds/api";
 import { decodeRound } from "@merit/rounds/domain";
 import { readManagerCandidates, readRoundBudgetHistory } from "@merit/rounds/readers";
@@ -28,7 +33,7 @@ import {
   listRoundSummaries,
 } from "../persistence/queries/pages";
 import { readRoundPageTotals } from "../persistence/queries/round-totals";
-import { readApplicationHistory } from "./history-records";
+import { readApplicationHistory, readWorkingRevisionStart } from "./history-records";
 import { grantReadOr } from "./read";
 
 export const listFundingRounds = async (db: Database, actor: Actor, workspaceSlug: string) => {
@@ -103,10 +108,12 @@ export const getFundingRoundPage = async (
   );
 };
 
+/** Program managers read AI reviews with the page; the provider's identity is a server fact. */
 export const getFundingApplicationPage = async (
   db: Database,
   actor: Actor,
   input: ApplicationRequest,
+  aiReviewProvider: Pick<AiReviewer, "provider" | "model"> | null = null,
 ) => {
   return grantReadOr(
     db,
@@ -119,12 +126,22 @@ export const getFundingApplicationPage = async (
         return null;
       }
 
-      const history = await readApplicationHistory(tx, row.organizationId, row.publicId);
+      const [history, workingRevisionStart] = await Promise.all([
+        readApplicationHistory(tx, row.organizationId, row.publicId),
+        row.workingRevision
+          ? readWorkingRevisionStart(tx, row.organizationId, row.publicId)
+          : undefined,
+      ]);
       const round = decodeApplicationContext(
         row.round,
         row.allocations,
         row.commitments,
         row.withdrawnApplications,
+      );
+      const application = applicationView(
+        decodeApplication(row.application),
+        round.criteria,
+        round.criteriaVersion,
       );
 
       return {
@@ -133,19 +150,33 @@ export const getFundingApplicationPage = async (
             materialVersionSchema.parse(version),
           ),
           revision: row.intakeRevision,
+          workingRevisionStart,
           workingRevision:
             row.workingRevision === null ? null : workingRevisionSchema.parse(row.workingRevision),
           history: history.entries,
           decisions: decisionUsage(row.decision.versions[0]?.decision.outcome),
         } satisfies IntakeState,
-        application: applicationView(
-          decodeApplication(row.application),
-          round.criteria,
-          round.criteriaVersion,
-        ),
+        application,
         round,
         workspaceSlug: row.workspaceSlug,
         recommendationVersion: row.recommendationVersion,
+        aiReviews: row.aiReviews.map((record) =>
+          aiReviewEntry(record, {
+            applicationVersion: application.version,
+            criteriaVersion: round.criteriaVersion,
+            criteria: round.criteria,
+          }),
+        ),
+        aiReviewAvailability: aiReviewAvailability({
+          workspaceKind: row.workspaceKind,
+          withdrawn: application.withdrawal !== undefined,
+          providerConfigured: aiReviewProvider !== null,
+          consent: row.aiConsent,
+        }),
+        aiReviewProvider: aiReviewProvider && {
+          provider: aiReviewProvider.provider,
+          model: aiReviewProvider.model,
+        },
         decision: row.decision,
       };
     },

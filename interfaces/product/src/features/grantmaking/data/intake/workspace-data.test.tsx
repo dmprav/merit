@@ -94,7 +94,10 @@ it("keeps the cached application after a failed refresh and replaces it when a r
     expect(query.getCurrentResult()).toMatchObject({ status: "error", data: page, error: offline });
 
     online = true;
-    await expect(data.refreshCurrent()).resolves.toBeUndefined();
+    await expect(data.refreshCurrent()).resolves.toMatchObject({
+      application: { title: "Updated project" },
+      state: latest.intake,
+    });
     expect(query.getCurrentResult()).toMatchObject({
       status: "success",
       data: latest,

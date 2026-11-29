@@ -1,8 +1,8 @@
-import { useLayoutEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useLayoutEffect, useState } from "react";
 import { z } from "zod";
 
 import { permits } from "@merit/access";
-import { useDrafts } from "@merit/drafts";
+import { sameDraftValue, useDrafts } from "@merit/drafts";
 import { teamAccess } from "@merit/organizations/api";
 import { revokesIssuedInvitations } from "@merit/organizations/domain";
 
@@ -15,6 +15,7 @@ const invitationDraftSchema = teamAccess.extend({ email: z.string(), requestId: 
 export type InviteDraft = z.infer<typeof invitationDraftSchema>;
 
 const accessDraftSchema = z.object({
+  mixedBasis: z.literal(true).optional(),
   value: teamAccess,
   expectedMembershipId: z.string(),
   expectedVersion: z.number(),
@@ -148,6 +149,14 @@ const sameIdSet = (left: string[], right: string[]) => {
   return leftIds.size === rightIds.size && [...leftIds].every((id) => rightIds.has(id));
 };
 
+export const memberAccessValues = (member: Member): Access => ({
+  administration: member.administration === "none" ? "none" : "administrator",
+  role: member.role === "committee_reader" ? "member" : member.role,
+});
+
+const matchesMemberAccess = (value: Access, member: Member) =>
+  value.role === member.role && value.administration === memberAccessValues(member).administration;
+
 const hasMemberAccessConflict = (
   team: UseTeamEditorsOptions["team"],
   member: Member,
@@ -159,7 +168,9 @@ const hasMemberAccessConflict = (
   const baseline = memberBaseline(team, member);
   return (
     saved.expectedMembershipId !== member.membershipId ||
-    saved.expectedVersion !== member.version ||
+    saved.expectedVersion > member.version ||
+    ((saved.mixedBasis || saved.expectedVersion < member.version) &&
+      !matchesMemberAccess(saved.value, member)) ||
     (revokesIssuedInvitations(member.administration, saved.value.administration) &&
       !sameIdSet(saved.expectedInvitationIds, baseline.expectedInvitationIds))
   );
@@ -167,65 +178,47 @@ const hasMemberAccessConflict = (
 
 type AccessStore = ReturnType<typeof useDrafts<AccessDraft>>;
 
-const memberConflictActions = ({
-  team,
-  member,
-  draftScopeKey,
-  saved,
-  serverConflict,
-  storeConflict,
-  updateAccess,
-  resolveConflict,
-  setDraftReset,
-  clear,
-}: {
-  team: Team;
-  member: Member;
-  draftScopeKey: string;
-  saved: AccessDraft | undefined;
-  serverConflict: boolean;
-  storeConflict: boolean;
-  updateAccess: AccessStore["update"];
-  resolveConflict: AccessStore["resolveConflict"];
-  setDraftReset: Dispatch<SetStateAction<number>>;
-  clear: () => void;
-}) => ({
-  onKeepDraft: () => {
-    if (!saved) {
-      return;
-    }
-    if (serverConflict) {
-      updateAccess((current) => ({
-        ...current,
-        [draftScopeKey]: { ...memberBaseline(team, member), value: saved.value },
-      }));
-    }
-    if (storeConflict) {
-      void resolveConflict(draftScopeKey, "keep");
-    }
-  },
-  onLoadLatest: () => {
-    if (storeConflict) {
-      void Promise.resolve(resolveConflict(draftScopeKey, "use_stored")).then(() =>
-        setDraftReset((count) => count + 1),
-      );
-      return;
-    }
-    clear();
-    setDraftReset((count) => count + 1);
-  },
-});
+const updateMemberDraft = (
+  updateAccess: AccessStore["update"],
+  draftScopeKey: string,
+  member: Member,
+  team: Team,
+  saved: AccessDraft | undefined,
+  value: Access,
+) => {
+  const before = saved?.value ?? memberAccessValues(member);
+  const initial = { ...memberBaseline(team, member), value: before };
+  if (!saved) {
+    // Establish the values the editor displayed before its first change.
+    updateAccess((current) => ({
+      ...current,
+      [draftScopeKey]: current[draftScopeKey] ?? initial,
+    }));
+  }
+  updateAccess((current) => {
+    const previous = current[draftScopeKey] ?? initial;
+    return {
+      ...current,
+      [draftScopeKey]: {
+        ...previous,
+        value: {
+          administration:
+            before.administration === value.administration
+              ? previous.value.administration
+              : value.administration,
+          role: before.role === value.role ? previous.value.role : value.role,
+        },
+      },
+    };
+  });
+};
 
 const buildMemberEditor = ({
   team,
   member,
   draftScopeKey,
   saved,
-  conflicts,
   updateAccess,
-  resolveConflict,
-  draftReset,
-  setDraftReset,
   onChangeMember,
   onClose,
 }: {
@@ -233,56 +226,53 @@ const buildMemberEditor = ({
   member: Member;
   draftScopeKey: string;
   saved: AccessDraft | undefined;
-  conflicts: ReadonlySet<string>;
   updateAccess: AccessStore["update"];
-  resolveConflict: AccessStore["resolveConflict"];
-  draftReset: number;
-  setDraftReset: Dispatch<SetStateAction<number>>;
   onChangeMember: UseTeamEditorsOptions["onChangeMember"];
   onClose: () => void;
 }) => {
   const serverConflict = hasMemberAccessConflict(team, member, saved);
-  const storeConflict = conflicts.has(draftScopeKey);
 
-  const clear = () => updateAccess((current) => ({ ...current, [draftScopeKey]: undefined }));
+  const clear = (cleanClose = false) =>
+    updateAccess(
+      (current) =>
+        sameDraftValue(current[draftScopeKey], saved)
+          ? { ...current, [draftScopeKey]: undefined }
+          : current,
+      cleanClose,
+    );
 
   return {
     member,
     team,
-    draftReset,
-    onCancel: onClose,
+    onCancel: () => {
+      if (saved && !serverConflict && matchesMemberAccess(saved.value, member)) {
+        clear(true);
+      }
+      onClose();
+    },
     onDiscard: () => {
       clear();
       onClose();
     },
     draft: saved?.value,
-    conflict: serverConflict || storeConflict,
-    ...memberConflictActions({
-      team,
-      member,
-      draftScopeKey,
-      saved,
-      serverConflict,
-      storeConflict,
-      updateAccess,
-      resolveConflict,
-      setDraftReset,
-      clear,
-    }),
-    onChange: (value: Access) =>
-      updateAccess((current) => {
-        const previous = current[draftScopeKey];
-        const unchanged =
-          (!previous || previous.expectedVersion === member.version) &&
-          value.administration === member.administration &&
-          value.role === member.role;
-        return {
+    conflict: serverConflict,
+    onKeepDraft: () => {
+      if (saved && serverConflict) {
+        updateAccess((current) => ({
           ...current,
-          [draftScopeKey]: unchanged
-            ? undefined
-            : { ...(previous ?? memberBaseline(team, member)), value },
-        };
-      }),
+          [draftScopeKey]: { ...memberBaseline(team, member), value: saved.value },
+        }));
+      }
+    },
+    onLoadLatest: () => {
+      updateAccess((current) => ({
+        ...current,
+        [draftScopeKey]: { ...memberBaseline(team, member), value: memberAccessValues(member) },
+      }));
+    },
+    onChange: (value: Access) => {
+      updateMemberDraft(updateAccess, draftScopeKey, member, team, saved, value);
+    },
     onSave: async (values: Access) => {
       const problem = await onChangeMember({
         ...memberRequest(team, member, saved),
@@ -290,6 +280,10 @@ const buildMemberEditor = ({
       });
       if (!problem) {
         clear();
+      } else if (saved) {
+        updateAccess((current) =>
+          current[draftScopeKey] ? current : { ...current, [draftScopeKey]: saved },
+        );
       }
       return problem;
     },
@@ -308,10 +302,11 @@ const useMemberEditors = ({
     storageUnavailable: accessStorageError,
     ready: accessReady,
     status: accessStatus,
-    conflicts: accessConflicts,
-    resolveConflict: resolveAccessConflict,
-  } = useDrafts(draftScope, "team-access", { version: 1, schema: accessDraftSchema });
-  const [draftReset, setDraftReset] = useState(0);
+  } = useDrafts(draftScope, "team-access", {
+    version: 1,
+    schema: accessDraftSchema,
+    syncFields: true,
+  });
   const workspaceSlug = team.organization.slug;
 
   const accessKey = (member: Member) => `${workspaceSlug}/${member.userId}`;
@@ -320,19 +315,21 @@ const useMemberEditors = ({
     ready: accessReady,
     storageConflict: accessStatus === "conflict",
     storageError: accessStorageError,
-    hasMemberDraft: (member: Member) => Boolean(accessDrafts[accessKey(member)]),
+    hasMemberDraft: (member: Member) => {
+      const draft = accessDrafts[accessKey(member)];
+      return Boolean(
+        draft &&
+        (hasMemberAccessConflict(team, member, draft) || !matchesMemberAccess(draft.value, member)),
+      );
+    },
     memberEditor: (member: Member) => {
       const draftScopeKey = accessKey(member);
       return buildMemberEditor({
         team,
-        member,
+        member: team.members.find((current) => current.userId === member.userId) ?? member,
         draftScopeKey,
         saved: accessDrafts[draftScopeKey],
-        conflicts: accessConflicts,
         updateAccess,
-        resolveConflict: resolveAccessConflict,
-        draftReset,
-        setDraftReset,
         onChangeMember,
         onClose,
       });

@@ -13,7 +13,7 @@ import {
   type WorkingRevision,
 } from "@merit/applications/domain";
 
-import type { IntakeFailure } from "../../contracts/intake";
+import type { CurrentIntake, IntakeFailure } from "../../contracts/intake";
 import type { intakeStorage } from "./storage";
 
 export type IntakeDraft = z.infer<typeof intakeStorage>;
@@ -97,30 +97,42 @@ export const intakeDraftChanged = (draft: IntakeDraft | undefined) =>
     JSON.stringify(draft.value) !== JSON.stringify(sectionValues(draft.section, draft.baseline)),
   );
 
-// Reconcile only this section. Ordered submission answers remain one indivisible field.
-export const reconcileIntake = <S extends keyof IntakeValues>(
-  draft: SectionDraft<S>,
-  latest: IntakeSnapshot,
-  revision: number,
-): SectionDraft<S> => {
-  const before = sectionValues(draft.section, draft.baseline);
-  const value = { ...sectionValues(draft.section, latest) };
-  for (const key in value) {
-    if (
-      Object.hasOwn(value, key) &&
-      JSON.stringify(draft.value[key]) !== JSON.stringify(before[key])
-    ) {
-      Object.defineProperty(value, key, {
-        value: draft.value[key],
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
+const comparable = (field: string, value: unknown) => {
+  if (field === "requested") {
+    const parsed = intakeContentSchema.shape.requested.safeParse(value);
+    if (parsed.success) {
+      return parsed.data;
     }
   }
-
-  return { ...draft, baseline: latest, revision, value };
+  return JSON.stringify(value);
 };
+
+// Lists of submitted answers and PDFs are each edited as an ordered field.
+const changedFields = <S extends keyof IntakeValues>(draft: SectionDraft<S>) => {
+  const original = sectionValues(draft.section, draft.baseline);
+  const changes: Partial<IntakeValues[S]> = {};
+  for (const field in draft.value) {
+    if (comparable(field, original[field]) !== comparable(field, draft.value[field])) {
+      changes[field] = draft.value[field];
+    }
+  }
+  return changes;
+};
+
+export const reconcileIntake = <D extends IntakeDraft>(
+  draft: D,
+  latest: IntakeSnapshot,
+  revision: number,
+  source: "mine" | "saved" = "mine",
+): D => ({
+  ...draft,
+  baseline: latest,
+  revision,
+  value:
+    source === "saved"
+      ? structuredClone(sectionValues(draft.section, latest))
+      : { ...sectionValues(draft.section, latest), ...changedFields(draft) },
+});
 
 export const intakeChange = (
   draft: Exclude<IntakeDraft, SectionDraft<"reason">>,
@@ -153,35 +165,74 @@ export const intakeChange = (
     : { action: "save_content", content, ...contact };
 };
 
+const overlappingEdits = <S extends keyof IntakeValues>(
+  draft: SectionDraft<S>,
+  latest: IntakeSnapshot,
+) => {
+  const original = sectionValues(draft.section, draft.baseline);
+  const saved = sectionValues(draft.section, latest);
+  const changes = changedFields(draft);
+  for (const field in changes) {
+    const current = comparable(field, saved[field]);
+    if (
+      current !== comparable(field, original[field]) &&
+      current !== comparable(field, changes[field])
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
 export const intakeDraftConflict = (
-  draft: IntakeDraft | undefined,
-  reasonDraft: IntakeDraft | undefined,
-  revision: number,
-) =>
-  Boolean(
+  {
+    draft,
+    reasonDraft,
+    latest,
+  }: { draft?: IntakeDraft; reasonDraft?: IntakeDraft; latest: IntakeSnapshot },
+  { revision, workingRevision, workingRevisionStart }: CurrentIntake["state"],
+) => {
+  const targetStart = workingRevision ? workingRevisionStart : 0;
+  return Boolean(
     draft &&
     draft.section !== "details" &&
-    (draft.revision !== revision || (reasonDraft && reasonDraft.revision !== revision)),
+    [draft, reasonDraft].some(
+      (part) =>
+        part &&
+        part.revision !== revision &&
+        (part.revision > revision ||
+          targetStart === undefined ||
+          part.revision < targetStart ||
+          overlappingEdits(part, latest)),
+    ),
   );
+};
 
 export const intakeDraftCommand = (
   draft: IntakeDraft,
-  application: Pick<IntakeApplication, "intakeStatus" | "withdrawal">,
-  working: WorkingRevision | null,
-  revision: number,
-  reasonDraft: IntakeDraft | undefined,
-  reason: string,
+  { application, state }: CurrentIntake,
+  reasonDraft?: IntakeDraft,
 ): { status: "ok"; change: IntakeChange; revision: number } | IntakeFailure => {
+  const { workingRevision: working, revision } = state;
   if (draft.section === "reason") {
     return { status: "invalid", error: "invalid_application" };
   }
-  if (draft.section !== "details" && !canEditIntakeContent(application, working)) {
+  if (draft.section === "details") {
+    return { status: "ok", change: intakeChange(draft, working, ""), revision: draft.revision };
+  }
+  if (!canEditIntakeContent(application, working)) {
     return { status: "invalid", error: "revision_unavailable" };
   }
-  if (intakeDraftConflict(draft, reasonDraft, revision)) {
+  const latest = intakeSnapshot(application, working);
+  if (intakeDraftConflict({ draft, reasonDraft, latest }, state)) {
     return { status: "conflict" };
   }
-  return { status: "ok", change: intakeChange(draft, working, reason), revision: draft.revision };
+  const current = reconcileIntake(draft, latest, revision);
+  const mergedReason =
+    reasonDraft?.section === "reason"
+      ? reconcileIntake(reasonDraft, latest, revision).value.reason
+      : latest.reason;
+  return { status: "ok", change: intakeChange(current, working, mergedReason), revision };
 };
 
 export const intakeRenameCommand = (

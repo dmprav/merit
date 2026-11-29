@@ -3,6 +3,7 @@ export const applicationsMessages = {
     title: "Application workspace",
     submission: "Applicant submission",
     assessments: "Reviewer assessments",
+    aiReview: "AI review",
     submittedPdfs: "Submitted PDFs",
     history: "Version history",
     details: "Application details",
