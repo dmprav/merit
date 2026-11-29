@@ -257,7 +257,7 @@ const CI_DEFERRAL =
 
 // Match affirmative clauses so references to missing coverage or earlier CI runs stay quiet.
 const CI_RUNS_CHECK =
-  /(?:^|[.:;,(] |\band )(?:(?:PR )?CI|the pull request workflow) runs (?!only\b|on\b|in\b|without\b|no\b|just\b)\S/iu;
+  /(?:^|[.:;,(] |\band )(?:(?:PR )?CI|the pull request workflow) runs (?!(?:only|on|in|without|just|no|neither|none|nothing)\b)\S/iu;
 const VERIFIED_IN_CI = /(?:^|[.:;,] |\b(?:was|were) )verified in PR CI\b/iu;
 
 const MAX_QUOTE_LENGTH = 80;

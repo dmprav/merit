@@ -223,6 +223,9 @@ describe("verification record", () => {
 
   test.each([
     "CI does not run the macOS suite.",
+    "macOS suite: CI runs neither macOS nor Windows checks.",
+    "PR CI runs none of the required integration tests.",
+    "External providers: CI runs nothing against live services.",
     "Browser suite: not verified in PR CI.",
     "The failure has not appeared in the CI runs checked.",
     "Live sign-in: the pull request workflow runs only offline tests.",
