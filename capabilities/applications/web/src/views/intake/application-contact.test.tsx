@@ -3,30 +3,22 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-import type { ApplicationContactData } from "@merit/applications-web/contracts";
-import { ApplicationIntake } from "@merit/applications-web/work";
+import { makeApplication } from "@merit/applications/testing/fixtures";
+import type { ContactsSource } from "@merit/contacts-web/contracts";
 import { ContactDrafts } from "@merit/contacts-web/drafts";
-import { GrantmakingDrafts } from "@merit/grantmaking-web/drafts";
-import { applicationView } from "@merit/grantmaking/api";
-import { makeApplication } from "@merit/grantmaking/testing/fixtures";
+import { ContactsProvider } from "@merit/contacts-web/provider";
 import { createQueryClient } from "@merit/query";
 import { Toasts } from "@merit/ui/toast";
 
-import { WebMessagesProvider } from "../../../../app/messages";
-import { WorkspaceContacts } from "../../../contacts/contacts-provider";
-import { readContacts } from "../../../contacts/data/server/contacts.functions";
+import type { ApplicationContactData } from "../../contracts/intake";
+import { Messages } from "../../messages";
+import { GrantmakingDrafts } from "../../testing/providers";
+import { ApplicationIntake } from "./intake-content";
 
-vi.mock("../../../contacts/data/server/contacts.functions", () => ({
-  readContacts: vi.fn(),
-  saveContact: vi.fn(),
-}));
-
-const setup = (
-  name?: string,
-  status: "ready" | "in_preparation" | "withdrawn" = "ready",
-  readOnly = false,
-) => {
-  vi.mocked(readContacts).mockResolvedValue({
+const contactsSource: ContactsSource = {
+  scope: (workspaceSlug) => [workspaceSlug],
+  save: vi.fn(),
+  read: async () => ({
     status: "ok",
     workspaceName: "Alder",
     contacts: [
@@ -40,7 +32,14 @@ const setup = (
         applicationTitles: [],
       },
     ],
-  });
+  }),
+};
+
+const setup = (
+  name?: string,
+  status: "ready" | "in_preparation" | "withdrawn" = "ready",
+  readOnly = false,
+) => {
   const data = {
     workspaceSlug: "alder",
     publicId: "b8q3w5j7c2df",
@@ -55,27 +54,25 @@ const setup = (
     refreshCurrent: vi.fn<ApplicationContactData["refreshCurrent"]>().mockResolvedValue(undefined),
   };
   const client = createQueryClient();
-  const application = applicationView(
-    makeApplication({
-      contactId: null,
-      intakeStatus: status === "in_preparation" ? "in_preparation" : "ready",
-      ...(status === "withdrawn"
-        ? {
-            withdrawal: {
-              withdrawnOn: "2027-01-20",
-              reason: "Applicant withdrew.",
-              recorder: { userId: "dana", name: "Dana Reed", recordedAt: "2027-01-20T12:00:00Z" },
-            },
-          }
-        : {}),
-      submission: {
-        version: 1,
-        organization: "Repair Collective",
-        contact: name ?? "",
-        answers: [],
-      },
-    }),
-  );
+  const application = makeApplication({
+    contactId: null,
+    intakeStatus: status === "in_preparation" ? "in_preparation" : "ready",
+    ...(status === "withdrawn"
+      ? {
+          withdrawal: {
+            withdrawnOn: "2027-01-20",
+            reason: "Applicant withdrew.",
+            recorder: { userId: "dana", name: "Dana Reed", recordedAt: "2027-01-20T12:00:00Z" },
+          },
+        }
+      : {}),
+    submission: {
+      version: 1,
+      organization: "Repair Collective",
+      contact: name ?? "",
+      answers: [],
+    },
+  });
   render(
     <ApplicationIntake
       application={application}
@@ -95,14 +92,14 @@ const setup = (
     {
       wrapper: ({ children }) => (
         <QueryClientProvider client={client}>
-          <WebMessagesProvider>
+          <Messages>
             <GrantmakingDrafts>
               <ContactDrafts>
-                <WorkspaceContacts>{children}</WorkspaceContacts>
+                <ContactsProvider source={contactsSource}>{children}</ContactsProvider>
               </ContactDrafts>
             </GrantmakingDrafts>
             <Toasts />
-          </WebMessagesProvider>
+          </Messages>
         </QueryClientProvider>
       ),
     },

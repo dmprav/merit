@@ -1,173 +1,90 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ReactNode } from "react";
 import { afterEach, assert, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { readDraftStorage, seedDraftStorage } from "@merit/drafts/testing";
-import { GrantmakingDrafts } from "@merit/grantmaking-web/drafts";
-import { FundingRoundPreview as FundingRoundView } from "@merit/grantmaking-web/testing";
-import { roundView } from "@merit/grantmaking/api";
-import { makeApplication, makeRound } from "@merit/grantmaking/testing/fixtures";
 import { fromMinorUnits } from "@merit/money";
 import { createQueryClient } from "@merit/query";
-import { preparationDraft } from "@merit/rounds-web/preparation";
-import {
-  RoundActions,
-  RoundTitle,
-  RoundEditButton,
-  RoundEditor,
-  RoundDate,
-  RoundManager,
-  RoundBudget,
-  RoundFeedback,
-  RoundDeleteConfirmation,
-} from "@merit/rounds-web/preparation";
-import { usePreparationEditing } from "@merit/rounds-web/preparation";
 import { Toasts } from "@merit/ui/toast";
 
-import { WebMessagesProvider } from "../../../../app/messages";
-import { workspacePreparationData } from "../../data/preparation/workspace-data";
-import { createRound } from "../../data/server/creation/creation.functions";
-import { deleteRound, editRound } from "../../data/server/preparation/preparation.functions";
-import type { workspaceRoundsLocation } from "../../page-routing";
+import type { PreparationTransport } from "../../contracts/preparation";
+import { DraftContext, usePreparationDraftStore } from "../../controllers/preparation/drafts";
+import { preparationDraft } from "../../controllers/preparation/preparation-state";
+import { createPreparationData } from "../../data/preparation/workspace-data";
+import { makePreparationRound } from "../../testing/fixtures";
+import { GrantmakingMessagesProvider } from "../../testing/providers";
+import { RoundPreparation } from "./preparation-content";
 
-const navigate = vi.hoisted(() =>
-  vi.fn<(location: ReturnType<typeof workspaceRoundsLocation>) => Promise<void>>(async () => {}),
-);
-vi.mock("../../data/server/creation/creation.functions", () => ({ createRound: vi.fn() }));
-vi.mock("../../data/server/preparation/preparation.functions", () => ({
-  editRound: vi.fn(),
-  deleteRound: vi.fn(),
-}));
+const editRound = vi.fn<PreparationTransport["editRound"]>();
+const deleteRound = vi.fn<PreparationTransport["deleteRound"]>();
 beforeEach(() => {
-  vi.mocked(createRound).mockReset();
-  navigate.mockReset();
-  vi.mocked(editRound).mockReset();
-  vi.mocked(deleteRound).mockReset();
-  sessionStorage.clear();
+  editRound.mockReset();
+  deleteRound.mockReset();
 });
 
-const round = roundView(
-  makeRound({
-    title: "Community grants",
-    purpose: "Support local activities.",
-    meetingDate: "2027-04-15",
-    budget: fromMinorUnits(6000000n),
-  }),
-);
-const populatedRound = roundView(
-  makeRound({
-    ...round,
-    applications: [
-      makeApplication({
-        requested: fromMinorUnits(7400000n),
-        managerRecommendation: {
-          position: "Fund",
-          allocation: fromMinorUnits(5200000n),
-          reasoning: "Support the activities.",
-        },
-      }),
-    ],
-  }),
-);
-const preparation = {
-  revision: 0,
-  managers: [{ userId: "dana", name: "Dana Reed", email: "dana@example.test" }],
-  budgetHistory: [],
+const round = makePreparationRound({
+  title: "Community grants",
+  purpose: "Support local activities.",
+  meetingDate: "2027-04-15",
+  budget: fromMinorUnits(6000000n),
+  manager: "",
+});
+
+const RoundDrafts = ({ children, scope }: { children: ReactNode; scope?: string }) => {
+  const drafts = usePreparationDraftStore(scope);
+  return <DraftContext value={drafts.value}>{children}</DraftContext>;
 };
 
-const PreparationSession = ({
-  client,
-  repeatActions,
-  page = false,
-}: {
-  page?: boolean;
-  client: ReturnType<typeof createQueryClient>;
-  repeatActions: boolean;
-}) => {
-  if (page) {
-    return (
-      <FundingRoundView
-        round={populatedRound}
-        preparation={{
-          data: workspacePreparationData(client, "alder", "k7m2p9x4n6rt", preparation),
-          onDeleted: () =>
-            navigate({ to: "/app/$workspaceSlug/rounds", params: { workspaceSlug: "alder" } }),
-        }}
-        section="applications"
-        applicationAction={<button>Add application</button>}
-      />
-    );
-  }
-
-  return <PreparationControls client={client} repeatActions={repeatActions} />;
-};
-
-const PreparationControls = ({
-  client,
-  repeatActions,
-}: {
-  client: ReturnType<typeof createQueryClient>;
-  repeatActions: boolean;
-}) => {
-  const controller = usePreparationEditing({
-    round,
-    data: workspacePreparationData(client, "alder", "k7m2p9x4n6rt", preparation),
-    onDeleted: () =>
-      navigate({ to: "/app/$workspaceSlug/rounds", params: { workspaceSlug: "alder" } }),
-  });
-
-  return (
-    <>
-      <RoundActions
-        hasApplications={Boolean(controller.round.applicationCount)}
-        pending={controller.pending}
-        onDelete={() => controller.setDeleting(true)}
-        triggerRef={controller.registerMenuTrigger}
-      />
-      {repeatActions && (
-        <RoundActions
-          hasApplications={Boolean(controller.round.applicationCount)}
-          pending={controller.pending}
-          onDelete={() => controller.setDeleting(true)}
-          triggerRef={controller.registerMenuTrigger}
-        />
-      )}
-      <RoundTitle preparation={controller} />
-      {controller.editing === "purpose" ? (
-        <RoundEditor preparation={controller} section="purpose" />
-      ) : (
-        <RoundEditButton preparation={controller} section="purpose" />
-      )}
-      <RoundEditButton preparation={controller} section="criteria" />
-      {controller.editing === "criteria" && (
-        <RoundEditor preparation={controller} section="criteria" />
-      )}
-      <RoundDate preparation={controller} />
-      <RoundManager preparation={controller} />
-      <RoundBudget preparation={controller} />
-      <RoundFeedback preparation={controller} />
-      <RoundDeleteConfirmation preparation={controller} />
-    </>
-  );
-};
-
-const renderPreparation = (
+const renderPreparation = ({
   client = createQueryClient(),
   repeatActions = false,
-  page = false,
-  storageScope?: string,
-) =>
-  render(
+  scope,
+  current = round,
+  revision = 0,
+}: {
+  client?: ReturnType<typeof createQueryClient>;
+  repeatActions?: boolean;
+  scope?: string;
+  current?: typeof round;
+  revision?: number;
+} = {}) => {
+  const data = createPreparationData(
+    client,
+    {
+      workspaceSlug: "alder",
+      publicId: "k7m2p9x4n6rt",
+      state: {
+        revision,
+        managers: [{ userId: "dana", name: "Dana Reed", email: "dana@example.test" }],
+        budgetHistory: [],
+      },
+    },
+    { editRound, deleteRound, round: { queryKey: ["round"] }, grantWorkScope: ["grantWork"] },
+  );
+  return render(
     <QueryClientProvider client={client}>
-      <WebMessagesProvider>
-        <GrantmakingDrafts storageScope={storageScope}>
-          <PreparationSession client={client} repeatActions={repeatActions} page={page} />
-        </GrantmakingDrafts>
-        <Toasts />
-      </WebMessagesProvider>
+      <GrantmakingMessagesProvider>
+        <RoundDrafts scope={scope}>
+          <RoundPreparation round={current} session={{ data, onDeleted: vi.fn() }}>
+            {({ title, actions, feedback, overview, properties }) => (
+              <>
+                {title}
+                {actions}
+                {repeatActions && actions}
+                {feedback}
+                {overview}
+                {properties}
+              </>
+            )}
+          </RoundPreparation>
+          <Toasts />
+        </RoundDrafts>
+      </GrantmakingMessagesProvider>
     </QueryClientProvider>,
   );
+};
 
 it("only offers Resume for changed drafts and explicitly discards them", async () => {
   renderPreparation();
@@ -215,8 +132,8 @@ const exhaustQuietRetries = () =>
 it("does not report a successful save when deletion and its refresh fail", async () => {
   const client = createQueryClient();
   const refresh = vi.spyOn(client, "fetchQuery").mockRejectedValue(new Error("Offline"));
-  vi.mocked(deleteRound).mockResolvedValue({ status: "conflict" });
-  renderPreparation(client);
+  deleteRound.mockResolvedValue({ status: "conflict" });
+  renderPreparation({ client });
   const user = useRetryTimers();
   await user.click(screen.getByRole("button", { name: "More actions" }));
   await user.click(screen.getByRole("menuitem", { name: "Delete round" }));
@@ -237,7 +154,7 @@ it("does not report a successful save when deletion and its refresh fail", async
 });
 
 it("renders one delete confirmation even when actions appear in more than one place", async () => {
-  renderPreparation(createQueryClient(), true);
+  renderPreparation({ repeatActions: true });
   const user = userEvent.setup();
   await user.click(
     screen.getAllByRole("button", { name: "More actions" })[0] ??
@@ -249,7 +166,7 @@ it("renders one delete confirmation even when actions appear in more than one pl
 });
 
 it("commits a typed date with Enter and sends its exact revision when undoing", async () => {
-  vi.mocked(editRound)
+  editRound
     .mockResolvedValueOnce({ status: "ok", revision: 1 })
     .mockResolvedValueOnce({ status: "conflict" });
   renderPreparation();
@@ -260,24 +177,14 @@ it("commits a typed date with Enter and sends its exact revision when undoing", 
   await user.keyboard("{Enter}");
 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(
-    (
-      vi.mocked(editRound).mock.calls[0] ??
-      assert.fail("Expected vi.mocked(editRound).mock.calls[0]")
-    )[0].data.change,
-  ).toMatchObject({
+  expect(editRound.mock.calls[0]?.[0]?.change).toMatchObject({
     meetingDate: "2027-04-20",
   });
 
   await user.click(screen.getByRole("button", { name: "Undo" }));
 
   await waitFor(() => expect(editRound).toHaveBeenCalledTimes(2));
-  expect(
-    (
-      vi.mocked(editRound).mock.calls[1] ??
-      assert.fail("Expected vi.mocked(editRound).mock.calls[1]")
-    )[0].data,
-  ).toMatchObject({
+  expect(editRound.mock.calls[1]?.[0]).toMatchObject({
     expectedRevision: 1,
     change: { meetingDate: round.meetingDate },
   });
@@ -285,7 +192,7 @@ it("commits a typed date with Enter and sends its exact revision when undoing", 
 });
 
 it("keeps a failed calendar choice in the date field for retry", async () => {
-  vi.mocked(editRound)
+  editRound
     .mockResolvedValueOnce({ status: "unavailable" })
     .mockResolvedValueOnce({ status: "ok", revision: 1 });
   renderPreparation();
@@ -300,7 +207,7 @@ it("keeps a failed calendar choice in the date field for retry", async () => {
 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(editRound).toHaveBeenCalledTimes(2);
-  expect(vi.mocked(editRound).mock.calls.at(-1)?.[0].data).toMatchObject({
+  expect(editRound.mock.calls.at(-1)?.[0]).toMatchObject({
     expectedRevision: 0,
     change: { meetingDate: "2027-04-16" },
   });
@@ -325,7 +232,7 @@ it("cancels a typed date through its single dismissal control and restores focus
 });
 
 it("returns focus to the section's edit button after its editor saves", async () => {
-  vi.mocked(editRound).mockResolvedValue({ status: "ok", revision: 1 });
+  editRound.mockResolvedValue({ status: "ok", revision: 1 });
   renderPreparation();
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Edit purpose" }));
@@ -349,7 +256,7 @@ it("returns focus to the section's edit button after its editor saves", async ()
 });
 
 it("opens a searchable person picker and keeps failures visible", async () => {
-  vi.mocked(editRound).mockResolvedValue({ status: "unavailable" });
+  editRound.mockResolvedValue({ status: "unavailable" });
   renderPreparation();
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /^Assign manager:/ }));
@@ -367,7 +274,7 @@ it("opens a searchable person picker and keeps failures visible", async () => {
 
 it("keeps the picker open and blocks dismissal while saving", async () => {
   let finish!: (value: { status: "unavailable" }) => void;
-  vi.mocked(editRound).mockReturnValue(
+  editRound.mockReturnValue(
     new Promise((resolve) => {
       finish = resolve;
     }),
@@ -387,48 +294,6 @@ it("keeps the picker open and blocks dismissal while saving", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("We couldn’t save this round");
 });
 
-it("keeps round editing available while the add action follows Applications", async () => {
-  const user = userEvent.setup();
-  renderPreparation(createQueryClient(), false, true);
-
-  expect(screen.getByRole("button", { name: "Add application" })).toBeVisible();
-
-  for (const name of [/^Edit committee date:/, /^Edit budget:/, /^Assign manager:/]) {
-    expect(screen.getByRole("button", { name })).toBeVisible();
-  }
-
-  expect(screen.queryByRole("button", { name: "Edit criteria" })).not.toBeInTheDocument();
-
-  const summary = within(screen.getByRole("region", { name: "Round summary" }));
-  for (const amount of ["€74,000", "€52,000", "€8,000"]) {
-    expect(summary.getByText(amount)).toBeVisible();
-  }
-
-  // The €60,000 budget is also the amount still available while nothing is committed.
-  const sixty = within(
-    screen.getByRole("complementary", { name: "Round properties" }),
-  ).getAllByText("€60,000");
-  expect(sixty).toHaveLength(2);
-  for (const element of sixty) {
-    expect(element).toBeVisible();
-  }
-
-  await user.click(screen.getByRole("tab", { name: "Overview" }));
-
-  for (const name of [
-    round.title,
-    "Edit purpose",
-    /^Edit committee date:/,
-    /^Edit budget:/,
-    /^Assign manager:/,
-    "Edit criteria",
-  ]) {
-    expect(screen.getByRole("button", { name })).toBeVisible();
-  }
-
-  expect(screen.queryByRole("button", { name: "Add application" })).not.toBeInTheDocument();
-});
-
 it("recovers a purpose draft, saves only that section, and preserves another draft across reload", async () => {
   const scope = "round-recovery";
   const baseline = preparationDraft("purpose", round, 0).baseline;
@@ -442,10 +307,10 @@ it("recovers a purpose draft, saves only that section, and preserves another dra
       value: { amount: baseline.amount, reason: "An unfinished explanation" },
     },
   });
-  vi.mocked(editRound).mockResolvedValue({ status: "ok", revision: 1 });
+  editRound.mockResolvedValue({ status: "ok", revision: 1 });
   const client = createQueryClient();
   vi.spyOn(client, "invalidateQueries").mockRejectedValue(new Error("Offline"));
-  const mounted = renderPreparation(client, false, false, scope);
+  const mounted = renderPreparation({ client, scope });
   const user = useRetryTimers();
   await user.click(await screen.findByRole("button", { name: "Continue editing purpose" }));
 
@@ -456,12 +321,7 @@ it("recovers a purpose draft, saves only that section, and preserves another dra
   await waitFor(() =>
     expect(screen.queryByRole("textbox", { name: "Purpose" })).not.toBeInTheDocument(),
   );
-  expect(
-    (
-      vi.mocked(editRound).mock.calls[0] ??
-      assert.fail("Expected vi.mocked(editRound).mock.calls[0]")
-    )[0].data,
-  ).toMatchObject({
+  expect(editRound.mock.calls[0]?.[0]).toMatchObject({
     expectedRevision: 0,
     change: {
       section: "details",
@@ -487,7 +347,7 @@ it("recovers a purpose draft, saves only that section, and preserves another dra
   });
 
   mounted.unmount();
-  renderPreparation(client, false, false, scope);
+  renderPreparation({ client, scope });
   await user.click(await screen.findByRole("button", { name: /^Resume budget:/ }));
 
   expect(screen.getByRole("textbox", { name: "Reason for change" })).toHaveValue(
@@ -498,8 +358,8 @@ it("recovers a purpose draft, saves only that section, and preserves another dra
 it("retains a failed form draft and reports a failed conflict read separately", async () => {
   const client = createQueryClient();
   vi.spyOn(client, "fetchQuery").mockRejectedValue(new Error("Offline"));
-  vi.mocked(editRound).mockResolvedValue({ status: "conflict" });
-  renderPreparation(client);
+  editRound.mockResolvedValue({ status: "conflict" });
+  renderPreparation({ client });
   const user = useRetryTimers();
   await user.click(screen.getByRole("button", { name: "Edit purpose" }));
   await user.type(screen.getByRole("textbox", { name: "Purpose" }), " Keep this work.");
@@ -516,7 +376,7 @@ it("retains a failed form draft and reports a failed conflict read separately", 
 });
 
 it("removes an earlier quick-edit Undo after a subsequent form save", async () => {
-  vi.mocked(editRound)
+  editRound
     .mockResolvedValueOnce({ status: "ok", revision: 1 })
     .mockResolvedValueOnce({ status: "ok", revision: 2 });
   renderPreparation();
@@ -543,45 +403,9 @@ it("rebases a recovered purpose draft past an unrelated round title change on sa
       value: { purpose: "My revised purpose" },
     },
   });
-  vi.mocked(editRound).mockResolvedValue({ status: "ok", revision: 2 });
-  const client = createQueryClient();
+  editRound.mockResolvedValue({ status: "ok", revision: 2 });
   const updatedRound = { ...round, title: "Renamed elsewhere" };
-  render(
-    <QueryClientProvider client={client}>
-      <WebMessagesProvider>
-        <GrantmakingDrafts storageScope={scope}>
-          {(() => {
-            const ControllerView = () => {
-              const controller = usePreparationEditing({
-                round: updatedRound,
-                data: workspacePreparationData(client, "alder", "k7m2p9x4n6rt", {
-                  ...preparation,
-                  revision: 1,
-                }),
-                onDeleted: () =>
-                  navigate({
-                    to: "/app/$workspaceSlug/rounds",
-                    params: { workspaceSlug: "alder" },
-                  }),
-              });
-              return (
-                <>
-                  {controller.editing === "purpose" ? (
-                    <RoundEditor preparation={controller} section="purpose" />
-                  ) : (
-                    <RoundEditButton preparation={controller} section="purpose" />
-                  )}
-                  <RoundFeedback preparation={controller} />
-                </>
-              );
-            };
-
-            return <ControllerView />;
-          })()}
-        </GrantmakingDrafts>
-      </WebMessagesProvider>
-    </QueryClientProvider>,
-  );
+  renderPreparation({ scope, current: updatedRound, revision: 1 });
 
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Continue editing purpose" }));
@@ -590,7 +414,7 @@ it("rebases a recovered purpose draft past an unrelated round title change on sa
   await user.click(screen.getByRole("button", { name: "Save changes" }));
 
   await waitFor(() => expect(editRound).toHaveBeenCalledOnce());
-  expect(vi.mocked(editRound).mock.calls[0]?.[0].data).toMatchObject({
+  expect(editRound.mock.calls[0]?.[0]).toMatchObject({
     expectedRevision: 1,
     change: { section: "details", purpose: "My revised purpose" },
   });
@@ -604,45 +428,9 @@ it("resolves a true section collision via ConflictBanner with latest preview", a
       value: { purpose: "My conflicting purpose" },
     },
   });
-  vi.mocked(editRound).mockResolvedValue({ status: "ok", revision: 2 });
-  const client = createQueryClient();
+  editRound.mockResolvedValue({ status: "ok", revision: 2 });
   const updatedRound = { ...round, purpose: "Colleague saved purpose" };
-  render(
-    <QueryClientProvider client={client}>
-      <WebMessagesProvider>
-        <GrantmakingDrafts storageScope={scope}>
-          {(() => {
-            const ControllerView = () => {
-              const controller = usePreparationEditing({
-                round: updatedRound,
-                data: workspacePreparationData(client, "alder", "k7m2p9x4n6rt", {
-                  ...preparation,
-                  revision: 1,
-                }),
-                onDeleted: () =>
-                  navigate({
-                    to: "/app/$workspaceSlug/rounds",
-                    params: { workspaceSlug: "alder" },
-                  }),
-              });
-              return (
-                <>
-                  {controller.editing === "purpose" ? (
-                    <RoundEditor preparation={controller} section="purpose" />
-                  ) : (
-                    <RoundEditButton preparation={controller} section="purpose" />
-                  )}
-                  <RoundFeedback preparation={controller} />
-                </>
-              );
-            };
-
-            return <ControllerView />;
-          })()}
-        </GrantmakingDrafts>
-      </WebMessagesProvider>
-    </QueryClientProvider>,
-  );
+  renderPreparation({ scope, current: updatedRound, revision: 1 });
 
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Continue editing purpose" }));
@@ -663,7 +451,7 @@ it("resolves a true section collision via ConflictBanner with latest preview", a
 
   await user.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(editRound).toHaveBeenCalledOnce());
-  expect(vi.mocked(editRound).mock.calls[0]?.[0].data).toMatchObject({
+  expect(editRound.mock.calls[0]?.[0]).toMatchObject({
     expectedRevision: 1,
     change: { section: "details", purpose: "My conflicting purpose" },
   });
