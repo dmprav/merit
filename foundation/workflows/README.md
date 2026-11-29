@@ -12,16 +12,16 @@ Temporal starts, retries, and resumes that work.
 Call `readTemporalConfig(env, { local })` from host wiring, which owns reading the
 environment, and pass the result to the client and worker.
 
-| Setting                   | Local default    | Elsewhere | Purpose                                                                |
-| ------------------------- | ---------------- | --------- | ---------------------------------------------------------------------- |
-| `TEMPORAL_ADDRESS`        | `127.0.0.1:7233` | Required  | `host:port` of the Temporal frontend.                                  |
-| `TEMPORAL_NAMESPACE`      | `default`        | `default` | Namespace for workflows and task queues.                               |
-| `TEMPORAL_API_KEY`        | Unset            | Optional  | Credential for a hosted service. Sent only over TLS.                   |
-| `TEMPORAL_TLS_CA`         | Unset            | Optional  | PEM CA bundle. Replaces the system trust store.                        |
-| `TEMPORAL_TLS_CERT`       | Unset            | Optional  | PEM client certificate for mutual TLS. Required with the key.          |
-| `TEMPORAL_TLS_KEY`        | Unset            | Optional  | PEM client private key for mutual TLS. Required with the certificate.  |
-| `TEMPORAL_ALLOW_INSECURE` | Unset            | Optional  | Set to `1` to allow plaintext to a non-loopback address.               |
-| `TEMPORAL_PAYLOAD_KEY`    | Development key  | Required  | Base64 AES-256 key that encrypts every payload (32 bytes).             |
+| Setting                   | Local default    | Elsewhere | Purpose                                                               |
+| ------------------------- | ---------------- | --------- | --------------------------------------------------------------------- |
+| `TEMPORAL_ADDRESS`        | `127.0.0.1:7233` | Required  | `host:port` of the Temporal frontend.                                 |
+| `TEMPORAL_NAMESPACE`      | `default`        | `default` | Namespace for workflows and task queues.                              |
+| `TEMPORAL_API_KEY`        | Unset            | Optional  | Credential for a hosted service. Sent only over TLS.                  |
+| `TEMPORAL_TLS_CA`         | Unset            | Optional  | PEM CA bundle. Replaces the system trust store.                       |
+| `TEMPORAL_TLS_CERT`       | Unset            | Optional  | PEM client certificate for mutual TLS. Required with the key.         |
+| `TEMPORAL_TLS_KEY`        | Unset            | Optional  | PEM client private key for mutual TLS. Required with the certificate. |
+| `TEMPORAL_ALLOW_INSECURE` | Unset            | Optional  | Set to `1` to allow plaintext to a non-loopback address.              |
+| `TEMPORAL_PAYLOAD_KEY`    | Development key  | Required  | Base64 AES-256 key that encrypts every payload (32 bytes).            |
 
 `local` is true only for development and preview. The development payload key is
 published in the repository and protects nothing; a deployment without its own key

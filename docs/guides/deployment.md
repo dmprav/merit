@@ -125,7 +125,9 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   A private CA is `TEMPORAL_TLS_CA` (PEM, replacing the system roots). Mutual TLS is
   `TEMPORAL_TLS_CERT` and `TEMPORAL_TLS_KEY`, and is not combined with the API key. Set
   `TEMPORAL_ALLOW_INSECURE=1` only when the frontend cannot speak TLS and is unreachable except
-  by Merit; that sends no API key or certificate. A deployment must set the address, which has
+  by Merit; that sends no API key or certificate. A plaintext frontend needs that setting before
+  the new image starts. An older image does not read the certificate settings, so it cannot
+  connect to a frontend that requires them. A deployment must set the address, which has
   no deployed default; the namespace defaults to `default`.
 - **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` to a base64-encoded 32-byte key
   (`openssl rand -base64 32`) in the web server and worker environments. They must share it.
