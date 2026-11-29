@@ -5,6 +5,7 @@ import { useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { WorkingRevision } from "@merit/applications/domain";
+import { ContactDrafts } from "@merit/contacts-web/drafts";
 import { ContactsProvider } from "@merit/contacts-web/provider";
 import { roundView, applicationView } from "@merit/grantmaking/api";
 import {
@@ -126,13 +127,15 @@ describe("application workspace", () => {
             save: vi.fn(),
           }}
         >
-          <GrantmakingDrafts storageScope="intake-with-pdfs">
-            <ApplicationView
-              application={editable}
-              round={round}
-              intake={{ data, onDeleted: vi.fn() }}
-            />
-          </GrantmakingDrafts>
+          <ContactDrafts>
+            <GrantmakingDrafts storageScope="intake-with-pdfs">
+              <ApplicationView
+                application={editable}
+                round={round}
+                intake={{ data, onDeleted: vi.fn() }}
+              />
+            </GrantmakingDrafts>
+          </ContactDrafts>
         </ContactsProvider>
       </QueryClientProvider>,
       { wrapper: GrantmakingMessagesProvider },

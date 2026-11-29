@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
+import { ContactDrafts } from "@merit/contacts-web/drafts";
 import { createQueryClient } from "@merit/query";
 
 import { WebMessagesProvider } from "../src/app/messages";
@@ -65,9 +66,11 @@ export const StoryEnvironment = ({
     <QueryClientProvider client={environment.client}>
       <WebMessagesProvider>
         <WorkspaceContacts>
-          <StoryContentContext value={children}>
-            <RouterProvider router={environment.router} />
-          </StoryContentContext>
+          <ContactDrafts>
+            <StoryContentContext value={children}>
+              <RouterProvider router={environment.router} />
+            </StoryContentContext>
+          </ContactDrafts>
         </WorkspaceContacts>
       </WebMessagesProvider>
     </QueryClientProvider>

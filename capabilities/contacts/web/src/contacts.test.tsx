@@ -40,7 +40,7 @@ const show = (ui: ReactNode, client = createQueryClient()) => {
     <QueryClientProvider client={client}>
       <ContactsMessagesProvider>
         <ContactsProvider source={source}>
-          {ui}
+          <ContactDrafts>{ui}</ContactDrafts>
           <Toasts />
         </ContactsProvider>
       </ContactsMessagesProvider>
@@ -358,13 +358,17 @@ it("retains invalid contact drafts across close and reload, then discards explic
   );
 
   const user = userEvent.setup();
-  const first = render(
-    <QueryClientProvider client={createQueryClient()}>
-      <ContactsMessagesProvider>
-        <ContactsProvider source={source}>{page}</ContactsProvider>
-      </ContactsMessagesProvider>
-    </QueryClientProvider>,
-  );
+
+  const mountPage = () =>
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <ContactsMessagesProvider>
+          <ContactsProvider source={source}>{page}</ContactsProvider>
+        </ContactsMessagesProvider>
+      </QueryClientProvider>,
+    );
+
+  const first = mountPage();
   await user.click(await screen.findByRole("button", { name: "Add contact" }));
   await user.type(screen.getByRole("textbox", { name: "Email" }), "unfinished@");
   await user.click(within(screen.getByRole("form")).getByRole("button", { name: "Close" }));
@@ -372,7 +376,7 @@ it("retains invalid contact drafts across close and reload, then discards explic
   expect(await screen.findByRole("button", { name: "Resume contact" })).toBeVisible();
 
   first.unmount();
-  show(page);
+  mountPage();
   await user.click(await screen.findByRole("button", { name: "Resume contact" }));
 
   expect(screen.getByRole("textbox", { name: "Email" })).toHaveValue("unfinished@");
@@ -395,13 +399,11 @@ it("resumes an edited contact from its row and blocks dismissal while it saves",
   );
   const user = userEvent.setup();
   show(
-    <ContactDrafts>
-      <ContactsDirectory
-        workspaceSlug="alder"
-        contacts={[contact]}
-        renderApplicationLink={renderApplicationLink}
-      />
-    </ContactDrafts>,
+    <ContactsDirectory
+      workspaceSlug="alder"
+      contacts={[contact]}
+      renderApplicationLink={renderApplicationLink}
+    />,
   );
   await user.click(await screen.findByRole("button", { name: "Actions for Sam" }));
   await user.click(await screen.findByRole("menuitem", { name: "Edit contact details" }));

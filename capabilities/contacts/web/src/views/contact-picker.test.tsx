@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import type { Contact, ContactsData } from "../contracts";
+import { ContactDrafts } from "../drafts";
 import { ContactsMessagesProvider } from "../messages";
 import { ContactPicker } from "./contact-picker";
 
@@ -56,7 +57,13 @@ const showPicker = (
       onChange={onChange}
       {...props}
     />,
-    { wrapper: ContactsMessagesProvider },
+    {
+      wrapper: ({ children }) => (
+        <ContactsMessagesProvider>
+          <ContactDrafts>{children}</ContactDrafts>
+        </ContactsMessagesProvider>
+      ),
+    },
   );
 
   const openChoices = async () => {

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { z } from "zod";
 
 import { useDrafts, type DraftStatus } from "@merit/drafts";
@@ -54,18 +54,11 @@ export const ContactDraftProvider = ({
   );
 };
 
-/** Standalone examples retain drafts locally; workspace composition shares the account-scoped store. */
 export const useContactDrafts = () => {
-  const shared = useContext(Context);
-  const [drafts, update] = useState<Drafts>({});
-  const store = shared ?? {
-    unavailable: false,
-    ready: true,
-    status: "memory" as const,
-    drafts,
-    setDraft: (key: string, value: Draft | undefined) =>
-      update((current) => ({ ...current, [key]: value })),
-  };
+  const store = useContext(Context);
+  if (!store) {
+    throw new Error("ContactDrafts is required");
+  }
 
   const key = (workspaceSlug: string, contactId?: string) =>
     `${workspaceSlug}/${contactId ?? "new"}`;

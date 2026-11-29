@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import type { ContactsSource } from "@merit/contacts-web/contracts";
+import { ContactDrafts } from "@merit/contacts-web/drafts";
 import { ContactsProvider } from "@merit/contacts-web/provider";
 import { readDraftStorage, seedDraftStorage } from "@merit/drafts/testing";
 import { createQueryClient } from "@merit/query";
@@ -100,7 +101,9 @@ const renderReview = (
         <GrantmakingMessagesProvider>
           <GrantmakingDrafts storageScope={scope}>
             {contactsSource ? (
-              <ContactsProvider source={contactsSource}>{children}</ContactsProvider>
+              <ContactDrafts>
+                <ContactsProvider source={contactsSource}>{children}</ContactsProvider>
+              </ContactDrafts>
             ) : (
               children
             )}
