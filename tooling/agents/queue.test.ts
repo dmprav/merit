@@ -1,88 +1,303 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import type { IssueCommentRecord } from "../verification/agent-policy.ts";
-import type { GitHubRestClient } from "./github.ts";
+import { AGENT_LABELS, isAgentAuthored, withAgentFooter } from "../verification/agent-policy.ts";
+import type { ChangedFile } from "../verification/verification-record.ts";
+import type { GitHubRestClient, IssueComment } from "./github.ts";
 import {
-  ADDRESSED_THREAD_MARKER,
-  CLAIM_TTL_MS,
-  claimIssue,
-  extractUnaddressedReviewThreads,
-  findEarliestActiveClaimRunId,
-  formatAddressedReplyBody,
-  formatAgentPrStateComment,
-  formatClaimComment,
-  hasActiveClaim,
-  hasAgentPrState,
-  mergeAgentPrState,
+  areasOfIssue,
+  DISPATCH_TIMEOUT_HOURS,
+  findStalePrs,
+  formatDispatchComment,
+  isDispatchable,
+  latestDispatchMs,
+  MAX_OPEN_AGENT_PRS,
   normalizeRestChecks,
   normalizeStatusCheckRollup,
   openAgentPr,
-  parseAgentPrState,
   parseQueueArgs,
-  parseRecordShepherdArgs,
-  pickNextIssue,
+  rejectionReasonFor,
+  reviewLabelFor,
   runQueueCommand,
-  selectNextWork,
-  triagePr,
-  type OpenAgentPr,
-  type ReadyIssueCandidate,
+  selectDispatchableIssues,
+  sweepDispatches,
+  takeIssues,
+  takePr,
 } from "./queue.ts";
 
-const basePr = (overrides: Partial<OpenAgentPr> = {}): OpenAgentPr => ({
-  number: 220,
-  title: "refactor(reviews): simplify eligibility",
-  body: "Closes #120",
-  headRefName: "claude/issue-120",
-  headSha: "1234567890",
-  isDraft: false,
-  stateInitialized: true,
-  labels: ["agent:pr"],
-  checks: [
-    { name: "verify", status: "COMPLETED", conclusion: "SUCCESS" },
-    { name: "CodeRabbit", status: "COMPLETED", conclusion: "SUCCESS" },
-  ],
-  unresolvedThreads: [],
-  state: { shepherdRounds: 0, flakeReruns: 0 },
-  failedVerifyRun: null,
+const NOW = Date.UTC(2026, 10, 28, 12, 0, 0);
+const HOUR = 60 * 60 * 1000;
+
+const hoursAgo = (hours: number) => new Date(NOW - hours * HOUR).toISOString();
+
+const proposalBody = (paths: string[]) =>
+  `Brief.\n\n<!-- merit-proposal: ${JSON.stringify({ paths, kind: "pr" })} -->`;
+
+let commentIds = 0;
+
+/** A comment that arrived `hours` ago; the maintainer's unless told otherwise. */
+const commentAgo = (
+  hours: number,
+  body: string,
+  { authorAssociation = "OWNER", isBot = false } = {},
+): IssueComment => {
+  commentIds += 1;
+  return { id: commentIds, authorAssociation, body, createdAt: hoursAgo(hours), isBot };
+};
+
+const dispatchComment = (hours: number, authorAssociation = "OWNER"): IssueComment =>
+  commentAgo(hours, formatDispatchComment(NOW - hours * HOUR), { authorAssociation });
+
+/** Text an agent wrote, with its footer, under the maintainer's own login. */
+const agentText = (text: string) => withAgentFooter(text);
+
+type Item = Parameters<typeof selectDispatchableIssues>[0]["ready"][number];
+
+const item = (number: number, overrides: Partial<Item> = {}): Item => ({
+  number,
+  title: `Issue ${number}`,
+  body: "",
+  labels: [AGENT_LABELS.ready],
   ...overrides,
 });
 
-const baseIssue = (overrides: Partial<ReadyIssueCandidate> = {}): ReadyIssueCandidate => ({
-  number: 130,
-  title: "Simplify review eligibility check",
-  labels: ["agent:ready"],
-  comments: [],
-  ...overrides,
-});
+const select = ({
+  ready = [] as Item[],
+  inProgress = [] as Item[],
+  openPrs = [] as Item[],
+  allOpenPrs = undefined as Item[] | undefined,
+  files = {} as Record<number, string[] | null>,
+}) =>
+  selectDispatchableIssues({
+    ready,
+    inProgress,
+    openPrs,
+    ...(allOpenPrs ? { allOpenPrs } : {}),
+    filesOfPr: (number) => (number in files ? (files[number] ?? null) : []),
+  });
 
-describe("queue", () => {
-  test("waits when checks are empty, verify is missing, or any check is still pending", () => {
-    for (const checks of [
-      [],
-      [{ name: "changes", status: "COMPLETED", conclusion: "SUCCESS" }],
-      [
-        { name: "verify", status: "IN_PROGRESS", conclusion: null },
-        { name: "CodeRabbit", status: "COMPLETED", conclusion: "SUCCESS" },
+const issueNumbers = (report: ReturnType<typeof select>) =>
+  report.status === "ready" ? report.issues.map((issue) => issue.number) : report.status;
+
+describe("dispatchable issues", () => {
+  test("lists open agent:ready issues oldest first, with the areas their marker names", () => {
+    const report = select({
+      ready: [
+        item(40, { body: proposalBody(["tooling/agents/queue.ts", "docs/guides/testing.md"]) }),
+        item(12),
       ],
-    ]) {
-      const order = selectNextWork({
-        openAgentPrs: [
-          basePr({
-            checks,
-            unresolvedThreads: [
-              { id: "T1", path: "a.ts", line: 10, author: "coderabbitai", body: "Fix this" },
+    });
+
+    expect(report).toEqual({
+      status: "ready",
+      issues: [
+        { number: 12, title: "Issue 12", areas: [] },
+        { number: 40, title: "Issue 40", areas: ["docs", "tooling/agents"] },
+      ],
+    });
+  });
+
+  test.each([
+    AGENT_LABELS.inProgress,
+    AGENT_LABELS.needsHuman,
+    AGENT_LABELS.design,
+    AGENT_LABELS.proposed,
+    AGENT_LABELS.wontfix,
+  ])("never lists an issue labeled %s", (label) => {
+    expect(
+      select({ ready: [item(1, { labels: [AGENT_LABELS.ready, label] }), item(2)] }),
+    ).toMatchObject({ issues: [{ number: 2 }] });
+    expect(select({ ready: [item(1, { labels: [AGENT_LABELS.ready, label] })] })).toEqual({
+      status: "idle",
+      reason: "nothing_dispatchable",
+    });
+  });
+
+  test("skips an issue any open PR closes, labeled agent:pr or not", () => {
+    const unlabeled = item(60, { body: "Closes #1", labels: [] });
+
+    expect(select({ ready: [item(1), item(2)], allOpenPrs: [unlabeled] })).toMatchObject({
+      issues: [{ number: 2 }],
+    });
+    expect(select({ ready: [item(1)], openPrs: [item(61, { body: "Fixes #1" })] })).toEqual({
+      status: "idle",
+      reason: "nothing_dispatchable",
+    });
+  });
+
+  test("does not list an issue that is not labeled agent:ready", () => {
+    expect(select({ ready: [item(1, { labels: ["type:maintenance"] })] })).toEqual({
+      status: "idle",
+      reason: "nothing_dispatchable",
+    });
+  });
+
+  test("accepts an issue without a proposal marker and treats it as having no areas", () => {
+    expect(areasOfIssue("A maintainer wrote this.")).toEqual([]);
+    expect(
+      select({
+        ready: [item(7, { body: "A maintainer wrote this." })],
+        inProgress: [item(8, { body: proposalBody(["tooling/agents/queue.ts"]) })],
+        openPrs: [item(9, { body: "Closes #8" })],
+        files: { 9: ["tooling/agents/queue.ts"] },
+      }),
+    ).toMatchObject({ status: "ready", issues: [{ number: 7 }] });
+  });
+
+  describe("conflict limit", () => {
+    const readyInQueue = item(10, { body: proposalBody(["tooling/agents/queue.ts"]) });
+
+    test("waits while an open agent PR changes any file in one of its areas", () => {
+      expect(
+        select({
+          ready: [readyInQueue],
+          openPrs: [item(50, { body: "Closes #3" })],
+          files: { 50: ["docs/README.md", "tooling/agents/proposal.ts"] },
+        }),
+      ).toEqual({ status: "idle", reason: "nothing_dispatchable" });
+    });
+
+    test("lists the issue when open agent PRs change only other areas", () => {
+      expect(
+        issueNumbers(
+          select({
+            ready: [readyInQueue],
+            openPrs: [item(50, { body: "Closes #3" })],
+            files: { 50: ["tooling/verification/lint.ts", "app/src/main.ts"] },
+          }),
+        ),
+      ).toEqual([10]);
+    });
+
+    test("waits while another in-progress issue is in the same area", () => {
+      expect(
+        select({
+          ready: [readyInQueue],
+          inProgress: [item(3, { body: proposalBody(["tooling/agents/github.ts"]) })],
+        }),
+      ).toEqual({ status: "idle", reason: "nothing_dispatchable" });
+      expect(
+        issueNumbers(
+          select({
+            ready: [readyInQueue],
+            inProgress: [item(3, { body: proposalBody(["docs/README.md"]) })],
+          }),
+        ),
+      ).toEqual([10]);
+    });
+
+    test("holds every issue that names an area while an open agent PR's files are unknown", () => {
+      expect(
+        issueNumbers(
+          select({
+            ready: [readyInQueue, item(11, { body: proposalBody(["docs/README.md"]) }), item(12)],
+            openPrs: [item(50, { body: "Closes #3" })],
+            files: { 50: null },
+          }),
+        ),
+      ).toEqual([12]);
+    });
+
+    test("lists only the oldest of two ready issues in the same area", () => {
+      expect(
+        issueNumbers(
+          select({
+            ready: [
+              item(30, { body: proposalBody(["tooling/agents/a.ts"]) }),
+              item(20, { body: proposalBody(["tooling/agents/b.ts"]) }),
+              item(25, { body: proposalBody(["docs/README.md"]) }),
             ],
           }),
-        ],
-        readyIssues: [],
-      });
-      expect(order).toEqual({
-        kind: "idle",
-        reason: "waiting_for_checks",
-        openAgentPrCount: 1,
-      });
-    }
+        ),
+      ).toEqual([20, 25]);
+    });
+  });
 
+  describe("pilot cap", () => {
+    const prs = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        item(100 + index, { body: `Closes #${500 + index}` }),
+      );
+
+    test("is one exported limit of five open agent PRs", () => {
+      expect(MAX_OPEN_AGENT_PRS).toBe(5);
+    });
+
+    test("is idle at the limit even when issues are ready", () => {
+      expect(select({ ready: [item(1)], openPrs: prs(MAX_OPEN_AGENT_PRS) })).toEqual({
+        status: "idle",
+        reason: "pilot_cap",
+      });
+      expect(
+        issueNumbers(select({ ready: [item(1)], openPrs: prs(MAX_OPEN_AGENT_PRS - 1) })),
+      ).toEqual([1]);
+    });
+
+    test("lists no more issues than the PRs and sessions still to open one leave room for", () => {
+      const ready = [item(1), item(2), item(3), item(4), item(5)];
+
+      expect(issueNumbers(select({ ready, openPrs: prs(2) }))).toEqual([1, 2, 3]);
+      expect(
+        issueNumbers(select({ ready, openPrs: prs(2), inProgress: [item(90), item(91)] })),
+      ).toEqual([1]);
+    });
+
+    test("does not count an in-progress issue that already has an open PR", () => {
+      const openPrs = [item(100, { body: "Closes #90" }), item(101, { body: "Fixes #91" })];
+
+      expect(
+        issueNumbers(
+          select({
+            ready: [item(1), item(2), item(3), item(4)],
+            openPrs,
+            inProgress: [item(90), item(91)],
+          }),
+        ),
+      ).toEqual([1, 2, 3]);
+    });
+
+    test("is idle when sessions still to open a PR use up the room", () => {
+      expect(
+        select({
+          ready: [item(1)],
+          inProgress: Array.from({ length: MAX_OPEN_AGENT_PRS }, (_, index) => item(90 + index)),
+        }),
+      ).toEqual({ status: "idle", reason: "pilot_cap" });
+    });
+  });
+
+  test("tells dispatchable issues from held-back and closed ones", () => {
+    expect(isDispatchable({ state: "open", labels: [AGENT_LABELS.ready] })).toBe(true);
+    expect(isDispatchable({ state: "OPEN", labels: [AGENT_LABELS.ready] })).toBe(true);
+    expect(isDispatchable({ state: "closed", labels: [AGENT_LABELS.ready] })).toBe(false);
+    expect(isDispatchable({ state: "open", labels: [] })).toBe(false);
+    expect(
+      isDispatchable({ state: "open", labels: [AGENT_LABELS.ready], isPullRequest: true }),
+    ).toBe(false);
+  });
+});
+
+describe("dispatch markers", () => {
+  test("ends the dispatch comment with the agent footer", () => {
+    expect(isAgentAuthored(formatDispatchComment(NOW))).toBe(true);
+  });
+
+  test("reads the latest takenAt from trusted comments and ignores the rest", () => {
+    expect(latestDispatchMs([])).toBeNull();
+    expect(
+      latestDispatchMs([
+        dispatchComment(10),
+        dispatchComment(3),
+        dispatchComment(1, "NONE"),
+        { authorAssociation: "OWNER", body: "<!-- merit-dispatch: {not json} -->" },
+        { authorAssociation: "OWNER", body: '<!-- merit-dispatch: {"takenAt":"soon"} -->' },
+        { authorAssociation: "OWNER", body: "no marker" },
+      ]),
+    ).toBe(NOW - 3 * HOUR);
+  });
+});
+
+describe("check normalization", () => {
+  test("normalizes rolled-up checks and pending contexts", () => {
     expect(normalizeStatusCheckRollup(null)).toEqual([]);
     expect(
       normalizeStatusCheckRollup([
@@ -95,729 +310,85 @@ describe("queue", () => {
     ]);
   });
 
-  test("requests a zero-LLM rerun once for attempt-1 browser failures, then falls through to shepherd", () => {
-    const browserFailChecks = [
-      { name: "browser-demo (2/3)", status: "COMPLETED", conclusion: "FAILURE" },
-      { name: "verify", status: "COMPLETED", conclusion: "FAILURE" },
-      { name: "CodeRabbit", status: "COMPLETED", conclusion: "SUCCESS" },
-    ];
-
-    const first = selectNextWork({
-      openAgentPrs: [
-        basePr({
-          checks: browserFailChecks,
-          state: { shepherdRounds: 0, flakeReruns: 0 },
-          failedVerifyRun: { databaseId: 9001, attempt: 1 },
-        }),
-      ],
-      readyIssues: [baseIssue()],
-    });
-    expect(first.kind).toBe("rerun_flake");
-    if (first.kind === "rerun_flake") {
-      expect(first.runId).toBe(9001);
-    }
-
-    // Already attempted rerun on GitHub (attempt 2), even if state comment wasn't written: advance to shepherd.
-    const alreadyRetriedOnGithub = selectNextWork({
-      openAgentPrs: [
-        basePr({
-          checks: browserFailChecks,
-          state: { shepherdRounds: 0, flakeReruns: 0 },
-          failedVerifyRun: { databaseId: 9001, attempt: 2 },
-        }),
-      ],
-      readyIssues: [baseIssue()],
-    });
-    expect(alreadyRetriedOnGithub.kind).toBe("shepherd");
-
-    // No matching failed verify.yml run found: do not wedge on rerun_flake, advance to shepherd.
-    const noMatchingRun = selectNextWork({
-      openAgentPrs: [
-        basePr({
-          checks: browserFailChecks,
-          state: { shepherdRounds: 0, flakeReruns: 0 },
-          failedVerifyRun: null,
-        }),
-      ],
-      readyIssues: [baseIssue()],
-    });
-    expect(noMatchingRun.kind).toBe("shepherd");
-
-    const afterRecordedRerun = selectNextWork({
-      openAgentPrs: [
-        basePr({
-          checks: browserFailChecks,
-          state: { shepherdRounds: 0, flakeReruns: 1 },
-          failedVerifyRun: { databaseId: 9001, attempt: 1 },
-        }),
-      ],
-      readyIssues: [baseIssue()],
-    });
-    expect(afterRecordedRerun.kind).toBe("shepherd");
-
-    // Preserving flakeReruns when recording a shepherd round without --flake-reruns.
-    expect(
-      mergeAgentPrState(
-        { issueNumber: 120, shepherdRounds: 0, flakeReruns: 1 },
-        { shepherdRounds: 1, lastHeadSha: "abcdef1" },
-      ),
-    ).toEqual({ issueNumber: 120, shepherdRounds: 1, lastHeadSha: "abcdef1", flakeReruns: 1 });
-
-    // Mixed browser + package-tests failure must shepherd immediately, not rerun as flake.
-    const mixed = selectNextWork({
-      openAgentPrs: [
-        basePr({
-          checks: [
-            ...browserFailChecks,
-            { name: "package-tests", status: "COMPLETED", conclusion: "FAILURE" },
-          ],
-          state: { shepherdRounds: 0, flakeReruns: 0 },
-          failedVerifyRun: { databaseId: 9001, attempt: 1 },
-        }),
-      ],
-      readyIssues: [baseIssue()],
-    });
-    expect(mixed.kind).toBe("shepherd");
-  });
-
-  test("skips draft and agent:needs-human PRs and escalates PRs after max shepherd rounds", () => {
-    const skippedPrs = selectNextWork({
-      openAgentPrs: [
-        basePr({
-          number: 218,
-          isDraft: true,
-          unresolvedThreads: [
-            { id: "T0", path: "a.ts", line: 1, author: "coderabbitai", body: "Draft nit" },
-          ],
-        }),
-        basePr({
-          number: 219,
-          labels: ["agent:pr", "agent:needs-human"],
-          unresolvedThreads: [
-            { id: "T1", path: "a.ts", line: 2, author: "coderabbitai", body: "Needs human" },
-          ],
-        }),
-      ],
-      readyIssues: [baseIssue({ number: 140 })],
-    });
-    expect(skippedPrs).toEqual({
-      kind: "idle",
-      reason: "wip_limit_reached",
-      openAgentPrCount: 2,
-    });
-
-    const escalated = selectNextWork({
-      openAgentPrs: [
-        basePr({
-          unresolvedThreads: [
-            { id: "T2", path: "a.ts", line: 15, author: "coderabbitai", body: "Still broken" },
-          ],
-          state: { shepherdRounds: 2, flakeReruns: 0 },
-        }),
-      ],
-      readyIssues: [baseIssue()],
-    });
-    expect(escalated.kind).toBe("escalate");
-  });
-
-  test("enforces WIP cap, skips needs-human/linked/claimed issues, ignores untrusted claims, and clamps far-future TTL", () => {
-    const now = Date.UTC(2026, 10, 22, 12, 0, 0);
-    const activeClaim = {
-      authorAssociation: "OWNER",
-      body: formatClaimComment({
-        runId: "run-1",
-        claimedAt: new Date(now - 30 * 60 * 1000).toISOString(),
-        expiresAt: new Date(now + 90 * 60 * 1000).toISOString(),
-      }),
-    };
-    const untrustedClaim = {
-      authorAssociation: "NONE",
-      body: activeClaim.body,
-    };
-    const forgedFutureClaim = {
-      authorAssociation: "OWNER",
-      body: formatClaimComment({
-        runId: "run-bad",
-        claimedAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
-        expiresAt: new Date(now + 365 * 24 * 60 * 60 * 1000).toISOString(),
-      }),
-    };
-
-    expect(hasActiveClaim([activeClaim], now)).toBe(true);
-    expect(hasActiveClaim([untrustedClaim], now)).toBe(false);
-    expect(hasActiveClaim([forgedFutureClaim], now)).toBe(false);
-
-    const picked = selectNextWork({
-      openAgentPrs: [basePr({ number: 220, body: "Closes #120" })],
-      readyIssues: [
-        baseIssue({
-          number: 118,
-          title: "Paused issue",
-          labels: ["agent:ready", "agent:needs-human"],
-        }),
-        baseIssue({
-          number: 119,
-          title: "Architecture design RFC",
-          labels: ["agent:ready", "agent:design"],
-        }),
-        baseIssue({ number: 120, title: "Already has PR" }),
-        baseIssue({ number: 125, title: "Actively claimed", comments: [activeClaim] }),
-        baseIssue({ number: 127, title: "Spoofed untrusted claim", comments: [untrustedClaim] }),
-        baseIssue({ number: 128, title: "Clamped expired claim", comments: [forgedFutureClaim] }),
-        baseIssue({ number: 130, title: "Later issue" }),
-      ],
-      nowMs: now,
-    });
-    expect(picked).toEqual({
-      kind: "implement",
-      issueNumber: 127,
-      title: "Spoofed untrusted claim",
-      branchSuggestion: "claude/issue-127",
-    });
-  });
-
-  test("parses latest trusted agent PR state marker while ignoring untrusted commenters", () => {
-    const c1 = {
-      authorAssociation: "OWNER",
-      body: formatAgentPrStateComment({ issueNumber: 42, shepherdRounds: 1, flakeReruns: 0 }),
-    };
-    const spoofed = {
-      authorAssociation: "NONE",
-      body: formatAgentPrStateComment({ issueNumber: 42, shepherdRounds: 99, flakeReruns: 5 }),
-    };
-    const c2 = {
-      authorAssociation: "COLLABORATOR",
-      body: formatAgentPrStateComment({
-        issueNumber: 42,
-        shepherdRounds: 2,
-        lastHeadSha: "abcdef1",
-        flakeReruns: 1,
-      }),
-    };
-    expect(
-      parseAgentPrState([{ authorAssociation: "OWNER", body: "ordinary" }, c1, spoofed]),
-    ).toEqual({
-      issueNumber: 42,
-      shepherdRounds: 1,
-      flakeReruns: 0,
-    });
-    expect(parseAgentPrState([c1, spoofed, c2])).toEqual({
-      issueNumber: 42,
-      shepherdRounds: 2,
-      lastHeadSha: "abcdef1",
-      flakeReruns: 1,
-    });
-  });
-
-  test("resolves earliest active trusted claim winner across concurrent claims and renewals", () => {
-    const now = Date.UTC(2026, 10, 22, 12, 0, 0);
-    const expiredFirst = {
-      authorAssociation: "OWNER",
-      body: formatClaimComment({
-        runId: "run-expired",
-        claimedAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
-        expiresAt: new Date(now - 60 * 60 * 1000).toISOString(),
-      }),
-    };
-    const untrustedFirst = {
-      authorAssociation: "NONE",
-      body: formatClaimComment({
-        runId: "run-untrusted",
-        claimedAt: new Date(now - 10 * 60 * 1000).toISOString(),
-        expiresAt: new Date(now + 110 * 60 * 1000).toISOString(),
-      }),
-    };
-    const winnerClaim = {
-      authorAssociation: "OWNER",
-      body: formatClaimComment({
-        runId: "run-winner",
-        claimedAt: new Date(now - 5 * 60 * 1000).toISOString(),
-        expiresAt: new Date(now + 115 * 60 * 1000).toISOString(),
-      }),
-    };
-    const loserClaim = {
-      authorAssociation: "COLLABORATOR",
-      body: formatClaimComment({
-        runId: "run-loser",
-        claimedAt: new Date(now - 4 * 60 * 1000).toISOString(),
-        expiresAt: new Date(now + 116 * 60 * 1000).toISOString(),
-      }),
-    };
-    const renewedWinner = {
-      authorAssociation: "OWNER",
-      body: formatClaimComment({
-        runId: "run-winner",
-        claimedAt: new Date(now + 90 * 60 * 1000).toISOString(),
-        expiresAt: new Date(now + 210 * 60 * 1000).toISOString(),
-      }),
-    };
-
-    expect(
-      findEarliestActiveClaimRunId([expiredFirst, untrustedFirst, winnerClaim, loserClaim], now),
-    ).toBe("run-winner");
-    // Between original winner expiry (+115m) and losing claim expiry (+116m), the renewed winner stays ahead.
-    expect(
-      findEarliestActiveClaimRunId(
-        [winnerClaim, loserClaim, renewedWinner],
-        now + 115.5 * 60 * 1000,
-      ),
-    ).toBe("run-winner");
-    // After the original 2h claim expires, the same run's renewal remains active.
-    expect(
-      findEarliestActiveClaimRunId([winnerClaim, loserClaim, renewedWinner], now + 150 * 60 * 1000),
-    ).toBe("run-winner");
-    // Once every lease for the prior winner expires, a subsequent claimant takes over.
-    const nextClaimant = {
-      authorAssociation: "OWNER",
-      body: formatClaimComment({
-        runId: "run-next",
-        claimedAt: new Date(now + 220 * 60 * 1000).toISOString(),
-        expiresAt: new Date(now + 340 * 60 * 1000).toISOString(),
-      }),
-    };
-    expect(
-      findEarliestActiveClaimRunId(
-        [winnerClaim, loserClaim, renewedWinner, nextClaimant],
-        now + 225 * 60 * 1000,
-      ),
-    ).toBe("run-next");
-  });
-
-  test("escalates stale draft agent PRs older than 2 hours while skipping fresh or already-escalated drafts", () => {
-    const now = Date.UTC(2026, 10, 22, 12, 0, 0);
-    const freshDraft = basePr({
-      number: 221,
-      isDraft: true,
-      updatedAt: new Date(now - 30 * 60 * 1000).toISOString(),
-    });
-    const staleDraft = basePr({
-      number: 222,
-      isDraft: true,
-      updatedAt: new Date(now - 125 * 60 * 1000).toISOString(),
-    });
-    const escalatedDraft = basePr({
-      number: 223,
-      isDraft: true,
-      labels: ["agent:pr", "agent:needs-human"],
-      updatedAt: new Date(now - 240 * 60 * 1000).toISOString(),
-    });
-
-    expect(
-      selectNextWork({
-        openAgentPrs: [freshDraft, escalatedDraft],
-        readyIssues: [],
-        nowMs: now,
-      }).kind,
-    ).toBe("idle");
-
-    const order = selectNextWork({
-      openAgentPrs: [freshDraft, staleDraft, escalatedDraft],
-      readyIssues: [],
-      nowMs: now,
-    });
-    expect(order).toMatchObject({
-      kind: "escalate",
-      prNumber: 222,
-    });
-  });
-
   test("deduplicates REST check runs by latest id per name and merges commit statuses", () => {
-    const normalized = normalizeRestChecks({
-      checkRuns: [
-        { id: 100, name: "browser-storybook (4/5)", status: "completed", conclusion: "failure" },
-        { id: 200, name: "browser-storybook (4/5)", status: "completed", conclusion: "success" },
-        { id: 205, name: "verify", status: "completed", conclusion: "success" },
-      ],
-      statuses: [{ context: "CodeRabbit", state: "pending" }],
-    });
-
-    expect(normalized).toEqual([
+    expect(
+      normalizeRestChecks({
+        checkRuns: [
+          { id: 100, name: "browser-storybook (4/5)", status: "completed", conclusion: "failure" },
+          { id: 200, name: "browser-storybook (4/5)", status: "completed", conclusion: "success" },
+          { id: 205, name: "verify", status: "completed", conclusion: "success" },
+        ],
+        statuses: [{ context: "CodeRabbit", state: "pending" }],
+      }),
+    ).toEqual([
       { name: "browser-storybook (4/5)", status: "COMPLETED", conclusion: "SUCCESS" },
       { name: "verify", status: "COMPLETED", conclusion: "SUCCESS" },
       { name: "CodeRabbit", status: "IN_PROGRESS", conclusion: null },
     ]);
   });
-
-  test("extracts unaddressed REST review threads, honors trusted addressed markers, and reopens on follow-ups", () => {
-    const addressedReply = formatAddressedReplyBody("Fixed in abc1234.");
-    expect(addressedReply).toContain(ADDRESSED_THREAD_MARKER);
-    expect(formatAddressedReplyBody(addressedReply)).toBe(addressedReply);
-
-    const threads = extractUnaddressedReviewThreads([
-      // Thread 10: bot comment addressed by trusted OWNER -> excluded
-      {
-        id: 10,
-        in_reply_to_id: null,
-        path: "tooling/agents/queue.ts",
-        line: 50,
-        author_association: "NONE",
-        user: { login: "coderabbitai[bot]" },
-        body: "Fix timeout handling.",
-      },
-      {
-        id: 11,
-        in_reply_to_id: 10,
-        path: "tooling/agents/queue.ts",
-        line: 50,
-        author_association: "OWNER",
-        user: { login: "dmprav" },
-        body: addressedReply,
-      },
-      // Thread 20: bot comment silenced by untrusted user -> STILL unaddressed
-      {
-        id: 20,
-        in_reply_to_id: null,
-        path: "tooling/agents/queue.ts",
-        line: null,
-        original_line: 88,
-        author_association: "NONE",
-        user: { login: "coderabbitai[bot]" },
-        body: "Validate token.",
-      },
-      {
-        id: 21,
-        in_reply_to_id: 20,
-        path: "tooling/agents/queue.ts",
-        line: null,
-        original_line: 88,
-        author_association: "NONE",
-        user: { login: "external-user" },
-        body: addressedReply,
-      },
-      // Thread 30: addressed once, then maintainer follows up -> reopened
-      {
-        id: 30,
-        in_reply_to_id: null,
-        path: "tooling/agents/scout.ts",
-        line: 12,
-        author_association: "OWNER",
-        user: { login: "dmprav" },
-        body: "Rename helper.",
-      },
-      {
-        id: 31,
-        in_reply_to_id: 30,
-        path: "tooling/agents/scout.ts",
-        line: 12,
-        author_association: "OWNER",
-        user: { login: "dmprav" },
-        body: addressedReply,
-      },
-      {
-        id: 32,
-        in_reply_to_id: 30,
-        path: "tooling/agents/scout.ts",
-        line: 12,
-        author_association: "OWNER",
-        user: { login: "dmprav" },
-        body: "Actually also update the test name.",
-      },
-    ]);
-
-    expect(threads).toEqual([
-      {
-        id: "20",
-        path: "tooling/agents/queue.ts",
-        line: 88,
-        author: "coderabbitai[bot]",
-        body: "Validate token.",
-      },
-      {
-        id: "30",
-        path: "tooling/agents/scout.ts",
-        line: 12,
-        author: "dmprav",
-        body: "Rename helper.\n\n---\n\nFollow-up (dmprav): Actually also update the test name.",
-      },
-    ]);
-  });
-
-  test("keeps newly opened uninitialized non-draft PRs out of shepherd selection until state is recorded, escalating 2h after creation", () => {
-    const now = Date.UTC(2026, 10, 22, 12, 0, 0);
-    const freshUninitialized = basePr({
-      number: 231,
-      isDraft: false,
-      stateInitialized: false,
-      createdAt: new Date(now - 5 * 60 * 1000).toISOString(),
-      updatedAt: new Date(now - 5 * 60 * 1000).toISOString(),
-      checks: [
-        { name: "verify", status: "COMPLETED", conclusion: "FAILURE" },
-        { name: "verification-record", status: "COMPLETED", conclusion: "FAILURE" },
-      ],
-    });
-    const staleUninitializedWithRecentComment = basePr({
-      number: 232,
-      isDraft: false,
-      stateInitialized: false,
-      createdAt: new Date(now - 125 * 60 * 1000).toISOString(),
-      updatedAt: new Date(now - 5 * 60 * 1000).toISOString(),
-    });
-
-    expect(
-      selectNextWork({
-        openAgentPrs: [freshUninitialized],
-        readyIssues: [],
-        nowMs: now,
-      }).kind,
-    ).toBe("idle");
-
-    expect(
-      selectNextWork({
-        openAgentPrs: [freshUninitialized, staleUninitializedWithRecentComment],
-        readyIssues: [],
-        nowMs: now,
-      }),
-    ).toMatchObject({
-      kind: "escalate",
-      prNumber: 232,
-    });
-
-    expect(
-      mergeAgentPrState(
-        { issueNumber: 120, shepherdRounds: 2, flakeReruns: 1 },
-        { shepherdRounds: 0, lastHeadSha: "abcdef2" },
-      ),
-    ).toEqual({
-      issueNumber: 120,
-      shepherdRounds: 2,
-      flakeReruns: 1,
-      lastHeadSha: "abcdef2",
-    });
-  });
-});
-
-describe("triagePr", () => {
-  const now = Date.UTC(2026, 10, 22, 12, 0, 0);
-
-  const hoursAgo = (hours: number) => new Date(now - hours * 60 * 60 * 1000).toISOString();
-
-  const failing = [
-    { name: "verify", status: "COMPLETED", conclusion: "FAILURE" },
-    { name: "package-tests", status: "COMPLETED", conclusion: "FAILURE" },
-  ];
-  const thread = { id: "T1", path: "a.ts", line: 3, author: "coderabbitai", body: "Fix" };
-
-  test("needs nothing from a green PR, a fresh draft, or a PR handed to a human", () => {
-    expect(triagePr(basePr(), now)).toBe("skip");
-    expect(triagePr(basePr({ isDraft: true, updatedAt: hoursAgo(1) }), now)).toBe("skip");
-    expect(
-      triagePr(basePr({ labels: ["agent:pr", "agent:needs-human"], checks: failing }), now),
-    ).toBe("skip");
-  });
-
-  test("waits while checks run even when threads are open", () => {
-    expect(
-      triagePr(
-        basePr({
-          checks: [{ name: "verify", status: "QUEUED", conclusion: null }],
-          unresolvedThreads: [thread],
-        }),
-        now,
-      ),
-    ).toBe("waiting");
-  });
-
-  test("escalates stranded drafts and uninitialized PRs with the claim TTL in the reason", () => {
-    expect(triagePr(basePr({ isDraft: true, updatedAt: hoursAgo(3) }), now)).toMatchObject({
-      kind: "escalate",
-      reason: "Draft agent PR was not marked ready within 2 hours; needs human check or cleanup.",
-      failedChecks: [],
-      unresolvedThreadCount: 0,
-    });
-    expect(
-      triagePr(basePr({ stateInitialized: false, createdAt: hoursAgo(3), checks: failing }), now),
-    ).toMatchObject({
-      kind: "escalate",
-      reason:
-        "Agent PR was not initialized with initial state within 2 hours; needs human check or cleanup.",
-    });
-  });
-
-  test("does not rerun browser failures as flakes while review threads are open", () => {
-    expect(
-      triagePr(
-        basePr({
-          checks: [
-            { name: "verify", status: "COMPLETED", conclusion: "FAILURE" },
-            { name: "browser-demo (1/3)", status: "COMPLETED", conclusion: "FAILURE" },
-          ],
-          unresolvedThreads: [thread],
-          failedVerifyRun: { databaseId: 9001, attempt: 1 },
-        }),
-        now,
-      ),
-    ).toMatchObject({ kind: "shepherd", failedChecks: ["verify", "browser-demo (1/3)"] });
-  });
-
-  test("shepherds the recorded issue, else the first linked issue, else none", () => {
-    const shepherd = (overrides: Partial<OpenAgentPr>) =>
-      triagePr(basePr({ checks: failing, ...overrides }), now);
-
-    expect(
-      shepherd({ state: { issueNumber: 7, shepherdRounds: 1, flakeReruns: 0 } }),
-    ).toMatchObject({ kind: "shepherd", issueNumber: 7, nextRound: 2 });
-    expect(shepherd({ body: "Closes #120" })).toMatchObject({ issueNumber: 120, nextRound: 1 });
-    expect(shepherd({ body: "No linked issue" })).toMatchObject({ issueNumber: null });
-    expect(
-      shepherd({
-        unresolvedThreads: [thread],
-        state: { shepherdRounds: 2, flakeReruns: 0 },
-      }),
-    ).toEqual({
-      kind: "escalate",
-      prNumber: 220,
-      headRefName: "claude/issue-120",
-      reason: "Reached max 2 shepherd rounds.",
-      failedChecks: ["verify", "package-tests"],
-      unresolvedThreadCount: 1,
-    });
-  });
-});
-
-describe("pickNextIssue", () => {
-  test("skips issues whose number an open PR records in its state", () => {
-    expect(
-      pickNextIssue(
-        [baseIssue({ number: 131 }), baseIssue({ number: 130 })],
-        [basePr({ body: "", state: { issueNumber: 130, shepherdRounds: 0, flakeReruns: 0 } })],
-        Date.now(),
-      )?.number,
-    ).toBe(131);
-    expect(pickNextIssue([], [], Date.now())).toBeUndefined();
-  });
-});
-
-describe("record-shepherd arguments", () => {
-  test("parses every option the queue worker and implement-proposal pass", () => {
-    expect(
-      parseRecordShepherdArgs([
-        "221",
-        "--round",
-        "0",
-        "--sha",
-        "abc123",
-        "--issue",
-        "120",
-        "--flake-reruns",
-        "1",
-        "--if-uninitialized",
-      ]),
-    ).toEqual({
-      prNumber: 221,
-      round: 0,
-      sha: "abc123",
-      issueNumber: 120,
-      flakeReruns: 1,
-      ifUninitialized: true,
-    });
-    expect(parseRecordShepherdArgs(["221", "--round", "2"])).toEqual({
-      prNumber: 221,
-      round: 2,
-      ifUninitialized: false,
-    });
-  });
-
-  test("requires --round, so a missing round never reaches the recorded state", () => {
-    expect(() => parseRecordShepherdArgs(["221", "--sha", "abc123"])).toThrow(
-      /Usage: queue\.ts record-shepherd <pr-number> --round <n>/,
-    );
-  });
-
-  test.each([
-    {
-      args: ["221", "--round", "two"],
-      error: '--round must be a whole number of at least 0 (got "two").',
-    },
-    {
-      args: ["221", "--round", "1", "--issue", "0"],
-      error: '--issue must be a whole number of at least 1 (got "0").',
-    },
-    { args: ["221", "--round", "1", "--flake-reruns"], error: "--flake-reruns requires a value." },
-    { args: ["221", "--round", "--sha", "abc123"], error: "--round requires a value." },
-    {
-      args: ["221", "--round", "0", "--if-uninitialised"],
-      error: "Unknown option '--if-uninitialised'",
-    },
-    {
-      args: ["221abc", "--round", "0"],
-      error: '<pr-number> must be a whole number of at least 1 (got "221abc").',
-    },
-    { args: ["--round", "0"], error: /Usage: queue\.ts record-shepherd/ },
-  ])("rejects $args", ({ args, error }) => {
-    expect(() => parseRecordShepherdArgs(args)).toThrow(error);
-  });
 });
 
 describe("queue arguments", () => {
   test("parses each command's positionals and options", () => {
-    expect(parseQueueArgs(["next"])).toEqual({ command: "next", apply: false });
-    expect(parseQueueArgs(["next", "--apply"])).toEqual({ command: "next", apply: true });
     expect(parseQueueArgs(["issue", "130"])).toEqual({ command: "issue", issueNumber: 130 });
-    expect(parseQueueArgs(["claim", "130"])).toEqual({ command: "claim", issueNumber: 130 });
-    expect(parseQueueArgs(["claim", "130", "--renew", "run-1"])).toEqual({
-      command: "claim",
-      issueNumber: 130,
-      renewRunId: "run-1",
+    expect(parseQueueArgs(["ready"])).toEqual({ command: "ready" });
+    expect(parseQueueArgs(["take-pr", "121"])).toEqual({ command: "take-pr", prNumber: 121 });
+    expect(parseQueueArgs(["take", "130", "131"])).toEqual({
+      command: "take",
+      issueNumbers: [130, 131],
     });
+    expect(parseQueueArgs(["sweep"])).toEqual({ command: "sweep", apply: false });
+    expect(parseQueueArgs(["sweep", "--apply"])).toEqual({ command: "sweep", apply: true });
+    expect(parseQueueArgs(["stale"])).toEqual({ command: "stale" });
     expect(parseQueueArgs(["escalate", "221", "--reason", " CI is red "])).toEqual({
       command: "escalate",
       targetNumber: 221,
       reason: "CI is red",
     });
-    expect(parseQueueArgs(["threads", "221"])).toEqual({ command: "threads", prNumber: 221 });
-    expect(parseQueueArgs(["reply-thread", "221", "9001", "--body", "- fixed the guard"])).toEqual({
-      command: "reply-thread",
-      prNumber: 221,
-      commentId: 9001,
-      body: "- fixed the guard",
-    });
   });
 
-  // Number.parseInt("12abc") is 12, so a typo would claim or escalate a different issue.
+  // Number.parseInt("12abc") is 12, so a typo would take or escalate a different issue.
   test.each([
     {
       args: ["issue", "12abc"],
-      error: '<issue-number> must be a whole number of at least 1 (got "12abc").',
+      error: '<issue-or-pr-number> must be a whole number of at least 1 (got "12abc").',
     },
     {
-      args: ["claim", "12abc"],
-      error: '<issue-number> must be a whole number of at least 1 (got "12abc").',
-    },
-    {
-      args: ["claim", "1e3"],
+      args: ["take", "130", "1e3"],
       error: '<issue-number> must be a whole number of at least 1 (got "1e3").',
     },
     {
       args: ["escalate", "12.5", "--reason", "stuck"],
       error: '<issue-or-pr-number> must be a whole number of at least 1 (got "12.5").',
     },
-    {
-      args: ["threads", "0x10"],
-      error: '<pr-number> must be a whole number of at least 1 (got "0x10").',
-    },
-    {
-      args: ["reply-thread", "221", "9001abc", "--body", "done"],
-      error: '<comment-id> must be a whole number of at least 1 (got "9001abc").',
-    },
   ])("rejects a malformed number in $args", ({ args, error }) => {
     expect(() => parseQueueArgs(args)).toThrow(error);
   });
 
-  // An ignored typo would apply work orders, or re-record shepherd state, the caller did not ask for.
+  // An ignored typo would dispatch or release work the caller did not ask for.
   test.each([
-    { args: ["next", "--aply"], error: /Unknown option '--aply'/ },
-    { args: ["claim", "130", "--renwe", "run-1"], error: /Unknown option '--renwe'/ },
-    { args: ["claim", "130", "131"], error: /Usage: queue\.ts claim/ },
-    { args: ["claim"], error: /Usage: queue\.ts claim/ },
+    { args: ["sweep", "--aply"], error: /Unknown option '--aply'/ },
+    { args: ["take"], error: /Usage: queue\.ts take/ },
+    { args: ["ready", "130"], error: /Unexpected argument/ },
+    { args: ["stale", "--apply"], error: /Unknown option '--apply'/ },
     { args: ["escalate", "221"], error: /Usage: queue\.ts escalate/ },
     { args: ["open-pr", "--title", "T", "--head", "b"], error: /Usage: queue\.ts open-pr/ },
     {
       args: ["open-pr", "--title", "T", "--head", "b", "--body-file", "pr.md", "--body", "x"],
       error: /Usage: queue\.ts open-pr/,
     },
-    { args: ["unknown"], error: /Unknown queue command "unknown"/ },
+    ...["next", "claim", "record-shepherd", "threads", "reply-thread", "unknown"].map((name) => ({
+      args: [name, "130"],
+      error: new RegExp(`Unknown queue command "${name}"`),
+    })),
   ])("rejects $args", ({ args, error }) => {
     expect(() => parseQueueArgs(args)).toThrow(error);
+  });
+
+  test("passes the dispatch a session noted to open-pr", () => {
+    expect(
+      parseQueueArgs(["open-pr", "--title", "T", "--head", "b", "--body=", "--dispatched-at", "x"]),
+    ).toMatchObject({ command: "open-pr", dispatchedAt: "x" });
   });
 
   test("accepts an explicitly empty inline pull request body", () => {
@@ -831,172 +402,1533 @@ describe("queue arguments", () => {
   });
 });
 
-describe("trusted state markers", () => {
-  test("skips markers with malformed JSON or invalid state, and markers from untrusted authors", () => {
-    const valid = formatAgentPrStateComment({ shepherdRounds: 1, flakeReruns: 0 });
-    const comments = [
-      { authorAssociation: "OWNER", body: "<!-- merit-agent: {not json} -->" },
-      { authorAssociation: "OWNER", body: '<!-- merit-agent: {"shepherdRounds":-1} -->' },
-      { authorAssociation: "CONTRIBUTOR", body: valid },
-    ];
-    expect(hasAgentPrState(comments)).toBe(false);
-    expect(parseAgentPrState(comments)).toEqual({ shepherdRounds: 0, flakeReruns: 0 });
-
-    const withValid = [...comments, { authorAssociation: "MEMBER", body: valid }];
-    expect(hasAgentPrState(withValid)).toBe(true);
-    expect(parseAgentPrState(withValid)).toEqual({ shepherdRounds: 1, flakeReruns: 0 });
-  });
-});
-
-const NOW = Date.UTC(2026, 10, 22, 12, 0, 0);
-
-const claimComment = (runId: string, claimedAtMs: number): IssueCommentRecord => ({
-  authorAssociation: "MEMBER",
-  body: formatClaimComment({
-    runId,
-    claimedAt: new Date(claimedAtMs).toISOString(),
-    expiresAt: new Date(claimedAtMs + CLAIM_TTL_MS).toISOString(),
-  }),
-});
-
-/** An issue's comment thread where `onPost` can add a rival run's comment as this run writes. */
-const fakeIssueThread = (
-  initial: IssueCommentRecord[] = [],
-  onPost: (comments: IssueCommentRecord[]) => void = () => {},
-) => {
-  const comments = [...initial];
-  const posted: string[] = [];
-  const client = {
-    listIssueComments: () => [...comments],
-    postIssueComment: (_number: number, body: string) => {
-      posted.push(body);
-      onPost(comments);
-      comments.push({ authorAssociation: "MEMBER", body });
-      return undefined;
-    },
-  };
-  return { client, posted };
+/** One issue or pull request the fake repository holds. */
+type FakeItem = {
+  number: number;
+  title?: string;
+  body?: string;
+  state?: "open" | "closed";
+  stateReason?: string | null;
+  labels?: string[];
+  isPullRequest?: boolean;
+  comments?: IssueComment[];
 };
 
-const claimOptions = { now: () => NOW, newRunId: () => "run-new" };
+type FakePull = {
+  headSha?: string;
+  headRefName?: string;
+  mergedAt?: string | null;
+  closedAt?: string | null;
+  committedAt?: string;
+  checkRuns?: Array<{
+    id: number;
+    name: string;
+    status: string;
+    conclusion: string | null;
+    completedAt?: string | null;
+  }>;
+  /** Reviews and replies come from the shared maintainer login unless they name another author. */
+  reviews?: Array<{ body: string; submittedAt: string | null; authorAssociation?: string }>;
+  reviewComments?: Array<{ body: string; createdAt: string; authorAssociation?: string }>;
+  /** Null stands for a listing GitHub cut short. */
+  files?: string[] | null;
+};
 
-describe("claimIssue", () => {
-  test("claims an unclaimed issue for a new run for the claim TTL", () => {
-    const { client, posted } = fakeIssueThread([claimComment("run-expired", NOW - CLAIM_TTL_MS)]);
+/**
+ * A repository as GitHub's REST API reports it, recording every write in order. Reading an
+ * operation the fake does not implement fails the test.
+ */
+const fakeRepository = (
+  items: FakeItem[],
+  pulls: Record<number, FakePull> = {},
+): {
+  client: GitHubRestClient;
+  writes: string[];
+  reads: string[];
+  /** Reopens an issue as the maintainer would, outside the client. */
+  reopen: (number: number) => void;
+} => {
+  const writes: string[] = [];
+  const reads: string[] = [];
+  const store = items.map((entry) => ({
+    title: `Item ${entry.number}`,
+    body: "",
+    state: "open" as "open" | "closed",
+    stateReason: null as string | null,
+    labels: [] as string[],
+    isPullRequest: false,
+    comments: [] as IssueComment[],
+    ...entry,
+  }));
 
-    const outcome = claimIssue(client, 130, claimOptions);
+  const find = (number: number) => {
+    const found = store.find((entry) => entry.number === number);
+    if (!found) {
+      throw new Error(`no fake item #${number}`);
+    }
+    return found;
+  };
 
-    expect(outcome).toEqual({
-      status: "claimed",
-      issueNumber: 130,
-      claim: {
-        runId: "run-new",
-        claimedAt: new Date(NOW).toISOString(),
-        expiresAt: new Date(NOW + CLAIM_TTL_MS).toISOString(),
+  const pull = (number: number): Required<FakePull> => ({
+    headSha: "abcdef1234567",
+    headRefName: `claude/issue-${number}`,
+    mergedAt: null,
+    closedAt: null,
+    committedAt: hoursAgo(0),
+    checkRuns: [],
+    reviews: [],
+    reviewComments: [],
+    files: [],
+    ...pulls[number],
+  });
+
+  const asRest = (entry: (typeof store)[number]) => ({
+    number: entry.number,
+    state: entry.state,
+    title: entry.title,
+    body: entry.body,
+    labels: entry.labels,
+    commentCount: entry.comments.length,
+    isPullRequest: entry.isPullRequest,
+    stateReason: entry.stateReason,
+  });
+
+  const client: Partial<GitHubRestClient> = {
+    getIssue: (number) => asRest(find(number)),
+    listOpenIssues: (label) =>
+      store.filter((entry) => entry.state === "open" && entry.labels.includes(label)).map(asRest),
+    listClosedIssues: (label, since) => {
+      reads.push(`listClosedIssues ${label} since ${since}`);
+      return store
+        .filter((entry) => entry.state === "closed" && entry.labels.includes(label))
+        .map(asRest);
+    },
+    listIssueComments: (number) => [...find(number).comments],
+    getPull: (number) => {
+      const data = pull(number);
+      const entry = find(number);
+      return {
+        number,
+        title: entry.title,
+        body: entry.body,
+        state: entry.state,
+        mergedAt: data.mergedAt,
+        closedAt: data.closedAt,
+        labels: entry.labels,
+        headRefName: data.headRefName,
+        headSha: data.headSha,
+      };
+    },
+    getCommitDate: (sha) => {
+      const owner = Object.keys(pulls).find((number) => pull(Number(number)).headSha === sha);
+      return pull(Number(owner)).committedAt;
+    },
+    listCommitChecks: (sha) => ({
+      checkRuns: Object.keys(pulls)
+        .map((number) => pull(Number(number)))
+        .filter((data) => data.headSha === sha)
+        .flatMap((data) => data.checkRuns),
+      statuses: [],
+    }),
+    listOpenPulls: () =>
+      store
+        .filter((entry) => entry.state === "open" && entry.isPullRequest)
+        .map((entry) => client.getPull?.(entry.number) as ReturnType<GitHubRestClient["getPull"]>),
+    listPullFiles: (number) => pull(number).files,
+    listReviews: (number) =>
+      pull(number).reviews.map((review) => ({ authorAssociation: "OWNER", ...review })),
+    listReviewComments: (number) =>
+      pull(number).reviewComments.map((comment, index) => ({
+        id: index + 1,
+        path: "a.ts",
+        author_association: comment.authorAssociation ?? "OWNER",
+        user: { login: "someone" },
+        body: comment.body,
+        created_at: comment.createdAt,
+      })),
+    postIssueComment: (number, body) => {
+      writes.push(`comment ${number} ${body}`);
+      commentIds += 1;
+      find(number).comments.push({
+        id: commentIds,
+        authorAssociation: "OWNER",
+        body,
+        createdAt: hoursAgo(0),
+        isBot: false,
+      });
+      return commentIds;
+    },
+    addLabels: (number, labels) => {
+      writes.push(`label ${number} ${labels.join(",")}`);
+      const entry = store.find((candidate) => candidate.number === number);
+      entry?.labels.push(...labels.filter((label) => !entry.labels.includes(label)));
+    },
+    removeLabel: (number, label) => {
+      writes.push(`unlabel ${number} ${label}`);
+      const entry = store.find((candidate) => candidate.number === number);
+      if (entry) {
+        entry.labels = entry.labels.filter((existing) => existing !== label);
+      }
+    },
+    closeIssueAsNotPlanned: (number) => {
+      writes.push(`close ${number} not_planned`);
+      find(number).state = "closed";
+    },
+  };
+
+  const reopen = (number: number) => {
+    Object.assign(find(number), { state: "open", stateReason: "reopened" });
+  };
+
+  return { client: guarded(client), writes, reads, reopen };
+};
+
+/** Fails the test on any operation the fake does not implement, instead of returning undefined. */
+const guarded = (client: Partial<GitHubRestClient>): GitHubRestClient =>
+  new Proxy(client, {
+    get: (target, name) => {
+      const operation: unknown = Reflect.get(target, name);
+      if (typeof operation !== "function") {
+        throw new Error(`unexpected GitHub call: ${String(name)}`);
+      }
+      return operation;
+    },
+  }) as GitHubRestClient;
+
+const ready = (number: number, extra: Partial<FakeItem> = {}): FakeItem => ({
+  number,
+  labels: [AGENT_LABELS.ready],
+  ...extra,
+});
+
+describe("takeIssues", () => {
+  const TAKEN_AT = new Date(NOW).toISOString();
+
+  const token = () => "t";
+
+  test("marks each dispatchable issue with a timed comment before labeling it in progress", () => {
+    const { client, writes } = fakeRepository([ready(11), ready(12)]);
+
+    expect(takeIssues(client, [11, 12, 11], NOW, token)).toEqual({
+      dispatchedAt: TAKEN_AT,
+      taken: [11, 12],
+      skipped: [],
+      failed: [],
+    });
+    expect(writes).toEqual([
+      `comment 11 ${formatDispatchComment(NOW, "t")}`,
+      "label 11 agent:in-progress",
+      `comment 12 ${formatDispatchComment(NOW, "t")}`,
+      "label 12 agent:in-progress",
+    ]);
+    expect(formatDispatchComment(NOW, "t")).toContain(
+      '<!-- merit-dispatch: {"takenAt":"2026-11-28T12:00:00.000Z","token":"t"} -->',
+    );
+  });
+
+  test("re-reads each issue and skips any that is no longer dispatchable", () => {
+    const { client, writes } = fakeRepository([
+      ready(11, { labels: [AGENT_LABELS.ready, AGENT_LABELS.inProgress] }),
+      ready(12, { labels: [AGENT_LABELS.ready, AGENT_LABELS.needsHuman] }),
+      ready(13, { state: "closed" }),
+      ready(14, { labels: [] }),
+      ready(15),
+    ]);
+
+    expect(takeIssues(client, [11, 12, 13, 14, 15], NOW, token)).toEqual({
+      dispatchedAt: TAKEN_AT,
+      taken: [15],
+      skipped: [11, 12, 13, 14].map((number) => ({ number, reason: "not dispatchable" })),
+      failed: [],
+    });
+    expect(writes).toEqual([
+      `comment 15 ${formatDispatchComment(NOW, "t")}`,
+      "label 15 agent:in-progress",
+    ]);
+  });
+
+  test("skips an issue an open PR closes, even one without any label", () => {
+    const { client, writes } = fakeRepository([
+      ready(11),
+      ready(12),
+      { number: 70, body: "Closes #11", isPullRequest: true },
+    ]);
+
+    expect(takeIssues(client, [11, 12], NOW, token)).toEqual({
+      dispatchedAt: TAKEN_AT,
+      taken: [12],
+      skipped: [{ number: 11, reason: "an open pull request closes it" }],
+      failed: [],
+    });
+    expect(writes).toEqual([
+      `comment 12 ${formatDispatchComment(NOW, "t")}`,
+      "label 12 agent:in-progress",
+    ]);
+  });
+
+  describe("with a rival take of the same issue", () => {
+    const takes = (labels = [AGENT_LABELS.ready]) => {
+      const repository = fakeRepository([ready(11, { labels })]);
+
+      const labeled = () => repository.writes.filter((write) => write.startsWith("label"));
+
+      return { ...repository, labeled };
+    };
+
+    test("keeps the issue for the rival whose marker landed first", () => {
+      const { client, writes, labeled } = takes();
+      let rival: ReturnType<typeof takeIssues> | undefined;
+      // The rival read, reserved, and labeled the issue after this take read it, before it posted.
+      const late = guarded({
+        ...client,
+        postIssueComment: (number, body) => {
+          rival ??= takeIssues(client, [number], NOW, () => "rival");
+          return client.postIssueComment(number, body);
+        },
+      });
+
+      expect(takeIssues(late, [11], NOW, () => "mine")).toEqual({
+        dispatchedAt: TAKEN_AT,
+        taken: [],
+        skipped: [{ number: 11, reason: "another take reserved it" }],
+        failed: [],
+      });
+      expect(rival).toEqual({ dispatchedAt: TAKEN_AT, taken: [11], skipped: [], failed: [] });
+      expect(labeled()).toEqual(["label 11 agent:in-progress"]);
+      expect(writes.at(-1)).toBe(`comment 11 ${formatDispatchComment(NOW, "mine")}`);
+    });
+
+    test("loses to a marker that landed after its own read of the issue", () => {
+      const { client, labeled } = takes();
+      expect(takeIssues(client, [11], NOW, () => "first").taken).toEqual([11]);
+
+      // This take read the issue before the first take's marker and label landed.
+      const stale = fakeRepository([ready(11)]).client;
+      let staleReads = 2;
+      const lagging = guarded({
+        ...client,
+        getIssue: (number) => (staleReads-- > 0 ? stale.getIssue(number) : client.getIssue(number)),
+        listIssueComments: (number) =>
+          staleReads-- > 0 ? stale.listIssueComments(number) : client.listIssueComments(number),
+      });
+
+      expect(takeIssues(lagging, [11], NOW, () => "second")).toMatchObject({
+        taken: [],
+        skipped: [{ number: 11, reason: "another take reserved it" }],
+      });
+      expect(labeled()).toEqual(["label 11 agent:in-progress"]);
+    });
+
+    test("does not post again while an unlabeled reservation is live, and takes it once expired", () => {
+      const orphan = (hours: number) =>
+        ready(11, {
+          comments: [commentAgo(hours, formatDispatchComment(NOW - hours * HOUR, "failed-take"))],
+        });
+
+      const live = fakeRepository([orphan(DISPATCH_TIMEOUT_HOURS - 1)]);
+      expect(takeIssues(live.client, [11], NOW, token).skipped).toEqual([
+        { number: 11, reason: "another take reserved it" },
+      ]);
+      expect(live.writes).toEqual([]);
+
+      const expired = fakeRepository([orphan(DISPATCH_TIMEOUT_HOURS + 1)]);
+      expect(takeIssues(expired.client, [11], NOW, token).taken).toEqual([11]);
+      expect(expired.writes).toEqual([
+        `comment 11 ${formatDispatchComment(NOW, "t")}`,
+        "label 11 agent:in-progress",
+      ]);
+    });
+
+    test.each([
+      { change: "is held back", heldBack: true, reason: "not dispatchable" },
+      {
+        change: "gets an open PR that closes it",
+        heldBack: false,
+        reason: "an open pull request closes it",
+      },
+    ])("does not label an issue that $change while it is reserved", ({ heldBack, reason }) => {
+      const { client, writes } = fakeRepository([
+        ready(11),
+        { number: 70, body: "Closes #11", isPullRequest: true, state: "closed" },
+      ]);
+      let reserved = false;
+      const changing = guarded({
+        ...client,
+        postIssueComment: (number, body) => {
+          reserved = true;
+          if (heldBack) {
+            client.addLabels(number, [AGENT_LABELS.needsHuman]);
+          }
+          return client.postIssueComment(number, body);
+        },
+        listOpenPulls: () =>
+          reserved && !heldBack ? [{ ...client.getPull(70), state: "open" }] : [],
+      });
+
+      expect(takeIssues(changing, [11], NOW, token).skipped).toEqual([{ number: 11, reason }]);
+      expect(writes.filter((write) => write.includes("agent:in-progress"))).toEqual([]);
+    });
+  });
+
+  test("reports the issue whose take failed and still takes the others", () => {
+    const { client, writes } = fakeRepository([ready(11), ready(12), ready(13)]);
+    const flaky = guarded({
+      ...client,
+      addLabels: (number, labels) => {
+        if (number === 12) {
+          throw new Error("label failed");
+        }
+        client.addLabels(number, labels);
       },
     });
-    expect(posted).toEqual([outcome.status === "claimed" ? formatClaimComment(outcome.claim) : ""]);
-  });
 
-  test("leaves an issue another run holds without writing a claim", () => {
-    const { client, posted } = fakeIssueThread([claimComment("run-other", NOW - 60_000)]);
-
-    expect(claimIssue(client, 130, claimOptions)).toEqual({
-      status: "already_claimed",
-      issueNumber: 130,
-      winningRunId: "run-other",
+    expect(takeIssues(flaky, [11, 12, 13], NOW, token)).toEqual({
+      dispatchedAt: TAKEN_AT,
+      taken: [11, 13],
+      skipped: [],
+      failed: [{ number: 12, error: "label failed" }],
     });
-    expect(posted).toEqual([]);
-  });
-
-  test("renews this run's own claim, but reports a lost race when another run holds the issue", () => {
-    const own = fakeIssueThread([claimComment("run-mine", NOW - 60_000)]);
-    expect(claimIssue(own.client, 130, { ...claimOptions, renewRunId: "run-mine" })).toMatchObject({
-      status: "renewed",
-      claim: { runId: "run-mine", claimedAt: new Date(NOW).toISOString() },
-    });
-
-    const taken = fakeIssueThread([claimComment("run-other", NOW - 60_000)]);
-    expect(claimIssue(taken.client, 130, { ...claimOptions, renewRunId: "run-mine" })).toEqual({
-      status: "lost_race",
-      issueNumber: 130,
-      winningRunId: "run-other",
-    });
-    expect(taken.posted).toEqual([]);
-  });
-
-  test("reports a lost race when a rival's earlier claim lands while this run writes its own", () => {
-    const { client, posted } = fakeIssueThread([], (comments) => {
-      comments.push(claimComment("run-rival", NOW - 1000));
-    });
-
-    const outcome = claimIssue(client, 130, claimOptions);
-
-    expect(outcome).toMatchObject({
-      status: "lost_race",
-      issueNumber: 130,
-      claim: { runId: "run-new" },
-      winningRunId: "run-rival",
-    });
-    expect(posted).toHaveLength(1);
+    expect(writes).toContain("label 13 agent:in-progress");
   });
 });
 
-const fakePullClient = ({
-  existing = null,
-  failLabel = false,
-}: {
-  existing?: { number: number; url: string; headRefName: string } | null;
-  failLabel?: boolean;
-} = {}) => {
-  const created: Array<{ title: string; head: string; base: string; body: string }> = [];
-  const labeled: Array<{ number: number; labels: readonly string[] }> = [];
-  const client = {
-    findOpenPull: () => existing,
-    createPull: (pull: { title: string; head: string; base: string; body: string }) => {
-      created.push(pull);
-      return { number: 301, url: "https://github.com/pr/301", headRefName: pull.head };
-    },
-    addLabels: (number: number, labels: readonly string[]) => {
-      if (failLabel) {
-        throw new Error("label failed");
-      }
-      labeled.push({ number, labels });
-    },
-  };
-  return { client, created, labeled };
-};
+describe("takePr", () => {
+  const pr = (comments: IssueComment[] = []): FakeItem => ({
+    number: 121,
+    body: "Closes #21",
+    isPullRequest: true,
+    labels: [AGENT_LABELS.pr],
+    comments,
+  });
 
-const pullRequest = { title: "fix: guard", head: "claude/issue-130", base: "main", body: "B" };
+  test("reserves a stale pull request for one takeover session", () => {
+    const { client, writes } = fakeRepository([pr()]);
+
+    expect(takePr(client, 121, NOW, "t")).toEqual({
+      status: "taken",
+      number: 121,
+      dispatchedAt: new Date(NOW).toISOString(),
+    });
+    expect(writes).toEqual([`comment 121 ${formatDispatchComment(NOW, "t")}`]);
+  });
+
+  test("of two checks taking the same pull request, only the first marker's starts a session", () => {
+    const { client } = fakeRepository([pr()]);
+    let rival: ReturnType<typeof takePr> | undefined;
+    const late = {
+      ...client,
+      postIssueComment: (number: number, body: string) => {
+        rival ??= takePr(client, number, NOW, "rival");
+        return client.postIssueComment(number, body);
+      },
+    };
+
+    expect(takePr(late, 121, NOW, "mine")).toMatchObject({ status: "skipped" });
+    expect(rival).toMatchObject({ status: "taken" });
+  });
+
+  test("skips a pull request a takeover younger than the timeout holds, and retakes an older one", () => {
+    expect(takePr(fakeRepository([pr([dispatchComment(1)])]).client, 121, NOW, "t")).toMatchObject({
+      status: "skipped",
+    });
+    expect(
+      takePr(
+        fakeRepository([pr([dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)])]).client,
+        121,
+        NOW,
+        "t",
+      ),
+    ).toMatchObject({ status: "taken" });
+  });
+});
+
+describe("sweepDispatches", () => {
+  const inProgress = (number: number, comments: IssueComment[], body = ""): FakeItem => ({
+    number,
+    body,
+    labels: [AGENT_LABELS.ready, AGENT_LABELS.inProgress],
+    comments,
+  });
+
+  const closedPr = (number: number, body: string, comments: IssueComment[] = []): FakeItem => ({
+    number,
+    body,
+    state: "closed",
+    isPullRequest: true,
+    labels: [AGENT_LABELS.pr],
+    comments,
+  });
+
+  test("states the timeout as six hours", () => {
+    expect(DISPATCH_TIMEOUT_HOURS).toBe(6);
+  });
+
+  test("releases an in-progress issue with no open PR once its dispatch is older than the timeout", () => {
+    const { client, writes } = fakeRepository([
+      inProgress(11, [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)]),
+      inProgress(12, [dispatchComment(DISPATCH_TIMEOUT_HOURS - 1)]),
+      inProgress(13, [dispatchComment(DISPATCH_TIMEOUT_HOURS)]),
+    ]);
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW })).toEqual({
+      applied: true,
+      released: [{ number: 11, takenAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 1) }],
+      rejected: [],
+      unmarked: [],
+    });
+    expect(writes).toEqual(["unlabel 11 agent:in-progress"]);
+  });
+
+  test("does not release a dispatch a check took again after the sweep listed the issue", () => {
+    const repository = fakeRepository([
+      inProgress(11, [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)]),
+    ]);
+    const client = {
+      ...repository.client,
+      getIssue: (number: number) => {
+        // Another sweep released it and a check took it again between the listing and the release.
+        repository.client.postIssueComment(number, formatDispatchComment(NOW, "retake"));
+        return repository.client.getIssue(number);
+      },
+    };
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW }).released).toEqual([]);
+    expect(repository.writes.filter((write) => write.startsWith("unlabel"))).toEqual([]);
+  });
+
+  test("measures the timeout from the latest dispatch, not the first", () => {
+    const { client, writes } = fakeRepository([
+      inProgress(11, [dispatchComment(30), dispatchComment(2)]),
+    ]);
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW }).released).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  test("keeps an issue any open PR links, labeled agent:pr or not", () => {
+    const { client, writes } = fakeRepository([
+      inProgress(11, [dispatchComment(20)]),
+      inProgress(12, [dispatchComment(20)]),
+      { number: 50, body: "Closes #11", isPullRequest: true, labels: [AGENT_LABELS.pr] },
+      { number: 51, body: "Closes #12", isPullRequest: true },
+    ]);
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW }).released).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  test("reports an in-progress issue with no trusted dispatch marker, and leaves it alone", () => {
+    const { client, writes } = fakeRepository([
+      inProgress(12, []),
+      inProgress(13, [dispatchComment(20, "NONE")]),
+    ]);
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW })).toEqual({
+      applied: true,
+      released: [],
+      rejected: [],
+      unmarked: [12, 13],
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("rejects an issue whose PR was closed without merging since the issue was taken", () => {
+    const { client, writes, reads } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(5)]),
+        closedPr(50, "Closes #11", [
+          commentAgo(2, "Not worth the churn.\n<!-- marker -->"),
+          commentAgo(2, "Looks fine to me", { authorAssociation: "NONE" }),
+        ]),
+      ],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW })).toEqual({
+      applied: true,
+      released: [],
+      rejected: [{ number: 11, pullRequest: 50, reason: "Not worth the churn." }],
+      unmarked: [],
+    });
+    expect(reads).toEqual([
+      `listClosedIssues agent:in-progress since ${hoursAgo(7 * 24)}`,
+      `listClosedIssues agent:pr since ${hoursAgo(5)}`,
+    ]);
+    expect(writes).toEqual([
+      "label 11 wontfix",
+      `comment 11 ${agentText("Not worth the churn.\n\nPull request #50 was closed without merging.")}`,
+      "close 11 not_planned",
+      "unlabel 11 agent:in-progress",
+    ]);
+  });
+
+  test("waits out the grace period after the close, then rejects with the reason posted in it", () => {
+    const closedAtMs = NOW - 2 * 60_000;
+    const lateReason = {
+      ...commentAgo(0, "Superseded by #77."),
+      createdAt: new Date(closedAtMs + 3 * 60_000).toISOString(),
+    };
+    const { client, writes } = fakeRepository(
+      // Dispatched long ago, so the issue would otherwise be released as timed out.
+      [
+        inProgress(11, [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)]),
+        closedPr(50, "Closes #11", [lateReason]),
+      ],
+      { 50: { closedAt: new Date(closedAtMs).toISOString() } },
+    );
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW })).toMatchObject({
+      released: [],
+      rejected: [],
+    });
+    expect(writes).toEqual([]);
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW + 10 * 60_000 }).rejected).toEqual([
+      { number: 11, pullRequest: 50, reason: "Superseded by #77." },
+    ]);
+    expect(writes).toContain("close 11 not_planned");
+  });
+
+  test("gives a generic reason when no maintainer commented on the closed PR", () => {
+    const { client, writes } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(5)]),
+        closedPr(50, "Closes #11", [commentAgo(2, "drive-by", { authorAssociation: "NONE" })]),
+      ],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW }).rejected).toEqual([
+      { number: 11, pullRequest: 50, reason: "Closed without merging" },
+    ]);
+    expect(writes).toContain(
+      `comment 11 ${agentText("Closed without merging (pull request #50).")}`,
+    );
+  });
+
+  test("does not take an agent's own comment, under the maintainer's login, for the reason", () => {
+    const { client } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(9)]),
+        closedPr(50, "Closes #11", [
+          commentAgo(4, "Prefer the shorter name."),
+          commentAgo(2, agentText("Escalating to human: unsure about the name.")),
+        ]),
+      ],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+
+    expect(sweepDispatches(client, { apply: false, nowMs: NOW }).rejected).toEqual([
+      { number: 11, pullRequest: 50, reason: "Prefer the shorter name." },
+    ]);
+  });
+
+  test("takes the reason from the latest of several PRs closed for the issue", () => {
+    const { client } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(9)]),
+        closedPr(50, "Closes #11", [commentAgo(4, "First attempt was wrong.")]),
+        closedPr(51, "Closes #11", [commentAgo(2, "Second attempt too.")]),
+        closedPr(52, "Closes #11", [commentAgo(6, "Early attempt.")]),
+      ],
+      {
+        50: { closedAt: hoursAgo(3) },
+        51: { closedAt: hoursAgo(1) },
+        52: { closedAt: hoursAgo(5) },
+      },
+    );
+
+    expect(sweepDispatches(client, { apply: false, nowMs: NOW }).rejected).toEqual([
+      expect.objectContaining({ pullRequest: 51, reason: "Second attempt too." }),
+    ]);
+  });
+
+  test("leaves a PR that merged, or closed before the issue was last taken, alone", () => {
+    const { client, writes } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(5)]),
+        inProgress(12, [dispatchComment(5)]),
+        closedPr(50, "Closes #11"),
+        closedPr(51, "Closes #12"),
+      ],
+      { 50: { mergedAt: hoursAgo(1), closedAt: hoursAgo(1) }, 51: { closedAt: hoursAgo(8) } },
+    );
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW })).toEqual({
+      applied: true,
+      released: [],
+      rejected: [],
+      unmarked: [],
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("leaves an issue alone while another open PR links it, even after one PR closed", () => {
+    const { client, writes } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(20)]),
+        closedPr(50, "Closes #11"),
+        { number: 60, body: "Closes #11", isPullRequest: true, labels: [AGENT_LABELS.pr] },
+      ],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW })).toMatchObject({
+      released: [],
+      rejected: [],
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("does nothing again for an issue that closed since it was listed", () => {
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    const raced = guarded({
+      ...client,
+      getIssue: (number) => ({ ...client.getIssue(number), state: "closed" }),
+    });
+
+    expect(sweepDispatches(raced, { apply: true, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  test.each([
+    { change: "reopened", now: { state: "open" as const } },
+    { change: "merged", now: { mergedAt: hoursAgo(0) } },
+  ])("writes nothing when the PR was $change after the sweep listed it", ({ now }) => {
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    let reads = 0;
+    const raced = guarded({
+      ...client,
+      getPull: (number) => {
+        reads += 1;
+        const pr = client.getPull(number);
+        // The first read lists the PR as closed; the next, just before writing, sees the change.
+        return reads === 1 ? pr : { ...pr, ...now };
+      },
+    });
+
+    expect(sweepDispatches(raced, { apply: true, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  test("releases a rejected issue on the next sweep when the last one stopped after closing it", () => {
+    const { client, writes } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(5)]),
+        closedPr(50, "Closes #11"),
+        // Closed without a rejection: a merged issue keeps its label, as before.
+        { number: 12, state: "closed", labels: [AGENT_LABELS.inProgress] },
+      ],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    let unlabelFails = true;
+    const flaky = guarded({
+      ...client,
+      removeLabel: (number, label) => {
+        if (unlabelFails) {
+          throw new Error("unlabel failed");
+        }
+        client.removeLabel(number, label);
+      },
+    });
+
+    expect(() => sweepDispatches(flaky, { apply: true, nowMs: NOW })).toThrow("unlabel failed");
+    expect(writes).toEqual([
+      "label 11 wontfix",
+      `comment 11 ${agentText("Closed without merging (pull request #50).")}`,
+      "close 11 not_planned",
+    ]);
+
+    unlabelFails = false;
+    expect(sweepDispatches(flaky, { apply: true, nowMs: NOW })).toMatchObject({ rejected: [] });
+    expect(writes.slice(3)).toEqual(["unlabel 11 agent:in-progress"]);
+  });
+
+  test("does not post the rejection comment twice after an interrupted sweep", () => {
+    const comment = agentText("Closed without merging (pull request #50).");
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5), commentAgo(1, comment)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+
+    sweepDispatches(client, { apply: true, nowMs: NOW });
+    expect(writes).toEqual([
+      "label 11 wontfix",
+      "close 11 not_planned",
+      "unlabel 11 agent:in-progress",
+    ]);
+  });
+
+  test("leaves alone an issue the maintainer reopened after this sweep rejected it", () => {
+    const comment = agentText("Closed without merging (pull request #50).");
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5), commentAgo(1, comment)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    const reopened = guarded({
+      ...client,
+      getIssue: (number) => ({ ...client.getIssue(number), stateReason: "reopened" }),
+    });
+
+    expect(sweepDispatches(reopened, { apply: true, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes).toEqual(["unlabel 11 agent:in-progress"]);
+  });
+
+  test("releases a reopened rejection whose sweep failed to remove agent:in-progress", () => {
+    const { client, writes, reopen } = fakeRepository(
+      [inProgress(11, [dispatchComment(5)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    let unlabelFails = true;
+    const flaky = guarded({
+      ...client,
+      removeLabel: (number, label) => {
+        if (unlabelFails) {
+          throw new Error("unlabel failed");
+        }
+        client.removeLabel(number, label);
+      },
+    });
+    expect(() => sweepDispatches(flaky, { apply: true, nowMs: NOW })).toThrow("unlabel failed");
+
+    reopen(11);
+    unlabelFails = false;
+    expect(sweepDispatches(flaky, { apply: true, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes.slice(3)).toEqual(["unlabel 11 agent:in-progress"]);
+    const issue = client.getIssue(11);
+    expect(issue.state).toBe("open");
+    expect(issue.labels).not.toContain(AGENT_LABELS.inProgress);
+  });
+
+  test("a dry run skips a reopened rejection as an applied sweep would", () => {
+    const comment = agentText("Closed without merging (pull request #50).");
+    const { client, writes } = fakeRepository(
+      [inProgress(11, [dispatchComment(5), commentAgo(1, comment)]), closedPr(50, "Closes #11")],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+    const reopened = guarded({
+      ...client,
+      getIssue: (number) => ({ ...client.getIssue(number), stateReason: "reopened" }),
+    });
+
+    expect(sweepDispatches(reopened, { apply: false, nowMs: NOW }).rejected).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  test("reports what it would change without writing anything unless applied", () => {
+    const { client, writes } = fakeRepository(
+      [
+        inProgress(11, [dispatchComment(20)]),
+        inProgress(12, [dispatchComment(5)]),
+        closedPr(50, "Closes #12"),
+      ],
+      { 50: { closedAt: hoursAgo(1) } },
+    );
+
+    expect(sweepDispatches(client, { apply: false, nowMs: NOW })).toEqual({
+      applied: false,
+      released: [{ number: 11, takenAt: hoursAgo(20) }],
+      rejected: [{ number: 12, pullRequest: 50, reason: "Closed without merging" }],
+      unmarked: [],
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("reads nothing more when no issue is in progress", () => {
+    const { client } = fakeRepository([ready(11)]);
+
+    expect(sweepDispatches(client, { apply: true, nowMs: NOW })).toEqual({
+      applied: true,
+      released: [],
+      rejected: [],
+      unmarked: [],
+    });
+  });
+});
+
+describe("rejectionReasonFor", () => {
+  const closedAtMs = NOW - HOUR;
+
+  test("ignores bots, agent text, untrusted authors, and comments long after the close", () => {
+    expect(
+      rejectionReasonFor(
+        [
+          commentAgo(3, "Not this way."),
+          commentAgo(2, "Bot summary", { isBot: true }),
+          commentAgo(2, agentText("Escalating to human: blocked.")),
+          commentAgo(2, "Drive-by", { authorAssociation: "NONE" }),
+          commentAgo(0, "Thanks for the work, closing the loop later."),
+        ],
+        closedAtMs,
+      ),
+    ).toBe("Not this way.");
+  });
+
+  test("accepts a closing comment posted moments after the close", () => {
+    expect(
+      rejectionReasonFor(
+        [
+          {
+            ...commentAgo(1, "Wrong direction."),
+            createdAt: new Date(closedAtMs + 60_000).toISOString(),
+          },
+        ],
+        closedAtMs,
+      ),
+    ).toBe("Wrong direction.");
+  });
+});
+
+describe("findStalePrs", () => {
+  const openPr = (number: number, extra: Partial<FakeItem> = {}): FakeItem => ({
+    number,
+    body: `Closes #${number - 100}`,
+    isPullRequest: true,
+    labels: [AGENT_LABELS.pr],
+    ...extra,
+  });
+
+  const TIMEOUT = DISPATCH_TIMEOUT_HOURS;
+  const OLD = hoursAgo(TIMEOUT + 10);
+
+  const failedVerify = (completedHoursAgo: number) => [
+    {
+      id: 1,
+      name: "verify",
+      status: "completed",
+      conclusion: "failure",
+      completedAt: hoursAgo(completedHoursAgo),
+    },
+  ];
+
+  const review = (hours: number, body = "Please change this.") => ({
+    body,
+    submittedAt: hoursAgo(hours),
+  });
+
+  const replyComment = (hours: number, body: string) => ({ body, createdAt: hoursAgo(hours) });
+
+  const stale = (items: FakeItem[], pulls: Record<number, FakePull>) =>
+    findStalePrs(fakeRepository(items, pulls).client, NOW);
+
+  test("lists a head whose required check failed, past the timeout, with nothing since", () => {
+    expect(
+      stale([openPr(121)], {
+        121: {
+          headSha: "f00dfeed1234",
+          committedAt: OLD,
+          checkRuns: failedVerify(TIMEOUT + 1),
+        },
+      }),
+    ).toEqual([
+      {
+        number: 121,
+        headRefName: "claude/issue-121",
+        issueNumber: 21,
+        reason: "verify failed on f00dfee",
+      },
+    ]);
+  });
+
+  test("does not list a red verify the session has already commented on", () => {
+    expect(
+      stale(
+        [openPr(121, { comments: [commentAgo(TIMEOUT, agentText("Looking at the failure."))] })],
+        {
+          121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 1) },
+        },
+      ),
+    ).toEqual([]);
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: OLD,
+          checkRuns: failedVerify(TIMEOUT + 1),
+          reviewComments: [replyComment(TIMEOUT, agentText("Fixing it."))],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  test("does not list a red verify newer than the timeout, or still running", () => {
+    expect(
+      stale([openPr(121)], {
+        121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT - 1) },
+      }),
+    ).toEqual([]);
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: OLD,
+          checkRuns: [{ id: 1, name: "verify", status: "in_progress", conclusion: null }],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  test("lists a CodeRabbit review the session never answered once it is past the timeout", () => {
+    const result = stale([openPr(121), openPr(122)], {
+      121: { headSha: "aaaaaaa1", committedAt: OLD, reviews: [review(TIMEOUT + 1, "")] },
+      122: {
+        headSha: "bbbbbbb2",
+        committedAt: OLD,
+        reviewComments: [replyComment(TIMEOUT + 2, "Nit: rename this.")],
+      },
+    });
+
+    expect(result.map(({ number, reason }) => [number, reason])).toEqual([
+      [121, "review or comment unanswered by the session"],
+      [122, "review or comment unanswered by the session"],
+    ]);
+  });
+
+  test("does not list a review that is still within the timeout, or still pending", () => {
+    expect(
+      stale([openPr(121), openPr(122)], {
+        121: { headSha: "aaaaaaa1", committedAt: OLD, reviews: [review(TIMEOUT - 1)] },
+        122: {
+          headSha: "bbbbbbb2",
+          committedAt: OLD,
+          reviews: [{ body: "Draft", submittedAt: null }],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  test("does not list a PR waiting on the maintainer after the session answered CodeRabbit", () => {
+    expect(
+      stale(
+        [openPr(121, { comments: [commentAgo(TIMEOUT + 7, "Walkthrough", { isBot: true })] })],
+        {
+          121: {
+            committedAt: hoursAgo(TIMEOUT + 8),
+            reviews: [review(TIMEOUT + 6, "")],
+            reviewComments: [
+              replyComment(TIMEOUT + 6, "Nit: rename this."),
+              replyComment(TIMEOUT + 4, agentText("Renamed in the next commit.")),
+            ],
+          },
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  test("lists a maintainer review under the PR author's own login, once unanswered past the timeout", () => {
+    // The maintainer and the agents share one login, so only the footer tells them apart.
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: OLD,
+          reviews: [
+            review(TIMEOUT + 3, "Please split this."),
+            review(TIMEOUT + 5, agentText("Done.")),
+          ],
+        },
+      }).map((pr) => pr.number),
+    ).toEqual([121]);
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: OLD,
+          reviews: [
+            review(TIMEOUT + 3, "Please split this."),
+            review(TIMEOUT + 1, agentText("Split.")),
+          ],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  test("lists a PR whose newest outside event came after the session's last answer", () => {
+    expect(
+      stale([openPr(121, { comments: [commentAgo(TIMEOUT + 6, agentText("Pushed a fix."))] })], {
+        121: {
+          committedAt: OLD,
+          reviews: [review(TIMEOUT + 2, "Still wrong.")],
+          reviewComments: [replyComment(TIMEOUT + 5, "Looks wrong.")],
+        },
+      }).map((pr) => pr.number),
+    ).toEqual([121]);
+  });
+
+  test("measures from the latest commit, so a fresh push answers everything before it", () => {
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: hoursAgo(TIMEOUT + 1),
+          reviews: [review(TIMEOUT + 4)],
+          checkRuns: failedVerify(TIMEOUT + 5),
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  test("leaves an old green, unreviewed PR alone", () => {
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: OLD,
+          checkRuns: [{ id: 1, name: "verify", status: "completed", conclusion: "success" }],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  test("does not list a PR whose only failing check is not the required one", () => {
+    expect(
+      stale([openPr(121)], {
+        121: {
+          committedAt: OLD,
+          checkRuns: [
+            { id: 1, name: "verify", status: "completed", conclusion: "success" },
+            { id: 2, name: "CodeRabbit", status: "completed", conclusion: "failure" },
+          ],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  describe("takeover marker", () => {
+    const unanswered = { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 3) };
+
+    const items = (...comments: IssueComment[]) => [openPr(121, { comments })];
+
+    test("reserves the PR while it is younger than the timeout, even with new events", () => {
+      expect(stale(items(dispatchComment(TIMEOUT - 1)), { 121: unanswered })).toEqual([]);
+      expect(
+        stale(items(dispatchComment(TIMEOUT - 1)), {
+          121: { ...unanswered, reviews: [review(TIMEOUT + 2)] },
+        }),
+      ).toEqual([]);
+    });
+
+    test("lists the PR again once it expires with the work still unanswered", () => {
+      expect(
+        stale(items(dispatchComment(TIMEOUT + 2)), { 121: unanswered }).map((pr) => pr.reason),
+      ).toEqual(["verify failed on abcdef1"]);
+    });
+
+    test("is answered by owner activity after it", () => {
+      expect(
+        stale(items(dispatchComment(TIMEOUT + 2), commentAgo(TIMEOUT + 1, agentText("Fixing."))), {
+          121: unanswered,
+        }),
+      ).toEqual([]);
+      expect(
+        stale(items(dispatchComment(TIMEOUT + 2)), {
+          121: { ...unanswered, committedAt: hoursAgo(TIMEOUT + 1) },
+        }),
+      ).toEqual([]);
+    });
+  });
+
+  test("counts footer text from an untrusted author as outside activity, not the owner's", () => {
+    const spoofed = agentText("Handled, nothing to do here.");
+
+    const pulls = (extra: FakePull) => ({ 121: { committedAt: OLD, ...extra } });
+
+    for (const authorAssociation of ["NONE", "CONTRIBUTOR"]) {
+      // A spoofed footer neither answers the red check nor hides itself as the owner's reply.
+      expect(
+        stale(
+          [openPr(121, { comments: [commentAgo(TIMEOUT + 1, spoofed, { authorAssociation })] })],
+          {
+            121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 2) },
+          },
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale(
+          [openPr(121)],
+          pulls({ reviews: [{ ...review(TIMEOUT + 1, spoofed), authorAssociation }] }),
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale(
+          [openPr(121)],
+          pulls({
+            checkRuns: failedVerify(TIMEOUT + 2),
+            reviewComments: [{ ...replyComment(TIMEOUT + 1, spoofed), authorAssociation }],
+          }),
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
+      // With every check green, the spoofed footer alone must make the PR stale on each surface.
+      expect(
+        stale(
+          [openPr(121, { comments: [commentAgo(TIMEOUT + 1, spoofed, { authorAssociation })] })],
+          pulls({}),
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale(
+          [openPr(121)],
+          pulls({
+            reviewComments: [{ ...replyComment(TIMEOUT + 1, spoofed), authorAssociation }],
+          }),
+        ).map((pr) => pr.number),
+      ).toEqual([121]);
+    }
+  });
+
+  test("does not take an unfooted takeover marker for an outsider's comment", () => {
+    const marker = commentAgo(
+      TIMEOUT + 2,
+      `<!-- merit-dispatch: ${JSON.stringify({ takenAt: hoursAgo(TIMEOUT + 2) })} -->`,
+    );
+
+    expect(stale([openPr(121, { comments: [marker] })], { 121: { committedAt: OLD } })).toEqual([]);
+  });
+
+  test("leaves PRs handed to a human alone", () => {
+    expect(
+      stale([openPr(121, { labels: [AGENT_LABELS.pr, AGENT_LABELS.needsHuman] })], {
+        121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 1) },
+      }),
+    ).toEqual([]);
+  });
+
+  test("lists a handed-back PR once its maintainer comment goes unanswered", () => {
+    expect(
+      stale(
+        [
+          openPr(121, {
+            comments: [
+              commentAgo(TIMEOUT + 9, agentText("Escalating to human: unsure.")),
+              commentAgo(TIMEOUT + 2, "Go with option B."),
+            ],
+          }),
+        ],
+        { 121: { committedAt: OLD } },
+      ).map((pr) => pr.number),
+    ).toEqual([121]);
+  });
+
+  test("counts a failed verify that has no completion time, unless the owner acted after the head", () => {
+    const undated = [{ id: 1, name: "verify", status: "completed", conclusion: "failure" }];
+
+    expect(
+      stale([openPr(121)], { 121: { committedAt: OLD, checkRuns: undated } }).map(
+        (pr) => pr.reason,
+      ),
+    ).toEqual([expect.stringMatching(/^verify failed on /)]);
+    expect(
+      stale([openPr(121, { comments: [commentAgo(TIMEOUT + 2, agentText("Looking into it."))] })], {
+        121: { committedAt: OLD, checkRuns: undated },
+      }),
+    ).toEqual([]);
+  });
+
+  test("names no issue for a PR that closes none", () => {
+    expect(
+      stale([openPr(121, { body: "No link" })], {
+        121: { committedAt: OLD, checkRuns: failedVerify(TIMEOUT + 1) },
+      }),
+    ).toMatchObject([{ number: 121, issueNumber: null }]);
+  });
+});
+
+describe("review label", () => {
+  test.each([
+    { name: "a docs page", paths: ["docs/guides/testing.md"], label: "agent:skim" },
+    {
+      name: "tests in one slice",
+      paths: ["capabilities/reviews/business/src/a.test.ts"],
+      label: "agent:skim",
+    },
+    {
+      name: "production code",
+      paths: ["capabilities/reviews/business/src/a.ts"],
+      label: "agent:read",
+    },
+    {
+      name: "tests in another slice",
+      paths: ["capabilities/grants/business/src/b.test.ts"],
+      label: "agent:skim",
+    },
+    // Each test alone is Tier 1 and unprotected, so only the cross-slice rule makes this read.
+    {
+      name: "tests across slices",
+      paths: [
+        "capabilities/reviews/business/src/a.test.ts",
+        "capabilities/grants/business/src/b.test.ts",
+      ],
+      label: "agent:read",
+    },
+    // A README is a Tier 1 doc, but under tooling/agents/ it is a protected path.
+    {
+      name: "a Tier 1 doc under a protected path",
+      paths: ["tooling/agents/README.md"],
+      label: "agent:read",
+    },
+    {
+      name: "a docs page beside a protected file",
+      paths: ["docs/guides/testing.md", ".github/workflows/verify.yml"],
+      label: "agent:read",
+    },
+  ])("labels $name $label", ({ paths, label }) => {
+    expect(reviewLabelFor(paths)).toBe(label);
+  });
+});
 
 describe("openAgentPr", () => {
-  test("creates and labels a pull request when none is open for the branch", () => {
-    const { client, created, labeled } = fakePullClient();
+  /** The dispatch the session noted when it started: an hour ago. */
+  const DISPATCHED_AT = hoursAgo(1);
 
-    expect(openAgentPr(client, pullRequest, () => {})).toEqual({
+  const fakePullClient = ({
+    existing = null,
+    existingLabels = [] as string[],
+    existingBody = "Closes #130",
+    failLabel = false,
+    issue = {},
+  }: {
+    existing?: { number: number; url: string; headRefName: string } | null;
+    existingLabels?: string[];
+    existingBody?: string;
+    failLabel?: boolean;
+    issue?: { state?: string; labels?: string[]; comments?: IssueComment[] };
+  } = {}) => {
+    const {
+      state = "open",
+      labels = [AGENT_LABELS.ready, AGENT_LABELS.inProgress],
+      comments = [dispatchComment(1)],
+    } = issue;
+    const created: Array<{ title: string; head: string; base: string; body: string }> = [];
+    const calls: string[] = [];
+    const client = {
+      findOpenPull: () => existing,
+      createPull: (pull: { title: string; head: string; base: string; body: string }) => {
+        created.push(pull);
+        return { number: 301, url: "https://github.com/pr/301", headRefName: pull.head };
+      },
+      addLabels: (number: number, labels: readonly string[]) => {
+        if (failLabel) {
+          throw new Error("label failed");
+        }
+        calls.push(`label ${number} ${labels.join(",")}`);
+      },
+      removeLabel: (number: number, label: string) => {
+        calls.push(`unlabel ${number} ${label}`);
+      },
+      getPull: () =>
+        ({ labels: existingLabels, body: existingBody }) as ReturnType<GitHubRestClient["getPull"]>,
+      getIssue: (number: number) => ({
+        number,
+        state,
+        title: "T",
+        body: "",
+        labels,
+        commentCount: comments.length,
+        isPullRequest: false,
+      }),
+      listIssueComments: () => comments,
+    };
+    return { client, created, calls };
+  };
+
+  const pullRequest = {
+    title: "fix: guard",
+    head: "claude/issue-130",
+    base: "main",
+    body: "Closes #130",
+  };
+  /** What a session that still owns the issue passes. */
+  const owned = { ...pullRequest, dispatchedAt: DISPATCHED_AT };
+  const docsChange: ChangedFile[] = [{ status: "modified", path: "docs/guides/testing.md" }];
+  const codeChange: ChangedFile[] = [{ status: "modified", path: "app/src/main.ts" }];
+
+  test("creates a pull request labeled agent:pr and agent:skim for a Tier 1 diff", () => {
+    const { client, created, calls } = fakePullClient();
+
+    expect(openAgentPr(client, owned, docsChange, () => {})).toEqual({
       status: "created",
       number: 301,
       url: "https://github.com/pr/301",
       headRefName: "claude/issue-130",
+      reviewLabel: "agent:skim",
     });
     expect(created).toEqual([pullRequest]);
-    expect(labeled).toEqual([{ number: 301, labels: ["agent:pr"] }]);
+    expect(calls).toEqual(["label 301 agent:pr,agent:skim", "label 130 agent:in-progress"]);
   });
 
-  test("reuses and labels the open pull request for the branch instead of opening another", () => {
-    const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
-    const { client, created, labeled } = fakePullClient({ existing });
+  test("labels everything else agent:read", () => {
+    const { client, calls } = fakePullClient();
 
-    expect(openAgentPr(client, pullRequest, () => {})).toEqual({ status: "reused", ...existing });
+    expect(openAgentPr(client, owned, codeChange, () => {}).reviewLabel).toBe("agent:read");
+    expect(calls).toEqual(["label 301 agent:pr,agent:read", "label 130 agent:in-progress"]);
+  });
+
+  test("labels a diff that touches a protected path agent:read even when it is only docs", () => {
+    const { client, calls } = fakePullClient();
+
+    openAgentPr(
+      client,
+      owned,
+      [{ status: "modified", path: "tooling/agents/README.md" }],
+      () => {},
+    );
+    expect(calls).toEqual(["label 301 agent:pr,agent:read", "label 130 agent:in-progress"]);
+  });
+
+  test("requires the body to close an issue, before opening anything", () => {
+    const { client, created } = fakePullClient();
+
+    expect(() =>
+      openAgentPr(client, { ...pullRequest, body: "Relates to #130" }, docsChange, () => {}),
+    ).toThrow("Closes #<issue-number>");
     expect(created).toEqual([]);
-    expect(labeled).toEqual([{ number: 299, labels: ["agent:pr"] }]);
+  });
+
+  test("requires the body to close only its own issue, before opening anything", () => {
+    const { client, created } = fakePullClient();
+
+    expect(() =>
+      openAgentPr(client, { ...owned, body: "Closes #130\nCloses #131" }, docsChange, () => {}),
+    ).toThrow("exactly one issue");
+    expect(created).toEqual([]);
+  });
+
+  test("refuses a diff that modifies or deletes an applied migration, but not a new one", () => {
+    for (const status of ["modified", "deleted"] as const) {
+      const { client, created } = fakePullClient();
+      expect(() =>
+        openAgentPr(
+          client,
+          owned,
+          [{ status, path: "foundation/db/database/migrations/0000_initial.sql" }],
+          () => {},
+        ),
+      ).toThrow("never modify or delete an applied SQL migration");
+      expect(created).toEqual([]);
+    }
+
+    const { client } = fakePullClient();
+    expect(
+      openAgentPr(
+        client,
+        owned,
+        [{ status: "added", path: "foundation/db/database/migrations/0099_new.sql" }],
+        () => {},
+      ).reviewLabel,
+    ).toBe("agent:read");
+  });
+
+  test("reuses the open pull request and swaps a review label its diff no longer earns", () => {
+    const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
+    const { client, created, calls } = fakePullClient({
+      existing,
+      existingLabels: ["agent:pr", "agent:skim"],
+    });
+
+    expect(openAgentPr(client, owned, codeChange, () => {})).toEqual({
+      status: "reused",
+      ...existing,
+      reviewLabel: "agent:read",
+    });
+    expect(created).toEqual([]);
+    expect(calls).toEqual([
+      "label 299 agent:pr,agent:read",
+      "label 130 agent:in-progress",
+      "unlabel 299 agent:skim",
+    ]);
+  });
+
+  test("does not let the pull request's own verification record change its review label", () => {
+    const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
+    const { client } = fakePullClient({ existing, existingLabels: ["agent:pr", "agent:skim"] });
+
+    const withRecord = (path: string): ChangedFile[] => [...docsChange, { status: "added", path }];
+
+    expect(
+      openAgentPr(client, owned, withRecord("verifications/299.md"), () => {}).reviewLabel,
+    ).toBe("agent:skim");
+    expect(
+      openAgentPr(client, owned, withRecord("verifications/298.md"), () => {}).reviewLabel,
+    ).toBe("agent:read");
+  });
+
+  test("keeps a reused pull request's matching review label without removing anything", () => {
+    const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
+    const { client, calls } = fakePullClient({
+      existing,
+      existingLabels: ["agent:pr", "agent:read"],
+    });
+
+    openAgentPr(client, owned, codeChange, () => {});
+    expect(calls).toEqual(["label 299 agent:pr,agent:read", "label 130 agent:in-progress"]);
+  });
+
+  test("refuses to reuse an open pull request that closes a different issue, before any write", () => {
+    const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
+    for (const existingBody of ["Closes #131", "No link", "Closes #130\nCloses #131"]) {
+      const { client, created, calls } = fakePullClient({
+        existing,
+        existingLabels: ["agent:pr", "agent:skim"],
+        existingBody,
+      });
+
+      expect(() => openAgentPr(client, owned, codeChange, () => {})).toThrow(
+        "Refusing to reuse pull request #299: its body does not close exactly #130",
+      );
+      expect(created).toEqual([]);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("creates the pull request when a rival take's losing marker came after this dispatch", () => {
+    const { client, created } = fakePullClient({
+      issue: { comments: [dispatchComment(1), dispatchComment(0.9)] },
+    });
+
+    expect(openAgentPr(client, owned, docsChange, () => {}).status).toBe("created");
+    expect(created).toHaveLength(1);
+  });
+
+  test("reuses an open pull request without a noted dispatch, as a takeover session reruns it", () => {
+    const existing = { number: 299, url: "https://github.com/pr/299", headRefName: "b" };
+    const { client } = fakePullClient({ existing, issue: { labels: [], comments: [] } });
+
+    expect(openAgentPr(client, pullRequest, codeChange, () => {}).status).toBe("reused");
+  });
+
+  test.each([
+    { name: "without a noted dispatch", pull: pullRequest, issue: {}, error: "--dispatched-at" },
+    {
+      name: "after the issue was released and dispatched again",
+      pull: { ...pullRequest, dispatchedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 1) },
+      issue: { comments: [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1), dispatchComment(0.5)] },
+      error: "no longer this session's",
+    },
+    {
+      name: "after the dispatch was released",
+      pull: owned,
+      issue: { labels: [AGENT_LABELS.ready] },
+      error: "no longer this session's",
+    },
+    {
+      name: "for a closed issue",
+      pull: owned,
+      issue: { state: "closed" },
+      error: "no longer this session's",
+    },
+  ])("refuses to create a pull request $name, before any write", ({ pull, issue, error }) => {
+    const { client, created, calls } = fakePullClient({ issue });
+
+    expect(() => openAgentPr(client, pull, docsChange, () => {})).toThrow(error);
+    expect(created).toEqual([]);
+    expect(calls).toEqual([]);
   });
 
   test("reports an unlabeled pull request before rethrowing the labeling failure", () => {
     const warnings: string[] = [];
     const { client } = fakePullClient({ failLabel: true });
 
-    expect(() => openAgentPr(client, pullRequest, (line) => warnings.push(line))).toThrow(
+    expect(() => openAgentPr(client, owned, docsChange, (line) => warnings.push(line))).toThrow(
       "label failed",
     );
     expect(warnings.map((line): unknown => JSON.parse(line))).toEqual([
@@ -1011,211 +1943,181 @@ describe("openAgentPr", () => {
 });
 
 describe("runQueueCommand", () => {
-  const deps = (client: Partial<GitHubRestClient>) => ({
-    // Each test supplies only the operations its command uses; any other call fails the test.
-    client: new Proxy(client, {
-      get: (target, name) => {
-        const operation: unknown = Reflect.get(target, name);
-        if (typeof operation !== "function") {
-          throw new Error(`unexpected GitHub call: ${String(name)}`);
-        }
-        return operation;
-      },
-    }) as GitHubRestClient,
+  const deps = (client: GitHubRestClient, changedFiles: ChangedFile[] = []) => ({
+    client,
     now: () => NOW,
-    newRunId: () => "run-new",
-    readFile: (path: string) => `contents of ${path}`,
+    readFile: (path: string) => `Closes #130 (contents of ${path})`,
+    changedFiles: (base: string, head: string) => {
+      expect(base).toBe("main");
+      // The diff is the branch open-pr publishes, not whatever is checked out.
+      expect(head).toBe("b");
+      return changedFiles;
+    },
     warn: () => {},
   });
 
-  test("escalates by labeling and commenting, printing one JSON line", () => {
-    const calls: string[] = [];
-    const output = runQueueCommand(
-      parseQueueArgs(["escalate", "221", "--reason", "CI is red"]),
-      deps({
-        addLabels: (number, labels) => {
-          calls.push(`label ${number} ${labels.join(",")}`);
-        },
-        postIssueComment: (number, body) => {
-          calls.push(`comment ${number} ${body}`);
-        },
-      }),
-    );
+  test("prints ready issues as indented JSON, or why it is idle", () => {
+    const { client } = fakeRepository([
+      ready(12, { title: "Tidy", body: proposalBody(["docs/README.md"]) }),
+      ready(13, { labels: [AGENT_LABELS.ready, AGENT_LABELS.design] }),
+    ]);
 
-    expect(output).toBe('{"status":"escalated","number":221}');
-    expect(calls).toEqual([
-      "label 221 agent:needs-human",
-      "comment 221 Escalating to human: CI is red",
+    expect(runQueueCommand(parseQueueArgs(["ready"]), deps(client))).toBe(
+      JSON.stringify(
+        { status: "ready", issues: [{ number: 12, title: "Tidy", areas: ["docs"] }] },
+        null,
+        2,
+      ),
+    );
+    expect(runQueueCommand(parseQueueArgs(["ready"]), deps(fakeRepository([]).client))).toBe(
+      JSON.stringify({ status: "idle", reason: "nothing_dispatchable" }, null, 2),
+    );
+  });
+
+  test("prints a pull request's current takeover as its dispatchedAt, as take-pr recorded it", () => {
+    const { client } = fakeRepository([
+      {
+        number: 121,
+        body: "Closes #21",
+        isPullRequest: true,
+        labels: [AGENT_LABELS.pr],
+        comments: [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)],
+      },
+    ]);
+    const dispatchedAt = new Date(NOW).toISOString();
+
+    expect(takePr(client, 121, NOW, "t")).toEqual({ status: "taken", number: 121, dispatchedAt });
+    const read: unknown = JSON.parse(
+      runQueueCommand(parseQueueArgs(["issue", "121"]), deps(client)),
+    );
+    expect(read).toMatchObject({ number: 121, dispatchedAt });
+  });
+
+  test("takes the issues it is given and prints one JSON line", () => {
+    const { client, writes } = fakeRepository([
+      ready(12),
+      ready(13, { labels: [AGENT_LABELS.ready, AGENT_LABELS.inProgress] }),
+    ]);
+
+    expect(runQueueCommand(parseQueueArgs(["take", "12", "13"]), deps(client))).toBe(
+      '{"dispatchedAt":"2026-11-28T12:00:00.000Z","taken":[12],"skipped":[{"number":13,"reason":"not dispatchable"}],"failed":[]}',
+    );
+    expect(writes).toEqual([
+      expect.stringMatching(
+        /^comment 12 Dispatched[\s\S]*merit-dispatch: \{"takenAt":"2026-11-28T12:00:00.000Z","token":"[0-9a-f-]{36}"\}/,
+      ),
+      "label 12 agent:in-progress",
     ]);
   });
 
-  test("opens a pull request with the body read from --body-file", () => {
-    const { client, created } = fakePullClient();
-    expect(
-      runQueueCommand(
-        parseQueueArgs(["open-pr", "--title", "T", "--head", "b", "--body-file", "pr.md"]),
-        deps(client),
-      ),
-    ).toBe('{"status":"created","number":301,"url":"https://github.com/pr/301","headRefName":"b"}');
-    expect(created).toEqual([{ title: "T", head: "b", base: "main", body: "contents of pr.md" }]);
+  test("sweeps as a dry run unless told to apply", () => {
+    const { client, writes } = fakeRepository([
+      {
+        number: 11,
+        labels: [AGENT_LABELS.inProgress],
+        comments: [dispatchComment(DISPATCH_TIMEOUT_HOURS + 1)],
+      },
+    ]);
+
+    const dryRun: unknown = JSON.parse(runQueueCommand(parseQueueArgs(["sweep"]), deps(client)));
+    expect(dryRun).toMatchObject({ applied: false, released: [{ number: 11 }] });
+    expect(writes).toEqual([]);
+
+    runQueueCommand(parseQueueArgs(["sweep", "--apply"]), deps(client));
+    expect(writes).toEqual(["unlabel 11 agent:in-progress"]);
   });
 
-  test("prints a pull request without unaddressed threads as an empty list", () => {
-    expect(
-      runQueueCommand(parseQueueArgs(["threads", "221"]), deps({ listReviewComments: () => [] })),
-    ).toBe("[]");
-  });
-
-  test("leaves already initialized shepherd state alone with --if-uninitialized", () => {
-    expect(
-      runQueueCommand(
-        parseQueueArgs(["record-shepherd", "221", "--round", "1", "--if-uninitialized"]),
-        deps({
-          listIssueComments: () => [
-            {
-              authorAssociation: "OWNER",
-              body: formatAgentPrStateComment({ shepherdRounds: 0, flakeReruns: 0 }),
-            },
+  test("lists stale pull requests without changing anything", () => {
+    const { client, writes } = fakeRepository(
+      [{ number: 121, body: "Closes #21", isPullRequest: true, labels: [AGENT_LABELS.pr] }],
+      {
+        121: {
+          headSha: "aaaaaaa1",
+          committedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 9),
+          reviews: [
+            { body: "Please change this.", submittedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 2) },
           ],
-        }),
-      ),
-    ).toBe(
-      '{"status":"already_initialized","prNumber":221,"state":{"shepherdRounds":0,"flakeReruns":0}}',
+        },
+      },
     );
-  });
 
-  /** One open agent PR, #221, as GitHub's REST API reports it, recording every write `next --apply` makes. */
-  const fakeAgentPrRepository = ({
-    draft = false,
-    updatedAt = new Date(NOW - 60_000).toISOString(),
-    stateComments = [] as IssueCommentRecord[],
-    checkRuns = [] as Array<{
-      id: number;
-      name: string;
-      status: string;
-      conclusion: string | null;
-    }>,
-  }) => {
-    const writes: string[] = [];
-    const client: Partial<GitHubRestClient> = {
-      listOpenIssues: (label) =>
-        label === "agent:pr"
-          ? [
-              {
-                number: 221,
-                state: "open",
-                title: "fix: guard",
-                body: "Closes #130",
-                labels: ["agent:pr"],
-                commentCount: stateComments.length,
-                isPullRequest: true,
-              },
-            ]
-          : [],
-      getPull: (number) => ({
-        number,
-        title: "fix: guard",
-        body: "Closes #130",
-        draft,
-        createdAt: new Date(NOW - 2 * CLAIM_TTL_MS).toISOString(),
-        updatedAt,
-        labels: ["agent:pr"],
-        headRefName: "claude/issue-130",
-        headSha: "abcdef1234",
-      }),
-      listIssueComments: () => stateComments,
-      listCommitChecks: () => ({ checkRuns, statuses: [] }),
-      listWorkflowRuns: () => [{ id: 77, attempt: 1, conclusion: "failure" }],
-      listReviewComments: () => [],
-      rerunFailedJobs: (runId) => {
-        writes.push(`rerun ${runId}`);
-      },
-      addLabels: (number, labels) => {
-        writes.push(`label ${number} ${labels.join(",")}`);
-      },
-      postIssueComment: (number, body) => {
-        writes.push(`comment ${number} ${body}`);
-      },
-    };
-    return { client, writes };
-  };
+    const output: unknown = JSON.parse(runQueueCommand(parseQueueArgs(["stale"]), deps(client)));
 
-  test("next --apply reruns a browser-only failure once and records the rerun in the PR state", () => {
-    const { client, writes } = fakeAgentPrRepository({
-      stateComments: [
+    expect(output).toEqual({
+      prs: [
         {
-          authorAssociation: "OWNER",
-          body: formatAgentPrStateComment({ issueNumber: 130, shepherdRounds: 1, flakeReruns: 0 }),
+          number: 121,
+          headRefName: "claude/issue-121",
+          issueNumber: 21,
+          reason: "review or comment unanswered by the session",
         },
       ],
-      checkRuns: [
-        { id: 1, name: "verify", status: "completed", conclusion: "failure" },
-        { id: 2, name: "browser-desktop", status: "completed", conclusion: "failure" },
-        { id: 3, name: "unit", status: "completed", conclusion: "success" },
-      ],
     });
-
-    const order: unknown = JSON.parse(
-      runQueueCommand(parseQueueArgs(["next", "--apply"]), deps(client)),
-    );
-
-    expect(order).toMatchObject({ kind: "rerun_flake", prNumber: 221, runId: 77 });
-    expect(writes).toEqual([
-      "rerun 77",
-      `comment 221 ${formatAgentPrStateComment({
-        issueNumber: 130,
-        shepherdRounds: 1,
-        lastHeadSha: "abcdef1234",
-        flakeReruns: 1,
-      })}`,
-    ]);
-  });
-
-  test("next --apply hands a stale draft to a human with a label and an explanation", () => {
-    const { client, writes } = fakeAgentPrRepository({
-      draft: true,
-      updatedAt: new Date(NOW - CLAIM_TTL_MS).toISOString(),
-    });
-
-    const order: unknown = JSON.parse(
-      runQueueCommand(parseQueueArgs(["next", "--apply"]), deps(client)),
-    );
-
-    expect(order).toMatchObject({ kind: "escalate", prNumber: 221 });
-    expect(writes).toEqual([
-      "label 221 agent:needs-human",
-      "comment 221 Escalating to human: Draft agent PR was not marked ready within 2 hours; needs human check or cleanup.",
-    ]);
-  });
-
-  test("next without --apply reports the order without writing", () => {
-    const { client, writes } = fakeAgentPrRepository({
-      draft: true,
-      updatedAt: new Date(NOW - CLAIM_TTL_MS).toISOString(),
-    });
-
-    const order: unknown = JSON.parse(runQueueCommand(parseQueueArgs(["next"]), deps(client)));
-
-    expect(order).toMatchObject({ kind: "escalate", prNumber: 221 });
     expect(writes).toEqual([]);
   });
 
-  test("prints the issue command's document indented for agents to read", () => {
-    const output = runQueueCommand(
-      parseQueueArgs(["issue", "130"]),
-      deps({
-        getIssue: () => ({
-          number: 130,
-          state: "open",
-          title: "T",
-          body: "B",
-          labels: ["agent:ready"],
-          commentCount: 0,
-          isPullRequest: false,
-        }),
+  test("escalates by labeling and commenting, printing one JSON line", () => {
+    const { client, writes } = fakeRepository([ready(221)]);
+
+    expect(
+      runQueueCommand(parseQueueArgs(["escalate", "221", "--reason", "CI is red"]), deps(client)),
+    ).toBe('{"status":"escalated","number":221}');
+    expect(writes).toEqual([
+      "label 221 agent:needs-human",
+      `comment 221 ${agentText("Escalating to human: CI is red")}`,
+    ]);
+  });
+
+  test("opens a pull request with the body read from --body-file and labels it from the diff against the base", () => {
+    const calls: string[] = [];
+    const { client: issues } = fakeRepository([
+      ready(130, {
+        labels: [AGENT_LABELS.ready, AGENT_LABELS.inProgress],
+        comments: [dispatchComment(1)],
       }),
+    ]);
+    const client = guarded({
+      getIssue: issues.getIssue,
+      listIssueComments: issues.listIssueComments,
+      findOpenPull: () => null,
+      createPull: (pull) => {
+        calls.push(`create ${pull.body}`);
+        return { number: 301, url: "https://github.com/pr/301", headRefName: pull.head };
+      },
+      addLabels: (number, labels) => {
+        calls.push(`label ${number} ${labels.join(",")}`);
+      },
+    });
+
+    expect(
+      runQueueCommand(
+        parseQueueArgs([
+          "open-pr",
+          "--title",
+          "T",
+          "--head",
+          "b",
+          "--body-file",
+          "pr.md",
+          "--dispatched-at",
+          hoursAgo(1),
+        ]),
+        deps(client, [{ status: "modified", path: "tooling/agents/README.md" }]),
+      ),
+    ).toBe(
+      '{"status":"created","number":301,"url":"https://github.com/pr/301","headRefName":"b","reviewLabel":"agent:read"}',
     );
-    expect(output).toBe(
+    expect(calls).toEqual([
+      "create Closes #130 (contents of pr.md)",
+      "label 301 agent:pr,agent:read",
+      "label 130 agent:in-progress",
+    ]);
+  });
+
+  test("prints the issue command's document indented for agents to read", () => {
+    const { client } = fakeRepository([ready(130, { title: "T", body: "B" })]);
+
+    expect(runQueueCommand(parseQueueArgs(["issue", "130"]), deps(client))).toBe(
       JSON.stringify(
         {
           number: 130,
@@ -1224,6 +2126,7 @@ describe("runQueueCommand", () => {
           body: "B",
           labels: ["agent:ready"],
           comments: [],
+          dispatchedAt: null,
         },
         null,
         2,
