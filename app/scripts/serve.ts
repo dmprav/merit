@@ -27,6 +27,7 @@ await page.arrayBuffer();
 const server = serve({
   hostname: "0.0.0.0",
   port: Number(PORT),
+  maxRequestBodySize: 26 * 1024 * 1024,
   trustProxy: TRUSTED_PROXY_IP ? [TRUSTED_PROXY_IP] : false,
   middleware: [
     staticMiddleware({ dir: fileURLToPath(new URL("../dist/client/", import.meta.url)) }),
