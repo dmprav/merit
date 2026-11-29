@@ -92,7 +92,7 @@ The test addon also exposes results and reruns inside Storybook. Use
 Component tests cover the larger matrix of data and failure cases. Keep story
 assertions focused on the demonstrated state. Put geometry, scrolling, theme, and
 viewport checks in [the Storybook browser suite](../../tooling/storybook/tests/browser);
-put navigation and complete tasks in [the application suite](../../app/tests/browser/application.spec.ts).
+put navigation and complete tasks in [the application suite](../../app/tests/browser/application.demo.spec.ts).
 Each browser suite starts only its own server. Component tests run with Clerk
 disabled, so check live sign-in in the application when affected.
 

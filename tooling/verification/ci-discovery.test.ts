@@ -98,7 +98,8 @@ test("new tests are discovered by their owning suites", ({ onTestFinished }) => 
   const browser = join(fixture, "app/tests/browser");
   const spec = 'import { test } from "@playwright/test"; test("probe", () => {});';
   write("app/tests/browser/example.spec.ts", spec);
-  write("app/tests/browser/application.spec.ts", spec);
+  write("app/tests/browser/feature/application.spec.ts", spec);
+  write("app/tests/browser/application.demo.spec.ts", spec);
   symlinkSync(join(REPO_ROOT, "app/node_modules"), join(fixture, "app/node_modules"), "dir");
 
   const collect = (pkg: string, config: string, ...filters: string[]) =>
@@ -117,8 +118,16 @@ test("new tests are discovered by their owning suites", ({ onTestFinished }) => 
 
   // Playwright resolves testDir relative to its entry config. Load the real suites from the fixture.
   for (const [config, included, excluded] of [
-    ["workspace.playwright.config.ts", "example.spec.ts", "application.spec.ts"],
-    ["playwright.config.ts", "application.spec.ts", "example.spec.ts"],
+    [
+      "workspace.playwright.config.ts",
+      ["example.spec.ts", "feature/application.spec.ts"],
+      ["application.demo.spec.ts"],
+    ],
+    [
+      "playwright.config.ts",
+      ["application.demo.spec.ts"],
+      ["example.spec.ts", "feature/application.spec.ts"],
+    ],
   ] as const) {
     const entry = write(
       "app/tests/browser/probe.config.mts",
@@ -129,7 +138,11 @@ test("new tests are discovered by their owning suites", ({ onTestFinished }) => 
       ["test", "--config", entry, "--list", "--project=desktop"],
       { cwd: browser, encoding: "utf8" },
     );
-    expect(listing).toContain(included);
-    expect(listing).not.toContain(excluded);
+    for (const file of included) {
+      expect(listing).toContain(file);
+    }
+    for (const file of excluded) {
+      expect(listing).not.toContain(file);
+    }
   }
 }, 30_000);

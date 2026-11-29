@@ -13,7 +13,7 @@ const host = fileURLToPath(new URL("../..", import.meta.url));
 
 export default defineConfig(browserConfig, {
   testMatch: "**/*.spec.ts",
-  testIgnore: "**/application.spec.ts",
+  testIgnore: "**/*.demo.spec.ts",
   outputDir: join(tmpdir(), `merit-workspace-browser-results-${workspacePort}`),
   timeout: 60_000,
   // Each test resets the isolated database used by the shared host.
