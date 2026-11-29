@@ -2,8 +2,6 @@ name: Verify
 
 on:
   pull_request:
-  merge_group:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -16,7 +14,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A pull request that fails its verification record cannot merge, so its other checks wait
+  # for the record instead of taking runners; pushes and manual runs have no record to wait for.
   changes:
+    needs: verification-record
+    if: ${{ !cancelled() && (needs.verification-record.result == 'success' || needs.verification-record.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -51,7 +53,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BEFORE_SHA: ${{ github.event.before || github.event.merge_group.base_sha }}
+          BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: node tooling/verification/ci-changes.ts
 
@@ -702,11 +704,15 @@ jobs:
             const ranRenovateOnly =
               needs.changes?.outputs?.renovate_only === "true" &&
               needs.renovate?.result === "success";
-            if (needs.changes?.result !== "success") {
-              failed.push("changes did not succeed");
-            }
-            if (!ranMain && !ranDocs && !ranRenovateOnly) {
-              failed.push("no verification path ran");
+            if (needs["verification-record"]?.result === "failure") {
+              failed.push("the other checks start once the verification record passes");
+            } else {
+              if (needs.changes?.result !== "success") {
+                failed.push("changes did not succeed");
+              }
+              if (!ranMain && !ranDocs && !ranRenovateOnly) {
+                failed.push("no verification path ran");
+              }
             }
             const summary = `${lines.join("\n")}\n`;
             console.log(summary);

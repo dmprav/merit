@@ -294,6 +294,35 @@ test("CI uploads every Playwright suite's output directory from the job that run
   }
 });
 
+test("pull request checks start only once the verification record passes", async () => {
+  const workflow = await readWorkflow();
+  const jobsBlock = workflow.split(/^jobs:\r?\n/m)[1] ?? "";
+  const jobIds = [...jobsBlock.matchAll(/^  ([a-z0-9-]+):\r?$/gm)].flatMap(([, id]) =>
+    id ? [id] : [],
+  );
+
+  const needsOf = (job: string) => {
+    const value = jobBlock(workflow, job).match(/^ {4}needs: (.+)$/m)?.[1] ?? "";
+    return value
+      .replace(/^\[|\]$/g, "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean);
+  };
+
+  const waitsForRecord = (job: string): boolean =>
+    needsOf(job).some((need) => need === "verification-record" || waitsForRecord(need));
+
+  // A push has no record: the job is skipped there, and `changes` must still run.
+  expect(needsOf("changes")).toEqual(["verification-record"]);
+  expect(jobBlock(workflow, "changes")).toContain(
+    "if: ${{ !cancelled() && (needs.verification-record.result == 'success' || needs.verification-record.result == 'skipped') }}",
+  );
+  const waiting = jobIds.filter((id) => id !== "verification-record" && id !== "verify");
+
+  expect(waiting.filter((id) => !waitsForRecord(id))).toEqual([]);
+});
+
 test("a review label change reruns only the agent policy, loaded from the base revision", async () => {
   const workflow = await readFile(`${REPO_ROOT}/.github/workflows/agent-policy.yml`, "utf8");
   const verify = await readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");

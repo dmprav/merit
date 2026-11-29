@@ -155,8 +155,8 @@ the PR description and verification record that the review was not independent.
    [work session's](../../../.agents/tasks/work-session.md#open) ownership check).
 4. Open the pull request via REST (non-draft, because GitHub's
    `markPullRequestReadyForReview` is GraphQL-only and blocked in Claude Code
-   cloud sessions; pushing the verification record in the next step cancels the
-   pre-record CI run via `verify.yml`'s `cancel-in-progress: true`):
+   cloud sessions; until the next step pushes the verification record, `verify.yml`
+   fails at its `verification-record` job and starts no other checks):
    `vpx tooling/agents/queue.ts open-pr --title "<type>(<scope>): <summary>" --head "$(git branch --show-current)" --body-file /tmp/pr-body.md --dispatched-at "<dispatchedAt>"`
    It labels the pull request `agent:pr` and, from its diff against
    `origin/main`, `agent:skim` or `agent:read`, and refuses a diff that edits an

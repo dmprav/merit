@@ -534,8 +534,8 @@ write access to the upstream repository.
 Two rulesets enforce this policy together:
 
 - [Protect main](../../.github/rulesets/main.json) requires pull requests
-  and resolved review conversations, a passing `verify` check from GitHub Actions
-  against the latest `main`, and blocks force pushes and deletion of `main`.
+  and resolved review conversations and a passing `verify` check from GitHub
+  Actions, and blocks force pushes and deletion of `main`.
   It requires no approving reviews so a sole maintainer can merge their own work.
   The bypass list is empty, so administrators follow the same merge rules.
 - [Restrict main merges](../../.github/rulesets/main-merge-access.json) restricts
@@ -553,6 +553,19 @@ exception cannot bypass the shared protections. GitHub applies
 **Protect main** requires the [PR verification workflow](../../.github/workflows/verify.yml)
 to report a passing `verify` check from GitHub Actions (integration ID `15368`).
 A pending or failed check blocks merging into `main`, including for administrators.
+
+A pull request does not have to be up to date with `main` to merge. Requiring it
+made every merge rerun the full suite on every other open pull request, which
+queued them behind each other. A personal-account repository has no merge queue,
+so the full run on each push to `main` checks pull requests together instead:
+
+- A red `main` is fixed before anything else merges. Look first at the pull request
+  that merged last; when several merged close together, CI checks only the newest
+  `main` commit.
+- Update a branch with `main` before merging it when its last passing run is old,
+  or when a pull request merged since then changed the same code.
+- Merge `main` into a branch only to resolve a conflict or for the reasons above,
+  not because `main` moved.
 
 These JSON files record the ruleset configurations; committing changes to them
 does not update GitHub. Update the existing rulesets through the repository's
@@ -622,17 +635,19 @@ intended updates.
 ### Pull-request verification
 
 The [Verify workflow](../../.github/workflows/verify.yml) runs on pull requests
-targeting any branch, merge groups and pushes for `main`, and manual dispatch. It starts
-with a `changes` job ([`ci-changes.ts`](../../tooling/verification/ci-changes.ts))
-that diffs against the PR base commit:
+targeting any branch, pushes to `main`, and manual dispatch. On a pull request it
+starts with the `verification-record` job described below; every other job waits for it
+to pass, so a push without a complete record fails in seconds without taking runners.
+Then a `changes` job ([`ci-changes.ts`](../../tooling/verification/ci-changes.ts))
+diffs against the PR base commit to choose the checks:
 
 - Documentation-only pull requests (including package `README.md` files and
   verification records) route through `docs-verify` (`check:docs`, `test:docs`,
   formatting, `check:secrets`, and `test:ci`).
 - `renovate.json`-only pull requests, with or without a verification record, route
   through `renovate` and `docs-verify`.
-- Pull requests touching root/workflow configuration, pushes to `main`, `merge_group`,
-  and manual dispatch runs execute every `ready` stage with fresh task results
+- Pull requests touching root/workflow configuration, pushes to `main`, and manual
+  dispatch runs execute every `ready` stage with fresh task results
   (`--no-cache`).
 - Package-scoped pull requests always run `build`, `static-checks`, and
   `security-checks`, and use the workspace dependency graph to run `package-tests`,
@@ -640,8 +655,8 @@ that diffs against the PR base commit:
   suites only for affected dependents.
 - `security-checks` always fails on secrets. The dependency audit fails it only
   when the change edits a `package.json`, `pnpm-lock.yaml`, or `pnpm-workspace.yaml`,
-  when the diff is unknown, or on manual dispatch. Pushes and merge groups diff
-  against the previous commit for this decision. Other runs report advisories as a
+  when the diff is unknown, or on manual dispatch. Pushes diff against the
+  previous commit for this decision. Other runs report advisories as a
   warning in the job summary.
 
 The container-backed Playwright suites `browser-storybook`, `browser-demo`, and
