@@ -41,6 +41,10 @@ test("reviewer writing keeps the assessment readable and restores keyboard focus
 for (const state of [
   "invitation",
   "long-evidence",
+  "submitted",
+  "amendment",
+  "expired-invitation",
+  "access-ended",
   "concurrent-changes",
   "revoked-while-writing",
 ]) {
