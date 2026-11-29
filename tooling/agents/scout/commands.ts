@@ -1,27 +1,22 @@
+import { randomUUID } from "node:crypto";
+
 import { AGENT_LABELS } from "../../verification/agent-policy.ts";
-import { isProposalCapReached, type ScoutLens } from "../proposal.ts";
-import {
-  buildScoutContext,
-  capReachedContext,
-  idleContext,
-  type ScoutContext,
-  type ScoutRun,
-  type ScoutScan,
-} from "./context.ts";
+import { buildScoutContext, type ScoutContext, type ScoutRun, type ScoutScan } from "./context.ts";
+import { computeDueRuns, countInFlight, type DueRun, historyQueryFor, isInFlight } from "./due.ts";
 import { assertCheckoutAt, type CommitSummary, type GitPort, SCAN_REF } from "./git.ts";
-import { LENS_POLICIES, MS_PER_DAY, resolveRotationTarget, selectAutoLens } from "./lenses.ts";
-import type { IssuePort, ScoutPorts } from "./ports.ts";
+import type { ScoutPorts } from "./ports.ts";
 import { collectUnreadVerifications } from "./repo-paths.ts";
 import {
-  advanceScoutStateBody,
-  type LensCursor,
-  nextLensCursor,
-  parseScoutState,
-  SCOUT_STATE_ISSUE_NUMBER,
-  SCOUT_STATE_ISSUE_TITLE,
-  type ScoutState,
-  scoutStateForReading,
-} from "./state.ts";
+  isPathInTarget,
+  listAreas,
+  measuresEntryWeights,
+  resolveRunTarget,
+  SCOUT_RUN_POLICY,
+  type ScoutRunTarget,
+} from "./runs.ts";
+import { RECORDS_RUN_ID } from "./state-marker.ts";
+import { readScoutState, updateScoutState } from "./state-store.ts";
+import { nextRunCursor, type RunCursor, startedRunCursor } from "./state.ts";
 import { collectStructuralTelemetry } from "./telemetry.ts";
 import {
   buildTrackedPathsIndex,
@@ -29,140 +24,231 @@ import {
   summarizeWontfixIssue,
 } from "./tracked-issues.ts";
 
-/** How far back a lens without a usable cursor reads history. */
-const FIRST_SCAN_LOOKBACK_DAYS = 7;
+export type DueReport =
+  | { status: "due"; scanTipSha: string; runs: DueRun[]; deferred?: number }
+  | { status: "idle"; scanTipSha: string };
 
-const fetchScoutStateIssue = (issues: Pick<IssuePort, "viewIssue">) => {
-  const issue = issues.viewIssue(SCOUT_STATE_ISSUE_NUMBER);
-  if (issue.state !== "OPEN" || issue.title !== SCOUT_STATE_ISSUE_TITLE) {
-    throw new Error(
-      `Pinned scout state issue #${SCOUT_STATE_ISSUE_NUMBER} must be OPEN and titled "${SCOUT_STATE_ISSUE_TITLE}" (got ${issue.state}: "${issue.title}").`,
-    );
+/**
+ * Lists the audits whose merged activity since their cursors reached a threshold, most overdue
+ * first, as many as the in-flight limit leaves room for. Runs that do not fit are counted as
+ * `deferred`; runs whose started session is still in flight are neither listed nor counted.
+ */
+export const buildDue = (ports: ScoutPorts): DueReport => {
+  const state = readScoutState(ports);
+  const now = ports.now();
+  const scanTipSha = ports.git.revParse(SCAN_REF);
+  const due = computeDueRuns({ git: ports.git, state, scanTipSha, now });
+  const room = Math.max(0, SCOUT_RUN_POLICY.check.maxRunsInFlight - countInFlight(state, now));
+  const runs = due.slice(0, room);
+  if (runs.length === 0) {
+    return { status: "idle", scanTipSha };
   }
-  return issue;
+  const deferred = due.length - runs.length;
+  return {
+    status: "due",
+    scanTipSha,
+    runs,
+    ...(deferred > 0 ? { deferred } : {}),
+  };
 };
 
-/** Resolves `--lens auto` to the most overdue lens, or to an idle context when none is due. */
-const chooseLens = (
-  requestedLens: ScoutLens | "auto",
-  state: ScoutState,
-  nowMs: number,
-): ScoutLens | ReturnType<typeof idleContext> => {
-  if (requestedLens !== "auto") {
-    return requestedLens;
+const filtersPaths = ({ kind }: ScoutRunTarget): boolean => kind === "area" || kind === "mechanism";
+
+const collectChangedFiles = (
+  git: GitPort,
+  commits: readonly CommitSummary[],
+  target: ScoutRunTarget,
+): { commits: CommitSummary[]; changedFiles: string[] } => {
+  const kept: CommitSummary[] = [];
+  const files = new Set<string>();
+  for (const commit of commits) {
+    const inTarget = git.filesChangedIn(commit.sha).filter((file) => isPathInTarget(target, file));
+    if (inTarget.length > 0 || !filtersPaths(target)) {
+      kept.push(commit);
+      inTarget.forEach((file) => files.add(file));
+    }
   }
-  const selection = selectAutoLens({ state, nowMs });
-  return selection.due ? selection.lens : idleContext(selection);
+  return { commits: kept, changedFiles: [...files].sort() };
 };
 
-const collectChangedFiles = (git: GitPort, commits: readonly CommitSummary[]): string[] =>
-  [...new Set(commits.flatMap((commit) => git.filesChangedIn(commit.sha)))].sort();
+/** Whether telemetry is collected for the target, and which of its optional parts. */
+const telemetryPlan = (target: ScoutRunTarget) =>
+  target.kind === "area" || target.kind === "mechanism"
+    ? {
+        capabilitySymmetry: target.kind === "mechanism",
+        entryWeights: measuresEntryWeights(target),
+      }
+    : null;
 
-/** Reads what the lens inspects: history since its cursor, its rotation target, and its telemetry. */
-const scanForLens = (
+/** Reads what the run inspects: history since its cursor, its telemetry, and the issues it must not repeat. */
+const scanForRun = (
   ports: ScoutPorts,
-  { lens, cursor, scanTipSha }: ScoutRun,
-  now: Date,
+  { target, cursor, scanTipSha }: ScoutRun,
+  trackedFiles: readonly string[],
 ): ScoutScan => {
-  const policy = LENS_POLICIES[lens];
   const openIssues = ports.issues.listIssues({ state: "open" });
   const wontfixIssues = ports.issues.listIssues({
     state: "closed",
     label: AGENT_LABELS.wontfix,
     withComments: true,
   });
-  const fallbackSinceIso = new Date(
-    now.getTime() - FIRST_SCAN_LOOKBACK_DAYS * MS_PER_DAY,
-  ).toISOString();
-  const commits = ports.git.listCommitsSince({ cursor, tipSha: scanTipSha, fallbackSinceIso });
-  const changedFiles = collectChangedFiles(ports.git, commits);
-  const trackedFiles = ports.git.trackedFiles(scanTipSha);
-  const rotation = resolveRotationTarget(lens, trackedFiles, cursor?.lastRotationTarget);
+  const commitsSince = ports.git.listCommitsSince(historyQueryFor(cursor, scanTipSha, ports.now()));
+  const { commits, changedFiles } = collectChangedFiles(ports.git, commitsSince, target);
+  const plan = telemetryPlan(target);
 
   return {
     commits,
     changedFiles,
-    rotation,
-    telemetry: policy.telemetry
+    telemetry: plan
       ? collectStructuralTelemetry(ports, {
-          capabilitySymmetry: policy.telemetry.capabilitySymmetry,
-          axis: rotation.axis,
+          inScope: (filePath) => isPathInTarget(target, filePath),
+          ...plan,
           trackedFiles,
           trackedPathsByIssue: buildTrackedPathsIndex([...openIssues, ...wontfixIssues]),
         })
       : null,
-    unreadVerifications: policy.readsVerifications
-      ? collectUnreadVerifications(trackedFiles, cursor?.lastPrNumber)
-      : [],
+    unreadVerifications:
+      target.kind === "records"
+        ? collectUnreadVerifications(trackedFiles, cursor?.lastPrNumber)
+        : null,
     openIssues: openIssues.map(summarizeOpenIssue),
     wontfixIssues: wontfixIssues.map(summarizeWontfixIssue),
   };
 };
 
-/**
- * Builds the context a scout reads before inspecting a lens. Stops before any history or telemetry
- * work when `--lens auto` finds nothing due or the open proposal cap is reached, and refuses a
- * ready run whose checkout is not a clean copy of the scan tip.
- */
-export const buildContext = (
-  ports: ScoutPorts,
-  requestedLens: ScoutLens | "auto",
-): ScoutContext => {
-  const stateIssue = fetchScoutStateIssue(ports.issues);
-  const state = scoutStateForReading(
-    parseScoutState(stateIssue.body),
-    stateIssue.number,
-    ports.warn,
-  );
-  const now = ports.now();
-  const lens = chooseLens(requestedLens, state, now.getTime());
-  if (typeof lens !== "string") {
-    return lens;
+/** Refuses an area run whose area holds no tracked files at the scan tip. */
+const requireKnownArea = (
+  target: ScoutRunTarget,
+  runId: string,
+  trackedFiles: readonly string[],
+): void => {
+  if (target.kind === "area" && !listAreas(trackedFiles).includes(target.area)) {
+    throw new Error(
+      `Unknown area run "${runId}". Valid areas: ${listAreas(trackedFiles).sort().join(", ")}.`,
+    );
   }
+};
 
-  const run: ScoutRun = {
-    lens,
-    cursor: state[lens],
-    scanTipSha: ports.git.revParse(SCAN_REF),
-    openProposedCount: ports.issues.listIssues({ state: "open", label: AGENT_LABELS.proposed })
-      .length,
-  };
-  if (isProposalCapReached(run.openProposedCount)) {
-    return capReachedContext(run);
-  }
-  assertCheckoutAt(ports.git, run.scanTipSha);
-  return buildScoutContext(run, scanForLens(ports, run, now));
+/**
+ * Builds the context a scout session reads before auditing one run. Refuses an unknown run id before
+ * reading anything, and a run whose checkout is not a clean copy of the scan tip.
+ */
+export const buildContext = (ports: ScoutPorts, runId: string): ScoutContext => {
+  const target = resolveRunTarget(runId);
+  const state = readScoutState(ports);
+  const scanTipSha = ports.git.revParse(SCAN_REF);
+  const trackedFiles = ports.git.trackedFiles(scanTipSha);
+  requireKnownArea(target, runId, trackedFiles);
+  assertCheckoutAt(ports.git, scanTipSha);
+  const run: ScoutRun = { id: runId, target, cursor: state[runId], scanTipSha };
+  return buildScoutContext(run, scanForRun(ports, run, trackedFiles));
 };
 
 export type AdvanceOptions = {
-  lens: ScoutLens;
+  runId: string;
   commitSha: string;
-  target?: string;
+  /** The claim id `start` printed for the session's run. */
+  claim: string;
   prNumber?: number;
 };
 
-/** Records a finished run's scan tip, rotation target, and pull request on the state issue. */
-export const advanceLens = (
-  ports: Pick<ScoutPorts, "git" | "issues" | "now">,
-  { lens, commitSha, target, prNumber }: AdvanceOptions,
-): { status: "advanced"; lens: ScoutLens; cursor: LensCursor } => {
-  const stateIssue = fetchScoutStateIssue(ports.issues);
-  const { body, cursor } = advanceScoutStateBody({
-    issueNumber: stateIssue.number,
-    issueBody: stateIssue.body,
-    lens,
-    nextCursor: (previous) => {
-      const resolvedSha = ports.git.verifyCommit(commitSha);
-      return nextLensCursor({
-        previous,
-        commitSha: resolvedSha,
-        commitDate: ports.git.commitDate(resolvedSha),
-        target,
-        prNumber,
-        runAt: ports.now(),
-      });
+const supersededError = (runId: string, stored: string | undefined): Error =>
+  new Error(
+    `Run "${runId}" was superseded: its cursor holds ${
+      stored === undefined ? "no claim" : "a different claim"
+    }, so a newer session owns it or it was never started. Nothing was written; stop without advancing.`,
+  );
+
+/**
+ * Records a finished run's audited commit, and for `records` its pull request, in the run's cursor
+ * on the `scout-state` branch, and only if the run still holds the claim.
+ * Only the session holding the run's current claim may advance it. Each write attempt checks the
+ * claim against the state it read, so a session that timed out or was overlapped writes nothing and
+ * fails as superseded, and a newer start or cursor is never overwritten.
+ * The area is checked against the files at the audited commit, not the current scan tip.
+ */
+export const advanceRun = (
+  ports: Pick<ScoutPorts, "git" | "issues" | "stateBranch" | "now" | "pause" | "warn">,
+  { runId, commitSha, claim, prNumber }: AdvanceOptions,
+): { status: "advanced"; run: string; cursor: RunCursor } => {
+  const target = resolveRunTarget(runId);
+  if (prNumber !== undefined && runId !== RECORDS_RUN_ID) {
+    throw new Error(`--pr applies only to the "${RECORDS_RUN_ID}" run (got "${runId}").`);
+  }
+  const resolvedSha = ports.git.verifyCommit(commitSha);
+  requireKnownArea(target, runId, ports.git.trackedFiles(resolvedSha));
+  const commitDate = ports.git.commitDate(resolvedSha);
+  const runAt = ports.now();
+  const cursor = updateScoutState(ports, {
+    verb: "advance",
+    compute: (state) => {
+      const previous = state[runId];
+      if (previous?.claim !== claim) {
+        throw supersededError(runId, previous?.claim);
+      }
+      const next = nextRunCursor({ previous, commitSha: resolvedSha, commitDate, prNumber, runAt });
+      return { cursors: { [runId]: next }, result: next };
     },
   });
-  ports.issues.editIssueBody(stateIssue.number, body);
-  return { status: "advanced", lens, cursor };
+  return { status: "advanced", run: runId, cursor };
+};
+
+export type StartedRun = { id: string; claim: string };
+
+/**
+ * Records that sessions were started for `runIds` in their cursors on the `scout-state` branch, so
+ * the next check does not list them again until they advance or time out. Each started run gets a
+ * claim id that its session must pass to `advance`; a later start replaces it, which supersedes
+ * the earlier session. Validates every run id before writing. Each write attempt re-checks, on the
+ * state it read, which runs are already in flight (reported as `alreadyStarted` and left alone) and
+ * that the start would not put more runs in flight than the policy allows, which it refuses.
+ * The returned `runs` are exactly the claims the written state holds; only they need sessions.
+ */
+export const startRuns = (
+  ports: Pick<ScoutPorts, "git" | "issues" | "stateBranch" | "now" | "pause" | "warn">,
+  { runIds, newClaim = () => randomUUID() }: { runIds: readonly string[]; newClaim?: () => string },
+): {
+  status: "started";
+  runs: StartedRun[];
+  alreadyStarted?: string[];
+  startedAt: string;
+} => {
+  const unique = [...new Set(runIds)];
+  const targets = unique.map((runId) => resolveRunTarget(runId));
+  const trackedFiles = ports.git.trackedFiles(ports.git.revParse(SCAN_REF));
+  targets.forEach((target, index) => requireKnownArea(target, unique[index] ?? "", trackedFiles));
+  const startedAt = ports.now();
+  const startedAtIso = startedAt.toISOString();
+  const { maxRunsInFlight } = SCOUT_RUN_POLICY.check;
+  const claims = Object.fromEntries(unique.map((runId) => [runId, newClaim()]));
+
+  const { runs, alreadyStarted } = updateScoutState(ports, {
+    verb: "start",
+    compute: (state) => {
+      const alreadyStarted = unique.filter((runId) => isInFlight(state[runId], startedAt));
+      const runs = unique.filter((runId) => !alreadyStarted.includes(runId));
+      const inFlight = countInFlight(state, startedAt);
+      if (runs.length > 0 && inFlight + runs.length > maxRunsInFlight) {
+        throw new Error(
+          `Refusing to start ${runs.length} run(s): ${inFlight} already in flight, and at most ${maxRunsInFlight} may be.`,
+        );
+      }
+      const cursors =
+        runs.length === 0
+          ? null
+          : Object.fromEntries(
+              runs.map((runId) => [
+                runId,
+                startedRunCursor({ previous: state[runId], startedAt, claim: claims[runId] ?? "" }),
+              ]),
+            );
+      return { cursors, result: { runs, alreadyStarted } };
+    },
+  });
+  return {
+    status: "started",
+    runs: runs.map((id) => ({ id, claim: claims[id] ?? "" })),
+    ...(alreadyStarted.length > 0 ? { alreadyStarted } : {}),
+    startedAt: startedAtIso,
+  };
 };
