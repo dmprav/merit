@@ -1,3 +1,5 @@
+import { readBoundedBody } from "./bounded-body.server";
+
 /** Shared by every feature that sends work to the configured OpenAI model. */
 export const openAiProvider = "OpenAI";
 
@@ -6,25 +8,14 @@ const timeoutMs = 90_000;
 const replyLimit = 1_048_576;
 
 const readReply = async (response: Response): Promise<unknown> => {
-  const reader = response.body?.getReader();
-  if (!reader) {
+  if (!response.body) {
     throw new Error("Provider returned no response body.");
   }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const part = await reader.read();
-    if (part.done) {
-      break;
-    }
-    size += part.value.byteLength;
-    if (size > replyLimit) {
-      await reader.cancel();
-      throw new Error("Provider response exceeded its limit.");
-    }
-    chunks.push(part.value);
+  const bytes = await readBoundedBody(response.body, replyLimit);
+  if (!bytes) {
+    throw new Error("Provider response exceeded its limit.");
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return JSON.parse(bytes.toString("utf8"));
 };
 
 /** One Chat Completions call, abandoned after 90 s and never following redirects. The body is already shaped by the caller. */
