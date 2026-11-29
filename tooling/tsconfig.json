@@ -10,6 +10,7 @@
     "*.ts",
     "agents/**/*.ts",
     "verification/**/*.ts",
+    "verification/architecture/resolver.mjs",
     "scripts/**/*.ts",
     "../.agents/hooks/*.mjs"
   ]

@@ -270,6 +270,21 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     );
   });
 
+  test.each([
+    ["serve.ts", "../dist/server/server.js", undefined],
+    ["serve.ts", "../dist/server/serve.js", "Dependencies to unknown elements"],
+    ["other.ts", "../dist/server/server.js", "Dependencies to unknown elements"],
+  ])("checks the unbuilt server import from %s to %s", async (script, specifier, message) => {
+    await check(
+      {
+        [`app/scripts/${script}`]: `import application from "${specifier}"; export default application;`,
+        "app/scripts/server-build.d.ts": 'declare module "*/dist/server/server.js";',
+      },
+      message,
+      true,
+    );
+  });
+
   test("public package exports authorize re-exported implementation without a second file list", async () => {
     await check({ [source]: 'export { value } from "@merit/contacts/domain";' });
   });
