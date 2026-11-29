@@ -14,10 +14,10 @@ import { compactReason } from "../scout/tracked-issues.ts";
 export const DESK_TITLE = "Agent desk";
 
 /** How many days the pilot runs before the maintainer judges its measures. */
-export const PILOT_DAYS = 7;
+const PILOT_DAYS = 7;
 
 /** How long a rejected issue stays on the desk. */
-export const RECENT_REJECTION_DAYS = 14;
+const RECENT_REJECTION_DAYS = 14;
 
 /** What the maintainer is told once, when the desk is created, because REST cannot pin an issue. */
 export const PIN_NOTE = "pin this issue once in the GitHub UI";
