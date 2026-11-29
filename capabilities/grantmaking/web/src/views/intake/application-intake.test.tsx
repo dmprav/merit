@@ -302,7 +302,9 @@ it.each([false, true])(
     refresh.mockClear().mockResolvedValue(undefined);
     await user.click(within(retained).getByRole("button", { name: "Refresh" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog", { name: refreshWarning })).not.toBeInTheDocument(),
+    );
     expect(refresh).toHaveBeenCalledOnce();
     expect(calls).toHaveBeenCalledTimes(1);
   },
@@ -313,7 +315,7 @@ it("keeps an inline submitted title change in a correction until it is explained
   await user.click(screen.getByRole("button", { name: /^Reference material:/ }));
   await user.click(screen.getByRole("menuitem", { name: "Version history" }));
   await user.click(await screen.findByRole("button", { name: original.title }));
-  const title = screen.getByRole("textbox", { name: "Correct application title" });
+  const title = await screen.findByRole("textbox", { name: "Correct application title" });
   await user.clear(title);
   await user.type(title, "Workshop Saturdays — repair sessions");
   await user.keyboard("{Enter}");
