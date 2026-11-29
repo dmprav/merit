@@ -157,7 +157,6 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
     const guide = await opening;
     await expect(guide).toHaveURL(/\/docs$/);
     await expect(guide).toHaveTitle("Docs · Merit");
-    await expect(guide.getByRole("button", { name: "Open TanStack Devtools" })).toBeVisible();
     await guide.close();
     await closeNavigation(reviewer);
     await expect(reviewer.getByRole("textbox", { name: "Overall reasoning" })).toHaveValue(

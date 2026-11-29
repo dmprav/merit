@@ -660,10 +660,7 @@ test.describe("live Chromium checker failure detection", () => {
     expect(svgFocus.failures).toEqual([]);
   });
 
-  test("waits on data-story-ready='true' after DOM mount, fails with data-story-error or HTTP >=400, and never attaches a stale screenshot on failure", async ({
-    browser,
-    newContext,
-  }) => {
+  test.describe("target readiness and results", () => {
     const server = createServer((req, res) => {
       const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
       if (reqUrl.pathname === "/missing-route") {
@@ -734,176 +731,137 @@ test.describe("live Chromium checker failure detection", () => {
       res.end(`<!doctype html><html><head>${VIEWPORT_META}</head><body></body></html>`);
     });
 
-    await new Promise<void>((resolveListen) =>
-      server.listen(0, "127.0.0.1", () => resolveListen()),
-    );
-    const address = server.address();
-    if (!address || typeof address === "string") {
-      throw new Error("Could not bind test HTTP server.");
-    }
-    const baseUrl = `http://127.0.0.1:${address.port}`;
+    let baseUrl: string;
 
-    try {
-      const context = await newContext({ viewport: { width: 1280, height: 800 } });
-      const readyPage = await context.newPage();
-      await openTargetOnPage(
-        readyPage,
-        {
-          kind: "story",
-          id: "delayed-ready--story",
-          name: "delayed-ready--story",
-          fullPage: true,
-        },
-        baseUrl,
-      );
-      expect(await readyPage.locator("#storybook-root").getAttribute("data-story-ready")).toBe(
-        "true",
-      );
-      expect(await readyPage.locator("button").textContent()).toBe("Play finished");
-
-      const errorPage = await context.newPage();
-      await expect(
-        openTargetOnPage(
-          errorPage,
-          {
-            kind: "story",
-            id: "errored--story",
-            name: "errored--story",
-            fullPage: true,
-          },
-          baseUrl,
-        ),
-      ).rejects.toThrow(/play\(\) assertion failed: contrast/);
-
-      const redirectedPage = await context.newPage();
-      expect(
-        await openTargetOnPage(
-          redirectedPage,
-          { kind: "route", route: "/protected-route", name: "/protected-route", fullPage: true },
-          baseUrl,
-        ),
-      ).toBe(`${baseUrl}/sign-in`);
-
-      const blankShellPage = await context.newPage();
-      await expect(
-        openTargetOnPage(
-          blankShellPage,
-          { kind: "route", route: "/blank-shell", name: "/blank-shell", fullPage: true },
-          baseUrl,
-          { routeReadyTimeoutMs: 250 },
-        ),
-      ).rejects.toThrow(/did not render non-empty content/);
-
-      // Chromium logs "Failed to load resource" for HTTP error documents, so collect this
-      // context's errors here and allow only those diagnostics.
-      const httpErrorContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-      const httpErrors: BrowserError[] = [];
-      collectBrowserErrors(httpErrorContext, httpErrors);
-      try {
-        const notFoundPage = await httpErrorContext.newPage();
-        await expect(
-          openTargetOnPage(
-            notFoundPage,
-            { kind: "route", route: "/missing-route", name: "/missing-route", fullPage: true },
-            baseUrl,
-          ),
-        ).rejects.toThrow(/HTTP 404/);
-
-        const serverErrorPage = await httpErrorContext.newPage();
-        await expect(
-          openTargetOnPage(
-            serverErrorPage,
-            { kind: "route", route: "/server-error", name: "/server-error", fullPage: true },
-            baseUrl,
-          ),
-        ).rejects.toThrow(/HTTP 500/);
-      } finally {
-        await httpErrorContext.close();
+    test.beforeAll(async () => {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Could not bind test HTTP server.");
       }
-      expect(httpErrors.map(({ type, message }) => ({ type, message }))).toEqual([
+      baseUrl = `http://127.0.0.1:${address.port}`;
+    });
+
+    test.afterAll(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+
+    const storyTarget = (id: string) => ({ kind: "story" as const, id, name: id, fullPage: true });
+
+    const routeTarget = (route: string) => ({
+      kind: "route" as const,
+      route,
+      name: route,
+      fullPage: true,
+    });
+
+    test("waits for the story play function to finish after mount", async ({ page }) => {
+      await openTargetOnPage(page, storyTarget("delayed-ready--story"), baseUrl);
+      expect(await page.locator("#storybook-root").getAttribute("data-story-ready")).toBe("true");
+      expect(await page.locator("button").textContent()).toBe("Play finished");
+    });
+
+    test("rejects a story with its play failure", async ({ page }) => {
+      await expect(openTargetOnPage(page, storyTarget("errored--story"), baseUrl)).rejects.toThrow(
+        /play\(\) assertion failed: contrast/,
+      );
+    });
+
+    test("returns the destination URL after a redirect", async ({ page }) => {
+      expect(await openTargetOnPage(page, routeTarget("/protected-route"), baseUrl)).toBe(
+        `${baseUrl}/sign-in`,
+      );
+    });
+
+    test("rejects a route whose shell stays empty", async ({ page }) => {
+      await expect(
+        openTargetOnPage(page, routeTarget("/blank-shell"), baseUrl, { routeReadyTimeoutMs: 250 }),
+      ).rejects.toThrow(/did not render non-empty content/);
+    });
+
+    for (const [route, status] of [
+      ["/missing-route", "404 (Not Found)"],
+      ["/server-error", "500 (Internal Server Error)"],
+    ] as const) {
+      test(`rejects an HTTP ${status} route`, async ({ page, browserErrors }) => {
+        await expect(openTargetOnPage(page, routeTarget(route), baseUrl)).rejects.toThrow(
+          `HTTP ${status.slice(0, 3)}`,
+        );
+        // Chromium logs the rejected document as a resource error.
+        await expect.poll(() => browserErrors.length).toBe(1);
+        expect(browserErrors.splice(0)).toMatchObject([
+          {
+            type: "console",
+            message: `Failed to load resource: the server responded with a status of ${status}`,
+          },
+        ]);
+      });
+    }
+
+    test("removes a stale screenshot when a story fails before capture", async ({
+      browser,
+    }, testInfo) => {
+      const screenshotsDir = testInfo.outputPath("screenshots");
+      mkdirSync(screenshotsDir, { recursive: true });
+      const stalePath = join(screenshotsDir, "errored--story-desktop.png");
+      writeFileSync(stalePath, "stale-png-bytes", "utf8");
+
+      const results = await runTargetsInBrowser({
+        browser,
+        targets: [storyTarget("errored--story")],
+        baseUrl,
+        viewports: ["desktop"],
+        screenshotsDir,
+        log: () => undefined,
+      });
+      expect(results).toMatchObject([
         {
-          type: "console",
-          message: "Failed to load resource: the server responded with a status of 404 (Not Found)",
-        },
-        {
-          type: "console",
-          message:
-            "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          status: "errored",
+          passed: false,
+          error: expect.stringContaining("play() assertion failed: contrast"),
+          screenshot: null,
         },
       ]);
+      expect(existsSync(stalePath)).toBe(false);
+    });
 
-      await withTempDir(async (outDir) => {
-        const screenshotsDir = join(outDir, "screenshots");
-        mkdirSync(screenshotsDir, { recursive: true });
-        const stalePath = join(screenshotsDir, "errored--story-desktop.png");
-        writeFileSync(stalePath, "stale-png-bytes", "utf8");
-
-        const targetResults = await runTargetsInBrowser({
-          browser,
-          targets: [
-            {
-              kind: "story",
-              id: "errored--story",
-              name: "errored--story",
-              fullPage: true,
-            },
-            {
-              kind: "route",
-              route: "/missing-route",
-              name: "/missing-route",
-              fullPage: true,
-            },
-            {
-              kind: "route",
-              route: "/blank-shell",
-              name: "/blank-shell",
-              fullPage: true,
-            },
-            {
-              kind: "route",
-              route: "/protected-route",
-              name: "/protected-route",
-              fullPage: true,
-            },
-          ],
-          baseUrl,
-          viewports: ["desktop"],
-          screenshotsDir,
-          routeReadyTimeoutMs: 250,
-          log: () => undefined,
-        });
-
-        expect(targetResults).toHaveLength(4);
-        expect(targetResults[0]?.passed).toBe(false);
-        expect(targetResults[0]).toMatchObject({
-          status: "errored",
-          error: expect.stringContaining("play() assertion failed: contrast"),
-        });
-        expect(targetResults[0]?.screenshot).toBeNull();
-        expect(existsSync(stalePath)).toBe(false);
-
-        expect(targetResults[1]?.passed).toBe(false);
-        expect(targetResults[1]).toMatchObject({
-          status: "errored",
-          error: expect.stringContaining("HTTP 404"),
-        });
-        expect(targetResults[1]?.screenshot).toBeNull();
-
-        expect(targetResults[2]?.passed).toBe(false);
-        expect(targetResults[2]).toMatchObject({
-          status: "errored",
-          error: expect.stringContaining("did not render non-empty content"),
-        });
-        expect(targetResults[2]?.screenshot).toBeNull();
-
-        // A redirected route keeps the URL it requested beside the page it audited.
-        expect(targetResults[1]?.requestedUrl).toBe(`${baseUrl}/missing-route`);
-        expect(targetResults[3]?.requestedUrl).toBe(`${baseUrl}/protected-route`);
-        expect(targetResults[3]?.url).toBe(`${baseUrl}/sign-in`);
+    test("reports failed routes in order and continues to the redirected route", async ({
+      browser,
+    }, testInfo) => {
+      const results = await runTargetsInBrowser({
+        browser,
+        targets: [
+          routeTarget("/missing-route"),
+          routeTarget("/blank-shell"),
+          routeTarget("/protected-route"),
+        ],
+        baseUrl,
+        viewports: ["desktop"],
+        screenshotsDir: testInfo.outputPath("screenshots"),
+        routeReadyTimeoutMs: 250,
+        log: () => undefined,
       });
-    } finally {
-      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
-    }
+      expect(results).toMatchObject([
+        {
+          status: "errored",
+          passed: false,
+          error: expect.stringContaining("HTTP 404"),
+          screenshot: null,
+          requestedUrl: `${baseUrl}/missing-route`,
+        },
+        {
+          status: "errored",
+          passed: false,
+          error: expect.stringContaining("did not render non-empty content"),
+          screenshot: null,
+        },
+        {
+          status: "audited",
+          requestedUrl: `${baseUrl}/protected-route`,
+          url: `${baseUrl}/sign-in`,
+        },
+      ]);
+    });
   });
 
   test("passes when controls equal maxStops and fails with incomplete traversal details when controls exceed maxStops", async ({
