@@ -1,7 +1,14 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createRootRoute,
+  createRoute,
+  createMemoryHistory,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { assert, beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { OrganizationMessagesProvider } from "@merit/organizations-web/messages";
 import { createQueryClient } from "@merit/query";
@@ -17,12 +24,6 @@ import {
 } from "./data/server/team.functions";
 import { TeamView } from "./team-view";
 
-const invalidate = vi.hoisted(() =>
-  vi
-    .fn<(options: { filter: (match: { routeId: string }) => boolean }) => Promise<void>>()
-    .mockResolvedValue(undefined),
-);
-vi.mock("@tanstack/react-router", () => ({ useRouter: () => ({ invalidate }) }));
 vi.mock("./data/server/team.functions", () => ({
   readTeam: vi.fn(),
   inviteMember: vi.fn(),
@@ -68,27 +69,53 @@ beforeEach(() => {
   }));
 });
 
-const show = (data = initial, draftScope?: string) =>
-  render(
+const show = async (data = initial, draftScope?: string) => {
+  const workspaceLoader = vi.fn();
+  const membersLoader = vi.fn();
+  const root = createRootRoute();
+  const product = createRoute({ getParentRoute: () => root, id: "_product" });
+  const workspace = createRoute({
+    getParentRoute: () => product,
+    path: "app/$workspaceSlug",
+    loader: workspaceLoader,
+  });
+  const members = createRoute({
+    getParentRoute: () => workspace,
+    path: "settings/members",
+    loader: membersLoader,
+    component: () => <TeamView initial={data} />,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([product.addChildren([workspace.addChildren([members])])]),
+    history: createMemoryHistory({ initialEntries: ["/app/alder/settings/members"] }),
+    defaultStaleTime: Infinity,
+  });
+  await router.load();
+  const view = render(
     <QueryClientProvider client={createQueryClient()}>
       <OrganizationMessagesProvider>
         <WorkspaceNavigationContext value={{ workspaces: [], canAdminister: false, draftScope }}>
-          <TeamView initial={data} />
+          <RouterProvider router={router} />
         </WorkspaceNavigationContext>
       </OrganizationMessagesProvider>
     </QueryClientProvider>,
   );
+  workspaceLoader.mockClear();
+  membersLoader.mockClear();
+  return { ...view, workspaceLoader, membersLoader };
+};
 
 it("sends removal through the team server functions and revalidates every route but the members page", async () => {
   const user = userEvent.setup();
-  show();
+  const { workspaceLoader, membersLoader } = await show();
   await user.click(screen.getByRole("button", { name: "Actions for Morgan Lee" }));
   await user.click(await screen.findByRole("menuitem", { name: "Remove from organization" }));
   await user.click(
     within(screen.getByRole("dialog")).getByRole("button", { name: "Remove from organization" }),
   );
 
-  await waitFor(() => expect(invalidate).toHaveBeenCalledOnce());
+  await waitFor(() => expect(workspaceLoader).toHaveBeenCalled());
+  expect(membersLoader).not.toHaveBeenCalled();
   expect(removeMember).toHaveBeenCalledWith({
     data: {
       workspaceSlug: "alder",
@@ -101,16 +128,10 @@ it("sends removal through the team server functions and revalidates every route 
   expect(readTeam).toHaveBeenCalledWith(
     expect.objectContaining({ data: { workspaceSlug: "alder" } }),
   );
-  const revalidation = invalidate.mock.calls[0]?.[0];
-  assert(revalidation);
-  expect(revalidation.filter({ routeId: "/_product/app/$workspaceSlug/settings/members" })).toBe(
-    false,
-  );
-  expect(revalidation.filter({ routeId: "/_product/app/$workspaceSlug" })).toBe(true);
 });
 
 const openInvitationActions = async (user: ReturnType<typeof userEvent.setup>) => {
-  show();
+  await show();
   await user.click(screen.getByRole("tab", { name: /Invitations/ }));
   await user.click(
     screen.getByRole("button", { name: "Actions for invitation to colleague@example.test" }),
@@ -147,20 +168,20 @@ it("sends an invitation revocation to its own server function", async () => {
 it("keeps unsaved access drafts in the workspace draft scope", async () => {
   sessionStorage.clear();
   const user = userEvent.setup();
-  const first = show(initial, "team-draft-test");
+  const first = await show(initial, "team-draft-test");
   await user.click(await screen.findByRole("button", { name: "Actions for Morgan Lee" }));
   await user.click(await screen.findByRole("menuitem", { name: "Edit access" }));
   await user.click(await screen.findByRole("button", { name: /Grant-work access/ }));
   await user.click(await screen.findByRole("option", { name: /^Program manager/ }));
   await user.click(screen.getByRole("button", { name: "Close" }));
   first.unmount();
-  show(initial, "team-draft-test");
+  await show(initial, "team-draft-test");
 
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Actions for Morgan Lee" })).toHaveAttribute(
-      "data-draft",
-    ),
-  );
+  await user.click(await screen.findByRole("button", { name: "Actions for Morgan Lee" }));
+  await user.click(await screen.findByRole("menuitem", { name: /edit access/i }));
+  expect(
+    await screen.findByRole("button", { name: /Program manager Grant-work access/ }),
+  ).toBeVisible();
 
   sessionStorage.clear();
 });

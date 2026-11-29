@@ -156,15 +156,6 @@ vi.mock("../../data/server/reviews/reviewer.functions", () => ({
 vi.mock("../../data/server/recommendations/recommendations.functions", () => ({
   saveRecommendation: vi.fn(),
 }));
-vi.mock("../../data/server/creation/creation.functions", () => ({
-  createApplication: vi.fn(),
-  createRound: vi.fn(),
-}));
-vi.mock("../../data/server/intake/intake.functions", () => ({ editApplication: vi.fn() }));
-vi.mock("../../data/server/preparation/preparation.functions", () => ({
-  editRound: vi.fn(),
-  deleteRound: vi.fn(),
-}));
 vi.mock("../../../workspace/data/server/organization.functions", () => ({
   readWorkspaces: vi.fn(),
 }));

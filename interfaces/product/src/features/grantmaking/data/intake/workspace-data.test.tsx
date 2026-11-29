@@ -1,5 +1,5 @@
 import { QueryObserver } from "@tanstack/react-query";
-import { assert, expect, it, vi } from "vite-plus/test";
+import { assert, expect, it } from "vite-plus/test";
 
 import { encodeApplicationDetail } from "@merit/grantmaking/api";
 import { roundView } from "@merit/grantmaking/api";
@@ -11,12 +11,6 @@ import { teamOptions } from "../../../team/data/queries";
 import { workspaceOptions } from "../../../workspace/data/queries";
 import { roundsOptions, roundOptions, applicationOptions } from "../queries";
 import { workspaceIntakeData } from "./workspace-data";
-
-vi.mock("../server/funding-round.functions", () => ({}));
-vi.mock("../server/intake/intake.functions", () => ({}));
-vi.mock("../../../contacts/data/server/contacts.functions", () => ({}));
-vi.mock("../../../team/data/server/team.functions", () => ({}));
-vi.mock("../../../workspace/data/server/workspace.functions", () => ({}));
 
 it("refreshes intake's related grant work without invalidating access, team, or another workspace", async () => {
   const client = createQueryClient();
