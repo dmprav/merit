@@ -23,6 +23,7 @@
     "@merit/access": "workspace:*",
     "@merit/audit": "workspace:*",
     "@merit/auth": "workspace:*",
+    "@merit/crypto": "workspace:*",
     "@merit/db": "workspace:*",
     "@merit/workflows": "workspace:*",
     "@temporalio/workflow": "catalog:",

@@ -1,6 +1,7 @@
 import type { z } from "zod";
 
 import type { Actor } from "@merit/auth";
+import { sha256Hex } from "@merit/crypto";
 import { readTransaction, type Database } from "@merit/db";
 import { pageOf } from "@merit/db/paging";
 
@@ -17,7 +18,6 @@ import {
 import { invitationProblem } from "../../domain/index";
 import type { Dependencies } from "../dependencies";
 import { createExecution } from "../execution";
-import { hashToken } from "../invitation-token";
 import { findInvitation } from "../persistence/invitations";
 import { listAccessRequests } from "../persistence/queries/access-requests";
 import * as persistence from "../persistence/queries/provisioning";
@@ -130,7 +130,7 @@ const readInvitation = async (
     return fail("not_found");
   }
 
-  const hash = await hashToken(parsed.data.token);
+  const hash = await sha256Hex(parsed.data.token);
   const [record, emails] = await Promise.all([
     dependencies.database((db) =>
       readScoped(

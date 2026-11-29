@@ -1,6 +1,7 @@
 import type { z } from "zod";
 
 import type { Actor } from "@merit/auth";
+import { sha256Hex } from "@merit/crypto";
 
 import {
   accessRequestInput,
@@ -15,7 +16,6 @@ import {
 import { organizationIdInput, invitationTokenInput } from "../../api/identifiers";
 import type { Dependencies } from "../dependencies";
 import { createExecution } from "../execution";
-import { hashToken } from "../invitation-token";
 import { markAccessRequestReviewed } from "../persistence/commands/access-requests";
 import { fail } from "../result";
 import { requestWorkspaceAccess } from "./access-requests";
@@ -104,7 +104,7 @@ const createProvisioningCommands = (dependencies: Dependencies) => {
         }
 
         const [hash, emails, name] = await Promise.all([
-          hashToken(parsed.data.token),
+          sha256Hex(parsed.data.token),
           dependencies.verifiedEmails(actor),
           dependencies.displayName?.(actor),
         ]);

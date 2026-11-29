@@ -1,8 +1,9 @@
 import type { Actor } from "@merit/auth";
+import { sha256Hex } from "@merit/crypto";
 import type { Transaction } from "@merit/db";
 
 import type { Dependencies } from "../dependencies";
-import { hashToken, sealInvitationToken } from "../invitation-token";
+import { sealInvitationToken } from "../invitation-token";
 import {
   insertInvitation,
   canInviteToOrganization,
@@ -76,7 +77,7 @@ const prepareInvitation = async (request: InvitationRequest, actor: Actor) => {
     administration:
       request.purpose === "provisioning" ? ("owner" as const) : request.administration,
     role: request.purpose === "provisioning" ? ("program_manager" as const) : request.role,
-    tokenHash: await hashToken(token),
+    tokenHash: await sha256Hex(token),
     invitedBy: actor.userId,
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
   };

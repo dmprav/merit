@@ -1,4 +1,5 @@
 import type { Actor } from "@merit/auth";
+import { sha256Hex } from "@merit/crypto";
 import type { Database, Transaction } from "@merit/db";
 
 import {
@@ -95,10 +96,7 @@ export const removeExpiredDemos = async (
 
 export const allowDemoEntry = async (db: Database, networkAddress: string) => {
   const bucket = `${Math.floor(Date.now() / 3600000)}:${networkAddress}`;
-  const hash = Array.from(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(bucket))),
-    (byte) => byte.toString(16).padStart(2, "0"),
-  ).join("");
+  const hash = await sha256Hex(bucket);
   return db.transaction((tx) => consumeDemoEntry(tx, hash));
 };
 

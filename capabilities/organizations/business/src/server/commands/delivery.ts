@@ -1,9 +1,9 @@
+import { sha256Hex } from "@merit/crypto";
 import type { Database } from "@merit/db";
 import { waitForOutcome, type OutcomeWait } from "@merit/workflows/outcome";
 
 import type { InvitationMessage } from "../../api/records";
 import type { InvitationWork } from "../dependencies";
-import { hashToken } from "../invitation-token";
 import { recordDelivery } from "../persistence/commands/provisioning";
 import {
   acknowledgeInvitationDispatch,
@@ -54,7 +54,7 @@ export type InvitationDeliveryDependencies = DatabaseAccess & {
 // invitation was always delivered and recorded under.
 const scopeOf = async (work: InvitationWork) => ({
   kind: "invitation" as const,
-  tokenHash: await hashToken(work.token),
+  tokenHash: await sha256Hex(work.token),
 });
 
 const readCurrent = async (database: DatabaseAccess["database"], work: InvitationWork) => {

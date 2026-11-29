@@ -95,6 +95,9 @@
       "path": "foundation/auth"
     },
     {
+      "path": "foundation/crypto"
+    },
+    {
       "path": "foundation/dates"
     },
     {

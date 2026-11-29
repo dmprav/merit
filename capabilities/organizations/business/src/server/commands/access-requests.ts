@@ -1,3 +1,4 @@
+import { sha256Hex } from "@merit/crypto";
 import type { Database } from "@merit/db";
 
 import { accessRequestInput } from "../../api/commands";
@@ -14,10 +15,7 @@ export const requestWorkspaceAccess = async (
   }
 
   const source = `${Math.floor(Date.now() / 3600000)}:${networkAddress}`;
-  const bucket = Array.from(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source))),
-    (byte) => byte.toString(16).padStart(2, "0"),
-  ).join("");
+  const bucket = await sha256Hex(source);
 
   return db.transaction((tx) => recordAccessRequest(tx, parsed.data.email, bucket));
 };
