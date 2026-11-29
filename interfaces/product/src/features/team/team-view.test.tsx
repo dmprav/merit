@@ -178,7 +178,7 @@ it("keeps unsaved access drafts in the workspace draft scope", async () => {
   await show(initial, "team-draft-test");
 
   await user.click(await screen.findByRole("button", { name: "Actions for Morgan Lee" }));
-  await user.click(await screen.findByRole("menuitem", { name: /edit access/i }));
+  await user.click(await screen.findByRole("menuitem", { name: "Resume editing access" }));
   expect(
     await screen.findByRole("button", { name: /Program manager Grant-work access/ }),
   ).toBeVisible();

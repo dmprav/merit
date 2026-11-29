@@ -1,4 +1,10 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -14,8 +20,6 @@ import { createQueryClient } from "@merit/query";
 import { WebMessagesProvider } from "../../app/messages";
 import { ApplicationWork } from "./application-work";
 
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
-
 const round = roundView(makeRound());
 
 const dataFor = (id: string): ApplicationData => ({
@@ -29,11 +33,22 @@ const dataFor = (id: string): ApplicationData => ({
   aiReview: null,
 });
 
-const wrapper = ({ children }: { children: ReactNode }) => (
-  <WebMessagesProvider>
-    <GrantmakingDrafts>{children}</GrantmakingDrafts>
-  </WebMessagesProvider>
-);
+const renderApplication = (data: ApplicationData) => {
+  const router = createRouter({ history: createMemoryHistory(), routeTree: createRootRoute() });
+  const client = createQueryClient();
+
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <RouterContextProvider router={router}>
+      <QueryClientProvider client={client}>
+        <WebMessagesProvider>
+          <GrantmakingDrafts>{children}</GrantmakingDrafts>
+        </WebMessagesProvider>
+      </QueryClientProvider>
+    </RouterContextProvider>
+  );
+
+  return render(view(data), { wrapper });
+};
 
 const view = (data: ApplicationData) => (
   <ApplicationWork
@@ -47,7 +62,7 @@ const view = (data: ApplicationData) => (
 );
 
 it("shows application evidence without initializing unavailable intake or review editors", () => {
-  render(view(dataFor("first")), { wrapper });
+  renderApplication(dataFor("first"));
 
   expect(screen.getByRole("heading", { name: "Project first" })).toBeVisible();
   expect(screen.getByRole("region", { name: "Applicant submission" })).toBeVisible();
@@ -60,7 +75,7 @@ it("resets active editing when the record changes while retaining each record's 
   const user = userEvent.setup();
   const first = dataFor("first");
   const second = dataFor("second");
-  const { rerender } = render(view(first), { wrapper });
+  const { rerender } = renderApplication(first);
   await user.click(
     screen.getByRole("button", { name: `Edit recommendation for ${first.application.title}` }),
   );
@@ -108,16 +123,7 @@ it("closes active recommendation editing when intake access changes and retains 
       refreshCurrent: vi.fn(),
     },
   };
-  const client = createQueryClient();
-  const { rerender } = render(view(editable), {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>
-        <WebMessagesProvider>
-          <GrantmakingDrafts>{children}</GrantmakingDrafts>
-        </WebMessagesProvider>
-      </QueryClientProvider>
-    ),
-  });
+  const { rerender } = renderApplication(editable);
   await user.click(
     screen.getByRole("button", { name: `Edit recommendation for ${data.application.title}` }),
   );
@@ -136,7 +142,7 @@ it("closes active recommendation editing when intake access changes and retains 
 it("shows the committee decision above the recommendation and opens its own editor", async () => {
   const user = userEvent.setup();
   const data = dataFor("first");
-  render(view(data), { wrapper });
+  renderApplication(data);
 
   const sections = screen
     .getAllByRole("heading", { level: 2 })
@@ -193,7 +199,7 @@ it("keeps a withdrawn application's decision readable without an edit action", (
       ],
     },
   };
-  render(view(withdrawn), { wrapper });
+  renderApplication(withdrawn);
 
   expect(screen.getByText("Declined")).toBeVisible();
   expect(screen.getByText("Not eligible.")).toBeVisible();

@@ -1,5 +1,11 @@
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  createMemoryHistory,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, render, screen } from "@testing-library/react";
-import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { sanitizeAnalyticsPath, useAnalytics } from "@merit/analytics";
@@ -9,36 +15,6 @@ import { describeHttpRoute } from "@merit/telemetry/routes";
 import type { FileRouteTypes } from "../routeTree.gen";
 import { createShellAnalytics, ShellAnalyticsProvider } from "./analytics";
 
-const routerStore = vi.hoisted(() => {
-  let pathname = "/demo";
-  const listeners = new Set<() => void>();
-  return {
-    getPathname: () => pathname,
-    setPathname: (next: string) => {
-      pathname = next;
-      for (const listener of listeners) {
-        listener();
-      }
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-});
-
-vi.mock("@tanstack/react-router", () => ({
-  useRouterState: ({
-    select,
-  }: {
-    select: (state: { location: { pathname: string } }) => string;
-  }) => {
-    const pathname = useSyncExternalStore(routerStore.subscribe, routerStore.getPathname);
-    return select({ location: { pathname } });
-  },
-}));
 vi.mock("@merit/analytics/posthog", () => ({
   createPostHogAnalytics: vi.fn(),
 }));
@@ -53,7 +29,6 @@ const Probe = () => {
 };
 
 beforeEach(() => {
-  routerStore.setPathname("/demo");
   vi.mocked(createPostHogAnalytics).mockReset();
 });
 afterEach(() => {
@@ -73,20 +48,29 @@ it("wires Vite PostHog environment variables into the shell client", () => {
   });
 });
 
-it("records pageviews on navigation and exposes the analytics client to children", () => {
+it("records pageviews on navigation and exposes the analytics client to children", async () => {
   const client = { pageView: vi.fn(), track: vi.fn(), reset: vi.fn() };
   vi.mocked(createPostHogAnalytics).mockReturnValue(client);
 
-  render(
-    <ShellAnalyticsProvider>
-      <Probe />
-    </ShellAnalyticsProvider>,
-  );
+  const root = createRootRoute({
+    component: () => (
+      <ShellAnalyticsProvider>
+        <Probe />
+      </ShellAnalyticsProvider>
+    ),
+  });
+  const route = createRoute({ getParentRoute: () => root, path: "$" });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/demo"] }),
+    routeTree: root.addChildren([route]),
+  });
+  await router.load();
+  render(<RouterProvider router={router} />);
 
   expect(client.pageView).toHaveBeenCalledExactlyOnceWith("/demo");
 
-  act(() => {
-    routerStore.setPathname("/demo/workshop-saturdays");
+  await act(async () => {
+    await router.navigate({ href: "/demo/workshop-saturdays" });
   });
 
   expect(client.pageView).toHaveBeenNthCalledWith(2, "/demo/workshop-saturdays");
