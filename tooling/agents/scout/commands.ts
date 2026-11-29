@@ -161,14 +161,14 @@ const supersededError = (runId: string, stored: string | undefined): Error =>
 
 /**
  * Records a finished run's audited commit, and for `records` its pull request, in the run's cursor
- * on the `scout-state` branch, and only if the run still holds the claim.
+ * in the state comments on the pinned issue, and only if the run still holds the claim.
  * Only the session holding the run's current claim may advance it. Each write attempt checks the
  * claim against the state it read, so a session that timed out or was overlapped writes nothing and
  * fails as superseded, and a newer start or cursor is never overwritten.
  * The area is checked against the files at the audited commit, not the current scan tip.
  */
 export const advanceRun = (
-  ports: Pick<ScoutPorts, "git" | "issues" | "stateBranch" | "now" | "pause" | "warn">,
+  ports: Pick<ScoutPorts, "git" | "issues" | "stateComments" | "now" | "pause" | "warn">,
   { runId, commitSha, claim, prNumber }: AdvanceOptions,
 ): { status: "advanced"; run: string; cursor: RunCursor } => {
   const target = resolveRunTarget(runId);
@@ -196,7 +196,7 @@ export const advanceRun = (
 export type StartedRun = { id: string; claim: string };
 
 /**
- * Records that sessions were started for `runIds` in their cursors on the `scout-state` branch, so
+ * Records that sessions were started for `runIds` in their cursors in the state comments, so
  * the next check does not list them again until they advance or time out. Each started run gets a
  * claim id that its session must pass to `advance`; a later start replaces it, which supersedes
  * the earlier session. Validates every run id before writing. Each write attempt re-checks, on the
@@ -205,7 +205,7 @@ export type StartedRun = { id: string; claim: string };
  * The returned `runs` are exactly the claims the written state holds; only they need sessions.
  */
 export const startRuns = (
-  ports: Pick<ScoutPorts, "git" | "issues" | "stateBranch" | "now" | "pause" | "warn">,
+  ports: Pick<ScoutPorts, "git" | "issues" | "stateComments" | "now" | "pause" | "warn">,
   { runIds, newClaim = () => randomUUID() }: { runIds: readonly string[]; newClaim?: () => string },
 ): {
   status: "started";

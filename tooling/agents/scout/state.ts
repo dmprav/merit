@@ -7,7 +7,6 @@ import {
   RECORDS_RUN_ID,
   readLastPrNumber,
   readMarker,
-  SCOUT_STATE_VERSION,
 } from "./state-marker.ts";
 
 export const runCursorSchema = z
@@ -52,7 +51,7 @@ const seedRecordsCursor = (entries: MarkerEntries): RunCursor | undefined => {
 
 /**
  * Reads the legacy state marker from the state issue body, which seeds the state until the
- * `scout-state` branch exists. A marker that is missing reads as `absent`; one
+ * first state comment exists. A marker that is missing reads as `absent`; one
  * that is present but unreadable reads as `corrupt` so callers never mistake it for empty state.
  * Cursors inside a readable marker are parsed independently, so one corrupt entry is dropped
  * without wiping its siblings, and keys that are not run ids (the old lens names) are ignored.
@@ -76,41 +75,21 @@ export const parseScoutState = (issueBody: string): ScoutStateRead => {
   return { kind: "parsed", state };
 };
 
-/** The file on the `scout-state` branch: every run's cursor, under a version a reader can check. */
-const stateFileSchema = z.object({
-  version: z.literal(SCOUT_STATE_VERSION),
-  runs: z.record(z.string().refine(hasRunIdForm, { message: "not a run id" }), runCursorSchema),
-});
+const runsSchema = z.record(
+  z.string().refine(hasRunIdForm, { message: "not a run id" }),
+  runCursorSchema,
+);
 
-/** Reads the text of `scout-state.json`, failing with what is wrong so a person can repair it. */
-export const parseScoutStateFile = (text: string): ScoutState => {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch (error) {
-    throw new Error(`invalid JSON: ${error instanceof Error ? error.message : String(error)}`, {
-      cause: error,
-    });
-  }
-  const parsed = stateFileSchema.safeParse(raw);
+/** Reads the `state` of a state comment, failing with what is wrong so a person can repair it. */
+export const parseScoutStateRuns = (raw: unknown): ScoutState => {
+  const parsed = runsSchema.safeParse(raw);
   if (!parsed.success) {
     throw new Error(
       parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "),
     );
   }
-  return parsed.data.runs;
+  return parsed.data;
 };
-
-/** The text committed to `scout-state.json`: sorted by run id so equal states are equal files. */
-export const formatScoutStateFile = (state: ScoutState): string =>
-  `${JSON.stringify(
-    {
-      version: SCOUT_STATE_VERSION,
-      runs: Object.fromEntries(Object.entries(state).toSorted(([a], [b]) => a.localeCompare(b))),
-    },
-    null,
-    2,
-  )}\n`;
 
 /** Marks a run as started at `startedAt` under `claim`, keeping every other field of its cursor. */
 export const startedRunCursor = ({

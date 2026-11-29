@@ -5,14 +5,10 @@ import { advanceRun, buildContext, buildDue, startRuns } from "./commands.ts";
 import type { CheckoutState } from "./git.ts";
 import type { ScoutPorts } from "./ports.ts";
 import { SCOUT_RUN_POLICY } from "./runs.ts";
+import { formatStateComment, readStateHead } from "./state-comments.ts";
 import { SCOUT_STATE_ISSUE_TITLE } from "./state-marker.ts";
 import { MAX_STATE_WRITE_ATTEMPTS } from "./state-store.ts";
-import {
-  formatScoutStateFile,
-  parseScoutState,
-  parseScoutStateFile,
-  type ScoutState,
-} from "./state.ts";
+import { parseScoutState, parseScoutStateRuns, type ScoutState } from "./state.ts";
 
 const NOW = "2026-11-28T12:00:00.000Z";
 
@@ -60,62 +56,96 @@ const FILES_BY_SHA: Record<string, string[]> = {
   c3: ["docs/README.md"],
 };
 
+type FakeComment = { id: number; body: string; authorAssociation: string };
+
 /**
- * The `scout-state` branch and the state issue as GitHub holds them, shared by every fake session
- * so two sessions race against one repository. A branch update succeeds only as a fast-forward.
+ * The state issue as GitHub holds it, shared by every fake session so two sessions race against
+ * one repository: its body, and its comments in the order they were posted.
  */
 type FakeRepo = {
   /** The legacy marker in the state issue's body. */
   body: string;
-  /** The branch head, or null while the branch does not exist. */
-  head: string | null;
-  commits: Map<string, { content: string; parent: string | null }>;
-  /** Runs once, just before the next branch update is judged, so a test can land a competing write. */
+  comments: FakeComment[];
+  /** Runs once, just before the next post lands, so a test can land a competing write first. */
   interleave?: () => void;
-  /** Runs before every branch update is judged. */
+  /** Runs before every post lands. */
   interleaveAlways?: () => void;
-  /** Makes the next call to the named operation fail with a server error. */
-  failNext?: "createCommitWithFile" | "createBranch" | "fastForwardBranch";
-  /** Makes the next named branch update apply, then fail as if its response were lost. */
-  loseResponseOf?: "createBranch" | "fastForwardBranch";
-  /** Runs once after a lost response, before the session reads the branch back. */
+  /** Makes the next post fail with a server error, without landing. */
+  failNextPost?: boolean;
+  /** Makes the next post land, then fail as if its response were lost. */
+  loseResponseOfPost?: boolean;
+  /** Runs once after a lost response, before the session reads the comments back. */
   afterLostResponse?: () => void;
+  /** Makes the next edit of a comment fail with a server error. */
+  failNextUpdate?: boolean;
+  /** The author association the next post lands with. */
+  nextPostAuthorAssociation?: string;
+  /** Hides the next post from this many listings after it lands, as a lagging read would. */
+  hideNextPostFor?: number;
+  hidden?: { id: number; remaining: number };
 };
 
-let commitCount = 0;
+let commentCount = 100;
 
-const landCommit = (repo: FakeRepo, state: ScoutState) => {
-  commitCount += 1;
-  const sha = `landed-${commitCount}`;
-  repo.commits.set(sha, { content: formatScoutStateFile(state), parent: repo.head });
-  repo.head = sha;
+const postComment = (repo: FakeRepo, body: string, authorAssociation = "OWNER"): number => {
+  commentCount += 1;
+  repo.comments.push({ id: commentCount, body, authorAssociation });
+  return commentCount;
+};
+
+/** Lands a state comment, by default as the successor of the head, the way a winning write does. */
+const landState = (
+  repo: FakeRepo,
+  state: ScoutState,
+  { parent, authorAssociation }: { parent?: number | null; authorAssociation?: string } = {},
+): number => {
+  const head = readStateHead(repo.comments);
+  return postComment(
+    repo,
+    formatStateComment({
+      seq: (head?.seq ?? 0) + 1,
+      parent: parent === undefined ? (head?.id ?? null) : parent,
+      state,
+      summary: "Scout state: landed.",
+    }),
+    authorAssociation,
+  );
+};
+
+const MARKER = "merit-scout-state-v2";
+
+/** The state a posted comment records. */
+const stateInBody = (body: string): ScoutState => {
+  const json = /<!-- merit-scout-state-v2: (\{.*\}) -->/.exec(body)?.[1] ?? "{}";
+  return parseScoutStateRuns((JSON.parse(json) as { state: unknown }).state);
 };
 
 const createRepo = ({
   body = stateBody({}),
   state,
 }: { body?: string; state?: ScoutState } = {}): FakeRepo => {
-  const repo: FakeRepo = { body, head: null, commits: new Map() };
+  const repo: FakeRepo = { body, comments: [] };
   if (state) {
-    landCommit(repo, state);
+    landState(repo, state);
   }
   return repo;
 };
 
 /** The state a reader of the repository sees now. */
 const stateOf = (repo: FakeRepo): ScoutState => {
-  if (repo.head === null) {
+  const head = readStateHead(repo.comments);
+  if (head === null) {
     const legacy = parseScoutState(repo.body);
     return legacy.kind === "parsed" ? legacy.state : {};
   }
-  return parseScoutStateFile(repo.commits.get(repo.head)?.content ?? "");
+  return parseScoutStateRuns(head.state);
 };
 
 /** A write by some other session that lands after a session read but before it writes. */
 const competingWrite = (repo: FakeRepo, runId = "records") => {
-  landCommit(repo, {
+  landState(repo, {
     ...stateOf(repo),
-    [runId]: { lastRunAt: new Date(Date.now() + commitCount).toISOString() },
+    [runId]: { lastRunAt: new Date(Date.now() + commentCount).toISOString() },
   });
 };
 
@@ -131,7 +161,7 @@ const createFakePorts = ({
 }: {
   /** The legacy marker of the state issue. */
   body?: string;
-  /** The state to start the `scout-state` branch with; without it the branch does not exist. */
+  /** The state to start the state comments with; without it no state comment exists. */
   state?: ScoutState;
   /** The repository itself, to run two sessions against the same state. */
   repo?: FakeRepo;
@@ -139,36 +169,15 @@ const createFakePorts = ({
   issues?: IssueListItem[];
 } = {}) => {
   const calls: string[] = [];
-  /** The writes of this session that moved the branch. */
+  /** The states of this session's comments that still hold one; a superseded comment drops out. */
   const writes: ScoutState[] = [];
+  const writeIds: number[] = [];
   const pauses: number[] = [];
   const warnings: string[] = [];
 
   const record = <T>(call: string, value: T): T => {
     calls.push(call);
     return value;
-  };
-
-  const judge = (operation: NonNullable<FakeRepo["failNext"]>) => {
-    const interleave = repo.interleave;
-    repo.interleave = undefined;
-    interleave?.();
-    repo.interleaveAlways?.();
-    if (repo.failNext === operation) {
-      repo.failNext = undefined;
-      throw serverError();
-    }
-  };
-
-  /** Fails after the branch moved, as when GitHub applies an update but its response is lost. */
-  const loseResponse = (operation: NonNullable<FakeRepo["loseResponseOf"]>) => {
-    if (repo.loseResponseOf === operation) {
-      repo.loseResponseOf = undefined;
-      const afterLostResponse = repo.afterLostResponse;
-      repo.afterLostResponse = undefined;
-      afterLostResponse?.();
-      throw serverError();
-    }
   };
 
   const ports: ScoutPorts = {
@@ -202,49 +211,66 @@ const createFakePorts = ({
         }),
       listIssues: (query) => record(`issues.listIssues ${describeQuery(query)}`, issues),
     },
-    stateBranch: {
-      getBranchHead: () => record("branch.getBranchHead", repo.head),
-      readFileAtCommit: ({ commitSha }) =>
-        record("branch.readFileAtCommit", repo.commits.get(commitSha)?.content ?? null),
-      createCommitWithFile: ({ content, parent }) => {
-        calls.push("branch.createCommitWithFile");
-        judge("createCommitWithFile");
-        commitCount += 1;
-        const sha = `commit-${commitCount}`;
-        repo.commits.set(sha, { content, parent });
-        return sha;
-      },
-      createBranch: (_branch, sha) => {
-        calls.push("branch.createBranch");
-        judge("createBranch");
-        if (repo.head !== null) {
-          return "exists";
+    stateComments: {
+      listIssueComments: () => {
+        const hidden = repo.hidden;
+        const hide = hidden !== undefined && hidden.remaining > 0;
+        if (hide) {
+          hidden.remaining -= 1;
         }
-        repo.head = sha;
-        writes.push(parseScoutStateFile(repo.commits.get(sha)?.content ?? ""));
-        loseResponse("createBranch");
-        return "created";
+        return record(
+          "comments.list",
+          repo.comments
+            .filter((comment) => !hide || comment.id !== hidden.id)
+            .map((comment) => ({
+              ...comment,
+              createdAt: "",
+              isBot: false,
+            })),
+        );
       },
-      fastForwardBranch: (_branch, sha) => {
-        calls.push("branch.fastForwardBranch");
-        judge("fastForwardBranch");
-        if (repo.commits.get(sha)?.parent !== repo.head) {
-          return "rejected";
+      postIssueComment: (_number, body) => {
+        calls.push("comments.post");
+        const interleave = repo.interleave;
+        repo.interleave = undefined;
+        interleave?.();
+        repo.interleaveAlways?.();
+        if (repo.failNextPost) {
+          repo.failNextPost = false;
+          throw serverError();
         }
-        repo.head = sha;
-        writes.push(parseScoutStateFile(repo.commits.get(sha)?.content ?? ""));
-        loseResponse("fastForwardBranch");
-        return "updated";
+        const id = postComment(repo, body, repo.nextPostAuthorAssociation);
+        repo.nextPostAuthorAssociation = undefined;
+        if (repo.hideNextPostFor !== undefined) {
+          repo.hidden = { id, remaining: repo.hideNextPostFor };
+          repo.hideNextPostFor = undefined;
+        }
+        writes.push(stateInBody(body));
+        writeIds.push(id);
+        if (repo.loseResponseOfPost) {
+          repo.loseResponseOfPost = false;
+          const afterLostResponse = repo.afterLostResponse;
+          repo.afterLostResponse = undefined;
+          afterLostResponse?.();
+          throw serverError();
+        }
+        return id;
       },
-      isAncestor: ({ ancestor, descendant }) => {
-        calls.push("branch.isAncestor");
-        for (let sha: string | null = descendant; sha !== null;) {
-          if (sha === ancestor) {
-            return true;
-          }
-          sha = repo.commits.get(sha)?.parent ?? null;
+      updateIssueComment: (commentId, body) => {
+        calls.push("comments.update");
+        const written = writeIds.indexOf(commentId);
+        if (written >= 0 && !repo.failNextUpdate) {
+          writes.splice(written, 1);
+          writeIds.splice(written, 1);
         }
-        return false;
+        if (repo.failNextUpdate) {
+          repo.failNextUpdate = false;
+          throw serverError();
+        }
+        const comment = repo.comments.find(({ id }) => id === commentId);
+        if (comment) {
+          comment.body = body;
+        }
       },
     },
     fallow: {
@@ -697,12 +723,14 @@ describe("advancing a run", () => {
   describe("claims", () => {
     const NEWER = "claim-bbbb-2222";
 
-    test("refuses a session whose claim a newer start replaced, creating no commit", () => {
+    test("refuses a session whose claim a newer start replaced, posting no comment", () => {
       const fake = createFakePorts({ state: { [RUN]: { startedAt: NOW, claim: NEWER } } });
+      const before = structuredClone(fake.repo.comments);
       expect(() => advanceRun(fake.ports, options)).toThrow(
         /superseded.*different claim.*Nothing was written/,
       );
-      expect(fake.calls).not.toContain("branch.createCommitWithFile");
+      expect(fake.calls).not.toContain("comments.post");
+      expect(fake.repo.comments).toEqual(before);
       expect(fake.writes).toEqual([]);
     });
 
@@ -714,8 +742,10 @@ describe("advancing a run", () => {
 
     test("refuses a run that was never started", () => {
       const fake = createFakePorts();
+      const before = structuredClone(fake.repo.comments);
       expect(() => advanceRun(fake.ports, options)).toThrow(/superseded/);
-      expect(fake.calls).not.toContain("branch.createBranch");
+      expect(fake.calls).not.toContain("comments.post");
+      expect(fake.repo.comments).toEqual(before);
       expect(fake.writes).toEqual([]);
     });
 
@@ -913,7 +943,7 @@ describe("starting runs", () => {
       alreadyStarted: ["records"],
       startedAt,
     });
-    expect(calls).not.toContain("branch.createCommitWithFile");
+    expect(calls).not.toContain("comments.post");
   });
 
   test("keeps a run in flight when its start predates a stored lastRunAt", () => {
@@ -960,11 +990,13 @@ describe("starting runs", () => {
       Object.values(state).filter((cursor) => cursor.startedAt !== undefined).length;
 
     test("refuses to put more runs in flight than the limit allows, before writing", () => {
-      const { ports, calls } = createFakePorts({ state: inFlightRuns(maxRunsInFlight) });
+      const { ports, calls, repo } = createFakePorts({ state: inFlightRuns(maxRunsInFlight) });
+      const before = structuredClone(repo.comments);
       expect(() => start(ports, ["records"])).toThrow(
         /Refusing to start 1 run\(s\).*already in flight/,
       );
-      expect(calls).not.toContain("branch.createCommitWithFile");
+      expect(calls).not.toContain("comments.post");
+      expect(repo.comments).toEqual(before);
     });
 
     test("two overlapping starts never put more runs in flight than the limit in total", () => {
@@ -1014,7 +1046,7 @@ describe("starting runs", () => {
         [AREA]: { startedAt, claim: "first-0001" },
         records: { startedAt, claim: "second-0001" },
       });
-      expect(first.calls.filter((call) => call === "branch.fastForwardBranch")).toHaveLength(2);
+      expect(first.calls.filter((call) => call === "comments.post")).toHaveLength(2);
       expect(first.pauses).toEqual([1]);
     });
 
@@ -1058,7 +1090,7 @@ describe("starting runs", () => {
       });
     });
 
-    test("retries a bounded number of times, then fails loudly without moving the branch", () => {
+    test("retries a bounded number of times, then fails loudly without writing", () => {
       const repo = createRepo({ state: { "change-batch": batchCursor } });
       const loser = createFakePorts({ repo });
       repo.interleaveAlways = () => competingWrite(repo);
@@ -1068,7 +1100,7 @@ describe("starting runs", () => {
       );
 
       expect(loser.writes).toEqual([]);
-      expect(loser.calls.filter((call) => call === "branch.createCommitWithFile")).toHaveLength(
+      expect(loser.calls.filter((call) => call === "comments.post")).toHaveLength(
         MAX_STATE_WRITE_ATTEMPTS,
       );
       expect(loser.pauses).toEqual([1, 2, 3, 4]);
@@ -1077,31 +1109,28 @@ describe("starting runs", () => {
   });
 
   describe("partial failure", () => {
-    test.each(["createCommitWithFile", "fastForwardBranch"] as const)(
-      "leaves no run claimed when %s fails, so every run is still due and startable",
-      (failing) => {
-        const repo = createRepo({ state: { "change-batch": batchCursor } });
-        const fake = createFakePorts({ repo });
-        repo.failNext = failing;
+    test("leaves no run claimed when the post fails, so every run is still due and startable", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.failNextPost = true;
 
-        expect(() => start(fake.ports, [AREA, "records"])).toThrow(/HTTP 500/);
+      expect(() => start(fake.ports, [AREA, "records"])).toThrow(/HTTP 500/);
 
-        expect(stateOf(repo)).toEqual({ "change-batch": batchCursor });
-        expect(
-          start(createFakePorts({ repo }).ports, [AREA, "records"]).runs.map(({ id }) => id),
-        ).toEqual([AREA, "records"]);
-      },
-    );
+      expect(stateOf(repo)).toEqual({ "change-batch": batchCursor });
+      expect(
+        start(createFakePorts({ repo }).ports, [AREA, "records"]).runs.map(({ id }) => id),
+      ).toEqual([AREA, "records"]);
+    });
 
     test.each([
-      ["fastForwardBranch", { "change-batch": batchCursor }],
-      ["createBranch", undefined],
+      ["a state that was already written", { "change-batch": batchCursor }],
+      ["the first state comment", undefined],
     ] as const)(
-      "returns the claims when %s applies but its response is lost",
-      (operation, initial) => {
+      "returns the claims when the post lands but its response is lost, over %s",
+      (_name, initial) => {
         const repo = createRepo(initial ? { state: initial } : undefined);
         const fake = createFakePorts({ repo });
-        repo.loseResponseOf = operation;
+        repo.loseResponseOfPost = true;
 
         const started = start(fake.ports, [AREA]);
 
@@ -1111,94 +1140,223 @@ describe("starting runs", () => {
       },
     );
 
-    test.each(["fastForwardBranch", "createBranch"] as const)(
-      "returns the claims when %s applies, its response is lost, and another writer builds on it",
-      (operation) => {
-        const repo = createRepo(
-          operation === "fastForwardBranch" ? { state: { "change-batch": batchCursor } } : {},
-        );
-        const fake = createFakePorts({ repo });
-        repo.loseResponseOf = operation;
-        repo.afterLostResponse = () => competingWrite(repo);
+    test("returns the claims when the post lands, its response is lost, and another writer builds on it", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.loseResponseOfPost = true;
+      repo.afterLostResponse = () => competingWrite(repo);
 
-        const started = start(fake.ports, [AREA]);
+      const started = start(fake.ports, [AREA]);
 
-        expect(started.runs.map(({ id }) => id)).toEqual([AREA]);
-        expect(stateOf(repo)[AREA]).toMatchObject({ claim: started.runs[0]?.claim });
-        expect(stateOf(repo).records).toBeDefined();
-      },
-    );
+      expect(started.runs.map(({ id }) => id)).toEqual([AREA]);
+      expect(stateOf(repo)[AREA]).toMatchObject({ claim: started.runs[0]?.claim });
+      expect(stateOf(repo).records).toBeDefined();
+    });
 
-    test("still fails when another writer's unrelated commit is on the branch after a lost request", () => {
+    test("loses, and retries, when the post lands after a rival's but its response is lost", () => {
       const repo = createRepo({ state: { "change-batch": batchCursor } });
       const fake = createFakePorts({ repo });
       repo.interleave = () => competingWrite(repo);
-      repo.failNext = "fastForwardBranch";
+      repo.loseResponseOfPost = true;
 
-      expect(() => start(fake.ports, [AREA])).toThrow(/HTTP 500/);
+      const started = start(fake.ports, [AREA]);
+
+      expect(started.runs.map(({ id }) => id)).toEqual([AREA]);
+      expect(fake.pauses).toEqual([1]);
+      expect(stateOf(repo)[AREA]).toMatchObject({ claim: started.runs[0]?.claim });
+      expect(stateOf(repo).records).toBeDefined();
+    });
+
+    test("still fails when another writer's unrelated write is the head after a failed post", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.interleave = () => competingWrite(repo);
+      repo.failNextPost = true;
+
+      let thrown: unknown;
+      try {
+        start(fake.ports, [AREA]);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown instanceof Error ? thrown.message : "").toMatch(
+        /HTTP 500.*not listed.*whether the write landed is unknown.*Check the state comments/,
+      );
+      expect(thrown instanceof Error ? thrown.cause : undefined).toEqual(serverError());
+      expect(fake.pauses).toEqual([1]);
       expect(stateOf(repo)[AREA]).toBeUndefined();
     });
 
-    test("still fails when the branch did not move to the written commit", () => {
+    test("names the posted comment when the re-list after the read-back fails", () => {
       const repo = createRepo({ state: { "change-batch": batchCursor } });
       const fake = createFakePorts({ repo });
-      repo.failNext = "fastForwardBranch";
-      expect(() => start(fake.ports, [AREA])).toThrow(/HTTP 500/);
-      expect(stateOf(repo)).toEqual({ "change-batch": batchCursor });
-    });
-
-    test.each(["getBranchHead", "isAncestor"] as const)(
-      "reports an unknown outcome with both errors when the write fails and so does reading the branch back with %s",
-      (failing) => {
-        const repo = createRepo({ state: { "change-batch": batchCursor } });
-        const fake = createFakePorts({ repo });
-        const { getBranchHead, isAncestor } = fake.ports.stateBranch;
-        let readBackFails = false;
-
-        const failReadBack = (operation: typeof failing) => {
-          if (readBackFails && operation === failing) {
+      const list = fake.ports.stateComments.listIssueComments;
+      let listings = 0;
+      let armed = false;
+      fake.ports.stateComments.listIssueComments = (number) => {
+        if (armed) {
+          listings += 1;
+          if (listings === 2) {
             throw new Error("gh: Bad Gateway (HTTP 502)");
           }
-        };
-
-        fake.ports.stateBranch.getBranchHead = (branch) => {
-          failReadBack("getBranchHead");
-          return getBranchHead(branch);
-        };
-        fake.ports.stateBranch.isAncestor = (query) => {
-          failReadBack("isAncestor");
-          return isAncestor(query);
-        };
-        repo.interleave = () => {
-          // Another writer moves the branch, so the read-back must ask whether it builds on the write.
-          if (failing === "isAncestor") {
-            competingWrite(repo);
-          }
-          readBackFails = true;
-        };
-        repo.failNext = "fastForwardBranch";
-
-        let thrown: unknown;
-        try {
-          start(fake.ports, [AREA]);
-        } catch (error) {
-          thrown = error;
         }
+        return list(number);
+      };
+      repo.interleave = () => {
+        armed = true;
+      };
+      repo.hideNextPostFor = 1;
 
-        expect(thrown).toBeInstanceOf(AggregateError);
-        expect(thrown instanceof Error ? thrown.message : "").toMatch(
-          /HTTP 500.*HTTP 502.*whether the write landed is unknown/,
-        );
-        expect(thrown instanceof AggregateError ? thrown.errors.length : 0).toBe(2);
-      },
-    );
+      expect(() => start(fake.ports, [AREA])).toThrow(
+        new RegExp(
+          `comment ${commentCount + 1} was posted.*HTTP 502.*whether the write landed is unknown`,
+        ),
+      );
+    });
 
-    test("leaves no claim when creating the branch fails", () => {
-      const repo = createRepo();
+    test("reports an unknown outcome with both errors when the post fails and so does reading the comments back", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
       const fake = createFakePorts({ repo });
-      repo.failNext = "createBranch";
-      expect(() => start(fake.ports, ["records"])).toThrow(/HTTP 500/);
-      expect(repo.head).toBeNull();
+      const list = fake.ports.stateComments.listIssueComments;
+      let readBackFails = false;
+      fake.ports.stateComments.listIssueComments = (number) => {
+        if (readBackFails) {
+          throw new Error("gh: Bad Gateway (HTTP 502)");
+        }
+        return list(number);
+      };
+      repo.interleave = () => {
+        readBackFails = true;
+      };
+      repo.failNextPost = true;
+
+      let thrown: unknown;
+      try {
+        start(fake.ports, [AREA]);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(AggregateError);
+      expect(thrown instanceof Error ? thrown.message : "").toMatch(
+        /HTTP 500.*HTTP 502.*whether the write landed is unknown/,
+      );
+      expect(thrown instanceof AggregateError ? thrown.errors.length : 0).toBe(2);
+    });
+  });
+
+  describe("a write that loses", () => {
+    test("edits its own comment to say it was superseded, so no reader takes it", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const first = createFakePorts({ repo });
+      const second = createFakePorts({ repo });
+      repo.interleave = () => start(second.ports, ["records"], sequentialClaims("second"));
+
+      start(first.ports, [AREA], sequentialClaims("first"));
+
+      expect(first.calls.filter((call) => call === "comments.update")).toHaveLength(1);
+      const superseded = repo.comments.filter((comment) => /Superseded/.test(comment.body));
+      expect(superseded).toHaveLength(1);
+      expect(superseded[0]?.body).not.toContain(MARKER);
+      expect(superseded[0]?.body).toMatch(/Generated by \[Claude Code\]/);
+      expect(first.writes).toHaveLength(1);
+    });
+
+    test("still retries when marking its comment superseded fails, leaving the loser to readers' rule", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const first = createFakePorts({ repo });
+      const second = createFakePorts({ repo });
+      repo.interleave = () => {
+        start(second.ports, ["records"], sequentialClaims("second"));
+        repo.failNextUpdate = true;
+      };
+
+      start(first.ports, [AREA], sequentialClaims("first"));
+
+      expect(first.warnings).toEqual([
+        expect.stringMatching(/could not mark state comment.*HTTP 500/),
+      ]);
+      expect(stateOf(repo)).toMatchObject({
+        [AREA]: { claim: "first-0001" },
+        records: { claim: "second-0001" },
+      });
+    });
+
+    test("is outvoted by the earliest write built on the same head, however late it was posted", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.interleave = () => competingWrite(repo);
+
+      start(fake.ports, [AREA]);
+
+      const parentOf = (comment: FakeComment) =>
+        Number(/"parent":(\d+)/.exec(comment.body)?.[1] ?? Number.NaN);
+
+      // The seed, the rival built on it, the loser built on the seed too, then the retry on the rival.
+      const [seed, rival, loser, retry] = repo.comments;
+      expect(repo.comments).toHaveLength(4);
+      expect(parentOf(rival!)).toBe(seed!.id);
+      expect(loser!.body).toMatch(/Superseded/);
+      expect(parentOf(retry!)).toBe(rival!.id);
+    });
+
+    test("does not count as won when the parent it used is itself an off-chain loser", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const [seed] = repo.comments;
+      const earlier = landState(repo, { "change-batch": batchCursor }, { parent: seed!.id });
+      const off = landState(repo, { "change-batch": batchCursor }, { parent: seed!.id });
+      const fake = createFakePorts({ repo });
+      // The first listing lags: it lacks the earlier sibling, so the writer reads the off-chain one as head.
+      const list = fake.ports.stateComments.listIssueComments;
+      let listings = 0;
+      fake.ports.stateComments.listIssueComments = (number) => {
+        listings += 1;
+        return list(number).filter((comment) => listings > 1 || comment.id !== earlier);
+      };
+      expect(off).toBeGreaterThan(earlier);
+
+      start(fake.ports, [AREA]);
+
+      expect(fake.calls.filter((call) => call === "comments.update")).toHaveLength(1);
+      expect(fake.pauses).toEqual([1]);
+      const head = readStateHead(repo.comments);
+      expect(head?.parent).toBe(earlier);
+      expect(stateOf(repo)).toHaveProperty(AREA);
+    });
+
+    test("fails at once, naming the comment, when its own comment does not read back as a link", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.nextPostAuthorAssociation = "CONTRIBUTOR";
+
+      expect(() => start(fake.ports, [AREA])).toThrow(
+        new RegExp(`State comment ${commentCount + 1} .*CONTRIBUTOR`),
+      );
+      expect(fake.calls.filter((call) => call === "comments.post")).toHaveLength(1);
+      expect(fake.pauses).toEqual([]);
+    });
+
+    test("re-lists once after a pause when the read-back lags behind a post that answered", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.hideNextPostFor = 1;
+
+      start(fake.ports, [AREA]);
+
+      expect(fake.pauses).toEqual([1]);
+      expect(stateOf(repo)).toHaveProperty(AREA);
+    });
+
+    test("fails as unknown, naming the comment, when it is still not listed after the re-list", () => {
+      const repo = createRepo({ state: { "change-batch": batchCursor } });
+      const fake = createFakePorts({ repo });
+      repo.hideNextPostFor = 2;
+
+      expect(() => start(fake.ports, [AREA])).toThrow(
+        new RegExp(`State comment ${commentCount + 1} was posted .* unknown`),
+      );
+      expect(fake.pauses).toEqual([1]);
     });
   });
 });
@@ -1210,7 +1368,7 @@ describe("migrating from the legacy body marker", () => {
     "verification-flakes": { lastPrNumber: 223, lastRunAt: "2026-11-20T00:00:00Z" },
   });
 
-  test("due reads the legacy body while the branch does not exist, seeding records", () => {
+  test("due reads the legacy body while no state comment exists, seeding records", () => {
     const { ports, calls } = createFakePorts({ body: legacyBody });
     ports.git.churnSince = () => [
       { path: "tooling/agents/scout.ts", additions: 9000, deletions: 0 },
@@ -1221,8 +1379,8 @@ describe("migrating from the legacy body marker", () => {
     expect(buildContext(ports, "records")).toMatchObject({ cursor: { lastPrNumber: 223 } });
   });
 
-  test("due stops reading the legacy body once the branch exists", () => {
-    const { ports, calls } = createFakePorts({
+  test("due stops reading the legacy body once a state comment exists", () => {
+    const { ports } = createFakePorts({
       body: legacyBody,
       state: { "change-batch": { lastRunAt: NOW, lastCommitSha: "newbase1234" } },
     });
@@ -1234,19 +1392,18 @@ describe("migrating from the legacy body marker", () => {
       status: "due",
       runs: [{ id: "area:tooling/agents" }],
     });
-    expect(calls).not.toContain("issues.viewIssue");
     expect(buildContext(ports, "change-batch")).toMatchObject({
       cursor: { lastCommitSha: "newbase1234" },
     });
   });
 
-  test("start seeds the first commit from the legacy cursors and creates the branch", () => {
+  test("start seeds the first state comment from the legacy cursors", () => {
     const fake = createFakePorts({ body: legacyBody });
     expect(start(fake.ports, ["change-batch"])).toMatchObject({
       runs: [{ id: "change-batch", claim: "claim-0001" }],
     });
-    expect(fake.calls).toContain("branch.createBranch");
-    expect(fake.calls).not.toContain("branch.fastForwardBranch");
+    expect(fake.repo.comments).toHaveLength(1);
+    expect(fake.repo.comments[0]?.body).toContain('"seq":1,"parent":null');
     expect(fake.state()).toEqual({
       "change-batch": { ...batchCursor, startedAt: NOW, claim: "claim-0001" },
       "area:tooling/agents": { startedAt: STARTED_AT, claim: CLAIM },
@@ -1265,19 +1422,20 @@ describe("migrating from the legacy body marker", () => {
     );
     const { ports, repo } = createFakePorts({ body: stateBody(inFlight) });
     expect(() => start(ports, ["records"])).toThrow(/already in flight/);
-    expect(repo.head).toBeNull();
+    expect(repo.comments).toEqual([]);
   });
 
-  test("later writes read the branch, never the legacy body again", () => {
+  test("later writes read the state comments, never the legacy body again", () => {
     const fake = createFakePorts({ body: legacyBody });
     start(fake.ports, ["change-batch"]);
     const next = createFakePorts({ repo: fake.repo });
+    fake.repo.body = CORRUPT_STATE_BODY;
     advanceRun(next.ports, { runId: "change-batch", commitSha: "HEAD", claim: "claim-0001" });
-    expect(next.calls).not.toContain("issues.viewIssue");
-    expect(next.calls).toContain("branch.fastForwardBranch");
+    expect(fake.repo.comments).toHaveLength(2);
+    expect(next.warnings).toEqual([]);
   });
 
-  test("a first write that loses the branch creation reads the winner's branch, not the body", () => {
+  test("a first write that loses the seeding reads the winner's state, not the body", () => {
     const repo = createRepo({ body: legacyBody });
     const first = createFakePorts({ repo });
     const second = createFakePorts({ repo });
@@ -1285,42 +1443,41 @@ describe("migrating from the legacy body marker", () => {
 
     start(first.ports, ["change-batch"], sequentialClaims("first"));
 
-    expect(first.calls).toContain("branch.createBranch");
-    expect(first.calls).toContain("branch.fastForwardBranch");
+    expect(first.calls.filter((call) => call === "comments.post")).toHaveLength(2);
     expect(stateOf(repo)).toMatchObject({
       records: { lastPrNumber: 223, startedAt: NOW, claim: "second-0001" },
       "change-batch": { startedAt: NOW, claim: "first-0001" },
     });
   });
 
-  test("refuses to start or advance while the legacy marker is corrupt and the branch is missing", () => {
+  test("refuses to start or advance while the legacy marker is corrupt and no state comment exists", () => {
     const fake = createFakePorts({ body: CORRUPT_STATE_BODY });
     expect(() => start(fake.ports, ["records"])).toThrow(/Refusing to start.*corrupt/);
     expect(() =>
       advanceRun(fake.ports, { runId: "records", commitSha: "HEAD", claim: CLAIM }),
     ).toThrow(/Refusing to advance.*corrupt/);
-    expect(fake.repo.head).toBeNull();
+    expect(fake.repo.comments).toEqual([]);
   });
 
-  test("ignores a corrupt legacy marker once the branch exists", () => {
+  test("ignores a corrupt legacy marker once a state comment exists", () => {
     const fake = createFakePorts({ body: CORRUPT_STATE_BODY, state: { records: batchCursor } });
     expect(start(fake.ports, ["records"])).toMatchObject({ runs: [{ id: "records" }] });
     expect(fake.warnings).toEqual([]);
   });
 });
 
-describe("reading the state branch", () => {
-  test("reads one snapshot: the file at the head it read, even if the branch moves meanwhile", () => {
-    const AREA = "area:tooling/agents";
-    const { ports, repo } = createFakePorts({
-      state: { [AREA]: { startedAt: STARTED_AT, claim: CLAIM } },
-    });
-    const readHead = ports.stateBranch.getBranchHead;
-    ports.stateBranch.getBranchHead = (branch) => {
-      const head = readHead(branch);
-      // Another writer finishes the run right after the head was read.
-      landCommit(repo, { [AREA]: batchCursor });
-      return head;
+describe("reading the state comments", () => {
+  const AREA = "area:tooling/agents";
+  const inFlight = { [AREA]: { startedAt: STARTED_AT, claim: CLAIM } };
+
+  test("reads one snapshot: the head it listed, even if another write lands meanwhile", () => {
+    const { ports, repo } = createFakePorts({ state: inFlight });
+    const list = ports.stateComments.listIssueComments;
+    ports.stateComments.listIssueComments = (number) => {
+      const comments = list(number);
+      // Another writer finishes the run right after the comments were listed.
+      landState(repo, { [AREA]: batchCursor });
+      return comments;
     };
 
     // At the head that was read the area is still in flight, so due does not list it.
@@ -1328,18 +1485,98 @@ describe("reading the state branch", () => {
     expect(due.status === "due" ? due.runs.map(({ id }) => id) : []).not.toContain(AREA);
   });
 
-  test("fails loudly on a corrupt state file instead of reading it as empty", () => {
+  test("ignores a trusted, signed comment that only quotes the state prefix in prose", () => {
+    const fake = createFakePorts({ state: inFlight });
+    postComment(
+      fake.repo,
+      "Why did merit-scout-state-v2: stop advancing?\n\n_Generated by [Claude Code](https://claude.ai/code)_",
+    );
+    expect(() => buildDue(fake.ports)).not.toThrow();
+    expect(stateOf(fake.repo)).toEqual(inFlight);
+  });
+
+  test("keeps `-->` in a state value from closing the marker, and reads the value back", () => {
+    const body = formatStateComment({
+      seq: 1,
+      parent: null,
+      state: { note: "a --> b <!-- c" },
+      summary: "x",
+    });
+    expect(body.split("-->")).toHaveLength(2);
+    const repo: FakeRepo = { body: stateBody({}), comments: [] };
+    postComment(repo, body);
+    expect(readStateHead(repo.comments)?.state).toEqual({ note: "a --> b <!-- c" });
+  });
+
+  test("reads only the chain: a comment from an untrusted author or without the footer, and a loser are ignored", () => {
+    const repo = createRepo({ state: inFlight });
+    const [seed] = repo.comments;
+    landState(repo, { [AREA]: batchCursor }, { authorAssociation: "NONE" });
+    postComment(
+      repo,
+      formatStateComment({ seq: 9, parent: seed!.id, state: {}, summary: "x" }).replace(
+        /\n\n_Generated.*$/s,
+        "",
+      ),
+    );
+    postComment(repo, "<!-- merit-scout-state-v2: {broken} -->", "NONE");
+    // A loser: built on the seed, but posted after the winner below.
+    const winner = landState(repo, { ...inFlight, records: batchCursor }, { parent: seed!.id });
+    landState(repo, { [AREA]: batchCursor }, { parent: seed!.id });
+    expect(readStateHead(repo.comments)?.id).toBe(winner);
+    expect(stateOf(repo)).toEqual({ ...inFlight, records: batchCursor });
+
+    const { ports } = createFakePorts({ repo });
+    expect(buildContext(ports, "records")).toMatchObject({ cursor: batchCursor });
+  });
+
+  test("fails loudly on a corrupt winning comment instead of reading it as empty", () => {
     const fake = createFakePorts({ state: {} });
-    fake.repo.commits.set("bad", { content: "{not json", parent: null });
-    fake.repo.head = "bad";
-    expect(() => buildDue(fake.ports)).toThrow(/scout-state\.json.*corrupt.*invalid JSON/);
+    landState(fake.repo, {} as ScoutState);
+    postComment(
+      fake.repo,
+      `<!-- merit-scout-state-v2: ${JSON.stringify({ seq: 3, parent: fake.repo.comments[1]?.id, state: { docs: 1 } })} -->\n\n_Generated by [Claude Code](https://claude.ai/code)_`,
+    );
+    expect(() => buildDue(fake.ports)).toThrow(/State comment \d+ on issue #219 is corrupt.*docs/);
     expect(() => start(fake.ports, ["records"])).toThrow(/corrupt/);
     expect(fake.writes).toEqual([]);
   });
 
-  test("fails loudly when the branch has no state file", () => {
-    const fake = createFakePorts();
-    fake.repo.head = "empty";
-    expect(() => buildDue(fake.ports)).toThrow(/has no scout-state\.json/);
+  test("fails every command on a trusted, signed comment with the prefix whose envelope does not parse", () => {
+    const footer = "\n\n_Generated by [Claude Code](https://claude.ai/code)_";
+    for (const envelope of [
+      "{broken}",
+      JSON.stringify({ seq: "1", parent: null, state: {} }),
+      JSON.stringify({ seq: 1.5, parent: null, state: {} }),
+      JSON.stringify({ seq: 1, parent: "x", state: {} }),
+    ]) {
+      const fake = createFakePorts({ state: inFlight });
+      const bad = postComment(fake.repo, `<!-- merit-scout-state-v2: ${envelope} -->${footer}`);
+      const corrupt = new RegExp(`State comment ${bad} carries`);
+      expect(() => buildDue(fake.ports)).toThrow(corrupt);
+      expect(() => start(fake.ports, ["records"])).toThrow(corrupt);
+      expect(fake.writes).toEqual([]);
+    }
+  });
+
+  test("takes the lowest-id child as the head even when the listing is out of id order", () => {
+    const repo = createRepo({ state: inFlight });
+    const [seed] = repo.comments;
+    const early = landState(repo, { [AREA]: batchCursor }, { parent: seed!.id });
+    const late = landState(repo, { ...inFlight, records: batchCursor }, { parent: seed!.id });
+    repo.comments.reverse();
+    expect(repo.comments.map(({ id }) => id)).toEqual([late, early, seed!.id]);
+
+    expect(readStateHead(repo.comments)?.id).toBe(early);
+    expect(stateOf(repo)).toEqual({ [AREA]: batchCursor });
+    const { ports } = createFakePorts({ repo });
+    expect(buildContext(ports, AREA)).toMatchObject({ cursor: batchCursor });
+  });
+
+  test("reads the state without writing", () => {
+    const { ports, calls } = createFakePorts({ state: inFlight });
+    buildDue(ports);
+    expect(calls).not.toContain("comments.post");
+    expect(calls).not.toContain("comments.update");
   });
 });

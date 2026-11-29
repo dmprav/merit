@@ -1,11 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { isValidRunCursor, readStateFileRecordsLastPrNumber } from "./state-marker.ts";
+import { isValidRunCursor, readRunsRecordsLastPrNumber } from "./state-marker.ts";
 import {
-  formatScoutStateFile,
   nextRunCursor,
   parseScoutState,
-  parseScoutStateFile,
+  parseScoutStateRuns,
   runCursorSchema,
   startedRunCursor,
 } from "./state.ts";
@@ -79,9 +78,7 @@ describe("scout state marker", () => {
     const read = parseScoutState(bodyWith({ "verification-flakes": legacy }));
     const seeded = { records: { lastPrNumber: 223, lastRunAt: "1970-01-01T00:00:00.000Z" } };
     expect(read).toEqual({ kind: "parsed", state: seeded });
-    expect(
-      parseScoutStateFile(formatScoutStateFile(read.kind === "parsed" ? read.state : {})),
-    ).toEqual(seeded);
+    expect(parseScoutStateRuns(read.kind === "parsed" ? read.state : {})).toEqual(seeded);
   });
 
   test("reads a corrupt marker as corrupt, naming the JSON error", () => {
@@ -91,40 +88,23 @@ describe("scout state marker", () => {
   });
 });
 
-describe("scout state file", () => {
-  const runs = {
-    "change-batch": batchCursor,
-    "area:tooling/agents": { startedAt: "2026-11-28T11:00:00Z", claim: "claim-aaaa-1111" },
-    records: { lastPrNumber: 240, lastRunAt: "2026-11-22T00:00:00Z" },
-  };
-
-  test("round-trips the runs through a sorted, versioned file", () => {
-    const text = formatScoutStateFile(runs);
-    expect(text.endsWith("\n")).toBe(true);
-    expect(Object.keys(parseScoutStateFile(text))).toEqual([
-      "area:tooling/agents",
-      "change-batch",
-      "records",
-    ]);
-    expect(JSON.parse(text)).toMatchObject({ version: 1 });
-    expect(parseScoutStateFile(text)).toEqual(runs);
+describe("scout state comment runs", () => {
+  test("reads the runs of a state comment as they are", () => {
+    const runs = {
+      "change-batch": batchCursor,
+      "area:tooling/agents": { startedAt: "2026-11-28T11:00:00Z", claim: "claim-aaaa-1111" },
+      records: { lastPrNumber: 240, lastRunAt: "2026-11-22T00:00:00Z" },
+    };
+    expect(parseScoutStateRuns(runs)).toEqual(runs);
   });
 
   test.each([
-    ["not JSON", "{runs"],
-    ["a list", "[]"],
-    ["another version", JSON.stringify({ version: 2, runs: {} })],
-    ["no runs", JSON.stringify({ version: 1 })],
-    ["a key that is no run id", JSON.stringify({ version: 1, runs: { docs: batchCursor } })],
-    [
-      "an invalid cursor",
-      JSON.stringify({
-        version: 1,
-        runs: { records: { lastPrNumber: -5, lastRunAt: "2026-11-22" } },
-      }),
-    ],
-  ])("refuses a file that is %s instead of reading around it", (_name, text) => {
-    expect(() => parseScoutStateFile(text)).toThrow();
+    ["a list", []],
+    ["a string", "runs"],
+    ["a key that is no run id", { docs: batchCursor }],
+    ["an invalid cursor", { records: { lastPrNumber: -5, lastRunAt: "2026-11-22" } }],
+  ])("refuses runs that are %s instead of reading around them", (_name, runs) => {
+    expect(() => parseScoutStateRuns(runs)).toThrow();
   });
 });
 
@@ -162,33 +142,33 @@ describe("prune's import-free cursor check", () => {
   );
 });
 
-describe("prune's import-free state file check", () => {
+describe("prune's import-free state check", () => {
   const records = { lastPrNumber: 240, lastRunAt: "2026-11-22T00:00:00Z" };
 
-  const file = (runs: unknown) => JSON.stringify({ version: 1, runs });
-
-  const files = [
-    file({ records }),
-    file({ records, "change-batch": batchCursor, "mechanism:audit-trail": areaCursor }),
-    file({ records, "area:docs": 7 }),
-    file({ records, "area:docs": { lastCommitSha: "abcdef12" } }),
-    file({ records, docs: batchCursor }),
-    file({ records, "area:": batchCursor }),
-    file({ records, "verification-flakes": batchCursor }),
-    file([records]),
+  const states: Record<string, unknown>[] = [
+    { records },
+    { records, "change-batch": batchCursor, "mechanism:audit-trail": areaCursor },
+    { records, "area:docs": 7 },
+    { records, "area:docs": { lastCommitSha: "abcdef12" } },
+    { records, docs: batchCursor },
+    { records, "area:": batchCursor },
+    { records, "verification-flakes": batchCursor },
   ];
 
-  test.each(files.map((text) => [text]))("refuses %s exactly when the scout does", (text) => {
-    const scoutReads = (() => {
-      try {
-        parseScoutStateFile(text);
-        return true;
-      } catch {
-        return false;
-      }
-    })();
-    expect(readStateFileRecordsLastPrNumber(text) !== null).toBe(scoutReads);
-  });
+  test.each(states.map((state) => [JSON.stringify(state), state]))(
+    "refuses %s exactly when the scout does",
+    (_name, state) => {
+      const scoutReads = (() => {
+        try {
+          parseScoutStateRuns(state);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      expect(readRunsRecordsLastPrNumber(state) !== null).toBe(scoutReads);
+    },
+  );
 });
 
 describe("next run cursor", () => {

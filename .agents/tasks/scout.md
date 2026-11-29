@@ -9,9 +9,9 @@ Claude Code cloud sessions run it. The issues it files are built by
 A scout session commits nothing but failing-test evidence, never leaves a
 mutation or any other edit in place, and never opens pull requests or deletes
 `verifications/*.md`. Its outputs are issues filed through
-[proposal.ts](../../tooling/agents/proposal.ts), cursor updates on the `scout-state`
-branch through [scout.ts](../../tooling/agents/scout.ts), and one commit per
-failing-test finding on the session's own branch. Start with
+[proposal.ts](../../tooling/agents/proposal.ts), cursor updates in the state comments on issue #219
+through [scout.ts](../../tooling/agents/scout.ts), and one commit per
+failing-test finding on the session's own branch, the `outcome_branch` the check assigned. Start with
 [AGENTS.md](../../AGENTS.md).
 
 The [scheduled check](check.md#scout-check) decides which runs are due and starts one
@@ -25,8 +25,8 @@ You were given one run id and its claim id.
    unless the checkout is clean at `scanTipSha`; run the
    `git switch --detach <scanTipSha>` it names and retry. If the checkout has
    changes, stop and report them without advancing the cursor. Once `context`
-   passes, move onto your session's branch at the same commit with
-   `git switch -C <session branch> <scanTipSha>`, so evidence commits land there
+   passes, move onto your session's assigned branch at the same commit with
+   `git switch -C <session branch> <scanTipSha>` (the `outcome_branch` the check gave it), so evidence commits land there
    and the checkout stays at the scan tip until the first one.
    `context` prints `run`, `scanTipSha`, `cursor`, `commits`, `changedFiles`,
    `matchedMechanisms`, `concerns`, `openIssues`, `wontfixIssues` (with each

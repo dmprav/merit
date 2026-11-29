@@ -12,6 +12,16 @@ Claude Code cloud sessions reject GitHub GraphQL with HTTP 403. Start every sess
 with `create_session` in this session's environment, and pass `source_url`
 `https://github.com/dmprav/merit` on every call (work sessions, takeovers, and scout
 runs alike), because a session does not inherit the repository from the environment.
+Pass `outcome_branch` on every call too, so the session has a branch it may push to:
+
+- a work session for issue `<n>`: `claude/issue-<n>`;
+- a takeover of pull request `<n>`: that pull request's head branch (`headRefName`, which
+  `stale` lists);
+- a scout run: `claude/scout-<run id>-<claim first 8 chars>`, with each `:` and `/` of the
+  run id replaced by `-` (run `area:tooling/agents` with claim `3f9c2a1e-…` gets
+  `claude/scout-area-tooling-agents-3f9c2a1e`).
+
+The session builds on that branch (see its own task document) and pushes only to it.
 
 ## Protocol
 
@@ -123,17 +133,17 @@ The scout audits Merit when enough has changed; see the
 [run protocol](scout.md#run-protocol) a started session follows. This check only
 decides which runs to start.
 
-1. `vpx tooling/agents/scout.ts due`. It reads `origin/main` and the state on the
-   `scout-state` branch, so the checkout need not be at the scan tip.
+1. `vpx tooling/agents/scout.ts due`. It reads `origin/main` and the state in the
+   comments on issue #219, so the checkout need not be at the scan tip.
 2. `{"status": "idle"}`: go on to step 6 of the [protocol](#protocol).
 3. `{"status": "due", "runs": [...]}`: run
    `vpx tooling/agents/scout.ts start --run <id> [--run <id> ...]` for exactly the
-   listed runs. It records each run as in flight in the state on the
-   `scout-state` branch, so the next check does not start it again while its session works, and
+   listed runs. It records each run as in flight in the state comments
+   on issue #219, so the next check does not start it again while its session works, and
    gives each a claim id.
    It prints the runs it started as `{id, claim}` and, as `alreadyStarted`, any it
    found already in flight. Create one cloud session with `create_session` in the
-   same environment for each run in the `runs` it printed and for no other, then
+   same environment, for each run in the `runs` it printed and for no other, then
    go on to step 6 of the [protocol](#protocol); do not audit, file, or advance anything. Each session's prompt is
    `Follow .agents/tasks/scout.md run protocol for run <id> with claim <claim>`,
    carrying that run's id and claim id. If `start` fails, create no
@@ -148,34 +158,49 @@ check. A run is in flight while its cursor holds `startedAt` within
 until its session runs `advance` or the timeout passes, which retries a crashed
 session. Both live in `SCOUT_RUN_POLICY`.
 
-The state is one file, `scout-state.json` (`{ "version": 1, "runs": { "<run id>": cursor } }`),
-committed on the `scout-state` branch, which is never merged. Only
-[scout.ts](../../tooling/agents/scout.ts) writes it, through the GitHub REST Git Data API;
-a session never pushes to the branch with git or edits the file by hand.
+The state is a chain of comments on the pinned state issue, #219. Each comment ends with
+the agent footer, is posted by a trusted author (`OWNER`, `MEMBER`, or `COLLABORATOR`), and
+carries one marker,
+`<!-- merit-scout-state-v2: {"seq": <n>, "parent": <id>, "state": { "<run id>": cursor }} -->`:
+the whole state after the write, the id of the comment it was computed from (`null` for the
+first), and a count. Only [scout.ts](../../tooling/agents/scout.ts) writes it, through issue
+comments, because Claude Code cloud sessions cannot write through the Git Data API (their proxy
+refuses it); a session never posts, edits, or deletes a state comment by hand.
 
-Every change is a compare-and-swap. `start` and `advance` read the branch head, compute the
-new state from that state alone, commit it with the head as its parent, and move the branch
-with a fast-forward-only update. GitHub refuses the update when anyone committed after the
-read, and the command then reads fresh state and computes again, up to
-`MAX_STATE_WRITE_ATTEMPTS` times with a short random pause, before it fails without
-writing. So:
+The current state is the head of the winning chain. The chain starts at the earliest trusted
+comment with `parent: null`, and each next link is the earliest trusted comment whose `parent`
+is the current link. A comment from an untrusted author, without the agent footer, that does not
+parse, or that lost a race (below) is on no chain and is ignored.
+
+Every change is a compare-and-swap, first writer wins, as `take` reserves an issue. `start` and
+`advance` read all the comments, find the head, compute the new state from that state alone, post
+a comment with `seq` one past the head's and `parent` the head's id, then read the comments
+again. The write won if its comment is on the winning chain, found by walking from the first link.
+Otherwise another writer computed from the same head and posted first: the command edits its own
+comment to say it was superseded (best effort, since readers ignore a loser anyway), waits a short
+random pause, and computes again from the new head, up to `MAX_STATE_WRITE_ATTEMPTS` times before
+it fails without writing. A post that fails without an answer counts if its comment is there when
+the comments are read back. So:
 
 - `start` re-checks which runs are in flight, and the `check.maxRunsInFlight` limit, on
-  every attempt, and returns exactly the claims its committed state holds. A write that fails
+  every attempt, and returns exactly the claims its winning state holds. A write that fails
   leaves no run claimed.
 - `advance` re-checks its claim on every attempt and, when the claim changed, fails as
   superseded without writing. A restart replaces a cursor only from the state it read in the
   same compare-and-swap, so it cannot overwrite a baseline an `advance` just wrote.
-- A `scout-state.json` that is missing from the branch or unreadable fails every command
-  until it is restored from an earlier commit of the branch.
+- A trusted, agent-footed comment that carries the `merit-scout-state-v2:` prefix but whose marker
+  does not parse, or a winning comment whose state is unreadable, fails every command until a maintainer edits it
+  to valid cursors or deletes it, which makes the previous link the head.
 
 Overlapping checks are safe: they may start at the same time, and the in-flight limit holds
-across them. You do not need to run one check at a time.
+across them. You do not need to run one check at a time. `due` only reads. State comments
+accumulate with every write. Nothing compacts them yet, so each check lists all of #219's
+comments; rolling over to a new state issue seeded from the head is a follow-up.
 
-Until the branch exists, the state comes from the legacy marker in the body of `#219`
+While no state comment exists, the state comes from the legacy marker in the body of `#219`
 (`<!-- merit-scout-state: ... -->`), including seeding `records` from the old
-`verification-flakes` cursor; the first `start` or `advance` writes that state as the
-branch's first commit, and the marker is never read again. A corrupt legacy marker is
+`verification-flakes` cursor; the first `start` or `advance` posts that state as the
+first state comment, and the marker is never read again. A corrupt legacy marker is
 reported and read as no cursors, and `start` and `advance` refuse to write until it is
 repaired or deleted.
 

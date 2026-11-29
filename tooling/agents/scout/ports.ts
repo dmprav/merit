@@ -2,32 +2,27 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import {
-  createGitHubGitDataClient,
   createGitHubIssueClient,
-  type GitHubGitDataClient,
+  createGitHubRestClient,
   type GitHubIssueClient,
+  type GitHubRestClient,
 } from "../github.ts";
 import { createFallowPort, type FallowPort } from "./fallow-reports.ts";
 import { createGitPort, type GitPort } from "./git.ts";
 
 export type IssuePort = Pick<GitHubIssueClient, "viewIssue" | "listIssues">;
 
-/** The `scout-state` branch: read its head and file, and move it only by fast-forward. */
-export type StateBranchPort = Pick<
-  GitHubGitDataClient,
-  | "getBranchHead"
-  | "readFileAtCommit"
-  | "createCommitWithFile"
-  | "createBranch"
-  | "fastForwardBranch"
-  | "isAncestor"
+/** The comments on the pinned state issue: read them all, post a state comment, and mark a loser. */
+export type StateCommentsPort = Pick<
+  GitHubRestClient,
+  "listIssueComments" | "postIssueComment" | "updateIssueComment"
 >;
 
 /** Everything a scout run reads from or writes to outside its own process. */
 export type ScoutPorts = {
   git: GitPort;
   issues: IssuePort;
-  stateBranch: StateBranchPort;
+  stateComments: StateCommentsPort;
   fallow: FallowPort;
   /** Reads a repository-relative file from the working tree, which a ready run has checked is at the scan tip. */
   readFile: (repoPath: string) => string;
@@ -49,7 +44,7 @@ const sleepWithJitter = (attempt: number): void => {
 export const createScoutPorts = (repoRoot: string): ScoutPorts => ({
   git: createGitPort(repoRoot),
   issues: createGitHubIssueClient({ repoRoot }),
-  stateBranch: createGitHubGitDataClient({ repoRoot }),
+  stateComments: createGitHubRestClient({ repoRoot }),
   fallow: createFallowPort(repoRoot),
   readFile: (repoPath) => readFileSync(resolve(repoRoot, repoPath), "utf8"),
   now: () => new Date(),
