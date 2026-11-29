@@ -278,4 +278,4 @@ Read the [verification guide](../../docs/guides/verification.md) and
     citing the pull requests and the unchecked gap.
 - **Never delete `verifications/*.md`.**
   [prune-verifications.yml](../../.github/workflows/prune-verifications.yml)
-  removes records older than 30 days once `prNumber <= records.lastPrNumber`.
+  opens a weekly PR to remove records at least 7 days old once `prNumber <= records.lastPrNumber`.

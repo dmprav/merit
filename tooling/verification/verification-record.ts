@@ -255,6 +255,11 @@ const GAP_SECTIONS = ["Could not verify", "Did not verify"] as const;
 const CI_DEFERRAL =
   /\b(?:left|leave|leaving|leaves|deferred|defer)\b[^\n]{0,40}?\b(?:to|for)\s+(?:the\s+)?(?:PR\s+|pull request\s+)?CI\b/iu;
 
+// Match affirmative clauses so references to missing coverage or earlier CI runs stay quiet.
+const CI_RUNS_CHECK =
+  /(?:^|[.:;,(] |\band )(?:(?:PR )?CI|the pull request workflow) runs (?!only\b|on\b|in\b|without\b|no\b|just\b)\S/iu;
+const VERIFIED_IN_CI = /(?:^|[.:;,] |\b(?:was|were) )verified in PR CI\b/iu;
+
 const MAX_QUOTE_LENGTH = 80;
 
 /**
@@ -272,7 +277,10 @@ export const findCiDeferrals = (path: string, content: string): string[] => {
           .replace(/\s+/gu, " ")
           .trim(),
       )
-      .filter((entry) => CI_DEFERRAL.test(entry))
+      .filter(
+        (entry) =>
+          CI_DEFERRAL.test(entry) || CI_RUNS_CHECK.test(entry) || VERIFIED_IN_CI.test(entry),
+      )
       .map((entry) => {
         const quote =
           entry.length > MAX_QUOTE_LENGTH ? `${entry.slice(0, MAX_QUOTE_LENGTH - 1)}…` : entry;

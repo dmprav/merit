@@ -211,6 +211,26 @@ describe("verification record", () => {
     expect(findCiDeferrals("verifications/7.md", completeRecord)).toEqual([]);
   });
 
+  test.each([
+    "Full local suite. CI runs the rest.",
+    "The full ready suite. PR CI runs the affected checks.",
+    "Browser and database suites: verified in PR CI rather than locally.",
+    "Full workspace verification. The pull request workflow runs the affected checks.",
+  ])("warns about affirmative CI coverage in a gap: %s", (entry) => {
+    const record = completeRecord.replace("None.", `- ${entry}`);
+    expect(findCiDeferrals("verifications/7.md", record)).toHaveLength(1);
+  });
+
+  test.each([
+    "CI does not run the macOS suite.",
+    "Browser suite: not verified in PR CI.",
+    "The failure has not appeared in the CI runs checked.",
+    "Live sign-in: the pull request workflow runs only offline tests.",
+  ])("preserves genuine gaps that mention CI: %s", (entry) => {
+    const record = completeRecord.replace("None.", `- ${entry}`);
+    expect(findCiDeferrals("verifications/7.md", record)).toEqual([]);
+  });
+
   test("parses NUL-delimited git name-status output, splitting renames", () => {
     expect(
       parseNameStatusZ(

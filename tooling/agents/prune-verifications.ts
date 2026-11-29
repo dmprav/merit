@@ -14,7 +14,7 @@ import {
   SCOUT_STATE_ISSUE_TITLE,
 } from "./scout/state-marker.ts";
 
-export const RETENTION_DAYS = 30;
+export const RETENTION_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const VERIFICATION_FILE_PATTERN = /^verifications\/(\d+)\.md$/;
 

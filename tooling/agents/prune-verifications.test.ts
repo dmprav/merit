@@ -54,7 +54,7 @@ const findNonBuiltinImports = (entry: string) => {
 };
 
 describe("prune-verifications", () => {
-  test("reaches only Node built-ins so the monthly workflow runs without pnpm install", () => {
+  test("reaches only Node built-ins so the pruning workflow runs without pnpm install", () => {
     const { visited, violations } = findNonBuiltinImports(
       fileURLToPath(new URL("./prune-verifications.ts", import.meta.url)),
     );
