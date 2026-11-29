@@ -120,16 +120,18 @@ it("checks focused, disabled, duplicate and timer-based Playwright specs", () =>
 test.only("focused", () => {});
 test.skip("disabled", () => {});
 test.fixme("unfinished", () => {});
+test.skip(() => true, "Disables this project");
 test("duplicate", () => {});
 test("duplicate", async ({ page, isMobile }) => {
   test.skip(isMobile, "Only exercises the desktop layout");
   test.fixme(true, "Always disabled");
+  test.info().fixme(true, "Always disabled");
   await page.waitForTimeout(500);
 });`,
     (path) => {
       const result = run(["lint", "--format", "json", path]);
       const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
-      expect(codes).toContain("merit(no-always-skipped-test)");
+      expect(codes.filter((code) => code === "merit(no-always-skipped-test)")).toHaveLength(3);
       expect(codes.filter((code) => code.startsWith("playwright(")).sort()).toEqual([
         "playwright(no-focused-test)",
         "playwright(no-identical-title)",
