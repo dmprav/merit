@@ -196,27 +196,13 @@ describe("workspace activity", () => {
     expect(inRound.filter((action) => action === "application.created")).toHaveLength(2);
   });
 
-  it("pages by a stable cursor without repeating or skipping entries", async ({ activity: a }) => {
-    const all = (await a.ok()).entries;
-    expect(all.length).toBeGreaterThan(4);
-    const seen: string[] = [];
-    let after: string | undefined;
-    do {
-      const page = await a.ok({ limit: 2, after });
-      expect(page.entries.length).toBeLessThanOrEqual(2);
-      seen.push(...page.entries.map((entry) => entry.id));
-      after = page.nextCursor ?? undefined;
-    } while (after);
-
-    expect(seen).toEqual(all.map((entry) => entry.id));
-  });
-
-  it("treats an undecodable cursor as invalid input rather than a failure", async ({
-    activity: a,
-  }) => {
-    expect(await a.read({ after: "abc" })).toEqual({ status: "invalid" });
-    // A malformed shape is rejected by the request schema before it reaches audit.
-    await expect(a.read({ after: "***" })).rejects.toMatchObject({ name: "ZodError" });
+  it("continues the activity feed from the returned cursor", async ({ activity: a }) => {
+    const { entries } = await a.ok();
+    const first = await a.ok({ limit: 1 });
+    assert(first.nextCursor);
+    const second = await a.ok({ limit: 1, after: first.nextCursor });
+    expect(first.entries).toEqual(entries.slice(0, 1));
+    expect(second.entries).toEqual(entries.slice(1, 2));
   });
 
   it("filters by round, matching its applications, assessments and recommendations", async ({

@@ -41,7 +41,7 @@ it.for(["answers", "evidence"] as const)(
   },
 );
 
-it("prevents an application case from linking another organization's contact", async ({
+it("keeps linked applications and contacts in the same organization", async ({
   database,
   db,
   applications,
@@ -67,6 +67,11 @@ it("prevents an application case from linking another organization's contact", a
     database.client.query("UPDATE application_cases SET contact_id=$1 WHERE id=$2", [
       foreignContact.id,
       address.publicId,
+    ]),
+  ).rejects.toMatchObject({ code: "23503" });
+  await expect(
+    database.client.query("UPDATE contacts SET organization_id = 'birch' WHERE id = $1", [
+      contact.id,
     ]),
   ).rejects.toMatchObject({ code: "23503" });
   expect(

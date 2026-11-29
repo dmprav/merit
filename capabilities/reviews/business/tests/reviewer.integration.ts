@@ -79,6 +79,153 @@ it("refuses new invitations without a qualifying workspace membership and sends 
   }
 });
 
+it("replays an invitation without sending a second message", async ({ reviewerScenario: s }) => {
+  expect(s.messages).toHaveLength(1);
+  expect(s.messages[0]).toMatchObject({
+    kind: "invitation",
+    to: "sam@example.test",
+    url: `https://merit.test/app/alder/work/${s.assignmentId}`,
+  });
+  expect(await s.service.invite(actor, s.invitation)).toMatchObject({
+    status: "ok",
+    value: { id: s.assignmentId },
+  });
+  expect(s.messages).toHaveLength(1);
+});
+
+it("withholds evidence and draft access until the reviewer accepts", async ({
+  reviewerScenario: s,
+}) => {
+  expect(await s.read()).toMatchObject({
+    material: null,
+    draft: null,
+    assessment: null,
+    work: { available: false, reason: "action_unavailable" },
+  });
+});
+
+it("replays a draft save at its original revision", async ({ reviewerScenario: s }) => {
+  await s.respond("accept");
+  const { draft } = await s.read();
+  assert(draft);
+  const input = {
+    assignmentId: s.assignmentId,
+    commandId: randomUUID(),
+    expectedDraftRevision: draft.revision,
+    draft: { ...draft.content, reasoning: "Independent evidence" },
+  };
+  expect(await s.service.saveDraft(sam, input)).toEqual({ status: "ok", value: { revision: 1 } });
+  expect(await s.service.saveDraft(sam, input)).toEqual({ status: "ok", value: { revision: 1 } });
+  expect((await s.read()).draft).toMatchObject({ revision: 1, content: input.draft });
+});
+
+it("preserves the current draft when a stale device tries to overwrite it", async ({
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  const { draft } = await s.read();
+  assert(draft);
+  expect(await s.save("Current reasoning")).toMatchObject({ status: "ok" });
+  expect(
+    await s.service.saveDraft(sam, {
+      assignmentId: s.assignmentId,
+      commandId: randomUUID(),
+      expectedDraftRevision: draft.revision,
+      draft: { ...draft.content, reasoning: "Stale edit" },
+    }),
+  ).toEqual({ status: "conflict" });
+  expect((await s.read()).draft?.content.reasoning).toBe("Current reasoning");
+});
+
+it("keeps private reviewer writing out of manager assignment reads", async ({
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  const reasoning = "Private draft visible only to the reviewer";
+  expect(await s.save(reasoning)).toMatchObject({ status: "ok" });
+  expect(await s.service.read(actor, { assignmentId: s.assignmentId })).toEqual({
+    status: "not_found",
+  });
+  const assignments = await s.service.forApplication(actor, s.address);
+  expect(assignments).toMatchObject({ status: "ok", value: [{ id: s.assignmentId }] });
+  expect(JSON.stringify(assignments)).not.toContain(reasoning);
+});
+
+it("replays a submission without another event or notification", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  expect(await s.save()).toMatchObject({ status: "ok" });
+  const submission = {
+    assignmentId: s.assignmentId,
+    commandId: "AA90F6BE-8026-4489-8EB5-5C05610807DA",
+    expectedDraftRevision: 1,
+  };
+  expect(await s.service.submit(sam, submission)).toEqual({ status: "ok", value: { revision: 2 } });
+  expect(await s.service.submit(sam, submission)).toEqual({ status: "ok", value: { revision: 2 } });
+
+  expect(await recordedEvents(database.client, "target_type = 'assessment'")).toEqual([
+    `assessment.submitted assessment/${s.assignmentId}@1`,
+  ]);
+  expect(s.messages.filter((message) => message.kind === "submission")).toHaveLength(1);
+});
+
+it("attributes a submitted assessment to the reviewer", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.save();
+  expect(await s.submit()).toMatchObject({ status: "ok" });
+  expect(
+    (
+      await database.client.query(
+        "SELECT * FROM audit_events WHERE action = 'assessment.submitted'",
+      )
+    ).rows,
+  ).toMatchObject([
+    {
+      action: "assessment.submitted",
+      organization_id: "alder",
+      actor_user_id: "sam",
+      actor_name: "Sam Morgan",
+      provenance: { interface: "web" },
+      target_type: "assessment",
+      target_id: s.assignmentId,
+      target_revision: 1,
+    },
+  ]);
+});
+
+it("requires an explanation for an amendment and records the new assessment version", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.save();
+  await s.submit();
+
+  const submitted = () =>
+    recordedEvents(database.client, "action IN ('assessment.submitted', 'assessment.amended')");
+
+  expect(await s.save("Amended independent reasoning")).toMatchObject({ status: "ok" });
+  expect(await s.submit()).toEqual({ status: "invalid", error: "submission_incomplete" });
+  expect(await submitted()).toHaveLength(1);
+  expect(await s.save("Amended independent reasoning", "Corrected interpretation")).toMatchObject({
+    status: "ok",
+  });
+  expect(await s.submit()).toMatchObject({ status: "ok" });
+  expect(await submitted()).toEqual(
+    [
+      `assessment.submitted assessment/${s.assignmentId}@1`,
+      `assessment.amended assessment/${s.assignmentId}@2`,
+    ].sort(),
+  );
+  expect((await s.read()).assessment?.versions).toHaveLength(2);
+  expect(s.messages.filter((message) => message.kind === "submission")).toHaveLength(1);
+});
+
 it("rejects a draft amount with more than two decimal places and leaves the draft unchanged", async ({
   reviewerScenario: s,
 }) => {
@@ -745,10 +892,13 @@ it("requires the invited membership even before acceptance", async ({
   database,
   reviewerScenario: s,
 }) => {
+  const other = { userId: "other" };
+  expect(await s.service.read(other, { assignmentId: s.assignmentId })).toEqual({
+    status: "not_found",
+  });
   await database.client.query(
     "INSERT INTO memberships (organization_id, user_id, email, role) VALUES ('alder', 'other', 'sam@example.test', 'reviewer')",
   );
-  const other = { userId: "other" };
   expect(await s.service.list(other, { workspaceSlug: "alder" })).toEqual({
     status: "ok",
     value: [],
