@@ -488,8 +488,6 @@ it("returns the same review freshness as shared web reads without loading histor
 });
 
 it("returns typed error statuses on malformed query inputs", async ({ db }) => {
-  await seedExampleRounds(db);
-
   expect(await listFundingRoundSummaries(db, actor, { workspaceSlug: "BAD SLUG" })).toEqual({
     status: "not_found",
   });
