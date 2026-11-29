@@ -21,10 +21,6 @@ import {
 
 const completeRecord = `# Verification record
 
-## Behavioral decisions
-
-- Retries failed deliveries for 15 minutes before marking them failed.
-
 ## Checks run
 
 - \`vp run test:ci\`: passed.
@@ -121,7 +117,7 @@ describe("verification record", () => {
     const reordered = completeRecord.replace("## Did not verify", "## Lessons");
     expect(checkRecordContent("r.md", reordered)).toEqual([
       expect.stringContaining(
-        'Found: "## Behavioral decisions", "## Checks run", "## Could not verify", "## Lessons"',
+        'Found: "## Checks run", "## Could not verify", "## Lessons", "## Dismissed review findings"',
       ),
     ]);
 
@@ -170,9 +166,7 @@ describe("verification record", () => {
 
   test("extracts visible section bodies and identifies None sections", () => {
     const sections = extractRecordSections(completeRecord);
-    expect(sections.get("Behavioral decisions")).toBe(
-      "- Retries failed deliveries for 15 minutes before marking them failed.",
-    );
+    expect(sections.get("Checks run")).toBe("- `vp run test:ci`: passed.");
     expect(sections.get("Did not verify")).toBe("None.");
 
     expect(isNoneSection(undefined)).toBe(true);
