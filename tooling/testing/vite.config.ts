@@ -1,4 +1,5 @@
 import { defineConfig } from "vite-plus";
+import { configDefaults } from "vite-plus/test/config";
 
 import { componentTestTimeout } from "./component-tests";
 
@@ -24,7 +25,8 @@ export default defineConfig({
         test: {
           name: "node",
           environment: "node",
-          include: ["*.test.ts"],
+          include: ["**/*.test.ts"],
+          exclude: [...configDefaults.exclude, "ui/**"],
         },
       },
       {

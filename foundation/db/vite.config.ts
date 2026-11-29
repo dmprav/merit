@@ -9,5 +9,5 @@ export default defineConfig({
       "db:check": { command: "drizzle-kit check", cache: false },
     },
   },
-  test: { allowOnly: false, include: ["src/**/*.test.ts", "tests/**/*.test.ts"] },
+  test: { allowOnly: false, include: ["{src,tests}/**/*.test.ts"] },
 });

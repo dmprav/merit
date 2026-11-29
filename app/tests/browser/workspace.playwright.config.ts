@@ -12,18 +12,8 @@ import { workspaceOrigin, workspacePort } from "./ports.ts";
 const host = fileURLToPath(new URL("../..", import.meta.url));
 
 export default defineConfig(browserConfig, {
-  testMatch: [
-    "round-preparation.spec.ts",
-    "workspace.spec.ts",
-    "navigation.spec.ts",
-    "provisioning.spec.ts",
-    "devtools.spec.ts",
-    "team.spec.ts",
-    "application-intake.spec.ts",
-    "application-pdfs.spec.ts",
-    "reviews.spec.ts",
-    "reviewer.spec.ts",
-  ],
+  testMatch: "**/*.spec.ts",
+  testIgnore: "**/application.spec.ts",
   outputDir: join(tmpdir(), `merit-workspace-browser-results-${workspacePort}`),
   timeout: 60_000,
   // Each test resets the isolated database used by the shared host.

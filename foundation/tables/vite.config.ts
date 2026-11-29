@@ -11,7 +11,7 @@ export default defineConfig({
     allowOnly: false,
     environment: "jsdom",
     testTimeout: componentTestTimeout,
-    include: ["tests/**/*.test.tsx"],
+    include: ["{src,tests}/**/*.test.{ts,tsx}"],
     setupFiles: ["./tests/setup.ts"],
   },
 });

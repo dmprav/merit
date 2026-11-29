@@ -20,7 +20,7 @@ export default defineConfig({
           name: "browser",
           environment: "jsdom",
           testTimeout: componentTestTimeout,
-          include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+          include: ["{src,tests}/**/*.test.{ts,tsx}"],
           exclude: policyTests,
           setupFiles: ["./tests/setup.ts"],
         },

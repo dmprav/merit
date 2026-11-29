@@ -44,7 +44,7 @@ export const webTestConfig = ({
             environment: "jsdom",
             testTimeout: componentTestTimeout,
             environmentOptions: { jsdom: { url: "http://localhost:3000/" } },
-            include: ["src/**/*.test.tsx"],
+            include: ["{src,tests}/**/*.test.tsx"],
             setupFiles: [workspaceUiSetup],
             env: { VITE_CLERK_PUBLISHABLE_KEY: "" },
           },

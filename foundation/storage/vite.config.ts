@@ -13,7 +13,7 @@ export default defineConfig({
   },
   test: {
     allowOnly: false,
-    include: ["src/**/*.test.ts"],
+    include: ["{src,tests}/**/*.test.ts"],
     coverage: {
       ...coverageDefaults,
       include: ["src/**/*.ts"],

@@ -7,7 +7,7 @@ export default defineConfig({
       "tests/**/*.integration.ts",
       "../capabilities/*/business/tests/**/*.integration.ts",
       "../capabilities/access/tests/**/*.integration.ts",
-      "../foundation/auth/tests/**/*.integration.ts",
+      "../foundation/*/tests/**/*.integration.ts",
       "../tooling/testing/database/**/*.integration.ts",
     ],
     testTimeout: 10000,
