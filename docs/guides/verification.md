@@ -197,6 +197,8 @@ state transitions, permission rules, and tradeoffs you chose belong in the pull
 request description, which reviewers read and the squash commit keeps. A check you left to CI is not a
 gap: CI reports its result, and listing it hides the checks nobody ran. The
 `verification-record` job warns about gap entries that leave a check to CI.
+Omit the expected host refusal from `Could not verify` when the pinned container
+run or the PR’s CI job covers the same `visual.spec.ts` check.
 Record facts about this change in the past tense. Future work becomes a
 [follow-up issue](development.md#file-follow-ups-as-issues) linked from the pull
 request's **Follow-ups**, or a guide change.
@@ -214,9 +216,9 @@ not remain.
 The `records` run of the
 [maintenance scout](../../.agents/tasks/scout.md#verification) reads new records
 once enough have accumulated and proposes fixes for recurring blockers or
-dismissals; a monthly
+dismissals. A weekly
 [pruning workflow](../../.github/workflows/prune-verifications.yml) removes
-scouted records older than 30 days.
+scouted records whose last change is at least 7 days old.
 
 ## Security checks
 

@@ -255,6 +255,26 @@ const GAP_SECTIONS = ["Could not verify", "Did not verify"] as const;
 const CI_DEFERRAL =
   /\b(?:left|leave|leaving|leaves|deferred|defer)\b[^\n]{0,40}?\b(?:to|for)\s+(?:the\s+)?(?:PR\s+|pull request\s+)?CI\b/iu;
 
+const VERIFIED_IN_CI = /(?:^|[.:;,] |\b(?:was|were) )verified in PR CI\b/iu;
+const CI_RUNS_CLAUSE =
+  /(?:^|[.:;,] |\b(?:and|because|since) )(?:(?:PR )?CI|the pull request workflow) runs (.+?)(?=[.!?](?:\s|$)|$)/giu;
+const CHECK_REFERENCE =
+  /^(?:`|(?:it|them|the|this|these|those)\b|(?:[\w-]+ )*(?:tests?|checks?|suites?)\b)/iu;
+const COVERAGE_LIMIT =
+  /\b(?:only|just|no|not|never|neither|none|nothing|zero|0|except|excluding|without|unless|but)\b/iu;
+
+const mentionsCiCoverage = (entry: string): boolean => {
+  if (CI_DEFERRAL.test(entry) || VERIFIED_IN_CI.test(entry)) {
+    return true;
+  }
+  for (const [, coverage] of entry.matchAll(CI_RUNS_CLAUSE)) {
+    if (coverage && CHECK_REFERENCE.test(coverage) && !COVERAGE_LIMIT.test(coverage)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 const MAX_QUOTE_LENGTH = 80;
 
 /**
@@ -272,7 +292,7 @@ export const findCiDeferrals = (path: string, content: string): string[] => {
           .replace(/\s+/gu, " ")
           .trim(),
       )
-      .filter((entry) => CI_DEFERRAL.test(entry))
+      .filter(mentionsCiCoverage)
       .map((entry) => {
         const quote =
           entry.length > MAX_QUOTE_LENGTH ? `${entry.slice(0, MAX_QUOTE_LENGTH - 1)}…` : entry;

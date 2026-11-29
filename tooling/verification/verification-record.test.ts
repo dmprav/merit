@@ -211,6 +211,42 @@ describe("verification record", () => {
     expect(findCiDeferrals("verifications/7.md", completeRecord)).toEqual([]);
   });
 
+  test.each([
+    "Full local suite. CI runs the rest.",
+    "Local smoke suite unavailable. CI runs smoke tests.",
+    "PR CI runs all integration tests.",
+    "PR CI runs all lint checks.",
+    "Browser checks are covered because PR CI runs all browser tests.",
+    "The pull request workflow runs type checks.",
+    "Skipped the other shards locally. CI runs them.",
+    "The commit hook failed locally. CI runs `architecture` on a built tree.",
+    "The full ready suite. PR CI runs the affected checks.",
+    "Browser and database suites: verified in PR CI rather than locally.",
+    "Full workspace verification. The pull request workflow runs the affected checks.",
+  ])("warns about affirmative CI coverage in a gap: %s", (entry) => {
+    const record = completeRecord.replace("None.", `- ${entry}`);
+    expect(findCiDeferrals("verifications/7.md", record)).toHaveLength(1);
+  });
+
+  test.each([
+    "CI does not run the macOS suite.",
+    "Unknown whether CI runs all browser tests.",
+    "macOS suite: CI runs neither macOS nor Windows checks.",
+    "PR CI runs none of the required integration tests.",
+    "PR CI runs zero integration tests.",
+    "Browser tests: CI runs all tests except browser tests.",
+    "The network suite: CI runs the integration tests, excluding network tests.",
+    "Live suite: PR CI runs all but the credentialed checks.",
+    "Cross-browser coverage: CI runs 0 of these tests.",
+    "External providers: CI runs nothing against live services.",
+    "Browser suite: not verified in PR CI.",
+    "The failure has not appeared in the CI runs checked.",
+    "Live sign-in: the pull request workflow runs only offline tests.",
+  ])("preserves genuine gaps that mention CI: %s", (entry) => {
+    const record = completeRecord.replace("None.", `- ${entry}`);
+    expect(findCiDeferrals("verifications/7.md", record)).toEqual([]);
+  });
+
   test("parses NUL-delimited git name-status output, splitting renames", () => {
     expect(
       parseNameStatusZ(
