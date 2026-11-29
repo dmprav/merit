@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { administrationLevels, membershipRoles } from "@merit/access";
 import { cursorPage } from "@merit/ai/contracts";
 import { teamPageInput, workspacePageInput, workspaceSlugSchema } from "@merit/organizations/api";
 
@@ -9,8 +10,8 @@ const subjectSchema = z.object({
   userId: z.string(),
   organizationId: z.string(),
   active: z.boolean(),
-  administration: z.enum(["none", "administrator", "owner"]),
-  role: z.enum(["member", "program_manager", "reviewer", "committee_reader"]),
+  administration: z.enum(administrationLevels),
+  role: z.enum(membershipRoles),
 });
 export const memberPageSchema = z.object({
   status: z.literal("ok"),
@@ -34,8 +35,8 @@ export const workspaceListSchema = z.object({
       slug: workspaceSlugSchema,
       kind: z.enum(["standard", "demo"]),
       demoExpiresAt: z.iso.datetime().nullable(),
-      role: z.enum(["member", "program_manager", "reviewer", "committee_reader"]),
-      administration: z.enum(["none", "administrator", "owner"]),
+      role: z.enum(membershipRoles),
+      administration: z.enum(administrationLevels),
       canWorkOnGrants: z.boolean(),
       canViewTeam: z.boolean(),
       url: z.url(),

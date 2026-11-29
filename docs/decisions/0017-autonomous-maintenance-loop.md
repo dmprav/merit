@@ -1,9 +1,12 @@
 # Review agent maintenance work after it is built
 
-Accepted 28 November 2026. Replaces the scheduled
-[maintenance scout](../../.agents/tasks/scout.md) and
-[queue worker](../../.agents/tasks/queue-worker.md), which are paused until the
-new loop ships.
+Accepted 28 November 2026. Replaces the earlier scheduled scout and queue
+worker with a [check](../../.agents/tasks/check.md) that starts the
+[maintenance scout](../../.agents/tasks/scout.md) and one
+[work session](../../.agents/tasks/work-session.md) per issue. The check and
+sessions are implemented; running the check hourly is pending until the
+maintainer creates its scheduled task, and until then it runs only when started
+by hand.
 
 Agents find maintenance work, prove it, build it, and carry each pull request to
 merge. The maintainer reviews finished pull requests, not proposals. Only Claude
@@ -23,7 +26,8 @@ added claims, leases, and REST workarounds that produced defects of their own.
 
 ## Review the result, not the proposal
 
-Agent work goes straight from evidence to a draft pull request. The maintainer's
+Agent work goes straight from evidence to a pull request, opened ready for review
+because REST cannot mark a draft ready; its verification record follows in the next push. The maintainer's
 review moves to the diff, the Review Packet, and its screenshots. Pull requests
 carry `agent:skim` when they change only docs, or only tests in one slice, without
 touching protected paths or extending a mechanism; everything else carries
@@ -32,7 +36,16 @@ in a disposable container changes nothing. A pull request that touches one is
 always `agent:read` and never merges automatically. Applied SQL migrations stay
 off-limits.
 
-During the pilot the maintainer merges every agent pull request. Tier 1 merges
+During the pilot the maintainer merges every agent pull request. The authoring
+session applies `agent:read` itself, so the label is a review-effort hint, not
+proof of maintainer review; that is safe only because the maintainer merges every
+pull request. The agent policy runs in its own `agent-policy` check on every head commit and on
+every label change; `verify` also runs it on each push, in its `verification-record`
+job, and keeps the result of its last full run, so after correcting a label on a pull
+request whose `verify` failed on the label, re-run its failed `verify` jobs. Before
+Tier 1 merges automatically, a GitHub branch rule must require maintainer review of
+changes to protected paths and require both `verify` and `agent-policy` to pass on
+the head commit. Tier 1 merges
 automatically once at least 90% of ten or more `agent:skim` pull requests merged
 without a maintainer change, and none needed a revert or a fix.
 
@@ -56,8 +69,8 @@ automatic merging will raise the rate further.
 ## One queue, one session per issue
 
 Issues are the only work queue: scout findings, follow-ups that work sessions
-file, and maintainer issues labelled `agent:ready`. One dispatcher starts one
-cloud session per issue. That session builds through
+file, and maintainer issues labelled `agent:ready`. One dispatcher, the
+check, starts one cloud session per issue. That session builds through
 [implement-proposal](../../.agents/skills/implement-proposal/SKILL.md) with a
 fresh builder and a fresh reviewer, opens the pull request, and handles its CI
 and review activity until it merges, closes, or escalates. The scout and the

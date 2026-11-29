@@ -5,9 +5,16 @@ import {
   type Subject,
   type Resource,
   type OrganizationSubject,
+  type TeamAccess,
 } from "./policies";
 
-export type { AccessAction, OrganizationSubject } from "./policies";
+export {
+  administrationLevels,
+  membershipRoles,
+  teamAdministrationLevels,
+  teamRoles,
+} from "./policies";
+export type { AccessAction, OrganizationSubject, TeamAccess } from "./policies";
 
 /** Missing required facts deny access. Browser decisions guide UI; servers recheck current facts. */
 export const permits = (
@@ -55,11 +62,6 @@ type Member = Pick<OrganizationSubject, "userId" | "organizationId" | "administr
 
 type Access = Pick<OrganizationSubject, "administration" | "role">;
 
-type TeamAccess = {
-  administration: "none" | "administrator";
-  role: OrganizationSubject["role"];
-};
-
 export const memberActions = (actor: OrganizationSubject, target: Member) => ({
   canEdit: permits(actor, "manage_members", target),
   canRemove: permits(actor, "remove_member", target),
@@ -74,7 +76,8 @@ type MemberAccess =
 export const evaluateMemberAccess = (
   actor: OrganizationSubject,
   target: Member,
-  change: TeamAccess | null,
+  // Team can also keep a role it cannot grant, such as committee readership.
+  change: (Pick<TeamAccess, "administration"> & Pick<OrganizationSubject, "role">) | null,
 ): MemberAccess => {
   const allowed = memberActions(actor, target);
   if (!allowed.canEdit) {

@@ -13,6 +13,7 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 
+import { administrationLevels, membershipRoles } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
 import { nonNegativeCheck } from "@merit/db/schema";
 
@@ -47,12 +48,8 @@ export const memberships = pgTable(
     email: text(),
     organizationId: text("organization_id").notNull(),
     userId: text("user_id").notNull(),
-    role: text({
-      enum: ["member", "program_manager", "reviewer", "committee_reader"],
-    }).notNull(),
-    administration: text({ enum: ["none", "administrator", "owner"] })
-      .notNull()
-      .default("none"),
+    role: text({ enum: membershipRoles }).notNull(),
+    administration: text({ enum: administrationLevels }).notNull().default("none"),
     version: integer().notNull().default(0),
   },
   (table) => [

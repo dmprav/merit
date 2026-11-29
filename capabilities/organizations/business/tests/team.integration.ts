@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { assert, beforeAll, afterAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { TeamAccess } from "@merit/access";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
 import { migrate } from "@merit/db/migrate";
 import type { InvitationMessage } from "@merit/organizations/api";
@@ -71,8 +72,8 @@ const memberRequest = async (name: string) => {
 
 const invite = async (
   name: string,
-  administration: "none" | "administrator" = "none",
-  role: "member" | "program_manager" | "reviewer" = "program_manager",
+  administration: TeamAccess["administration"] = "none",
+  role: TeamAccess["role"] = "program_manager",
   issuer = "owner",
 ) => {
   const requestId = randomUUID();
@@ -94,8 +95,8 @@ const invite = async (
 
 const join = async (
   name: string,
-  administration: "none" | "administrator" = "none",
-  role: "member" | "program_manager" | "reviewer" = "program_manager",
+  administration: TeamAccess["administration"] = "none",
+  role: TeamAccess["role"] = "program_manager",
 ) => {
   const invitation = await invite(name, administration, role);
 

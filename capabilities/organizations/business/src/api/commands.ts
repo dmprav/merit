@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { membershipRoles, teamAdministrationLevels, teamRoles } from "@merit/access";
+
 import { workspaceSlugSchema, organizationIdInput, teamInput } from "./identifiers";
 
 export const organizationName = z.string().trim().min(1).max(160);
@@ -30,8 +32,8 @@ export const suggestSlug = (name: string) =>
     .replace(/-$/, "");
 
 export const teamAccess = z.object({
-  administration: z.enum(["none", "administrator"]),
-  role: z.enum(["member", "program_manager", "reviewer"]),
+  administration: z.enum(teamAdministrationLevels),
+  role: z.enum(teamRoles),
 });
 
 export const inviteMemberInput = teamInput
@@ -54,9 +56,7 @@ export const memberInput = teamInput.extend({
 });
 
 /** Team access plus roles a member can keep but Team cannot newly grant. */
-export const memberAccess = teamAccess.extend({
-  role: z.enum([...teamAccess.shape.role.options, "committee_reader"]),
-});
+export const memberAccess = teamAccess.extend({ role: z.enum(membershipRoles) });
 
 export const changeMemberInput = memberInput.extend(memberAccess.shape);
 

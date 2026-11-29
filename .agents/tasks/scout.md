@@ -3,7 +3,8 @@
 Audits Merit when enough has changed, proves each finding with something it ran,
 and files it as an issue a work session can build from. Part of the loop in
 [decision 0017](../../docs/decisions/0017-autonomous-maintenance-loop.md); only
-Claude Code cloud sessions run it.
+Claude Code cloud sessions run it. The issues it files are built by
+[work sessions](work-session.md).
 
 A scout session commits nothing but failing-test evidence, never leaves a
 mutation or any other edit in place, and never opens pull requests or deletes
@@ -13,82 +14,8 @@ branch through [scout.ts](../../tooling/agents/scout.ts), and one commit per
 failing-test finding on the session's own branch. Start with
 [AGENTS.md](../../AGENTS.md).
 
-## Check protocol
-
-A scheduled task runs the check; it audits nothing itself.
-
-1. `git fetch origin main`.
-2. `vpx tooling/agents/scout.ts due`. It reads `origin/main` and the state on the
-   `scout-state` branch, so the checkout need not be at the scan tip.
-3. `{"status": "idle"}`: exit.
-4. `{"status": "due", "runs": [...]}`: run
-   `vpx tooling/agents/scout.ts start --run <id> [--run <id> ...]` for exactly the
-   listed runs. It records each run as in flight in the state on the
-   `scout-state` branch, so the next check does not start it again while its session works, and
-   gives each a claim id.
-   It prints the runs it started as `{id, claim}` and, as `alreadyStarted`, any it
-   found already in flight. Create one cloud session with `create_session` in the
-   same environment for each run in the `runs` it printed and for no other, then
-   exit; do not audit, file, or advance anything. Each session's prompt is
-   `Follow .agents/tasks/scout.md run protocol for run <id> with claim <claim>`,
-   carrying that run's id and claim id. If `start` fails, exit without creating any
-   session. A run whose session could not be created stays in flight until
-   `check.startedRunTimeoutHours` pass, then is due again.
-
-`check.maxRunsInFlight` limits how many runs are in flight at once: `due` lists
-the due runs that fit under it, counting runs already started, and `start` refuses
-to exceed it. When more are due, `deferred` counts the rest; they wait for a later
-check. A run is in flight while its cursor holds `startedAt` within
-`check.startedRunTimeoutHours`, whatever `lastRunAt` says; `due` does not list it
-until its session runs `advance` or the timeout passes, which retries a crashed
-session. Both live in `SCOUT_RUN_POLICY`.
-
-The state is one file, `scout-state.json` (`{ "version": 1, "runs": { "<run id>": cursor } }`),
-committed on the `scout-state` branch, which is never merged. Only
-[scout.ts](../../tooling/agents/scout.ts) writes it, through the GitHub REST Git Data API;
-a session never pushes to the branch with git or edits the file by hand.
-
-Every change is a compare-and-swap. `start` and `advance` read the branch head, compute the
-new state from that state alone, commit it with the head as its parent, and move the branch
-with a fast-forward-only update. GitHub refuses the update when anyone committed after the
-read, and the command then reads fresh state and computes again, up to
-`MAX_STATE_WRITE_ATTEMPTS` times with a short random pause, before it fails without
-writing. So:
-
-- `start` re-checks which runs are in flight, and the `check.maxRunsInFlight` limit, on
-  every attempt, and returns exactly the claims its committed state holds. A write that fails
-  leaves no run claimed.
-- `advance` re-checks its claim on every attempt and, when the claim changed, fails as
-  superseded without writing. A restart replaces a cursor only from the state it read in the
-  same compare-and-swap, so it cannot overwrite a baseline an `advance` just wrote.
-- A `scout-state.json` that is missing from the branch or unreadable fails every command
-  until it is restored from an earlier commit of the branch.
-
-Overlapping checks are safe: they may start at the same time, and the in-flight limit holds
-across them. You do not need to run one check at a time.
-
-Until the branch exists, the state comes from the legacy marker in the body of `#219`
-(`<!-- merit-scout-state: ... -->`), including seeding `records` from the old
-`verification-flakes` cursor; the first `start` or `advance` writes that state as the
-branch's first commit, and the marker is never read again. A corrupt legacy marker is
-reported and read as no cursors, and `start` and `advance` refuse to write until it is
-repaired or deleted.
-
-`due` lists the runs in descending `metric / threshold`. Each kind has one
-threshold, tuned in `SCOUT_RUN_POLICY` in
-[runs.ts](../../tooling/agents/scout/runs.ts); this table does not restate the values.
-
-| Run kind       | Id                         | Due when                                                                     |
-| -------------- | -------------------------- | ---------------------------------------------------------------------------- |
-| `change-batch` | `change-batch`             | `changeBatch.minCommits` commits merged since its cursor                     |
-| `area`         | `area:<area>`              | `area.minChangedLines` changed lines in the area since its cursor            |
-| `mechanism`    | `mechanism:<mechanism id>` | `mechanism.minCommits` commits since its cursor touched its contract/adapter |
-| `records`      | `records`                  | `records.minRecords` `verifications/<n>.md` files newer than `lastPrNumber`  |
-
-An area is a path's first two segments under `capabilities/`, `foundation/`,
-`interfaces/`, and `tooling/`, else its first segment. Lockfiles, snapshots, images,
-migration metadata, and `verifications/**` do not count as churn. A run never
-audited measures from seven days ago.
+The [scheduled check](check.md#scout-check) decides which runs are due and starts one
+session for each; this document is what that session follows.
 
 ## Run protocol
 
