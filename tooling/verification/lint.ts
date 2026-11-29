@@ -22,7 +22,10 @@ export const lint = defineConfig({
     categories: { correctness: "error" },
     jsPlugins: [
       { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
-      { name: "playwright", specifier: "eslint-plugin-playwright" },
+      {
+        name: "playwright",
+        specifier: fileURLToPath(import.meta.resolve("eslint-plugin-playwright")),
+      },
       {
         name: "merit",
         specifier: fileURLToPath(new URL("./lint-suppressions.ts", import.meta.url)),
