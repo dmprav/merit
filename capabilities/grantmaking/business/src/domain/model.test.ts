@@ -3,6 +3,13 @@ import { expect, it } from "vite-plus/test";
 import { makeApplication, makeRound } from "../../tests/fixtures";
 import { fundingRoundOverviewSchema } from "./model";
 
+it("requires a review state for every application in a round overview", () => {
+  const application = { ...makeApplication(), reviews: undefined };
+  expect(
+    fundingRoundOverviewSchema.safeParse({ ...makeRound(), applications: [application] }).success,
+  ).toBe(false);
+});
+
 it("accepts an application without a manager recommendation", () => {
   const round = makeRound({ applications: [makeApplication({ managerRecommendation: null })] });
 
