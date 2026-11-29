@@ -13,6 +13,7 @@ import { createQueryClient } from "@merit/query";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 import { makeAssessment } from "@merit/reviews/testing/fixtures";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import type { ManagerReviewerData } from "../../contracts/reviewer";
@@ -71,12 +72,6 @@ afterEach(() => {
   sessionStorage.clear();
   vi.useRealTimers();
 });
-
-/** Waits out the quiet retries a failed refresh makes before it is reported. */
-const afterQuietRetries = () =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
 
 const savedRefreshFailure = "Saved, but the latest reviews could not be loaded.";
 
@@ -519,8 +514,9 @@ it("keeps a committed correction distinct from a failed refresh", async () => {
   await user.click(form.getByRole("button", { name: "Save assessment" }));
 
   await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
-  await afterQuietRetries();
-  expect(screen.getByRole("alertdialog", { name: savedRefreshFailure })).toBeVisible();
+  expect(
+    await waitForWithTimers(() => screen.getByRole("alertdialog", { name: savedRefreshFailure })),
+  ).toBeVisible();
   await waitFor(async () =>
     expect(await readDraftStorage("dana", "reviews")).not.toHaveProperty(draftKey),
   );
@@ -551,8 +547,9 @@ it.each(["cancel", "follow_up"] as const)(
     );
 
     await waitFor(() => expect(data.save).toHaveBeenCalledTimes(1));
-    await afterQuietRetries();
-    const failure = await screen.findByRole("alertdialog", { name: savedRefreshFailure });
+    const failure = await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", { name: savedRefreshFailure }),
+    );
 
     // An explicit retry reports its failure at once.
     await user.click(within(failure).getByRole("button", { name: "Refresh" }));
@@ -612,9 +609,10 @@ it("reports a failed conflict refresh without claiming the correction was saved"
   await user.click(form.getByRole("button", { name: "Save assessment" }));
 
   expect(form.getByRole("alert")).toHaveTextContent("The saved work changed.");
-  await afterQuietRetries();
   expect(
-    screen.getByRole("alertdialog", { name: "The latest reviews could not be loaded." }),
+    await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", { name: "The latest reviews could not be loaded." }),
+    ),
   ).toBeVisible();
   expect(screen.queryByText(/Saved, but/)).not.toBeInTheDocument();
   expect(await readDraftStorage("dana", "reviews")).toHaveProperty(draftKey);

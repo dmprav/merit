@@ -8,6 +8,7 @@ import type { ContactsSource } from "@merit/contacts-web/contracts";
 import { ContactDrafts } from "@merit/contacts-web/drafts";
 import { ContactsProvider } from "@merit/contacts-web/provider";
 import { createQueryClient } from "@merit/query";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import type { ApplicationContactData } from "../../contracts/intake";
@@ -123,12 +124,6 @@ const useRetryTimers = () =>
 
 const offline = () => Promise.reject(new Error("Offline"));
 
-/** Lets a failed refresh exhaust its quiet retries so the failure is reported. */
-const exhaustQuietRetries = () =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
-
 const savedWarning = "Saved, but the latest application could not be loaded.";
 const readWarning = "The latest application could not be loaded.";
 
@@ -159,15 +154,14 @@ it.each([false, true])(
     useRetryTimers();
     const { data, user } = setup();
     await user.click(screen.getByRole("button", { name: "Edit application details" }));
-    data.refresh.mockImplementationOnce(offline);
-    data.refresh.mockImplementationOnce(offline);
-    data.refresh.mockImplementationOnce(offline);
+    data.refresh.mockImplementation(offline);
     await user.click(screen.getByRole("button", { name: "Change contact" }));
     await user.click(await screen.findByRole("option", { name: /Sam Morgan/ }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await exhaustQuietRetries();
-    const warning = await screen.findByRole("alertdialog", { name: savedWarning });
+    const warning = await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", { name: savedWarning }),
+    );
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
 
     if (reopen) {
@@ -175,10 +169,11 @@ it.each([false, true])(
       expect(screen.getByRole("alertdialog", { name: savedWarning })).toBe(warning);
     }
 
+    data.refresh.mockClear().mockResolvedValue(undefined);
     await user.click(within(warning).getByRole("button", { name: "Refresh" }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(data.refresh).toHaveBeenCalledTimes(4);
+    expect(data.refresh).toHaveBeenCalledOnce();
     expect(data.refreshCurrent).not.toHaveBeenCalled();
     expect(data.selectContact).toHaveBeenCalledExactlyOnceWith("sam", 3);
 
@@ -245,9 +240,7 @@ it("keeps a conflicting assignment distinct from a failed read and disables acti
   const { data, user } = setup();
   await user.click(screen.getByRole("button", { name: "Edit application details" }));
   data.selectContact.mockResolvedValueOnce({ status: "conflict" });
-  data.refreshCurrent.mockImplementationOnce(offline);
-  data.refreshCurrent.mockImplementationOnce(offline);
-  data.refreshCurrent.mockImplementationOnce(offline);
+  data.refreshCurrent.mockImplementation(offline);
   await user.click(screen.getByRole("button", { name: "Change contact" }));
   await user.click(await screen.findByRole("option", { name: /Sam Morgan/ }));
   const picker = within(screen.getByRole("dialog", { name: "Change contact" }));
@@ -256,13 +249,14 @@ it("keeps a conflicting assignment distinct from a failed read and disables acti
   expect(await picker.findByText(conflictMessage)).toBeVisible();
   // The read failure is reported only after its quiet retries, and never as a save.
   expect(screen.queryByRole("alertdialog", { name: readWarning })).not.toBeInTheDocument();
-  await exhaustQuietRetries();
-  const warning = await screen.findByRole("alertdialog", { name: readWarning });
+  const warning = await waitForWithTimers(() =>
+    screen.getByRole("alertdialog", { name: readWarning }),
+  );
   expect(screen.queryByRole("alertdialog", { name: savedWarning })).not.toBeInTheDocument();
 
   let finishRefresh = () => {};
 
-  data.refreshCurrent.mockImplementationOnce(
+  data.refreshCurrent.mockClear().mockImplementationOnce(
     () =>
       new Promise<void>((resolve) => {
         finishRefresh = resolve;
@@ -277,7 +271,7 @@ it("keeps a conflicting assignment distinct from a failed read and disables acti
 
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   expect(picker.getByText(conflictMessage)).toBeVisible();
-  expect(data.refreshCurrent).toHaveBeenCalledTimes(4);
+  expect(data.refreshCurrent).toHaveBeenCalledOnce();
   expect(data.refresh).not.toHaveBeenCalled();
   expect(data.selectContact).toHaveBeenCalledExactlyOnceWith("sam", 3);
   expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
@@ -320,9 +314,7 @@ it("returns keyboard focus to the contact control after a slow post-save refresh
 it("keeps Undo and refresh recovery after closing the section and returns focus to its pencil", async () => {
   useRetryTimers();
   const { data, user } = setup();
-  data.refresh.mockImplementationOnce(offline);
-  data.refresh.mockImplementationOnce(offline);
-  data.refresh.mockImplementationOnce(offline);
+  data.refresh.mockImplementation(offline);
   await user.click(screen.getByRole("button", { name: "Edit application details" }));
   await user.click(screen.getByRole("button", { name: "Change contact" }));
   await user.click(await screen.findByRole("option", { name: /Sam Morgan/ }));
@@ -332,8 +324,10 @@ it("keeps Undo and refresh recovery after closing the section and returns focus 
     expect(screen.getByRole("button", { name: "Edit application details" })).toHaveFocus(),
   );
   expect(screen.queryByRole("button", { name: /Change contact/ })).not.toBeInTheDocument();
-  await exhaustQuietRetries();
-  const warning = await screen.findByRole("alertdialog", { name: savedWarning });
+  const warning = await waitForWithTimers(() =>
+    screen.getByRole("alertdialog", { name: savedWarning }),
+  );
+  data.refresh.mockResolvedValue(undefined);
   await user.click(within(warning).getByRole("button", { name: "Refresh" }));
   expect(data.selectContact).toHaveBeenCalledExactlyOnceWith("sam", 3);
   await user.click(screen.getByRole("button", { name: "Undo" }));

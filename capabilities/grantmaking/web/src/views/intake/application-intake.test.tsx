@@ -18,6 +18,7 @@ import {
 import { MessagesProvider } from "@merit/i18n";
 import { fromMinorUnits } from "@merit/money";
 import { createQueryClient } from "@merit/query";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import { grantmakingMessages } from "../../messages";
@@ -157,12 +158,6 @@ const renderIntake = (
 
 afterEach(() => vi.useRealTimers());
 
-/** Lets a failed refresh exhaust its quiet retries so the failure is reported. */
-const exhaustQuietRetries = () =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
-
 const refreshWarning = "Saved, but the latest application could not be loaded.";
 
 it.each([true, false])("presents read-only intake with recorded material: %s", (hasMaterial) => {
@@ -276,14 +271,7 @@ it.each([false, true])(
   "retains a committed action's refresh warning and retries without rewriting (recommendation editor: %s)",
   async (editingRecommendation) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    // The first read and both quiet retries fail, then the first explicit retry fails too.
-    const refresh = vi
-      .fn<IntakeData["refresh"]>()
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(new Error("Still offline"))
-      .mockResolvedValue(undefined);
+    const refresh = vi.fn<IntakeData["refresh"]>().mockRejectedValue(new Error("Offline"));
     const { user, calls } = renderIntake(
       refresh,
       undefined,
@@ -296,22 +284,26 @@ it.each([false, true])(
     await user.click(await screen.findByRole("button", { name: "Application actions" }));
     await user.click(await screen.findByRole("menuitem", { name: "Start revised submission" }));
 
-    await exhaustQuietRetries();
     const workspace = within(screen.getByRole("complementary", { name: "Application workspace" }));
-    const warning = await screen.findByRole("alertdialog", { name: refreshWarning });
+    const warning = await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", { name: refreshWarning }),
+    );
     if (editingRecommendation) {
       expect(workspace.getByRole("textbox", { name: "Recommendation draft" })).toHaveValue(
         "Keep this reasoning",
       );
     }
 
+    refresh.mockClear();
     await user.click(within(warning).getByRole("button", { name: "Refresh" }));
 
     const retained = await screen.findByRole("alertdialog", { name: refreshWarning });
+    expect(refresh).toHaveBeenCalledOnce();
+    refresh.mockClear().mockResolvedValue(undefined);
     await user.click(within(retained).getByRole("button", { name: "Refresh" }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(refresh).toHaveBeenCalledTimes(5);
+    expect(refresh).toHaveBeenCalledOnce();
     expect(calls).toHaveBeenCalledTimes(1);
   },
 );
@@ -661,8 +653,9 @@ it("preserves a title correction when the committed start cannot refresh", async
   expect(await screen.findByRole("textbox", { name: "Project title" })).toHaveValue(
     "Recovered correction",
   );
-  await exhaustQuietRetries();
-  expect(await screen.findByRole("alertdialog", { name: refreshWarning })).toBeVisible();
+  expect(
+    await waitForWithTimers(() => screen.getByRole("alertdialog", { name: refreshWarning })),
+  ).toBeVisible();
   expect(calls).toHaveBeenCalledTimes(1);
 });
 
