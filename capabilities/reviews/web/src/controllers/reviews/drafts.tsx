@@ -1,7 +1,6 @@
-import { createContext, useContext, useMemo } from "react";
 import { z } from "zod";
 
-import { useDrafts } from "@merit/drafts";
+import { createRecordDrafts } from "@merit/drafts";
 import { saveReviewRequestSchema } from "@merit/reviews/api";
 import { reviewIdSchema } from "@merit/reviews/domain";
 
@@ -33,41 +32,11 @@ export type ReviewDraft = z.infer<typeof reviewDraftSchema>;
 
 export type ReviewFormValues = ReviewDraft["values"];
 
-export const DraftContext = createContext<{
-  ready: boolean;
-  reviewEdits: Record<string, ReviewDraft | undefined>;
-  setReviewEdit: (key: string, draft: ReviewDraft | undefined) => void;
-} | null>(null);
-
-export const useReviewDrafts = () => {
-  const context = useContext(DraftContext);
-  if (!context) {
-    throw new Error("GrantmakingDrafts is required");
-  }
-  return context;
-};
-
-export const useReviewDraftStore = (storageScope?: string) => {
-  const {
-    drafts: reviewEdits,
-    update: setReviewEdits,
-    storageUnavailable: unavailable,
-    ready,
-    status,
-  } = useDrafts(storageScope, "reviews", { version: 1, schema: reviewDraftSchema });
-
-  return {
-    unavailable,
-    ready,
-    status,
-    value: useMemo(
-      () => ({
-        ready,
-        reviewEdits,
-        setReviewEdit: (key: string, draft: ReviewDraft | undefined) =>
-          setReviewEdits((current) => ({ ...current, [key]: draft })),
-      }),
-      [reviewEdits, setReviewEdits, ready],
-    ),
-  };
-};
+export const {
+  DraftContext,
+  useDraftStore: useReviewDraftStore,
+  useRecordDrafts: useReviewDrafts,
+} = createRecordDrafts<ReviewDraft>("reviews", {
+  version: 1,
+  schema: reviewDraftSchema,
+});

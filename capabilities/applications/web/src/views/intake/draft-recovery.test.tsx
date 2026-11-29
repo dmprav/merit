@@ -44,8 +44,8 @@ const show = (revision = 2, draft: IntakeDraft = recovered) => {
         <DraftContext
           value={{
             ready,
-            applicationEdits: ready ? { [`application:${draft.section}`]: draft } : {},
-            setApplicationEdit,
+            drafts: ready ? { [`application:${draft.section}`]: draft } : {},
+            setDraft: setApplicationEdit,
           }}
         >
           <ApplicationIntake
@@ -191,7 +191,7 @@ const restoringController = () => {
     {
       wrapper: ({ children }) => (
         <QueryClientProvider client={client}>
-          <DraftContext value={{ ready: false, applicationEdits: {}, setApplicationEdit }}>
+          <DraftContext value={{ ready: false, drafts: {}, setDraft: setApplicationEdit }}>
             {children}
           </DraftContext>
         </QueryClientProvider>
