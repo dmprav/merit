@@ -293,3 +293,40 @@ test("CI uploads every Playwright suite's output directory from the job that run
     expect(covered, `${job} uploads ${source} output (${prefix}${suffixed ? "…" : ""})`).toBe(true);
   }
 });
+
+test("a review label change reruns only the agent policy, loaded from the base revision", async () => {
+  const workflow = await readFile(`${REPO_ROOT}/.github/workflows/agent-policy.yml`, "utf8");
+  const verify = await readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
+  const lines = workflow.split(/\r?\n/).map((line) => line.replace(/#.*$/, "").trimEnd());
+
+  expect(workflow).toContain(
+    "on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited, labeled, unlabeled]\n\n",
+  );
+  expect(verify).not.toMatch(/\b(?:un)?labeled\b/);
+
+  // Only the agent-policy job, with read-only access under an empty top-level grant.
+  expect(lines.filter((line) => line.startsWith("permissions:"))).toEqual(["permissions: {}"]);
+  const jobs = lines.slice(lines.indexOf("jobs:") + 1);
+  expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(["  agent-policy:"]);
+  const permissions = lines.slice(lines.indexOf("    permissions:") + 1);
+  expect(permissions.slice(0, 4)).toEqual([
+    "      contents: read",
+    "      issues: read",
+    "      pull-requests: read",
+    "    steps:",
+  ]);
+  expect(workflow).toContain("persist-credentials: false");
+
+  // The same policy step as verify.yml's verification-record job, which loads it from the base.
+  const step = (text: string) => {
+    const start = text.indexOf("      - name: Check autonomous agent policy\n");
+    expect(start).toBeGreaterThan(-1);
+    const end = text.indexOf("\n\n", start);
+    return end === -1 ? text.slice(start).trimEnd() : text.slice(start, end);
+  };
+
+  expect(step(workflow)).toBe(step(verify));
+  expect(step(workflow)).toContain(
+    'git show "${PR_BASE_SHA}:tooling/verification/agent-policy.ts" > "$trusted_dir/agent-policy.ts"',
+  );
+});

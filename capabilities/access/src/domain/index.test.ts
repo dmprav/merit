@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  administrationLevels,
   permits,
   memberActions,
   evaluateMemberAccess,
@@ -223,7 +224,7 @@ describe("membership authority", () => {
   });
 
   it("applies invitation authority to the requested responsibility", () => {
-    for (const administration of ["none", "administrator", "owner"] as const) {
+    for (const administration of administrationLevels) {
       const invitation = { organizationId: member.organizationId, administration };
 
       expect(permits(member, "manage_invitation", invitation)).toBe(false);
