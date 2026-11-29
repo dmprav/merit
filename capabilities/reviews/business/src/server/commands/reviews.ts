@@ -1,12 +1,13 @@
 import { lockApplicationCase } from "@merit/applications/locks";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
 import { lockContactProfile } from "@merit/contacts/locks";
 import type { Database } from "@merit/db";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
 import { saveReviewRequestSchema, type SaveReviewRequest } from "../../api/commands/reviews";
+import { reviewAuditActions } from "../../domain/audit-actions";
 import { hasReviewConflict, prepareReviewChange, type ReviewState } from "../../domain/reviews";
+import { recordReviewAuditEvent } from "../persistence/commands/audit-events";
 import { recordReviewRequestEvent } from "../persistence/commands/review-request-events";
 import { assignmentForRequest, cancelParticipatingRequest } from "../persistence/commands/reviewer";
 import {
@@ -35,14 +36,17 @@ const recordAssessmentVersion = async (
     return;
   }
 
-  await recordAuditEvent(tx, {
+  await recordReviewAuditEvent(tx, {
     organizationId: saved.access.organizationId,
     actor: {
       userId: saved.access.actor.userId,
       name: saved.access.actor.name,
       provenance: actorProvenance(saved.actor),
     },
-    action: change.action === "edit" ? "assessment.corrected" : "assessment.recorded",
+    action:
+      change.action === "edit"
+        ? reviewAuditActions.assessmentCorrected
+        : reviewAuditActions.assessmentRecorded,
     target: {
       type: "assessment",
       id: assessment.id,
@@ -203,7 +207,7 @@ const recordReviewEvents = async (
       continue;
     }
     await recordReviewRequestEvent(tx, {
-      action: previous ? "review_request.cancelled" : "review_request.created",
+      action: previous ? reviewAuditActions.requestCancelled : reviewAuditActions.requestCreated,
       organizationId: saved.row.organizationId,
       actor: saved.actor,
       name: saved.access.actor.name,

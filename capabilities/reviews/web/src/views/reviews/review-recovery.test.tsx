@@ -40,7 +40,7 @@ const setup = () => {
   const tree = (ready: boolean, draft?: ReviewDraft) => (
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
-        <DraftContext value={{ ready, reviewEdits: { application: draft }, setReviewEdit }}>
+        <DraftContext value={{ ready, drafts: { application: draft }, setDraft: setReviewEdit }}>
           <ReviewWork
             application={application}
             round={round}

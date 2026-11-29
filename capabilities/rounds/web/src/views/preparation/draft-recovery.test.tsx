@@ -49,9 +49,8 @@ const show = () => {
         <DraftContext
           value={{
             ready,
-            edits: stored,
-
-            setEdit,
+            drafts: stored,
+            setDraft: setEdit,
           }}
         >
           <RoundPreparation round={round} session={{ data, onDeleted: vi.fn() }}>
@@ -151,9 +150,8 @@ const renderController = () => {
   const client = createQueryClient();
   const store = {
     ready: false,
-    edits: {} as Record<string, PreparationDraft | undefined>,
-
-    setEdit,
+    drafts: {} as Record<string, PreparationDraft | undefined>,
+    setDraft: setEdit,
   };
   const hook = renderHook(
     () => useRoundPreparation({ round, data, onDeleted: vi.fn(), onRestoreFocus: vi.fn() }),
@@ -222,8 +220,8 @@ const statefulDraftWrapper =
         <DraftContext
           value={{
             ready: true,
-            edits,
-            setEdit,
+            drafts: edits,
+            setDraft: setEdit,
           }}
         >
           {children}

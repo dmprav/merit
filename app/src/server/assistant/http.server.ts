@@ -4,6 +4,8 @@ import type { Actor, Identity } from "@merit/auth";
 import { publicIdSchema } from "@merit/db/identifiers";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 
+import { readBoundedBody } from "../bounded-body.server";
+
 const id = publicIdSchema;
 const token = z.string().min(1).max(200);
 const command = z.discriminatedUnion("action", [
@@ -38,33 +40,19 @@ const privateHeaders = { "Cache-Control": "private, no-store" };
 export const assistantJson = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: privateHeaders });
 
-// Enforce the byte limit while reading, including requests without Content-Length.
 const readCommand = async (request: Request) => {
-  const reader = request.body?.getReader();
-  if (!reader) {
+  if (!request.body) {
     return null;
   }
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let json = "";
-  let bytes = 0;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      bytes += value.byteLength;
-      if (bytes > 96 * 1024) {
-        await reader.cancel();
-        return null;
-      }
-      json += decoder.decode(value, { stream: true });
+    const bytes = await readBoundedBody(request.body, 96 * 1024);
+    if (!bytes) {
+      return null;
     }
-    return command.parse(JSON.parse(json + decoder.decode()));
+    const json = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return command.parse(JSON.parse(json));
   } catch {
     return null;
-  } finally {
-    reader.releaseLock();
   }
 };
 

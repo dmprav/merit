@@ -1,3 +1,5 @@
+import { readCookie } from "./cookies";
+
 export const localPersonCookie = "merit-local-person";
 
 export const localPersonas = [
@@ -12,11 +14,5 @@ export const defaultLocalPersona = localPersonas[0];
 export const localPersona = (id: string | undefined) =>
   localPersonas.find((person) => person.id === id) ?? defaultLocalPersona;
 
-export const readLocalPersonCookie = (cookies: string | null) => {
-  const prefix = `${localPersonCookie}=`;
-  return cookies
-    ?.split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(prefix))
-    ?.slice(prefix.length);
-};
+export const readLocalPersonCookie = (cookies: string | null) =>
+  readCookie(cookies, localPersonCookie);

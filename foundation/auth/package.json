@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./cookies": "./src/cookies.ts",
     "./local-personas": "./src/local-personas.ts",
     "./request": "./src/request.ts",
     "./session": "./src/session.ts",

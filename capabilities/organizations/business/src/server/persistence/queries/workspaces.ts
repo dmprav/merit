@@ -24,6 +24,7 @@ export const listWorkspaces = (
       administration: workspace.administration,
       canViewTeam: workspace.canViewTeam,
       canWorkOnGrants: workspace.canWorkOnGrants,
+      canAssessGrants: workspace.canAssessGrants,
     })
     .from(workspace)
     .where(page?.after ? gt(workspace.id, page.after) : undefined)

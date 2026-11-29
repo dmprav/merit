@@ -43,6 +43,10 @@ saved the work. Writes continue after navigation unmounts a provider.
 The editor asks for confirmation before leaving while writes are pending or
 writing remains only in memory after a storage failure or conflict.
 
+Use `createRecordDrafts(kind, format)` to share a store of complete workflow records.
+Its setter can replace a draft or compute an update from the latest draft at that key.
+Pass the existing storage format, including the workflow’s field synchronization setting.
+
 A workflow that keeps one draft per record, each with the baseline it began from, uses
 `createKeyedDrafts(kind, schema)` for the context, the store hook, and the reader hook,
 and `useDraftEditor` to open, close, and save its editor. `setDraft` keeps a draft's

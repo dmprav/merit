@@ -19,6 +19,7 @@ import {
 import { auditEvents } from "@merit/audit/schema";
 import { sha256Hex } from "@merit/crypto";
 import type { Database } from "@merit/db";
+import { decisionAuditAction } from "@merit/decisions/domain";
 import { committeeDecisionVersions } from "@merit/decisions/schema";
 import {
   decisionRevision,
@@ -627,16 +628,49 @@ export const readApplicationContent = async (
   return sliceJsonValue(resolved.value, input.offset, input.length);
 };
 
+type HistorySummaryInput = {
+  workspaceSlug: string;
+  applicationId: string;
+  history: "intake" | "recommendation" | "decision";
+  afterRevision?: number;
+  limit: number;
+};
+
+// Versions, not audit events, are a decision's history: a seeded demo decision has no event.
+const readDecisionHistorySummaries = async (
+  db: Database,
+  workspace: ReturnType<typeof authorizedWorkspaces>,
+  input: HistorySummaryInput,
+) => {
+  const rows = await db
+    .select({
+      revision: committeeDecisionVersions.revision,
+      recordedAt: committeeDecisionVersions.recordedAt,
+    })
+    .from(committeeDecisionVersions)
+    .innerJoin(applicationCases, eq(applicationCases.id, committeeDecisionVersions.caseId))
+    .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
+    .where(
+      and(
+        eq(applicationCases.id, input.applicationId),
+        input.afterRevision === undefined
+          ? undefined
+          : gt(committeeDecisionVersions.revision, input.afterRevision),
+      ),
+    )
+    .orderBy(committeeDecisionVersions.revision)
+    .limit(input.limit + 1);
+  return rows.map(({ revision, recordedAt }) => ({
+    revision,
+    action: decisionAuditAction(revision),
+    recordedAt,
+  }));
+};
+
 export const readApplicationHistorySummaries = (
   db: Database,
   actor: string,
-  input: {
-    workspaceSlug: string;
-    applicationId: string;
-    history: "intake" | "recommendation" | "decision";
-    afterRevision?: number;
-    limit: number;
-  },
+  input: HistorySummaryInput,
 ) => {
   const workspace = authorizedWorkspaces(db, actor, "work_on_grants", input.workspaceSlug);
   // History remains available after an eligible record is deleted. Workspace
@@ -664,25 +698,7 @@ export const readApplicationHistorySummaries = (
       .limit(input.limit + 1);
   }
   if (input.history === "decision") {
-    return db
-      .select({
-        revision: committeeDecisionVersions.revision,
-        action: sql<string>`case when ${committeeDecisionVersions.revision} = 1 then 'decision.recorded' else 'decision.amended' end`,
-        recordedAt: committeeDecisionVersions.recordedAt,
-      })
-      .from(committeeDecisionVersions)
-      .innerJoin(applicationCases, eq(applicationCases.id, committeeDecisionVersions.caseId))
-      .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
-      .where(
-        and(
-          eq(applicationCases.id, input.applicationId),
-          input.afterRevision === undefined
-            ? undefined
-            : gt(committeeDecisionVersions.revision, input.afterRevision),
-        ),
-      )
-      .orderBy(committeeDecisionVersions.revision)
-      .limit(input.limit + 1);
+    return readDecisionHistorySummaries(db, workspace, input);
   }
   return db
     .select({

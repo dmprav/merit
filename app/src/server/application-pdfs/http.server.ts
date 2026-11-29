@@ -1,5 +1,3 @@
-import { Buffer } from "node:buffer";
-
 import { z } from "zod";
 
 import { applicationPdfSchema, intakeLimits } from "@merit/applications/domain";
@@ -8,6 +6,7 @@ import { publicIdSchema } from "@merit/db/identifiers";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 import type { FileReference } from "@merit/storage";
 
+import { readBoundedBody } from "../bounded-body.server";
 import type { createPdfRepository } from "../services.server";
 import { readDemoPdf } from "./samples.server";
 import { hasPdfPages } from "./validate.server";
@@ -40,32 +39,16 @@ const readUpload = async (request: Request, filename: string | null) => {
   if (Number(request.headers.get("content-length")) > intakeLimits.pdfBytes) {
     return fail(413);
   }
-  const reader = request.body?.getReader();
-  if (!reader) {
+  if (!request.body) {
     return fail(415);
   }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) {
-        break;
-      }
-      size += chunk.value.length;
-      if (size > intakeLimits.pdfBytes) {
-        await reader.cancel();
-        return fail(413);
-      }
-      chunks.push(chunk.value);
-    }
-  } finally {
-    reader.releaseLock();
+  const bytes = await readBoundedBody(request.body, intakeLimits.pdfBytes);
+  if (!bytes) {
+    return fail(413);
   }
-  const bytes = Buffer.concat(chunks, size);
   if (
     !/^%PDF-\d\.\d/u.test(bytes.toString("latin1", 0, 8)) ||
-    !/%%EOF\s*$/u.test(bytes.toString("latin1", Math.max(0, size - 1024))) ||
+    !/%%EOF\s*$/u.test(bytes.toString("latin1", Math.max(0, bytes.length - 1024))) ||
     !(await hasPdfPages(bytes))
   ) {
     return fail(415);

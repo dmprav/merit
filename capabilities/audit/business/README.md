@@ -1,7 +1,7 @@
 # Record workspace activity
 
 `@merit/audit` owns the append-only `audit_events` store. Organizations, Applications,
-Rounds, Reviews, and Recommendations own the meaning of their events
+Rounds, Reviews, Recommendations, and Decisions own the meaning of their events
 and the authorization for their commands and history views. Business versions and
 command receipts remain separate: evidence and judgment versions describe what was
 considered; receipts make retries safe; events explain what happened.
@@ -29,13 +29,22 @@ The envelope's `formatVersion` starts at 1 and is independent of concurrency and
 business version numbers. Changing a stored payload after deployment requires an
 explicit reader strategy; never reinterpret old facts using new live state.
 
-| Owner           | Events                                                                                                                                                                                                                                                                       |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Organizations   | `organization.created`, `organization.renamed`; `team_invitation.issued`, `.replaced`, `.revoked`, `.accepted`; `membership.access_changed`, `.removed`                                                                                                                      |
-| Applications    | `application.created`, `.material_changed`, `.marked_ready`, `.summary_changed`, `.contact_changed`, `.revision_recorded`, `.correction_recorded`, `.deleted`, `.withdraw`, `.reinstate`; `application_working_revision.started`, `.updated`, `.discarded`                   |
-| Rounds          | `round.created`, `.details_changed`, `.budget_changed`, `.criteria_changed`, `.manager_changed`, `.deleted`                                                                                                                                                                  |
-| Reviews         | `review_request.created`, `.cancelled`; `review_assignment.invited`, `.invitation_renewed`, `.accepted`, `.declined`, `.withdrawn`, `.conflict_reported`, `.conflict_cleared`, `.access_ended`, `.reinstated`; `assessment.recorded`, `.corrected`, `.submitted`, `.amended` |
-| Recommendations | `recommendation.recorded`                                                                                                                                                                                                                                                    |
+| Owner           | Events                                                                                                                                                                                                                                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Organizations   | `organization.created`, `organization.renamed`; `team_invitation.issued`, `.replaced`, `.revoked`, `.accepted`; `membership.access_changed`, `.removed`                                                                                                                                            |
+| Applications    | `application.created`, `.material_changed`, `.marked_ready`, `.summary_changed`, `.contact_changed`, `.revision_recorded`, `.correction_recorded`, `.deleted`, `.withdraw`, `.reinstate`; `application_working_revision.started`, `.updated`, `.discarded`                                         |
+| Rounds          | `round.created`, `.details_changed`, `.budget_changed`, `.criteria_changed`, `.manager_changed`, `.deleted`                                                                                                                                                                                        |
+| Reviews         | `review_request.created`, `.cancelled`; `review_assignment.invited`, `.invitation_renewed`, `.accepted`, `.declined`, `.withdrawn`, `.conflict_reported`, `.conflict_cleared`, `.access_ended`, `.reinstated`; `assessment.recorded`, `.corrected`, `.submitted`, `.amended`; `ai_review.recorded` |
+| Recommendations | `recommendation.recorded`                                                                                                                                                                                                                                                                          |
+| Decisions       | `decision.recorded`, `.amended`                                                                                                                                                                                                                                                                    |
+
+Each owner exports these names as constants and a type from its `domain` entry, and
+records its events through its own recorder typed to those names, so its commands record
+only those names. Stored events keep their names, so a released name never changes.
+Grantmaking's activity feed labels every name the grant-work owners export, and the
+application and reviewer-assignment histories label every name recorded on their
+subject, so a new action fails the build until it has a label; a name a view does not
+know, such as one recorded by a later release, reads as a generic change.
 
 Record each accepted fact once. One command may change several facts, such as
 cancelling a review request and ending its assignment. A reviewer submission is a
@@ -55,7 +64,7 @@ Its caller must authorize the workspace and supply the permitted target types.
 It returns at most 50 compact envelopes, newest first by `(recorded_at, id)`, with
 a keyset cursor and recorded-person and historical-round filters. Details are not
 selected for this feed, except the recorded reason of the actions the caller names in
-`reasonActions` (grantmaking names withdrawals and reinstatements).
+`reasonActions` (grantmaking names withdrawals, reinstatements, and decision amendments).
 
 [Grantmaking's reader](../../grantmaking/business/src/server/queries/activity.ts)
 checks current grant-work access and limits events to grant subjects. Team history

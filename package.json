@@ -28,6 +28,7 @@
     "remark-mdx": "catalog:",
     "remark-validate-links": "catalog:",
     "stylelint": "catalog:",
+    "typescript": "catalog:",
     "unified": "catalog:",
     "unrs-resolver": "catalog:",
     "vite-plus": "catalog:",

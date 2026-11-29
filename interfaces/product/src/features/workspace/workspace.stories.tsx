@@ -23,6 +23,7 @@ const workspaces: Workspaces["value"] = [
     role: "program_manager",
     canWorkOnGrants: true,
     canViewTeam: true,
+    canAssessGrants: true,
     administration: "owner",
   },
   {
@@ -34,6 +35,7 @@ const workspaces: Workspaces["value"] = [
     role: "member",
     canWorkOnGrants: false,
     canViewTeam: true,
+    canAssessGrants: false,
     administration: "administrator",
   },
 ];

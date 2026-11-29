@@ -303,16 +303,20 @@ const duplicateReason = (
   return null;
 };
 
+/** A follow-up is work its parent issue left out, so the still-open `parentIssue` never duplicates it. */
 export const findDuplicateProposal = (
   proposal: Pick<ProposalInput, "title" | "paths">,
   existingIssues: readonly ExistingIssueSummary[],
+  parentIssue?: number,
 ): DuplicateCheckResult => {
   const fingerprint: ProposalFingerprint = {
     normalizedTitle: proposal.title.trim().toLowerCase(),
     titleTokens: tokenize(proposal.title),
     paths: new Set(proposal.paths.map(normalizeRepoPath)),
   };
-  for (const issue of existingIssues.filter(blocksMatchingProposals)) {
+  for (const issue of existingIssues.filter(
+    (candidate) => candidate.number !== parentIssue && blocksMatchingProposals(candidate),
+  )) {
     const reason = duplicateReason(fingerprint, issue);
     if (reason !== null) {
       return { duplicate: true, matchedIssue: issue, reason };
@@ -480,24 +484,32 @@ const CLOSES_ISSUE_PATTERN = /\bclose[sd]?\s+#(\d+)/i;
 /** Steps from a scout finding that a marker records, or 0 for an issue no scout or work session filed. */
 const markerDepth = (body: string): number => parseProposalMarker(body)?.depth ?? 0;
 
+export type ProposalParent = {
+  depth: number;
+  /** The issue a follow-up continues: its parent issue, or the first issue its parent pull request closes. */
+  issue?: number;
+};
+
 /**
  * Computes a proposal's depth: 0 for a scout finding, else one more than its parent issue's, or than
  * the first issue a parent pull request closes with `Closes #n` (depth 1 when it closes none). Reads the parent, so a
  * parent that does not exist refuses the proposal.
  */
-export const resolveProposalDepth = (
+export const resolveProposalParent = (
   client: Pick<GitHubIssueClient, "viewIssue">,
   { parent }: Pick<ProposalInput, "parent">,
-): number => {
+): ProposalParent => {
   if (!parent) {
-    return 0;
+    return { depth: 0 };
   }
   const { body } = client.viewIssue(parent.number);
   if (parent.type === "issue") {
-    return markerDepth(body) + 1;
+    return { depth: markerDepth(body) + 1, issue: parent.number };
   }
   const closedIssue = Number.parseInt(CLOSES_ISSUE_PATTERN.exec(body)?.[1] ?? "", 10);
-  return Number.isNaN(closedIssue) ? 1 : markerDepth(client.viewIssue(closedIssue).body) + 1;
+  return Number.isNaN(closedIssue)
+    ? { depth: 1 }
+    : { depth: markerDepth(client.viewIssue(closedIssue).body) + 1, issue: closedIssue };
 };
 
 /**
@@ -596,7 +608,7 @@ export const fileProposal = (
   }: { dryRun: boolean; verifyEvidence: (evidence: ProposalEvidence) => void },
 ): ProposalOutcome => {
   verifyEvidence(proposal.evidence);
-  const depth = resolveProposalDepth(client, proposal);
+  const { depth, issue: parentIssue } = resolveProposalParent(client, proposal);
   const classification = classifyProposalTier({
     paths: proposal.paths,
     ambiguous: proposal.ambiguous,
@@ -620,7 +632,7 @@ export const fileProposal = (
     };
   }
 
-  const dup = findDuplicateProposal(proposal, listExistingIssues(client));
+  const dup = findDuplicateProposal(proposal, listExistingIssues(client), parentIssue);
   if (dup.duplicate) {
     return { status: "duplicate", matchedIssue: dup.matchedIssue.number, reason: dup.reason };
   }

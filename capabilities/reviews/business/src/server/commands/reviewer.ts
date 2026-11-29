@@ -1,5 +1,4 @@
 import { lockApplicationCase, readCaseWithdrawn } from "@merit/applications/locks";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
 import { lockContactProfile } from "@merit/contacts/locks";
 import { readContact } from "@merit/contacts/scope";
@@ -20,6 +19,7 @@ import {
   submitReviewerSchema,
   type ReviewerService,
 } from "../../api/reviewer";
+import { reviewAuditActions } from "../../domain/audit-actions";
 import {
   decideInvitation,
   decideManagerAction,
@@ -33,6 +33,7 @@ import {
   type ReviewerStatus,
 } from "../../domain/reviewer";
 import { prepareReviewChange } from "../../domain/reviews";
+import { recordReviewAuditEvent } from "../persistence/commands/audit-events";
 import {
   type LockedReviewerAssignment,
   lockManagedReviewerAssignment,
@@ -628,10 +629,12 @@ const recordSubmissionEvent = async (
     note: string;
   },
 ) => {
-  await recordAuditEvent(tx, {
+  await recordReviewAuditEvent(tx, {
     organizationId: record.assignment.organizationId,
     actor: { userId: recorder.userId, name: recorder.name, provenance: recorder.provenance },
-    action: record.assignment.assessmentId ? "assessment.amended" : "assessment.submitted",
+    action: record.assignment.assessmentId
+      ? reviewAuditActions.assessmentAmended
+      : reviewAuditActions.assessmentSubmitted,
     target: {
       type: "assessment",
       id: recorded.assessmentId,

@@ -593,6 +593,29 @@ it("lets the reviewer answer an expired invitation after the manager resends it"
   });
 });
 
+it("withholds an invitation while the reviewer's membership cannot assess grants", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  const revision = (await s.read()).assignment.revision;
+  await database.client.query("UPDATE memberships SET role = 'member' WHERE user_id = 'sam'");
+  expect(await s.service.list(sam)).toEqual({ status: "ok", value: [] });
+  expect(await s.service.read(sam, { assignmentId: s.assignmentId })).toEqual({
+    status: "not_found",
+  });
+  expect(
+    await s.service.respond(sam, {
+      assignmentId: s.assignmentId,
+      commandId: randomUUID(),
+      expectedRevision: revision,
+      action: "accept",
+      note: "",
+    }),
+  ).toEqual({ status: "not_found" });
+  await database.client.query("UPDATE memberships SET role = 'reviewer' WHERE user_id = 'sam'");
+  expect(await s.read()).toMatchObject({ assignment: { status: "invited", revision } });
+});
+
 it("ends staff review access when their membership is removed and requires explicit reinstatement", async ({
   database,
   reviewerScenario: s,

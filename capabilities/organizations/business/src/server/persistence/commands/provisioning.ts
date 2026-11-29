@@ -4,6 +4,7 @@ import { type Actor } from "@merit/auth";
 import { appUsers } from "@merit/auth/schema";
 import type { Transaction } from "@merit/db";
 
+import { organizationAuditActions } from "../../../domain/index";
 import { memberships, organizations } from "../membership-schema";
 import { invitations } from "../schema";
 import { recordOrganizationEvent } from "./events";
@@ -121,7 +122,7 @@ export const recordInvitationAcceptance = async (
   await recordOrganizationEvent(tx, {
     organizationId: invitation.organizationId,
     actor,
-    action: "team_invitation.accepted",
+    action: organizationAuditActions.invitationAccepted,
     target: { type: "team_invitation", id: invitation.id, name: invitation.email },
     details: {
       invitationId: invitation.id,

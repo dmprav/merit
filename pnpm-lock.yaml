@@ -514,6 +514,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 18.0.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
       unified:
         specifier: 'catalog:'
         version: 11.0.5

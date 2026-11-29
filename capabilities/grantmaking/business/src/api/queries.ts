@@ -68,6 +68,7 @@ export {
   workspaceActivityInput,
   workspaceActivitySchema,
   activityEntrySchema,
+  type ActivityAction,
   type ActivityEntry,
   type ActivityPerson,
   type WorkspaceActivity,

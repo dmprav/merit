@@ -17,10 +17,11 @@ const send = (
     slug = workspace,
   }: { headers?: Record<string, string>; identity?: Identity; method?: string; slug?: string } = {},
 ) => {
+  const body = input instanceof Blob ? input : JSON.stringify(input);
   const request = new Request(origin + "/api/assistant/" + slug, {
     method,
     headers: { "Content-Type": "application/json", origin, ...headers },
-    body: method === "GET" ? undefined : JSON.stringify(input),
+    body: method === "GET" ? undefined : body,
   });
   const dispatch = vi.fn(async () => new Response(null, { status: 204 }));
   return {
@@ -52,6 +53,17 @@ it.each([
     expect(dispatch).not.toHaveBeenCalled();
   },
 );
+
+it("rejects invalid UTF-8 even inside a valid command string", async () => {
+  const body = new Blob([
+    '{"action":"start","id":"' + id + '","message":"',
+    Uint8Array.of(0xff),
+    '"}',
+  ]);
+  const { response, dispatch } = send(body);
+  expect((await response).status).toBe(400);
+  expect(dispatch).not.toHaveBeenCalled();
+});
 
 it("keeps signed-out responses private", async () => {
   const { response, dispatch } = send({ action: "list" }, { identity: { status: "signed_out" } });

@@ -46,6 +46,7 @@ const alder: Workspace = {
   role: "program_manager",
   canWorkOnGrants: true,
   canViewTeam: true,
+  canAssessGrants: true,
   administration: "owner",
 };
 const birch: Workspace = {
@@ -57,6 +58,7 @@ const birch: Workspace = {
   role: "member",
   canWorkOnGrants: false,
   canViewTeam: true,
+  canAssessGrants: false,
   administration: "none",
 };
 

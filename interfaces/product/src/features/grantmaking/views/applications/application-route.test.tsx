@@ -180,6 +180,7 @@ const workspace = {
   role: "program_manager" as const,
   canWorkOnGrants: true,
   canViewTeam: true,
+  canAssessGrants: true,
   administration: "owner" as const,
 };
 beforeEach(() => {

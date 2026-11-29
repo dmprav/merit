@@ -33,13 +33,19 @@ const setup = () => {
           <DraftContext
             value={{
               ready,
-              creations: local ?? { round: restored },
-              setCreation: (key, value) => {
+              drafts: local ?? { round: restored },
+              setDraft: (key, value) => {
                 if (!ready) {
                   throw new Error("Draft changed before recovery");
                 }
                 update(value);
-                setLocal((previous) => ({ ...previous, [key]: value }));
+                setLocal((previous) => {
+                  const current = previous ?? { round: restored };
+                  return {
+                    ...current,
+                    [key]: typeof value === "function" ? value(current[key]) : value,
+                  };
+                });
               },
             }}
           >
