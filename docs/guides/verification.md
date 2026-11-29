@@ -75,10 +75,13 @@ fails that way: with caching off, every repeated run executes all of its tasks
 again. The [agent environment setup](../../.agents/install-environment.sh) sets it
 only when its probe run fails with `EBUSY`.
 
-To repeat a flaky test, select its file or test name and use `--repeat-each`, as
-in the [workspace suite](#integration-and-runtime-checks) example. Check the reported
-test count before trusting the result: a filter that does not reach the test
-runner runs the whole suite.
+To repeat a flaky test, select its file and line or test name and use
+`--repeat-each`. For example,
+`vp run @merit/app#test:workspace --repeat-each=2 navigation.spec.ts:440` reports
+`Running 2 tests`. Put the selector after an option: the task already passes
+`--project desktop`, which reads a selector that directly follows it as another
+project name. Check the reported test count before trusting the result: a filter
+that does not reach the test runner runs the whole suite.
 
 ### While developing
 
