@@ -1,6 +1,6 @@
 # SearchField
 
-A scoped search within a collection, with its search icon, input, and clear action sharing one field boundary and focus treatment.
+A scoped search within a collection, with its search icon, input, and clear action sharing one field boundary. The field highlights while the input has focus. Tabbing to Clear moves the highlight to the button.
 
 - Supply `label`, which names the collection ("Search applications") and is the accessible name; there is no visible label. `placeholder` (defaults to the label) can describe what matches.
 - It is controlled: supply `value` and `onChange`.
