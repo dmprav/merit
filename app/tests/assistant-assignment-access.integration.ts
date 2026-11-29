@@ -3,15 +3,10 @@ import { randomUUID } from "node:crypto";
 import { assert, expect } from "vite-plus/test";
 
 import { withDatabase, type DatabaseRunner } from "@merit/db";
-import { fundingExampleIds } from "@merit/grantmaking/server/demo";
-import { seedExampleReviewer, seedExampleRounds } from "@merit/grantmaking/testing";
 import { createAssistantStore } from "@merit/organizations/server/assistant";
+import { actor as manager, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { createInlineReviewerService } from "@merit/reviews/testing";
-import { databaseTest } from "@merit/test-support/database";
-
-const reviewer = { userId: "local-reviewer" };
-const manager = { userId: "local-workspace-manager" };
-const workspaceSlug = "alder";
+import { reviewerTest, sam as reviewer } from "@merit/reviews/testing/reviewer";
 
 const reviews = (database: DatabaseRunner) =>
   createInlineReviewerService({
@@ -21,24 +16,19 @@ const reviews = (database: DatabaseRunner) =>
     managerUrl: (_slug, id) => id,
   });
 
-const it = databaseTest
-  .extend("runtime", { scope: "file" }, async ({ database }) => database.createRuntimeConnection())
-  .extend("scenario", async ({ db, runtime }) => {
-    await seedExampleRounds(db);
-    await seedExampleReviewer(db);
+const it = reviewerTest.extend(
+  "scenario",
+  async ({ database, runtimeUrl, reviewerScenario: { address, assignmentId } }) => {
+    await database.client.query(
+      "UPDATE memberships SET administration = 'owner' WHERE organization_id = $1 AND user_id = $2",
+      [workspaceSlug, manager.userId],
+    );
 
-    const run: DatabaseRunner = (operation) => withDatabase(runtime, operation);
+    const run: DatabaseRunner = (operation) => withDatabase(runtimeUrl, operation);
 
     const store = createAssistantStore(run);
     await store.setConsent(manager, workspaceSlug, true);
     const service = reviews(run);
-    const ids = await fundingExampleIds(workspaceSlug);
-    const address = { workspaceSlug, publicId: ids.applications.A1! };
-    const list = await service.forApplication(manager, address);
-    assert(list.status === "ok");
-    const assignment = list.value.find((row) => row.email === "reviewer@example.test");
-    assert(assignment?.status === "invited");
-    const assignmentId = assignment.id;
 
     const chat = (evidence: boolean) =>
       store.create(reviewer, workspaceSlug, {
@@ -71,7 +61,8 @@ const it = databaseTest
       });
 
     return { store, chat, manage, respond, service, assignmentId };
-  });
+  },
+);
 
 it("preserves an invitation chat when the reviewer accepts", async ({ scenario: s }) => {
   const chat = await s.chat(false);

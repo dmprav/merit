@@ -187,9 +187,13 @@ describe("persisted recommendations", () => {
     const request = recommendationRequest(scenario.selected.publicId);
     const original = await getFundingRoundPage(db, actor, scenario.round);
     assert.isNotNull(original);
-    await withRejectedRecommendationWrite(database.client, "audit_events", () =>
-      saveFundingRecommendation(db, actor, request, isCurrentAssessment),
-    );
+    await expect(
+      withRejectedRecommendationWrite(database.client, "audit_events", () =>
+        saveFundingRecommendation(db, actor, request, isCurrentAssessment),
+      ),
+    ).rejects.toMatchObject({
+      cause: { code: "23514", constraint: "reject_test_audit", table: "audit_events" },
+    });
     expect(await getFundingRoundPage(db, actor, scenario.round)).toEqual(original);
   });
 });

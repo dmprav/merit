@@ -351,9 +351,13 @@ describe("persisted recommendations", () => {
     "rolls back the recommendation if writing %s fails",
     async (table, { db, database, scenario }) => {
       const request = recommendationRequest(scenario.selected.publicId);
-      await withRejectedRecommendationWrite(database.client, table, () =>
-        saveFundingRecommendation(db, actor, request, withoutAssessment),
-      );
+      await expect(
+        withRejectedRecommendationWrite(database.client, table, () =>
+          saveFundingRecommendation(db, actor, request, withoutAssessment),
+        ),
+      ).rejects.toMatchObject({
+        cause: { code: "23514", constraint: "reject_test_audit", table },
+      });
       expect(await readRecommendationVersions(database.client)).toEqual(scenario.versions);
       expect(
         (await database.client.query("SELECT id FROM audit_events WHERE target_revision>1")).rows,

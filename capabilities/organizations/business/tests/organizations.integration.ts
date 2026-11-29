@@ -1,82 +1,67 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { assert, beforeAll, afterAll, beforeEach, describe, it, expect } from "vite-plus/test";
+import { assert, describe, expect } from "vite-plus/test";
 
 import { withDatabase } from "@merit/db";
-import { migrate } from "@merit/db/migrate";
-import type { InvitationMessage } from "@merit/organizations/api";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
-import { createTestDatabase } from "@merit/test-support/test-database";
 
-let database: Awaited<ReturnType<typeof createTestDatabase>>;
-let runtimeUrl: string;
-let messages: InvitationMessage[];
-let sendingFails = false;
+import { invitationTest } from "./invitation-test";
 
-const service = (emails = ["recipient@example.test"], name?: string | null) =>
-  createInlineOrganizationService({
-    revokeReviewAccess: async () => {},
-    database: (operation) => withDatabase(runtimeUrl, operation),
-    isOperator: async (actor) => actor.userId === "operator",
-    verifiedEmails: async () => emails,
-    displayName: name === undefined ? undefined : async () => name,
-    sendInvitation: async (message) => {
-      if (sendingFails) {
-        throw new Error("offline");
-      }
+const it = invitationTest.extend(
+  "provisioning",
+  { auto: true },
+  async ({ database, runtimeUrl, mail }) => {
+    await database.client.query(
+      "INSERT INTO app_users(id, clerk_user_id, name) SELECT value, value, value FROM unnest($1::text[]) value",
+      [["another-recipient", "colleague", "operator", "recipient", "wrong"]],
+    );
 
-      messages.push(message);
-    },
-    invitationUrl: (token) => new URL(`/invitations/${token}`, "https://merit.example.test").href,
-  });
+    const service = (emails = ["recipient@example.test"], name?: string | null) =>
+      createInlineOrganizationService({
+        revokeReviewAccess: async () => {},
+        database: (operation) => withDatabase(runtimeUrl, operation),
+        isOperator: async (actor) => actor.userId === "operator",
+        verifiedEmails: async () => emails,
+        displayName: name === undefined ? undefined : async () => name,
+        sendInvitation: mail.sendInvitation,
+        invitationUrl: (token) =>
+          new URL(`/invitations/${token}`, "https://merit.example.test").href,
+      });
 
-const create = async (slug = "new-foundation") => {
-  const input = {
-    requestId: randomUUID(),
-    name: "New Foundation",
-    slug,
-    email: "recipient@example.test",
-  };
-  const result = await service().create({ userId: "operator" }, input);
+    const create = async (slug = "new-foundation") => {
+      const input = {
+        requestId: randomUUID(),
+        name: "New Foundation",
+        slug,
+        email: "recipient@example.test",
+      };
+      const result = await service().create({ userId: "operator" }, input);
 
-  expect(result.status).toBe("ok");
+      assert(result.status === "ok", "Could not create the test organization");
 
-  return {
-    input,
-    organizationId: input.requestId,
-    token: messages.at(-1)?.url.split("/").at(-1) ?? "",
-  };
-};
+      return {
+        input,
+        organizationId: input.requestId,
+        token: mail.messages.at(-1)?.url.split("/").at(-1) ?? "",
+      };
+    };
 
-beforeAll(async () => {
-  database = await createTestDatabase();
-  await migrate(database.client);
-  runtimeUrl = await database.createRuntimeConnection();
-});
-afterAll(async () => {
-  await database.dispose();
-});
-beforeEach(async () => {
-  await database.client.query("TRUNCATE organizations, app_users CASCADE");
-  await database.client.query(
-    "INSERT INTO app_users(id, clerk_user_id, name) SELECT value, value, value FROM unnest($1::text[]) value",
-    [["another-recipient", "colleague", "operator", "recipient", "wrong"]],
-  );
-  messages = [];
-  sendingFails = false;
-});
+    return { service, create };
+  },
+);
 
 describe("organization provisioning", () => {
-  it("delivers a working invitation at the host's configured address", async () => {
+  it("delivers a working invitation at the host's configured address", async ({
+    runtimeUrl,
+    mail,
+  }) => {
     const operations = createInlineOrganizationService({
       revokeReviewAccess: async () => {},
       database: (operation) => withDatabase(runtimeUrl, operation),
       isOperator: async () => true,
       verifiedEmails: async () => ["recipient@example.test"],
-      sendInvitation: async (message) => {
-        messages.push(message);
-      },
+      sendInvitation: mail.sendInvitation,
       invitationUrl: (token) => `https://merit.example.test/join?code=${token}`,
     });
 
@@ -91,20 +76,22 @@ describe("organization provisioning", () => {
     );
 
     expect(result.status).toBe("ok");
-    expect(messages).toHaveLength(1);
-    assert.isDefined(messages[0]);
-    expect(messages[0].to).toBe("recipient@example.test");
-    expect(messages[0].url).toMatch(/^https:\/\/merit\.example\.test\/join\?code=[a-f0-9]{64}$/);
-    const token = new URL(messages[0].url).searchParams.get("code");
+    expect(mail.messages).toHaveLength(1);
+    assert.isDefined(mail.messages[0]);
+    expect(mail.messages[0].to).toBe("recipient@example.test");
+    expect(mail.messages[0].url).toMatch(
+      /^https:\/\/merit\.example\.test\/join\?code=[a-f0-9]{64}$/,
+    );
+    const token = new URL(mail.messages[0].url).searchParams.get("code");
 
     assert(token !== null);
     expect((await operations.accept({ userId: "recipient" }, { token })).status).toBe("ok");
   });
 
-  it.each([false, true])(
+  it.for([false, true])(
     "preserves creation when recording delivery fails (sendingFails=%s)",
-    async (fails) => {
-      sendingFails = fails;
+    async (fails, { database, mail, provisioning: { service, create } }) => {
+      mail.sendingFails = fails;
       await database.client.query(
         "ALTER TABLE organization_invitations ADD CONSTRAINT reject_delivery_test CHECK (delivery = 'pending')",
       );
@@ -118,7 +105,7 @@ describe("organization provisioning", () => {
           status: "ok",
           value: { organizationId },
         });
-        expect(messages).toHaveLength(fails ? 0 : 1);
+        expect(mail.messages).toHaveLength(fails ? 0 : 1);
       } finally {
         await database.client.query(
           "ALTER TABLE organization_invitations DROP CONSTRAINT reject_delivery_test",
@@ -127,7 +114,11 @@ describe("organization provisioning", () => {
     },
   );
 
-  it("retries creation without changing the organization or sending another invitation", async () => {
+  it("retries creation without changing the organization or sending another invitation", async ({
+    database,
+    mail,
+    provisioning: { service, create },
+  }) => {
     const { input, organizationId } = await create();
     const before = await service().read({ userId: "operator" }, { organizationId });
 
@@ -138,7 +129,7 @@ describe("organization provisioning", () => {
       value: { organizationId },
     });
     expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
-    expect(messages).toHaveLength(1);
+    expect(mail.messages).toHaveLength(1);
     expect(
       (
         await database.client.query<{ organization_id: string }>(
@@ -148,7 +139,11 @@ describe("organization provisioning", () => {
     ).toEqual([{ organization_id: organizationId }]);
   });
 
-  it("rejects creation by a non-operator without creating records or sending an invitation", async () => {
+  it("rejects creation by a non-operator without creating records or sending an invitation", async ({
+    database,
+    mail,
+    provisioning: { service },
+  }) => {
     const result = await service().create(
       { userId: "recipient" },
       {
@@ -164,16 +159,22 @@ describe("organization provisioning", () => {
     expect(
       (await database.client.query<{ id: string }>("SELECT id FROM organization_invitations")).rows,
     ).toEqual([]);
-    expect(messages).toEqual([]);
+    expect(mail.messages).toEqual([]);
   });
 
-  it("hides the organization directory from non-operators", async () => {
+  it("hides the organization directory from non-operators", async ({
+    provisioning: { service, create },
+  }) => {
     await create();
 
     expect(await service().list({ userId: "recipient" })).toEqual({ status: "forbidden" });
   });
 
-  it("rejects a taken workspace address without changing its organization or invitation", async () => {
+  it("rejects a taken workspace address without changing its organization or invitation", async ({
+    database,
+    mail,
+    provisioning: { service, create },
+  }) => {
     const { input, organizationId } = await create();
     const before = await service().read({ userId: "operator" }, { organizationId });
 
@@ -191,10 +192,13 @@ describe("organization provisioning", () => {
         )
       ).rows,
     ).toEqual([{ organization_id: organizationId }]);
-    expect(messages).toHaveLength(1);
+    expect(mail.messages).toHaveLength(1);
   });
 
-  it("creates an invitation without granting membership before acceptance", async () => {
+  it("creates an invitation without granting membership before acceptance", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const { organizationId } = await create();
 
     expect(await service().read({ userId: "operator" }, { organizationId })).toMatchObject({
@@ -206,7 +210,11 @@ describe("organization provisioning", () => {
     ).toEqual([]);
   });
 
-  it("keeps the stored invitation hash out of the delivered link", async () => {
+  it("keeps the stored invitation hash out of the delivered link", async ({
+    database,
+    mail,
+    provisioning: { create },
+  }) => {
     await create();
     const stored = (
       await database.client.query<{ token_hash: string }>(
@@ -215,12 +223,15 @@ describe("organization provisioning", () => {
     ).rows[0]?.token_hash;
 
     assert.isDefined(stored);
-    assert.isDefined(messages[0]);
-    expect(messages[0].url).not.toContain(stored);
+    assert.isDefined(mail.messages[0]);
+    expect(mail.messages[0].url).not.toContain(stored);
   });
 
-  it("retains the organization and invitation when email delivery fails", async () => {
-    sendingFails = true;
+  it("retains the organization and invitation when email delivery fails", async ({
+    mail,
+    provisioning: { service, create },
+  }) => {
+    mail.sendingFails = true;
 
     const { organizationId } = await create();
 
@@ -228,14 +239,17 @@ describe("organization provisioning", () => {
       status: "ok",
       value: { name: "New Foundation", invitation: { delivery: "failed", revokedAt: null } },
     });
-    expect(messages).toEqual([]);
+    expect(mail.messages).toEqual([]);
   });
 
-  it("preserves the failed invitation when a delivery retry is still in cooldown", async () => {
-    sendingFails = true;
+  it("preserves the failed invitation when a delivery retry is still in cooldown", async ({
+    mail,
+    provisioning: { service, create },
+  }) => {
+    mail.sendingFails = true;
     const { organizationId } = await create();
     const before = await service().read({ userId: "operator" }, { organizationId });
-    sendingFails = false;
+    mail.sendingFails = false;
 
     const result = await service().invite(
       { userId: "operator" },
@@ -244,17 +258,21 @@ describe("organization provisioning", () => {
 
     expect(result).toEqual({ status: "invitation_cooldown" });
     expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
-    expect(messages).toEqual([]);
+    expect(mail.messages).toEqual([]);
   });
 
-  it("delivers a working replacement after a failed invitation's cooldown expires", async () => {
-    sendingFails = true;
+  it("delivers a working replacement after a failed invitation's cooldown expires", async ({
+    database,
+    mail,
+    provisioning: { service, create },
+  }) => {
+    mail.sendingFails = true;
     const { organizationId } = await create();
     await database.client.query(
       "UPDATE organization_invitations SET created_at=clock_timestamp()-interval '2 minutes' WHERE organization_id=$1",
       [organizationId],
     );
-    sendingFails = false;
+    mail.sendingFails = false;
 
     const result = await service().invite(
       { userId: "operator" },
@@ -262,18 +280,21 @@ describe("organization provisioning", () => {
     );
 
     expect(result.status).toBe("ok");
-    expect(messages).toHaveLength(1);
-    assert.isDefined(messages[0]);
-    expect(messages[0].to).toBe("recipient@example.test");
+    expect(mail.messages).toHaveLength(1);
+    assert.isDefined(mail.messages[0]);
+    expect(mail.messages[0].to).toBe("recipient@example.test");
     expect(await service().read({ userId: "operator" }, { organizationId })).toMatchObject({
       status: "ok",
       value: { invitation: { delivery: "sent", revokedAt: null } },
     });
-    const token = messages[0].url.split("/").at(-1)!;
+    const token = mail.messages[0].url.split("/").at(-1)!;
     expect((await service().accept({ userId: "recipient" }, { token })).status).toBe("ok");
   });
 
-  it("invalidates the previous link when replacing the invitation recipient", async () => {
+  it("invalidates the previous link when replacing the invitation recipient", async ({
+    mail,
+    provisioning: { service, create },
+  }) => {
     const { organizationId, token } = await create();
 
     const result = await service().invite(
@@ -285,15 +306,18 @@ describe("organization provisioning", () => {
     expect(await service().accept({ userId: "recipient" }, { token })).toEqual({
       status: "revoked",
     });
-    expect(messages).toHaveLength(2);
-    expect(messages.at(-1)?.to).toBe("replacement@example.test");
+    expect(mail.messages).toHaveLength(2);
+    expect(mail.messages.at(-1)?.to).toBe("replacement@example.test");
     expect(await service().read({ userId: "operator" }, { organizationId })).toMatchObject({
       status: "ok",
       value: { invitation: { email: "replacement@example.test", revokedAt: null } },
     });
   });
 
-  it("revokes an invitation so its link can no longer grant membership", async () => {
+  it("revokes an invitation so its link can no longer grant membership", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const { organizationId, token } = await create();
 
     const result = await service().revoke({ userId: "operator" }, { organizationId });
@@ -310,7 +334,10 @@ describe("organization provisioning", () => {
     ).toEqual([]);
   });
 
-  it("records who created the organization with its address and owner invitation", async () => {
+  it("records who created the organization with its address and owner invitation", async ({
+    database,
+    provisioning: { create },
+  }) => {
     const { input, organizationId } = await create();
     const [invitation] = (
       await database.client.query<{ id: string }>("SELECT id FROM organization_invitations")
@@ -334,7 +361,10 @@ describe("organization provisioning", () => {
     ]);
   });
 
-  it("records a name change without changing the workspace address", async () => {
+  it("records a name change without changing the workspace address", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const { organizationId } = await create();
 
     const result = await service().rename(
@@ -365,7 +395,10 @@ describe("organization provisioning", () => {
     ).toHaveLength(1);
   });
 
-  it("rejects acceptance by an account without the invited email", async () => {
+  it("rejects acceptance by an account without the invited email", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const { organizationId, token } = await create();
     const before = await service().read({ userId: "operator" }, { organizationId });
 
@@ -378,14 +411,14 @@ describe("organization provisioning", () => {
     expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
   });
 
-  it.each([
+  it.for([
     { name: undefined, storedName: "recipient" },
     { name: null, storedName: "recipient" },
     { name: "", storedName: "recipient" },
     { name: "Dana Reed", storedName: "Dana Reed" },
   ])(
     "grants ownership to the existing recipient identity with display name $name",
-    async ({ name, storedName }) => {
+    async ({ name, storedName }, { database, provisioning: { service, create } }) => {
       const { organizationId, token } = await create();
 
       const result = await service(undefined, name).accept({ userId: "recipient" }, { token });
@@ -412,7 +445,10 @@ describe("organization provisioning", () => {
     },
   );
 
-  it("retries acceptance without duplicating membership or its audit event", async () => {
+  it("retries acceptance without duplicating membership or its audit event", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const { token } = await create();
     const accepted = await service(undefined, "Dana Reed").accept(
       { userId: "recipient" },
@@ -448,7 +484,10 @@ describe("organization provisioning", () => {
     ).toEqual([{ action: "team_invitation.accepted" }]);
   });
 
-  it("adds a second workspace without replacing the recipient's existing membership", async () => {
+  it("adds a second workspace without replacing the recipient's existing membership", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const first = await create("first");
     assert(
       (await service().accept({ userId: "recipient" }, { token: first.token })).status === "ok",
@@ -476,9 +515,9 @@ describe("organization provisioning", () => {
     );
   });
 
-  it.each(["replace", "revoke"] as const)(
+  it.for(["replace", "revoke"] as const)(
     "cannot %s an invitation after ownership is accepted",
-    async (action) => {
+    async (action, { mail, provisioning: { service, create } }) => {
       const { organizationId, token } = await create();
       assert((await service().accept({ userId: "recipient" }, { token })).status === "ok");
       const before = await service().read({ userId: "operator" }, { organizationId });
@@ -495,11 +534,14 @@ describe("organization provisioning", () => {
         status: "already_joined",
       });
       expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
-      expect(messages).toHaveLength(1);
+      expect(mail.messages).toHaveLength(1);
     },
   );
 
-  it("rejects an expired invitation without granting membership", async () => {
+  it("rejects an expired invitation without granting membership", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const { organizationId, token } = await create();
     await database.client.query(
       "UPDATE organization_invitations SET expires_at=now()-interval '1 second', created_at=now()-interval '8 days'",
@@ -517,7 +559,11 @@ describe("organization provisioning", () => {
     expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
   });
 
-  it("replaces an expired invitation with a link the recipient can accept", async () => {
+  it("replaces an expired invitation with a link the recipient can accept", async ({
+    database,
+    mail,
+    provisioning: { service, create },
+  }) => {
     const { organizationId } = await create();
     await database.client.query(
       "UPDATE organization_invitations SET expires_at=now()-interval '1 second', created_at=now()-interval '8 days'",
@@ -529,8 +575,8 @@ describe("organization provisioning", () => {
     );
 
     expect(result.status).toBe("ok");
-    expect(messages).toHaveLength(2);
-    const replacement = messages.at(-1);
+    expect(mail.messages).toHaveLength(2);
+    const replacement = mail.messages.at(-1);
     assert.isDefined(replacement);
     const token = replacement.url.split("/").at(-1)!;
     expect(await service().accept({ userId: "recipient" }, { token })).toMatchObject({
@@ -539,7 +585,10 @@ describe("organization provisioning", () => {
     });
   });
 
-  it("rejects a disabled recipient without accepting their invitation", async () => {
+  it("rejects a disabled recipient without accepting their invitation", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const { organizationId, token } = await create();
     await database.client.query("UPDATE app_users SET active=false WHERE id='recipient'");
     const before = await service().read({ userId: "operator" }, { organizationId });
@@ -555,7 +604,10 @@ describe("organization provisioning", () => {
     expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
   });
 
-  it("does not restore removed membership through an already accepted invitation", async () => {
+  it("does not restore removed membership through an already accepted invitation", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const { token } = await create();
     assert((await service().accept({ userId: "recipient" }, { token })).status === "ok");
     await database.client.query("DELETE FROM memberships");
@@ -570,7 +622,10 @@ describe("organization provisioning", () => {
     ).toEqual([]);
   });
 
-  it("does not grant membership when an accepted invitation belongs to someone else", async () => {
+  it("does not grant membership when an accepted invitation belongs to someone else", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const invitation = await create();
 
     expect(
@@ -602,7 +657,10 @@ describe("organization provisioning", () => {
     ).toBe(1);
   });
 
-  it("rolls back acceptance while preserving the authenticated identity when its audit write fails", async () => {
+  it("rolls back acceptance while preserving the authenticated identity when its audit write fails", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const invitation = await create();
     await database.client.query(
       "ALTER TABLE audit_events ADD CONSTRAINT reject_acceptance_test CHECK (action <> 'team_invitation.accepted')",
@@ -649,7 +707,9 @@ describe("organization provisioning", () => {
     ).toEqual([{ name: "Dana Reed" }]);
   });
 
-  it("serializes acceptance against invitation replacement", async () => {
+  it("serializes acceptance against invitation replacement", async ({
+    provisioning: { service, create },
+  }) => {
     const first = await create();
     const results = await Promise.all([
       service().accept({ userId: "recipient" }, { token: first.token }),
@@ -666,7 +726,10 @@ describe("organization provisioning", () => {
     );
   });
 
-  it("accepts concurrent retries with only one membership", async () => {
+  it("accepts concurrent retries with only one membership", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
     const { organizationId, token } = await create();
 
     const accepted = await Promise.all([
@@ -685,7 +748,10 @@ describe("organization provisioning", () => {
     ).toBe(1);
   });
 
-  it("provisions and accepts with the documented restricted runtime grants", async () => {
+  it("provisions and accepts with the documented restricted runtime grants", async ({
+    database,
+    mail,
+  }) => {
     const role = `provision_test_${randomUUID().replaceAll("-", "")}`;
     const rollback = new Error("Rollback temporary role and records");
 
@@ -733,9 +799,7 @@ describe("organization provisioning", () => {
             database: (operation) => operation(tx),
             isOperator: async (identity) => identity.userId === "operator",
             verifiedEmails: async () => [`${actor}@example.test`],
-            sendInvitation: async (message) => {
-              messages.push(message);
-            },
+            sendInvitation: mail.sendInvitation,
             invitationUrl: (token) =>
               new URL(`/invitations/${token}`, "https://merit.example.test").href,
           });
@@ -780,7 +844,7 @@ describe("organization provisioning", () => {
             (
               await operations.accept(
                 { userId: actor },
-                { token: messages.at(-1)!.url.split("/").at(-1)! },
+                { token: mail.messages.at(-1)!.url.split("/").at(-1)! },
               )
             ).status,
           ).toBe("ok");
@@ -806,7 +870,7 @@ describe("organization provisioning", () => {
             (
               await operations.accept(
                 { userId: actor },
-                { token: messages.at(-1)!.url.split("/").at(-1)! },
+                { token: mail.messages.at(-1)!.url.split("/").at(-1)! },
               )
             ).status,
           ).toBe("ok");

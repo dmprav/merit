@@ -8,25 +8,18 @@ import { createFundingApplication, editFundingApplication } from "@merit/applica
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { Database } from "@merit/db";
 import { getFundingApplicationPage, getFundingRoundPage } from "@merit/grantmaking/server";
-import { seedExampleRounds } from "@merit/grantmaking/testing";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
+import { actor, workspaceSlug, workspaceTest as it } from "@merit/organizations/testing/workspace";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 import { saveApplicationReview } from "@merit/reviews/server";
 import { revokeMembershipReviews } from "@merit/reviews/server/integrations";
 import { createInlineReviewerService } from "@merit/reviews/testing";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { createFundingRound, editFundingRound } from "@merit/rounds/server";
-import { databaseTest } from "@merit/test-support/database";
 
 import { applicationWork } from "./application-work";
 import { roundCommitments } from "./application-work";
 import { contactWork } from "./contact-work";
-
-const actor = { userId: "dana" };
-const workspaceSlug = "alder";
-const it = databaseTest.extend("exampleRounds", { auto: true }, async ({ db }) =>
-  seedExampleRounds(db),
-);
 
 const createRound = async (db: Database) => {
   const result = await createFundingRound(db, actor, {
@@ -170,7 +163,14 @@ it.for(Object.entries({ contactProfile: updateProfile, ...edits }))(
   },
 );
 
-const revoke = async (connection: Database, observer: Client) => {
+const membershipTest = it.extend("owner", async ({ database }) => {
+  await database.client.query(
+    "INSERT INTO memberships (organization_id, user_id, role, administration) VALUES ('alder', 'birch-manager', 'program_manager', 'owner')",
+  );
+  return { userId: "birch-manager" };
+});
+
+const revoke = async (connection: Database, observer: Client, owner: { userId: string }) => {
   const member = (
     await observer.query<{ id: string; version: number }>(
       "SELECT id, version FROM memberships WHERE organization_id = 'alder' AND user_id = 'dana'",
@@ -190,62 +190,57 @@ const revoke = async (connection: Database, observer: Client) => {
     invitationUrl: (token) => new URL(`/invitations/${token}`, "https://merit.example.test").href,
   });
 
-  return service.removeMember(
-    { userId: "local-workspace-manager" },
-    {
-      workspaceSlug,
-      userId: "dana",
-      expectedMembershipId: member.id,
-      expectedMembershipVersion: member.version,
-      expectedInvitationIds: [],
-    },
-  );
+  return service.removeMember(owner, {
+    workspaceSlug,
+    userId: "dana",
+    expectedMembershipId: member.id,
+    expectedMembershipVersion: member.version,
+    expectedInvitationIds: [],
+  });
 };
 
-it("finishes an authorized edit before a concurrent membership revocation", async ({
-  db,
-  locks,
-  database,
-}) => {
-  const data = await fixture(db);
-  const revocation = await locks.race(
-    (tx) => roundEdit(tx, data),
-    (second) => revoke(second, database.client),
-  );
+membershipTest(
+  "finishes an authorized edit before a concurrent membership revocation",
+  async ({ db, locks, database, owner }) => {
+    const data = await fixture(db);
+    const revocation = await locks.race(
+      (tx) => roundEdit(tx, data),
+      (second) => revoke(second, database.client, owner),
+    );
 
-  expect(revocation).toMatchObject({ status: "ok" });
-  expect(await roundEdit(db, data)).toEqual({ status: "not_found" });
-  expect(
-    (
-      await database.client.query<{ action: string }>(
-        "SELECT action FROM audit_events WHERE target_type='round' AND target_id = $1 ORDER BY target_revision",
-        [data.roundId],
-      )
-    ).rows,
-  ).toEqual([{ action: "round.created" }, { action: "round.details_changed" }]);
-});
+    expect(revocation).toMatchObject({ status: "ok" });
+    expect(await roundEdit(db, data)).toEqual({ status: "not_found" });
+    expect(
+      (
+        await database.client.query<{ action: string }>(
+          "SELECT action FROM audit_events WHERE target_type='round' AND target_id = $1 ORDER BY target_revision",
+          [data.roundId],
+        )
+      ).rows,
+    ).toEqual([{ action: "round.created" }, { action: "round.details_changed" }]);
+  },
+);
 
-it("checks access again after waiting for membership revocation", async ({
-  db,
-  locks,
-  database,
-}) => {
-  const data = await fixture(db);
-  const edit = await locks.race(
-    (tx) => revoke(tx, database.client),
-    (second) => roundEdit(second, data),
-  );
+membershipTest(
+  "checks access again after waiting for membership revocation",
+  async ({ db, locks, database, owner }) => {
+    const data = await fixture(db);
+    const edit = await locks.race(
+      (tx) => revoke(tx, database.client, owner),
+      (second) => roundEdit(second, data),
+    );
 
-  expect(edit).toEqual({ status: "not_found" });
-  expect(
-    (
-      await database.client.query(
-        "SELECT target_revision AS revision FROM audit_events WHERE target_type='round' AND target_id = $1",
-        [data.roundId],
-      )
-    ).rows,
-  ).toEqual([{ revision: 0 }]);
-});
+    expect(edit).toEqual({ status: "not_found" });
+    expect(
+      (
+        await database.client.query(
+          "SELECT target_revision AS revision FROM audit_events WHERE target_type='round' AND target_id = $1",
+          [data.roundId],
+        )
+      ).rows,
+    ).toEqual([{ revision: 0 }]);
+  },
+);
 
 const archive = (connection: Database, data: Fixture) =>
   changeWorkspaceContact(
@@ -307,16 +302,15 @@ const requestedReview = async (db: Database, observer: Client, email: string) =>
     [email],
   );
   const requestId = randomUUID();
-  expect(
-    await saveApplicationReview(db, actor, {
-      workspaceSlug,
-      publicId: data.applicationId,
-      expectedRevision: reviewRevisionSchema.parse(0),
-      expectedApplicationVersion: materialVersionSchema.parse(1),
-      expectedCriteriaVersion: criteriaVersionSchema.parse(1),
-      change: { action: "request", id: requestId, contactId: data.contact.id, replacesId: null },
-    }),
-  ).toMatchObject({ status: "ok" });
+  const requested = await saveApplicationReview(db, actor, {
+    workspaceSlug,
+    publicId: data.applicationId,
+    expectedRevision: reviewRevisionSchema.parse(0),
+    expectedApplicationVersion: materialVersionSchema.parse(1),
+    expectedCriteriaVersion: criteriaVersionSchema.parse(1),
+    change: { action: "request", id: requestId, contactId: data.contact.id, replacesId: null },
+  });
+  assert(requested.status === "ok", "Could not create the review request");
   return {
     workspaceSlug,
     publicId: data.applicationId,

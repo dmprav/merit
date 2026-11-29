@@ -214,7 +214,7 @@ const stageRevision = async (scenario: Awaited<ReturnType<typeof setup>>) => {
       })
     ).status === "ok",
   );
-  expect((await scenario.read()).intake.workingRevisionStart).toBe(started.revision);
+  return started.revision;
 };
 
 it("rejects funding for an application still in preparation without recording a recommendation", async ({
@@ -261,9 +261,10 @@ it("keeps staged applicant changes separate from published content and its recom
   const scenario = await setupRecommended(db);
   const original = await scenario.read();
 
-  await stageRevision(scenario);
+  const startRevision = await stageRevision(scenario);
 
   const staged = await scenario.read();
+  expect(staged.intake.workingRevisionStart).toBe(startRevision);
   expect(encodeApplicationDetail(staged).application).toEqual(
     encodeApplicationDetail(original).application,
   );

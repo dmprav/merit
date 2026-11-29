@@ -6,7 +6,8 @@ import { assert, expect } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { createFundingApplication } from "@merit/applications/server";
-import { changeWorkspaceContact } from "@merit/contacts/server";
+import { applicationFixtures } from "@merit/applications/testing";
+import type { Database } from "@merit/db";
 import {
   matchesApplicationCriteria,
   workspaceApplicationsInput,
@@ -18,27 +19,36 @@ import {
   getFundingApplicationPage,
   listWorkspaceApplications,
 } from "@merit/grantmaking/server";
-import { fundingExampleIds } from "@merit/grantmaking/server/demo";
-import { seedExampleRounds } from "@merit/grantmaking/testing";
-import { encodeMoney, fromMinorUnits } from "@merit/money";
+import { encodeMoney } from "@merit/money";
 import { actor } from "@merit/organizations/testing/workspace";
 import { recommendationVersions } from "@merit/recommendations/schema";
-import { reviewRevisionSchema } from "@merit/reviews/domain";
+import { reviewRevisionSchema, type ReviewChange } from "@merit/reviews/domain";
 import { saveApplicationReview } from "@merit/reviews/server";
+import { assessmentContent, contact, unknownBasisRecord } from "@merit/reviews/testing/assessment";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { createFundingRound, editFundingRound } from "@merit/rounds/server";
 
 import { readApplicationOverviews } from "../src/server/persistence/queries/application-overview";
 import { roundCommitments } from "./application-work";
-import { contactWork } from "./contact-work";
 import { roundTest as it } from "./round-test";
+
+const createOtherRoundApplication = async (db: Database, title: string) => {
+  const round = await createFundingRound(db, actor, {
+    workspaceSlug: "alder",
+    requestId: randomUUID(),
+    title: "Other round",
+  });
+  assert(round.status === "ok");
+  const application = await applicationFixtures(db, round.publicId).createApplication(title);
+  return { ...application, roundId: round.publicId };
+};
 
 it("reads recommendations only for the page or the round's selected filter and sort", async ({
   db,
   database,
   rounds,
 }) => {
-  await seedExampleRounds(db);
+  await createOtherRoundApplication(db, "Outside the selected round");
   await rounds.createApplication("First local application");
   await rounds.createApplication("Second local application");
   const queries: { text: string; values: unknown[] }[] = [];
@@ -78,67 +88,137 @@ it("reads recommendations only for the page or the round's selected filter and s
   }
 });
 
-it("lists applications across rounds with the same review facts as their round pages", async ({
-  db,
-  rounds,
-}) => {
-  await seedExampleRounds(db);
-  const created = await rounds.createApplication("Another round's application");
-  const example = await fundingExampleIds("alder");
-  const result = await listWorkspaceApplications(db, actor, { workspaceSlug: "alder" });
-  assert(result.status === "ok");
+const overviewTest = it.extend("reviewFacts", async ({ db, rounds }) => {
+  const { pageInput, createApplication, recommendApplication } = rounds;
+  const pending = await createApplication("Pending review");
+  const assessed = await createApplication("Assessed application");
+  const unassigned = await createApplication("Unassigned application");
+  const assessor = await contact(db);
+  const reviewer = await contact(db, "Robin");
 
-  expect(result.applications).toHaveLength(4);
-  expect(result.applications.find((item) => item.id === created.publicId)).toMatchObject({
-    title: "Another round's application",
-    applicant: "Community group",
-    roundId: rounds.pageInput.publicId,
-    roundTitle: "Community grants",
-    intakeStatus: "in_preparation",
-    reviews: { current: 0, outdated: 0, outstanding: 0, unknown: 0 },
-    recommendation: null,
-  });
-  const page = await getFundingRoundPage(db, actor, {
-    workspaceSlug: "alder",
-    publicId: example.roundId,
-    kind: "round",
-  });
-  assert.isNotNull(page);
-  expect(page.round.applicationCount).toBe(3);
-  expect(page.round).not.toHaveProperty("applications");
-  for (const overviewRow of result.applications.filter((row) => row.roundId === example.roundId)) {
-    const detail = await getFundingApplicationPage(db, actor, {
-      workspaceSlug: "alder",
-      publicId: overviewRow.id,
+  const review = async (
+    address: typeof assessed,
+    revision: number,
+    criteriaVersion: number,
+    change: ReviewChange,
+  ) => {
+    const result = await saveApplicationReview(db, actor, {
+      ...address,
+      expectedRevision: reviewRevisionSchema.parse(revision),
+      expectedApplicationVersion: materialVersionSchema.parse(1),
+      expectedCriteriaVersion: criteriaVersionSchema.parse(criteriaVersion),
+      change,
     });
-    assert.isNotNull(detail);
-    const { application } = detail;
-    const overview = result.applications.find((item) => item.id === application.id);
-    expect(overview).toMatchObject({
-      title: application.title,
-      roundTitle: page.round.title,
-      reviews: {
-        current: application.assessments.filter((review) => review.status === "current").length,
-        outdated: application.assessments.filter((review) => review.status === "outdated").length,
-        outstanding: application.assessments.filter((review) => review.status === "outstanding")
-          .length,
-        unknown: application.assessments.filter((review) => review.status === "unknown").length,
+    assert(result.status === "ok", "Could not prepare the review");
+  };
+
+  const assessment = (criteriaVersion: number): ReviewChange => ({
+    action: "record",
+    id: randomUUID(),
+    contactId: assessor.id,
+    requestId: null,
+    previousId: null,
+    content: {
+      ...assessmentContent(),
+      criteriaVersion: criteriaVersionSchema.parse(criteriaVersion),
+    },
+  });
+
+  const criterion = { id: randomUUID(), title: "Community benefit", description: "Who benefits?" };
+
+  const setCriterion = async (expectedRevision: number, value: typeof criterion) => {
+    const result = await editFundingRound(
+      db,
+      actor,
+      {
+        workspaceSlug: pageInput.workspaceSlug,
+        publicId: pageInput.publicId,
+        expectedRevision,
+        change: { section: "criteria", criteria: [value] },
       },
-      recommendation: application.managerRecommendation
-        ? {
-            position: application.managerRecommendation.position,
-            outdated: Boolean(
-              application.managerRecommendation.recorded &&
-              application.managerRecommendation.recorded.applicationVersion !== application.version,
-            ),
-          }
-        : null,
-    });
-    expect(overview).not.toHaveProperty("submission");
-    expect(overview).not.toHaveProperty("reviewBases");
-    expect(overview).not.toHaveProperty("criteria");
-  }
+      roundCommitments,
+    );
+    assert(result.status === "ok", "Could not set the round criteria");
+  };
+
+  await review(pending, 0, 1, assessment(1));
+  await setCriterion(0, criterion);
+  await review(assessed, 0, 2, assessment(2));
+  await review(assessed, 1, 2, unknownBasisRecord(reviewer.id));
+  await review(pending, 1, 2, {
+    action: "request",
+    id: randomUUID(),
+    contactId: reviewer.id,
+    replacesId: null,
+  });
+  await recommendApplication(assessed, "4000");
+  return { pending, assessed, unassigned, criterion, setCriterion };
 });
+
+overviewTest(
+  "lists applications across rounds with the same review facts as their round pages",
+  async ({ db, rounds, reviewFacts: { pending, assessed, unassigned } }) => {
+    const created = await createOtherRoundApplication(db, "Another round's application");
+    const result = await listWorkspaceApplications(db, actor, { workspaceSlug: "alder" });
+    assert(result.status === "ok");
+
+    expect(result.applications).toHaveLength(4);
+    expect(result.applications.find((item) => item.id === created.publicId)).toMatchObject({
+      title: "Another round's application",
+      applicant: "Community group",
+      roundId: created.roundId,
+      roundTitle: "Other round",
+      intakeStatus: "in_preparation",
+      reviews: { current: 0, outdated: 0, outstanding: 0, unknown: 0 },
+      recommendation: null,
+    });
+    const page = await getFundingRoundPage(db, actor, {
+      workspaceSlug: "alder",
+      publicId: rounds.pageInput.publicId,
+      kind: "round",
+    });
+    assert.isNotNull(page);
+    expect(page.round.applicationCount).toBe(3);
+    expect(page.round).not.toHaveProperty("applications");
+    const selected = result.applications.filter((row) => row.roundId === rounds.pageInput.publicId);
+    expect(selected.map((row) => row.id).sort()).toEqual(
+      [pending.publicId, assessed.publicId, unassigned.publicId].sort(),
+    );
+    for (const overviewRow of selected) {
+      const detail = await getFundingApplicationPage(db, actor, {
+        workspaceSlug: "alder",
+        publicId: overviewRow.id,
+      });
+      assert.isNotNull(detail);
+      const { application } = detail;
+      const overview = result.applications.find((item) => item.id === application.id);
+      expect(overview).toMatchObject({
+        title: application.title,
+        roundTitle: page.round.title,
+        reviews: {
+          current: application.assessments.filter((review) => review.status === "current").length,
+          outdated: application.assessments.filter((review) => review.status === "outdated").length,
+          outstanding: application.assessments.filter((review) => review.status === "outstanding")
+            .length,
+          unknown: application.assessments.filter((review) => review.status === "unknown").length,
+        },
+        recommendation: application.managerRecommendation
+          ? {
+              position: application.managerRecommendation.position,
+              outdated: Boolean(
+                application.managerRecommendation.recorded &&
+                application.managerRecommendation.recorded.applicationVersion !==
+                  application.version,
+              ),
+            }
+          : null,
+      });
+      expect(overview).not.toHaveProperty("submission");
+      expect(overview).not.toHaveProperty("reviewBases");
+      expect(overview).not.toHaveProperty("criteria");
+    }
+  },
+);
 
 it("uses the latest allocation and only reports changed evidence for a known material mismatch", async ({
   db,
@@ -184,27 +264,8 @@ it("uses the latest assessment version and counts a replacement only once", asyn
   rounds,
 }) => {
   const address = await rounds.createApplication("Assessed application");
-  const reviewer = await changeWorkspaceContact(
-    db,
-    actor,
-    {
-      workspaceSlug: "alder",
-      contactId: randomUUID(),
-      action: "create",
-      details: { name: "Sam Morgan", email: "", affiliation: "" },
-    },
-    contactWork,
-  );
-  assert(reviewer.status === "ok");
-  const content = {
-    applicationVersion: materialVersionSchema.parse(1),
-    criteriaVersion: criteriaVersionSchema.parse(1),
-    date: null,
-    position: "Fund" as const,
-    amount: encodeMoney(fromMinorUnits(8000n)),
-    reasoning: "Clear plan for weekly activities.",
-    observations: [],
-  };
+  const reviewer = await contact(db, "Sam Morgan");
+  const content = assessmentContent();
   const input = {
     ...address,
     expectedApplicationVersion: materialVersionSchema.parse(1),
@@ -224,7 +285,7 @@ it("uses the latest assessment version and counts a replacement only once", asyn
     change: {
       action: "record",
       id: assessmentId,
-      contactId: reviewer.contact.id,
+      contactId: reviewer.id,
       requestId: null,
       previousId: null,
       content,
@@ -255,7 +316,7 @@ it("uses the latest assessment version and counts a replacement only once", asyn
     change: {
       action: "record",
       id: randomUUID(),
-      contactId: reviewer.contact.id,
+      contactId: reviewer.id,
       requestId: null,
       previousId: assessmentId,
       content,
@@ -505,19 +566,7 @@ it("filters before paging and returns to the first page when fewer applications 
 
 it("limits summaries to the selected round", async ({ db, rounds }) => {
   await rounds.createApplication("Selected round application");
-  const other = await createFundingRound(db, actor, {
-    workspaceSlug: "alder",
-    requestId: randomUUID(),
-    title: "Other round",
-  });
-  assert(other.status === "ok");
-  const elsewhere = await createFundingApplication(db, actor, {
-    workspaceSlug: "alder",
-    publicId: other.publicId,
-    requestId: randomUUID(),
-    title: "Other round application",
-  });
-  assert(elsewhere.status === "ok");
+  await createOtherRoundApplication(db, "Other round application");
 
   expect(await listAlder(db, { roundId: rounds.pageInput.publicId })).toMatchObject({
     total: 2,
@@ -612,80 +661,46 @@ it("totals a round's requested and proposed amounts exactly beyond JavaScript's 
   expect(page.round.totals.unknownRequests).toBe(125);
 });
 
-it("compares criteria content rather than criteria IDs or versions for work filters", async ({
-  db,
-  database,
-}) => {
-  await seedExampleRounds(db);
-  const examples = await fundingExampleIds("alder");
-  const original = await listWorkspaceApplications(db, actor, {
-    workspaceSlug: "alder",
-    roundId: examples.roundId,
-  });
-  assert(original.status === "ok");
-  await database.client.query("BEGIN");
-  await database.client.query(
-    `insert into criteria_versions (round_id, version) values ($1, 100)`,
-    [examples.roundId],
-  );
-  await database.client.query(
-    `insert into criteria_version_items (round_id, version, position, criterion_id, title, description)
-    select round_id, 100, position, gen_random_uuid(), title, description from criteria_version_items
-    where round_id = $1 and version = (select criteria_version from funding_rounds where id = $1)`,
-    [examples.roundId],
-  );
-  await database.client.query(`update funding_rounds set criteria_version = 100 where id = $1`, [
-    examples.roundId,
-  ]);
-  await database.client.query("COMMIT");
-  const unchanged = await listWorkspaceApplications(db, actor, {
-    workspaceSlug: "alder",
-    roundId: examples.roundId,
-  });
-  assert(unchanged.status === "ok");
-  expect(unchanged.applications).toEqual(original.applications);
-  const cases: ApplicationFilter[] = [
-    {},
-    { participation: "active" },
-    { participation: "withdrawn" },
-    { readiness: "preparing" },
-    { readiness: "ready" },
-    { reviews: "awaiting" },
-    { reviews: "unassigned" },
-    { evidence: "changed" },
-    { evidence: "unknown" },
-    { recommendation: "missing" },
-    { participation: "active", reviews: "awaiting", evidence: "changed" },
-  ];
-  for (const filter of cases) {
-    const result = await listWorkspaceApplications(db, actor, { workspaceSlug: "alder", filter });
-    assert(result.status === "ok");
-    expect(result.applications.map((a) => a.id)).toEqual(
-      original.applications
-        .filter((application) => matchesApplicationCriteria(application, filter))
-        .map((a) => a.id),
-    );
-  }
-  // Outstanding reviews remain outstanding even when their criteria content changes.
-  await database.client.query("BEGIN");
-  await database.client.query(
-    `insert into criteria_versions (round_id, version) values ($1, 101)`,
-    [examples.roundId],
-  );
-  await database.client.query(
-    `insert into criteria_version_items (round_id, version, position, criterion_id, title, description)
-    select round_id, 101, position, criterion_id, title || ' changed', description from criteria_version_items where round_id = $1 and version = 100`,
-    [examples.roundId],
-  );
-  await database.client.query(`update funding_rounds set criteria_version = 101 where id = $1`, [
-    examples.roundId,
-  ]);
-  await database.client.query("COMMIT");
-  const changed = await listWorkspaceApplications(db, actor, {
-    workspaceSlug: "alder",
-    filter: { evidence: "changed" },
-  });
-  assert(changed.status === "ok");
-  expect(changed.applications.some((a) => a.criteriaChanged)).toBe(true);
-  expect(changed.applications.some((a) => a.reviews.outstanding > 0)).toBe(true);
-});
+overviewTest(
+  "compares criteria content rather than criteria IDs or versions for work filters",
+  async ({ db, reviewFacts: { pending, assessed, criterion, setCriterion } }) => {
+    const original = await listAlder(db);
+    const replacement = { ...criterion, id: randomUUID() };
+    await setCriterion(1, replacement);
+    const unchanged = await listAlder(db);
+    expect(unchanged.applications).toEqual(original.applications);
+    const cases: ApplicationFilter[] = [
+      {},
+      { participation: "active" },
+      { participation: "withdrawn" },
+      { readiness: "preparing" },
+      { readiness: "ready" },
+      { reviews: "awaiting" },
+      { reviews: "unassigned" },
+      { evidence: "changed" },
+      { evidence: "unknown" },
+      { recommendation: "missing" },
+      { participation: "active", reviews: "awaiting", evidence: "changed" },
+    ];
+    for (const filter of cases) {
+      const result = await listWorkspaceApplications(db, actor, { workspaceSlug: "alder", filter });
+      assert(result.status === "ok");
+      expect(result.applications.map((a) => a.id)).toEqual(
+        original.applications
+          .filter((application) => matchesApplicationCriteria(application, filter))
+          .map((a) => a.id),
+      );
+    }
+    // Outstanding reviews remain outstanding even when their criteria content changes.
+    await setCriterion(2, { ...replacement, title: "Long-term community benefit" });
+    const changed = await listAlder(db, { filter: { evidence: "changed" } });
+    expect(changed.applications.find((row) => row.id === assessed.publicId)).toMatchObject({
+      criteriaChanged: true,
+      reviews: { current: 0, outdated: 1, unknown: 1 },
+    });
+    expect(changed.applications.find((row) => row.id === pending.publicId)).toMatchObject({
+      criteriaChanged: true,
+      reviews: { outdated: 1, outstanding: 1 },
+    });
+  },
+);

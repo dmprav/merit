@@ -22,7 +22,7 @@ import { saveApplicationReview } from "@merit/reviews/server";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import { readReviewsByCasesMap } from "../src/server/persistence/projections";
-import { contact, content, unknownBasisRecord } from "./assessment-test";
+import { assessmentContent, contact, unknownBasisRecord } from "./assessment-test";
 
 const readApplicationCase = async (client: Client, publicId: string) =>
   (
@@ -81,6 +81,7 @@ it("round-trips unstated, zero, and fractional-euro amounts through assessment h
   db,
   reviewCase,
 }) => {
+  const content = assessmentContent();
   const { read, review } = reviewCase;
   const sam = await contact(db);
   const id = randomUUID();
@@ -118,6 +119,7 @@ it("writes only a new correction version and leaves unrelated reviews untouched"
   database,
   reviewCase,
 }) => {
+  const content = assessmentContent();
   const { read, review } = reviewCase;
   const sam = await contact(db);
   const jules = await contact(db, "Jules");
@@ -199,6 +201,7 @@ it("rolls back receiving a request when recording its assessment version fails",
   database,
   reviewCase,
 }) => {
+  const content = assessmentContent();
   const { read, review } = reviewCase;
   const sam = await contact(db);
   const requestId = randomUUID();
@@ -238,6 +241,7 @@ it("rolls back receiving a request when recording its assessment version fails",
 it.for(["request", "record"] as const)(
   "retries a completed review %s with its original baseline without changing history",
   async (action, { db, reviewCase }) => {
+    const content = assessmentContent();
     const { address, read } = reviewCase;
     const sam = await contact(db);
     const id = randomUUID();
@@ -317,6 +321,7 @@ it("rejects an assessment edit made against a stale review revision", async ({
   db,
   reviewCase,
 }) => {
+  const content = assessmentContent();
   const { address, read, review } = reviewCase;
   const sam = await contact(db);
   const change = unknownBasisRecord(sam.id);
@@ -339,6 +344,7 @@ it("rejects an assessment basis naming an application version that was never rec
   db,
   reviewCase,
 }) => {
+  const content = assessmentContent();
   const { read, review } = reviewCase;
   const sam = await contact(db);
   const change = unknownBasisRecord(sam.id);
@@ -360,6 +366,7 @@ it("records reviews using version references without decoding application conten
   db,
   reviewCase,
 }) => {
+  const content = assessmentContent();
   const { address } = reviewCase;
   const sam = await contact(db);
   const role = `review_state_${randomUUID().replaceAll("-", "")}`;
@@ -463,6 +470,7 @@ it("records each saved assessment version on the assessment, not review requests
   database,
   reviewCase: { review },
 }) => {
+  const content = assessmentContent();
   const sam = await contact(db);
 
   const events = () => recordedEvents(database.client, "target_type = 'assessment'");
@@ -517,6 +525,7 @@ it("records no assessment event for rejected or conflicting reviews, and rolls b
   database,
   reviewCase: { review },
 }) => {
+  const content = assessmentContent();
   const sam = await contact(db);
 
   const input = (id = randomUUID()): Extract<ReviewChange, { action: "record" }> => ({
@@ -554,6 +563,7 @@ it("protects each recorded assessment version and its observations", async ({
   database,
   reviewCase: { review, read, address },
 }) => {
+  const content = assessmentContent();
   const sam = await contact(db);
   const id = randomUUID();
   expect(
@@ -643,6 +653,7 @@ it("rejects provenance on a request that nobody closed", async ({
 });
 
 it("rejects an assessed amount in another currency", async ({ db, database, reviewCase }) => {
+  const content = assessmentContent();
   const { review } = reviewCase;
   const sam = await contact(db);
   expect(
