@@ -1502,7 +1502,7 @@ describe("reading the state comments", () => {
       state: { note: "a --> b <!-- c" },
       summary: "x",
     });
-    expect(body.match(/-->/g)).toHaveLength(1);
+    expect(body.split("-->")).toHaveLength(2);
     const repo: FakeRepo = { body: stateBody({}), comments: [] };
     postComment(repo, body);
     expect(readStateHead(repo.comments)?.state).toEqual({ note: "a --> b <!-- c" });
