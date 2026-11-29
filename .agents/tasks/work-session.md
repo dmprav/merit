@@ -125,7 +125,10 @@ over: stop, and do not reply or push.
 ### On close without merge
 
 Run `vpx tooling/agents/queue.ts sweep --apply`, which records the rejection on the
-issue, then stop. Do not reopen or recreate the pull request.
+issue, then stop. If the sweep defers the pull request because it closed under five
+minutes ago, the rejection is not recorded yet: say in the final summary that the
+rejection of the named issue is pending and that the next check's sweep completes
+it. Do not reopen or recreate the pull request.
 
 ## Follow-ups
 

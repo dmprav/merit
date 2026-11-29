@@ -39,11 +39,13 @@ off-limits.
 During the pilot the maintainer merges every agent pull request. The authoring
 session applies `agent:read` itself, so the label is a review-effort hint, not
 proof of maintainer review; that is safe only because the maintainer merges every
-pull request. A label change reruns the agent policy in its own `agent-policy`
-check; `verify` keeps the result of its last full run, so after correcting a label on
-a pull request whose `verify` failed on the label, re-run its failed `verify` jobs.
-Before Tier 1 merges automatically, a GitHub branch rule must require
-maintainer review of changes to protected paths and require that check. Tier 1 merges
+pull request. `verify` runs the agent policy on every push, in its
+`verification-record` job, and a label change reruns the policy in its own
+`agent-policy` check; `verify` keeps the result of its last full run, so after
+correcting a label on a pull request whose `verify` failed on the label, re-run its
+failed `verify` jobs. Before Tier 1 merges automatically, a GitHub branch rule must
+require maintainer review of changes to protected paths and require `verify` to pass
+on the head commit. Tier 1 merges
 automatically once at least 90% of ten or more `agent:skim` pull requests merged
 without a maintainer change, and none needed a revert or a fix.
 
