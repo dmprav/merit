@@ -17,7 +17,7 @@ a known route pattern without its query string or fragment. Paths outside the
 known routes are recorded as `/*other`. Page titles, IP addresses, and search
 terms from a search engine referrer are dropped. Campaign parameters such as
 `utm_source` are still recorded from the query string.
-Add each new page to the patterns in [`index.tsx`](src/index.tsx); the shell's
+Add each new page to the [shared route patterns](../telemetry/src/route-label.ts). The shell's
 [analytics test](../../app/src/shell/analytics.test.tsx) fails to typecheck
 until every route in the route tree has one.
 

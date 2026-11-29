@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./errors": "./src/errors.ts",
+    "./routes": "./src/route-label.ts",
     "./server": "./src/server.ts"
   },
   "dependencies": {

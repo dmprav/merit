@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { sanitizeAnalyticsPath, useAnalytics } from "@merit/analytics";
 import { createPostHogAnalytics } from "@merit/analytics/posthog";
+import { describeHttpRoute } from "@merit/telemetry/routes";
 
 import type { FileRouteTypes } from "../routeTree.gen";
 import { createShellAnalytics, ShellAnalyticsProvider } from "./analytics";
@@ -95,9 +96,12 @@ it("records pageviews on navigation and exposes the analytics client to children
 });
 
 // Typed against the route tree, so a new page fails typechecking until its analytics pattern is chosen.
-const analyticsRouteByPage = {
-  "/api/application-pdfs/$workspaceSlug": "/*other",
-  "/api/assistant/$workspaceSlug": "/*other",
+const labelsByRoute = {
+  "/api/application-pdfs/$workspaceSlug": {
+    page: "/*other",
+    trace: "/api/application-pdfs/:workspace",
+  },
+  "/api/assistant/$workspaceSlug": { page: "/*other", trace: "/api/assistant/:workspace" },
   "/": "/",
   "/privacy": "/privacy",
   "/demo": "/demo",
@@ -130,11 +134,12 @@ const analyticsRouteByPage = {
   "/admin/access-requests": "/admin/access-requests",
   "/admin/organizations/": "/admin/organizations",
   "/admin/organizations/$organizationId": "/admin/organizations/:organization",
-} satisfies Record<FileRouteTypes["fullPaths"], string>;
+} satisfies Record<FileRouteTypes["fullPaths"], string | { page: string; trace: string }>;
 
-it.each(Object.entries(analyticsRouteByPage))(
-  "records visits to the %s page as %s",
-  (page, expected) => {
-    expect(sanitizeAnalyticsPath(page.replaceAll(/\$\w+/g, "alder-1"))).toBe(expected);
-  },
-);
+it.each(Object.entries(labelsByRoute))("labels analytics and traces for %s", (page, expected) => {
+  const path = page.replaceAll(/\$\w+/g, "alder-1");
+  expect(sanitizeAnalyticsPath(path)).toBe(typeof expected === "string" ? expected : expected.page);
+  expect(describeHttpRoute(path).route).toBe(
+    typeof expected === "string" ? expected : expected.trace,
+  );
+});
