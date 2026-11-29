@@ -14,7 +14,7 @@ export const workspacePermits = (
       return workspace.canViewTeam;
     case "assignment":
     case "reviewer":
-      return workspace.role === "reviewer" || workspace.role === "program_manager";
+      return workspace.canAssessGrants;
   }
 };
 

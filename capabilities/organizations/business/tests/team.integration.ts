@@ -1195,10 +1195,31 @@ it("lets an administrator invite a reviewer without granting grant or directory 
   expect(workspace).toMatchObject({
     status: "ok",
     value: [
-      { role: "reviewer", administration: "none", canWorkOnGrants: false, canViewTeam: false },
+      {
+        role: "reviewer",
+        administration: "none",
+        canWorkOnGrants: false,
+        canViewTeam: false,
+        canAssessGrants: true,
+      },
     ],
   });
 });
+
+it.each([
+  ["administrator", "member", false],
+  ["none", "reviewer", true],
+  ["none", "program_manager", true],
+] as const)(
+  "lists whether a %s/%s may assess grants",
+  async (administration, role, canAssessGrants) => {
+    await join("recipient", administration, role);
+    expect(await service().workspaces({ userId: "recipient" })).toMatchObject({
+      status: "ok",
+      value: [{ role, canAssessGrants }],
+    });
+  },
+);
 
 it.each([
   ["administrator", "member", false, true],

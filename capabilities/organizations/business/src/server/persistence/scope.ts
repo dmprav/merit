@@ -55,6 +55,7 @@ export const authorizedWorkspaces = (
       administration: memberships.administration,
       canWorkOnGrants: membershipScope("work_on_grants", organizations.id).as("can_work_on_grants"),
       canViewTeam: membershipScope("read_team", organizations.id).as("can_view_team"),
+      canAssessGrants: membershipScope("assess_grants", organizations.id).as("can_assess_grants"),
     })
     .from(organizations)
     .innerJoin(memberships, eq(memberships.organizationId, organizations.id))

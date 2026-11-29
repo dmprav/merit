@@ -18,6 +18,7 @@ const workspace = {
   administration: "none",
   canWorkOnGrants: true,
   canViewTeam: true,
+  canAssessGrants: true,
   demoExpiresAt: null,
 } as const;
 const contactId = "00000000-0000-4000-a000-000000000001";
@@ -72,18 +73,32 @@ it("advertises every workspace tool with the provider's input schema and filters
 
 it("records team access for a member's team read and rechecks it after a role change", async () => {
   const { ops, catalog } = setup();
-  const member = { ...workspace, role: "member", canWorkOnGrants: false } as const;
+  const member = {
+    ...workspace,
+    role: "member",
+    canWorkOnGrants: false,
+    canAssessGrants: false,
+  } as const;
   ops.readWorkspace.mockResolvedValue(member);
   vi.mocked(ops.organizations.membersPage).mockResolvedValue({
     status: "ok",
     value: { members: [], nextCursor: null },
   });
-  expect((await catalog.list()).map((tool) => tool.name)).toContain("list_team_members");
+  const names = (await catalog.list()).map((tool) => tool.name);
+  expect(names).toContain("list_team_members");
+  expect(names).not.toContain("list_my_reviews");
+  expect(names).not.toContain("respond_to_review");
+  expect(await catalog.permits([{ kind: "reviewer" }])).toBe(false);
   const receipt = await catalog.read("list_team_members", {});
   expect(receipt.result.status).toBe("ok");
   expect(receipt.dependencies).toEqual([{ kind: "team" }]);
   expect(await catalog.permits(receipt.dependencies)).toBe(true);
-  ops.readWorkspace.mockResolvedValue({ ...member, role: "reviewer", canViewTeam: false });
+  ops.readWorkspace.mockResolvedValue({
+    ...member,
+    role: "reviewer",
+    canViewTeam: false,
+    canAssessGrants: true,
+  });
   expect(await catalog.permits(receipt.dependencies)).toBe(false);
 });
 
