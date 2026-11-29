@@ -203,6 +203,8 @@ type RestPull = {
   closedAt: string | null;
   /** A draft cannot merge until it is marked ready for review. */
   draft: boolean;
+  /** GitHub computes this lazily: `null` until it has checked the PR against its base. */
+  mergeable: boolean | null;
   labels: string[];
   headRefName: string;
   headSha: string;
@@ -269,6 +271,7 @@ const restPullSchema = z.object({
   merged_at: z.string().nullable().default(null),
   closed_at: z.string().nullable().default(null),
   draft: z.boolean().default(false),
+  mergeable: z.boolean().nullable().default(null),
   labels: z.array(restLabelSchema),
   head: z.object({
     ref: z.string(),
@@ -362,6 +365,7 @@ const toRestPull = (pr: z.output<typeof restPullSchema>): RestPull => ({
   mergedAt: pr.merged_at,
   closedAt: pr.closed_at,
   draft: pr.draft,
+  mergeable: pr.mergeable,
   labels: labelNames(pr.labels),
   headRefName: pr.head.ref,
   headSha: pr.head.sha,

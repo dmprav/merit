@@ -1035,7 +1035,10 @@ const readNeedsAnswer = (client: GitHubRestClient): DeskItem[] => {
     );
 };
 
-/** Open, non-draft agent pull requests whose `verify` passed on the head and that wait for no answer. */
+/**
+ * Open, non-draft agent pull requests without a confirmed merge conflict whose `verify` passed on
+ * the head and that wait for no answer.
+ */
 const readReadyToMerge = (
   client: GitHubRestClient,
   openAgentIssues: readonly ListedIssue[],
@@ -1047,8 +1050,13 @@ const readReadyToMerge = (
   for (const pr of candidates) {
     const group = reviewKindOf(pr.labels) === "skim" ? ready.skim : ready.read;
     try {
-      const { headSha, draft } = client.getPull(pr.number);
-      if (!draft && hasPassedRequiredCheck(normalizeRestChecks(client.listCommitChecks(headSha)))) {
+      const { headSha, draft, mergeable } = client.getPull(pr.number);
+      // A conflict GitHub has confirmed blocks the merge; `null` (not yet computed) does not.
+      const canMerge = !draft && mergeable !== false;
+      if (
+        canMerge &&
+        hasPassedRequiredCheck(normalizeRestChecks(client.listCommitChecks(headSha)))
+      ) {
         group.push(deskItem(pr));
       }
     } catch (error) {

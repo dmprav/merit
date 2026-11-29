@@ -444,6 +444,7 @@ type FakeItem = {
 type FakePull = {
   headSha?: string;
   draft?: boolean;
+  mergeable?: boolean | null;
   headRefName?: string;
   mergedAt?: string | null;
   closedAt?: string | null;
@@ -515,6 +516,7 @@ const fakeRepository = (
     headSha: "abcdef1234567",
     headRefName: `claude/issue-${number}`,
     draft: false,
+    mergeable: null,
     mergedAt: null,
     closedAt: null,
     committedAt: hoursAgo(0),
@@ -561,6 +563,7 @@ const fakeRepository = (
         mergedAt: data.mergedAt,
         closedAt: data.closedAt,
         draft: data.draft,
+        mergeable: data.mergeable,
         labels: entry.labels,
         headRefName: data.headRefName,
         headSha: data.headSha,
@@ -2335,7 +2338,7 @@ describe("updateDesk", () => {
     );
   });
 
-  test("lists ready, non-draft pull requests whose verify passed, split by review label", () => {
+  test("lists ready pull requests whose verify passed, without drafts or confirmed conflicts, split by review label", () => {
     const { report } = run(
       [
         desk(5, marker(STARTED)),
@@ -2346,6 +2349,8 @@ describe("updateDesk", () => {
         agentPr(115, { labels: [AGENT_LABELS.pr, AGENT_LABELS.read, AGENT_LABELS.needsHuman] }),
         agentPr(116, { labels: [AGENT_LABELS.pr, AGENT_LABELS.read] }),
         agentPr(117, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
+        agentPr(118, { labels: [AGENT_LABELS.pr, AGENT_LABELS.read] }),
+        agentPr(119, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
       ],
       {
         pulls: {
@@ -2362,12 +2367,17 @@ describe("updateDesk", () => {
             checkRuns: [{ id: 1, name: "verify", status: "in_progress", conclusion: null }],
           },
           117: { headSha: "s117", draft: true, ...passing() },
+          118: { headSha: "s118", mergeable: false, ...passing() },
+          119: { headSha: "s119", mergeable: true, ...passing() },
         },
       },
     );
 
     expect(report.readyToMerge).toEqual({
-      skim: [{ number: 111, title: "PR 111" }],
+      skim: [
+        { number: 111, title: "PR 111" },
+        { number: 119, title: "PR 119" },
+      ],
       read: [
         { number: 112, title: "PR 112" },
         { number: 113, title: "PR 113" },
