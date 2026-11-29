@@ -7,7 +7,6 @@ import { assert, expect } from "vite-plus/test";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { createFundingApplication } from "@merit/applications/server";
 import { applicationFixtures } from "@merit/applications/testing";
-import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { Database } from "@merit/db";
 import {
   matchesApplicationCriteria,
@@ -20,18 +19,17 @@ import {
   getFundingApplicationPage,
   listWorkspaceApplications,
 } from "@merit/grantmaking/server";
-import { encodeMoney, fromMinorUnits } from "@merit/money";
+import { encodeMoney } from "@merit/money";
 import { actor } from "@merit/organizations/testing/workspace";
 import { recommendationVersions } from "@merit/recommendations/schema";
 import { reviewRevisionSchema, type ReviewChange } from "@merit/reviews/domain";
 import { saveApplicationReview } from "@merit/reviews/server";
-import { contact, unknownBasisRecord } from "@merit/reviews/testing/assessment";
+import { assessmentContent, contact, unknownBasisRecord } from "@merit/reviews/testing/assessment";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { createFundingRound, editFundingRound } from "@merit/rounds/server";
 
 import { readApplicationOverviews } from "../src/server/persistence/queries/application-overview";
 import { roundCommitments } from "./application-work";
-import { contactWork } from "./contact-work";
 import { roundTest as it } from "./round-test";
 
 const createOtherRoundApplication = async (db: Database, title: string) => {
@@ -90,16 +88,6 @@ it("reads recommendations only for the page or the round's selected filter and s
   }
 });
 
-const assessmentContent = (criteriaVersion: number) => ({
-  applicationVersion: materialVersionSchema.parse(1),
-  criteriaVersion: criteriaVersionSchema.parse(criteriaVersion),
-  date: null,
-  position: "Fund" as const,
-  amount: encodeMoney(fromMinorUnits(8000n)),
-  reasoning: "Clear plan for weekly activities.",
-  observations: [],
-});
-
 const overviewTest = it.extend("reviewFacts", async ({ db, rounds }) => {
   const { pageInput, createApplication, recommendApplication } = rounds;
   const pending = await createApplication("Pending review");
@@ -130,7 +118,10 @@ const overviewTest = it.extend("reviewFacts", async ({ db, rounds }) => {
     contactId: assessor.id,
     requestId: null,
     previousId: null,
-    content: assessmentContent(criteriaVersion),
+    content: {
+      ...assessmentContent(),
+      criteriaVersion: criteriaVersionSchema.parse(criteriaVersion),
+    },
   });
 
   const criterion = { id: randomUUID(), title: "Community benefit", description: "Who benefits?" };
@@ -273,19 +264,8 @@ it("uses the latest assessment version and counts a replacement only once", asyn
   rounds,
 }) => {
   const address = await rounds.createApplication("Assessed application");
-  const reviewer = await changeWorkspaceContact(
-    db,
-    actor,
-    {
-      workspaceSlug: "alder",
-      contactId: randomUUID(),
-      action: "create",
-      details: { name: "Sam Morgan", email: "", affiliation: "" },
-    },
-    contactWork,
-  );
-  assert(reviewer.status === "ok");
-  const content = assessmentContent(1);
+  const reviewer = await contact(db, "Sam Morgan");
+  const content = assessmentContent();
   const input = {
     ...address,
     expectedApplicationVersion: materialVersionSchema.parse(1),
@@ -305,7 +285,7 @@ it("uses the latest assessment version and counts a replacement only once", asyn
     change: {
       action: "record",
       id: assessmentId,
-      contactId: reviewer.contact.id,
+      contactId: reviewer.id,
       requestId: null,
       previousId: null,
       content,
@@ -336,7 +316,7 @@ it("uses the latest assessment version and counts a replacement only once", asyn
     change: {
       action: "record",
       id: randomUUID(),
-      contactId: reviewer.contact.id,
+      contactId: reviewer.id,
       requestId: null,
       previousId: assessmentId,
       content,
