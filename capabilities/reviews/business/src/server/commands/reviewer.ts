@@ -20,6 +20,7 @@ import {
   submitReviewerSchema,
   type ReviewerService,
 } from "../../api/reviewer";
+import { reviewAuditActions } from "../../domain/audit-actions";
 import {
   decideInvitation,
   decideManagerAction,
@@ -631,7 +632,9 @@ const recordSubmissionEvent = async (
   await recordAuditEvent(tx, {
     organizationId: record.assignment.organizationId,
     actor: { userId: recorder.userId, name: recorder.name, provenance: recorder.provenance },
-    action: record.assignment.assessmentId ? "assessment.amended" : "assessment.submitted",
+    action: record.assignment.assessmentId
+      ? reviewAuditActions.assessmentAmended
+      : reviewAuditActions.assessmentSubmitted,
     target: {
       type: "assessment",
       id: recorded.assessmentId,

@@ -3,7 +3,10 @@ import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 
+import type { organizationAuditActions } from "../../../domain/index";
 import type { Invitation } from "./invitations";
+
+type Actions = typeof organizationAuditActions;
 
 type Access = Pick<Invitation, "role" | "administration">;
 
@@ -15,29 +18,29 @@ type Event<Action, Target, Details> = {
 
 type OrganizationEvent =
   | Event<
-      "organization.created",
+      Actions["organizationCreated"],
       "organization",
       { name: string; slug: string; invitationId: string }
     >
-  | Event<"organization.renamed", "organization", { before: string; after: string }>
+  | Event<Actions["organizationRenamed"], "organization", { before: string; after: string }>
   | Event<
-      "team_invitation.issued",
+      Actions["invitationIssued"],
       "team_invitation",
       { invitationId: string; email: string } & Partial<Access>
     >
   | Event<
-      "team_invitation.replaced",
+      Actions["invitationReplaced"],
       "team_invitation",
       { invitationId: string; replacementId: string; email: string }
     >
-  | Event<"team_invitation.revoked", "team_invitation", { invitationId: string; email: string }>
+  | Event<Actions["invitationRevoked"], "team_invitation", { invitationId: string; email: string }>
   | Event<
-      "team_invitation.accepted",
+      Actions["invitationAccepted"],
       "team_invitation",
       { invitationId: string; email: string } & Access
     >
   | Event<
-      "membership.access_changed" | "membership.removed",
+      Actions["accessChanged"] | Actions["memberRemoved"],
       "membership",
       {
         userId: string;

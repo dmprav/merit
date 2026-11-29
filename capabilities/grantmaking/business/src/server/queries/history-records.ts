@@ -1,3 +1,4 @@
+import { applicationAuditActions } from "@merit/applications/domain";
 import { applicationHistorySchema } from "@merit/applications/history";
 import { readAuditHistory } from "@merit/audit/server/read";
 import type { Database } from "@merit/db";
@@ -21,7 +22,7 @@ export const readWorkingRevisionStart = async (
       organizationId,
       targetTypes: ["application"],
       targetId: publicId,
-      action: "application_working_revision.started",
+      action: applicationAuditActions.start_revision,
       limit: 1,
     })
   ).entries[0]?.targetRevision ?? undefined;

@@ -6,6 +6,7 @@ import { auditBefore, auditOrder, auditPage } from "@merit/audit/scope";
 import type { Database } from "@merit/db";
 
 import { roundBudgetChangeSchema } from "../../../domain/encoding";
+import { roundAuditActions } from "../../../domain/preparation";
 
 const roundEvents = (organizationId: string, roundId: string) =>
   and(
@@ -15,9 +16,9 @@ const roundEvents = (organizationId: string, roundId: string) =>
   );
 
 const budgetEvent = or(
-  eq(auditEvents.action, "round.budget_changed"),
+  eq(auditEvents.action, roundAuditActions.budget),
   and(
-    eq(auditEvents.action, "round.created"),
+    eq(auditEvents.action, roundAuditActions.create),
     sql`${auditEvents.details} #>> '{after,budget,minorUnits}' is not null`,
   ),
 );

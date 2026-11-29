@@ -2,7 +2,7 @@ import { permits } from "@merit/access";
 import { type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 
-import { invitationProblem } from "../../domain/index";
+import { invitationProblem, organizationAuditActions } from "../../domain/index";
 import type { Dependencies } from "../dependencies";
 import { recordOrganizationEvent } from "../persistence/commands/events";
 import { lockOrganization } from "../persistence/commands/invitations";
@@ -62,7 +62,7 @@ export const createOrganization = (
     await recordOrganizationEvent(tx, {
       organizationId: input.requestId,
       actor,
-      action: "organization.created",
+      action: organizationAuditActions.organizationCreated,
       target: { type: "organization", id: input.requestId, name: input.name },
       details: {
         name: input.name,
@@ -84,7 +84,7 @@ export const renameOrganization = (db: Database, id: string, name: string, actor
     await recordOrganizationEvent(tx, {
       organizationId: id,
       actor,
-      action: "organization.renamed",
+      action: organizationAuditActions.organizationRenamed,
       target: { type: "organization", id: id, name: name },
       details: { before: before.name, after: name },
     });
@@ -113,11 +113,11 @@ export const replaceInvitation = (
       target: { type: "team_invitation", id: previous[0]?.id ?? invitation.record.id, name: email },
       ...(previous[0]
         ? {
-            action: "team_invitation.replaced" as const,
+            action: organizationAuditActions.invitationReplaced,
             details: { invitationId: previous[0].id, replacementId: invitation.record.id, email },
           }
         : {
-            action: "team_invitation.issued" as const,
+            action: organizationAuditActions.invitationIssued,
             details: { invitationId: invitation.record.id, email },
           }),
     });
@@ -135,7 +135,7 @@ export const revokeInvitation = (db: Database, id: string, actor: Actor) =>
       await recordOrganizationEvent(tx, {
         organizationId: id,
         actor,
-        action: "team_invitation.revoked",
+        action: organizationAuditActions.invitationRevoked,
         target: { type: "team_invitation", id: invitation.id, name: invitation.email },
         details: { invitationId: invitation.id, email: invitation.email },
       });

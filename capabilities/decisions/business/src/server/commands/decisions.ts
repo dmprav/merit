@@ -7,6 +7,7 @@ import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import { writeObservedWorkspace } from "@merit/organizations/transactions";
 
 import { recordDecisionRequestSchema, type RecordDecisionRequest } from "../../api/commands";
+import { decisionAuditAction } from "../../domain/audit-actions";
 import { previewCommitment, readyForFunding } from "../../domain/commitment";
 import { prepareDecision, type Decision } from "../../domain/decision";
 import { commitsFunding } from "../../domain/decision-outcome";
@@ -194,7 +195,7 @@ const recordDecisionEvent = async (
       name: identity.actor.name,
       provenance: actorProvenance(actor),
     },
-    action: revision === 1 ? "decision.recorded" : "decision.amended",
+    action: decisionAuditAction(revision),
     target: { type: "decision", id: request.publicId, revision, name: row.title },
     context: { roundId: row.roundId, applicationId: request.publicId },
     details: {

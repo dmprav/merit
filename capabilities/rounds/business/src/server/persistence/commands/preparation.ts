@@ -7,7 +7,7 @@ import type { LockedWorkspace } from "@merit/organizations/locks";
 
 import { encodeRound, type FundingRoundData } from "../../../domain/encoding";
 import type { FundingRound } from "../../../domain/model";
-import type { prepareRoundChange } from "../../../domain/preparation";
+import { roundAuditActions, type prepareRoundChange } from "../../../domain/preparation";
 import {
   fundingRounds,
   roundCreationReceipts,
@@ -126,15 +126,6 @@ const writePreparedRound = async (
     .where(eq(fundingRounds.id, publicId));
 };
 
-const actions = {
-  create: "round.created",
-  details: "round.details_changed",
-  budget: "round.budget_changed",
-  criteria: "round.criteria_changed",
-  manager: "round.manager_changed",
-  delete: "round.deleted",
-} as const;
-
 const recordRoundChange = async (
   tx: Transaction,
   values: {
@@ -143,7 +134,7 @@ const recordRoundChange = async (
     revision: number;
     actorUserId: string;
     provenance: ReturnType<typeof actorProvenance>;
-    action: keyof typeof actions;
+    action: keyof typeof roundAuditActions;
     reason?: string | null;
     before?: FundingRoundData;
     after?: FundingRoundData;
@@ -152,7 +143,7 @@ const recordRoundChange = async (
   await recordAuditEvent(tx, {
     organizationId: values.organizationId,
     actor: { userId: values.actorUserId, provenance: values.provenance },
-    action: actions[values.action],
+    action: roundAuditActions[values.action],
     target: {
       type: "round",
       id: values.publicId,

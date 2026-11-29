@@ -23,6 +23,7 @@ import {
   type AiReviewer,
   type AiReviewOutput,
 } from "../../domain/ai-review";
+import { reviewAuditActions } from "../../domain/audit-actions";
 import {
   insertAiReview,
   readAiReviewByRun,
@@ -199,7 +200,7 @@ const saveRun = async (
       name: access.actor.name,
       provenance: actorProvenance(actor),
     },
-    action: "ai_review.recorded",
+    action: reviewAuditActions.aiReviewRecorded,
     target: { type: "ai_review", id, revision: null, name: basis.input.application.title },
     context: { roundId: basis.roundId, applicationId: request.publicId },
     details: {

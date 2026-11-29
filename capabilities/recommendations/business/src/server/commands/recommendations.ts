@@ -10,6 +10,7 @@ import {
   saveRecommendationRequestSchema,
   type SaveRecommendationRequest,
 } from "../../api/commands";
+import { recommendationAuditActions } from "../../domain/audit-actions";
 import { decodeRecommendation } from "../../domain/encoding";
 import { prepareRecommendation } from "../../domain/recommendation";
 import {
@@ -148,7 +149,7 @@ const recordRecommendationEvent = async (
       name: identity.actor.name,
       provenance: actorProvenance(actor),
     },
-    action: "recommendation.recorded",
+    action: recommendationAuditActions.recorded,
     target: {
       type: "recommendation",
       id: request.publicId,

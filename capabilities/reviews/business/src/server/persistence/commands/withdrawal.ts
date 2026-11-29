@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import type { ApplicationReviewWork } from "@merit/applications/server/grant-work";
 
+import { reviewAuditActions } from "../../../domain/audit-actions";
 import { reviewRequests, reviewStates } from "../schema";
 import { recordReviewRequestEvent } from "./review-request-events";
 import { cancelParticipatingRequest, updateParticipatingRequest } from "./reviewer";
@@ -51,7 +52,7 @@ export const closeReviewsForWithdrawal: ApplicationReviewWork["closeForWithdrawa
       .from(reviewStates)
       .where(eq(reviewStates.caseId, caseId));
     await recordReviewRequestEvent(tx, {
-      action: "review_request.cancelled",
+      action: reviewAuditActions.requestCancelled,
       organizationId: request.organizationId,
       actor,
       name,
