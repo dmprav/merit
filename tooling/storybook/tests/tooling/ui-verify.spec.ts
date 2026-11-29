@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext } from "@playwright/test";
 
 import { collectBrowserErrors, expect, test, type BrowserError } from "@merit/test-support/browser";
+import { mobileOptions } from "@merit/test-support/browser/config";
 
 import { openTargetOnPage, runTargetsInBrowser, verifyLoadedPage } from "../../ui-verify/audit.ts";
 import { checkKeyboardFocusTraversal } from "../../ui-verify/focus/check.ts";
@@ -36,21 +37,26 @@ const runFixture = async (
   outDir: string,
   name: string,
   html: string,
-  { closeContext = false }: { closeContext?: boolean } = {},
+  {
+    closeContext = false,
+    viewport = "desktop",
+  }: { closeContext?: boolean; viewport?: "desktop" | "mobile" } = {},
 ) => {
-  const context = await createContext({ viewport: { width: 1280, height: 800 } });
+  const context = await createContext(
+    viewport === "mobile" ? mobileOptions : { viewport: { width: 1280, height: 800 } },
+  );
   const errors: BrowserError[] = [];
   collectBrowserErrors(context, errors);
   try {
     const page = await context.newPage();
     await page.setContent(html);
-    const screenshotPath = join(outDir, "screenshots", `${name}-desktop.png`);
+    const screenshotPath = join(outDir, "screenshots", `${name}-${viewport}.png`);
     return await verifyLoadedPage({
       page,
       browserErrors: errors,
       target: { kind: "story", id: name, name, fullPage: true },
       url: `fixture://${name}`,
-      viewport: "desktop",
+      viewport,
       screenshotPath,
     });
   } finally {
@@ -194,7 +200,7 @@ test.describe("live Chromium checker failure detection", () => {
     });
   });
 
-  test("catches horizontal overflow and console errors", async ({ browser }) => {
+  test("catches mobile horizontal overflow and console errors", async ({ browser }) => {
     await withTempDir(async (outDir) => {
       // Raw browser.newContext isolates the intentional console.error probe from the shared
       // browserErrors teardown assertion.
@@ -207,7 +213,7 @@ test.describe("live Chromium checker failure detection", () => {
           .wide { width: 3000px; height: 20px; }
         </style></head><body><main><h1>Overflow</h1><div class="wide">Too wide</div></main>
         <script>console.error("Synthetic runtime failure");</script></body></html>`,
-        { closeContext: true },
+        { closeContext: true, viewport: "mobile" },
       );
 
       expect(overflowing.passed).toBe(false);

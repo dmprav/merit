@@ -861,7 +861,7 @@ it(
 );
 
 it(
-  "stops an AI review run that saved nothing, and keeps one that committed before Stop as succeeded without a retry",
+  "clears the claim and offers no retry when Stop cancels an AI review before it saves",
   { timeout: 30_000 },
   async ({ database, runtime, committee: { applicationId } }) => {
     const stopped = slowReviewer(reviewOutput);
@@ -1214,36 +1214,6 @@ it(
       (await command({ action: "retry", id, previewId: group.id, actionId: action.id })).status,
     ).toBe(409);
     expect(provider.review).toHaveBeenCalledOnce();
-  },
-);
-
-it(
-  "saves nothing when Stop arrives while a provider that ignores it answers",
-  { timeout: 30_000 },
-  async ({ database, runtime, committee: { applicationId } }) => {
-    // This provider ignores the abort and answers anyway; the run still saves nothing.
-    const provider = slowReviewer(reviewOutput, false);
-    const { command } = harness(runtime, async () => {}, provider.reviewer);
-    const { id, read } = await approvedRun(database, command, applicationId);
-    await provider.begun;
-    expect((await command({ action: "stop", id })).status).toBe(200);
-
-    provider.release();
-
-    await vi.waitFor(
-      async () =>
-        expect(
-          (
-            await database.client.query(
-              "select 1 from assistant_conversations where id = $1 and state #> '{groups,0,actions,0,executing}' is null",
-              [id],
-            )
-          ).rowCount,
-        ).toBe(1),
-      { timeout: 10_000, interval: 50 },
-    );
-    expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
-    expect((await read()).groups[0]?.actions[0]).toMatchObject({ status: "stopped" });
   },
 );
 

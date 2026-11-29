@@ -10,7 +10,8 @@ export default defineConfig({
       "test:integration": packageIntegrationTask("../../app"),
       test: "vp test",
       "test:browser": {
-        command: "playwright test --config playwright.config.ts --project=desktop",
+        command:
+          "playwright test --config playwright.config.ts --project=desktop --project=ui-verify",
         cache: false,
       },
       "test:browser:all": {

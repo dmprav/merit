@@ -255,8 +255,9 @@ source readers finish, like the existing lint and coverage probes.
 
 The shared browser fixture's [regression tests](../../tooling/testing/browser/checks.spec.ts)
 use synthetic pages and run without an application or Storybook server through
-`vp run test:browser:tooling`. Its `:all` variant checks every browser project and
-is included in `test:browser:all` and `ready`.
+`vp run test:browser:tooling`. The same command runs the [UI verifier regression tests](../../tooling/storybook/tests/tooling/ui-verify.spec.ts)
+once in Chromium, including an explicit mobile overflow case. Its `:all` variant adds the
+shared fixture browser matrix and is included in `test:browser:all` and `ready`.
 
 Follow the [browser fixture contract](testing.md#browser-fixtures) when changing
 error handling, context creation, or cleanup.
