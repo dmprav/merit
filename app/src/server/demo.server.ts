@@ -1,4 +1,5 @@
 import type { Actor, Identity } from "@merit/auth";
+import { readCookie } from "@merit/auth/cookies";
 import { createGuestSession, renewGuestSession } from "@merit/auth/server";
 import type { DatabaseRunner } from "@merit/db";
 import { fundingExampleAuthor } from "@merit/grantmaking/server/demo";
@@ -11,12 +12,7 @@ import { checkDemoEntry, demoDestination, seedDemoWorkspace } from "./demo-works
 const guestCookieName = "merit-demo-session";
 
 export const demoCookie = (request: Request) =>
-  request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${guestCookieName}=`))
-    ?.slice(guestCookieName.length + 1);
+  readCookie(request.headers.get("cookie"), guestCookieName);
 
 export const createDemoServices = (
   database: DatabaseRunner,
