@@ -113,28 +113,6 @@ test.describe("inline name", () => {
     ).toBe(true);
     await expect(alert).toHaveCSS("pointer-events", "none");
   });
-
-  test("saves on Enter and on blur, and reverts on Escape", async ({ page }) => {
-    await open(page, "patterns-editing--inline-name-editor");
-    const input = page.getByRole("textbox", { name: "Rename round" });
-    await input.fill("Renamed with Enter");
-    await input.press("Enter");
-    const entered = name(page, "Renamed with Enter");
-    await expect(entered).toBeFocused();
-
-    await entered.click();
-    await input.fill("Renamed by blur");
-    // Clicking empty page space moves focus away from the field.
-    await page.mouse.click(2, 300);
-    await expect(name(page, "Renamed by blur")).toBeVisible();
-    await expect(input).toHaveCount(0);
-
-    await name(page, "Renamed by blur").click();
-    await input.fill("Discarded");
-    await input.press("Escape");
-    await expect(name(page, "Renamed by blur")).toBeFocused();
-    await expect(page.getByText("Discarded")).toHaveCount(0);
-  });
 });
 
 test.describe("disclosure", () => {

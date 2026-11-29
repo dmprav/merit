@@ -212,6 +212,24 @@ it("shows both drafts and holds submission until the reviewer chooses one", asyn
   expect(within(saved).getByText("123.456")).toBeVisible();
 });
 
+it.each([
+  ["Use the saved version", "The saved reasoning."],
+  ["Continue with my text", "My local reasoning."],
+])("resolves a draft conflict with %s and enables submission", async (choice, expected) => {
+  const saved = reviewerPage();
+  saved.draft!.content.reasoning = "The saved reasoning.";
+  const { user } = renderReviewer(saved, "ordinary", {
+    draft: { ...saved.draft!.content, reasoning: "My local reasoning." },
+    conflict: saved,
+  });
+
+  await user.click(screen.getByRole("button", { name: choice }));
+
+  expect(await screen.findByText(/^Draft saved/)).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Overall reasoning" })).toHaveValue(expected);
+  expect(screen.getByRole("button", { name: "Submit assessment" })).toBeEnabled();
+});
+
 it("switches to the assessment criteria without changing the draft", async () => {
   const { user } = renderReviewer();
 

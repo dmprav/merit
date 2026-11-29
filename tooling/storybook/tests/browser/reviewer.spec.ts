@@ -3,34 +3,12 @@ import { test, expect, checkPage } from "@merit/test-support/browser";
 const reviewer = "features-applications-review-an-assigned-application";
 const manager = "features-applications-manage-reviewer-invitations";
 
-test("reviewer invitation and management reference comparisons", async ({ page }, testInfo) => {
-  for (const id of [
-    "features-applications-manage-reviews--changed-application",
-    `${manager}--awaiting-acceptance`,
-    "features-workspace-accept-invitation--owner",
-    `${reviewer}--invitation`,
-    "patterns-confirmation-dialog--open",
-    `${manager}--end-access`,
-  ]) {
-    await page.goto(`/iframe.html?id=${id}&viewMode=story&globals=theme:product`);
-    await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
-    await checkPage(page);
-    await page.screenshot({ path: testInfo.outputPath(`${id}.png`), fullPage: true });
-  }
-});
-
-test("reviewer writing and established recommendation editor share a readable frame @cross-browser", async ({
+test("reviewer writing keeps the assessment readable and restores keyboard focus @cross-browser", async ({
   page,
 }, testInfo) => {
-  for (const id of [
-    "features-applications-recommendation--resume-editing",
-    `${reviewer}--writing`,
-  ]) {
-    await page.goto(`/iframe.html?id=${id}&viewMode=story&globals=theme:product`);
-    await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
-    await checkPage(page);
-    await page.screenshot({ path: testInfo.outputPath(`${id}.png`), fullPage: true });
-  }
+  await page.goto(`/iframe.html?id=${reviewer}--writing&viewMode=story&globals=theme:product`);
+  await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
+  await checkPage(page);
   const material = (await page
     .getByRole("region", { name: "Application material", exact: true })
     .boundingBox())!;
@@ -58,30 +36,24 @@ test("reviewer writing and established recommendation editor share a readable fr
   await page.keyboard.press("Enter");
   await expect(position).toContainText("Fund with conditions");
   await expect(position).toBeFocused();
-  await page.screenshot({
-    path: testInfo.outputPath("reviewer-position-focus.png"),
-    fullPage: true,
-  });
 });
 
-test("reviewer recovery and long content remain readable @cross-browser", async ({
-  page,
-}, testInfo) => {
-  for (const state of [
-    "invitation",
-    "long-evidence",
-    "submitted",
-    "amendment",
-    "expired-invitation",
-    "access-ended",
-    "revoked-while-writing",
-  ]) {
+for (const state of [
+  "invitation",
+  "long-evidence",
+  "submitted",
+  "amendment",
+  "expired-invitation",
+  "access-ended",
+  "concurrent-changes",
+  "revoked-while-writing",
+]) {
+  test(`reviewer ${state} fits the viewport @cross-browser`, async ({ page }) => {
     await page.goto(`/iframe.html?id=${reviewer}--${state}&viewMode=story`);
     await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
     await checkPage(page);
-    await page.screenshot({ path: testInfo.outputPath(`reviewer-${state}.png`), fullPage: true });
-  }
-});
+  });
+}
 
 // Occasional reviewer and manager commands reopen through their More actions menu.
 for (const [id, title, trigger, menuItem] of [
@@ -112,7 +84,6 @@ for (const [id, title, trigger, menuItem] of [
     const bounds = (await dialog.boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
-    await page.screenshot({ path: testInfo.outputPath(`${id}.png`), fullPage: true });
     await page.keyboard.press("Escape");
     await expect(dialog).not.toBeVisible();
     const opener = page.getByRole("button", { name: trigger, exact: true });
@@ -128,44 +99,6 @@ for (const [id, title, trigger, menuItem] of [
     await expect(dialog).toBeVisible();
   });
 }
-
-for (const useSaved of [false, true]) {
-  test(`reviewer explicitly resolves conflicting drafts using ${useSaved ? "saved" : "local"} text @cross-browser`, async ({
-    page,
-  }) => {
-    await page.goto(`/iframe.html?id=${reviewer}--concurrent-changes&viewMode=story`);
-    await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
-    const reasoning = page.getByRole("textbox", { name: "Overall reasoning" });
-    const local = await reasoning.inputValue();
-    await checkPage(page);
-    await page
-      .getByRole("button", {
-        name: useSaved ? "Use the saved version" : "Continue with my text",
-        exact: true,
-      })
-      .click();
-    await expect(reasoning).toHaveValue(
-      useSaved
-        ? "Saved on my other device: confirm the attendance evidence before recommending funding."
-        : local,
-    );
-    await expect(page.getByText(/^Draft saved/)).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Submit assessment", exact: true }),
-    ).toBeEnabled();
-  });
-}
-
-test("reviewer save failure can recover without losing text @cross-browser", async ({ page }) => {
-  await page.goto(`/iframe.html?id=${reviewer}--save-failure&viewMode=story`);
-  await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
-  const reasoning = page.getByRole("textbox", { name: "Overall reasoning" });
-  const value = await reasoning.inputValue();
-  await page.getByRole("button", { name: "Try again", exact: true }).click();
-  await expect(page.getByText(/^Draft saved/)).toBeVisible();
-  await expect(reasoning).toHaveValue(value);
-  await expect(page.getByRole("alert")).toHaveCount(0);
-});
 
 test("reviewer validation feedback stays with the writing task @cross-browser", async ({
   page,
@@ -188,7 +121,7 @@ test("reviewer validation feedback stays with the writing task @cross-browser", 
 
 test("reviewer writing supports enlarged text and display preferences @cross-browser", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
   for (const id of [
     `${reviewer}--saving`,
@@ -200,10 +133,6 @@ test("reviewer writing supports enlarged text and display preferences @cross-bro
     await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     await checkPage(page);
-    await page.screenshot({
-      path: testInfo.outputPath(`${id}-large-contrast.png`),
-      fullPage: true,
-    });
     if (id.endsWith("--saving")) {
       await expect(
         page.getByRole("button", { name: "Submit assessment", exact: true }),

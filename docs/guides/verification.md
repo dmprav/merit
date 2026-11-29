@@ -110,7 +110,7 @@ Choose checks for the part you changed:
 | Check visual baselines in the pinned Playwright container         | `vp run test:browser:stories:container`                               |
 | Update visual baselines in the pinned Playwright container        | `vp run ui:verify --container --update`                               |
 | Check application flows                                           | `vp run test:browser:app`                                             |
-| Check shared browser fixtures without starting a server           | `vp run test:browser:tooling`                                         |
+| Check shared browser fixtures and the UI verifier independently   | `vp run test:browser:tooling`                                         |
 | Run shared browser checks, Storybook, and application flows       | `vp run test:browser`                                                 |
 | Build the workspace                                               | `vp run -r build`                                                     |
 | Check one package’s PostgreSQL integration suites                 | `vp run @merit/decisions#test:integration` (substitute the package)   |
