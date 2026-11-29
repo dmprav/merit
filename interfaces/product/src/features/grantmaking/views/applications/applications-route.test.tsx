@@ -68,6 +68,7 @@ const workspace: Workspace = {
   administration: "owner",
   canWorkOnGrants: true,
   canViewTeam: true,
+  canAssessGrants: true,
 };
 const roundId = "k7m2p9x4n6rt";
 const otherRoundId = "c7m2p9x4n6rt";

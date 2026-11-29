@@ -38,6 +38,7 @@ const grantWorkspace: Workspace = {
   administration: "none",
   canWorkOnGrants: true,
   canViewTeam: true,
+  canAssessGrants: true,
 };
 const teamWorkspace: Workspace = {
   ...grantWorkspace,
@@ -48,6 +49,7 @@ const teamWorkspace: Workspace = {
   administration: "administrator",
   canWorkOnGrants: false,
   canViewTeam: true,
+  canAssessGrants: false,
 };
 
 const renderPage = async (

@@ -11,7 +11,11 @@ import {
 import { appUsers } from "@merit/auth/schema";
 import type { Database } from "@merit/db";
 import { memberships, organizations } from "@merit/organizations/schema";
-import { activeOrganization, authorizedWorkspaces } from "@merit/organizations/scope";
+import {
+  activeOrganization,
+  authorizedWorkspaces,
+  membershipScope,
+} from "@merit/organizations/scope";
 import { reviewCriteriaSchema } from "@merit/rounds/domain";
 import { fundingRounds } from "@merit/rounds/schema";
 import {
@@ -139,11 +143,12 @@ export const activeReviewer = async (db: Database, userId: string) =>
 export const reviewerOwns = (record: ReviewerRecord, userId: string) =>
   record.assignment.reviewerUserId === null || record.assignment.reviewerUserId === userId;
 
+/** The assignment's membership still belongs to its reviewer and may assess grants in its workspace. */
 const currentMembership = sql<boolean>`EXISTS (SELECT 1 FROM ${memberships}
+  INNER JOIN ${appUsers} ON ${appUsers.id} = ${memberships.userId}
   WHERE ${memberships.id} = ${reviewAssignments.membershipId}
     AND (${reviewAssignments.reviewerUserId} IS NULL OR ${memberships.userId} = ${reviewAssignments.reviewerUserId})
-    AND ${memberships.organizationId} = ${reviewAssignments.organizationId}
-    AND ${memberships.role} IN ('reviewer', 'program_manager'))`;
+    AND ${membershipScope("assess_grants", reviewAssignments.organizationId)})`;
 
 export const reviewerIdentityCurrent = async (db: Database, id: string, userId: string) =>
   Boolean(

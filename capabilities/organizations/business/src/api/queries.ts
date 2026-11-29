@@ -126,6 +126,7 @@ export type Workspace = {
   administration: OrganizationSubject["administration"];
   canWorkOnGrants: boolean;
   canViewTeam: boolean;
+  canAssessGrants: boolean;
 };
 
 export type TeamOverview = {

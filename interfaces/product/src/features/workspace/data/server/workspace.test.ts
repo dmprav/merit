@@ -31,6 +31,7 @@ describe("workspace entry", () => {
         role: "program_manager" as const,
         canWorkOnGrants: true,
         canViewTeam: true,
+        canAssessGrants: true,
         administration: "owner" as const,
       };
       const services = {

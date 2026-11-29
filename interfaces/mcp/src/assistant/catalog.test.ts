@@ -18,6 +18,7 @@ const workspace = {
   administration: "none",
   canWorkOnGrants: true,
   canViewTeam: true,
+  canAssessGrants: true,
   demoExpiresAt: null,
 } as const;
 const contactId = "00000000-0000-4000-a000-000000000001";
@@ -72,7 +73,12 @@ it("advertises every workspace tool with the provider's input schema and filters
 
 it("records team access for a member's team read and rechecks it after a role change", async () => {
   const { ops, catalog } = setup();
-  const member = { ...workspace, role: "member", canWorkOnGrants: false } as const;
+  const member = {
+    ...workspace,
+    role: "member",
+    canWorkOnGrants: false,
+    canAssessGrants: false,
+  } as const;
   ops.readWorkspace.mockResolvedValue(member);
   vi.mocked(ops.organizations.membersPage).mockResolvedValue({
     status: "ok",
@@ -83,7 +89,12 @@ it("records team access for a member's team read and rechecks it after a role ch
   expect(receipt.result.status).toBe("ok");
   expect(receipt.dependencies).toEqual([{ kind: "team" }]);
   expect(await catalog.permits(receipt.dependencies)).toBe(true);
-  ops.readWorkspace.mockResolvedValue({ ...member, role: "reviewer", canViewTeam: false });
+  ops.readWorkspace.mockResolvedValue({
+    ...member,
+    role: "reviewer",
+    canViewTeam: false,
+    canAssessGrants: true,
+  });
   expect(await catalog.permits(receipt.dependencies)).toBe(false);
 });
 
