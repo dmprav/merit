@@ -57,7 +57,7 @@ const readState = (ports: StatePorts): StateRead => {
     } catch (error) {
       throw new Error(
         `State comment ${head.id} on issue #${SCOUT_STATE_ISSUE_NUMBER} is corrupt (${errorMessage(error)}). ` +
-          "Edit it so its state holds valid run cursors, or delete it to fall back to the state before it.",
+          "Repair it in place so its state holds valid run cursors; delete it only as a last resort, which rolls the head back to the previous link.",
         { cause: error },
       );
     }
@@ -102,37 +102,46 @@ const postAndReadBack = (ports: WritePorts, body: string) => {
   } catch (error) {
     postError = error;
   }
-  let comments: ReturnType<typeof ports.stateComments.listIssueComments>;
-  try {
-    comments = ports.stateComments.listIssueComments(SCOUT_STATE_ISSUE_NUMBER);
-  } catch (readError) {
-    throw new AggregateError(
-      [postError, readError],
-      `Posting a state comment on issue #${SCOUT_STATE_ISSUE_NUMBER} and reading the comments back failed (${postError === undefined ? "" : `${errorMessage(postError)}; `}${errorMessage(readError)}), so whether the write landed is unknown. ` +
-        `Check the state comments on the issue before rerunning.`,
-    );
-  }
 
-  const find = (list: typeof comments) =>
+  const listBack = () => {
+    try {
+      return ports.stateComments.listIssueComments(SCOUT_STATE_ISSUE_NUMBER);
+    } catch (readError) {
+      const attempted = [
+        postedId === undefined ? "" : `comment ${postedId} was posted; `,
+        postError === undefined ? "" : `${errorMessage(postError)}; `,
+      ].join("");
+      throw new AggregateError(
+        postError === undefined ? [readError] : [postError, readError],
+        `Posting a state comment on issue #${SCOUT_STATE_ISSUE_NUMBER} and reading the comments back failed (${attempted}${errorMessage(readError)}), so whether the write landed is unknown. ` +
+          `Check the state comments on the issue before rerunning.`,
+      );
+    }
+  };
+
+  const find = (list: ReturnType<typeof listBack>) =>
     list.find((comment) =>
       postedId === undefined ? comment.body === body : comment.id === postedId,
     );
 
+  let comments = listBack();
   let own = find(comments);
-  if (!own && postedId !== undefined) {
-    // The post answered with an id, so the comment exists; the listing may only lag behind it.
+  if (!own) {
+    // The post either answered with an id, so the comment exists and the listing may only lag, or
+    // failed without an answer and may still have landed; one bounded re-list settles which.
     ports.pause(1);
-    comments = ports.stateComments.listIssueComments(SCOUT_STATE_ISSUE_NUMBER);
+    comments = listBack();
     own = find(comments);
     if (!own) {
       throw new Error(
-        `State comment ${postedId} was posted on issue #${SCOUT_STATE_ISSUE_NUMBER} but is not listed, so whether the write landed is unknown. ` +
-          `Check the state comments on the issue before rerunning.`,
+        postedId === undefined
+          ? `Posting a state comment on issue #${SCOUT_STATE_ISSUE_NUMBER} failed (${errorMessage(postError)}) and the comment is not listed, so whether the write landed is unknown. ` +
+              `Check the state comments on the issue before rerunning.`
+          : `State comment ${postedId} was posted on issue #${SCOUT_STATE_ISSUE_NUMBER} but is not listed, so whether the write landed is unknown. ` +
+              `Check the state comments on the issue before rerunning.`,
+        { cause: postError },
       );
     }
-  }
-  if (!own) {
-    throw postError;
   }
   return { own, comments };
 };

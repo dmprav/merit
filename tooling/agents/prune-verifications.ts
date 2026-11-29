@@ -111,6 +111,9 @@ export const selectPrunableVerifications = ({
   return prunable.toSorted((a, b) => a.prNumber - b.prNumber).map((entry) => entry.path);
 };
 
+/** A long paginated comment listing exceeds Node's 1 MiB default output buffer (same bound as `createGhExec`). */
+const GH_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
+
 /** Runs `gh` in the repository and returns its standard output; tests replace it. */
 export type GhRunner = (args: readonly string[]) => string;
 
@@ -120,6 +123,7 @@ const runGh =
     execFileSync("gh", args, {
       cwd: repoRoot,
       encoding: "utf8",
+      maxBuffer: GH_MAX_BUFFER_BYTES,
       stdio: ["ignore", "pipe", "pipe"],
     });
 

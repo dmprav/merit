@@ -26,6 +26,8 @@ export type StateLink = {
 
 const STATE_COMMENT_PATTERN = /<!--\s*merit-scout-state-v2:\s*(\{[\s\S]*?\})\s*-->/;
 const STATE_COMMENT_PREFIX = "merit-scout-state-v2:";
+/** The opener of a state marker; prose that merely quotes the prefix is not a state candidate. */
+const STATE_COMMENT_OPENER = /<!--\s*merit-scout-state-v2:/;
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -63,7 +65,7 @@ const readLink = (comment: StateCommentRecord): StateLink | null => {
   if (
     !TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation) ||
     !isAgentAuthored(comment.body) ||
-    !comment.body.includes(STATE_COMMENT_PREFIX)
+    !STATE_COMMENT_OPENER.test(comment.body)
   ) {
     return null;
   }
@@ -72,7 +74,7 @@ const readLink = (comment: StateCommentRecord): StateLink | null => {
     throw new Error(
       `State comment ${comment.id} carries "${STATE_COMMENT_PREFIX}" but its envelope is unreadable ` +
         `(it must be one JSON object with integer "seq", integer or null "parent", and an object "state"). ` +
-        `Edit it to a valid envelope or delete it, which makes the previous link the head.`,
+        `Repair the envelope in place; delete the comment only as a last resort, which rolls the head back to the previous link.`,
     );
   }
   return { id: comment.id, ...envelope };
@@ -107,6 +109,10 @@ export const winningChain = (links: readonly StateLink[]): StateLink[] => {
 export const readStateHead = (comments: readonly StateCommentRecord[]): StateLink | null =>
   winningChain(readStateLinks(comments)).at(-1) ?? null;
 
+/** JSON stays valid when `<` and `>` become unicode escapes, so `-->` never appears in the payload. */
+const escapeForHtmlComment = (json: string): string =>
+  json.replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+
 /** The comment that records `state` as the successor of `parent`; it ends with the agent footer. */
 export const formatStateComment = ({
   seq,
@@ -120,7 +126,7 @@ export const formatStateComment = ({
   summary: string;
 }): string =>
   withAgentFooter(
-    `${summary}\n\n<!-- merit-scout-state-v2: ${JSON.stringify({ seq, parent, state })} -->`,
+    `${summary}\n\n<!-- merit-scout-state-v2: ${escapeForHtmlComment(JSON.stringify({ seq, parent, state }))} -->`,
   );
 
 /** What replaces a comment whose write lost the race; it carries no state, so no reader takes it. */
