@@ -1,3 +1,4 @@
+import { isLoopbackHostname } from "@merit/http";
 import { SpanKind, SpanStatusCode, withSpan } from "@merit/telemetry";
 import { reportError } from "@merit/telemetry/errors";
 
@@ -51,11 +52,7 @@ const createMailpitSender =
   (config: { url: string; from: string }): EmailSender =>
   async (message) => {
     const url = URL.parse(config.url);
-    if (
-      !url ||
-      url.protocol !== "http:" ||
-      !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-    ) {
+    if (!url || url.protocol !== "http:" || !isLoopbackHostname(url.hostname)) {
       reportError(new Error("Mailpit must use a local HTTP endpoint."), {
         surface: "email",
         operation: "email.mailpitConfig",

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import type { Plugin } from "vite-plus";
 
+import { isLoopbackHostname } from "@merit/http";
 import { loadEnvLocalFiles } from "@merit/test-support/env";
 
 export const assertLocalWorkspaceDatabase = (connectionString: string) => {
@@ -10,7 +11,7 @@ export const assertLocalWorkspaceDatabase = (connectionString: string) => {
   if (
     url.searchParams.has("host") ||
     !["postgres:", "postgresql:"].includes(url.protocol) ||
-    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    !isLoopbackHostname(url.hostname)
   ) {
     throw new Error("Local workspace requires a loopback PostgreSQL database.");
   }

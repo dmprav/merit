@@ -1,5 +1,6 @@
 import { env as processEnvironment } from "node:process";
 
+import { isLoopbackHostname } from "@merit/http";
 import { readPayloadKey } from "@merit/workflows/client";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -13,8 +14,6 @@ const viteDevelopment = () => (import.meta as { env?: { DEV?: boolean } }).env?.
 const localDefaults = (env: Environment) =>
   viteDevelopment() || localPreview(env) || env.MERIT_LOCAL_WORKER === "1";
 
-const isLoopback = (hostname: string) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
-
 export const readAppOrigin = (request?: Request, env: Environment = processEnvironment) => {
   if (
     request &&
@@ -22,7 +21,7 @@ export const readAppOrigin = (request?: Request, env: Environment = processEnvir
     (import.meta.env.MERIT_LOCAL_WORKSPACE || env.APP_ORIGIN === undefined)
   ) {
     const local = new URL(request.url);
-    if (local.protocol === "http:" && isLoopback(local.hostname)) {
+    if (local.protocol === "http:" && isLoopbackHostname(local.hostname)) {
       return local.origin;
     }
   }
@@ -31,7 +30,7 @@ export const readAppOrigin = (request?: Request, env: Environment = processEnvir
   if (!url || url.href !== url.origin + "/") {
     throw new Error("APP_ORIGIN must be the public HTTPS origin.");
   }
-  const loopback = isLoopback(url.hostname);
+  const loopback = isLoopbackHostname(url.hostname);
   if (localPreview(env) && !loopback) {
     throw new Error("Local preview requires a loopback APP_ORIGIN.");
   }

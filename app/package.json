@@ -21,6 +21,7 @@
     "@merit/emails": "workspace:*",
     "@merit/forms": "workspace:*",
     "@merit/grantmaking": "workspace:*",
+    "@merit/http": "workspace:*",
     "@merit/i18n": "workspace:*",
     "@merit/mcp": "workspace:*",
     "@merit/organizations": "workspace:*",

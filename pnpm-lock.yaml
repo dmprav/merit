@@ -571,6 +571,9 @@ importers:
       '@merit/grantmaking':
         specifier: workspace:*
         version: link:../capabilities/grantmaking/business
+      '@merit/http':
+        specifier: workspace:*
+        version: link:../foundation/http
       '@merit/i18n':
         specifier: workspace:*
         version: link:../foundation/i18n
@@ -2373,6 +2376,15 @@ importers:
         specifier: 'catalog:'
         version: 1.5.0(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/browser-playwright@5.1.0)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.64.1)(terser@5.51.4)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
 
+  foundation/http:
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.5.0(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/browser-playwright@5.1.0)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.64.1)(terser@5.51.4)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
+
   foundation/i18n:
     dependencies:
       '@merit/dates':
@@ -2524,6 +2536,9 @@ importers:
 
   foundation/telemetry:
     dependencies:
+      '@merit/http':
+        specifier: workspace:*
+        version: link:../http
       '@opentelemetry/api':
         specifier: 'catalog:'
         version: 1.10.0

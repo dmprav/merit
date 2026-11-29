@@ -1,6 +1,7 @@
 import { AwsClient } from "aws4fetch";
 import { z } from "zod";
 
+import { isLoopbackHostname } from "@merit/http";
 import { fileByteLength, fileObjectKey, type FileObjects } from "@merit/storage";
 
 const settings = z.object({
@@ -59,10 +60,7 @@ export const createFileObjects = (env: NodeJS.ProcessEnv): FileObjects => {
       FILE_STORAGE_SECRET_ACCESS_KEY,
     } = config.data;
     const base = new URL(FILE_STORAGE_ENDPOINT);
-    if (
-      base.protocol !== "https:" &&
-      !["127.0.0.1", "localhost", "[::1]"].includes(base.hostname)
-    ) {
+    if (base.protocol !== "https:" && !isLoopbackHostname(base.hostname)) {
       throw new Error("Private file storage requires HTTPS outside localhost.");
     }
     const client = new AwsClient({
