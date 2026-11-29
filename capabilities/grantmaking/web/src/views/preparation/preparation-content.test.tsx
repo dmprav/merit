@@ -1,11 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Component, type ReactNode } from "react";
+import { Component, type ComponentProps, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { roundView } from "@merit/grantmaking/api";
-import { makeRound } from "@merit/grantmaking/testing/fixtures";
+import { makeApplication, makeRound } from "@merit/grantmaking/testing/fixtures";
+import { fromMinorUnits } from "@merit/money";
 import { createQueryClient } from "@merit/query";
 import type { PreparationData } from "@merit/rounds-web/contracts";
 import { Toasts } from "@merit/ui/toast";
@@ -24,7 +25,7 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: unk
   }
 }
 
-const setup = () => {
+const setup = (props: Partial<ComponentProps<typeof FundingRoundView>> = {}) => {
   const data: PreparationData = {
     draftKey: "round",
     state: { revision: 1, managers: [], budgetHistory: [] },
@@ -34,18 +35,25 @@ const setup = () => {
     refreshCurrent: vi.fn().mockResolvedValue(undefined),
   };
   const onDeleted = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-  render(<FundingRoundView round={roundView(makeRound())} preparation={{ data, onDeleted }} />, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={createQueryClient()}>
-        <GrantmakingMessagesProvider>
-          <GrantmakingDrafts>
-            <RouteErrorBoundary>{children}</RouteErrorBoundary>
-            <Toasts />
-          </GrantmakingDrafts>
-        </GrantmakingMessagesProvider>
-      </QueryClientProvider>
-    ),
-  });
+  render(
+    <FundingRoundView
+      round={roundView(makeRound())}
+      preparation={{ data, onDeleted }}
+      {...props}
+    />,
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={createQueryClient()}>
+          <GrantmakingMessagesProvider>
+            <GrantmakingDrafts>
+              <RouteErrorBoundary>{children}</RouteErrorBoundary>
+              <Toasts />
+            </GrantmakingDrafts>
+          </GrantmakingMessagesProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
   return { data, onDeleted, user: userEvent.setup() };
 };
 
@@ -91,4 +99,64 @@ it("keeps a failed deletion available for retry without claiming the round was d
   await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
   expect(data.delete).toHaveBeenCalledTimes(2);
   expect(await screen.findByRole("alertdialog", { name: "Round deleted" })).toBeVisible();
+});
+
+it("keeps round editing available while the add action follows Applications", async () => {
+  const round = roundView(
+    makeRound({
+      budget: fromMinorUnits(6000000n),
+      applications: [
+        makeApplication({
+          requested: fromMinorUnits(7400000n),
+          managerRecommendation: {
+            position: "Fund",
+            allocation: fromMinorUnits(5200000n),
+            reasoning: "Support the activities.",
+          },
+        }),
+      ],
+    }),
+  );
+  const { user } = setup({
+    round,
+    section: "applications",
+    applicationAction: <button>Add application</button>,
+  });
+
+  expect(screen.getByRole("button", { name: "Add application" })).toBeVisible();
+
+  for (const name of [/^Edit committee date:/, /^Edit budget:/, /^Assign manager:/]) {
+    expect(screen.getByRole("button", { name })).toBeVisible();
+  }
+
+  expect(screen.queryByRole("button", { name: "Edit criteria" })).not.toBeInTheDocument();
+
+  const summary = within(screen.getByRole("region", { name: "Round summary" }));
+  for (const amount of ["€74,000", "€52,000", "€8,000"]) {
+    expect(summary.getByText(amount)).toBeVisible();
+  }
+
+  // The €60,000 budget is also the amount still available while nothing is committed.
+  const sixty = within(
+    screen.getByRole("complementary", { name: "Round properties" }),
+  ).getAllByText("€60,000");
+  expect(sixty).toHaveLength(2);
+  for (const element of sixty) {
+    expect(element).toBeVisible();
+  }
+
+  await user.click(screen.getByRole("tab", { name: "Overview" }));
+
+  for (const name of [
+    round.title,
+    "Edit purpose",
+    /^Edit committee date:/,
+    /^Edit budget:/,
+    /^Assign manager:/,
+    "Edit criteria",
+  ]) {
+    expect(screen.getByRole("button", { name })).toBeVisible();
+  }
+
+  expect(screen.queryByRole("button", { name: "Add application" })).not.toBeInTheDocument();
 });
