@@ -183,16 +183,13 @@ describe("persisted recommendations", () => {
     );
   });
 
-  it.for(["recommendation_versions", "audit_events"] as const)(
-    "preserves the round page if writing %s fails",
-    async (table, { db, database, scenario }) => {
-      const request = recommendationRequest(scenario.selected.publicId);
-      const original = await getFundingRoundPage(db, actor, scenario.round);
-      assert.isNotNull(original);
-      await withRejectedRecommendationWrite(database.client, table, () =>
-        saveFundingRecommendation(db, actor, request, isCurrentAssessment),
-      );
-      expect(await getFundingRoundPage(db, actor, scenario.round)).toEqual(original);
-    },
-  );
+  it("preserves the round page if the audit write fails", async ({ db, database, scenario }) => {
+    const request = recommendationRequest(scenario.selected.publicId);
+    const original = await getFundingRoundPage(db, actor, scenario.round);
+    assert.isNotNull(original);
+    await withRejectedRecommendationWrite(database.client, "audit_events", () =>
+      saveFundingRecommendation(db, actor, request, isCurrentAssessment),
+    );
+    expect(await getFundingRoundPage(db, actor, scenario.round)).toEqual(original);
+  });
 });

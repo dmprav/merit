@@ -435,7 +435,7 @@ it("checks current grant access, so a member who lost it can neither edit nor re
 });
 
 it("prevents deleting a round until its applications have been deleted", async ({ db }) => {
-  const { round, change } = await setup(db);
+  const { round, change, read } = await setup(db);
 
   const deleteRound = () =>
     deleteFundingRound(
@@ -446,6 +446,17 @@ it("prevents deleting a round until its applications have been deleted", async (
     );
 
   expect(await deleteRound()).toMatchObject({ status: "invalid", error: "round_not_empty" });
+  expect(
+    await getFundingRoundPage(db, actor, {
+      workspaceSlug,
+      publicId: round.publicId,
+      kind: "round",
+    }),
+  ).toMatchObject({
+    preparation: { revision: 0 },
+    round: { applicationCount: 1 },
+  });
+  expect((await read()).application.title).toBe("Community meals");
   assert((await change({ action: "delete" })).status === "ok");
   expect(await deleteRound()).toEqual({ status: "ok" });
 });

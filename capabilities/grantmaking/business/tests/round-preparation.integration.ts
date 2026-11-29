@@ -355,31 +355,6 @@ describe("funding-round preparation", () => {
     expect(page.application.assessments).toMatchObject([{ criteriaChanged: true }]);
   });
 
-  it("keeps a round containing an application when deletion is requested", async ({ db }) => {
-    const address = await create(db);
-    const applicationAddress = await createApplication(db, address.publicId);
-
-    expect(
-      await deleteFundingRound(
-        db,
-        actor,
-        { ...address, expectedRevision: 0 },
-        roundHasApplications,
-      ),
-    ).toEqual({
-      status: "invalid",
-      error: "round_not_empty",
-    });
-
-    expect(await getFundingRoundPage(db, actor, { ...address, kind: "round" })).toMatchObject({
-      preparation: { revision: 0 },
-      round: { applicationCount: 1 },
-    });
-    expect(await getFundingApplicationPage(db, actor, applicationAddress)).toMatchObject({
-      application: { title: "Community meals" },
-    });
-  });
-
   it("checks for applications without decoding their content when deleting a round", async ({
     db,
     database,

@@ -79,6 +79,121 @@ it("refuses new invitations without a qualifying workspace membership and sends 
   }
 });
 
+it("replays an invitation once and withholds evidence before acceptance", async ({
+  reviewerScenario: s,
+}) => {
+  expect(s.messages).toHaveLength(1);
+  expect(s.messages[0]).toMatchObject({
+    kind: "invitation",
+    to: "sam@example.test",
+    url: `https://merit.test/app/alder/work/${s.assignmentId}`,
+  });
+  expect(await s.service.invite(actor, s.invitation)).toMatchObject({
+    status: "ok",
+    value: { id: s.assignmentId },
+  });
+  expect(s.messages).toHaveLength(1);
+  expect(await s.read()).toMatchObject({
+    material: null,
+    draft: null,
+    assessment: null,
+    work: { available: false, reason: "action_unavailable" },
+  });
+  expect(await s.service.read({ userId: "other" }, { assignmentId: s.assignmentId })).toEqual({
+    status: "not_found",
+  });
+});
+
+it("replays draft and submission commands while preserving reviewer authorship", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  expect(await s.respond("accept")).toMatchObject({ status: "ok" });
+  const page = await s.read();
+  assert(page.draft);
+  const input = {
+    assignmentId: s.assignmentId,
+    commandId: randomUUID(),
+    expectedDraftRevision: page.draft.revision,
+    draft: {
+      ...page.draft.content,
+      position: "Fund" as const,
+      amount: "40.00",
+      reasoning: "PRIVATE DRAFT: independent evidence",
+    },
+  };
+  expect(await s.service.saveDraft(sam, input)).toEqual({ status: "ok", value: { revision: 1 } });
+  expect(await s.service.saveDraft(sam, input)).toEqual({ status: "ok", value: { revision: 1 } });
+  expect(
+    await s.service.saveDraft(sam, {
+      ...input,
+      commandId: randomUUID(),
+      draft: { ...input.draft, reasoning: "Overwrite from stale device" },
+    }),
+  ).toEqual({ status: "conflict" });
+  expect(await s.service.read(actor, { assignmentId: s.assignmentId })).toEqual({
+    status: "not_found",
+  });
+  expect(JSON.stringify(await s.service.forApplication(actor, s.address))).not.toContain(
+    "PRIVATE DRAFT",
+  );
+  const submission = {
+    assignmentId: s.assignmentId,
+    commandId: "AA90F6BE-8026-4489-8EB5-5C05610807DA",
+    expectedDraftRevision: 1,
+  };
+  expect(await s.service.submit(sam, submission)).toEqual({ status: "ok", value: { revision: 2 } });
+  expect(await s.service.submit(sam, submission)).toEqual({ status: "ok", value: { revision: 2 } });
+
+  expect(
+    (
+      await database.client.query(
+        "SELECT * FROM audit_events WHERE action IN ('assessment.submitted', 'assessment.amended')",
+      )
+    ).rows,
+  ).toMatchObject([
+    {
+      action: "assessment.submitted",
+      organization_id: "alder",
+      actor_user_id: "sam",
+      actor_name: "Sam Morgan",
+      provenance: { interface: "web" },
+      target_type: "assessment",
+      target_id: s.assignmentId,
+      target_revision: 1,
+    },
+  ]);
+  expect(s.messages.filter((message) => message.kind === "submission")).toHaveLength(1);
+});
+
+it("requires an explanation for an amendment and records the new assessment version", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.save();
+  await s.submit();
+
+  const submitted = () =>
+    recordedEvents(database.client, "action IN ('assessment.submitted', 'assessment.amended')");
+
+  expect(await s.save("Amended independent reasoning")).toMatchObject({ status: "ok" });
+  expect(await s.submit()).toEqual({ status: "invalid", error: "submission_incomplete" });
+  expect(await submitted()).toHaveLength(1);
+  expect(await s.save("Amended independent reasoning", "Corrected interpretation")).toMatchObject({
+    status: "ok",
+  });
+  expect(await s.submit()).toMatchObject({ status: "ok" });
+  expect(await submitted()).toEqual(
+    [
+      `assessment.submitted assessment/${s.assignmentId}@1`,
+      `assessment.amended assessment/${s.assignmentId}@2`,
+    ].sort(),
+  );
+  expect((await s.read()).assessment?.versions).toHaveLength(2);
+  expect(s.messages.filter((message) => message.kind === "submission")).toHaveLength(1);
+});
+
 it("rejects a draft amount with more than two decimal places and leaves the draft unchanged", async ({
   reviewerScenario: s,
 }) => {

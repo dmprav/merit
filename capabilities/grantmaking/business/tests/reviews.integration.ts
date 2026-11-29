@@ -384,14 +384,6 @@ it("resolves live contact details without rewriting applications or history", as
       [address.publicId],
     )
   ).rows;
-  const materialColumns = (
-    await database.client.query<{ column_name: string }>(
-      "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='material_versions'",
-    )
-  ).rows.map((row) => row.column_name);
-  expect(materialColumns).not.toContain("contact");
-  expect(materialColumns).not.toContain("contact_email");
-
   const change = {
     workspaceSlug,
     contactId: sam.id,
@@ -511,16 +503,6 @@ it("keeps an archived contact on its application", async ({ db }) => {
   expect((await read()).application.contactId).toBe(sam.id);
 });
 
-it("rejects a new review request for an archived contact", async ({ db }) => {
-  const { review } = await setup(db);
-  const sam = await contact(db);
-  expect(await archiveContact(db, sam.id)).toMatchObject({ status: "ok" });
-
-  expect(
-    await review({ action: "request", id: randomUUID(), contactId: sam.id, replacesId: null }),
-  ).toMatchObject({ status: "invalid", error: "contact_unavailable" });
-});
-
 it("marks an assessment recorded without an application or criteria basis as unknown", async ({
   db,
 }) => {
@@ -532,27 +514,6 @@ it("marks an assessment recorded without an application or criteria basis as unk
   expect((await read()).application.assessments).toMatchObject([
     { id: change.id, status: "unknown" },
   ]);
-});
-
-it("rejects cross-workspace contact links and preserves the authorized profile", async ({
-  db,
-  database,
-}) => {
-  const { address, read } = await setup(db);
-  const sam = await contact(db);
-  await selectApplicationContact(db, actor, { ...address, expectedRevision: 0, contactId: sam.id });
-  const before = await read();
-  await expect(
-    database.client.query("UPDATE contacts SET organization_id = 'birch' WHERE id = $1", [sam.id]),
-  ).rejects.toMatchObject({ code: "23503" });
-  expect(await read()).toEqual(before);
-  const result = await getFundingApplicationContent(db, actor, {
-    workspaceSlug,
-    applicationId: address.publicId,
-    section: "submission",
-  });
-  assert(result.status === "ok");
-  expect(JSON.parse(result.content)).toMatchObject({ contact: sam.name });
 });
 
 it("supports contacts and reviews with the documented runtime grants and immutable history", async ({

@@ -22,102 +22,28 @@ import {
 import { applicationWork } from "./application-work";
 import { roundCommitments } from "./application-work";
 
-it("completes an independently authored review with reviewer membership and no staff or draft exposure", async ({
+it("shows staff the reviewer's submitted assessment and keeps the draft private", async ({
   db,
   database,
   reviewerScenario: s,
 }) => {
-  expect(s.messages).toHaveLength(1);
-  expect(s.messages[0]).toMatchObject({
-    kind: "invitation",
-    to: "sam@example.test",
-    url: `https://merit.test/app/alder/work/${s.assignmentId}`,
-  });
-  expect(await s.service.invite(actor, s.invitation)).toMatchObject({
-    status: "ok",
-    value: { id: s.assignmentId },
-  });
-  expect(s.messages).toHaveLength(1);
-  expect(await s.read()).toMatchObject({
-    material: null,
-    draft: null,
-    assessment: null,
-    work: { available: false, reason: "action_unavailable" },
-  });
-  expect(await s.service.read({ userId: "other" }, { assignmentId: s.assignmentId })).toEqual({
-    status: "not_found",
-  });
   expect(await s.respond("accept")).toMatchObject({ status: "ok", value: { status: "accepted" } });
   expect(
     (await database.client.query("SELECT * FROM memberships WHERE user_id = 'sam'")).rows,
   ).toMatchObject([{ role: "reviewer", administration: "none" }]);
   expect(await getFundingApplicationPage(db, sam, s.address)).toBeNull();
-  const page = await s.read();
-  assert(page.draft);
-  const input = {
-    assignmentId: s.assignmentId,
-    commandId: randomUUID(),
-    expectedDraftRevision: page.draft.revision,
-    draft: {
-      ...page.draft.content,
-      position: "Fund" as const,
-      amount: "40.00",
-      reasoning: "PRIVATE DRAFT: independent evidence",
-    },
-  };
-  expect(await s.service.saveDraft(sam, input)).toEqual({ status: "ok", value: { revision: 1 } });
-  expect(await s.service.saveDraft(sam, input)).toEqual({ status: "ok", value: { revision: 1 } });
-  expect(
-    await s.service.saveDraft(sam, {
-      ...input,
-      commandId: randomUUID(),
-      draft: { ...input.draft, reasoning: "Overwrite from stale device" },
-    }),
-  ).toEqual({ status: "conflict" });
-  expect(await s.service.read(actor, { assignmentId: s.assignmentId })).toEqual({
-    status: "not_found",
-  });
-  expect(JSON.stringify(await s.service.forApplication(actor, s.address))).not.toContain(
-    "PRIVATE DRAFT",
-  );
+  const reasoning = "PRIVATE DRAFT: independent evidence";
+  expect(await s.save(reasoning)).toMatchObject({ status: "ok" });
   const managerBefore = await getFundingApplicationPage(db, actor, s.address);
-  expect(managerBefore?.application).not.toHaveProperty("draft");
-  expect(JSON.stringify(managerBefore?.application.reviews)).not.toContain("PRIVATE DRAFT");
-  const submission = {
-    assignmentId: s.assignmentId,
-    commandId: "AA90F6BE-8026-4489-8EB5-5C05610807DA",
-    expectedDraftRevision: 1,
-  };
-  expect(await s.service.submit(sam, submission)).toEqual({ status: "ok", value: { revision: 2 } });
-  expect(await s.service.submit(sam, submission)).toEqual({ status: "ok", value: { revision: 2 } });
-
-  // The reviewer, not the manager, is the recorded person; a replay records nothing more.
-  const submitted = () =>
-    recordedEvents(database.client, "action IN ('assessment.submitted', 'assessment.amended')");
-
-  expect(await submitted()).toEqual([`assessment.submitted assessment/${s.assignmentId}@1`]);
-  expect(
-    (
-      await database.client.query(
-        "SELECT * FROM audit_events WHERE action = 'assessment.submitted'",
-      )
-    ).rows,
-  ).toMatchObject([
-    {
-      organization_id: "alder",
-      actor_user_id: "sam",
-      actor_name: "Sam Morgan",
-      provenance: { interface: "web" },
-      target_type: "assessment",
-      target_revision: 1,
-    },
-  ]);
-  expect(s.messages.filter((message) => message.kind === "submission")).toHaveLength(1);
+  assert(managerBefore);
+  expect(managerBefore.application).not.toHaveProperty("draft");
+  expect(JSON.stringify(managerBefore.application.reviews)).not.toContain(reasoning);
+  expect(await s.submit()).toMatchObject({ status: "ok" });
   const manager = await getFundingApplicationPage(db, actor, s.address);
   assert(manager);
   expect(manager.application.reviews.assessments[0]).toMatchObject({
     authorUserId: "sam",
-    versions: [{ recorder: { userId: "sam" }, content: { reasoning: input.draft.reasoning } }],
+    versions: [{ recorder: { userId: "sam" }, content: { reasoning } }],
   });
   expect(manager.application.reviews.requests[0]?.status).toBe("received");
   expect(
@@ -134,23 +60,8 @@ it("completes an independently authored review with reviewer membership and no s
       },
     }),
   ).toMatchObject({ status: "invalid", error: "reviewer_authored" });
-  expect(await s.save("Amended independent reasoning")).toMatchObject({ status: "ok" });
-  expect(await s.submit()).toEqual({ status: "invalid", error: "submission_incomplete" });
-  expect(await submitted()).toHaveLength(1);
-  expect(await s.save("Amended independent reasoning", "Corrected interpretation")).toMatchObject({
-    status: "ok",
-  });
-  expect(await s.submit()).toMatchObject({ status: "ok" });
-  expect(await submitted()).toEqual(
-    [
-      `assessment.submitted assessment/${s.assignmentId}@1`,
-      `assessment.amended assessment/${s.assignmentId}@2`,
-    ].sort(),
-  );
   // The manager's rejected edit of the reviewer's assessment recorded nothing.
   expect(await recordedEvents(database.client, "action = 'assessment.recorded'")).toEqual([]);
-  expect((await s.read()).assessment?.versions).toHaveLength(2);
-  expect(s.messages.filter((message) => message.kind === "submission")).toHaveLength(1);
 });
 
 it.for(["report_conflict", "cancel", "decline"] as const)(

@@ -8,6 +8,8 @@ import { materialVersionSchema } from "@merit/applications/domain";
 import { applicationTest } from "@merit/applications/testing";
 import { withAuditFailure, recordedEvents } from "@merit/audit/testing";
 import type { Actor } from "@merit/auth";
+import { changeWorkspaceContact } from "@merit/contacts/server";
+import { noContactGrantWork } from "@merit/contacts/testing";
 import { actor } from "@merit/organizations/testing/workspace";
 import {
   assessmentEntrySchema,
@@ -48,6 +50,31 @@ const it = applicationTest.extend("reviewCase", async ({ db, applications }) => 
     });
 
   return { address, read, review };
+});
+
+it("rejects a new review request for an archived contact", async ({ db, reviewCase }) => {
+  const sam = await contact(db);
+  expect(
+    await changeWorkspaceContact(
+      db,
+      actor,
+      {
+        workspaceSlug: reviewCase.address.workspaceSlug,
+        action: "archive",
+        contactId: sam.id,
+        expectedContactRevision: sam.revision,
+      },
+      noContactGrantWork,
+    ),
+  ).toMatchObject({ status: "ok" });
+  expect(
+    await reviewCase.review({
+      action: "request",
+      id: randomUUID(),
+      contactId: sam.id,
+      replacesId: null,
+    }),
+  ).toMatchObject({ status: "invalid", error: "contact_unavailable" });
 });
 
 it("round-trips unstated, zero, and fractional-euro amounts through assessment history", async ({
