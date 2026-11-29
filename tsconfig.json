@@ -107,6 +107,9 @@
       "path": "foundation/forms"
     },
     {
+      "path": "foundation/http"
+    },
+    {
       "path": "foundation/i18n"
     },
     {

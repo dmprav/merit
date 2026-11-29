@@ -495,6 +495,7 @@ export default defineConfig({
             "capabilities/**/src/{domain,contracts}/**",
             "capabilities/*/business/src/{api,examples}/**",
             "**/src/**/contracts{.ts,/**}",
+            "foundation/http/src/**",
             "foundation/{money,dates}/src/**",
             "foundation/auth/src/{index,local-personas}.ts",
             "foundation/db/src/identifiers.ts",

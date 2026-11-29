@@ -2,6 +2,8 @@ import { ExportResultCode, type ExportResult } from "@opentelemetry/core";
 import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace";
 
+import { isLoopbackHostname } from "@merit/http";
+
 export const parseOtlpHeaders = (raw?: string): Record<string, string> => {
   const headers: Record<string, string> = {};
   if (!raw) {
@@ -33,8 +35,7 @@ export const resolveTracesUrl = (endpoint?: string): string | null => {
   if (!parsed) {
     return null;
   }
-  const localHttp =
-    parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+  const localHttp = parsed.protocol === "http:" && isLoopbackHostname(parsed.hostname);
   if (parsed.protocol !== "https:" && !localHttp) {
     return null;
   }

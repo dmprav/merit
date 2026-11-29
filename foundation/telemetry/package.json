@@ -10,6 +10,7 @@
     "./server": "./src/server.ts"
   },
   "dependencies": {
+    "@merit/http": "workspace:*",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/context-async-hooks": "catalog:",
     "@opentelemetry/core": "catalog:",

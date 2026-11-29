@@ -4,15 +4,14 @@ import {
   localPersona,
   readLocalPersonCookie,
 } from "@merit/auth/local-personas";
-
-const isLoopback = (hostname: string) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+import { isLoopbackHostname } from "@merit/http";
 
 export const allowsLocalWorkspaceRequest = (request: Request) => {
   const url = new URL(request.url);
   const origin = request.headers.get("origin");
 
   return (
-    isLoopback(url.hostname) &&
+    isLoopbackHostname(url.hostname) &&
     url.protocol === "http:" &&
     (origin === null || origin === url.origin)
   );

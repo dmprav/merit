@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 
 import { withDatabase } from "@merit/db";
 import { seedExampleRounds, seedExampleReviewer } from "@merit/grantmaking/testing";
+import { isLoopbackHostname } from "@merit/http";
 import { loadEnvLocalFiles } from "@merit/test-support/env";
 
 loadEnvLocalFiles([
@@ -11,7 +12,7 @@ loadEnvLocalFiles([
 
 const [clerkUserId] = process.argv.slice(2);
 const connectionString = process.env.DATABASE_URL ?? "postgres://merit:merit@127.0.0.1:55432/merit";
-if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(connectionString).hostname)) {
+if (!isLoopbackHostname(new URL(connectionString).hostname)) {
   throw new Error("Example seeding is limited to a local database.");
 }
 if (clerkUserId && !/^user_[a-zA-Z0-9]+$/.test(clerkUserId)) {
