@@ -65,6 +65,9 @@ const providerDefinition = (definition: Definition) => {
   };
 };
 
+// Only the provider-facing names, descriptions and schemas are shared across conversations.
+let providerTools: ReturnType<typeof providerDefinition>[] | undefined;
+
 const scopedDefinitions = ({ actor, ops, workspaceSlug }: AssistantContext, origin: string) => {
   return workspaceCatalog(
     actor,
@@ -186,12 +189,14 @@ export const createAssistantCatalog = (
   origin: string,
 ): AssistantCatalog => {
   const ctx = { actor, workspaceSlug, ops };
-  const definitions = scopedDefinitions(ctx, origin);
+  let bound: Definition[] | undefined;
+
+  const definitions = () => (bound ??= scopedDefinitions(ctx, origin));
 
   const permits: AssistantCatalog["permits"] = (deps) => permitsAll(ctx, deps);
 
   const preview: AssistantCatalog["preview"] = async (name, input, stored = false) => {
-    const resolved = await resolveTool(ctx, definitions, name, input, true);
+    const resolved = await resolveTool(ctx, definitions(), name, input, true);
     if (!resolved.tool) {
       return receipt(resolved.error);
     }
@@ -199,7 +204,7 @@ export const createAssistantCatalog = (
   };
 
   const execute = async (approved: AssistantPreview): ReturnType<AssistantCatalog["execute"]> => {
-    const resolved = await resolveTool(ctx, definitions, approved.name, approved.input, true);
+    const resolved = await resolveTool(ctx, definitions(), approved.name, approved.input, true);
     if (!resolved.tool) {
       return receipt(resolved.error);
     }
@@ -229,16 +234,19 @@ export const createAssistantCatalog = (
       if (workspace?.slug !== workspaceSlug) {
         return [];
       }
-      return definitions
-        .filter((tool) => workspacePermits(workspace, assistantPolicy[tool.name].access))
-        .map(providerDefinition);
+      providerTools ??= definitions().map(providerDefinition);
+      return structuredClone(
+        providerTools.filter((tool) =>
+          workspacePermits(workspace, assistantPolicy[tool.name].access),
+        ),
+      );
     },
     permits,
     preview,
     execute,
     recover: (approved) => recoverSavedRun(ctx, approved),
     read: async (name, input): Promise<AssistantReceipt> => {
-      const resolved = await resolveTool(ctx, definitions, name, input, false);
+      const resolved = await resolveTool(ctx, definitions(), name, input, false);
       if (!resolved.tool) {
         return receipt(resolved.error);
       }

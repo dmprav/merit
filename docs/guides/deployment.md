@@ -144,8 +144,12 @@ for migrations and the running application. Apply the migrations and configure
 runtime privileges using the steps below.
 
 Set the Node server's `DATABASE_URL` to the application credential. The server
-shares a PostgreSQL connection pool across requests. Keep the migration
-credential separate.
+shares a PostgreSQL connection pool across requests. Each web process and each worker has a
+pool capped at 10 connections. Budget up to 20 connections for the two main pools in one slot
+and 40 during release overlap, with additional room for startup probes, migrations, and operations.
+On sampled traces, `db.connect` measures acquisition time, `merit.db.pool.waiting` records
+the number already waiting before checkout, and `db.pool.use` measures operation time holding the client.
+Keep the migration credential separate.
 
 After publishing, use the [organization administration app](organizations.md) to
 create workspaces and invite their first owners. Configure an operator

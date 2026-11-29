@@ -86,6 +86,7 @@ export const withDatabase = <T>(
 export const createDatabasePool = (connectionString: string): DatabaseRunner => {
   const pool = new Pool({
     connectionString,
+    max: 10,
     connectionTimeoutMillis: 5000,
     statement_timeout: 10000,
     allowExitOnIdle: true,
@@ -116,12 +117,15 @@ export const createDatabasePool = (connectionString: string): DatabaseRunner => 
   return async (operation) => {
     const client = await withSpan("db.connect", () => pool.connect(), {
       kind: SpanKind.CLIENT,
-      attributes: { "db.system": "postgresql" },
+      attributes: { "db.system": "postgresql", "merit.db.pool.waiting": pool.waitingCount },
     });
     client.on("error", onError);
     let completed = false;
     try {
-      const result = await operation(drizzle(client));
+      const result = await withSpan("db.pool.use", () => operation(drizzle(client)), {
+        kind: SpanKind.CLIENT,
+        attributes: { "db.system": "postgresql" },
+      });
       completed = true;
       return result;
     } finally {

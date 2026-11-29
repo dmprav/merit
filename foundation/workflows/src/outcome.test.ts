@@ -46,6 +46,20 @@ describe("waiting for a first outcome", () => {
     expect(read).toHaveBeenCalledOnce();
   });
 
+  it("checks promptly then spaces out pending reads within the default five seconds", async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    const times: number[] = [];
+    const waiting = waitForOutcome(async () => {
+      times.push(Date.now() - start);
+      return undefined;
+    });
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await waiting).toBeUndefined();
+    expect(times).toEqual([0, 100, 300, 700, 1200, 1700, 2200, 2700, 3200, 3700, 4200, 4700]);
+  });
+
   it("gives up on a read that outlasts the bound, and ignores its late failure", async () => {
     vi.useFakeTimers();
     const read = vi.fn(

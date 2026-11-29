@@ -102,6 +102,18 @@ it("records team access for a member's team read and rechecks it after a role ch
   expect(await catalog.permits(receipt.dependencies)).toBe(false);
 });
 
+it("keeps a caller's edits to provider schemas private to that listing", async () => {
+  const first = await setup().catalog.list();
+  const tool = first.find((item) => item.name === "invite_reviewer");
+  assert.isDefined(tool);
+  tool.inputSchema.properties = {};
+
+  const second = await setup().catalog.list();
+  expect(second.find((item) => item.name === tool.name)?.inputSchema.properties).toHaveProperty(
+    "requestId",
+  );
+});
+
 it("keeps discovery, continuations and assignment reads inside the chat workspace", async () => {
   const { ops, catalog } = setup();
   expect((await catalog.read("list_workspaces", {})).result).toMatchObject({

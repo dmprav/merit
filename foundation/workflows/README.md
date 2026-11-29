@@ -73,8 +73,9 @@ taskQueue, report })` returns `start(request)`, the one way to start after commi
 `waitForOutcome(read, { timeoutMs, intervalMs })` polls Postgres, not Temporal, so a request can
 answer with what the work did in its first seconds. `read` returns `undefined` while unfinished;
 the wait returns `undefined` when it ends, even in the middle of a slow read, and the caller reports
-`pending`. A read that fails rejects, so the caller decides how to contain it. The defaults are
-five seconds and 100 ms; services take them as dependencies so tests inject short ones.
+`pending`. A read that fails rejects, so the caller decides how to contain it. By default the
+first read is immediate and pauses double from 100 ms to a maximum of 500 ms within five seconds.
+Callers that supply their own interval can set `maxIntervalMs` to enable backoff.
 
 ## Reconcile committed work
 
