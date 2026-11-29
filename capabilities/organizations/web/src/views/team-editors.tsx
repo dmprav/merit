@@ -12,7 +12,7 @@ import {
   useForm,
   useTranslatedSchema,
 } from "@merit/forms";
-import { invitationEmail, teamAccess } from "@merit/organizations/api";
+import { invitationEmail, memberAccess, teamAccess } from "@merit/organizations/api";
 import { revokesIssuedInvitations, revokesReviewAccess } from "@merit/organizations/domain";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { Stack } from "@merit/ui/layout";
@@ -42,17 +42,26 @@ const InvitationImpact = ({ invitations }: { invitations: Invitation[] }) => {
 
 const useAccessChoices = () => {
   const { t } = useTranslation("team");
+  const roleItems = [
+    { id: "program_manager", label: t("program_manager"), description: t("roleHelp") },
+    { id: "reviewer", label: t("reviewer"), description: t("reviewerHelp") },
+    { id: "member", label: t("member"), description: t("noGrantAccessHelp") },
+  ] as const;
   return {
     t,
     administrationItems: [
       { id: "none", label: t("none"), description: t("memberResponsibilityHelp") },
       { id: "administrator", label: t("administrator"), description: t("administrationHelp") },
     ] as const,
-    roleItems: [
-      { id: "program_manager", label: t("program_manager"), description: t("roleHelp") },
-      { id: "reviewer", label: t("reviewer"), description: t("reviewerHelp") },
-      { id: "member", label: t("member"), description: t("noGrantAccessHelp") },
-    ] as const,
+    roleItems,
+    // Team cannot grant committee readership, so offer it only to keep a member's current role.
+    memberRoleItems: (role: Member["role"]) =>
+      role === "committee_reader"
+        ? [
+            ...roleItems,
+            { id: role, label: t("committee_reader"), description: t("committeeReaderHelp") },
+          ]
+        : roleItems,
   };
 };
 
@@ -208,7 +217,8 @@ export const EditForm = ({
   onLoadLatest,
   conflict,
 }: EditFormProps) => {
-  const { t, administrationItems, roleItems } = useAccessChoices();
+  const { t, administrationItems, memberRoleItems } = useAccessChoices();
+  const roleItems = memberRoleItems(member.role);
   const allowed = memberActions(team.subject, member);
 
   const [submitted, setSubmitted] = useState<Access>();
@@ -216,7 +226,7 @@ export const EditForm = ({
   const { form, submission } = useForm<Access>({
     defaultValues: draft ?? submitted ?? currentAccess,
     syncValues: true,
-    schema: useTranslatedSchema(teamAccess),
+    schema: useTranslatedSchema(memberAccess),
     onChange,
     onSubmit: async (values) => {
       if (conflict) {

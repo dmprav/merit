@@ -3,12 +3,12 @@ import { z } from "zod";
 
 import { permits } from "@merit/access";
 import { sameDraftValue, useDrafts } from "@merit/drafts";
-import { teamAccess } from "@merit/organizations/api";
+import { memberAccess, teamAccess } from "@merit/organizations/api";
 import { revokesIssuedInvitations } from "@merit/organizations/domain";
 
 import type { Team, Member, InviteInput, ChangeMemberInput } from "../contracts/team";
 
-export type Access = z.infer<typeof teamAccess>;
+export type Access = z.infer<typeof memberAccess>;
 
 const invitationDraftSchema = teamAccess.extend({ email: z.string(), requestId: z.string() });
 
@@ -16,7 +16,7 @@ export type InviteDraft = z.infer<typeof invitationDraftSchema>;
 
 const accessDraftSchema = z.object({
   mixedBasis: z.literal(true).optional(),
-  value: teamAccess,
+  value: memberAccess,
   expectedMembershipId: z.string(),
   expectedVersion: z.number(),
   expectedInvitationIds: z.array(z.string()),
@@ -151,7 +151,7 @@ const sameIdSet = (left: string[], right: string[]) => {
 
 export const memberAccessValues = (member: Member): Access => ({
   administration: member.administration === "none" ? "none" : "administrator",
-  role: member.role === "committee_reader" ? "member" : member.role,
+  role: member.role,
 });
 
 const matchesMemberAccess = (value: Access, member: Member) =>

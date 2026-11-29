@@ -571,3 +571,37 @@ export const ReviewerRemoval: Story = {
   args: { initial: reviewerTeam },
   play: RemovalConsequences.play,
 };
+
+export const CommitteeReaderAccess: Story = {
+  args: {
+    initial: {
+      ...teamFixture,
+      members: teamFixture.members.map((member) =>
+        member.userId === "admin" ? { ...member, role: "committee_reader" as const } : member,
+      ),
+    },
+  },
+  play: async (context) => {
+    await EditingAccess.play!(context);
+    const body = within(context.canvasElement.ownerDocument.body);
+    const dialog = within(await body.findByRole("dialog"));
+    const role = dialog.getByRole("button", { name: /Grant-work access/ });
+    await expect(role).toHaveTextContent("Committee reader");
+    await context.userEvent.click(role);
+    await expect(body.getByRole("option", { name: /^Committee reader/ })).toHaveAccessibleName(
+      "Committee reader Current role. It can’t be assigned to other members.",
+    );
+    await context.userEvent.keyboard("{Escape}");
+    await context.userEvent.click(
+      dialog.getByRole("button", { name: /Organization responsibility/ }),
+    );
+    await context.userEvent.click(body.getByRole("option", { name: /^Member/ }));
+    await context.userEvent.click(dialog.getByRole("button", { name: "Save access" }));
+    await waitFor(() =>
+      expect(mocked(changeMember).mock.lastCall?.[0].data).toMatchObject({
+        administration: "none",
+        role: "committee_reader",
+      }),
+    );
+  },
+};

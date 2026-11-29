@@ -119,3 +119,37 @@ it("renders ConflictBanner with View latest and recovery actions when member acc
   await user.click(screen.getByRole("button", { name: en.loadLatest }));
   expect(onLoadLatest).toHaveBeenCalledOnce();
 });
+
+it("shows and keeps a committee reader's role unless another role is chosen", async () => {
+  const save = vi.fn().mockResolvedValue(null);
+  render(
+    <MessagesProvider messages={{ team: en }}>
+      <EditForm
+        member={{ ...teamFixture.members[1]!, administration: "none", role: "committee_reader" }}
+        team={teamFixture}
+        onSave={save}
+        onCancel={vi.fn()}
+        onDiscard={vi.fn()}
+        onChange={vi.fn()}
+        conflict={false}
+      />
+    </MessagesProvider>,
+  );
+  const user = userEvent.setup();
+  expect(screen.getByRole("button", { name: /Grant-work access/ })).toHaveTextContent(
+    en.committee_reader,
+  );
+
+  await user.click(screen.getByRole("button", { name: /Organization responsibility/ }));
+  await user.click(screen.getByRole("option", { name: /^Administrator/ }));
+  await user.click(screen.getByRole("button", { name: en.save }));
+  expect(save).toHaveBeenLastCalledWith({
+    administration: "administrator",
+    role: "committee_reader",
+  });
+
+  await user.click(screen.getByRole("button", { name: /Grant-work access/ }));
+  await user.click(screen.getByRole("option", { name: /^Reviewer/ }));
+  await user.click(screen.getByRole("button", { name: en.save }));
+  expect(save).toHaveBeenLastCalledWith({ administration: "administrator", role: "reviewer" });
+});

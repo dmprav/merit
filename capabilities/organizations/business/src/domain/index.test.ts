@@ -77,6 +77,22 @@ describe("membership decisions", () => {
   });
 });
 
+describe("committee readership in Team", () => {
+  const reader: OrganizationSubject = { ...manager, userId: "reader", role: "committee_reader" };
+  const keepReading = { administration: "administrator", role: "committee_reader" } as const;
+
+  it("keeps an existing committee reader's role", () => {
+    expect(evaluateMemberChange(owner, reader, keepReading)).toEqual({
+      status: "ok",
+      value: { access: keepReading, revokeIssuedInvitations: false },
+    });
+  });
+
+  it("does not grant committee readership to another member", () => {
+    expect(evaluateMemberChange(owner, manager, keepReading)).toEqual({ status: "invalid_input" });
+  });
+});
+
 describe("review access after a membership change", () => {
   it.each([
     ["member", "member", false],

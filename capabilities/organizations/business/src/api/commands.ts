@@ -53,7 +53,12 @@ export const memberInput = teamInput.extend({
   expectedInvitationIds: z.array(z.uuid()),
 });
 
-export const changeMemberInput = memberInput.extend(teamAccess.shape);
+/** Team access plus roles a member can keep but Team cannot newly grant. */
+export const memberAccess = teamAccess.extend({
+  role: z.enum([...teamAccess.shape.role.options, "committee_reader"]),
+});
+
+export const changeMemberInput = memberInput.extend(memberAccess.shape);
 
 export type RequestAccessResult = { status: "ok" | "limited" | "invalid_input" | "unavailable" };
 

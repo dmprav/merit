@@ -57,7 +57,7 @@ type Access = Pick<OrganizationSubject, "administration" | "role">;
 
 type TeamAccess = {
   administration: "none" | "administrator";
-  role: "member" | "program_manager" | "reviewer";
+  role: OrganizationSubject["role"];
 };
 
 export const memberActions = (actor: OrganizationSubject, target: Member) => ({

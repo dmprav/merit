@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { useDrafts } from "@merit/drafts";
 
 import { teamFixture } from "../../tests/team.fixtures";
-import { useTeamEditors } from "./editors";
+import { memberAccessValues, useTeamEditors } from "./editors";
 
 vi.mock(import("@merit/drafts"), async (original) => ({
   ...(await original()),
@@ -217,4 +217,30 @@ it("retains updated member access writing while the previous access change is sa
     await pending;
   });
   expect(drafts[key]).toEqual(edited);
+});
+
+it("treats an unchanged committee reader draft as no change", () => {
+  const member = { ...teamFixture.members[1]!, role: "committee_reader" as const };
+  const team = { ...teamFixture, members: [teamFixture.members[0]!, member] };
+  vi.mocked(useDrafts).mockImplementation(() => ({
+    drafts: {
+      [`${team.organization.slug}/${member.userId}`]: {
+        value: memberAccessValues(member),
+        expectedMembershipId: member.membershipId,
+        expectedVersion: member.version,
+        expectedInvitationIds: ["pending"],
+      },
+    },
+    ready: true,
+    status: "saved",
+    storageUnavailable: false,
+    conflicts: new Set(),
+    update,
+    resolveConflict: vi.fn(),
+  }));
+  const { result } = renderHook(() =>
+    useTeamEditors({ team, onInvite: vi.fn(), onChangeMember: vi.fn(), onClose: vi.fn() }),
+  );
+
+  expect(result.current.hasMemberDraft(member)).toBe(false);
 });

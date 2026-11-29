@@ -1105,6 +1105,42 @@ it("leaves membership and audit unchanged when access is saved unchanged", async
   );
 });
 
+it("keeps a committee reader's role but does not grant it to another member", async () => {
+  await join("member", "none", "reviewer");
+  await join("manager");
+  await database.client.query(
+    "UPDATE memberships SET role = 'committee_reader' WHERE user_id = $1",
+    ["member"],
+  );
+  const keepReading = { administration: "administrator", role: "committee_reader" } as const;
+
+  expect(
+    await service().changeMember(
+      { userId: "owner" },
+      { ...(await memberRequest("member")), ...keepReading },
+    ),
+  ).toMatchObject({ status: "ok" });
+  expect((await team("member")).subject).toMatchObject(keepReading);
+  const { rows } = await database.client.query<{ details: unknown }>(
+    "SELECT details FROM audit_events WHERE action='membership.access_changed'",
+  );
+  expect(rows.map((row) => row.details)).toMatchObject([
+    {
+      before: { administration: "none", role: "committee_reader" },
+      after: keepReading,
+    },
+  ]);
+
+  const before = await team();
+  expect(
+    await service().changeMember(
+      { userId: "owner" },
+      { ...(await memberRequest("manager")), administration: "none", role: "committee_reader" },
+    ),
+  ).toEqual({ status: "invalid_input" });
+  expect(await team()).toEqual(before);
+});
+
 it("lets an administrator invite a reviewer without granting grant or directory access", async () => {
   await join("admin", "administrator", "member");
   const invitation = await invite("recipient", "none", "reviewer", "admin");
