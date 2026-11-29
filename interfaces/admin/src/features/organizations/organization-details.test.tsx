@@ -16,17 +16,10 @@ import {
   revokeInvitation,
 } from "./data/server/organizations.functions";
 import { OrganizationDetails } from "./screens";
+import { AdminTestRouter } from "./tests/router";
 import { Wrapper, organization } from "./tests/setup";
 
-vi.mock("@tanstack/react-router", () => import("./tests/router"));
-vi.mock("./data/server/organizations.functions", () => ({
-  listOrganizations: vi.fn(),
-  createOrganization: vi.fn(),
-  inviteAdministrator: vi.fn(),
-  readOrganization: vi.fn(),
-  renameOrganization: vi.fn(),
-  revokeInvitation: vi.fn(),
-}));
+vi.mock("./data/server/organizations.functions");
 
 const details = <OrganizationDetails result={{ status: "ok", value: organization }} />;
 describe("operator invitation work", () => {
@@ -137,7 +130,9 @@ describe("operator invitation work", () => {
       render(
         <QueryClientProvider client={client}>
           <AdminMessages>
-            <AdminDrafts>{details}</AdminDrafts>
+            <AdminDrafts>
+              <AdminTestRouter>{details}</AdminTestRouter>
+            </AdminDrafts>
           </AdminMessages>
         </QueryClientProvider>,
       );
@@ -249,7 +244,9 @@ describe("operator invitation work", () => {
     render(
       <QueryClientProvider client={client}>
         <AdminMessages>
-          <AdminDrafts>{details}</AdminDrafts>
+          <AdminDrafts>
+            <AdminTestRouter>{details}</AdminTestRouter>
+          </AdminDrafts>
           <Toasts />
         </AdminMessages>
       </QueryClientProvider>,
@@ -473,7 +470,9 @@ describe("operator invitation work", () => {
     render(
       <QueryClientProvider client={client}>
         <AdminMessages>
-          <AdminDrafts>{details}</AdminDrafts>
+          <AdminDrafts>
+            <AdminTestRouter>{details}</AdminTestRouter>
+          </AdminDrafts>
         </AdminMessages>
       </QueryClientProvider>,
     );

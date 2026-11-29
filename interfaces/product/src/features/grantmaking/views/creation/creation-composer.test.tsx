@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { CreateAction } from "@merit/grantmaking-web/creation";
 import { GrantmakingDrafts } from "@merit/grantmaking-web/drafts";
 import { createQueryClient } from "@merit/query";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import { WebMessagesProvider } from "../../../../app/messages";
@@ -29,12 +30,7 @@ it.each([false, true])(
       .mockRejectedValueOnce(new Error("Offline"))
       .mockResolvedValue(undefined);
     const client = createQueryClient();
-    const read = vi
-      .fn<() => Promise<string[]>>()
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockResolvedValue(["Saved record"]);
+    const read = vi.fn<() => Promise<string[]>>().mockRejectedValue(new Error("Offline"));
 
     const List = () => {
       const { data } = useQuery({
@@ -91,10 +87,11 @@ it.each([false, true])(
     const opening = await screen.findByRole("alertdialog", {
       name: "Created “Saved record”, but it could not be opened.",
     });
-    await vi.advanceTimersByTimeAsync(4000);
-    const refreshing = await screen.findByRole("alertdialog", {
-      name: "Created, but the latest list could not be loaded.",
-    });
+    const refreshing = await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", {
+        name: "Created, but the latest list could not be loaded.",
+      }),
+    );
 
     await user.click(screen.getByRole("button", { name: createLabel }));
     const dialog = within(screen.getByRole("dialog"));
@@ -106,6 +103,7 @@ it.each([false, true])(
 
     const list = within(screen.getByRole("list", { name: "Saved records" }));
     expect(list.queryByText("Saved record")).not.toBeInTheDocument();
+    read.mockResolvedValue(["Saved record"]);
     await user.click(within(refreshing).getByRole("button", { name: "Refresh" }));
     expect(await list.findByText("Saved record")).toBeVisible();
     await waitFor(() => expect(refreshing).not.toBeInTheDocument());

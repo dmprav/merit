@@ -23,7 +23,11 @@ describe("waiting for a first outcome", () => {
       .mockResolvedValueOnce(undefined)
       .mockResolvedValue("failed");
 
-    expect(await waitForOutcome(read, fast)).toBe("failed");
+    vi.useFakeTimers();
+    const waiting = waitForOutcome(read, fast);
+    await vi.runAllTimersAsync();
+
+    expect(await waiting).toBe("failed");
     expect(read).toHaveBeenCalledTimes(3);
   });
 
@@ -125,7 +129,11 @@ describe("waiting for a first outcome", () => {
       () => new Promise<string | undefined>((resolve) => setTimeout(() => resolve("sent"), 10)),
     );
 
-    expect(await waitForOutcome(read, { timeoutMs: 500, intervalMs: 5 })).toBe("sent");
+    vi.useFakeTimers();
+    const waiting = waitForOutcome(read, { timeoutMs: 500, intervalMs: 5 });
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(await waiting).toBe("sent");
   });
 
   it("does not hide a failing read", async () => {

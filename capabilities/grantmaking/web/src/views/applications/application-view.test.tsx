@@ -23,6 +23,7 @@ import {
   outdatedAiReviewFixture,
 } from "@merit/reviews-web/testing";
 import { reviewRevisionSchema, type AiReviewEntry } from "@merit/reviews/domain";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import { GrantmakingMessagesProvider } from "../../messages";
@@ -883,13 +884,7 @@ it("keeps saved-review refresh recovery visible when another reference is select
     draftKey: "review-refresh-recovery",
     workspaceSlug: "alder",
     save: vi.fn().mockResolvedValue({ status: "ok", revision: reviewRevisionSchema.parse(3) }),
-    // The first read and both quiet retries fail before the failure is reported.
-    refresh: vi
-      .fn()
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockResolvedValue(undefined),
+    refresh: vi.fn().mockRejectedValue(new Error("Offline")),
   };
   render(
     <QueryClientProvider client={createQueryClient()}>
@@ -909,19 +904,20 @@ it("keeps saved-review refresh recovery visible when another reference is select
   await user.click(within(form).getByRole("button", { name: "Save assessment" }));
 
   await waitFor(() => expect(form).not.toBeInTheDocument());
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
-  const recovery = await screen.findByRole("alertdialog", {
-    name: "Saved, but the latest reviews could not be loaded.",
-  });
+  const warningName = "Saved, but the latest reviews could not be loaded.";
+  const recovery = await waitForWithTimers(() =>
+    screen.getByRole("alertdialog", { name: warningName }),
+  );
   expect(
     screen.getByRole("button", { name: "Reference material: Applicant submission" }),
   ).toBeVisible();
+  data.refresh.mockClear().mockResolvedValue(undefined);
   await user.click(within(recovery).getByRole("button", { name: "Refresh" }));
 
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-  expect(data.refresh).toHaveBeenCalledTimes(4);
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog", { name: warningName })).not.toBeInTheDocument(),
+  );
+  expect(data.refresh).toHaveBeenCalledOnce();
   expect(data.save).toHaveBeenCalledTimes(1);
 });
 

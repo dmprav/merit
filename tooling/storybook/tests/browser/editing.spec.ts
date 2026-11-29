@@ -148,13 +148,15 @@ test.describe("disclosure", () => {
       const heights = await page.evaluate(async () => {
         const panel = document.querySelector<HTMLElement>('[role="group"]')!;
         const samples: number[] = [];
-        const start = performance.now();
         document.querySelector<HTMLElement>("button[aria-expanded]")!.click();
-        while (performance.now() - start < 500) {
-          samples.push(panel.getBoundingClientRect().height);
+        for (;;) {
           await new Promise((resolve) => requestAnimationFrame(resolve));
+          const height = panel.getBoundingClientRect().height;
+          samples.push(height);
+          if (height > 0 && Math.abs(height - panel.scrollHeight) <= 0.5) {
+            return samples;
+          }
         }
-        return samples;
       });
       await expect(trigger).toHaveAttribute("aria-expanded", "true");
 

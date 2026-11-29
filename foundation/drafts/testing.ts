@@ -1,5 +1,9 @@
+import { vi } from "vite-plus/test";
+
 import { database } from "./src/database";
 import { clearDrafts } from "./src/index";
+import * as storage from "./src/storage";
+import { deferred } from "./tests/deferred";
 
 /** Reset browser persistence between tests. */
 export const resetDraftStorage = async () => {
@@ -33,4 +37,35 @@ export const seedDraftStorage = async (
       token: crypto.randomUUID(),
     })),
   );
+};
+
+/** Control when recovery reads finish while using the real browser store for their contents. */
+export const deferDraftRestoration = (...kinds: string[]) => {
+  const gates = new Map(
+    kinds.map((kind) => [kind, { hold: deferred<void>(), finished: deferred<void>() }] as const),
+  );
+  const read = storage.restoreDrafts;
+  const spy = vi.spyOn(storage, "restoreDrafts").mockImplementation(async (scope, kind, format) => {
+    const gate = gates.get(kind);
+    try {
+      await gate?.hold.promise;
+      return await read(scope, kind, format);
+    } finally {
+      gate?.finished.resolve();
+    }
+  });
+  return {
+    resume: async (kind: string) => {
+      const gate = gates.get(kind);
+      gate?.hold.resolve();
+      await gate?.finished.promise;
+    },
+    fail: (kind: string) => gates.get(kind)?.hold.reject(new Error("Storage unavailable")),
+    restore: () => {
+      for (const gate of gates.values()) {
+        gate.hold.resolve();
+      }
+      spy.mockRestore();
+    },
+  };
 };

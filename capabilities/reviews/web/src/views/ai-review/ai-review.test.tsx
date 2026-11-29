@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { AiReviewEntry } from "@merit/reviews/domain";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import type { AiReviewData } from "../../contracts/ai-review";
@@ -271,7 +272,7 @@ describe("AI review section", () => {
     try {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       // The server keeps what the run saved; the page shows it only once a refresh succeeds.
-      const server = { saved: [] as AiReviewEntry[], readsToFail: 3 };
+      const server = { saved: [] as AiReviewEntry[], offline: true };
       const data = aiReviewDataFixture({
         run: async () => {
           const review = aiReviewFixture();
@@ -279,8 +280,7 @@ describe("AI review section", () => {
           return { status: "ok", review };
         },
         refresh: async () => {
-          if (server.readsToFail > 0) {
-            server.readsToFail -= 1;
+          if (server.offline) {
             throw new Error("Offline");
           }
         },
@@ -290,12 +290,14 @@ describe("AI review section", () => {
       });
 
       await user.click(screen.getByRole("button", { name: "Run AI review" }));
-      await vi.advanceTimersByTimeAsync(4000);
 
-      const recovery = await screen.findByRole("alertdialog", {
-        name: "Saved, but the latest AI reviews could not be loaded.",
-      });
+      const recovery = await waitForWithTimers(() =>
+        screen.getByRole("alertdialog", {
+          name: "Saved, but the latest AI reviews could not be loaded.",
+        }),
+      );
       expect(screen.queryByRole("button", { name: /Merit AI/ })).not.toBeInTheDocument();
+      server.offline = false;
       await user.click(within(recovery).getByRole("button", { name: "Refresh" }));
 
       // The saved review is now readable, and the run saved exactly one record.

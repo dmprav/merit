@@ -7,6 +7,7 @@ import { materialVersionSchema } from "@merit/applications/domain";
 import { createQueryClient } from "@merit/query";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 import { makeAssessment } from "@merit/reviews/testing/fixtures";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 
 import type { ReviewData, ReviewProps } from "../../contracts/reviews";
 import { makeApplication, makeRound } from "../../testing/fixtures";
@@ -146,12 +147,6 @@ it("retains invalid-review details and authentication outcomes without translati
 
 afterEach(() => vi.useRealTimers());
 
-/** Waits out the quiet retries a failed refresh makes before it is reported. */
-const afterQuietRetries = () =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
-
 it("keeps request and assessment conflicts distinct when loading current work also fails", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const { result, data } = setup();
@@ -164,8 +159,7 @@ it("keeps request and assessment conflicts distinct when loading current work al
       status: "request_conflict",
     }),
   );
-  await afterQuietRetries();
-  expect(result.current.refreshError).toBe("read");
+  await waitForWithTimers(() => expect(result.current.refreshError).toBe("read"));
   await act(() => result.current.cancelRequest(requestId));
   expect(result.current.error).toEqual({ status: "conflict" });
   expect(result.current.saved).toBe(0);
@@ -196,9 +190,7 @@ it("preserves a committed request through a failed refresh and retries only the 
   expect(result.current.saving).toBe(false);
   expect(result.current.refreshError).toBeNull();
 
-  await afterQuietRetries();
-
-  expect(result.current.refreshError).toBe("saved");
+  await waitForWithTimers(() => expect(result.current.refreshError).toBe("saved"));
 
   data.refresh.mockResolvedValue(undefined);
   await act(() => result.current.refresh());

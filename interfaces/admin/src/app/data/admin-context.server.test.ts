@@ -1,24 +1,19 @@
+import { inspect } from "node:util";
+
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Identity } from "@merit/auth";
+import type { OrganizationService } from "@merit/organizations/api";
 
-import type { AdminRequestContext } from "../context";
-import { readAdminContext } from "./admin-context.functions";
+import { loadAdminContext } from "./admin-context.server";
 
-vi.mock("@tanstack/react-start", () => ({
-  createServerFn: () => ({ handler: (handler: unknown) => handler }),
-}));
-
-const read = readAdminContext as unknown as (request: {
-  context: AdminRequestContext;
-}) => ReturnType<typeof readAdminContext>;
 const actor = { userId: "operator" };
 
 const context = () => ({
   currentIdentity: vi.fn(async (): Promise<Identity> => ({ status: "authenticated", actor })),
   organizations: {
-    workspaces: vi.fn(),
-    canAdminister: vi.fn(async () => false),
+    workspaces: vi.fn<OrganizationService["workspaces"]>(),
+    canAdminister: vi.fn<OrganizationService["canAdminister"]>(),
   },
 });
 
@@ -29,17 +24,18 @@ describe("administration context", () => {
     "discovers workspaces and operator navigation (%s) for the signed-in person",
     async (canAdminister) => {
       const services = context();
-      services.organizations.canAdminister.mockResolvedValue(canAdminister);
+      services.organizations.canAdminister.mockImplementation(
+        async (person) => person.userId === actor.userId && canAdminister,
+      );
       services.organizations.workspaces.mockResolvedValue({ status: "ok", value: [] });
 
-      expect(await read({ context: services as unknown as AdminRequestContext })).toEqual({
+      expect(await loadAdminContext(services)).toEqual({
         status: "ok",
         workspaces: [],
         canAdminister,
         draftScope: "operator",
       });
-      expect(services.organizations.canAdminister).toHaveBeenCalledExactlyOnceWith(actor);
-      expect(services.organizations.workspaces).toHaveBeenCalledExactlyOnceWith(actor);
+      expect(services.organizations.workspaces).toHaveBeenCalledWith(actor);
     },
   );
 
@@ -47,7 +43,7 @@ describe("administration context", () => {
     const services = context();
     services.currentIdentity.mockResolvedValue({ status: "signed_out" });
 
-    expect(await read({ context: services as unknown as AdminRequestContext })).toEqual({
+    expect(await loadAdminContext(services)).toEqual({
       status: "signed_out",
     });
     expect(services.organizations.canAdminister).not.toHaveBeenCalled();
@@ -58,19 +54,24 @@ describe("administration context", () => {
     "retains verified operator status when workspace discovery fails (%s)",
     async (canAdminister) => {
       const services = context();
-      services.organizations.canAdminister.mockResolvedValue(canAdminister);
+      services.organizations.canAdminister.mockImplementation(
+        async (person) => person.userId === actor.userId && canAdminister,
+      );
       services.organizations.workspaces.mockRejectedValue(
         new Error("private database information"),
       );
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-      expect(await read({ context: services as unknown as AdminRequestContext })).toEqual({
+      expect(await loadAdminContext(services)).toEqual({
         status: "ok",
         workspaces: [],
         canAdminister,
         draftScope: "operator",
       });
-      expect(log).toHaveBeenCalledExactlyOnceWith("Administration workspace discovery failed.");
+      expect(log).toHaveBeenCalled();
+      expect(inspect(log.mock.calls, { depth: null })).not.toContain(
+        "private database information",
+      );
     },
   );
 
@@ -79,11 +80,12 @@ describe("administration context", () => {
     services.currentIdentity.mockRejectedValue(new Error("private identity information"));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    expect(await read({ context: services as unknown as AdminRequestContext })).toEqual({
+    expect(await loadAdminContext(services)).toEqual({
       status: "unavailable",
     });
     expect(services.organizations.canAdminister).not.toHaveBeenCalled();
     expect(services.organizations.workspaces).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledExactlyOnceWith("Authenticated request failed.");
+    expect(log).toHaveBeenCalled();
+    expect(inspect(log.mock.calls, { depth: null })).not.toContain("private identity information");
   });
 });

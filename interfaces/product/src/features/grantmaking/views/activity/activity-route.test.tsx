@@ -34,10 +34,6 @@ vi.mock("../../../workspace/data/server/organization.functions", () => ({
 vi.mock("../../../workspace/data/server/workspace.functions", () => ({
   readWorkspace: vi.fn(),
 }));
-vi.mock("../../data/server/creation/creation.functions", () => ({
-  createApplication: vi.fn(),
-  createRound: vi.fn(),
-}));
 
 const workspace: Workspace = {
   id: "alder",
@@ -236,7 +232,7 @@ it("links each record to its default page from the list and event drawer", async
 it("reports a failed older page, keeps the entries, and retries that page", async () => {
   const { user } = await renderActivity();
   await screen.findByRole("list", { name: "Activity" });
-  vi.mocked(readWorkspaceActivity).mockResolvedValueOnce({ status: "unavailable" } as never);
+  vi.mocked(readWorkspaceActivity).mockResolvedValueOnce({ status: "unavailable" });
 
   await user.click(screen.getByRole("button", { name: "Show older activity" }));
 
@@ -256,7 +252,7 @@ it("keeps the filters on the page when a filter change fails, and retries", asyn
   const { user } = await renderActivity();
   await screen.findByRole("list", { name: "Activity" });
   vi.mocked(readWorkspaceActivity).mockImplementation(async ({ data }) =>
-    data.personId ? ({ status: "unavailable" } as never) : first,
+    data.personId ? { status: "unavailable" } : first,
   );
 
   await user.click(screen.getByRole("button", { name: "Filter" }));
@@ -279,9 +275,7 @@ it("keeps the filters on the page when a filter change fails, and retries", asyn
 });
 
 it("tells people without program-manager access that activity is not available", async () => {
-  vi.mocked(readWorkspaceActivity)
-    .mockReset()
-    .mockResolvedValue({ status: "not_found" } as never);
+  vi.mocked(readWorkspaceActivity).mockReset().mockResolvedValue({ status: "not_found" });
 
   await renderActivity();
 

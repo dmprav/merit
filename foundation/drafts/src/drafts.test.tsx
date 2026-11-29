@@ -164,7 +164,10 @@ it("finishes a failed restoration and protects unseen saved data when storage re
     second.result.current.update(() => ({ record: { ...draft, text: "Unseen overwrite" } })),
   );
   await waitFor(() => expect(second.result.current.status).toBe("conflict"));
-  expect((await database.drafts.get(["account", "applications", "record"]))?.value).toEqual(draft);
+  second.unmount();
+  const reopened = mount();
+  await ready(reopened);
+  expect(reopened.result.current.drafts.record).toEqual(draft);
 });
 
 it("keeps unscoped previews in memory without accessing browser storage", () => {

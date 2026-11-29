@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { ReferencePane, ReferenceWorkspace } from "@merit/ui/reference-workspace";
 import { Toasts } from "@merit/ui/toast";
 
@@ -28,12 +29,6 @@ const renderManager = (data = managerTransport({ status: "ok", value: [] })) => 
 };
 
 afterEach(() => vi.useRealTimers());
-
-/** Waits out the quiet retries a failed refresh makes before it is reported. */
-const afterQuietRetries = () =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
 
 const savedRefreshFailure = "Saved, but the latest reviewer participation could not be loaded.";
 
@@ -199,20 +194,20 @@ it.each(["assignments", "workspace"] as const)(
     const refreshFailure = vi.spyOn(data, "refresh");
     const { user } = renderManager(data);
     await user.click(await screen.findByRole("button", { name: "Invite reviewer" }));
-    // The first read and both quiet retries fail before the failure is reported.
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (failedRead === "assignments") {
-        readFailure.mockResolvedValueOnce({ status: "unavailable" });
-      } else {
-        refreshFailure.mockRejectedValueOnce(new Error("Unavailable"));
-      }
+    if (failedRead === "assignments") {
+      readFailure.mockResolvedValue({ status: "unavailable" });
+    } else {
+      refreshFailure.mockRejectedValue(new Error("Unavailable"));
     }
     const invitation = within(screen.getByRole("dialog", { name: "Invite reviewer" }));
     await user.click(invitation.getByRole("button", { name: "Invite reviewer" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("Awaiting acceptance")).toBeVisible();
-    await afterQuietRetries();
-    const failure = screen.getByRole("alertdialog", { name: savedRefreshFailure });
+    const failure = await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", { name: savedRefreshFailure }),
+    );
+    readFailure.mockRestore();
+    refreshFailure.mockRestore();
     await user.click(within(failure).getByRole("button", { name: "Refresh" }));
     await waitFor(() =>
       expect(
@@ -227,18 +222,16 @@ it.each(["assignments", "workspace"] as const)(
 it("retries a failed initial assignment read and clears its read failure", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const data = managerTransport({ status: "ok", value: [] });
-  vi.spyOn(data, "read")
-    .mockRejectedValueOnce(new Error("Unavailable"))
-    .mockRejectedValueOnce(new Error("Unavailable"))
-    .mockRejectedValueOnce(new Error("Unavailable"));
+  const read = vi.spyOn(data, "read").mockRejectedValue(new Error("Unavailable"));
   const { user } = renderManager(data);
-  await afterQuietRetries();
-  const failure = await screen.findByRole("alertdialog", {
-    name: "The latest reviewer participation could not be loaded.",
-  });
+  const warningName = "The latest reviewer participation could not be loaded.";
+  const failure = await waitForWithTimers(() =>
+    screen.getByRole("alertdialog", { name: warningName }),
+  );
+  read.mockRestore();
   await user.click(within(failure).getByRole("button", { name: "Refresh" }));
   expect(await screen.findByRole("button", { name: "Invite reviewer" })).toBeEnabled();
-  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog", { name: warningName })).not.toBeInTheDocument();
   expect(data.invite).not.toHaveBeenCalled();
 });
 
@@ -283,9 +276,10 @@ it("retains a saved refresh failure when a workspace update arrives during recov
   vi.mocked(data.refresh).mockRejectedValue(new Error("Workspace read failed"));
   await act(async () => rejectWorkspace(new Error("Workspace read failed")));
   await act(async () => finishLateRead(assignments));
-  await afterQuietRetries();
 
-  const failure = screen.getByRole("alertdialog", { name: savedRefreshFailure });
+  const failure = await waitForWithTimers(() =>
+    screen.getByRole("alertdialog", { name: savedRefreshFailure }),
+  );
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   nextData.read.mockResolvedValue(assignments);
   vi.mocked(data.refresh).mockResolvedValue(undefined);

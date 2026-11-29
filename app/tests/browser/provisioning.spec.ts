@@ -368,3 +368,20 @@ test("joined organization presents its current owner and inline record actions",
     true,
   );
 });
+
+test("distinguishes a missing organization from an identifier that fails request validation", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies([
+    { name: "merit-local-person", value: "operator", url: workspaceOrigin },
+  ]);
+
+  const missing = await page.goto("/admin/organizations/" + crypto.randomUUID());
+  expect(missing?.status()).toBe(200);
+  await expect(page.getByText("Organization not found.")).toBeVisible();
+
+  const invalid = await context.request.get("/admin/organizations/" + "a".repeat(101));
+  expect(invalid.status()).toBe(500);
+  expect(await invalid.text()).toContain("too_big");
+});

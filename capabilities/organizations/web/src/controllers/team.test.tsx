@@ -1,6 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
+
 import { teamFixture } from "../../tests/team.fixtures";
 import type { MutationResult, TeamData } from "../contracts/team";
 import { en, OrganizationMessagesProvider } from "../messages";
@@ -46,11 +48,7 @@ it("reports a committed change separately from an injected refresh failure witho
   // The failed read retries quietly before it is reported.
   expect(result.current.refreshError).toBeNull();
 
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
-
-  expect(result.current.refreshError).toBe("saved");
+  await waitForWithTimers(() => expect(result.current.refreshError).toBe("saved"));
 
   vi.mocked(data.refreshAfterSave).mockResolvedValueOnce(undefined);
   await act(() => result.current.refresh());

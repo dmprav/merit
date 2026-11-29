@@ -1,13 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { assert, expect, vi } from "vite-plus/test";
+import { assert, expect } from "vite-plus/test";
 
-import {
-  intakeApplicationSchema,
-  materialVersionSchema,
-  type IntakeChange,
-} from "@merit/applications/domain";
+import { materialVersionSchema, type IntakeChange } from "@merit/applications/domain";
 import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
 import { roundHasApplications } from "@merit/applications/server/integrations";
 import storedHistory from "@merit/applications/testing/history";
@@ -102,7 +98,15 @@ it("reads initial-format intake history without rewriting stored snapshots", asy
 
   const snapshot = {
     ...storedHistory,
-    application: { ...storedHistory.application, id: created.publicId },
+    application: {
+      ...storedHistory.application,
+      id: created.publicId,
+      submission: {
+        ...storedHistory.application.submission,
+        // V1 retained PDF metadata without the current upload size limit.
+        pdfs: [{ id: randomUUID(), filename: "proposal.pdf", byteLength: 30_000_000 }],
+      },
+    },
   };
   await database.client.query(
     `INSERT INTO audit_events (target_type, target_id, target_revision, organization_id, actor_user_id, action, details)
@@ -110,18 +114,12 @@ it("reads initial-format intake history without rewriting stored snapshots", asy
      FROM audit_events WHERE target_id = $1 AND target_revision = 0`,
     [created.publicId, JSON.stringify(snapshot)],
   );
-  const liveParser = vi.spyOn(intakeApplicationSchema, "parse");
-  try {
-    const history = await applicationAuditHistory(db, actor, {
-      workspaceSlug,
-      applicationId: created.publicId,
-    });
-    assert(history.status === "ok");
-    expect(history.entries[0]?.after).toEqual(snapshot.application);
-    expect(liveParser).not.toHaveBeenCalled();
-  } finally {
-    liveParser.mockRestore();
-  }
+  const history = await applicationAuditHistory(db, actor, {
+    workspaceSlug,
+    applicationId: created.publicId,
+  });
+  assert(history.status === "ok");
+  expect(history.entries[0]?.after).toEqual(snapshot.application);
   const page = await read();
   expect(page.intake.history).toHaveLength(2);
   expect(page.intake.history[0]).toMatchObject({

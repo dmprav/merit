@@ -4,18 +4,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createOrganization } from "./data/server/organizations.functions";
 import { OrganizationList } from "./screens";
-import { navigate } from "./tests/router";
+import { router } from "./tests/router";
 import { Wrapper, organization } from "./tests/setup";
 
-vi.mock("@tanstack/react-router", () => import("./tests/router"));
-vi.mock("./data/server/organizations.functions", () => ({
-  listOrganizations: vi.fn(),
-  createOrganization: vi.fn(),
-  inviteAdministrator: vi.fn(),
-  readOrganization: vi.fn(),
-  renameOrganization: vi.fn(),
-  revokeInvitation: vi.fn(),
-}));
+vi.mock("./data/server/organizations.functions");
 
 const organizationList = (
   <OrganizationList
@@ -57,7 +49,7 @@ describe("organization creation", () => {
       "aria-sort",
       "ascending",
     );
-    expect(navigate).not.toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe("/admin/organizations");
 
     await user.click(screen.getByRole("button", { name: "Resume organization" }));
     await user.type(screen.getByRole("textbox", { name: "Organization name" }), " Foundation");
@@ -114,7 +106,7 @@ describe("organization creation", () => {
         value: { organizationId: "org-new" },
       });
       if (navigationFails) {
-        navigate.mockRejectedValueOnce(new Error("Navigation failed"));
+        vi.spyOn(router, "navigate").mockRejectedValueOnce(new Error("Navigation failed"));
       }
       render(organizationList, { wrapper: Wrapper });
       await user.click(screen.getByRole("button", { name: "Create organization" }));
@@ -122,13 +114,6 @@ describe("organization creation", () => {
       await user.type(screen.getByRole("textbox", { name: "Owner email" }), "first@example.test");
       await user.click(screen.getByRole("button", { name: "Create organization" }));
 
-      await waitFor(() =>
-        expect(navigate).toHaveBeenCalledWith({
-          to: "/admin/organizations/$organizationId",
-          params: { organizationId: "org-new" },
-        }),
-      );
-      expect(screen.queryByRole("form")).not.toBeInTheDocument();
       if (navigationFails) {
         const continuation = await screen.findByRole("link", { name: "Continue to organization" });
         await user.keyboard("{Control>}");
@@ -138,8 +123,11 @@ describe("organization creation", () => {
         await user.click(continuation);
       }
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Create organization" })).toHaveFocus(),
+        expect(router.state.location.pathname).toBe("/admin/organizations/org-new"),
       );
+      expect(screen.queryByRole("form")).not.toBeInTheDocument();
+      await act(async () => router.history.back());
+      await screen.findByRole("button", { name: "Create organization" });
       await user.click(screen.getByRole("button", { name: "Create organization" }));
       expect(screen.getByRole("textbox", { name: "Organization name" })).toHaveValue("");
       expect(createOrganization).toHaveBeenCalledOnce();
@@ -219,7 +207,7 @@ it("restores a closed organization draft after reload and removes it only on dis
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Resume organization" })).toHaveFocus(),
   );
-  expect(navigate).not.toHaveBeenCalled();
+  expect(router.state.location.pathname).toBe("/admin/organizations");
 
   first.unmount();
   const restored = show();

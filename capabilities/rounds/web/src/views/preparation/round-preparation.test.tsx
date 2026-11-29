@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode } from "react";
 import { afterEach, assert, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -7,6 +7,7 @@ import { afterEach, assert, beforeEach, expect, it, vi } from "vite-plus/test";
 import { readDraftStorage, seedDraftStorage } from "@merit/drafts/testing";
 import { fromMinorUnits } from "@merit/money";
 import { createQueryClient } from "@merit/query";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import type { PreparationTransport } from "../../contracts/preparation";
@@ -124,11 +125,6 @@ const useRetryTimers = () => {
   return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 };
 
-const exhaustQuietRetries = () =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
-
 it("does not report a successful save when deletion and its refresh fail", async () => {
   const client = createQueryClient();
   const refresh = vi.spyOn(client, "fetchQuery").mockRejectedValue(new Error("Offline"));
@@ -142,10 +138,11 @@ it("does not report a successful save when deletion and its refresh fail", async
   await waitFor(() => expect(refresh).toHaveBeenCalled());
 
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  await exhaustQuietRetries();
 
   expect(
-    await screen.findByRole("alertdialog", { name: "The latest round could not be loaded." }),
+    await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", { name: "The latest round could not be loaded." }),
+    ),
   ).toBeVisible();
   expect(
     screen.queryByRole("alertdialog", { name: "Saved, but the latest round could not be loaded." }),
@@ -328,11 +325,12 @@ it("recovers a purpose draft, saves only that section, and preserves another dra
       purpose: "Unfinished purpose",
     },
   });
-  await exhaustQuietRetries();
   expect(
-    await screen.findByRole("alertdialog", {
-      name: "Saved, but the latest round could not be loaded.",
-    }),
+    await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", {
+        name: "Saved, but the latest round could not be loaded.",
+      }),
+    ),
   ).toBeVisible();
   expect(screen.queryByText(/We couldn’t save this round/)).not.toBeInTheDocument();
 
@@ -366,9 +364,10 @@ it("retains a failed form draft and reports a failed conflict read separately", 
   await user.click(screen.getByRole("button", { name: "Save changes" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("changed");
-  await exhaustQuietRetries();
   expect(
-    await screen.findByRole("alertdialog", { name: "The latest round could not be loaded." }),
+    await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", { name: "The latest round could not be loaded." }),
+    ),
   ).toBeVisible();
   expect(screen.getByRole("textbox", { name: "Purpose" })).toHaveValue(
     `${round.purpose} Keep this work.`,

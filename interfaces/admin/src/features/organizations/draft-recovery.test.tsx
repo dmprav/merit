@@ -1,81 +1,14 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, afterEach, expect, it, vi } from "vite-plus/test";
+
+import { deferDraftRestoration, seedDraftStorage, readDraftStorage } from "@merit/drafts/testing";
 
 import { createOrganization, inviteAdministrator } from "./data/server/organizations.functions";
 import { OrganizationDetails, OrganizationList } from "./screens";
 import { Wrapper, organization } from "./tests/setup";
 
-type Values = Record<string, unknown>;
-
-type Snapshot = {
-  drafts: Values;
-  ready: boolean;
-  status: "restoring" | "saved" | "unavailable";
-  storageUnavailable: boolean;
-};
-
-type Store = {
-  snapshot: Snapshot;
-  listeners: Set<() => void>;
-  update: (change: (values: Values) => Values) => void;
-};
-
-const recovery = vi.hoisted(() => ({ stores: new Map<string, Store>() }));
-
-vi.mock("@tanstack/react-router", () => import("./tests/router"));
-vi.mock("./data/server/organizations.functions", () => ({
-  listOrganizations: vi.fn(),
-  createOrganization: vi.fn(),
-  inviteAdministrator: vi.fn(),
-  readOrganization: vi.fn(),
-  renameOrganization: vi.fn(),
-  revokeInvitation: vi.fn(),
-}));
-vi.mock("@merit/drafts", async () => {
-  const { useSyncExternalStore } = await import("react");
-  return {
-    useDrafts: (_scope: string | undefined, kind: string) => {
-      const store = recovery.stores.get(kind)!;
-      const snapshot = useSyncExternalStore(
-        (listener) => {
-          store.listeners.add(listener);
-          return () => store.listeners.delete(listener);
-        },
-        () => store.snapshot,
-      );
-      return { ...snapshot, update: store.update };
-    },
-  };
-});
-
-const finish = (kind: string, drafts: Values = {}, unavailable = false) => {
-  const store = recovery.stores.get(kind)!;
-  store.snapshot = {
-    drafts,
-    ready: true,
-    status: unavailable ? "unavailable" : "saved",
-    storageUnavailable: unavailable,
-  };
-  store.listeners.forEach((listener) => listener());
-};
-
-beforeEach(() => {
-  recovery.stores.clear();
-  for (const kind of ["admin-creation", "admin-edits"]) {
-    const store: Store = {
-      snapshot: { drafts: {}, ready: false, status: "restoring", storageUnavailable: false },
-      listeners: new Set(),
-      update: vi.fn((change: (values: Values) => Values) => {
-        if (!store.snapshot.ready) {
-          throw new Error("Wait for draft restoration before editing");
-        }
-        finish(kind, change(store.snapshot.drafts));
-      }),
-    };
-    recovery.stores.set(kind, store);
-  }
-});
+vi.mock("./data/server/organizations.functions");
 
 const list = <OrganizationList result={{ status: "ok", value: [] }} />;
 const details = <OrganizationDetails result={{ status: "ok", value: organization }} />;
@@ -86,35 +19,52 @@ const creation = {
   email: "owner@example.test",
 };
 
+const scope = "operator-recovery";
+const edits = {
+  "org-1": { name: "Recovered name", email: "recovered@example.test" },
+};
+let recovery: ReturnType<typeof deferDraftRestoration>;
+
+beforeEach(async () => {
+  await seedDraftStorage(scope, "admin-creation", { new: creation });
+  await seedDraftStorage(scope, "admin-edits", edits);
+  recovery = deferDraftRestoration("admin-creation", "admin-edits");
+});
+
+afterEach(() => recovery.restore());
+
 it("renders the list immediately and waits only for creation before restoring its retry identity", async () => {
   const user = userEvent.setup();
   vi.mocked(createOrganization).mockResolvedValue({ status: "unavailable" });
-  render(list, { wrapper: Wrapper });
+  render(<Wrapper scope={scope}>{list}</Wrapper>);
   expect(screen.getByRole("heading", { name: "Organizations" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Create organization" }));
   const dialog = screen.getByRole("dialog", { name: "Create organization" });
   expect(within(dialog).getByText("Preparing editor…")).toBeVisible();
   expect(within(dialog).getByRole("button", { name: "Close dialog" })).toBeEnabled();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-  expect(recovery.stores.get("admin-creation")!.update).not.toHaveBeenCalled();
+  expect(await readDraftStorage(scope, "admin-creation")).toEqual({ new: creation });
 
-  await act(async () => finish("admin-creation", { new: creation }));
-  expect(screen.getByRole("textbox", { name: "Organization name" })).toHaveValue(creation.name);
-  expect(recovery.stores.get("admin-edits")!.snapshot.ready).toBe(false);
+  await act(() => recovery.resume("admin-creation"));
+  expect(await screen.findByRole("textbox", { name: "Organization name" })).toHaveValue(
+    creation.name,
+  );
   await user.click(screen.getByRole("button", { name: "Create organization" }));
   expect(createOrganization).toHaveBeenCalledWith({ data: creation });
 });
 
 it("does not reopen creation after closing its wait", async () => {
   const user = userEvent.setup();
-  render(list, { wrapper: Wrapper });
+  render(<Wrapper scope={scope}>{list}</Wrapper>);
   await user.click(screen.getByRole("button", { name: "Create organization" }));
   await user.click(screen.getByRole("button", { name: "Close dialog" }));
-  await act(async () => finish("admin-creation", { new: creation }));
+  await act(() => recovery.resume("admin-creation"));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(recovery.stores.get("admin-creation")!.update).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Resume organization" }));
-  expect(screen.getByRole("textbox", { name: "Organization name" })).toHaveValue(creation.name);
+  expect(await readDraftStorage(scope, "admin-creation")).toEqual({ new: creation });
+  await user.click(await screen.findByRole("button", { name: "Resume organization" }));
+  expect(await screen.findByRole("textbox", { name: "Organization name" })).toHaveValue(
+    creation.name,
+  );
 });
 
 it.each([
@@ -125,7 +75,7 @@ it.each([
   async ({ action, field, value }) => {
     const user = userEvent.setup();
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    render(details, { wrapper: Wrapper });
+    render(<Wrapper scope={scope}>{details}</Wrapper>);
     expect(screen.getByRole("heading", { name: organization.name })).toBeVisible();
     expect(screen.getByRole("button", { name: "Resend invitation" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Revoke invitation" })).toBeEnabled();
@@ -135,15 +85,10 @@ it.each([
     expect(screen.getByRole("heading", { name: action })).toBeVisible();
     expect(screen.getByText("Preparing editor…")).toBeVisible();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(recovery.stores.get("admin-edits")!.update).not.toHaveBeenCalled();
+    expect(await readDraftStorage(scope, "admin-edits")).toEqual(edits);
 
-    await act(async () =>
-      finish("admin-edits", {
-        "org-1": { name: "Recovered name", email: "recovered@example.test" },
-      }),
-    );
-    expect(screen.getByRole("textbox", { name: field })).toHaveValue(value);
-    expect(recovery.stores.get("admin-creation")!.snapshot.ready).toBe(false);
+    await act(() => recovery.resume("admin-edits"));
+    expect(await screen.findByRole("textbox", { name: field })).toHaveValue(value);
     expect(inviteAdministrator).not.toHaveBeenCalled();
   },
 );
@@ -152,31 +97,29 @@ it.each(["Edit name", "Change recipient"])(
   "closes %s during recovery without clearing or reopening it",
   async (action) => {
     const user = userEvent.setup();
-    render(details, { wrapper: Wrapper });
+    render(<Wrapper scope={scope}>{details}</Wrapper>);
     await user.click(screen.getByRole("button", { name: action }));
     expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
     await user.keyboard("{Escape}");
-    await act(async () =>
-      finish("admin-edits", {
-        "org-1": { name: "Recovered name", email: "recovered@example.test" },
-      }),
-    );
+    await act(() => recovery.resume("admin-edits"));
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByText("Preparing editor…")).not.toBeInTheDocument();
-    expect(recovery.stores.get("admin-edits")!.update).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Resume name" })).toBeVisible();
+    expect(await readDraftStorage(scope, "admin-edits")).toEqual(edits);
+    expect(await screen.findByRole("button", { name: "Resume name" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Resume invitation" })).toBeVisible();
   },
 );
 
 it("opens memory-only creation with the existing warning after restoration fails", async () => {
   const user = userEvent.setup();
-  render(list, { wrapper: Wrapper });
+  render(<Wrapper scope={scope}>{list}</Wrapper>);
   await user.click(screen.getByRole("button", { name: "Create organization" }));
-  await act(async () => finish("admin-creation", {}, true));
-  expect(screen.getByText(/Draft recovery is unavailable in this browser/)).toBeInTheDocument();
+  await act(async () => recovery.fail("admin-creation"));
+  expect(
+    await screen.findByText(/Draft recovery is unavailable in this browser/),
+  ).toBeInTheDocument();
   await user.type(screen.getByRole("textbox", { name: "Organization name" }), "Memory draft");
-  expect(recovery.stores.get("admin-creation")!.snapshot.drafts.new).toMatchObject({
-    name: "Memory draft",
-  });
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Resume organization" }));
+  expect(screen.getByRole("textbox", { name: "Organization name" })).toHaveValue("Memory draft");
 });

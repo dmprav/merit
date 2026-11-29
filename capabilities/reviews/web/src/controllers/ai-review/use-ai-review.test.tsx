@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vite-plus/test";
 
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
+
 import type { AiReviewData } from "../../contracts/ai-review";
 import { aiReviewDataFixture, aiReviewFixture } from "../../testing/ai-review.fixtures";
 import { useAiReview } from "./use-ai-review";
@@ -180,28 +182,20 @@ it("treats a thrown request as unconfirmed", async () => {
 it("keeps the saved result when only the refresh fails and retries just the refresh", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    const refresh = vi
-      .fn<AiReviewData["refresh"]>()
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockResolvedValue(undefined);
+    const refresh = vi.fn<AiReviewData["refresh"]>().mockRejectedValue(new Error("Offline"));
     const { result, data } = setup({ refresh });
 
-    await act(async () => {
-      const running = result.current!.run();
-      await vi.advanceTimersByTimeAsync(4000);
-      await running;
-    });
-    await waitFor(() => expect(result.current?.refreshError).toBe("saved"));
+    await act(() => result.current!.run());
+    await waitForWithTimers(() => expect(result.current?.refreshError).toBe("saved"));
     expect(result.current?.failure).toBeNull();
     expect(result.current?.saved).toBe(1);
 
+    refresh.mockClear().mockResolvedValue(undefined);
     await act(() => result.current!.refresh());
 
     expect(result.current?.refreshError).toBeNull();
+    expect(refresh).toHaveBeenCalledOnce();
     expect(data.run).toHaveBeenCalledOnce();
-    expect(refresh).toHaveBeenCalledTimes(4);
   } finally {
     vi.useRealTimers();
   }

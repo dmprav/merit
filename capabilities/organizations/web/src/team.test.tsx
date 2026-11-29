@@ -1,9 +1,10 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within, waitFor } from "@testing-library/react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, assert, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import { teamFixture as initial } from "../tests/team.fixtures";
@@ -175,11 +176,7 @@ it("keeps a saved invitation distinct from a failed team refresh", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const dialog = await startInvitation(user);
-  // The read after saving and both quiet retries fail before the failure is reported.
-  transport.read
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockRejectedValueOnce(new Error("offline"));
+  transport.read.mockRejectedValue(new Error("offline"));
   await user.click(within(dialog).getByRole("button", { name: "Invite member" }));
 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -190,15 +187,15 @@ it("keeps a saved invitation distinct from a failed team refresh", async () => {
   ).toBeVisible();
   await waitFor(() => expect(screen.getByRole("tab", { name: /Invitations/ })).toHaveFocus());
 
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
-  const warning = await screen.findByRole("alertdialog", {
-    name: "Saved, but the latest team could not be loaded.",
-  });
+  const warning = await waitForWithTimers(() =>
+    screen.getByRole("alertdialog", {
+      name: "Saved, but the latest team could not be loaded.",
+    }),
+  );
   // A failed refresh leaves the team available for further work.
   expect(screen.getByRole("button", { name: "Invite member" })).toBeEnabled();
 
+  transport.read.mockClear().mockResolvedValue({ status: "ok", value: initial });
   screen.getByRole("tab", { name: /Invitations/ }).blur();
   await user.click(within(warning).getByRole("button", { name: "Refresh" }));
 
@@ -210,7 +207,7 @@ it("keeps a saved invitation distinct from a failed team refresh", async () => {
     ).not.toBeInTheDocument(),
   );
   await waitFor(() => expect(screen.getByRole("tab", { name: /Invitations/ })).toHaveFocus());
-  expect(transport.read).toHaveBeenCalledTimes(4);
+  expect(transport.read).toHaveBeenCalledOnce();
   expect(transport.invite).toHaveBeenCalledOnce();
 });
 

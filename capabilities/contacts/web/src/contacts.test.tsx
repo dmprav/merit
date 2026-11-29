@@ -1,10 +1,11 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import { ContactPicker, ContactsDirectory } from "./contacts";
@@ -64,11 +65,6 @@ const useRetryTimers = () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 };
-
-const exhaustQuietRetries = () =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
 
 const showArchived = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole("button", { name: "Filter" }));
@@ -207,21 +203,24 @@ it.each([
       await screen.findByRole("menuitem", { name: archived ? "Restore" : "Archive" }),
     );
 
-    await exhaustQuietRetries();
-    const warning = await screen.findByRole("alertdialog", {
-      name:
-        status === "conflict"
-          ? "The latest contacts could not be loaded."
-          : "Saved, but the latest contacts could not be loaded.",
-    });
+    const warningName =
+      status === "conflict"
+        ? "The latest contacts could not be loaded."
+        : "Saved, but the latest contacts could not be loaded.";
+    const warning = await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", { name: warningName }),
+    );
     if (status === "conflict") {
       expect(screen.getByText(/This work changed while you were editing/)).toBeVisible();
     }
 
-    read.mockResolvedValue(response);
+    read.mockClear().mockResolvedValue(response);
     await user.click(within(warning).getByRole("button", { name: "Refresh" }));
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog", { name: warningName })).not.toBeInTheDocument(),
+    );
+    expect(read).toHaveBeenCalled();
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.lastCall?.[0]).toEqual({
       workspaceSlug: "alder",
@@ -259,10 +258,11 @@ it("clears a committed contact draft, restores focus, and retries a failed refre
   await user.type(screen.getByRole("textbox", { name: "Name" }), "Sam Taylor");
   await user.click(await screen.findByRole("button", { name: "Save contact" }));
 
-  await exhaustQuietRetries();
-  const warning = await screen.findByRole("alertdialog", {
-    name: "Saved, but the latest contacts could not be loaded.",
-  });
+  const warning = await waitForWithTimers(() =>
+    screen.getByRole("alertdialog", {
+      name: "Saved, but the latest contacts could not be loaded.",
+    }),
+  );
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Resume editing" })).not.toBeInTheDocument();
   await waitFor(() =>

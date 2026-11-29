@@ -1,10 +1,18 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { test, expect } from "@merit/test-support/browser";
 
 const open = async (page: Page, id: string) => {
   await page.goto(`/iframe.html?id=${id}&viewMode=story`);
   await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
+};
+
+const boundsOf = async (locator: Locator) => {
+  const box = await locator.boundingBox();
+  if (!box) {
+    throw new Error(`No visible bounding box for ${locator.toString()}`);
+  }
+  return box;
 };
 
 test.describe("companion panel layout", () => {
@@ -19,8 +27,8 @@ test.describe("companion panel layout", () => {
 
     const panel = page.getByRole("complementary", { name: "Assistant" });
     await expect(panel).toBeVisible();
-    const bounds = (await panel.boundingBox())!;
-    const main = (await page.locator("#main").boundingBox())!;
+    const bounds = await boundsOf(panel);
+    const main = await boundsOf(page.locator("#main"));
 
     expect(bounds.width).toBe(448);
     expect(bounds.x + bounds.width).toBe(1440);
@@ -36,7 +44,7 @@ test.describe("companion panel layout", () => {
     // The panel stays on the right edge, full height, while the page scrolls beneath it.
     await page.evaluate(() => window.scrollTo(0, 50));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    const scrolled = (await panel.boundingBox())!;
+    const scrolled = await boundsOf(panel);
     expect(scrolled.y).toBe(0);
     expect(scrolled.height).toBe(160);
   });
@@ -47,9 +55,9 @@ test.describe("companion panel layout", () => {
 
     const toast = page.getByRole("alertdialog", { name: "Recommendation saved" });
     await expect(toast).toBeInViewport();
-    const bounds = (await toast.boundingBox())!;
-    const main = (await page.locator("#main").boundingBox())!;
-    const panel = (await page.getByRole("complementary", { name: "Assistant" }).boundingBox())!;
+    const bounds = await boundsOf(toast);
+    const main = await boundsOf(page.locator("#main"));
+    const panel = await boundsOf(page.getByRole("complementary", { name: "Assistant" }));
 
     expect(Math.abs(bounds.x + bounds.width / 2 - (main.x + main.width / 2))).toBeLessThan(1);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(panel.x);
@@ -69,7 +77,7 @@ test.describe("companion panel layout", () => {
       // The dialog sits inside the modal that carries the width and the edge border.
       const modal = sheet.locator("..");
       await expect.poll(async () => (await modal.boundingBox())?.width).toBe(sheetWidth);
-      expect((await modal.boundingBox())!.height).toBe(800);
+      expect((await boundsOf(modal)).height).toBe(800);
     });
   }
 

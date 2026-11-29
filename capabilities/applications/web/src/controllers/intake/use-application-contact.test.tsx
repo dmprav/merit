@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { createQueryClient } from "@merit/query";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 
 import type { ApplicationContactData } from "../../contracts/intake";
 import { useApplicationContact } from "./use-application-contact";
@@ -34,12 +35,6 @@ const setup = () => {
 
 afterEach(() => vi.useRealTimers());
 
-/** Waits out the quiet retries a failed refresh makes before it is reported. */
-const afterQuietRetries = () =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(4000);
-  });
-
 it("retains committed Undo when refresh fails and retries only the read", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const { result, data } = setup();
@@ -55,9 +50,7 @@ it("retains committed Undo when refresh fails and retries only the read", async 
   expect(result.current.failure).toBeNull();
   expect(result.current.refreshError).toBeNull();
 
-  await afterQuietRetries();
-
-  expect(result.current.refreshError).toBe("saved");
+  await waitForWithTimers(() => expect(result.current.refreshError).toBe("saved"));
 
   act(() => result.current.changeOpen(true));
   expect(result.current.refreshError).toBe("saved");
@@ -91,9 +84,7 @@ it("keeps the opened baseline through a conflict and failed read until the picke
   expect(result.current.canUndo).toBe(false);
   expect(result.current.failure).toEqual({ status: "conflict" });
 
-  await afterQuietRetries();
-
-  expect(result.current.refreshError).toBe("read");
+  await waitForWithTimers(() => expect(result.current.refreshError).toBe("read"));
 
   await act(() => result.current.retryRefresh());
 
