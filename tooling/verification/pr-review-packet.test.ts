@@ -107,6 +107,43 @@ None.
     expect(buildReviewPacket(composes).hasFindings).toBe(false);
   });
 
+  test("flags coverage directives, fixme tests, and shared test configuration", () => {
+    const configPaths = [
+      "tooling/testing/web-config.ts",
+      "tooling/verification/business-test-config.ts",
+      "tooling/verification/checks.test.ts",
+    ];
+    const path = "capabilities/reviews/business/src/domain/policy.ts";
+    const spec = "app/tests/browser/reviews.spec.ts";
+    const markdown = renderReviewPacket({
+      changedFiles: configPaths.map((path) => ({ path, status: "modified" })),
+      numstat: [],
+      addedLines: [
+        { path, line: 1, text: "/* v8 ignore next -- @preserve */" },
+        { path, line: 2, text: "// c8 ignore next" },
+        { path, line: 3, text: "if (valid) /** istanbul ignore else */ accept();" },
+        { path, line: 4, text: "/* node:coverage ignore file */" },
+        { path, line: 5, text: 'const example = "/* v8 ignore next */";' },
+        { path: "tooling/testing/helper.ts", line: 8, text: "/* v8 ignore next */" },
+        { path: spec, line: 6, text: "test.fixme('later', () => {});" },
+        { path: spec, line: 9, text: 'const example = "test.fixme()";' },
+        { path: spec, line: 7, text: "test.skipIf(noDatabase)('offline', () => {});" },
+      ],
+      baseMigrationSql: "",
+      headMigrationSql: "",
+    });
+
+    for (const line of [1, 2, 3, 4]) {
+      expect(markdown).toContain(`coverage ignore at ${path}:${line}`);
+    }
+    expect(markdown).not.toContain(`${path}:5`);
+    expect(markdown).toContain("coverage ignore at tooling/testing/helper.ts:8");
+    expect(markdown).toContain(`${spec}:6`);
+    expect(markdown).not.toContain(`${spec}:7`);
+    expect(markdown).not.toContain(`${spec}:9`);
+    expect(markdown).toContain(`**CI / coverage / health config:** ${summarizePaths(configPaths)}`);
+  });
+
   test("orders integrity, DB, contracts, and UI sections", () => {
     const markdown = renderReviewPacket({
       changedFiles: [

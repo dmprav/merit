@@ -57,10 +57,36 @@ const requireSuppressionReason = defineRule({
   },
 });
 
+const COVERAGE_IGNORE_COMMENT =
+  /^\s*\*?\s*(?:v8|istanbul|c8|node:coverage)\s+ignore\s+(?:next|if|else|file|start|stop)\b/u;
+
+const noCoverageIgnore = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Flag coverage-ignore directives for explicit owner review." },
+    messages: {
+      coverageIgnore:
+        "Coverage-ignore directives require explicit owner approval under the testing guide.",
+    },
+  },
+  createOnce(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          if (COVERAGE_IGNORE_COMMENT.test(comment.value)) {
+            context.report({ loc: comment.loc, messageId: "coverageIgnore" });
+          }
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "merit" },
   rules: {
     "require-suppression-reason": requireSuppressionReason,
     "no-always-skipped-test": noAlwaysSkippedTest,
+    "no-coverage-ignore": noCoverageIgnore,
   },
 });

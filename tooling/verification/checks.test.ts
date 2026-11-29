@@ -279,6 +279,42 @@ it.only("must not hide other tests", () => { expect(1).toBe(1); });
   );
 }, 30_000);
 
+it("rejects coverage ignore directives in comments", () => {
+  withSource(
+    "coverage-hints.ts",
+    [
+      "/* v8 ignore next -- @preserve */",
+      "export const first = 1;",
+      "// c8 ignore next",
+      "export const second = 2;",
+      "/** istanbul ignore if */",
+      "export const third = 3;",
+      "/* node:coverage ignore file */",
+      "export const fourth = 4;",
+    ].join("\n"),
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
+      expect(diagnostics.map(({ code }) => code)).toEqual(
+        Array(4).fill("merit(no-coverage-ignore)"),
+      );
+
+      writeFileSync(
+        path,
+        [
+          'export const example = "/* v8 ignore next */";',
+          "// Documentation mentions istanbul ignore next as an example.",
+          "// oxlint-disable-next-line merit/no-coverage-ignore -- regression fixture for an approved exception",
+          "/* v8 ignore next */",
+          "export const approved = 1;",
+        ].join("\n"),
+      );
+      const clean = run(["lint", "--format", "json", path]);
+      expect(clean.status, clean.stdout + clean.stderr).toBe(0);
+    },
+  );
+}, 30_000);
+
 it("rejects non-null assertions, unsafe casts, and unreasoned suppressions in production code", () => {
   withSource(
     "type-safety.ts",

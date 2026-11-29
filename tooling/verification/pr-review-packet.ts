@@ -112,6 +112,9 @@ const isCiOrCoverageConfigPath = (path: string) =>
   path.startsWith(".github/workflows/") ||
   path === ".fallowrc.jsonc" ||
   path === "tooling/verification/coverage.ts" ||
+  path === "tooling/verification/business-test-config.ts" ||
+  path === "tooling/verification/checks.test.ts" ||
+  path === "tooling/testing/web-config.ts" ||
   /(?:^|\/)vite\.config\.ts$/u.test(path) ||
   /(?:^|\/)vitest[^/]*\.ts$/u.test(path);
 
@@ -212,7 +215,13 @@ const SUPPRESSION_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
   { label: "thresholdOverrides", regex: /"thresholdOverrides"/u },
 ];
 
-const TEST_WEAKENING_PATTERN = /\b(?:it|test|describe)\.(?:skip|only|todo)\s*\(/u;
+const COVERAGE_IGNORE_LINE =
+  /(?:\/\/|\/\*+|^\s*\*?)\s*(?:v8|istanbul|c8|node:coverage)\s+ignore\s+(?:next|if|else|file|start|stop)\b/u;
+
+// A diff line can contain a quoted example of a directive, including in a lint regression fixture.
+const QUOTED_STRING = /(["'`])(?:\\.|(?!\1)[^\\])*\1/gu;
+
+const TEST_WEAKENING_PATTERN = /\b(?:it|test|describe)\.(?:skip|only|todo|fixme)\s*\(/u;
 
 const extractDependencyChanges = (addedLines: readonly AddedDiffLine[]): string[] => {
   const found = new Set<string>();
@@ -416,8 +425,7 @@ const formatRecordSectionLines = (heading: string, body: string): string[] => {
   return [`- **${heading}:**`, ...rawLines.map((line) => `  ${line}`)];
 };
 
-const isCodeOrHealthConfigPath = (path: string) =>
-  /\.[cm]?[jt]sx?$/u.test(path) || path === ".fallowrc.jsonc";
+const isCodePath = (path: string) => /\.[cm]?[jt]sx?$/u.test(path);
 
 /** Finds added suppressions in code and skipped or focused tests in test files. */
 const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
@@ -428,11 +436,15 @@ const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
       continue;
     }
     const location = `${entry.path}:${entry.line}`;
+    const code = entry.text.replaceAll(QUOTED_STRING, '""');
+    if (isCodePath(entry.path) && COVERAGE_IGNORE_LINE.test(code)) {
+      suppressions.push(`coverage ignore at ${location}`);
+    }
     if (isTestPath(entry.path)) {
-      if (TEST_WEAKENING_PATTERN.test(entry.text)) {
+      if (TEST_WEAKENING_PATTERN.test(code)) {
         testWeakenings.push(location);
       }
-    } else if (isCodeOrHealthConfigPath(entry.path)) {
+    } else if (isCodePath(entry.path) || entry.path === ".fallowrc.jsonc") {
       suppressions.push(
         ...SUPPRESSION_PATTERNS.filter(({ regex }) => regex.test(entry.text)).map(
           ({ label }) => `${label} at ${location}`,

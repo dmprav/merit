@@ -69,6 +69,7 @@ export const lint = defineConfig({
       ],
       "unicorn/no-abusive-eslint-disable": "error",
       "merit/require-suppression-reason": "error",
+      "merit/no-coverage-ignore": "error",
       "@stylistic/padding-line-between-statements": [
         "error",
         { blankLine: "always", prev: "import", next: "*" },
