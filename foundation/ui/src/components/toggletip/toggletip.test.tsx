@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 
+import { TOOLTIP_CLOSE_DELAY, TOOLTIP_OPEN_DELAY } from "../tooltip/tooltip-base";
 import { Toggletip } from "./toggletip";
 
 const label = "About this request";
@@ -16,6 +17,19 @@ const Example = () => (
 
 const content = () => screen.queryByRole("group", { name: label });
 
+afterEach(() => vi.useRealTimers());
+
+const timedUser = () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+};
+
+const advance = (milliseconds: number) => {
+  act(() => {
+    vi.advanceTimersByTime(milliseconds);
+  });
+};
+
 const hover = async (user: ReturnType<typeof userEvent.setup>) => {
   const trigger = screen.getByRole("button", { name: label });
   fireEvent.pointerMove(trigger);
@@ -24,12 +38,12 @@ const hover = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 it("previews its text on hover after the shared delay without becoming a tooltip", async () => {
-  const user = userEvent.setup();
+  const user = timedUser();
   render(<Example />);
-  expect(content()).not.toBeInTheDocument();
   await hover(user);
   expect(content()).not.toBeInTheDocument();
-  expect(await screen.findByRole("group", { name: label })).toHaveTextContent(text);
+  advance(TOOLTIP_OPEN_DELAY);
+  expect(content()).toHaveTextContent(text);
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 });
 
@@ -46,36 +60,35 @@ it("describes and controls its open text from the button", async () => {
 });
 
 it("keeps the text open while the pointer moves onto it and closes it after leaving", async () => {
-  const user = userEvent.setup();
+  const user = timedUser();
   render(<Example />);
   const trigger = await hover(user);
-  const popover = await screen.findByRole("group", { name: label });
+  advance(TOOLTIP_OPEN_DELAY);
+  const popover = screen.getByRole("group", { name: label });
   await user.unhover(trigger);
   await user.hover(popover);
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  advance(TOOLTIP_CLOSE_DELAY);
   expect(content()).toBeInTheDocument();
   await user.unhover(popover);
-  await waitFor(() => expect(content()).not.toBeInTheDocument());
+  advance(TOOLTIP_CLOSE_DELAY);
+  expect(content()).not.toBeInTheDocument();
 });
 
 it("stays present while the pointer moves from the text back to the button", async () => {
-  const user = userEvent.setup();
+  const user = timedUser();
   render(<Example />);
   const trigger = await hover(user);
-  const popover = await screen.findByRole("group", { name: label });
+  advance(TOOLTIP_OPEN_DELAY);
+  const popover = screen.getByRole("group", { name: label });
   await user.unhover(trigger);
   await user.hover(popover);
-  let absent = false;
-  const sample = setInterval(() => {
-    absent ||= content() === null;
-  }, 20);
   await user.unhover(popover);
   fireEvent.pointerMove(trigger);
   await user.hover(trigger);
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  clearInterval(sample);
-  expect(absent).toBe(false);
-  expect(content()).toBeInTheDocument();
+  advance(TOOLTIP_CLOSE_DELAY);
+  expect(content()).toBe(popover);
+  advance(TOOLTIP_OPEN_DELAY);
+  expect(content()).toBe(popover);
 });
 
 it("previews at once on keyboard focus and closes with Escape", async () => {
@@ -92,17 +105,17 @@ it("previews at once on keyboard focus and closes with Escape", async () => {
 });
 
 it("pins on press so the pointer can leave, and a second press closes it", async () => {
-  const user = userEvent.setup();
+  const user = timedUser();
   render(<Example />);
   const trigger = screen.getByRole("button", { name: label });
   await user.click(trigger);
-  expect(await screen.findByRole("group", { name: label })).toBeVisible();
+  expect(content()).toBeVisible();
   expect(trigger).toHaveAttribute("aria-expanded", "true");
   await user.unhover(trigger);
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  advance(TOOLTIP_CLOSE_DELAY);
   expect(content()).toBeInTheDocument();
   await user.click(trigger);
-  await waitFor(() => expect(content()).not.toBeInTheDocument());
+  expect(content()).not.toBeInTheDocument();
 });
 
 it("closes a pinned text with Escape and with a press outside", async () => {
@@ -119,14 +132,29 @@ it("closes a pinned text with Escape and with a press outside", async () => {
   await waitFor(() => expect(content()).not.toBeInTheDocument());
 });
 
-it("closes with Escape while the pointer is over the text", async () => {
-  const user = userEvent.setup();
+it("stays closed after Escape while the pointer is over the text", async () => {
+  const user = timedUser();
   render(<Example />);
   await hover(user);
-  const popover = await screen.findByRole("group", { name: label });
-  await user.hover(popover);
+  advance(TOOLTIP_OPEN_DELAY);
+  await user.hover(screen.getByRole("group", { name: label }));
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(content()).not.toBeInTheDocument());
+  expect(content()).not.toBeInTheDocument();
+  advance(TOOLTIP_OPEN_DELAY);
+  expect(content()).not.toBeInTheDocument();
+});
+
+it("keeps a pending hover preview dismissed after a quick press and Escape", async () => {
+  const user = timedUser();
+  render(<Example />);
+  const trigger = await hover(user);
+  expect(content()).not.toBeInTheDocument();
+  await user.click(trigger);
+  expect(content()).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(content()).not.toBeInTheDocument();
+  advance(TOOLTIP_OPEN_DELAY);
+  expect(content()).not.toBeInTheDocument();
 });
 
 it("closes a pinned text when focus moves into another dialog, leaving that dialog Escape", async () => {

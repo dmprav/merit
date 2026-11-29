@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
-import { AnchoredTooltipBase } from "./tooltip-base";
+import { AnchoredTooltipBase, TOOLTIP_CLOSE_DELAY, TOOLTIP_OPEN_DELAY } from "./tooltip-base";
 
 const Anchored = ({ isFocused, isHovered }: { isFocused: boolean; isHovered: boolean }) => {
   const anchor = useRef<HTMLSpanElement>(null);
@@ -44,6 +44,28 @@ it("stays open while the pointer is on it after keyboard focus leaves", async ()
   rerender(<Anchored isFocused={false} isHovered={false} />);
 
   expect(screen.getByRole("tooltip")).toBeVisible();
+});
+
+it("keeps a hovered tooltip open past the close delay when the pointer moves onto it", ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { rerender } = render(<Anchored isFocused={false} isHovered />);
+  act(() => {
+    vi.advanceTimersByTime(TOOLTIP_OPEN_DELAY);
+  });
+  const tooltip = screen.getByRole("tooltip");
+  rerender(<Anchored isFocused={false} isHovered={false} />);
+  fireEvent.pointerEnter(tooltip);
+  act(() => {
+    vi.advanceTimersByTime(TOOLTIP_CLOSE_DELAY);
+  });
+  expect(tooltip).toBeVisible();
+  fireEvent.keyDown(tooltip, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 });
 
 it("closes when focus enters a dialog that does not hold its anchor, leaving that dialog Escape", async () => {
