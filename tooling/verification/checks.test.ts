@@ -143,6 +143,49 @@ test("duplicate", async ({ page, isMobile }) => {
   );
 }, 30_000);
 
+it("resolves computed Playwright annotations and TestInfo callback bindings", () => {
+  const source = `import { test as browser } from "@playwright/test";
+import { test as workspace } from "./workspace-test.ts";
+import { test as checks } from "./checks";
+import { test } from "./unrelated";
+browser("computed", async ({ isMobile }, info) => {
+  browser["skip"](true, "disabled");
+  info["fixme"](true, "disabled");
+  browser["info"]().skip(true, "disabled");
+  browser[\`fixme\`](true, "disabled");
+  info.skip(isMobile, "runtime");
+  browser["fixme"](() => isMobile, "runtime");
+  function nested(info) { info.skip(true, "shadowed"); }
+});
+workspace.beforeEach(async ({}, details) => { details.skip(true, "disabled"); });
+checks("fixture", async ({}, info) => { info.fixme(true, "disabled"); });
+test("unrelated", async ({}, testInfo) => { testInfo.skip(true, "unrelated"); });
+test.fixme(true, "unrelated");`;
+  withSource(
+    "annotations.spec.ts",
+    source,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const { diagnostics } = z
+        .object({
+          diagnostics: z.array(
+            z.object({
+              code: z.string(),
+              labels: z.array(z.object({ span: z.object({ line: z.number() }) })),
+            }),
+          ),
+        })
+        .parse(JSON.parse(result.stdout));
+      const lines = source.split("\n");
+      const reported = diagnostics
+        .filter(({ code }) => code === "merit(no-always-skipped-test)")
+        .map(({ labels }) => lines[(labels[0]?.span.line ?? 0) - 1]);
+      expect(reported).toEqual(lines.filter((line) => line.includes('"disabled"')));
+    },
+    "app/tests/browser",
+  );
+}, 30_000);
+
 it.each([
   ["length.ts", 80],
   ["length.js", 80],
