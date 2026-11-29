@@ -1,5 +1,4 @@
 import { lockApplicationCase } from "@merit/applications/locks";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 import { decodeMoney, type Money } from "@merit/money";
@@ -11,6 +10,7 @@ import { decisionAuditAction } from "../../domain/audit-actions";
 import { previewCommitment, readyForFunding } from "../../domain/commitment";
 import { prepareDecision, type Decision } from "../../domain/decision";
 import { commitsFunding } from "../../domain/decision-outcome";
+import { recordDecisionAuditEvent } from "../persistence/commands/audit-events";
 import { readDecisionState, writeDecision } from "../persistence/commands/decisions";
 
 type DecisionState = NonNullable<Awaited<ReturnType<typeof readDecisionState>>>;
@@ -188,7 +188,7 @@ const recordDecisionEvent = async (
     decision: Decision;
   },
 ) => {
-  await recordAuditEvent(tx, {
+  await recordDecisionAuditEvent(tx, {
     organizationId: identity.organizationId,
     actor: {
       userId: identity.actor.userId,

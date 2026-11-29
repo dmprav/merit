@@ -38,10 +38,12 @@ explicit reader strategy; never reinterpret old facts using new live state.
 | Recommendations | `recommendation.recorded`                                                                                                                                                                                                                                                                          |
 | Decisions       | `decision.recorded`, `.amended`                                                                                                                                                                                                                                                                    |
 
-Each owner exports these names as constants and a type from its `domain` entry, and its
-commands record only those constants. Stored events keep their names, so a released name
-never changes. Grantmaking's activity feed labels every name the grant-work owners
-export, so a new action fails the build until it has a label; a name the feed does not
+Each owner exports these names as constants and a type from its `domain` entry, and
+records its events through its own recorder typed to those names, so its commands record
+only those names. Stored events keep their names, so a released name never changes.
+Grantmaking's activity feed labels every name the grant-work owners export, and the
+application and reviewer-assignment histories label every name recorded on their
+subject, so a new action fails the build until it has a label; a name a view does not
 know, such as one recorded by a later release, reads as a generic change.
 
 Record each accepted fact once. One command may change several facts, such as

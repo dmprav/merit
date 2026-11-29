@@ -1,8 +1,8 @@
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 
 import type { reviewAuditActions } from "../../../domain/audit-actions";
+import { recordReviewAuditEvent } from "./audit-events";
 
 /** One review-request fact: created or cancelled, with the case it belongs to. */
 export const recordReviewRequestEvent = (
@@ -26,7 +26,7 @@ export const recordReviewRequestEvent = (
     cause?: "application_withdrawn";
   },
 ) =>
-  recordAuditEvent(tx, {
+  recordReviewAuditEvent(tx, {
     organizationId: input.organizationId,
     actor: {
       userId: input.actor.userId,

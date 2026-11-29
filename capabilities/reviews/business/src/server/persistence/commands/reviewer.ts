@@ -1,7 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 
 import { lockCaseRow, type LockedApplicationCase } from "@merit/applications/locks";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, encodeProvenanceColumns, type Actor } from "@merit/auth";
 import { appUsers } from "@merit/auth/schema";
 import type { Database, Transaction } from "@merit/db";
@@ -19,6 +18,7 @@ import {
   reviewerMessages,
 } from "../reviewer-schema";
 import { reviewRequests, reviewStates } from "../schema";
+import { recordReviewAuditEvent } from "./audit-events";
 
 const assignmentLock = Symbol("locked reviewer assignment");
 
@@ -151,7 +151,7 @@ export const recordReviewerEvent = async (
   if (!record) {
     throw new Error("Reviewer assignment disappeared while recording its action");
   }
-  await recordAuditEvent(tx, {
+  await recordReviewAuditEvent(tx, {
     organizationId: record.assignment.organizationId,
     actor: {
       userId: input.actor.userId,

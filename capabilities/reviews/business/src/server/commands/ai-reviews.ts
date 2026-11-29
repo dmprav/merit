@@ -1,5 +1,4 @@
 import { lockApplicationCase } from "@merit/applications/locks";
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Database, DatabaseRunner, Transaction } from "@merit/db";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
@@ -33,6 +32,7 @@ import {
   readCurrentAiReviewBasis,
   readLatestAiReviewBasis,
 } from "../persistence/ai-reviews";
+import { recordReviewAuditEvent } from "../persistence/commands/audit-events";
 import { readReviewCriteria } from "../persistence/commands/reviews";
 
 export type AiReviewDependencies = {
@@ -193,7 +193,7 @@ const saveRun = async (
         } as const)
       : undefined;
   }
-  await recordAuditEvent(tx, {
+  await recordReviewAuditEvent(tx, {
     organizationId: access.organizationId,
     actor: {
       userId: access.actor.userId,
