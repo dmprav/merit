@@ -1453,6 +1453,9 @@ importers:
 
   capabilities/organizations/ai:
     dependencies:
+      '@merit/access':
+        specifier: workspace:*
+        version: link:../../access
       '@merit/ai':
         specifier: workspace:*
         version: link:../../../foundation/ai

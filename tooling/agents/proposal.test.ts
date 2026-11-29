@@ -15,7 +15,7 @@ import {
   type ProposalEvidence,
   type ProposalInput,
   renderProposalMarkdown,
-  resolveProposalDepth,
+  resolveProposalParent,
   selectProposalLabels,
   targetLabelFor,
   verifyEvidenceBranch,
@@ -401,15 +401,8 @@ describe("duplicate detection", () => {
       labels: ["agent:ready"],
       body: '<!-- merit-proposal: {"paths":["capabilities/reviews/business/tests/reviewer.integration.ts"]} -->',
     };
-    const { run: _run, ...followUp } = proposal;
-    expect(
-      findDuplicateProposal({ ...followUp, parent: { type: "issue", number: 108 } }, [parentIssue])
-        .duplicate,
-    ).toBe(false);
-    expect(
-      findDuplicateProposal({ ...followUp, parent: { type: "issue", number: 7 } }, [parentIssue])
-        .duplicate,
-    ).toBe(true);
+    expect(findDuplicateProposal(proposal, [parentIssue], 108).duplicate).toBe(false);
+    expect(findDuplicateProposal(proposal, [parentIssue], 7).duplicate).toBe(true);
 
     // Ordinary closed issues without wontfix/duplicate do not block re-filing.
     expect(
@@ -538,7 +531,7 @@ describe("proposal labels", () => {
 describe("proposal depth", () => {
   test("is 0 for a scout finding without reading any issue", () => {
     const { client, viewed } = fakeIssues();
-    expect(resolveProposalDepth(client, sampleProposal())).toBe(0);
+    expect(resolveProposalParent(client, sampleProposal())).toEqual({ depth: 0 });
     expect(viewed).toEqual([]);
   });
 
@@ -554,9 +547,9 @@ describe("proposal depth", () => {
     const followUp = (number: number) =>
       sampleProposal({ run: undefined, parent: { type: "issue", number } });
 
-    expect(resolveProposalDepth(client, followUp(10))).toBe(1);
-    expect(resolveProposalDepth(client, followUp(11))).toBe(3);
-    expect(resolveProposalDepth(client, followUp(12))).toBe(1);
+    expect(resolveProposalParent(client, followUp(10))).toEqual({ depth: 1, issue: 10 });
+    expect(resolveProposalParent(client, followUp(11))).toEqual({ depth: 3, issue: 11 });
+    expect(resolveProposalParent(client, followUp(12))).toEqual({ depth: 1, issue: 12 });
   });
 
   test("follows a parent pull request to the issue it closes, else counts depth 1", () => {
@@ -571,9 +564,9 @@ describe("proposal depth", () => {
     const followUp = (number: number) =>
       sampleProposal({ run: undefined, parent: { type: "pr", number } });
 
-    expect(resolveProposalDepth(client, followUp(20))).toBe(2);
+    expect(resolveProposalParent(client, followUp(20))).toEqual({ depth: 2, issue: 21 });
     expect(viewed).toEqual([20, 21]);
-    expect(resolveProposalDepth(client, followUp(22))).toBe(1);
+    expect(resolveProposalParent(client, followUp(22))).toEqual({ depth: 1 });
   });
 
   test("follows the first issue a pull request closes in body order, not the lowest number", () => {
@@ -585,18 +578,18 @@ describe("proposal depth", () => {
       },
     });
     expect(
-      resolveProposalDepth(
+      resolveProposalParent(
         client,
         sampleProposal({ run: undefined, parent: { type: "pr", number: 30 } }),
       ),
-    ).toBe(3);
+    ).toEqual({ depth: 3, issue: 32 });
     expect(viewed).toEqual([30, 32]);
   });
 
   test("fails when the parent cannot be read", () => {
     const { client } = fakeIssues();
     expect(() =>
-      resolveProposalDepth(
+      resolveProposalParent(
         client,
         sampleProposal({ run: undefined, parent: { type: "issue", number: 99 } }),
       ),
@@ -644,6 +637,21 @@ describe("fileProposal", () => {
       depth: 3,
       targetLabel: "agent:proposed",
       labels: ["agent:proposed", "type:maintenance"],
+    });
+    expect(created).toHaveLength(1);
+  });
+
+  test("files a follow-up whose only match is the open issue its parent pull request closes", () => {
+    const proposal = sampleProposal({ run: undefined, parent: { type: "pr", number: 40 } });
+    const { client, created } = fakeIssues({
+      bodies: { 40: "Fixes part of it.\n\nCloses #41", 41: markerBody({ depth: 0 }) },
+      issuesFor: (query) => (query.state === "open" ? [issue(41, proposal.title)] : []),
+    });
+    const { verifyEvidence } = acceptEvidence();
+
+    expect(fileProposal(client, proposal, { dryRun: false, verifyEvidence })).toMatchObject({
+      status: "created",
+      depth: 1,
     });
     expect(created).toHaveLength(1);
   });

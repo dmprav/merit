@@ -176,8 +176,8 @@ keeping the description concise rather than pasting the approved brief:
   and the **precedents** reused (file/story paths for review).
 - **Follow-ups:** links to [follow-up issues](../../../docs/guides/development.md#file-follow-ups-as-issues)
   filed for unresolved findings or concrete friction, and open decisions for the
-  maintainer; omit when empty. With no issue to close, file them once the draft
-  is open and add the links.
+  maintainer; omit when empty. File them once the draft is open, then add the
+  links.
 
 Then add the [verification record](../../../docs/guides/verification.md#record-verification):
 the checks from the brief's **Verification** and their results, gaps, review

@@ -95,8 +95,8 @@ draft pull request with the [repository template](../../../.github/pull_request_
 - **Why:** the problem in one sentence, and the issue link.
 - **What changed:** the root cause, the fix, and the intended-behavior source.
 - **Follow-ups:** links to [follow-up issues](../../../docs/guides/development.md#file-follow-ups-as-issues)
-  filed for other instances or related problems left out of scope. With no
-  issue to close, file them once the draft is open and add the links.
+  filed for other instances or related problems left out of scope. File them
+  once the draft is open, then add the links.
 
 Add the [verification record](../../../docs/guides/verification.md#record-verification)
 with the reproduction command, its failing result without the fix and passing

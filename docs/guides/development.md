@@ -501,18 +501,17 @@ holds anything that won't stay true, such as notes for the reviewer.
 
 Issues are the only [work queue](../decisions/0017-autonomous-maintenance-loop.md#one-queue-one-session-per-issue),
 so work left out of a pull request becomes an issue, not a line in its
-description. File each piece of follow-up work through
-[`proposal.ts`](../../tooling/agents/proposal.ts), following the
-[scout's evidence rules](../../.agents/tasks/scout.md#evidence-rules), with a
-`parent` in place of `run`: the issue the pull request closes,
-`{ "type": "issue", "number": <issue> }`, or, when it closes none, the pull
-request itself, `{ "type": "pr", "number": <pr> }`, filed once it is open. Run
-it with `--dry-run` first to check the rendered issue; only a real run checks
-for duplicates. A `duplicate` result names the open or rejected issue that
-already covers the work, which never includes the parent issue: link that issue
-instead. `proposal.ts` labels a follow-up `agent:proposed` for the maintainer
-when it is ambiguous, a design, or more than two steps from its scout finding.
-List the issue links under the pull request's **Follow-ups**.
+description. Once the pull request is open, file each piece of follow-up work
+through [`proposal.ts`](../../tooling/agents/proposal.ts), following the
+[scout's evidence rules](../../.agents/tasks/scout.md#evidence-rules), with
+`"parent": { "type": "pr", "number": <pr> }` in place of `run`. Depth follows
+the issue the pull request closes. Run it with `--dry-run` first to check the
+rendered issue; only a real run checks for duplicates. A `duplicate` result
+names the open or rejected issue that already covers the work, which is never
+the issue the pull request closes: link that issue instead. `proposal.ts` labels
+a follow-up `agent:proposed` for the maintainer when it is ambiguous, a design,
+or more than two steps from its scout finding. Add the issue links to the pull
+request's **Follow-ups**.
 
 A follow-up needs the same executable evidence as a scout finding. When you
 cannot show it, the item is an open decision, not work: leave it as a bullet

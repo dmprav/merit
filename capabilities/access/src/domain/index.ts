@@ -5,9 +5,16 @@ import {
   type Subject,
   type Resource,
   type OrganizationSubject,
+  type TeamAccess,
 } from "./policies";
 
-export type { AccessAction, OrganizationSubject } from "./policies";
+export {
+  administrationLevels,
+  membershipRoles,
+  teamAdministrationLevels,
+  teamRoles,
+} from "./policies";
+export type { AccessAction, OrganizationSubject, TeamAccess } from "./policies";
 
 /** Missing required facts deny access. Browser decisions guide UI; servers recheck current facts. */
 export const permits = (
@@ -54,11 +61,6 @@ export const permits = (
 type Member = Pick<OrganizationSubject, "userId" | "organizationId" | "administration">;
 
 type Access = Pick<OrganizationSubject, "administration" | "role">;
-
-type TeamAccess = {
-  administration: "none" | "administrator";
-  role: "member" | "program_manager" | "reviewer";
-};
 
 export const memberActions = (actor: OrganizationSubject, target: Member) => ({
   canEdit: permits(actor, "manage_members", target),
