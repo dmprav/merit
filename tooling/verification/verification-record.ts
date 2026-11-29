@@ -257,7 +257,7 @@ const CI_DEFERRAL =
 
 // Prefer explicit check references and quoted commands over guessing from every use of “runs”.
 const CI_RUNS_CHECK =
-  /(?:^|[.:;,] |\band )(?:(?:PR )?CI|the pull request workflow) runs (?:`|(?:it|them|the|this|these|those)\b|(?:(?:smoke|unit|integration|browser) )?(?:tests?|checks?|suites?)\b)/iu;
+  /(?:^|[.:;,] |\band )(?:(?:PR )?CI|the pull request workflow) runs (?:all )?(?:`|(?:it|them|the|this|these|those)\b|(?:(?:smoke|unit|integration|browser) )?(?:tests?|checks?|suites?)\b)/iu;
 const VERIFIED_IN_CI = /(?:^|[.:;,] |\b(?:was|were) )verified in PR CI\b/iu;
 
 const MAX_QUOTE_LENGTH = 80;
