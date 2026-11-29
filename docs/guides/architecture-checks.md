@@ -267,8 +267,9 @@ exercise the actual lint command against temporary workspace packages, including
 deliberate private imports, aliases, runtime violations, library ownership, and
 valid internal moves. `vp run architecture` also runs the
 [TypeScript isolation checks](../../tooling/verification/architecture/typescript.test.ts),
-which inspect the actual web capability programs and verify detection of forbidden
-source inclusions and project references using disposable configurations.
+which inspect every capability package’s compiler inputs, including referenced
+projects, for source under `app/` or `interfaces/`. Disposable configurations
+exercise detection through both source inclusion and project references.
 
 Run `vp run code-health` for unused code and dependency declarations. Add implicit
 framework entry points to [Fallow's configuration](../../.fallowrc.jsonc) when the

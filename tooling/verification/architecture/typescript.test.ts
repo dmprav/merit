@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  globSync,
   mkdtempSync,
-  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -16,8 +16,8 @@ import { z } from "zod";
 
 import { REPO_ROOT } from "../../paths.ts";
 
-const compilerFiles = (capability: string, config = join(capability, "tsconfig.json")) => {
-  const compiler = join(capability, "node_modules/typescript/bin/tsc");
+const compilerFiles = (config: string) => {
+  const compiler = join(REPO_ROOT, "node_modules/typescript/bin/tsc");
   const projects = new Set<string>();
   const files = new Set<string>();
 
@@ -63,18 +63,19 @@ const interfaceSources = (files: string[]) =>
     ),
   );
 
-const webCapabilities = readdirSync(join(REPO_ROOT, "capabilities"), { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
-  .map((entry) => join(REPO_ROOT, "capabilities", entry.name, "web"))
-  .filter((directory) => existsSync(join(directory, "tsconfig.json")));
+const capabilities = globSync("capabilities/{*,*/*}/package.json", { cwd: REPO_ROOT }).map(
+  (manifest) => dirname(manifest),
+);
 
-it.each(webCapabilities)(
+it.each(capabilities)(
   "keeps the TypeScript program independent of interfaces: %s",
   (capability) => {
-    const files = compilerFiles(capability);
+    const files = compilerFiles(join(REPO_ROOT, capability, "tsconfig.json"));
 
     expect(
-      files.some((file) => file.startsWith(`${realpathSync(join(capability, "src"))}${sep}`)),
+      files.some((file) =>
+        file.startsWith(`${realpathSync(join(REPO_ROOT, capability, "src"))}${sep}`),
+      ),
     ).toBe(true);
     expect(interfaceSources(files)).toEqual([]);
   },
@@ -117,7 +118,7 @@ it.each(["include", "reference"] as const)(
         ),
       );
 
-      expect(interfaceSources(compilerFiles(capability, config))).toEqual([forbidden]);
+      expect(interfaceSources(compilerFiles(config))).toEqual([forbidden]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
