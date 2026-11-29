@@ -119,8 +119,13 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
 
 - **A Temporal service** reachable from both the web server and the worker. Set
   `TEMPORAL_ADDRESS` (`host:port` of the frontend) and `TEMPORAL_NAMESPACE` for the namespace
-  that holds Merit's workflows. A hosted service also needs `TEMPORAL_API_KEY`, which turns on
-  TLS. A deployment must set the address, which has no deployed default; the namespace defaults to `default`.
+  that holds Merit's workflows. Any address other than loopback (`localhost`, `127.0.0.1`, or
+  `[::1]`) uses TLS with the system trust store. A hosted service also needs `TEMPORAL_API_KEY`.
+  A private CA is `TEMPORAL_TLS_CA` (PEM, replacing the system roots). Mutual TLS is
+  `TEMPORAL_TLS_CERT` and `TEMPORAL_TLS_KEY`, and is not combined with the API key. Set
+  `TEMPORAL_ALLOW_INSECURE=1` only when the frontend cannot speak TLS and is unreachable except
+  by Merit; that sends no API key or certificate. A deployment must set the address, which has
+  no deployed default; the namespace defaults to `default`.
 - **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` to a base64-encoded 32-byte key
   (`openssl rand -base64 32`) in the web server and worker environments. They must share it.
   The development key is public, so a deployment without its own key refuses to start. Keep

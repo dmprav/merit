@@ -72,6 +72,19 @@ and the worker runs as its own Node.js process, started by the development and
 preview commands. There is no in-process fallback, so local development exercises
 the only execution path.
 
+## Secure the connection
+
+The frontend is reached over TLS except on loopback, which is the Compose development
+server. A hosted service uses an API key with the system trust store. A self-hosted
+service that uses private certificates supplies a CA and, when it requires mutual TLS,
+a client certificate and key. Those two credentials are not combined.
+
+`TEMPORAL_ALLOW_INSECURE=1` is the explicit exception for a frontend that cannot speak
+TLS, such as the development server on a private Docker network. It is refused when an
+API key or TLS material is also set, so a credential never travels on that connection.
+Plaintext leaves workflow identifiers visible and lets anyone who can reach the frontend
+start, signal, cancel, or terminate workflows.
+
 ## Costs and reasons to reconsider
 
 Merit takes on another service and process, a native SDK module, determinism

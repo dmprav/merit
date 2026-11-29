@@ -25,6 +25,10 @@ describe("local defaults", () => {
         TEMPORAL_NAMESPACE: " ",
         TEMPORAL_API_KEY: "",
         TEMPORAL_PAYLOAD_KEY: "",
+        TEMPORAL_TLS_CA: "",
+        TEMPORAL_TLS_CERT: " ",
+        TEMPORAL_TLS_KEY: "",
+        TEMPORAL_ALLOW_INSECURE: "",
       },
       { local: true },
     );
@@ -43,12 +47,31 @@ describe("local defaults", () => {
   });
 });
 
+const certificate = "-----BEGIN CERTIFICATE-----\\nQUFBQQ==\\n-----END CERTIFICATE-----";
+const privateKey = "-----BEGIN PRIVATE KEY-----\\nQUFBQQ==\\n-----END PRIVATE KEY-----";
+const normalizedCertificate = "-----BEGIN CERTIFICATE-----\nQUFBQQ==\n-----END CERTIFICATE-----";
+const caBundle = [
+  "-----BEGIN CERTIFICATE-----",
+  "QUFBQQ==",
+  "-----END CERTIFICATE-----",
+  "-----BEGIN CERTIFICATE-----",
+  "QkJCQg==",
+  "-----END CERTIFICATE-----",
+].join("\n");
+
+const pemText = (tls: { ca?: Uint8Array; client?: { cert: Uint8Array; key: Uint8Array } }) => ({
+  ca: tls.ca === undefined ? undefined : Buffer.from(tls.ca).toString(),
+  cert: tls.client === undefined ? undefined : Buffer.from(tls.client.cert).toString(),
+  key: tls.client === undefined ? undefined : Buffer.from(tls.client.key).toString(),
+});
+
 describe("deployed configuration", () => {
-  it("accepts an explicit address and payload key", () => {
+  it("uses TLS for a non-loopback address even without an API key", () => {
     expect(readTemporalConfig(deployed, { local: false })).toMatchObject({
       address: "temporal.example:7233",
       namespace: "default",
-      tls: false,
+      apiKey: undefined,
+      tls: true,
     });
   });
 
@@ -72,6 +95,119 @@ describe("deployed configuration", () => {
 
     expect(config).toMatchObject({ apiKey: "secret-token", tls: true });
   });
+
+  it("uses TLS when local mode is pointed at a remote address", () => {
+    expect(readTemporalConfig(deployed, { local: true }).tls).toBe(true);
+  });
+
+  it("keeps plaintext for an IPv6 loopback address", () => {
+    expect(
+      readTemporalConfig({ ...deployed, TEMPORAL_ADDRESS: "[::1]:7233" }, { local: false }).tls,
+    ).toBe(false);
+  });
+
+  it("requires TLS for a differently cased localhost", () => {
+    expect(
+      readTemporalConfig({ ...deployed, TEMPORAL_ADDRESS: "LOCALHOST:7233" }, { local: false }).tls,
+    ).toBe(true);
+  });
+
+  it("allows plaintext to a remote address only by the exact insecure opt-in", () => {
+    const config = readTemporalConfig(
+      { ...deployed, TEMPORAL_ALLOW_INSECURE: "1" },
+      { local: false },
+    );
+
+    expect(config.tls).toBe(false);
+  });
+
+  it("ignores the insecure opt-in on loopback", () => {
+    expect(readTemporalConfig({ TEMPORAL_ALLOW_INSECURE: "1" }, { local: true }).tls).toBe(false);
+  });
+
+  it("refuses the insecure opt-in when an API key or TLS material is set", () => {
+    expect(() =>
+      readTemporalConfig(
+        { ...deployed, TEMPORAL_ALLOW_INSECURE: "1", TEMPORAL_API_KEY: "secret-token" },
+        { local: false },
+      ),
+    ).toThrow("TEMPORAL_ALLOW_INSECURE cannot be combined");
+    expect(() =>
+      readTemporalConfig(
+        { ...deployed, TEMPORAL_ALLOW_INSECURE: "1", TEMPORAL_TLS_CA: certificate },
+        { local: false },
+      ),
+    ).toThrow("TEMPORAL_ALLOW_INSECURE cannot be combined");
+    expect(() =>
+      readTemporalConfig(
+        {
+          ...deployed,
+          TEMPORAL_ALLOW_INSECURE: "1",
+          TEMPORAL_TLS_CERT: certificate,
+          TEMPORAL_TLS_KEY: privateKey,
+        },
+        { local: false },
+      ),
+    ).toThrow("TEMPORAL_ALLOW_INSECURE cannot be combined");
+  });
+
+  it("uses a client certificate and private CA instead of the system trust store", () => {
+    const config = readTemporalConfig(
+      {
+        ...deployed,
+        TEMPORAL_TLS_CA: caBundle,
+        TEMPORAL_TLS_CERT: certificate,
+        TEMPORAL_TLS_KEY: privateKey,
+      },
+      { local: false },
+    );
+
+    expect(config.apiKey).toBeUndefined();
+    if (config.tls === true || config.tls === false) {
+      throw new Error("Expected TLS material.");
+    }
+    expect(pemText(config.tls)).toEqual({
+      ca: caBundle,
+      cert: normalizedCertificate,
+      key: "-----BEGIN PRIVATE KEY-----\nQUFBQQ==\n-----END PRIVATE KEY-----",
+    });
+  });
+
+  it("uses TLS for an API key even on loopback", () => {
+    expect(readTemporalConfig({ TEMPORAL_API_KEY: "secret-token" }, { local: true }).tls).toBe(
+      true,
+    );
+  });
+
+  it("replaces the system trust store when only a CA is set", () => {
+    const config = readTemporalConfig(
+      { ...deployed, TEMPORAL_TLS_CA: certificate },
+      { local: false },
+    );
+
+    if (config.tls === true || config.tls === false) {
+      throw new Error("Expected TLS material.");
+    }
+    expect(pemText(config.tls)).toEqual({
+      ca: normalizedCertificate,
+      cert: undefined,
+      key: undefined,
+    });
+  });
+
+  it("accepts either an API key or a client certificate", () => {
+    expect(() =>
+      readTemporalConfig(
+        {
+          ...deployed,
+          TEMPORAL_API_KEY: "secret-token",
+          TEMPORAL_TLS_CERT: certificate,
+          TEMPORAL_TLS_KEY: privateKey,
+        },
+        { local: false },
+      ),
+    ).toThrow("either an API key or a client certificate");
+  });
 });
 
 describe("validation", () => {
@@ -84,6 +220,42 @@ describe("validation", () => {
     ],
     ["a namespace with spaces", { TEMPORAL_NAMESPACE: "my space" }, "TEMPORAL_NAMESPACE"],
     ["a key that is not base64", { TEMPORAL_PAYLOAD_KEY: "not base64!" }, "TEMPORAL_PAYLOAD_KEY"],
+    [
+      "an insecure opt-in other than 1",
+      { TEMPORAL_ALLOW_INSECURE: "true" },
+      "TEMPORAL_ALLOW_INSECURE",
+    ],
+    ["a certificate that is not PEM", { TEMPORAL_TLS_CERT: "secret-token" }, "TEMPORAL_TLS_CERT"],
+    [
+      "a certificate that ends before it begins",
+      { TEMPORAL_TLS_CERT: "-----END CERTIFICATE-----\nQUFBQQ==" },
+      "TEMPORAL_TLS_CERT",
+    ],
+    [
+      "a certificate with two starts",
+      { TEMPORAL_TLS_CERT: "-----BEGIN CERTIFICATE-----\n-----BEGIN CERTIFICATE-----" },
+      "TEMPORAL_TLS_CERT",
+    ],
+    [
+      "a certificate that never ends",
+      { TEMPORAL_TLS_CERT: "-----BEGIN CERTIFICATE-----\nQUFBQQ==" },
+      "TEMPORAL_TLS_CERT",
+    ],
+    [
+      "a certificate body that is not base64",
+      { TEMPORAL_TLS_CERT: "-----BEGIN CERTIFICATE-----\nnot pem!\n-----END CERTIFICATE-----" },
+      "TEMPORAL_TLS_CERT",
+    ],
+    [
+      "a client certificate without its key",
+      { TEMPORAL_TLS_CERT: certificate },
+      "TEMPORAL_TLS_CERT, TEMPORAL_TLS_KEY",
+    ],
+    [
+      "a client key without its certificate",
+      { TEMPORAL_TLS_KEY: privateKey },
+      "TEMPORAL_TLS_CERT, TEMPORAL_TLS_KEY",
+    ],
   ])("rejects %s", (_name, settings, name) => {
     expect(() => readTemporalConfig({ ...deployed, ...settings }, { local: false })).toThrow(name);
   });
@@ -104,6 +276,12 @@ describe("validation", () => {
         { local: false },
       ),
     ).toThrow(/^Invalid Temporal configuration: TEMPORAL_ADDRESS\.$/u);
+    expect(() =>
+      readTemporalConfig(
+        { ...deployed, TEMPORAL_TLS_KEY: "not-a-key secret-token" },
+        { local: false },
+      ),
+    ).toThrow(/^Invalid Temporal configuration: TEMPORAL_TLS_KEY\.$/u);
   });
 });
 
