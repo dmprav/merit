@@ -2,7 +2,13 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
-import { permits, type AccessAction, type OrganizationSubject } from "@merit/access";
+import {
+  administrationLevels,
+  membershipRoles,
+  permits,
+  type AccessAction,
+  type OrganizationSubject,
+} from "@merit/access";
 import { accessScope } from "@merit/access/scope";
 import { createTestDatabase } from "@merit/test-support/test-database";
 
@@ -17,8 +23,8 @@ afterAll(async () => {
 it("SQL filtering and in-memory decisions agree across attributes, tenants, and targets", async () => {
   const subjects: OrganizationSubject[] = [];
   for (const active of [true, false]) {
-    for (const administration of ["none", "administrator", "owner"] as const) {
-      for (const role of ["member", "program_manager", "reviewer", "committee_reader"] as const) {
+    for (const administration of administrationLevels) {
+      for (const role of membershipRoles) {
         subjects.push({ userId: "actor", organizationId: "alder", active, administration, role });
       }
     }
@@ -27,7 +33,7 @@ it("SQL filtering and in-memory decisions agree across attributes, tenants, and 
   const cases = subjects.flatMap((subject) =>
     ["alder", "birch"].flatMap((organizationId) =>
       ["actor", "other"].flatMap((userId) =>
-        (["none", "administrator", "owner"] as const).map((administration) => ({
+        administrationLevels.map((administration) => ({
           subject,
           resource: { organizationId, userId, administration },
         })),

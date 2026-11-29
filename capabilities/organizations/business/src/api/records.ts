@@ -1,11 +1,13 @@
+import type { OrganizationSubject, TeamAccess } from "@merit/access";
+
 export type InvitationMessage = {
   id: string;
   to: string;
   organizationName: string;
   url: string;
   expiresAt: Date;
-  administration: "none" | "administrator" | "owner";
-  role: "member" | "program_manager" | "reviewer";
+  administration: OrganizationSubject["administration"];
+  role: TeamAccess["role"];
 };
 
 export type Organization = {
