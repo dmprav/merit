@@ -350,8 +350,6 @@ test("a signed-out reset expires without provisioning a guest or setting a cooki
 }) => {
   const database: DatabaseRunner = (operation) => operation(db);
 
-  const before = await db.select().from(appUsers);
-
   for (const guestToken of [undefined, "a".repeat(64)]) {
     const web = createDemoServices(
       database,
@@ -376,7 +374,7 @@ test("a signed-out reset expires without provisioning a guest or setting a cooki
   );
   expect(await resume.start({ fresh: false })).toEqual({ state: { status: "expired" } });
 
-  expect(await db.select().from(appUsers)).toHaveLength(before.length);
+  expect(await db.select().from(appUsers)).toHaveLength(0);
   expect(await db.select().from(guestSessions)).toHaveLength(0);
   expect(await db.select().from(organizations)).toHaveLength(0);
 });
