@@ -148,7 +148,13 @@ it("resolves computed Playwright annotations and TestInfo callback bindings", ()
 import { test as workspace } from "./workspace-test.ts";
 import { test as checks } from "./checks";
 import { test } from "./unrelated";
+const extended = browser.extend({});
+const local = extended;
+local("local fixture", async ({}, details) => { details.fixme(true, "disabled"); });
+local.skip(true, "disabled");
 browser("computed", async ({ isMobile }, info) => {
+  browser.info().skip(); // "disabled"
+  if (isMobile) { browser.info().fixme(); }
   browser["skip"](true, "disabled");
   info["fixme"](true, "disabled");
   browser["info"]().skip(true, "disabled");
@@ -328,6 +334,7 @@ const local = test.extend("extra", () => 1);
 
 trial.only("focused", () => {});
 extended["skip"]("disabled", () => {});
+extended[\`skip\`]("disabled", () => {});
 local.only("locally focused", () => {});
 // trial("removed", () => {});
 // trial.each([
@@ -349,7 +356,7 @@ export const other = (trial: { skip(): void }) => {
       const result = run(["lint", "--format", "json", path]);
       const codes = lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code);
 
-      expect(codes.filter((code) => code === "merit(no-fixture-test-modifiers)")).toHaveLength(6);
+      expect(codes.filter((code) => code === "merit(no-fixture-test-modifiers)")).toHaveLength(7);
     },
     "app/tests/evals/mcp",
   );

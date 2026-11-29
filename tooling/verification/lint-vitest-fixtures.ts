@@ -1,5 +1,7 @@
 import { defineRule, type ESTree, type SourceCode } from "vite-plus/lint/plugins";
 
+import { propertyName } from "./lint-test-calls.ts";
+
 const fixtureMethods = new Set(["extend", "each", "for", "runIf", "skipIf"]);
 const fixtureModifiers = new Set(["concurrent", "sequential", "fails"]);
 
@@ -59,9 +61,8 @@ const isFixture = (
   const methods = expression.type === "CallExpression" ? fixtureMethods : fixtureModifiers;
   return (
     member.type === "MemberExpression" &&
-    !member.computed &&
-    methods.has(member.property.name) &&
-    isFixture(source, member.object, seen, derived || member.property.name === "extend")
+    methods.has(propertyName(member) ?? "") &&
+    isFixture(source, member.object, seen, derived || propertyName(member) === "extend")
   );
 };
 
@@ -89,18 +90,12 @@ export const noFixtureTestModifiers = defineRule({
         }
       },
       MemberExpression(node) {
-        const property = node.property;
-        const modifier =
-          !node.computed && property.type === "Identifier"
-            ? property.name
-            : property.type === "Literal"
-              ? property.value
-              : undefined;
+        const modifier = propertyName(node);
         if (
           (modifier === "only" || modifier === "skip") &&
           isFixture(context.sourceCode, node.object)
         ) {
-          context.report({ node: property, messageId: "modifier", data: { modifier } });
+          context.report({ node: node.property, messageId: "modifier", data: { modifier } });
         }
       },
     };
