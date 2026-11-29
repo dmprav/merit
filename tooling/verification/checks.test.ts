@@ -623,7 +623,7 @@ it.each([
           {
             test: {
               name: "ui",
-              include: ["src/**/*.test.tsx"],
+              include: ["{src,tests}/**/*.test.tsx"],
               environment: "jsdom",
               environmentOptions: { jsdom: { url: "http://localhost:3000/" } },
               setupFiles: [workspaceUiSetup],
