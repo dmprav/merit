@@ -11,6 +11,21 @@ const fields = (entry: Awaited<ReturnType<typeof readAuditHistory>>["entries"][n
   provenance: entry.provenance,
 });
 
+export const readWorkingRevisionStart = async (
+  db: Database,
+  organizationId: string,
+  publicId: string,
+) =>
+  (
+    await readAuditHistory(db, {
+      organizationId,
+      targetTypes: ["application"],
+      targetId: publicId,
+      action: "application_working_revision.started",
+      limit: 1,
+    })
+  ).entries[0]?.targetRevision ?? undefined;
+
 type Page = { after?: string; limit?: number };
 
 /** The caller authorizes this workspace and record in the same read transaction. */

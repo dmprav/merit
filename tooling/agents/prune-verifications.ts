@@ -3,8 +3,13 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+// git.ts and state-marker.ts import only Node built-ins, so this file runs before dependencies are installed.
+import { runGit } from "../git.ts";
 import {
-  findStateMarkerJson,
+  readLegacyRecordsLastPrNumber,
+  readStateFileRecordsLastPrNumber,
+  SCOUT_STATE_BRANCH,
+  SCOUT_STATE_FILE,
   SCOUT_STATE_ISSUE_NUMBER,
   SCOUT_STATE_ISSUE_TITLE,
 } from "./scout/state-marker.ts";
@@ -67,35 +72,6 @@ export const parsePruneCliArgs = (args: readonly string[]): PruneCliOptions => {
   return { pathsOnly: values.paths ?? false, retentionDays, ref: values.ref ?? "HEAD" };
 };
 
-/** Extracts `verification-flakes.lastPrNumber` from issue #219, failing closed to `null`. */
-export const extractVerificationFlakesLastPr = (issueBody: string): number | null => {
-  const markerJson = findStateMarkerJson(issueBody);
-  if (markerJson === null) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(markerJson);
-    if (!isPlainRecord(parsed)) {
-      return null;
-    }
-    const lensEntry = parsed["verification-flakes"];
-    if (!isPlainRecord(lensEntry)) {
-      return null;
-    }
-    const lastPrNumber = lensEntry.lastPrNumber;
-    if (
-      typeof lastPrNumber !== "number" ||
-      !Number.isSafeInteger(lastPrNumber) ||
-      lastPrNumber <= 0
-    ) {
-      return null;
-    }
-    return lastPrNumber;
-  } catch {
-    return null;
-  }
-};
-
 export const selectPrunableVerifications = ({
   records,
   lastScoutedPr,
@@ -136,16 +112,54 @@ export const selectPrunableVerifications = ({
   return prunable.toSorted((a, b) => a.prNumber - b.prNumber).map((entry) => entry.path);
 };
 
-const fetchScoutStateBody = (repoRoot: string): string => {
-  const raw = execFileSync(
-    "gh",
-    ["issue", "view", String(SCOUT_STATE_ISSUE_NUMBER), "--json", "state,title,body"],
-    {
+/** Runs `gh` in the repository and returns its standard output; tests replace it. */
+export type GhRunner = (args: readonly string[]) => string;
+
+const runGh =
+  (repoRoot: string): GhRunner =>
+  (args) =>
+    execFileSync("gh", args, {
       cwd: repoRoot,
       encoding: "utf8",
-    },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+const isNotFound = (error: unknown): boolean => {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+  return /\bHTTP 404\b|\(HTTP 404\)/.test(`${error.message}\n${stderr}`);
+};
+
+/** The text of `scout-state.json` on the state branch, or null when the branch does not exist. */
+const fetchScoutStateFile = (gh: GhRunner): string | null => {
+  let head: unknown;
+  try {
+    head = JSON.parse(gh(["api", `repos/{owner}/{repo}/git/ref/heads/${SCOUT_STATE_BRANCH}`]));
+  } catch (error) {
+    if (isNotFound(error)) {
+      return null;
+    }
+    throw error;
+  }
+  const sha = isPlainRecord(head) && isPlainRecord(head.object) ? head.object.sha : undefined;
+  if (typeof sha !== "string") {
+    throw new Error(`Branch "${SCOUT_STATE_BRANCH}" did not report a head commit.`);
+  }
+  const file: unknown = JSON.parse(
+    gh(["api", `repos/{owner}/{repo}/contents/${SCOUT_STATE_FILE}?ref=${sha}`]),
   );
-  const parsed: unknown = JSON.parse(raw);
+  if (!isPlainRecord(file) || typeof file.content !== "string") {
+    throw new Error(`${SCOUT_STATE_FILE} on branch "${SCOUT_STATE_BRANCH}" is not a file.`);
+  }
+  return Buffer.from(file.content, "base64").toString("utf8");
+};
+
+const fetchLegacyScoutStateBody = (gh: GhRunner): string => {
+  const parsed: unknown = JSON.parse(
+    gh(["issue", "view", String(SCOUT_STATE_ISSUE_NUMBER), "--json", "state,title,body"]),
+  );
   if (
     !isPlainRecord(parsed) ||
     parsed.state !== "OPEN" ||
@@ -159,18 +173,23 @@ const fetchScoutStateBody = (repoRoot: string): string => {
   return parsed.body;
 };
 
+/**
+ * The last verification record pull request the `records` run read: its cursor in
+ * `scout-state.json` on the state branch, or, only while that branch does not exist, in the
+ * legacy marker on the state issue. A cursor the scout would reject is not trusted.
+ */
+export const readLastScoutedPr = (gh: GhRunner): number | null => {
+  const stateFile = fetchScoutStateFile(gh);
+  return stateFile === null
+    ? readLegacyRecordsLastPrNumber(fetchLegacyScoutStateBody(gh))
+    : readStateFileRecordsLastPrNumber(stateFile);
+};
+
 const listTrackedVerificationRecords = (
   repoRoot: string,
   ref: string,
 ): VerificationRecordEntry[] => {
-  const tracked = execFileSync(
-    "git",
-    ["ls-tree", "-r", "--name-only", ref, "--", "verifications"],
-    {
-      cwd: repoRoot,
-      encoding: "utf8",
-    },
-  )
+  const tracked = runGit(repoRoot, ["ls-tree", "-r", "--name-only", ref, "--", "verifications"])
     .split(/\r?\n/)
     .filter(Boolean);
 
@@ -181,14 +200,14 @@ const listTrackedVerificationRecords = (
       continue;
     }
     const prNumber = Number.parseInt(match[1], 10);
-    const epochSecondsRaw = execFileSync(
-      "git",
-      ["log", "-1", "--format=%ct", ref, "--", filePath],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-      },
-    ).trim();
+    const epochSecondsRaw = runGit(repoRoot, [
+      "log",
+      "-1",
+      "--format=%ct",
+      ref,
+      "--",
+      filePath,
+    ]).trim();
     const epochSeconds = Number.parseInt(epochSecondsRaw, 10);
     if (!Number.isSafeInteger(epochSeconds) || epochSeconds <= 0) {
       continue;
@@ -206,8 +225,7 @@ const runCli = () => {
   const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
   const { pathsOnly, retentionDays, ref } = parsePruneCliArgs(process.argv.slice(2));
 
-  const issueBody = fetchScoutStateBody(repoRoot);
-  const lastScoutedPr = extractVerificationFlakesLastPr(issueBody);
+  const lastScoutedPr = readLastScoutedPr(runGh(repoRoot));
   const records = listTrackedVerificationRecords(repoRoot, ref);
   const prunable = selectPrunableVerifications({
     records,

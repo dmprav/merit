@@ -31,11 +31,13 @@ export const createTransport = (
   identity: Parameters<typeof createApplicationServices>[0]["identity"] = toolIdentity,
   sendEmail: EmailSender = async () => {},
   analytics?: Parameters<typeof createApplicationServices>[0]["analytics"],
+  aiReviewer?: Parameters<typeof createApplicationServices>[0]["aiReviewer"],
 ) => {
   const applicationServices = createApplicationServices({
     database: async (operation) => operation(db),
     identity,
     analytics,
+    aiReviewer,
     startReviewerMessage: inlineReviewerDelivery(
       reviewerMessageDelivery({
         database: async (operation) => operation(db),

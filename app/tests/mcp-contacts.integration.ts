@@ -69,7 +69,7 @@ it.for(["update", "archive", "restore"] as const)(
   },
 );
 
-it("updates a contact with last-write-wins over concurrent edits", async ({
+it("updates only the supplied contact fields after a concurrent profile edit", async ({
   db,
   commands: { invoke, createContact },
 }) => {
@@ -95,13 +95,16 @@ it("updates a contact with last-write-wins over concurrent edits", async ({
     await invoke("update_contact", {
       workspaceSlug: "alder",
       contactId,
-      details: { ...details, name: "Latest name" },
+      details: { name: "Latest name" },
     }),
-  ).toMatchObject({ status: "ok", contact: { name: "Latest name", contactRevision: 2 } });
+  ).toMatchObject({
+    status: "ok",
+    contact: { ...details, name: "Latest name", contactRevision: 2 },
+  });
 
   expect(await getContactDetails(db, actor, { workspaceSlug: "alder", contactId })).toMatchObject({
     status: "ok",
-    contact: { name: "Latest name", contactRevision: 2 },
+    contact: { ...details, name: "Latest name", contactRevision: 2 },
   });
 });
 

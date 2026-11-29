@@ -26,7 +26,14 @@ export const useTeam = ({
     draftScope,
     onClose,
     onInvite: (input) => act(() => data.invite(input), t("invitationSaved"), "invitations"),
-    onChangeMember: (input) => act(() => data.changeMember(input), t("memberSaved")),
+    onChangeMember: (input) =>
+      act(
+        () => data.changeMember(input),
+        (value) =>
+          value && typeof value === "object" && "unchanged" in value && value.unchanged === true
+            ? t("memberUnchanged")
+            : t("memberSaved"),
+      ),
   });
 
   return {
@@ -69,7 +76,7 @@ const useTeamMutations = (
 
   const act = async (
     operation: () => Promise<MutationResult>,
-    message: string,
+    message: string | ((value: unknown) => string),
     nextSection?: TeamSection,
   ) => {
     if (inFlight.current) {
@@ -89,7 +96,7 @@ const useTeamMutations = (
         }
         problem = t(`errors.${result.status}`);
       } else {
-        onCommitted(message, nextSection);
+        onCommitted(typeof message === "string" ? message : message(result.value), nextSection);
         await refresh("saved");
       }
     } catch {

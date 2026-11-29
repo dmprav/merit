@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
@@ -9,7 +9,10 @@ import type { TeamData } from "../contracts/team";
 import { OrganizationMessagesProvider } from "../messages";
 import { TeamView } from "./team-view";
 
-vi.mock("@merit/drafts", () => ({ useDrafts: vi.fn() }));
+vi.mock(import("@merit/drafts"), async (original) => ({
+  ...(await original()),
+  useDrafts: vi.fn(),
+}));
 
 const invitation = {
   requestId: "10000000-0000-4000-8000-000000000001",
@@ -18,17 +21,19 @@ const invitation = {
   role: "program_manager",
 };
 const updateInvitations = vi.fn();
-const updateAccess = vi.fn();
+const updateAccess = vi.fn<ReturnType<typeof useDrafts>["update"]>();
 let invitationReady = false;
 let accessReady = false;
+let accessDrafts: Record<string, unknown> = {};
 
 beforeEach(() => {
   invitationReady = false;
   accessReady = false;
+  accessDrafts = {};
   updateInvitations.mockClear();
   updateAccess.mockClear();
   vi.mocked(useDrafts).mockImplementation((_scope, kind) => ({
-    drafts: kind === "team-invitations" && invitationReady ? { alder: invitation } : {},
+    drafts: kind === "team-access" ? accessDrafts : invitationReady ? { alder: invitation } : {},
     ready: kind === "team-invitations" ? invitationReady : accessReady,
     status: "restoring",
     storageUnavailable: false,
@@ -50,25 +55,31 @@ const show = () => {
     refresh: vi.fn(),
     refreshAfterSave: vi.fn(),
   };
-  const page = (
+
+  const page = () => (
     <OrganizationMessagesProvider>
       <TeamView data={data} draftScope="account" />
     </OrganizationMessagesProvider>
   );
-  const view = render(page);
+
+  const view = render(page());
+
+  const refresh = () => view.rerender(page());
+
+  updateAccess.mockImplementation((update) => {
+    accessDrafts = update(accessDrafts);
+    refresh();
+  });
   return {
     data,
+    refresh,
     recover: (kind: "invitation" | "access") => {
       if (kind === "invitation") {
         invitationReady = true;
       } else {
         accessReady = true;
       }
-      view.rerender(
-        <OrganizationMessagesProvider>
-          <TeamView data={data} draftScope="account" />
-        </OrganizationMessagesProvider>,
-      );
+      refresh();
     },
   };
 };
@@ -117,3 +128,95 @@ it("opens member access as soon as its own store is ready while invitations stil
   expect(updateAccess).not.toHaveBeenCalled();
   expect(updateInvitations).not.toHaveBeenCalled();
 });
+
+it("closes member access without recreating a shared draft removed by another tab", async () => {
+  const member = teamFixture.members[1]!;
+  accessDrafts = {
+    [`alder/${member.userId}`]: {
+      value: { role: "reviewer", administration: "administrator" },
+      expectedVersion: member.version,
+      expectedMembershipId: member.membershipId,
+      expectedInvitationIds: [],
+    },
+  };
+  const user = userEvent.setup();
+  const { recover } = show();
+  recover("access");
+  await user.click(screen.getByRole("button", { name: "Actions for Morgan Lee" }));
+  await user.click(screen.getByRole("menuitem", { name: /edit access|resume/i }));
+  expect(screen.getByRole("dialog", { name: "Edit access for Morgan Lee" })).toBeVisible();
+  accessDrafts = {};
+  recover("access");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(updateAccess).not.toHaveBeenCalled();
+});
+
+it("refreshes pristine access fields with the membership version used by Save", async () => {
+  const { data, refresh, recover } = show();
+  const user = userEvent.setup();
+  recover("access");
+  await user.click(screen.getByRole("button", { name: "Actions for Morgan Lee" }));
+  await user.click(screen.getByRole("menuitem", { name: "Edit access" }));
+  const member = teamFixture.members[1]!;
+  data.team = {
+    ...teamFixture,
+    members: teamFixture.members.map((entry) =>
+      entry.userId === member.userId
+        ? { ...member, role: "reviewer", version: member.version + 1 }
+        : entry,
+    ),
+  };
+  refresh();
+  expect(screen.getByRole("button", { name: /Grant-work access/ })).toHaveTextContent("Reviewer");
+  vi.mocked(data.changeMember).mockResolvedValue({ status: "unavailable" });
+  await user.click(screen.getByRole("button", { name: "Save access" }));
+  expect(data.changeMember).toHaveBeenCalledWith(
+    expect.objectContaining({
+      role: "reviewer",
+      expectedMembershipVersion: member.version + 1,
+    }),
+  );
+});
+
+it.each([false, true])(
+  "resumes the preserved access after a failed save (later peer edit: %s)",
+  async (peerEdited) => {
+    const member = teamFixture.members[1]!;
+    const key = `alder/${member.userId}`;
+    const saved = {
+      value: { role: "reviewer", administration: "administrator" },
+      expectedVersion: member.version,
+      expectedMembershipId: member.membershipId,
+      expectedInvitationIds: [],
+    };
+    accessDrafts = { [key]: saved };
+    const user = userEvent.setup();
+    const { data, recover } = show();
+    let resolve!: (value: { status: "unavailable" }) => void;
+    const promise = new Promise<{ status: "unavailable" }>((done) => {
+      resolve = done;
+    });
+    vi.mocked(data.changeMember).mockReturnValue(promise);
+    recover("access");
+    await user.click(screen.getByRole("button", { name: "Actions for Morgan Lee" }));
+    await user.click(screen.getByRole("menuitem", { name: /edit access|resume/i }));
+    await user.click(screen.getByRole("button", { name: "Save access" }));
+    await waitFor(() => expect(data.changeMember).toHaveBeenCalledOnce());
+    accessDrafts = {};
+    recover("access");
+    const dialog = within(screen.getByRole("dialog", { name: "Edit access for Morgan Lee" }));
+    expect(dialog.getByRole("button", { name: /Grant-work access/ })).toHaveTextContent("Reviewer");
+    if (peerEdited) {
+      accessDrafts = { [key]: { ...saved, value: { ...saved.value, role: "program_manager" } } };
+      recover("access");
+    }
+    await act(async () => resolve({ status: "unavailable" }));
+    expect(dialog.getByRole("alert")).toHaveTextContent("Your entries are preserved");
+    await user.click(dialog.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Actions for Morgan Lee" }));
+    await user.click(screen.getByRole("menuitem", { name: "Resume editing access" }));
+    expect(screen.getByRole("button", { name: /Grant-work access/ })).toHaveTextContent(
+      peerEdited ? "Program manager" : "Reviewer",
+    );
+  },
+);

@@ -112,8 +112,11 @@ const IntakeSession = ({
 
     initialized.current = true;
     intake.open(section);
+    const baseline = conflict
+      ? { ...initial, content: { ...initial.content, applicant: "Neighbourhood Association" } }
+      : initial;
     intake.editor.updateDraft({
-      ...newIntakeDraft(section, initial, 1),
+      ...newIntakeDraft(section, baseline, 1),
       value: sectionValues(
         section,
         conflict

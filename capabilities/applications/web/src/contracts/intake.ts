@@ -5,7 +5,7 @@ import type {
   selectContactRequestSchema,
 } from "@merit/applications/api";
 import type { IntakeSaveError, IntakeState } from "@merit/applications/api";
-import type { ApplicationUsage, IntakeChange } from "@merit/applications/domain";
+import type { ApplicationUsage, IntakeApplication, IntakeChange } from "@merit/applications/domain";
 import type { PageSource } from "@merit/query/contracts";
 
 import type { PdfUpload } from "./pdf-upload";
@@ -24,6 +24,8 @@ export type IntakeActivity = Pick<ApplicationUsage, "hasReviews" | "hasRecommend
   outstandingReviews: number;
 };
 
+export type CurrentIntake = { application: IntakeApplication; state: IntakeState };
+
 export type IntakeData = {
   pdfUpload?: PdfUpload;
   historySource?: PageSource<IntakeState["history"][number]>;
@@ -34,7 +36,7 @@ export type IntakeData = {
   save: (change: IntakeChange, revision: number) => Promise<IntakeSaveResult>;
   selectContact?: (contactId: string | null, revision: number) => Promise<IntakeSaveResult>;
   refresh: () => Promise<void>;
-  refreshCurrent: () => Promise<void>;
+  refreshCurrent: () => Promise<CurrentIntake | void>;
 };
 
 export type ApplicationContactData = Pick<

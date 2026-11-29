@@ -4,11 +4,13 @@ import {
   useStore,
   type StandardSchemaV1,
 } from "@tanstack/react-form";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 type FormOptions<Values> = {
   /** Captured on mount. Remount the form when switching records. */
   defaultValues: Values;
+  /** Apply changes from a shared draft to the mounted editor. */
+  syncValues?: boolean;
   /** Synchronous validation; transformed output is not used as form values. */
   schema: StandardSchemaV1<Values, unknown>;
   /** Receives draft edits, for example to retain them across navigation. */
@@ -34,6 +36,7 @@ export type Submission = {
  */
 export const useForm = <Values>({
   defaultValues: initialValues,
+  syncValues = false,
   schema,
   onChange,
   onSubmit,
@@ -51,6 +54,18 @@ export const useForm = <Values>({
     listeners: { onChange: ({ formApi }) => onChange?.(formApi.state.values) },
     onSubmit: async ({ value }) => setError(await onSubmit(value)),
   });
+
+  useLayoutEffect(() => {
+    if (
+      syncValues &&
+      initialValues !== form.state.values &&
+      JSON.stringify(initialValues) !== JSON.stringify(form.state.values)
+    ) {
+      // Only the shared values changed. Keep local validation, field metadata and focus.
+      form.baseStore.setState((current) => ({ ...current, values: initialValues }));
+      void form.validate("change");
+    }
+  }, [form, initialValues, syncValues]);
 
   const issues = useStore(form.store, (state) => state.errorMap.onDynamic?.[""]);
   const submission: Submission = {

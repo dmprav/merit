@@ -1,4 +1,7 @@
+import { changedDraftFields } from "./field-sync";
+import { draftLifetime } from "./persistence";
 import type { DraftPersistence, DraftRecovery, DraftWrite, DraftWriteResult } from "./persistence";
+import { sameDraftValue } from "./same-draft-value";
 import type { DraftSnapshot, DraftStatus, DraftValues } from "./types";
 
 type Lifecycle =
@@ -23,6 +26,8 @@ export class DraftStore<T> {
     failures: new Map(),
     incompatible: new Set(),
   };
+  // Preserve explicit field edits across retries, including a return to the starting value.
+  private failedEdits = new Map<string, { previous: unknown; editedFields: Set<string> }>();
   private pending = Promise.resolve();
   private listeners = new Set<() => void>();
   private keyRevisions = new Map<string, number>();
@@ -131,7 +136,49 @@ export class DraftStore<T> {
     }
   }
 
-  update = (change: (previous: DraftValues<T>) => DraftValues<T>) => {
+  observe = (latest: DraftRecovery<T> | undefined) => {
+    if (this.lifecycle.phase !== "ready" || !this.recovery.epoch) {
+      return;
+    }
+    if (!latest || latest.epoch !== this.recovery.epoch) {
+      this.invalidate();
+      return;
+    }
+    if (this.lifecycle.pendingWrites) {
+      // The last queued write rereads storage to include updates received while input was pending.
+      return;
+    }
+    const drafts = { ...latest.drafts };
+    const tokens = new Map(latest.tokens);
+    for (const key of latest.cleanClosures ?? []) {
+      // A peer closed its pristine editor. Keep this tab’s open copy available to edit.
+      if (
+        this.snapshot.drafts[key] !== undefined &&
+        draftLifetime(this.recovery.tokens.get(key)) === draftLifetime(tokens.get(key))
+      ) {
+        drafts[key] = this.snapshot.drafts[key];
+      }
+    }
+    for (const key of this.recovery.failures.keys()) {
+      // Keep both writing and token together when the person hasn't seen the stored value.
+      drafts[key] = this.snapshot.drafts[key];
+      const seen = this.recovery.tokens.get(key);
+      if (seen === undefined) {
+        tokens.delete(key);
+      } else {
+        tokens.set(key, seen);
+      }
+    }
+    for (const key of latest.incompatible) {
+      this.recovery.failures.set(key, "unavailable");
+      drafts[key] = this.snapshot.drafts[key];
+    }
+    this.recovery.incompatible = latest.incompatible;
+    this.recovery.tokens = tokens;
+    this.publish(drafts);
+  };
+
+  update = (change: (previous: DraftValues<T>) => DraftValues<T>, cleanClose = false) => {
     if (this.isCleared()) {
       return;
     }
@@ -146,7 +193,7 @@ export class DraftStore<T> {
     }
     const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
 
-    const isModified = (key: string) => JSON.stringify(previous[key]) !== JSON.stringify(next[key]);
+    const isModified = (key: string) => !sameDraftValue(previous[key], next[key]);
 
     const modified = [...keys].filter(isModified);
 
@@ -157,7 +204,12 @@ export class DraftStore<T> {
         : this.recovery.failures.get(key) === "unavailable");
 
     const retried = [...keys].filter((key) => !isModified(key) && canRetryUnchanged(key));
-    const changes = [...modified, ...retried].map((key) => ({ key, value: next[key] }));
+    const syncFields = this.persistence.readCurrent && this.recovery.epoch;
+    const changes = [...modified, ...retried].map((key) =>
+      syncFields && this.recovery.failures.get(key) !== "conflict"
+        ? { key, value: next[key], previous: previous[key], cleanClose }
+        : { key, value: next[key] },
+    );
     if (!changes.length) {
       return;
     }
@@ -190,6 +242,7 @@ export class DraftStore<T> {
     const { failures, incompatible, tokens } = this.recovery;
     for (const change of changes) {
       failures.delete(change.key);
+      this.failedEdits.delete(change.key);
       if (change.value === undefined) {
         incompatible.delete(change.key);
       }
@@ -216,22 +269,74 @@ export class DraftStore<T> {
       );
       const result = await this.persistence.write(
         this.recovery.epoch,
-        writable.map((change) => ({ ...change, token: this.recovery.tokens.get(change.key) })),
+        writable.map((change) => this.writeWithToken(change)),
       );
       if (!this.isCleared()) {
         this.acceptWrite(writable, result);
       }
     } catch {
       if (!this.isCleared()) {
-        for (const { key } of changes) {
-          this.recovery.failures.set(key, "unavailable");
-        }
+        this.retainFailedWrites(changes);
       }
     }
-    if (this.lifecycle.phase === "ready") {
-      this.lifecycle.pendingWrites -= 1;
-      this.publish();
+    await this.finishWrite();
+  }
+
+  private writeWithToken(change: DraftWrite): DraftWrite {
+    const token = this.recovery.tokens.get(change.key);
+    if (!this.failedEdits.has(change.key)) {
+      return { ...change, token };
     }
+    const edits = this.accumulateEdits(change);
+    if (edits.previous === undefined) {
+      // An unchanged first write has no field delta. Compare its token so a collision
+      // preserves both the submitted writing in this tab and the unseen stored copy.
+      return { key: change.key, value: change.value, token };
+    }
+    return { ...change, ...edits, token };
+  }
+
+  private accumulateEdits(change: DraftWrite) {
+    const pending = this.failedEdits.get(change.key);
+    const editedFields = new Set([
+      ...(pending?.editedFields ?? []),
+      ...changedDraftFields(change.previous, change.value),
+    ]);
+    // Once the user edits a field after a failed seed, its displayed value supplies
+    // the baseline. An unchanged retry has no such evidence.
+    const previous =
+      pending && !editedFields.size ? pending.previous : (pending?.previous ?? change.previous);
+    return { previous, editedFields };
+  }
+
+  private retainFailedWrites(changes: DraftWrite[]) {
+    for (const change of changes) {
+      const { key } = change;
+      if ("previous" in change) {
+        this.failedEdits.set(key, this.accumulateEdits(change));
+      }
+      this.recovery.failures.set(key, "unavailable");
+    }
+  }
+
+  private async finishWrite() {
+    if (this.lifecycle.phase !== "ready") {
+      return;
+    }
+    this.lifecycle.pendingWrites -= 1;
+    if (!this.lifecycle.pendingWrites && this.persistence?.readCurrent) {
+      try {
+        const beforeRead = this.snapshot;
+        const latest = await this.persistence.readCurrent();
+        // A live observation or a new edit may have already published a more recent snapshot.
+        if (this.snapshot === beforeRead) {
+          this.observe(latest);
+        }
+      } catch {
+        // Persistence handles write failures; a later observation can retry this refresh.
+      }
+    }
+    this.publish();
   }
 
   resolveConflict = (key: string, choice: "keep" | "use_stored"): Promise<void> => {
@@ -270,6 +375,7 @@ export class DraftStore<T> {
         this.recovery.incompatible.add(key);
         this.recovery.failures.set(key, "unavailable");
       } else {
+        this.failedEdits.delete(key);
         this.publish({ ...this.snapshot.drafts, [key]: latest.drafts[key] });
       }
       return;
@@ -314,10 +420,7 @@ export class DraftStore<T> {
         this.pendingResolutions.delete(key);
       }
     }
-    if (this.lifecycle.phase === "ready") {
-      this.lifecycle.pendingWrites -= 1;
-      this.publish();
-    }
+    await this.finishWrite();
   }
 
   invalidate = () => {

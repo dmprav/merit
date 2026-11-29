@@ -4,11 +4,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 
 import {
-  extractVerificationFlakesLastPr,
+  type GhRunner,
   parsePruneCliArgs,
+  readLastScoutedPr,
   RETENTION_DAYS,
   selectPrunableVerifications,
 } from "./prune-verifications.ts";
+import {
+  readLegacyRecordsLastPrNumber,
+  readStateFileRecordsLastPrNumber,
+} from "./scout/state-marker.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -102,34 +107,165 @@ describe("prune-verifications", () => {
     expect(() => parsePruneCliArgs(["--paths", "extra"])).toThrow(/Unexpected argument 'extra'/);
   });
 
-  test("extracts verification-flakes.lastPrNumber and fails closed on missing or invalid markers", () => {
-    expect(extractVerificationFlakesLastPr("no marker here")).toBeNull();
-    expect(extractVerificationFlakesLastPr("<!-- merit-scout-state: {broken -->")).toBeNull();
-    expect(
-      extractVerificationFlakesLastPr(
-        '<!-- merit-scout-state: {"docs":{"lastRunAt":"2026-11-22T00:00:00Z"}} -->',
-      ),
-    ).toBeNull();
-    expect(
-      extractVerificationFlakesLastPr(
-        '<!-- merit-scout-state: {"verification-flakes":{"lastPrNumber":0}} -->',
-      ),
-    ).toBeNull();
-    expect(
-      extractVerificationFlakesLastPr(
-        '<!-- merit-scout-state: {"verification-flakes":{"lastPrNumber":-5}} -->',
-      ),
-    ).toBeNull();
-    expect(
-      extractVerificationFlakesLastPr(
-        '<!-- merit-scout-state: {"verification-flakes":{"lastPrNumber":215.5}} -->',
-      ),
-    ).toBeNull();
-    expect(
-      extractVerificationFlakesLastPr(
-        '<!-- merit-scout-state: {"verification-flakes":{"lastPrNumber":223,"lastRunAt":"2026-11-22T00:00:00Z"}} -->',
-      ),
-    ).toBe(223);
+  describe("legacy body marker", () => {
+    const marker = (state: unknown) => `<!-- merit-scout-state: ${JSON.stringify(state)} -->`;
+
+    const cursor = (lastPrNumber: unknown) => ({ lastPrNumber, lastRunAt: "2026-11-22T00:00:00Z" });
+
+    test("reads records.lastPrNumber, falling back to the old verification-flakes cursor, and fails closed", () => {
+      expect(readLegacyRecordsLastPrNumber("no marker here")).toBeNull();
+      expect(readLegacyRecordsLastPrNumber("<!-- merit-scout-state: {broken -->")).toBeNull();
+      expect(
+        readLegacyRecordsLastPrNumber(marker({ docs: { lastRunAt: "2026-11-22T00:00:00Z" } })),
+      ).toBeNull();
+      for (const lastPrNumber of [0, -5, 215.5, "223"]) {
+        expect(readLegacyRecordsLastPrNumber(marker({ records: cursor(lastPrNumber) }))).toBeNull();
+        expect(
+          readLegacyRecordsLastPrNumber(marker({ "verification-flakes": { lastPrNumber } })),
+        ).toBeNull();
+      }
+      expect(readLegacyRecordsLastPrNumber(marker({ records: cursor(240) }))).toBe(240);
+      expect(
+        readLegacyRecordsLastPrNumber(marker({ "verification-flakes": { lastPrNumber: 223 } })),
+      ).toBe(223);
+      expect(
+        readLegacyRecordsLastPrNumber(
+          marker({ records: cursor(240), "verification-flakes": { lastPrNumber: 223 } }),
+        ),
+      ).toBe(240);
+    });
+
+    test("does not trust a records cursor the scout would reject", () => {
+      // No lastRunAt or startedAt: the scout drops this cursor, so the pull request is not trusted.
+      expect(readLegacyRecordsLastPrNumber(marker({ records: { lastPrNumber: 240 } }))).toBeNull();
+      expect(
+        readLegacyRecordsLastPrNumber(
+          marker({ records: { lastPrNumber: 240 }, "verification-flakes": { lastPrNumber: 223 } }),
+        ),
+      ).toBe(223);
+    });
+  });
+
+  describe("state branch file", () => {
+    const file = (runs: unknown, version: unknown = 1) => JSON.stringify({ version, runs });
+
+    const cursor = (lastPrNumber: unknown) => ({ lastPrNumber, lastRunAt: "2026-11-22T00:00:00Z" });
+
+    test("reads records.lastPrNumber", () => {
+      expect(readStateFileRecordsLastPrNumber(file({ records: cursor(260) }))).toBe(260);
+    });
+
+    test.each([
+      ["a file that is not JSON", "{broken"],
+      ["a list", "[]"],
+      ["another version", file({ records: cursor(260) }, 2)],
+      ["no runs", JSON.stringify({ version: 1 })],
+      ["no records cursor", file({ "change-batch": cursor(1) })],
+      ["a records cursor without lastRunAt or startedAt", file({ records: { lastPrNumber: 260 } })],
+      [
+        "a records cursor with a short date",
+        file({ records: { lastPrNumber: 260, lastRunAt: "x" } }),
+      ],
+      ["a zero pull request", file({ records: cursor(0) })],
+      ["a fractional pull request", file({ records: cursor(2.5) })],
+      ["a string pull request", file({ records: cursor("260") })],
+      ["a records cursor that is not an object", file({ records: 260 })],
+      [
+        "another run's cursor that is not an object",
+        file({ records: cursor(260), "area:docs": 7 }),
+      ],
+      [
+        "another run's cursor without lastRunAt or startedAt",
+        file({ records: cursor(260), "change-batch": { lastCommitSha: "abcdef12" } }),
+      ],
+      ["a key that is not a run id", file({ records: cursor(260), docs: cursor(1) })],
+    ])("ignores %s", (_name, text) => {
+      expect(readStateFileRecordsLastPrNumber(text)).toBeNull();
+    });
+  });
+
+  describe("reading the last scouted pull request", () => {
+    const legacyBody = `<!-- merit-scout-state: ${JSON.stringify({
+      records: { lastPrNumber: 240, lastRunAt: "2026-11-22T00:00:00Z" },
+    })} -->`;
+
+    const stateFile = (runs: unknown) => JSON.stringify({ version: 1, runs });
+
+    const issueView = JSON.stringify({
+      state: "OPEN",
+      title: "chore: agent scout state",
+      body: legacyBody,
+    });
+
+    const notFound = () =>
+      Object.assign(new Error("Command failed: gh api"), { stderr: "gh: Not Found (HTTP 404)\n" });
+
+    /** A `gh` with a state branch holding `file` (or none), and the state issue's legacy body. */
+    const fakeGh = (file: string | null) => {
+      const calls: string[] = [];
+
+      const gh: GhRunner = (args) => {
+        calls.push(args.join(" "));
+        const endpoint = args.find((arg) => arg.startsWith("repos/")) ?? "";
+        if (endpoint.includes("/git/ref/heads/scout-state")) {
+          if (file === null) {
+            throw notFound();
+          }
+          return JSON.stringify({ object: { sha: "head1" } });
+        }
+        if (endpoint.includes("/contents/scout-state.json?ref=head1")) {
+          return JSON.stringify({
+            encoding: "base64",
+            content: Buffer.from(file ?? "").toString("base64"),
+          });
+        }
+        if (args[0] === "issue") {
+          return issueView;
+        }
+        throw new Error(`unexpected gh ${args.join(" ")}`);
+      };
+
+      return { gh, calls };
+    };
+
+    const cursor = { lastPrNumber: 260, lastRunAt: "2026-11-28T00:00:00Z" };
+
+    test("reads the cursor from the branch file at the branch head", () => {
+      const { gh, calls } = fakeGh(stateFile({ records: cursor }));
+      expect(readLastScoutedPr(gh)).toBe(260);
+      expect(calls.some((call) => call.startsWith("issue"))).toBe(false);
+    });
+
+    test("falls back to the legacy body marker while the branch does not exist", () => {
+      const { gh } = fakeGh(null);
+      expect(readLastScoutedPr(gh)).toBe(240);
+    });
+
+    test("ignores an invalid records cursor on the branch without falling back to the legacy body", () => {
+      const { gh, calls } = fakeGh(stateFile({ records: { lastPrNumber: 260 } }));
+      expect(readLastScoutedPr(gh)).toBeNull();
+      expect(calls.some((call) => call.startsWith("issue"))).toBe(false);
+    });
+
+    test("ignores the branch file when another run's cursor is invalid, without falling back to the legacy body", () => {
+      const { gh, calls } = fakeGh(stateFile({ records: cursor, "area:docs": 7 }));
+      expect(readLastScoutedPr(gh)).toBeNull();
+      expect(calls.some((call) => call.startsWith("issue"))).toBe(false);
+    });
+
+    test("fails closed when the branch file is corrupt", () => {
+      expect(readLastScoutedPr(fakeGh("{broken").gh)).toBeNull();
+    });
+
+    test("rethrows a failure that is not a missing branch instead of reading the legacy body", () => {
+      const gh: GhRunner = () => {
+        throw Object.assign(new Error("Command failed: gh api"), {
+          stderr: "gh: Server Error (HTTP 500)\n",
+        });
+      };
+
+      expect(() => readLastScoutedPr(gh)).toThrow(/Command failed/);
+    });
   });
 
   test("selects only scouted verification files at or past the retention cutoff, sorted numerically", () => {

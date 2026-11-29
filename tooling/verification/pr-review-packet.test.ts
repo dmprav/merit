@@ -3,7 +3,7 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   describeScreenshotCoverage,
   EMPTY_REVIEW_PACKET_NOTE,
-  extractSqlDdlDelta,
+  fitCommentBody,
   mayAffectStorybook,
   parseAddedDiffLines,
   parseNumstatZ,
@@ -11,7 +11,6 @@ import {
   renderReviewPacket,
   buildReviewPacket,
   REVIEW_PACKET_MARKER,
-  splitSqlStatements,
   summarizeDiffSize,
   summarizePaths,
   upsertReviewPacketComment,
@@ -40,99 +39,6 @@ describe("pr-review-packet", () => {
   test("keeps tabs inside numstat paths", () => {
     expect(parseNumstatZ(["1\t0\tsrc/example\tcase.test.ts", ""].join("\0"))).toEqual([
       { path: "src/example\tcase.test.ts", additions: 1, deletions: 0 },
-    ]);
-  });
-
-  test("splits SQL statements across dollar-quoted function bodies and comments", () => {
-    const sql = `
-      -- Leading comment with ; semicolon
-      CREATE FUNCTION demo() RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
-      BEGIN
-        PERFORM 1;
-        PERFORM 2;
-      END;
-      $$;
-      /* block comment; */
-      CREATE INDEX idx_demo ON public.demo (id);
-    `;
-
-    const statements = splitSqlStatements(sql);
-    expect(statements).toHaveLength(2);
-    expect(statements[0]).toContain("CREATE FUNCTION demo()");
-    expect(statements[0]).toContain("PERFORM 2;");
-    expect(statements[1]).toBe("CREATE INDEX idx_demo ON public.demo (id)");
-  });
-
-  test("extracts only net SQL DDL changes when migrations are squashed", () => {
-    const baseSql = `
-      CREATE TABLE "existing" ("id" uuid PRIMARY KEY);
-      CREATE INDEX "existing_idx" ON "existing" ("id");
-    `;
-    const headSql = `
-      CREATE TABLE "existing" ("id" uuid PRIMARY KEY);
-      CREATE INDEX "existing_idx" ON "existing" ("id");
-      CREATE INDEX "new_pending_idx" ON "existing" ("id") WHERE "id" IS NOT NULL;
-      CREATE FUNCTION merit_retry(id uuid) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS $$ SELECT true $$;
-      REVOKE ALL ON FUNCTION merit_retry(uuid) FROM PUBLIC;
-      CREATE POLICY "workspace_only" ON "existing" USING (true);
-    `;
-
-    expect(extractSqlDdlDelta(baseSql, headSql)).toEqual([
-      {
-        action: "added",
-        kind: "index",
-        summary: "CREATE INDEX new_pending_idx ON existing",
-        securityDefiner: false,
-      },
-      {
-        action: "added",
-        kind: "function",
-        summary: "CREATE FUNCTION merit_retry(id uuid)",
-        securityDefiner: true,
-      },
-      {
-        action: "added",
-        kind: "grant",
-        summary: "REVOKE ALL ON FUNCTION merit_retry(uuid) FROM PUBLIC",
-        securityDefiner: false,
-      },
-      {
-        action: "added",
-        kind: "policy",
-        summary: "CREATE POLICY workspace_only ON existing",
-        securityDefiner: false,
-      },
-    ]);
-  });
-
-  test("preserves SQL string and dollar-quoted literal whitespace and reports removed revocations", () => {
-    const baseSql = `
-      CREATE FUNCTION label() RETURNS text LANGUAGE sql AS $$ SELECT 'a  b' $$;
-      REVOKE ALL ON FUNCTION label() FROM PUBLIC;
-    `;
-    const headSql = `
-      CREATE FUNCTION label() RETURNS text LANGUAGE sql AS $$ SELECT 'a b' $$;
-    `;
-
-    expect(extractSqlDdlDelta(baseSql, headSql)).toEqual([
-      {
-        action: "added",
-        kind: "function",
-        summary: "CREATE FUNCTION label()",
-        securityDefiner: false,
-      },
-      {
-        action: "removed",
-        kind: "function",
-        summary: "CREATE FUNCTION label()",
-        securityDefiner: false,
-      },
-      {
-        action: "removed",
-        kind: "grant",
-        summary: "REVOKE ALL ON FUNCTION label() FROM PUBLIC",
-        securityDefiner: false,
-      },
     ]);
   });
 
@@ -270,7 +176,9 @@ None.
     ].map((heading) => markdown.indexOf(heading));
     expect(order.every((at) => at > -1)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(markdown).toContain("CREATE FUNCTION retry_it()` **[SECURITY DEFINER]**");
+    expect(markdown).toContain(
+      "`+` `CREATE FUNCTION retry_it() RETURNS void LANGUAGE sql SECURITY DEFINER AS …`",
+    );
     expect(markdown).toContain("### UI Touched");
     expect(markdown).toContain(
       "- **UI modules:** `capabilities/reviews/web/src/components/Banner.tsx`",
@@ -418,6 +326,110 @@ None.
     ]) {
       expect(mayAffectStorybook(path), path).toBe(false);
     }
+  });
+
+  test("keeps a trailing line comment in a migration from joining the runtime grants", () => {
+    const markdown = renderReviewPacket({
+      changedFiles: [{ status: "modified", path: "foundation/db/database/runtime-grants.sql" }],
+      numstat: [],
+      addedLines: [],
+      baseMigrationSql: "CREATE TABLE reviews (id uuid) -- end",
+      headMigrationSql: "CREATE TABLE reviews (id uuid) -- end",
+      baseRuntimeGrantsSql: "",
+      headRuntimeGrantsSql: "GRANT SELECT ON reviews TO app;",
+    });
+    expect(markdown).toContain("- `+` `GRANT SELECT ON reviews TO app`");
+  });
+
+  test("counts a grant moved from a migration into the runtime grants as no change", () => {
+    const grant = 'GRANT SELECT ON reviews TO :"runtime_role";';
+    const markdown = renderReviewPacket({
+      changedFiles: [
+        { status: "modified", path: "foundation/db/database/migrations/0000_baseline.sql" },
+        { status: "modified", path: "foundation/db/database/runtime-grants.sql" },
+      ],
+      numstat: [],
+      addedLines: [],
+      baseMigrationSql: `CREATE TABLE reviews (id uuid); ${grant}`,
+      headMigrationSql: "CREATE TABLE reviews (id uuid);",
+      baseRuntimeGrantsSql: "",
+      headRuntimeGrantsSql: grant,
+    });
+    expect(markdown).toContain("### DB & Schema Delta");
+    expect(markdown).toContain("- No net SQL DDL changes detected.");
+  });
+
+  test("reports a grant that moves past a revoke into the runtime grants", () => {
+    const grant = 'GRANT SELECT ON reviews TO :"runtime_role";';
+    const revoke = 'REVOKE SELECT ON reviews FROM :"runtime_role";';
+    const markdown = renderReviewPacket({
+      changedFiles: [
+        { status: "modified", path: "foundation/db/database/migrations/0000_baseline.sql" },
+        { status: "modified", path: "foundation/db/database/runtime-grants.sql" },
+      ],
+      numstat: [],
+      addedLines: [],
+      baseMigrationSql: `${grant} ${revoke}`,
+      headMigrationSql: revoke,
+      baseRuntimeGrantsSql: "",
+      headRuntimeGrantsSql: grant,
+    });
+    // The runtime grants apply after the migration, so the grant now outlasts the revoke.
+    expect(markdown).toContain('- `+` `GRANT SELECT ON reviews TO :"runtime_role"`');
+    expect(markdown).toContain('- `-` `GRANT SELECT ON reviews TO :"runtime_role"`');
+  });
+
+  test("trims a packet too long for a comment and closes what it left open", () => {
+    const packet = [
+      "## Review Packet",
+      "- <details><summary>x</summary>",
+      "",
+      "```sql",
+      ...Array.from({ length: 50 }, (_, index) => `line ${index}`),
+      "```",
+      "</details>",
+      "",
+    ].join("\n");
+    expect(fitCommentBody(packet, 10_000)).toBe(packet);
+    const trimmed = fitCommentBody(packet, 260);
+    expect(trimmed.length).toBeLessThanOrEqual(260);
+    expect(trimmed).toMatch(
+      /\n```\n<\/details>\n\n_The packet is \d+ characters, more than a comment holds; the Review Packet job summary has all of it\._\n$/u,
+    );
+
+    // A fence opened with four backticks inside a list item closes with the same run and indent.
+    const nested = [
+      "- <details><summary>x</summary>",
+      "",
+      "    ````sql",
+      "    ```",
+      ...Array.from({ length: 50 }, (_, index) => `    line ${index}`),
+      "    ````",
+      "",
+      "    </details>",
+    ].join("\n");
+    expect(fitCommentBody(nested, 300)).toContain("\n    ````\n</details>\n");
+
+    // A `</details>` inside the SQL does not count as closing the disclosure.
+    const quoted = nested.replace("    line 0", "    '</details>'");
+    expect(fitCommentBody(quoted, 300)).toContain("\n    ````\n</details>\n");
+    // Nor does one in an inline access statement's code span.
+    const inline = [
+      "- <details><summary>x</summary>",
+      "  - `+` `CREATE POLICY p ON t USING (note <> '</details>')`",
+      ...Array.from({ length: 50 }, (_, index) => `  - line ${index}`),
+      "</details>",
+    ].join("\n");
+    expect(fitCommentBody(inline, 300)).toMatch(/<\/details>\n\n_/u);
+
+    // Without a job summary that holds it all, the note says the rest is cut instead.
+    expect(fitCommentBody(packet, 260, { summaryHasAll: false })).toMatch(
+      /so the rest is cut\._\n$/u,
+    );
+    // A single line longer than the limit is cut at the limit, not kept whole.
+    expect(fitCommentBody(`## Review Packet ${"x".repeat(500)}`, 300).length).toBeLessThanOrEqual(
+      300,
+    );
   });
 
   test("names a few paths and counts many by folder", () => {

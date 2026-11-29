@@ -130,8 +130,10 @@ saves, and records that correction. Local unsaved writing follows the shared
 [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx), while
 saved preparation and working revisions are shared.
 Staff summary and applicant contact changes save directly as field-level updates without
-blocking on unrelated edits. For shared application content and working revisions, a
-conflict keeps the editor mounted with an inline banner so managers can review the latest
+blocking on unrelated edits. For shared application content and working revisions, saving combines edits to independent
+fields and retains the latest values in untouched fields. If both people changed the
+same field to different values, or a new working revision replaced the one originally
+edited, a conflict keeps the editor mounted with an inline banner so managers can review the latest
 saved values, keep their edits (incorporating untouched fields), or discard and load latest.
 If a working revision is published or discarded elsewhere before saving, the retained draft
 notice lets the author copy or discard their unsaved text.

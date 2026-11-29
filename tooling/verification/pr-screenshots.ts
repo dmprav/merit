@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -15,6 +14,7 @@ import { basename, dirname, join, posix, resolve } from "node:path";
 import { z } from "zod";
 
 import { errorMessage, normalizeRepoPath, parseCliArgs, parseWholeNumber } from "../cli.ts";
+import { runGit as runSharedGit } from "../git.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { readChangedFiles, resolvePrRange } from "./verification-record.ts";
 
@@ -280,18 +280,12 @@ export const buildScreenshotRawUrl = ({
 }): string =>
   `https://raw.githubusercontent.com/${repo}/${commitSha}/pr-${prNumber}/${encodeURIComponent(filename)}`;
 
+// Screenshot branches can hold many images, so git output may exceed Node's 1 MiB default.
 const runGit = (
   cwd: string,
   args: readonly string[],
-  extraEnv?: Readonly<Record<string, string>>,
-): string =>
-  execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
-  });
+  options: Parameters<typeof runSharedGit>[2] = {},
+) => runSharedGit(cwd, args, { maxBuffer: 32 * 1024 * 1024, ...options });
 
 const tryGit = (
   cwd: string,
@@ -299,7 +293,7 @@ const tryGit = (
   extraEnv?: Readonly<Record<string, string>>,
 ): boolean => {
   try {
-    runGit(cwd, args, extraEnv);
+    runGit(cwd, args, { env: extraEnv });
     return true;
   } catch {
     return false;
@@ -354,7 +348,9 @@ const inspectRemoteBranchSha = (
   branch: string,
   extraEnv?: Readonly<Record<string, string>>,
 ): string | null => {
-  const output = runGit(cwd, ["ls-remote", "--heads", remoteUrl, `refs/heads/${branch}`], extraEnv);
+  const output = runGit(cwd, ["ls-remote", "--heads", remoteUrl, `refs/heads/${branch}`], {
+    env: extraEnv,
+  });
   const firstLine = output
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -412,7 +408,7 @@ const checkoutRemoteBranch = (
 
   const remoteSha = inspectRemoteBranchSha(existingDir, remoteUrl, branch, authEnv);
   if (remoteSha) {
-    runGit(existingDir, ["fetch", "--depth=1", "origin", remoteSha], authEnv);
+    runGit(existingDir, ["fetch", "--depth=1", "origin", remoteSha], { env: authEnv });
     runGit(existingDir, ["checkout", "--quiet", "FETCH_HEAD"]);
   }
   return { existingDir, remoteSha, authEnv };

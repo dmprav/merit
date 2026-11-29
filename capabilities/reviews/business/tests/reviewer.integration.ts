@@ -541,6 +541,36 @@ it("rejects a response to an expired invitation", async ({ database, reviewerSce
   expect(await s.read()).toMatchObject({ assignment: { status: "invited" }, material: null });
 });
 
+it("accepts an open invitation after a resend but detects a later participation change", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  const original = (await s.read()).assignment;
+  await database.client.query(
+    "UPDATE reviewer_messages SET created_at = now() - interval '2 minutes' WHERE assignment_id = $1",
+    [s.assignmentId],
+  );
+  expect(await s.manage("resend")).toMatchObject({ status: "ok" });
+
+  const accept = () =>
+    s.service.respond(sam, {
+      assignmentId: s.assignmentId,
+      commandId: randomUUID(),
+      expectedRevision: original.revision,
+      action: "accept",
+      note: "",
+    });
+
+  expect(await accept()).toMatchObject({ status: "ok" });
+  expect(await s.respond("report_conflict", "I know the applicant")).toMatchObject({
+    status: "ok",
+  });
+  expect(await s.manage("clear_conflict", "Reviewed the relationship")).toMatchObject({
+    status: "ok",
+  });
+  expect(await accept()).toEqual({ status: "conflict" });
+});
+
 it("lets the reviewer answer an expired invitation after the manager resends it", async ({
   database,
   reviewerScenario: s,

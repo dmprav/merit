@@ -54,6 +54,13 @@ const Editable = ({
       {...props}
       draft={draft}
       onDraftChange={setDraft}
+      onLoadLatest={
+        props.onLoadLatest &&
+        ((latest) => {
+          props.onLoadLatest?.(latest);
+          setDraft(latest);
+        })
+      }
       onSave={onSave}
     />
   );
@@ -503,6 +510,7 @@ it("offers to reaffirm or discard a draft after the decision changed, and blocks
   await user.click(screen.getByRole("button", { name: "Discard & load latest" }));
   expect(onKeepDraft).toHaveBeenCalledOnce();
   expect(onLoadLatest).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText(/Reason/)).toHaveValue(twoVersions[0]!.decision.reason);
   expect(onSave).not.toHaveBeenCalled();
 });
 
@@ -568,4 +576,44 @@ it("composes the summary, action, and editor through slots with a separate close
 
   expect(screen.getByRole("button", { name: "Close decision" })).toBeVisible();
   expect(screen.getByRole("form")).toBeVisible();
+});
+
+it("keeps newer shared writing when a pending save closes the editor", async () => {
+  const user = userEvent.setup();
+  let finish!: (value: null) => void;
+  const onSave = vi.fn(
+    () =>
+      new Promise<null>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const onDraftChange = vi.fn();
+
+  const editor = (text: string) => (
+    <DecisionEditor
+      application={decisionApplication}
+      round={decisionRound}
+      versions={[]}
+      draft={{
+        outcome: "Fund",
+        amount: "250",
+        conditions: "",
+        reason: text,
+        decidedBy: "Committee",
+        decisionDate: "2026-01-18",
+        changeExplanation: "",
+      }}
+      onDraftChange={onDraftChange}
+      onSave={onSave}
+    />
+  );
+
+  const view = render(editor("Submitted text"), { wrapper: GrantmakingMessagesProvider });
+  await user.click(screen.getByRole("button", { name: /Resume editing decision/ }));
+  await user.click(screen.getByRole("button", { name: "Save decision" }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+  view.rerender(editor("More writing during the save"));
+  await act(async () => finish(null));
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  expect(onDraftChange).not.toHaveBeenCalledWith(undefined);
 });

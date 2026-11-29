@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { parseCliArgs } from "../../cli.ts";
+import { runGit } from "../../git.ts";
 import { REPO_ROOT } from "../../paths.ts";
 import { buildIcons, buildMark } from "./assets";
 import { buildDeclarations, buildLibrary } from "./bundle";
@@ -28,8 +28,7 @@ export const parseBuildArgs = (args: readonly string[]): string => {
   return path.resolve(outDir ?? path.join(here, "dist"));
 };
 
-const git = (...args: string[]) =>
-  execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+const git = (...args: string[]) => runGit(REPO_ROOT, args).trim();
 
 /** Card folders in catalog order: components, then patterns, each alphabetical. */
 const cardNames = async () => {

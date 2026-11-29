@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
@@ -20,7 +20,7 @@ import { Notice } from "@merit/ui/notice";
 import { TextField } from "@merit/ui/text-field";
 
 import type { Team, Member, Invitation } from "../contracts/team";
-import type { InviteDraft, Access } from "../controllers/editors";
+import { memberAccessValues, type InviteDraft, type Access } from "../controllers/editors";
 
 const InvitationImpact = ({ invitations }: { invitations: Invitation[] }) => {
   const { t } = useTranslation("team");
@@ -129,16 +129,11 @@ type EditFormProps = {
   onCancel: () => void;
   onDiscard: () => void;
   draft?: Access;
-  draftReset?: number;
   onChange: (value: Access) => void;
   onKeepDraft?: () => void;
   onLoadLatest?: () => void;
   conflict: boolean;
 };
-
-export const EditForm = ({ draftReset = 0, ...props }: EditFormProps) => (
-  <EditFormFields key={draftReset} {...props} />
-);
 
 const EditAccessConflictBanner = ({
   member,
@@ -176,12 +171,6 @@ const EditAccessConflictBanner = ({
   );
 };
 
-const defaultAccessValues = (member: Member, draft?: Access): Access =>
-  draft ?? {
-    administration: member.administration === "none" ? "none" : "administrator",
-    role: member.role === "committee_reader" ? "member" : member.role,
-  };
-
 const AdministrationAccessField = ({
   canChangeAdministration,
   member,
@@ -207,7 +196,7 @@ const AdministrationAccessField = ({
   );
 };
 
-const EditFormFields = ({
+export const EditForm = ({
   member,
   team,
   onSave,
@@ -218,17 +207,35 @@ const EditFormFields = ({
   onKeepDraft,
   onLoadLatest,
   conflict,
-}: Omit<EditFormProps, "draftReset">) => {
+}: EditFormProps) => {
   const { t, administrationItems, roleItems } = useAccessChoices();
   const allowed = memberActions(team.subject, member);
 
+  const [submitted, setSubmitted] = useState<Access>();
+  const currentAccess = useMemo(() => memberAccessValues(member), [member]);
   const { form, submission } = useForm<Access>({
-    defaultValues: defaultAccessValues(member, draft),
+    defaultValues: draft ?? submitted ?? currentAccess,
+    syncValues: true,
     schema: useTranslatedSchema(teamAccess),
     onChange,
-    onSubmit: onSave,
+    onSubmit: async (values) => {
+      if (conflict) {
+        return t("errors.conflict");
+      }
+      setSubmitted(values);
+      return onSave(values).finally(() => setSubmitted(undefined));
+    },
     submitErrorMessage: t("errors.unavailable"),
   });
+
+  const hadDraft = useRef(Boolean(draft));
+  useLayoutEffect(() => {
+    const cleared = hadDraft.current && !draft;
+    hadDraft.current = Boolean(draft);
+    if (cleared && !submission.isSubmitting) {
+      onCancel();
+    }
+  }, [draft, onCancel, submission.isSubmitting]);
 
   return (
     <Form

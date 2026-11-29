@@ -2,24 +2,19 @@ import { execFileSync } from "node:child_process";
 
 import { z } from "zod";
 
+import { runGit } from "../git.ts";
 import type { AgentLabel, IssueCommentRecord } from "../verification/agent-policy.ts";
 
 /** Runs `gh` with the given arguments and returns its standard output. */
 export type GhExec = (args: readonly string[]) => string;
 
-/**
- * Whose credentials `gh` uses: `ambient` keeps the environment's own `GH_TOKEN` or `gh auth` login;
- * `scout` prefers `MERIT_SCOUT_GH_TOKEN` for runners whose default token cannot write issues.
- */
-export type GhAuth = "ambient" | "scout";
-
 type ExecFile = (
   file: string,
   args: readonly string[],
-  options: { cwd: string; encoding: "utf8"; maxBuffer: number; env?: NodeJS.ProcessEnv },
+  options: { cwd: string; encoding: "utf8"; maxBuffer: number },
 ) => string;
 
-/** How a client's default `gh` runner reads the environment and spawns `gh`; tests replace both. */
+/** How a client resolves its repository from the environment and spawns `gh`; tests replace both. */
 type GhProcess = { env?: NodeJS.ProcessEnv; execFile?: ExecFile };
 
 /** Paginated REST requests ask for GitHub's largest page; `gh api --paginate` follows every page. */
@@ -28,37 +23,16 @@ const REST_PAGE_SIZE = 100;
 /** Paginated responses with long issue bodies exceed Node's 1 MiB default output buffer. */
 const GH_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 
-export const SCOUT_GH_TOKEN_ENV = "MERIT_SCOUT_GH_TOKEN";
-
-/** Prefers `MERIT_SCOUT_GH_TOKEN` over injected integration tokens (such as Cursor's `GH_TOKEN`) when running `gh`. */
-export const resolveScoutGhEnv = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
-  const scoutToken = env[SCOUT_GH_TOKEN_ENV]?.trim();
-  if (!scoutToken) {
-    return env;
-  }
-  return {
-    ...env,
-    GH_TOKEN: scoutToken,
-  };
-};
-
-/** Creates a `gh` runner in `repoRoot` with the requested credentials. */
+/** Creates a `gh` runner in `repoRoot` that uses the environment's own `GH_TOKEN` or `gh auth` login. */
 export const createGhExec = ({
   repoRoot,
-  auth,
-  env = process.env,
   execFile = execFileSync,
 }: {
   repoRoot: string;
-  auth: GhAuth;
-  env?: NodeJS.ProcessEnv;
   execFile?: ExecFile;
 }): GhExec => {
   const options = { cwd: repoRoot, encoding: "utf8", maxBuffer: GH_MAX_BUFFER_BYTES } as const;
-  if (auth === "ambient") {
-    return (args) => execFile("gh", args, options);
-  }
-  return (args) => execFile("gh", args, { ...options, env: resolveScoutGhEnv(env) });
+  return (args) => execFile("gh", args, options);
 };
 
 export type RepoIdentity = {
@@ -111,10 +85,7 @@ const parseGitHubRepoSpec = (spec: string): RepoIdentity | null => {
 };
 
 const repoFromOrigin = (repoRoot: string): RepoIdentity => {
-  const remoteUrl = execFileSync("git", ["remote", "get-url", "origin"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  }).trim();
+  const remoteUrl = runGit(repoRoot, ["remote", "get-url", "origin"]).trim();
   const parsed = parseGitHubRemote(remoteUrl);
   if (!parsed) {
     throw new Error(`Could not determine GitHub owner/repo from origin remote "${remoteUrl}".`);
@@ -338,7 +309,11 @@ type RestContext = {
   /** Fetches every page of `endpoint`, validating each page against `pageSchema`. */
   paginate: <T extends z.ZodType>(endpoint: string, pageSchema: T) => z.output<T>[];
   /** Sends `fields` as `-f` form fields to `endpoint` with the given method. */
-  send: (method: "POST" | "PATCH", endpoint: string, fields?: readonly string[]) => unknown;
+  send: (
+    method: "POST" | "PATCH" | "DELETE",
+    endpoint: string,
+    fields?: readonly string[],
+  ) => unknown;
 };
 
 const createRestContext = (resolveRepo: () => RepoIdentity, exec: GhExec): RestContext => {
@@ -525,13 +500,10 @@ type ClientOptions = GhProcess & {
   exec?: GhExec;
 };
 
-const createClientContext = (
-  { repoRoot, repo, env, execFile, exec }: ClientOptions,
-  auth: GhAuth,
-): RestContext =>
+const createClientContext = ({ repoRoot, repo, env, execFile, exec }: ClientOptions): RestContext =>
   createRestContext(
     () => repo ?? resolveRepoIdentity(repoRoot, env),
-    exec ?? createGhExec({ repoRoot, auth, env, execFile }),
+    exec ?? createGhExec({ repoRoot, execFile }),
   );
 
 /**
@@ -542,7 +514,7 @@ const createClientContext = (
 export type GitHubRestClient = ReturnType<typeof createGitHubRestClient>;
 
 export const createGitHubRestClient = (options: ClientOptions) => {
-  const context = createClientContext(options, "ambient");
+  const context = createClientContext(options);
   return {
     ...restIssueOperations(context),
     ...restPullOperations(context),
@@ -620,15 +592,11 @@ const createRestIssue = (
   return created.html_url;
 };
 
-/**
- * Reads and files issues for scout and proposal runs through the GitHub REST API, like
- * `GitHubRestClient`, but authenticated with `MERIT_SCOUT_GH_TOKEN` when it is set so they can
- * write issues where the runner's default token cannot.
- */
+/** Reads and files issues for scout and proposal runs through the GitHub REST API. */
 export type GitHubIssueClient = ReturnType<typeof createGitHubIssueClient>;
 
 export const createGitHubIssueClient = (options: ClientOptions) => {
-  const context = createClientContext(options, "scout");
+  const context = createClientContext(options);
   return {
     /** Lists every issue in `state`, optionally only those carrying `label`; never pull requests. */
     listIssues: (query: IssueListQuery): IssueListItem[] => listIssuesOnly(context, query),
@@ -643,11 +611,154 @@ export const createGitHubIssueClient = (options: ClientOptions) => {
       };
     },
 
-    editIssueBody: (number: number, body: string) => {
-      context.send("PATCH", context.endpoint(`issues/${number}`), [`body=${body}`]);
-    },
-
     createIssue: (issue: { title: string; body: string; labels: readonly string[] }): string =>
       createRestIssue(context, issue),
+  };
+};
+
+/** A GitHub branch's head commit and the files a state store reads from it. */
+export type GitHubGitDataClient = ReturnType<typeof createGitHubGitDataClient>;
+
+const restRefSchema = z.object({ object: z.object({ sha: z.string() }) });
+const restShaSchema = z.object({ sha: z.string() });
+const restCompareSchema = z.object({ status: z.string() });
+const restFileContentSchema = z.object({ content: z.string(), encoding: z.literal("base64") });
+
+/** The message and output of a failed `gh` call, where GitHub's error text appears. */
+const failureTextOf = (error: unknown): string => {
+  if (!(error instanceof Error)) {
+    return "";
+  }
+  const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+  const stdout = "stdout" in error && typeof error.stdout === "string" ? error.stdout : "";
+  return [error.message, stderr, stdout].join("\n");
+};
+
+/** The HTTP status `gh api` reports on stderr, such as `gh: Not Found (HTTP 404)`, or undefined. */
+const httpStatusOf = (error: unknown): number | undefined => {
+  const text = failureTextOf(error);
+  const status = /\(HTTP (\d{3})\)/.exec(text)?.[1] ?? /\bHTTP (\d{3})\b/.exec(text)?.[1];
+  return status === undefined ? undefined : Number(status);
+};
+
+/** Runs `request`, answering null when GitHub reports 404 and rethrowing every other failure. */
+const nullOnNotFound = <T>(request: () => T): T | null => {
+  try {
+    return request();
+  } catch (error) {
+    if (httpStatusOf(error) === 404) {
+      return null;
+    }
+    throw error;
+  }
+};
+
+/**
+ * Runs `request`, answering false only when GitHub refuses it with a 422 whose message matches
+ * `race`. GitHub also answers 422 for validation and abuse limits, and those are rethrown so a
+ * caller never mistakes them for another writer having moved the branch.
+ */
+const falseOnRace = (request: () => unknown, race: RegExp): boolean => {
+  try {
+    request();
+    return true;
+  } catch (error) {
+    if (httpStatusOf(error) === 422 && race.test(failureTextOf(error))) {
+      return false;
+    }
+    throw error;
+  }
+};
+
+/** GitHub's 422 message when a ref to create is already there. */
+const REF_EXISTS = /reference already exists/i;
+/** GitHub's 422 message when an unforced ref update would not fast-forward. */
+const NOT_FAST_FORWARD = /not a fast[ -]forward/i;
+
+const MODE_FILE = "100644";
+
+/**
+ * Reads and moves one branch through the REST Git Data API. A branch update is never forced, so
+ * GitHub accepts it only as a fast-forward of the branch's current head: the compare-and-swap that
+ * lets a writer detect that someone else committed after it read.
+ */
+export const createGitHubGitDataClient = (options: ClientOptions) => {
+  const { endpoint, api, send } = createClientContext(options);
+
+  const refEndpoint = (branch: string) => endpoint(`git/refs/heads/${branch}`);
+
+  return {
+    /** The head commit sha of `branch`, or null when the branch does not exist. */
+    getBranchHead: (branch: string): string | null => {
+      const ref = nullOnNotFound(() => api([endpoint(`git/ref/heads/${branch}`)]));
+      return ref === null ? null : restRefSchema.parse(ref).object.sha;
+    },
+
+    /** The text of `path` at `commitSha`, or null when the commit has no such file. */
+    readFileAtCommit: ({ path, commitSha }: { path: string; commitSha: string }): string | null => {
+      const file = nullOnNotFound(() => api([endpoint(`contents/${path}?ref=${commitSha}`)]));
+      return file === null
+        ? null
+        : Buffer.from(restFileContentSchema.parse(file).content, "base64").toString("utf8");
+    },
+
+    /** Commits a tree holding only `path` with `content`, on `parent` or as a root commit. */
+    createCommitWithFile: ({
+      path,
+      content,
+      message,
+      parent,
+    }: {
+      path: string;
+      content: string;
+      message: string;
+      parent: string | null;
+    }): string => {
+      const blob = restShaSchema.parse(
+        send("POST", endpoint("git/blobs"), [`content=${content}`, "encoding=utf-8"]),
+      );
+      const tree = restShaSchema.parse(
+        send("POST", endpoint("git/trees"), [
+          `tree[][path]=${path}`,
+          `tree[][mode]=${MODE_FILE}`,
+          "tree[][type]=blob",
+          `tree[][sha]=${blob.sha}`,
+        ]),
+      );
+      return restShaSchema.parse(
+        send("POST", endpoint("git/commits"), [
+          `message=${message}`,
+          `tree=${tree.sha}`,
+          ...(parent === null ? [] : [`parents[]=${parent}`]),
+        ]),
+      ).sha;
+    },
+
+    /** Whether `descendant` is `ancestor` or has it in its history, by GitHub's compare of the two. */
+    isAncestor: ({ ancestor, descendant }: { ancestor: string; descendant: string }): boolean => {
+      const { status } = restCompareSchema.parse(
+        api([endpoint(`compare/${ancestor}...${descendant}`)]),
+      );
+      return status === "identical" || status === "ahead";
+    },
+
+    /** Points a new `branch` at `commitSha`; "exists" when another writer created it first. */
+    createBranch: (branch: string, commitSha: string): "created" | "exists" =>
+      falseOnRace(
+        () => send("POST", endpoint("git/refs"), [`ref=refs/heads/${branch}`, `sha=${commitSha}`]),
+        REF_EXISTS,
+      )
+        ? "created"
+        : "exists",
+
+    /** Moves `branch` to `commitSha`, refused ("rejected") unless that is a fast-forward of its head. */
+    fastForwardBranch: (branch: string, commitSha: string): "updated" | "rejected" =>
+      falseOnRace(
+        () =>
+          api([refEndpoint(branch), "-X", "PATCH", "-f", `sha=${commitSha}`, "-F", "force=false"]),
+        NOT_FAST_FORWARD,
+      )
+        ? "updated"
+        : "rejected",
   };
 };

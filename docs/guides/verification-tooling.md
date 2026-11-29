@@ -9,13 +9,13 @@ fixtures, and coverage policy. Run commands from the repository root.
 
 Keep tooling with the responsibility it supports:
 
-| Location               | Owns                                                                                                                                                                                                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tooling/verification` | Repository checks and their regression tests; architecture policy and its resolver live together in `architecture/`.                                                                                                                                         |
-| `tooling/testing`      | The `@merit/test-support` package, with explicit database, component setup, and browser exports.                                                                                                                                                             |
-| `tooling/storybook`    | Preview configuration, story execution, browser suites grouped by behavior, and visual baselines.                                                                                                                                                            |
-| `tooling/agents`       | Maintenance CLIs (`scout.ts`, `proposal.ts`, `queue.ts`, `worktree.ts`), the REST-only GitHub clients (`github.ts`), and their unit tests; a CLI that outgrows one file keeps its modules and their tests in a folder of the same name, such as `worktree/`. |
-| `tooling/scripts`      | Repository operations such as resetting the local Compose database.                                                                                                                                                                                          |
+| Location               | Owns                                                                                                                                                                                                                                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tooling/verification` | Repository checks and their regression tests; architecture policy and its resolver live together in `architecture/`.                                                                                                                                                                                                       |
+| `tooling/testing`      | The `@merit/test-support` package, with explicit database, component setup, and browser exports.                                                                                                                                                                                                                           |
+| `tooling/storybook`    | Preview configuration, story execution, browser suites grouped by behavior, and visual baselines.                                                                                                                                                                                                                          |
+| `tooling/agents`       | Maintenance CLIs (`scout.ts` selects and records audit runs, `proposal.ts` files evidence-backed findings, `queue.ts`, `worktree.ts`), the REST-only GitHub clients (`github.ts`), and their unit tests; a CLI that outgrows one file keeps its modules and their tests in a folder of the same name, such as `worktree/`. |
+| `tooling/scripts`      | Repository operations such as resetting the local Compose database.                                                                                                                                                                                                                                                        |
 
 The root [Vite configuration](../../vite.config.ts) owns command orchestration
 and imports ordinary [lint policy](../../tooling/verification/lint.ts). Architecture
@@ -26,6 +26,8 @@ package. Shared compiler options stay in `tooling/react-compiler.ts`, and
 argument and path helpers shared by tooling CLIs stay in [`tooling/cli.ts`](../../tooling/cli.ts).
 Find the repository root with `REPO_ROOT` from [`tooling/paths.ts`](../../tooling/paths.ts)
 rather than counting `..` segments from each script.
+Run git with `runGit` from [`tooling/git.ts`](../../tooling/git.ts) rather than a private
+`execFileSync` wrapper.
 List a pull request's changed files with `readChangedFiles` and
 `resolvePrRange` from `verification/verification-record.ts`, which reports a rename's old and new
 path; CI runs it before installing dependencies and copies it with `agent-policy.ts` from the base
@@ -132,6 +134,24 @@ longer lists by folder. It lists a shared mechanism only when the change touches
 its contract, with the mechanism's summary. When it finds nothing, it posts no
 comment, but it still replaces an earlier revision's comment so stale findings do
 not remain.
+
+The packet's schema section comes from
+[`schema-delta.ts`](../../tooling/verification/schema-delta.ts), which compares
+the combined migrations and runtime grants at the base and head statement by
+statement in apply order, as a line diff does, so squashed migrations report only
+their net change, and a statement edited in place or moved past another shows as
+removed and added. It sorts statements by their opening
+words and interprets nothing else, so it can be noisy but never reports less than
+the SQL changed. Statements that change who can read, write, or run something
+(policies, row-level security, grants and revocations, roles, views and their
+security options, ownership, default privileges, enabled, disabled, or dropped
+triggers, `DO` blocks, and
+security-definer routines, shown without their bodies) are quoted as written and
+never capped; one longer than 160 characters is collapsed under its opening words
+with its original layout. Each table then gets one line counting its added and
+removed statements by kind, up to 12 tables, and every other statement is listed.
+A packet longer than a comment allows is trimmed, and the job summary keeps all
+of it.
 
 `pr-screenshots.ts select` chooses stories from the import graph in the
 `preview-stats.json` that the Storybook `build` task writes beside `index.json`.

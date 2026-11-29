@@ -72,10 +72,9 @@ type DecisionEditorProps = {
   }) => ReactNode;
   draft?: DecisionDraft;
   conflict?: DecisionConflict | null;
-  draftReset?: number;
-  onDraftChange: (draft: DecisionDraft | undefined) => void;
+  onDraftChange: (draft: DecisionDraft | undefined, cleanClose?: boolean) => void;
   onKeepDraft?: () => void;
-  onLoadLatest?: () => void;
+  onLoadLatest?: (latest: DecisionDraft) => void;
   onSave: SaveDecision;
 };
 
@@ -88,7 +87,6 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     ready = true,
     draft,
     conflict = null,
-    draftReset = 0,
     onDraftChange,
     onKeepDraft,
     onLoadLatest,
@@ -128,7 +126,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     <EditorClose
       label={t("editor.close")}
       onClose={() => void editor.close()}
-      autoFocus={!ready || !draft}
+      autoFocus={!ready || !editor.draft}
       isDisabled={editor.isSaving}
       iconOnly
     />
@@ -137,15 +135,14 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     isOpen: editor.isOpen,
     withdrawn,
     ready,
-    draft,
+    draft: editor.draft,
     conflict,
-    draftReset,
     application,
     round,
     versions,
     onDraftChange,
     onKeepDraft,
-    onLoadLatest,
+    onLoadLatest: onLoadLatest ? () => onLoadLatest(editor.initialDraft) : undefined,
     onSave: editor.save,
     close: editor.close,
   };
@@ -178,20 +175,17 @@ const renderDecisionWriting = ({
   withdrawn: boolean;
   ready: boolean;
   draft?: DecisionDraft;
-  draftReset?: number;
   closeAction: ReactNode;
 }): ReactNode => (isOpen && !withdrawn ? <DecisionWriting {...props} /> : null);
 
 const DecisionWriting = ({
   ready,
   draft,
-  draftReset = 0,
   closeAction,
   ...props
 }: Omit<DecisionFormProps, "initialDraft"> & {
   ready: boolean;
   draft?: DecisionDraft;
-  draftReset?: number;
   closeAction: ReactNode;
 }) => {
   const { t } = useTranslation("committeeDecisions");
@@ -203,7 +197,7 @@ const DecisionWriting = ({
       </DialogContent>
     );
   }
-  return <DecisionForm key={draftReset} {...props} initialDraft={draft} />;
+  return <DecisionForm {...props} initialDraft={draft} />;
 };
 
 const DecisionAction = ({
@@ -315,6 +309,7 @@ const DecisionForm = ({
 
   const { form, submission } = useForm({
     defaultValues: initialDraft,
+    syncValues: true,
     schema: useTranslatedSchema(formSchema),
     onChange: onDraftChange,
     submitErrorMessage: t("editor.saveError"),

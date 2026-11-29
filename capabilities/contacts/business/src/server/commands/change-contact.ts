@@ -8,6 +8,7 @@ import {
   type ContactCommand,
   type SaveContactResult,
 } from "../../api/commands";
+import { contactDetailsSchema } from "../../domain";
 import type { ContactGrantWork } from "../grant-work";
 import { saveContactProfile } from "../persistence/commands/contacts";
 import { lockContactProfile } from "../persistence/commands/locks";
@@ -93,11 +94,16 @@ const resolveContactTarget = (
   ) {
     return { earlyResult: { status: "conflict" } };
   }
-  const details = "details" in request ? request.details : before;
+  if (request.action === "update" && before) {
+    const { name, email, affiliation } = before;
+    const merged = contactDetailsSchema.safeParse({ name, email, affiliation, ...request.details });
+    return merged.success
+      ? { details: merged.data, archived: before.archived }
+      : { earlyResult: { status: "invalid", error: "invalid_contact" } };
+  }
+  const details = request.action === "create" ? request.details : before;
   if (!details) {
     return { earlyResult: { status: "not_found" } };
   }
-  const archived =
-    request.action === "update" ? (before?.archived ?? false) : request.action === "archive";
-  return { details, archived };
+  return { details, archived: request.action === "archive" };
 };

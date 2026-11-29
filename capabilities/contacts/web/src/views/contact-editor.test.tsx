@@ -103,10 +103,96 @@ it("saves contact updates directly without revision conflict blocking even when 
     workspaceSlug: "alder",
     contactId: "sam",
     action: "update",
-    details: { name: "Sam Taylor", email: "", affiliation: "" },
+    details: { name: "Sam Taylor" },
   });
   expect(onSaved).toHaveBeenCalledWith(saved);
   expect(setDraft).toHaveBeenLastCalledWith("alder", "sam", undefined);
+});
+
+it("restores only locally edited fields against the updated contact on reopening", async () => {
+  const baseline = { name: "Sam", email: "old@example.test", affiliation: "Alder" };
+  const contact: Contact = {
+    ...baseline,
+    id: "sam",
+    email: "current@example.test",
+    revision: 3,
+    archived: false,
+  };
+  const data: ContactsData = {
+    contacts: [contact],
+    readFailed: false,
+    save: vi.fn().mockResolvedValue({ status: "ok", contact }),
+    refresh: vi.fn(),
+    refreshCurrent: vi.fn(),
+  };
+  render(
+    <ContactEditor
+      workspaceSlug="alder"
+      contact={contact}
+      data={data}
+      draftStore={{
+        get: () => ({ id: "sam", baseline, value: { ...baseline, affiliation: "New panel" } }),
+        has: () => true,
+        set: vi.fn(),
+        unavailable: false,
+        ready: true,
+        status: "memory",
+      }}
+      onSaved={vi.fn()}
+      onClose={vi.fn()}
+      onPending={vi.fn()}
+    />,
+    { wrapper: ContactsMessagesProvider },
+  );
+  expect(screen.getByRole("textbox", { name: "Email" })).toHaveValue("current@example.test");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Save contact" }));
+  expect(data.save).toHaveBeenCalledWith({
+    workspaceSlug: "alder",
+    contactId: "sam",
+    action: "update",
+    details: { affiliation: "New panel" },
+  });
+});
+
+it("shows the current value when restoring an older draft with no field baseline", () => {
+  const contact: Contact = {
+    id: "sam",
+    name: "Sam",
+    email: "new@example.test",
+    affiliation: "Panel",
+    revision: 2,
+    archived: false,
+  };
+  render(
+    <ContactEditor
+      workspaceSlug="alder"
+      contact={contact}
+      data={{
+        contacts: [contact],
+        readFailed: false,
+        save: vi.fn(),
+        refresh: vi.fn(),
+        refreshCurrent: vi.fn(),
+      }}
+      draftStore={{
+        get: () => ({
+          id: "sam",
+          value: { name: "Sam", email: "old@example.test", affiliation: "Panel" },
+        }),
+        has: () => true,
+        set: vi.fn(),
+        unavailable: false,
+        ready: true,
+        status: "memory",
+      }}
+      onSaved={vi.fn()}
+      onClose={vi.fn()}
+      onPending={vi.fn()}
+    />,
+    { wrapper: ContactsMessagesProvider },
+  );
+  expect(screen.getByRole("textbox", { name: "Email" })).toHaveValue("old@example.test");
+  expect(screen.getByText("new@example.test")).toBeVisible();
 });
 
 it("shows RetainedDraftNotice with copy/discard when the contact disappears before saving", async () => {

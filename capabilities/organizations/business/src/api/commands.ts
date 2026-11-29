@@ -62,4 +62,5 @@ export type MemberChange = {
   membershipId: string;
   membershipVersion: number | null;
   removed: boolean;
+  unchanged?: true;
 };

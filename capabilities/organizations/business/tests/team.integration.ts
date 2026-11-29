@@ -793,6 +793,36 @@ describe("organization team", () => {
     expect(member?.version).toBe(request.expectedMembershipVersion + 1);
   });
 
+  it("acknowledges an already-applied access change without repeating its effects", async () => {
+    await join("manager");
+    const request = {
+      ...(await memberRequest("manager")),
+      administration: "none" as const,
+      role: "reviewer" as const,
+    };
+
+    const change = () => service().changeMember({ userId: "owner" }, request);
+
+    expect(await change()).toMatchObject({ status: "ok" });
+    const before = await team();
+    const events = (await database.client.query("SELECT * FROM audit_events ORDER BY id")).rows;
+
+    expect(await change()).toMatchObject({
+      status: "ok",
+      value: { membershipVersion: request.expectedMembershipVersion + 1, unchanged: true },
+    });
+    expect(await team()).toEqual(before);
+    expect((await database.client.query("SELECT * FROM audit_events ORDER BY id")).rows).toEqual(
+      events,
+    );
+    expect(
+      await service().changeMember(
+        { userId: "owner" },
+        { ...request, expectedMembershipVersion: request.expectedMembershipVersion + 2 },
+      ),
+    ).toEqual({ status: "conflict" });
+  });
+
   it("revokes invitations an administrator issued when they are demoted", async () => {
     await join("admin", "administrator");
     const link = await invite("colleague", "none", "program_manager", "admin");
@@ -832,6 +862,12 @@ describe("organization team", () => {
     expect(await service().removeMember({ userId: "owner" }, old)).toEqual({
       status: "conflict",
     });
+    expect(
+      await service().changeMember(
+        { userId: "owner" },
+        { ...old, administration: "none", role: "program_manager" },
+      ),
+    ).toEqual({ status: "conflict" });
     expect((await team("manager")).subject.administration).toBe("none");
   });
 

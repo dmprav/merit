@@ -52,7 +52,7 @@ const localRecovery = (page: Page) =>
   );
 
 test(
-  "local draft recovery survives closing a tab and protects simultaneous writing",
+  "local draft recovery survives a closed tab and synchronizes two open recommendation editors",
   { tag: "@cross-browser" },
   async ({ page }) => {
     await openDemoApplication(page, "Workshop Saturdays", true);
@@ -60,6 +60,8 @@ test(
     const editName = /^(Edit|Resume editing) recommendation for Workshop Saturdays$/;
     const writing = "Recover this writing after closing the tab.";
     await page.getByRole("button", { name: editName }).click();
+    await page.getByRole("button", { name: /Recommendation$/ }).click();
+    await page.getByRole("option", { name: "Fund", exact: true }).click();
     await page.getByRole("textbox", { name: "Reasoning", exact: true }).fill(writing);
     await expect.poll(() => localRecovery(page)).toContain(writing);
 
@@ -81,20 +83,29 @@ test(
       writing,
     );
 
-    await reopened
-      .getByRole("textbox", { name: "Reasoning", exact: true })
-      .fill("First tab's saved draft.");
-    await expect.poll(() => localRecovery(reopened)).toContain("First tab's saved draft.");
-    await concurrent
-      .getByRole("textbox", { name: "Reasoning", exact: true })
-      .fill("Second tab's retained writing.");
-    await expect(concurrent.getByText(/Another tab changed a saved draft/)).toBeVisible();
-    await expect(concurrent.getByRole("textbox", { name: "Reasoning", exact: true })).toHaveValue(
-      "Second tab's retained writing.",
-    );
-    await concurrent.getByRole("button", { name: "Discard changes", exact: true }).click();
+    const otherReason = concurrent.getByRole("textbox", { name: "Reasoning", exact: true });
+    const firstReason = reopened.getByRole("textbox", { name: "Reasoning", exact: true });
+
+    const amount = (tab: Page) => tab.getByLabel("Proposed allocation");
+
+    await Promise.all([
+      firstReason.fill("Shared recommendation reasoning."),
+      amount(concurrent).fill("12000"),
+    ]);
+    await expect(otherReason).toHaveValue("Shared recommendation reasoning.");
+    await expect(amount(reopened)).toHaveValue(/^12000(?:\.00)?$/);
     await expect(concurrent.getByText(/Another tab changed a saved draft/)).toHaveCount(0);
-    await expect.poll(() => localRecovery(concurrent)).toContain("First tab's saved draft.");
+
+    await otherReason.fill("Updated from the second tab.");
+    await expect(firstReason).toHaveValue("Updated from the second tab.");
+    await concurrent.getByRole("button", { name: "Save recommendation", exact: true }).click();
+    await expect(
+      concurrent.getByText("Updated from the second tab.", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(firstReason).toHaveCount(0);
+    await expect
+      .poll(() => localRecovery(concurrent))
+      .not.toContain("Updated from the second tab.");
     await checkPage(concurrent);
     await concurrent.close();
     await reopened.close();
@@ -616,6 +627,38 @@ test("recommendation amount rejects invalid native clipboard content without rep
 
   await expect(allocation).toHaveValue("22000.00");
   await expect(page.getByText("Amount unchanged. Use up to two decimal places.")).toBeVisible();
+});
+
+test("demo shows a prepared AI review and explains why a new one cannot be run", async ({
+  page,
+}, testInfo) => {
+  await openDemoApplication(page, "Neighbour Table", true);
+  const section = page.getByRole("region", { name: "AI review", exact: true });
+
+  await expect(
+    section.getByText(
+      "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",
+    ),
+  ).toBeVisible();
+  await expect(section.getByRole("button", { name: /^Run/ })).toHaveCount(0);
+
+  await section.getByRole("button", { name: /Merit AI/ }).click();
+  const review = page.getByRole("region", { name: "AI review details" });
+
+  await expect(review.getByRole("heading", { name: "AI review", exact: true })).toBeFocused();
+  await expect(review.getByText("Prepared example", { exact: true })).toBeVisible();
+  await expect(
+    review.getByText(
+      "AI review. Merit AI's interpretation of the application material, not an assessment by a reviewer.",
+    ),
+  ).toBeVisible();
+  await expect(review.getByRole("heading", { name: "Questions for the applicant" })).toBeVisible();
+  await expect(review.locator("blockquote").first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("ai-review.png") });
+  await checkPage(page);
+
+  await review.getByRole("button", { name: "Back to assessments" }).click();
+  await expect(section.getByRole("button", { name: /Merit AI/ })).toBeFocused();
 });
 
 test("saving announces success with a compact, centred confirmation and restores focus", async ({
@@ -1662,3 +1705,50 @@ test("demo visitors have independent saved work and reset replaces only the curr
     await otherContext.close();
   }
 });
+
+for (const action of ["Save recommendation", "Discard changes"] as const) {
+  test(`retains both recommendation copies when recovery fails and the user chooses ${action}`, async ({
+    page,
+  }) => {
+    await openDemoApplication(page, "Workshop Saturdays", true);
+    const edit = /^(Edit|Resume editing) recommendation for Workshop Saturdays$/;
+    const peerWriting = "Writing from the first tab.";
+    const localWriting = "Writing entered during the outage.";
+    await page.getByRole("button", { name: edit }).click();
+    await page.getByRole("textbox", { name: "Reasoning" }).fill(peerWriting);
+    await expect.poll(() => localRecovery(page)).toContain(peerWriting);
+
+    const local = await page.context().newPage();
+    await local.addInitScript(() => {
+      // oxlint-disable-next-line typescript/unbound-method -- The wrapper forwards the original store receiver with call.
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (key) {
+        if (this.name === "scopes" && !sessionStorage.getItem("restore-storage")) {
+          throw new DOMException("Simulated unavailable storage", "UnknownError");
+        }
+        return get.call(this, key);
+      };
+    });
+    await local.goto(page.url());
+    await expect(
+      local.getByText(/Draft recovery is unavailable in this browser/).first(),
+    ).toBeVisible();
+    await local.getByRole("button", { name: edit }).click();
+    const text = local.getByRole("textbox", { name: "Reasoning" });
+    await text.fill("Editing");
+    await local.evaluate(() => sessionStorage.setItem("restore-storage", "yes"));
+    await text.fill(localWriting);
+    await expect(local.getByText(/Your edits remain here. Save or discard/)).toBeVisible();
+    await expect(text).toHaveValue(localWriting);
+    await expect(page.getByRole("textbox", { name: "Reasoning" })).toHaveValue(peerWriting);
+
+    await local.getByRole("button", { name: action, exact: true }).click();
+    if (action === "Save recommendation") {
+      await expect(local.getByText(localWriting, { exact: true }).first()).toBeVisible();
+    }
+    await local.getByRole("button", { name: /Resume editing recommendation/ }).click();
+    await expect(text).toHaveValue(peerWriting);
+    await expect.poll(() => localRecovery(page)).toContain(peerWriting);
+    await local.close();
+  });
+}

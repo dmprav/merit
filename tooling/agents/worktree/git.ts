@@ -1,6 +1,6 @@
-import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 
+import { runGit } from "../../git.ts";
 import { canonicalPath } from "./paths.ts";
 
 export type ExecGit = (cwd: string, args: readonly string[]) => string;
@@ -13,8 +13,7 @@ export type GitWorktreeEntry = {
   prunable?: boolean;
 };
 
-export const defaultExecGit: ExecGit = (cwd, args) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+export const defaultExecGit: ExecGit = (cwd, args) => runGit(cwd, args);
 
 const splitPorcelain = (output: string): string[] =>
   output.includes("\0") ? output.split("\0") : output.split(/\r?\n/);

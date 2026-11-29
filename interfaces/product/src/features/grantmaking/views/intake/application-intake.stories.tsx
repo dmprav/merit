@@ -226,16 +226,21 @@ export const ReconcileApplicationDetails: Story = {
     await userEvent.click(
       await canvas.findByRole("button", { name: "Continue editing application details" }),
     );
-    const conflictForm = within(canvas.getByRole("form", { name: "Edit application details" }));
-    await expect(conflictForm.getByRole("textbox", { name: "Requested amount" })).toHaveValue(
+    const resumed = within(canvas.getByRole("form", { name: "Edit application details" }));
+    await expect(resumed.getByRole("textbox", { name: "Requested amount" })).toHaveValue(
       "28500.50",
     );
-    await expect(conflictForm.getByRole("alert")).toHaveTextContent(
-      "This application changed while you were editing",
+    await expect(resumed.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(resumed.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(
+        canvas.queryByRole("form", { name: "Edit application details" }),
+      ).not.toBeInTheDocument(),
     );
-    // The changed field shows its saved value in place.
-    await expect(conflictForm.getByText("€24,000")).toBeVisible();
-    await expect(conflictForm.queryByRole("button", { name: "View latest" })).toBeNull();
+
+    const panel = within(canvas.getByRole("complementary", { name: "Application workspace" }));
+    await expect(panel.getByText("€28,500.50")).toBeVisible();
+    await expect(canvas.getByText(/We also provide transport\./)).toBeVisible();
   },
 };
 
