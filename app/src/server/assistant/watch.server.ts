@@ -111,23 +111,25 @@ export const watchAssistant = async <Snapshot extends Head>(
   const event = (name: string, data: unknown) =>
     encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
 
+  const written = function* (events: WatchEvent[]) {
+    for (const item of events) {
+      yield event(item.name, item.data);
+    }
+  };
+
   const changes = async function* () {
     let snapshot: Snapshot | null = initial;
     let revision = -1;
     try {
       while (!signal.aborted && snapshot) {
         const shown = published(snapshot, revision);
-        for (const item of shown.events) {
-          yield event(item.name, item.data);
-        }
+        yield* written(shown.events);
         revision = shown.revision;
         if (!shown.running) {
           return;
         }
         const next = await followHead(read, signal, started, revision);
-        for (const item of next.events) {
-          yield event(item.name, item.data);
-        }
+        yield* written(next.events);
         if (next.stop) {
           return;
         }
