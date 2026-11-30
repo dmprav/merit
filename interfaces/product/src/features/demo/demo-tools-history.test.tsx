@@ -38,6 +38,7 @@ it("closes the demo guide on browser Back", async () => {
       <WorkspaceNavigationContext value={{ workspaces: [workspace], canAdminister: false }}>
         <DemoGuidance>
           <DemoTools workspace={workspace} />
+          <main id="main" tabIndex={-1} />
         </DemoGuidance>
       </WorkspaceNavigationContext>
     </QueryClientProvider>,
@@ -51,4 +52,5 @@ it("closes the demo guide on browser Back", async () => {
 
   await waitFor(() => expect(router.state.location.pathname).toBe("/app/demo-example/rounds"));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
 });
