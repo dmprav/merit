@@ -151,6 +151,43 @@ export const parseNumstatZ = (raw: string): NumstatEntry[] => {
   return entries;
 };
 
+const SIMPLE_ESCAPES: Record<string, number> = {
+  a: 7,
+  b: 8,
+  f: 12,
+  n: 10,
+  r: 13,
+  t: 9,
+  v: 11,
+  '"': 34,
+  "\\": 92,
+};
+
+/** Decodes the path of a `+++ ` header: strips git's trailing tab and C-quoting (octal bytes are UTF-8). */
+const decodeDiffHeaderPath = (raw: string): string => {
+  if (!raw.startsWith('"')) {
+    return raw.replace(/\t$/u, "");
+  }
+  const body = raw.replace(/\t$/u, "").slice(1, -1);
+  const bytes: number[] = [];
+  const encoder = new TextEncoder();
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index] ?? "";
+    const octal = /^[0-7]{3}/u.exec(body.slice(index + 1, index + 4));
+    const simple = SIMPLE_ESCAPES[body[index + 1] ?? ""];
+    if (char !== "\\") {
+      bytes.push(...encoder.encode(char));
+    } else if (octal) {
+      bytes.push(Number.parseInt(octal[0], 8));
+      index += 3;
+    } else if (simple !== undefined) {
+      bytes.push(simple);
+      index += 1;
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+};
+
 /** Parses unified diff output (`git diff -U0`) into added lines with file and line numbers. */
 export const parseAddedDiffLines = (unifiedDiff: string): AddedDiffLine[] => {
   const results: AddedDiffLine[] = [];
@@ -158,8 +195,13 @@ export const parseAddedDiffLines = (unifiedDiff: string): AddedDiffLine[] => {
   let currentLine = 0;
 
   for (const rawLine of unifiedDiff.split(/\r?\n/)) {
-    if (rawLine.startsWith("+++ b/")) {
-      currentPath = normalizeRepoPath(rawLine.slice("+++ b/".length));
+    if (rawLine.startsWith("diff --git ")) {
+      currentPath = "";
+      continue;
+    }
+    if (rawLine.startsWith("+++ b/") || rawLine.startsWith('+++ "b/')) {
+      const decoded = decodeDiffHeaderPath(rawLine.slice("+++ ".length));
+      currentPath = normalizeRepoPath(decoded.slice("b/".length));
       continue;
     }
     if (rawLine.startsWith("+++ /dev/null")) {
@@ -219,7 +261,8 @@ const SUPPRESSION_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
 // A diff line can contain a quoted example of a directive, including in a lint regression fixture.
 const QUOTED_STRING = /(["'`])(?:\\.|(?!\1)[^\\])*\1/gu;
 
-const TEST_WEAKENING_PATTERN = /\b(?:it|test|describe)\.(?:skip|only|todo|fixme)\s*\(/u;
+const TEST_WEAKENING_PATTERN =
+  /\b(?:it|test|describe)(?:\.\w+)*\.(?:skip|only|todo|fixme)(?:\.each)?\s*[(`[]/u;
 
 const extractDependencyChanges = (addedLines: readonly AddedDiffLine[]): string[] => {
   const found = new Set<string>();
