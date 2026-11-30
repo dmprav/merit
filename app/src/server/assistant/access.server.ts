@@ -8,6 +8,7 @@ import type { AssistantModel } from "./openai.server";
 import {
   conversationState,
   publicState,
+  recordReceipt,
   type ConversationState,
   type DeliveryTicket,
 } from "./state";
@@ -62,15 +63,12 @@ export type Stored = NonNullable<Awaited<ReturnType<Store["read"]>>>;
 
 export type TurnDependencies = {
   store: Pick<Store, "getConsent" | "create" | "list" | "read" | "save" | "runLocked" | "remove">;
-  /**
-   * `signal` aborts the model request of a slow tool that runs outside any transaction; it
-   * has no effect on a catalog made for a transaction.
-   */
+  /** Capture workflow notifications until after the conversation transaction commits. */
   catalog: (
     actor: Actor,
     workspace: string,
     tx?: Database,
-    signal?: AbortSignal,
+    afterCommit?: (notify: () => Promise<unknown>) => void,
   ) => AssistantRuntimeCatalog;
   model: AssistantModel;
 };
@@ -88,6 +86,35 @@ export const view = ({ state, ...row }: Stored) => ({
 
 export const change = (state: ConversationState, status: Stored["status"]) => ({ state, status });
 
+/** Record each accepted review under its owner's permissions, including a save that won the stop race. */
+export const settleReviewActions = async (
+  state: ConversationState,
+  tools: AssistantRuntimeCatalog,
+  cancel: boolean,
+) => {
+  for (const action of state.groups.flatMap((group) => group.actions)) {
+    if (action.status !== "reviewing") {
+      continue;
+    }
+    const outcome = await tools.reviewOutcome(action.preview, cancel);
+    if (!outcome || outcome.result.status === "pending") {
+      throw new Error("Could not settle the stopped review.");
+    }
+    if (outcome.result.status === "ok") {
+      recordReceipt(state, action.preview.name, action.preview.input, outcome, action.id);
+      action.result = outcome.result;
+      action.status = "succeeded";
+    } else {
+      action.status = "stopped";
+    }
+  }
+};
+
+const observeStoppedReviews = async (state: ConversationState, tools: AssistantRuntimeCatalog) => {
+  await settleReviewActions(state, tools, false);
+  return change(state, "stopped");
+};
+
 export const conversationAccess = (
   deps: TurnDependencies,
   actor: Actor,
@@ -96,10 +123,10 @@ export const conversationAccess = (
 ) => {
   const { store } = deps;
 
-  const catalog = (db?: Database, signal?: AbortSignal) =>
-    deps.catalog(actor, workspace, db, signal);
+  const catalog = (db?: Database, afterCommit?: (notify: () => Promise<unknown>) => void) =>
+    deps.catalog(actor, workspace, db, afterCommit);
 
-  const read = async () => {
+  const readAuthorized = async () => {
     const row = await store.read(actor, workspace, id);
     if (!row || row.status === "unavailable") {
       return null;
@@ -120,7 +147,9 @@ export const conversationAccess = (
       state: ConversationState,
       tools: AssistantRuntimeCatalog,
     ) => Promise<ReturnType<typeof change>> | ReturnType<typeof change>,
+    intent?: "stop",
   ) => {
+    const notifications: Array<() => Promise<unknown>> = [];
     const result = await store.runLocked(
       actor,
       workspace,
@@ -128,14 +157,41 @@ export const conversationAccess = (
       row.revision,
       async (db, current) => {
         const state = conversationState.parse(current.state);
-        const tools = transactionalCatalog(db, catalog);
+        const tools = transactionalCatalog(db, (tx) =>
+          catalog(tx, (notify) => notifications.push(notify)),
+        );
         if (current.status === "unavailable" || !(await tools.permits(state.dependencies))) {
           return change(state, "unavailable");
         }
         return update(state, tools);
       },
+      intent,
     );
+    if (result) {
+      await Promise.all(notifications.map((notify) => notify()));
+    }
     return result?.status === "unavailable" ? null : result;
+  };
+
+  const read = async () => {
+    for (;;) {
+      const row = await readAuthorized();
+      if (row?.status !== "stopped") {
+        return row;
+      }
+      const state = conversationState.parse(row.state);
+      if (
+        !state.groups.some((group) => group.actions.some((action) => action.status === "reviewing"))
+      ) {
+        return row;
+      }
+      // Consent withdrawal stops private chats and runs together. Only the chat's owner can
+      // attach the terminal receipt. Another reader may have done so since this read.
+      const settled = await locked(row, observeStoppedReviews, "stop");
+      if (settled) {
+        return settled;
+      }
+    }
   };
 
   return { read, locked, catalog, consent: () => store.getConsent(actor, workspace) };

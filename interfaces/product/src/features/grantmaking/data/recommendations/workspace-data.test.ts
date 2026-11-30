@@ -45,6 +45,8 @@ const page = {
   status: "ok" as const,
   ...encodeApplicationDetail({ round, application }),
   recommendationVersion: 3,
+  activeAiReviewRuns: [],
+  latestReviewOutcome: null,
   aiReviews: [],
   aiReviewAvailability: "available" as const,
   aiReviewProvider: null,

@@ -995,9 +995,9 @@ const SavingApplication = ({
       application={application}
       aiReviewData={aiReviewDataFixture({
         reviews,
-        run: async () => {
+        run: async (runId) => {
           server.push(saved);
-          return { status: "ok", review: saved };
+          return { status: "ok", run: { runId, state: "saved", review: saved } };
         },
         refresh: async () => setReviews([...server]),
       })}

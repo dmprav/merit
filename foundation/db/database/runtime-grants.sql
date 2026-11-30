@@ -29,3 +29,8 @@ GRANT EXECUTE ON FUNCTION public.merit_retry_reviewer_message(uuid) TO :"runtime
 GRANT EXECUTE ON FUNCTION public.merit_workspace_running_assistant_conversations() TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_pending_invitation_dispatches(integer, text) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_acknowledge_invitation_dispatch(text, text) TO :"runtime_role";
+GRANT SELECT, INSERT ON ai_review_runs TO :"runtime_role";
+GRANT UPDATE (state) ON ai_review_runs TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_pending_ai_review_runs(text,uuid,int) TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_ai_review_run_address(text,uuid) TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_workspace_active_ai_review_runs() TO :"runtime_role";

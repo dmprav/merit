@@ -1,0 +1,151 @@
+import { lockApplicationCase } from "@merit/applications/locks";
+import { decodeProvenanceColumns, type Actor } from "@merit/auth";
+import type { DatabaseRunner } from "@merit/db";
+import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
+
+import type { AiReviewRunWork } from "../../api/commands/ai-reviews";
+import {
+  lockRun,
+  readPinnedRunBasis,
+  reviewRunAddress,
+  transitionRun,
+} from "../persistence/ai-review-runs";
+import { askProvider, runAvailability, saveRun, type AiReviewDependencies } from "./ai-reviews";
+
+/** Commit the one allowed claim before any external side effect. */
+const claimRun = async (database: DatabaseRunner, work: AiReviewRunWork) => {
+  const address = await database((db) => reviewRunAddress(db, work));
+  if (!address) {
+    return;
+  }
+  const request = { ...address, runId: work.runId };
+  return database((db) =>
+    writeWorkspace(db, address.userId, address.workspaceSlug, async (tx) => {
+      const access = await lockApplicationCase(tx, address.userId, request);
+      if (access?.organizationId !== work.organizationId) {
+        return;
+      }
+      const run = await transitionRun(tx, work, ["queued"], "running");
+      if (!run) {
+        return;
+      }
+      const actor: Actor = {
+        userId: run.userId,
+        provenance: decodeProvenanceColumns(run.provenanceInterface, run.provenanceClientId),
+      };
+      return { actor, request };
+    }),
+  );
+};
+
+/** Starting the request shares a lock with revocation. Return the promise inside the handoff
+ * so that the transaction commits before the worker waits for the provider's response. */
+const sendClaimedRun = (
+  database: DatabaseRunner,
+  work: AiReviewRunWork,
+  claim: NonNullable<Awaited<ReturnType<typeof claimRun>>>,
+  reviewer: AiReviewDependencies["reviewer"],
+) =>
+  database((db) =>
+    writeWorkspace(db, claim.actor.userId, claim.request.workspaceSlug, async (tx) => {
+      const access = await lockApplicationCase(tx, claim.actor.userId, claim.request);
+      if (access?.organizationId !== work.organizationId) {
+        return;
+      }
+      const run = await lockRun(tx, work);
+      if (run?.state !== "running") {
+        return;
+      }
+      if (
+        !reviewer ||
+        reviewer.provider !== run.provider ||
+        reviewer.model !== run.model ||
+        (await runAvailability(tx, access, true)) !== "available"
+      ) {
+        await transitionRun(tx, work, ["running"], "failed");
+        return;
+      }
+      const basis = await readPinnedRunBasis(tx, run);
+      if (!basis || reviewer.signal?.aborted) {
+        await transitionRun(tx, work, ["running"], "failed");
+        return;
+      }
+      return { basis, reviewer, response: askProvider(reviewer, basis) };
+    }),
+  );
+
+export const executeAiReviewRun = async (
+  database: DatabaseRunner,
+  work: AiReviewRunWork,
+  deps: AiReviewDependencies,
+) => {
+  const claim = await claimRun(database, work);
+  if (!claim) {
+    return;
+  }
+  const sent = await sendClaimedRun(database, work, claim, deps.reviewer);
+  if (!sent) {
+    return;
+  }
+  const { actor, request } = claim;
+  const { basis, reviewer } = sent;
+  const output = await sent.response;
+  await database((db) =>
+    writeObservedWorkspace(db, actor, request, deps.onSaved, async (tx, changed) => {
+      const access = await lockApplicationCase(tx, actor.userId, request);
+      if (!access || access.organizationId !== work.organizationId) {
+        return;
+      }
+      const run = await lockRun(tx, work);
+      if (run?.state !== "running") {
+        return;
+      }
+      if (
+        !output ||
+        reviewer.signal?.aborted ||
+        (await runAvailability(tx, access, true)) !== "available"
+      ) {
+        await transitionRun(
+          tx,
+          work,
+          ["running"],
+          reviewer.signal?.aborted ? "unconfirmed" : "failed",
+        );
+        return;
+      }
+      const saved = await saveRun(tx, { actor, request }, { access, reviewer }, basis, output);
+      if (!saved || "stopped" in saved) {
+        await transitionRun(tx, work, ["running"], saved ? "unconfirmed" : "failed");
+        return;
+      }
+      await transitionRun(tx, work, ["running"], "saved");
+      if (saved.created) {
+        changed(work.organizationId, access.organizationKind, {
+          applicationId: request.publicId,
+          prior: saved.prior,
+        });
+      }
+    }),
+  );
+};
+
+/** Called only after the executing activity has failed or expired. A stale worker that later
+ * returns cannot commit its response once this transition wins the application lock. */
+export const settleInterruptedAiReviewRun = async (
+  database: DatabaseRunner,
+  work: AiReviewRunWork,
+) => {
+  const address = await database((db) => reviewRunAddress(db, work));
+  if (!address) {
+    return;
+  }
+  await database((db) =>
+    writeWorkspace(db, address.userId, address.workspaceSlug, async (tx) => {
+      const access = await lockApplicationCase(tx, address.userId, address);
+      if (access?.organizationId === work.organizationId) {
+        await transitionRun(tx, work, ["queued"], "failed");
+        await transitionRun(tx, work, ["running"], "unconfirmed");
+      }
+    }),
+  );
+};

@@ -18,8 +18,8 @@ Set `OPENAI_API_KEY` on the server and set `MERIT_AI_MODEL` to a model available
 to that account that supports function calling through Chat Completions. Restart
 the app server and the worker. Keep the [worker process](../../app/src/worker/main.ts) running
 beside the server to process queued work: each conversation with work to do runs as a Temporal
-workflow, `assistant-conversation:<id>`, and each worker process runs its turns, at most four at once; a second worker process adds its own four, and
-there is no shared cap. A
+workflow, `assistant-conversation:<id>`. Each worker process has four slots shared by
+conversation turns and AI review execution. A
 `start`, `approve`, `decline`, `retry`, or `watch` of a running conversation wakes that workflow. A
 wake lost between commit and Temporal is recovered on the next reconciliation sweep, which runs
 hourly by default and wakes every running conversation. The worker reads `OPENAI_API_KEY` and
@@ -33,7 +33,7 @@ and frees its slot within about ten seconds instead of at the provider timeout.
 
 An approved reviewer invitation uses the same `reviewer-message:<id>` workflow as the manager's
 own invitation. The conversation action stays `delivering`, and each step only asks where the
-message stands without waiting for it, so a slow email never holds one of the four turn slots.
+message stands without waiting for it, so a slow email never holds one of the four AI activity slots.
 It records `succeeded` or `failed` once the message settles, up to about fifteen minutes after
 the first send fails. A message already recorded as failed is never sent again behind the
 assistant's own `retry` action, which resets that message to pending in its own transaction before
@@ -49,18 +49,17 @@ times in a row records the delivery as failed, and the action can be retried; on
 resets that count. Withdrawing consent stops every running conversation in the
 workspace the way Stop does, in the administrator's own change, and reports their
 ids so only an authorized administrator can cancel the work in flight. A later
-opt-in does not resume those turns. A delivery already handed to email, or a
-slow-tool claim, is still settled after consent returns; nothing new is sent to
-the provider. A retry of an invitation that has since
+opt-in does not resume those turns. An email already handed to delivery is settled after consent returns. A stopped
+conversation can read the outcome of an accepted review as soon as its owner reopens it. A retry of an invitation that has since
 expired or been revoked revives nothing; the action reports it as unavailable.
 
 In each workspace, read `settings` to show the configured provider and model to
 an organization administrator or owner. Send `set_consent` with `enabled: true`
 after opt-in. Set it to false to turn off provider access for that workspace.
-Turning consent off stops in-flight conversation turns and blocks new turns and new
-[AI reviews](#run-ai-reviews). A conversation waiting for approval stays waiting.
-Saved conversations and AI reviews stay readable, because the material was shared
-while consent was on. The product has no consent settings
+Turning consent off stops in-flight conversation turns, cancels outstanding
+[AI review runs](#run-ai-reviews), and blocks new turns and reviews. A conversation
+waiting for approval stays waiting. Saved conversations and reviews stay readable.
+The product has no consent settings
 screen yet, so `set_consent` is how an owner or administrator changes it.
 The public demo panel continues to use recorded conversations.
 
@@ -96,66 +95,20 @@ material and the round's criteria to the provider", and "Saves a new AI review".
 Results of `read_ai_reviews` are cited with the evidence kind `ai_review`, never
 as application material. Reviewer members do not receive either tool.
 
-### Slow tools run outside the conversation lock
+### Observe an approved review
 
-An approved `run_ai_review` can take about two minutes, so the assistant does not
-run it inside the conversation's locked transaction, as it does every other tool.
-A tool declares a slow external call in the MCP publication table
-(`slow: true`), and an approved action of it goes through three steps:
+A new preview assigns a run ID and binds the application and criteria versions the
+person sees. Approval records the decision and returns. A later assistant step accepts
+the review run under the preview’s ID. The reviews worker
+starts the provider request while workspace consent and the run are locked, releases
+the locks before waiting for the reply, and records the outcome. The conversation
+observes the same run through later steps.
+A terminal saved run gives the action its review and evidence receipt.
 
-1. **Claim.** A short lock records `executing` on the action, a claim that lapses
-   after the provider timeout plus a margin. A worker leaves another worker's live
-   claim alone.
-2. **Execute.** With no conversation lock and no surrounding transaction, the tool
-   runs its own short transactions around the provider call. The conversation
-   stays readable, and other writes to the application commit.
-3. **Apply.** A short lock records the outcome if the claim still stands, reports it
-   for this action alone, continues independent actions and stops dependent ones.
-
-Stop aborts the provider request, through the workflow that cancels the worker's
-step. The run checks that it has not been stopped after the provider answers and
-again inside the save transaction, after it has the application lock and immediately
-before it inserts the review, so a provider that answers after Stop, or a save that
-waited for the lock while Stop arrived, saves nothing and the action shows as
-stopped. Stop is recorded at once but reaches the running worker asynchronously: a
-save whose last check ran before the cancellation arrived may still commit. Then the
-review remains and the action shows as succeeded, so it offers no retry. The approved material is
-what is sent: the preview binds the application and criteria versions it showed, and a
-run that finds either changed sends nothing and reports the action as stale, with a
-fresh preview to approve. A claim that lapses without an outcome, because the
-worker died or the run timed out, first looks for a review saved under the action's
-run identity. If one exists the action is recorded as succeeded with it and nothing
-is asked of the provider. A stopped action whose claim lapses is settled the same
-way: a review under its run identity makes it succeeded, and without one it stays
-stopped. Otherwise a running action is reported as a failed action and never run
-again automatically. Its retry asks for a fresh approval and never repeats an action
-that succeeded.
-
-Recovery looks for the saved run under the application's case lock, as saving does, and
-reads only that run. Both orders of a stopped action's claim settling and its review
-committing end the same way: if the review exists the action is succeeded, even when its
-claim was settled first, as stopped or as failed on expiry while its retry was still on offer. Background reconciliation also wakes a stopped
-conversation whose stopped action still holds a claim, so a claim that lapses after the
-workflow gave up (for example during a database outage) is still settled by looking for
-the review; the provider is never run again.
-
-A model reply must cite the evidence its request carried. A receipt recorded while the
-model worked, such as a stopped review's outcome, is not demanded of a reply that could
-not cite it; the reply is appended after that receipt, which stays.
-
-Each approved `run_ai_review` carries a run identity (`runId`) that the server
-assigns when it previews a new run; the model does not choose it. It is not hidden
-from the model: the identity of an earlier action can appear in later model history.
-Retrying the action
-repeats the identity. If the review had committed before the claim lapsed, because
-the worker died after saving and before recording the outcome, the approved retry
-returns that review without calling the provider, and exactly one review exists.
-
-Two authorized requests that carry the same run identity at the same time can both
-reach the provider before either saves: the check for a saved run happens before the
-call, and the save is where the identity is enforced. The unique constraint keeps one
-saved review and both requests answer with it, but the application material may have
-been sent to the provider twice. Do not start the same run twice at once.
+Stop cancels outstanding review work. If saving won the race, the assistant reports
+the saved review. Closing a watch detaches its reader and leaves the run observable.
+A provider failure or an unconfirmed provider outcome requires a new decision to
+send material. Retrying that work requires a fresh preview and run ID.
 
 ## Use the endpoint
 

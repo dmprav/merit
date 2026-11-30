@@ -47,54 +47,43 @@ Each run sends application material to a provider and takes up to about two
 minutes, so a person chooses when it happens. Nothing runs automatically on intake
 or revision. Freshness tells the manager when a saved review no longer matches the
 application, and **Run again** is available whenever a run is: the workspace has
-consented, a provider is configured, the application is not withdrawn, and the
+consented, a provider is configured, the round is ongoing, the application is not withdrawn, and the
 workspace is not the public demo. Automatic runs, and any rate
 limit or quota, are follow-ups to consider after use shows whether they are needed.
 
-The model call happens outside any database transaction or row lock. Permission,
-consent and withdrawal are checked before the call and again when saving. The
-result is saved against the application and criteria versions read before the
-call, even if the application changed meanwhile, so freshness then reports the
-change. Two runs started together both save. Saved reviews are immutable. They are removed only
-with their application, when an application still in preparation is deleted (AI review is
-not human review activity, so it does not make the application in use), or with their
-workspace.
+## Why a run is durable
 
-Every run has an identity, unique within the workspace and stored with the review,
-so a retry of one run never saves a second review. A run whose identity is already
-saved for the same application returns that review without calling the provider or
-checking consent, the way a retried assessment returns the one already recorded. The
-same identity for another application is refused as not found, and two duplicates
-that finish together save one review, decided by the unique identity. The web
-generates an identity per click and reuses it only to retry that submission; MCP
-callers may send one and otherwise get a new one; the assistant assigns one to the
-action it previews, so a retry after a lost outcome finds the saved review.
+A request can end well before a provider answers. Acceptance creates a workspace-scoped
+run in PostgreSQL, pins the application and criteria versions, and records the actor and
+interface. Every caller chooses its run ID before submitting. Submitting the same ID for
+the same application finds that run. Distinct IDs can produce independent reviews.
 
-The assistant keeps the same rule. An approved `run_ai_review` is a slow tool, so
-the assistant claims the action under a short lock, runs it with no conversation
-lock or transaction, and applies the outcome under another short lock, instead of
-executing inside the conversation's transaction as it does for other writes.
-[Decision 0015](0015-merit-ai-assistant.md) still owns approval, Stop, partial
-failure and retry. Stop aborts the provider request, and the run checks for it after
-the provider answers and again inside the save, immediately before the insert, so a
-Stop the worker has observed saves nothing. Stop reaches the worker asynchronously: a
-save whose last check ran before the cancellation arrived may still commit, and then
-the review stays and the action is reported as succeeded. The approved action
-binds the application and criteria versions it showed, and the run refuses with
-`conflict` when either has changed. A claim that lapses first looks for a review
-saved under the action's run identity and records it, for a stopped action too;
-only without one is a running action
-reported as a failed action, never run again automatically. If that run's review
-commits afterwards, the stopped or failed action is recorded as succeeded, unless its retry
-was taken up first. See
-[slow tools](../guides/merit-ai.md#slow-tools-run-outside-the-conversation-lock).
+Temporal dispatch and reconciliation use the accepted run's identity. The worker commits
+its claim, then rechecks permission, workspace consent, round closure, application
+withdrawal and run status under the same locks used to change them. It starts the provider request while
+it holds those locks and releases them before awaiting the reply. It checks again
+before saving. If the application or criteria change meanwhile, the saved review refers
+to the accepted versions and its freshness reflects the change. Saving the immutable
+review and finishing the run commit together.
+
+If an executing activity expires before it claims a run, settlement marks the run failed
+and prevents a late claim. An interruption after the claim can leave the provider outcome
+unknown. The run reports that uncertainty so a person can decide whether to send the
+material again.
+
+Web, MCP and the assistant can observe an accepted run after disconnection. Explicit
+cancellation races with saving in PostgreSQL. A committed review wins, otherwise
+cancellation prevents a later save. The worker receives a signal to abort outstanding
+provider work. Assistant approval binds the versions the manager saw and the action
+observes the same run as the other interfaces. See
+[assistant review execution](../guides/merit-ai.md#observe-an-approved-review).
 
 ## Consent and availability
 
 Merit AI shares the workspace consent of the
 [Merit AI assistant](0015-merit-ai-assistant.md): an organization owner or
 administrator turns it on before Merit sends material to the provider. Turning it
-off blocks new runs only. Saved reviews stay readable, because the material was
+off blocks new runs and cancels outstanding ones. Restoring consent permits new submissions. Saved reviews stay readable, because the material was
 already shared under consent and the record belongs to the workspace. A run also
 needs a configured provider, and a withdrawn application is not reviewed. Public
 demo workspaces make no provider calls; each example application carries one

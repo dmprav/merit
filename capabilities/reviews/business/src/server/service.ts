@@ -2,6 +2,7 @@ import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 
+import type { AiReviewRunWork } from "../api/commands/ai-reviews";
 import {
   reviewerAddressSchema,
   reviewerListInput,
@@ -9,7 +10,7 @@ import {
   type ReviewerService,
 } from "../api/reviewer";
 import type { ReviewService } from "../api/service";
-import { recoverAiReviewRun, runAiReview, type AiReviewDependencies } from "./commands/ai-reviews";
+import { acceptAiReviewRun, cancelAiReviewRun } from "./commands/ai-review-runs";
 import {
   inviteReviewer,
   manageReviewer,
@@ -22,6 +23,7 @@ import {
   type ReviewerDeliveryDependencies,
 } from "./commands/reviewer-delivery";
 import { saveApplicationReview } from "./commands/reviews";
+import { getAiReviewRun } from "./queries/ai-review-runs";
 import { readApplicationAiReviews } from "./queries/ai-reviews";
 import {
   listReviewerAssignments,
@@ -137,15 +139,18 @@ export const createReviewerService = (dependencies: ReviewerDependencies): Revie
 export const createReviewService = ({
   database,
   reviewer,
-  onAiReviewSaved,
+  startReviewWork,
+  stopReviewWork,
 }: Dependencies & {
-  reviewer?: AiReviewDependencies["reviewer"];
-  onAiReviewSaved?: WorkspaceChangeObserver;
+  startReviewWork?: (work: AiReviewRunWork) => Promise<unknown>;
+  stopReviewWork?: (work: AiReviewRunWork) => Promise<unknown>;
+  reviewer?: NonNullable<ReviewService["aiReviewProvider"]>;
 }): ReviewService => ({
   saveReview: (actor, input) => database((db) => saveApplicationReview(db, actor, input)),
-  runAiReview: (actor, input) =>
-    runAiReview(database, actor, input, { reviewer, onSaved: onAiReviewSaved }),
-  readAiReviewRun: (actor, input) => database((db) => recoverAiReviewRun(db, actor, input)),
+  startAiReviewRun: (actor, input) =>
+    acceptAiReviewRun(database, actor, input, reviewer, startReviewWork),
+  getAiReviewRun: (actor, input) => getAiReviewRun(database, actor, input),
+  cancelAiReviewRun: (actor, input) => cancelAiReviewRun(database, actor, input, stopReviewWork),
   readAiReviews: (actor, input) => database((db) => readApplicationAiReviews(db, actor, input)),
   aiReviewProvider: reviewer ? { provider: reviewer.provider, model: reviewer.model } : null,
 });

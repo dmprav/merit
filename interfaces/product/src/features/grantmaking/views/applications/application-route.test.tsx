@@ -35,7 +35,7 @@ import {
   readWorkspaceApplications,
 } from "../../data/server/funding-round.functions";
 import { saveRecommendation } from "../../data/server/recommendations/recommendations.functions";
-import { runAiReview } from "../../data/server/reviews/ai-reviews.functions";
+import { startAiReviewRun } from "../../data/server/reviews/ai-reviews.functions";
 
 const selectedApplication = () =>
   makeApplication({
@@ -133,6 +133,8 @@ const applicationData = () => {
     status: "ok" as const,
     ...encodeApplicationDetail({ round, application }),
     recommendationVersion: 0,
+    activeAiReviewRuns: [],
+    latestReviewOutcome: null,
     aiReviews: [],
     aiReviewAvailability: "available" as const,
     aiReviewProvider: null,
@@ -147,7 +149,11 @@ vi.mock("../../data/server/funding-round.functions", () => ({
   readFundingApplicationPage: vi.fn(),
   readWorkspaceApplications: vi.fn(),
 }));
-vi.mock("../../data/server/reviews/ai-reviews.functions", () => ({ runAiReview: vi.fn() }));
+vi.mock("../../data/server/reviews/ai-reviews.functions", () => ({
+  startAiReviewRun: vi.fn(),
+  getAiReviewRun: vi.fn(),
+  cancelAiReviewRun: vi.fn(),
+}));
 vi.mock("../../data/server/reviews/reviewer.functions", () => ({
   applicationReviewers: vi.fn(async () => ({ status: "ok", value: [] })),
   inviteReviewer: vi.fn(async () => ({ status: "invalid" })),
@@ -714,9 +720,9 @@ it("runs an AI review from the page and shows it once the page reloads", async (
     aiReviews: saved ? [aiReviewFixture()] : [],
     aiReviewProvider: { provider: "OpenAI", model: "gpt-5.1" },
   }));
-  vi.mocked(runAiReview).mockImplementation(async () => {
+  vi.mocked(startAiReviewRun).mockImplementation(async ({ data: { runId } }) => {
     saved = true;
-    return { status: "ok", review: aiReviewFixture() };
+    return { status: "ok", run: { runId, state: "saved", review: aiReviewFixture() } };
   });
   const { user } = await renderApplication();
   const pane = within(screen.getByRole("complementary", { name: "Application workspace" }));
@@ -725,8 +731,8 @@ it("runs an AI review from the page and shows it once the page reloads", async (
   await user.click(pane.getByRole("button", { name: "Run AI review" }));
 
   expect(await pane.findByRole("button", { name: /Merit AI/ })).toBeVisible();
-  expect(runAiReview).toHaveBeenCalledOnce();
-  const input = vi.mocked(runAiReview).mock.calls[0]?.[0].data;
+  expect(startAiReviewRun).toHaveBeenCalledOnce();
+  const input = vi.mocked(startAiReviewRun).mock.calls[0]?.[0].data;
   expect(input).toMatchObject({ workspaceSlug: "alder", publicId: "b8q3w5j7c2df" });
   expect(input?.runId).toMatch(/^[0-9a-f-]{36}$/);
   expect(await screen.findByText("AI review saved")).toBeVisible();

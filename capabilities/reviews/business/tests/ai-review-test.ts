@@ -6,11 +6,12 @@ import { assert, vi } from "vite-plus/test";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
 import { noApplicationWork } from "@merit/applications/testing";
+import type { Actor } from "@merit/auth";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
 import { fromMinorUnits } from "@merit/money";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import type { AiReviewer, AiReviewerRequest } from "@merit/reviews/domain";
-import { runAiReview } from "@merit/reviews/server";
+import { createReviewService, executeAiReviewRun } from "@merit/reviews/server";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { createFundingRound, editFundingRound } from "@merit/rounds/server";
 
@@ -137,10 +138,10 @@ export const aiReviewTest = reviewerTest.extend(
       const runtime = <T>(operation: (db: NodePgDatabase) => Promise<T>) =>
         withDatabase(runtimeUrl, operation);
 
-      const run = (
+      const run = async (
         reviewer: AiReviewer | undefined,
         options: {
-          as?: Parameters<typeof runAiReview>[1];
+          as?: Actor;
           onSaved?: () => void;
           runId?: string;
           publicId?: string;
@@ -148,25 +149,45 @@ export const aiReviewTest = reviewerTest.extend(
           /** The versions a caller showed a person before asking for the run. */
           expected?: { applicationVersion?: number; criteriaVersion?: number };
         } = {},
-      ) =>
-        runAiReview(
-          options.runner ?? runtime,
-          options.as ?? actor,
-          {
-            ...address,
-            publicId: options.publicId ?? address.publicId,
-            runId: options.runId ?? randomUUID(),
-            expectedApplicationVersion: version(
-              materialVersionSchema,
-              options.expected?.applicationVersion,
-            ),
-            expectedCriteriaVersion: version(
-              criteriaVersionSchema,
-              options.expected?.criteriaVersion,
-            ),
-          },
-          { reviewer, onSaved: options.onSaved },
-        );
+      ) => {
+        const database = options.runner ?? runtime;
+        const as = options.as ?? actor;
+        const request = {
+          ...address,
+          publicId: options.publicId ?? address.publicId,
+          runId: options.runId ?? randomUUID(),
+          expectedApplicationVersion: version(
+            materialVersionSchema,
+            options.expected?.applicationVersion,
+          ),
+          expectedCriteriaVersion: version(
+            criteriaVersionSchema,
+            options.expected?.criteriaVersion,
+          ),
+        };
+        // Drive the same acceptance, worker and observation as the deployed feature.
+        const service = createReviewService({
+          database,
+          reviewer,
+          startReviewWork: (work) =>
+            executeAiReviewRun(database, work, { reviewer, onSaved: options.onSaved }),
+        });
+        const accepted = await service.startAiReviewRun(as, request);
+        if (accepted.status !== "ok") {
+          return accepted;
+        }
+        const current = await service.getAiReviewRun(as, {
+          workspaceSlug,
+          publicId: request.publicId,
+          runId: request.runId,
+        });
+        if (current.status !== "ok") {
+          return current;
+        }
+        return current.run.state === "saved"
+          ? { status: "ok" as const, review: current.run.review }
+          : { status: current.run.state };
+      };
 
       const rows = async () =>
         Number(

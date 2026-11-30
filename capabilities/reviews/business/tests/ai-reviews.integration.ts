@@ -7,10 +7,17 @@ import { assert, expect, vi } from "vite-plus/test";
 import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
 import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
-import type { DatabaseRunner } from "@merit/db";
+import type { Database, DatabaseRunner } from "@merit/db";
+import { createAssistantStore } from "@merit/organizations/server/assistant";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
-import { readApplicationAiReviews } from "@merit/reviews/server";
+import {
+  createReviewService,
+  executeAiReviewRun,
+  listPendingAiReviewRuns,
+  settleInterruptedAiReviewRun,
+  readApplicationAiReviews,
+} from "@merit/reviews/server";
 import { applicationReviewWork } from "@merit/reviews/server/integrations";
 
 import {
@@ -21,6 +28,33 @@ import {
   stub,
   validReply,
 } from "./ai-review-test";
+
+const gate = () => {
+  let resolve = () => {};
+
+  const promise = new Promise<void>((ready) => {
+    resolve = ready;
+  });
+  return { resolve, promise };
+};
+
+/** Report a worker that exits before the checkpoint, and bound a worker stuck reaching it. */
+const waitForCheckpoint = async (entered: Promise<void>, running: Promise<unknown>) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      entered,
+      running.then(() => {
+        throw new Error("Worker finished before the expected checkpoint");
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Worker did not reach the checkpoint")), 5000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 it("saves a verified run with its basis, provenance, audit event and analytics outcome", async ({
   db,
@@ -235,7 +269,7 @@ it.for([
   expect(onSaved).not.toHaveBeenCalled();
 });
 
-it("works outside any transaction, saves simultaneous runs, and keeps the basis it read", async ({
+it("waits outside any transaction, saves simultaneous runs, and keeps the basis it read", async ({
   db,
   aiReviewSetup,
   database,
@@ -248,7 +282,6 @@ it("works outside any transaction, saves simultaneous runs, and keeps the basis 
   const bothArrived = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const idle: number[] = [];
   const probe: { failure?: unknown } = {};
 
   const observe = async () => {
@@ -256,7 +289,7 @@ it("works outside any transaction, saves simultaneous runs, and keeps the basis 
       `SELECT count(*) FROM pg_stat_activity
        WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'`,
     );
-    idle.push(Number(open.rows[0]?.count));
+    expect(Number(open.rows[0]?.count)).toBe(0);
     await database.client.query(
       "SELECT id FROM application_cases WHERE id = $1 FOR UPDATE NOWAIT",
       [address.publicId],
@@ -268,7 +301,7 @@ it("works outside any transaction, saves simultaneous runs, and keeps the basis 
     arrived += 1;
     if (arrived === 2) {
       try {
-        await observe();
+        await vi.waitFor(observe, { timeout: 5000 });
       } catch (error) {
         // Reported after the runs end; a failed probe must not leave the other run waiting.
         probe.failure = error;
@@ -285,7 +318,6 @@ it("works outside any transaction, saves simultaneous runs, and keeps the basis 
   ]);
   expect(probe.failure).toBeUndefined();
   expect(results.map(({ status }) => status)).toEqual(["ok", "ok"]);
-  expect(idle).toEqual([0]);
   expect(await rows()).toBe(2);
 
   // An application revised during a run is saved against the version the run read.
@@ -353,29 +385,54 @@ it("judges a new run by the freshness of the latest earlier run, however many ca
   expect(prior()).toEqual(["none", "current", "current", "outdated", "current"]);
 });
 
-it("holds no database connection while the provider works", async ({ aiReviewSetup }) => {
+it("holds the workspace lock at provider handoff and releases the connection before the reply", async ({
+  aiReviewSetup,
+}) => {
   const { runtime, run, rows } = await aiReviewSetup();
-  let checkedOut = 0;
-  const checkouts: number[] = [];
+  let connection: Database | undefined;
+  let heldAtHandoff = false;
+  const probed = gate();
+  const finish = gate();
 
-  const counting: DatabaseRunner = async (operation) => {
-    checkedOut += 1;
+  const observeCheckout: DatabaseRunner = async (operation) => {
     try {
-      return await runtime(operation);
+      return await runtime((db) => {
+        connection = db;
+        return operation(db);
+      });
     } finally {
-      checkedOut -= 1;
+      connection = undefined;
     }
   };
 
   const { reviewer } = stub(async (request) => {
-    checkouts.push(checkedOut);
+    // Enqueue the probe on the sender's connection at dispatch. PostgreSQL records the
+    // row locker in xmax. A probe outside the transaction cannot see that XID as its own.
+    try {
+      const lock = await connection
+        ?.execute<{ held: boolean }>(
+          sql`SELECT xmax = pg_current_xact_id_if_assigned()::xid AS held
+              FROM organizations WHERE id = 'alder'`,
+        )
+        .execute();
+      heldAtHandoff = lock?.rows[0]?.held === true;
+    } finally {
+      probed.resolve();
+    }
+    await finish.promise;
     return validReply(request);
   });
 
-  expect((await run(reviewer, { runner: counting })).status).toBe("ok");
-  // The reviewer was asked once, with no checkout held, and both transactions ran around it.
-  expect(checkouts).toEqual([0]);
-  expect(checkedOut).toBe(0);
+  const result = run(reviewer, { runner: observeCheckout });
+  try {
+    await waitForCheckpoint(probed.promise, result);
+    expect(heldAtHandoff).toBe(true);
+    await vi.waitFor(() => expect(connection).toBeUndefined());
+  } finally {
+    finish.resolve();
+    await result;
+  }
+  expect((await result).status).toBe("ok");
   expect(await rows()).toBe(1);
 });
 
@@ -419,7 +476,7 @@ it.for([
     expect(result).toEqual(
       outcome === "not_found"
         ? { status: "not_found" }
-        : { status: "not_available", availability: outcome },
+        : { status: outcome === "consent_required" ? "cancelled" : "failed" },
     );
     expect(change).toBeTruthy();
     expect(await rows()).toBe(0);
@@ -476,39 +533,50 @@ it("refuses a run identity that belongs to another application", async ({ db, ai
   expect(await rows()).toBe(1);
 });
 
-it("saves one review when two runs with the same identity finish together", async ({
+it("claims a repeated submission once, discovers it across clients, and returns one saved review", async ({
   aiReviewSetup,
   database,
 }) => {
-  const { run, rows } = await aiReviewSetup();
-  const runId = randomUUID();
-  let arrived = 0;
-
-  let release = () => {};
-
-  const bothArrived = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  // Neither run has saved when the other asks the provider, so only the unique identity decides.
-  const together = async (request: AiReviewerRequest) => {
-    arrived += 1;
-    if (arrived === 2) {
-      release();
-    }
-    await bothArrived;
+  const { address, runtime, rows } = await aiReviewSetup();
+  const request = { ...address, runId: randomUUID() };
+  const work = { organizationId: "alder", runId: request.runId };
+  const entered = gate();
+  const finish = gate();
+  const { reviewer, calls } = stub(async (request) => {
+    entered.resolve();
+    await finish.promise;
     return validReply(request);
-  };
-
+  });
+  const service = createReviewService({ database: runtime, reviewer });
+  const accepted = { status: "ok", run: { runId: request.runId, state: "queued" } };
+  expect(
+    await Promise.all([
+      service.startAiReviewRun(actor, request),
+      service.startAiReviewRun(actor, request),
+    ]),
+  ).toEqual([accepted, accepted]);
+  expect(await runtime((db) => listPendingAiReviewRuns(db))).toEqual([work]);
   const onSaved = vi.fn();
-
-  const results = await Promise.all([
-    run(stub(together).reviewer, { runId, onSaved }),
-    run(stub(together).reviewer, { runId, onSaved }),
-  ]);
-
-  assert(results[0].status === "ok" && results[1].status === "ok");
-  expect(results[0].review.id).toBe(results[1].review.id);
+  const active = executeAiReviewRun(runtime, work, { reviewer, onSaved });
+  try {
+    await waitForCheckpoint(entered.promise, active);
+    const running = { runId: request.runId, state: "running" };
+    expect(await service.startAiReviewRun(actor, request)).toEqual({ status: "ok", run: running });
+    const duplicate = stub();
+    await executeAiReviewRun(runtime, work, { reviewer: duplicate.reviewer, onSaved });
+    expect(duplicate.calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+  } finally {
+    finish.resolve();
+    await active;
+  }
+  const saved = await service.getAiReviewRun(actor, request);
+  expect(saved).toMatchObject({
+    status: "ok",
+    run: { runId: request.runId, state: "saved", review: { applicationVersion: 1 } },
+  });
+  expect(await service.cancelAiReviewRun(actor, request)).toEqual(saved);
+  expect(await service.startAiReviewRun(actor, request)).toEqual(saved);
   expect(await rows()).toBe(1);
   expect(onSaved).toHaveBeenCalledOnce();
   expect(await recordedEvents(database.client, "action = 'ai_review.recorded'")).toHaveLength(1);
@@ -531,6 +599,7 @@ it("keeps AI reviews away from reviewer members in every read and run", async ({
   // Even a runtime connection scoped to her own workspace membership reads no AI review rows,
   // from the review or from any table that holds its content.
   const tables = [
+    "ai_review_runs",
     "ai_reviews",
     "ai_review_sections",
     "ai_review_items",
@@ -835,45 +904,103 @@ it("refuses a run whose application changed after it was shown, once the applica
   expect(await rows()).toBe(0);
 });
 
-it("returns the review a concurrent run with the same identity saved when this run's provider fails", async ({
+it.for(["queued", "running"] as const)(
+  "fences an expired activity while the run is %s and before its provider handoff",
+  async (interruptAt, { aiReviewSetup }) => {
+    const { address, runtime, rows } = await aiReviewSetup();
+    const work = { organizationId: "alder", runId: randomUUID() };
+    const request = { ...address, runId: work.runId };
+    const { reviewer, calls } = stub();
+    const service = createReviewService({ database: runtime, reviewer });
+    await service.startAiReviewRun(actor, request);
+    let interrupted = false;
+
+    const interrupt: DatabaseRunner = async (operation) => {
+      const result = await runtime(operation);
+      const observed = await service.getAiReviewRun(actor, request);
+      if (!interrupted && observed.status === "ok" && observed.run.state === interruptAt) {
+        interrupted = true;
+        await settleInterruptedAiReviewRun(runtime, work);
+      }
+      return result;
+    };
+
+    await executeAiReviewRun(interrupt, work, { reviewer });
+    await executeAiReviewRun(runtime, work, { reviewer });
+    expect(interrupted).toBe(true);
+    expect(calls).toHaveLength(0);
+    expect(await rows()).toBe(0);
+    expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+      run: { state: interruptAt === "queued" ? "failed" : "unconfirmed" },
+    });
+  },
+);
+
+it("withholds the pinned material when consent is revoked after claim and before handoff", async ({
   aiReviewSetup,
+  database,
 }) => {
-  const { run, rows } = await aiReviewSetup();
-  const runId = randomUUID();
-
-  let finishOther = () => {};
-
-  const otherSaved = new Promise<void>((resolve) => {
-    finishOther = resolve;
-  });
-
-  let enter = () => {};
-
-  const failingEntered = new Promise<void>((resolve) => {
-    enter = resolve;
-  });
-  const failing = run(
-    stub(async () => {
-      enter();
-      await otherSaved;
-      throw new Error("The provider timed out.");
-    }).reviewer,
-    { runId },
+  const { address, runtime } = await aiReviewSetup();
+  const work = { organizationId: "alder", runId: randomUUID() };
+  const request = { ...address, runId: work.runId };
+  const { reviewer, calls } = stub();
+  const service = createReviewService({ database: runtime, reviewer });
+  const store = createAssistantStore(runtime);
+  await database.client.query(
+    "UPDATE memberships SET administration='administrator' WHERE user_id='dana'",
   );
+  await service.startAiReviewRun(actor, request);
 
-  // The other run starts only once the failing one is inside its provider call.
-  await failingEntered;
-  const other = await run(stub().reviewer, { runId });
-  assert(other.status === "ok");
-  finishOther();
-  const result = await failing;
+  const revokeAfterClaim: DatabaseRunner = async (operation) => {
+    const result = await runtime(operation);
+    const observed = await service.getAiReviewRun(actor, request);
+    if (observed.status === "ok" && observed.run.state === "running") {
+      await store.setConsent(actor, workspaceSlug, false);
+    }
+    return result;
+  };
 
-  assert(result.status === "ok");
-  expect(result.review.id).toBe(other.review.id);
-  expect(await rows()).toBe(1);
+  await executeAiReviewRun(revokeAfterClaim, work, { reviewer });
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "cancelled" },
+  });
+  expect(calls).toHaveLength(0);
 });
 
-it("answers not found, and keeps only the other application's review, when a run's identity was saved for another application meanwhile", async ({
+it("never resends a run after the worker lost its provider outcome, including a late answer", async ({
+  aiReviewSetup,
+}) => {
+  const { runtime, address, rows } = await aiReviewSetup();
+  const work = { organizationId: "alder", runId: randomUUID() };
+  const request = { ...address, runId: work.runId };
+  const entered = gate();
+  const finish = gate();
+  const { reviewer, calls } = stub(async (request) => {
+    entered.resolve();
+    await finish.promise;
+    return validReply(request);
+  });
+  const service = createReviewService({ database: runtime, reviewer });
+  await service.startAiReviewRun(actor, request);
+  const first = executeAiReviewRun(runtime, work, { reviewer });
+  try {
+    await waitForCheckpoint(entered.promise, first);
+    await settleInterruptedAiReviewRun(runtime, work);
+    const duplicate = stub();
+    await executeAiReviewRun(runtime, work, { reviewer: duplicate.reviewer });
+    expect(duplicate.calls).toHaveLength(0);
+    expect(await service.startAiReviewRun(actor, request)).toEqual({
+      status: "ok",
+      run: { runId: work.runId, state: "unconfirmed" },
+    });
+  } finally {
+    finish.resolve();
+    await first;
+  }
+  expect(calls).toHaveLength(1);
+  expect(await rows()).toBe(0);
+});
+it("reserves the run identity for the first application even before its provider returns", async ({
   db,
   aiReviewSetup,
   database,
@@ -912,13 +1039,15 @@ it("answers not found, and keeps only the other application's review, when a run
     { runId },
   );
   await entered;
-  // The same identity is saved for the other application while it waits.
-  assert((await run(stub().reviewer, { runId, publicId: other.publicId })).status === "ok");
+  // The other application cannot take the reserved identity.
+  expect((await run(stub().reviewer, { runId, publicId: other.publicId })).status).toBe(
+    "not_found",
+  );
   fail();
 
-  expect(await first).toEqual({ status: "not_found" });
+  expect(await first).toEqual({ status: "failed" });
   const saved = await database.client.query<{ case_id: string }>("SELECT case_id FROM ai_reviews");
-  expect(saved.rows).toEqual([{ case_id: other.publicId }]);
+  expect(saved.rows).toEqual([]);
 });
 
 it("reports a failed run when nothing was saved under its identity", async ({ aiReviewSetup }) => {
@@ -976,10 +1105,10 @@ it("answers not found, and does not return the saved run, when the caller lost a
     { runId },
   );
 
-  // A concurrent run with this identity saves while the manager's provider call is in flight,
+  // A distinct run saves while the manager's provider call is in flight,
   // and then the manager's role is revoked before that call fails.
   await entered;
-  assert((await run(stub().reviewer, { runId })).status === "ok");
+  assert((await run(stub().reviewer)).status === "ok");
   await database.client.query("UPDATE memberships SET role = 'reviewer' WHERE user_id = 'dana'");
   fail();
 
@@ -997,7 +1126,7 @@ it.for([
     (stop: () => void) => (stop(), Promise.reject(new Error("The request was aborted."))),
   ],
 ] as const)(
-  "saves nothing and reports a stopped run when %s",
+  "saves nothing and reports interruption when %s",
   async ([_name, answer], { aiReviewSetup }) => {
     const { run, rows } = await aiReviewSetup();
     const stopped = new AbortController();
@@ -1006,7 +1135,7 @@ it.for([
 
     const result = await run({ ...reviewer, signal: stopped.signal }, { onSaved });
 
-    expect(result).toEqual({ status: "stopped" });
+    expect(result).toEqual({ status: "unconfirmed" });
     // The provider request carried the run's signal, so a stop could end it.
     expect(calls[0]?.signal).toBe(stopped.signal);
     expect(await rows()).toBe(0);
@@ -1096,7 +1225,167 @@ const waitForBlockedSave = async (
   }
 };
 
-it("saves nothing and reports a stopped run when Stop arrives while the save waits for the application", async ({
+it("serializes acceptance with workspace revocation and never revives the queued run on re-enable", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime, rows } = await aiReviewSetup();
+  const { reviewer, calls } = stub();
+  const service = createReviewService({ database: runtime, reviewer });
+  const store = createAssistantStore(runtime);
+  const runId = randomUUID();
+  const work = { organizationId: "alder", runId };
+  const request = { ...address, runId };
+  const holder = database.client;
+  await holder.query("UPDATE memberships SET administration='administrator' WHERE user_id='dana'");
+  // Hold only the case. While acceptance waits on it, revocation must wait on acceptance.
+  await holder.query("BEGIN");
+  await holder.query("SELECT id FROM application_cases WHERE id = $1 FOR UPDATE", [
+    address.publicId,
+  ]);
+  const accepted = service.startAiReviewRun(actor, request);
+  let revoke: ReturnType<typeof store.setConsent> | undefined;
+  try {
+    const blockedBehind = async (pid: number) => {
+      await holder.query("SELECT pg_stat_clear_snapshot()");
+      const waiting = await holder.query<{ pid: number }>(
+        "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))",
+        [pid],
+      );
+      expect(waiting.rows).toHaveLength(1);
+      return waiting.rows[0]!.pid;
+    };
+
+    const {
+      rows: [backend],
+    } = await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    assert(backend);
+    const acceptingPid = await vi.waitFor(() => blockedBehind(backend.pid), { timeout: 3000 });
+    revoke = store.setConsent(actor, workspaceSlug, false);
+    await vi.waitFor(() => blockedBehind(acceptingPid), { timeout: 3000 });
+  } finally {
+    await holder.query("ROLLBACK");
+    await Promise.allSettled([accepted, revoke]);
+  }
+  expect(await accepted).toEqual({ status: "ok", run: { runId, state: "queued" } });
+  expect(await revoke).toMatchObject({ endingReviews: [work] });
+  await store.setConsent(actor, workspaceSlug, true);
+  await executeAiReviewRun(runtime, work, { reviewer });
+  expect(await service.getAiReviewRun(actor, request)).toEqual({
+    status: "ok",
+    run: { runId, state: "cancelled" },
+  });
+  expect(calls).toHaveLength(0);
+  expect(await rows()).toEqual(0);
+});
+
+it.for(["cancel", "withdraw consent", "remove manager role"] as const)(
+  "discards a late answer when an administrator or manager chooses to %s",
+  async (action, { aiReviewSetup, database }) => {
+    const { address, runtime, rows } = await aiReviewSetup();
+    const started = gate();
+    const finish = gate();
+    const { reviewer } = stub(async (request) => {
+      started.resolve();
+      await finish.promise;
+      return validReply(request);
+    });
+    const stopReviewWork = vi.fn(async () => {});
+    const service = createReviewService({ database: runtime, reviewer, stopReviewWork });
+    const work = { organizationId: "alder", runId: randomUUID() };
+    const request = { ...address, runId: work.runId };
+    await service.startAiReviewRun(actor, request);
+    const running = executeAiReviewRun(runtime, work, { reviewer });
+    try {
+      await waitForCheckpoint(started.promise, running);
+      if (action === "cancel") {
+        expect(await service.cancelAiReviewRun({ userId: "rita" }, request)).toEqual({
+          status: "not_found",
+        });
+        expect(await service.cancelAiReviewRun(actor, request)).toMatchObject({
+          run: { state: "cancelled" },
+        });
+        expect(stopReviewWork).toHaveBeenCalledWith(work);
+      } else if (action === "withdraw consent") {
+        const store = createAssistantStore(runtime);
+        await database.client.query(
+          "UPDATE memberships SET administration='administrator' WHERE user_id='dana'",
+        );
+        expect(await store.setConsent(actor, workspaceSlug, false)).toMatchObject({
+          endingReviews: [work],
+        });
+        await store.setConsent(actor, workspaceSlug, true);
+      } else {
+        await database.client.query("UPDATE memberships SET role='reviewer' WHERE user_id='dana'");
+        expect(await service.getAiReviewRun(actor, request)).toEqual({ status: "not_found" });
+        await database.client.query(
+          "UPDATE memberships SET role='program_manager' WHERE user_id='dana'",
+        );
+      }
+    } finally {
+      finish.resolve();
+      await running;
+    }
+    expect(await service.getAiReviewRun(actor, request)).toEqual({
+      status: "ok",
+      run: { runId: work.runId, state: "cancelled" },
+    });
+    expect(await rows()).toBe(0);
+  },
+);
+
+it.for([{ provider: "A different provider" }, { model: "a-replacement-model" }])(
+  "refuses to send material to a different worker provider or model",
+  async (change, { aiReviewSetup }) => {
+    const { address, runtime, rows } = await aiReviewSetup();
+    const { reviewer, calls } = stub();
+    const service = createReviewService({ database: runtime, reviewer });
+    const work = { organizationId: "alder", runId: randomUUID() };
+    const request = { ...address, runId: work.runId };
+    expect(await service.startAiReviewRun(actor, request)).toMatchObject({
+      run: { state: "queued" },
+    });
+    await executeAiReviewRun(runtime, work, { reviewer: { ...reviewer, ...change } });
+    expect(await service.getAiReviewRun(actor, request)).toEqual({
+      status: "ok",
+      run: { runId: work.runId, state: "failed" },
+    });
+    expect(calls).toHaveLength(0);
+    expect(await rows()).toBe(0);
+  },
+);
+
+it("loads the pinned version when the application changes before dispatch", async ({
+  aiReviewSetup,
+}) => {
+  const { address, runtime, edit } = await aiReviewSetup();
+  const { reviewer, calls } = stub();
+  const service = createReviewService({ database: runtime, reviewer });
+  const work = { organizationId: "alder", runId: randomUUID() };
+  const request = { ...address, runId: work.runId };
+  await service.startAiReviewRun(actor, request);
+  assert((await edit({ action: "mark_ready" })).status === "ok");
+  assert((await edit({ action: "start_revision", kind: "correction" })).status === "ok");
+  assert(
+    (
+      await edit({
+        action: "save_revision",
+        draft: {
+          kind: "correction",
+          reason: "Correct title",
+          content: { title: "Sunday workshops" },
+        },
+      })
+    ).status === "ok",
+  );
+  assert((await edit({ action: "publish_revision" })).status === "ok");
+  await executeAiReviewRun(runtime, work, { reviewer });
+  expect(calls[0]?.input.application.title).toBe("Workshop Saturdays");
+  expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+    run: { state: "saved", review: { applicationVersion: 1, freshness: "outdated" } },
+  });
+});
+it("saves nothing and reports interruption when the activity aborts while the save waits for the application", async ({
   aiReviewSetup,
   database,
 }) => {
@@ -1115,7 +1404,7 @@ it("saves nothing and reports a stopped run when Stop arrives while the save wai
   stopped.abort();
   await holder.query("COMMIT");
 
-  expect(await result).toEqual({ status: "stopped" });
+  expect(await result).toEqual({ status: "unconfirmed" });
   expect(await rows()).toBe(0);
   expect(await recordedEvents(holder, "action = 'ai_review.recorded'")).toEqual([]);
   expect(onSaved).not.toHaveBeenCalled();
