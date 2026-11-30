@@ -156,7 +156,7 @@ do not narrow the list to this session's children, and filter the rows yourself:
 A work session waits idle, subscribed to its pull request, until the pull request merges or
 closes, so never archive one while that pull request is open: an archived session stops
 receiving pull request events. A takeover ends with its pull request; a closed pull request
-that is reopened gets a fresh takeover from `stale`. Leave alone every session without the tags, including
+that is reopened is listed by `stale` like any other once its conditions hold. Leave alone every session without the tags, including
 the maintainer's own. If the session tools are unavailable or a call fails, carry
 on and say so in the final summary; the next check repeats this step.
 
