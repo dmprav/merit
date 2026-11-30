@@ -73,8 +73,9 @@ Merit AI shares the workspace consent of the
 [Merit AI assistant](0015-merit-ai-assistant.md): an organization owner or
 administrator turns it on before Merit sends material to the provider. Turning it
 off blocks new runs and cancels outstanding ones. Restoring consent permits new submissions. Saved reviews stay readable, because the material was
-already shared under consent and the record belongs to the workspace. A run also
-needs a configured provider, and a withdrawn application is not reviewed. Public
+already shared under consent and the record belongs to the workspace. The other
+conditions a run needs are in the
+[availability table](../workflows/review-applications.md#ask-merit-ai-for-another-perspective). Public
 demo workspaces make no provider calls; each example application carries one
 prepared review whose provider is "Example".
 
