@@ -278,8 +278,8 @@ it("leaves focus where the person moved it while a section save was pending", as
   await waitFor(() =>
     expect(screen.queryByRole("textbox", { name: "Purpose" })).not.toBeInTheDocument(),
   );
-  // Let any scheduled focus restoration frame run.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  // Let the scheduled focus restoration frame run.
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 
   expect(elsewhere).toHaveFocus();
 });
