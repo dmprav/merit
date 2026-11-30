@@ -35,7 +35,13 @@ export const MoneyField = ({
   precisionMessage,
   ...props
 }: MoneyFieldProps) => {
-  const [rejected, setRejected] = useState(false);
+  // The value the field held when it rejected a keystroke; feedback ends once the value differs.
+  // A replacement with that same value is indistinguishable from no change, so feedback stays.
+  const [rejectedFor, setRejectedFor] = useState<string | null>(null);
+  if (rejectedFor !== null && rejectedFor !== value) {
+    setRejectedFor(null);
+  }
+  const rejected = rejectedFor !== null;
   const feedbackId = useId();
   return (
     <div className={styles.field}>
@@ -52,7 +58,7 @@ export const MoneyField = ({
           const accepted =
             moneyInput(next) ??
             (moneyInput(value) === null && removesText(value, next) ? next : null);
-          setRejected(accepted === null);
+          setRejectedFor(accepted === null ? value : null);
           if (accepted !== null) {
             onChange(accepted);
           }
