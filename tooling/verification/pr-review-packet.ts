@@ -188,6 +188,21 @@ const decodeDiffHeaderPath = (raw: string): string => {
   return new TextDecoder().decode(new Uint8Array(bytes));
 };
 
+/**
+ * Reads the file a diff header switches to: the new path on `+++ b/`, or "" on `diff --git` and
+ * `+++ /dev/null` so lines under an unreadable header are never attributed to the previous file.
+ * Returns undefined for any other line.
+ */
+const readFileHeaderPath = (rawLine: string): string | undefined => {
+  if (rawLine.startsWith("+++ b/") || rawLine.startsWith('+++ "b/')) {
+    return normalizeRepoPath(decodeDiffHeaderPath(rawLine.slice("+++ ".length)).slice("b/".length));
+  }
+  if (rawLine.startsWith("diff --git ") || rawLine.startsWith("+++ /dev/null")) {
+    return "";
+  }
+  return undefined;
+};
+
 /** Parses unified diff output (`git diff -U0`) into added lines with file and line numbers. */
 export const parseAddedDiffLines = (unifiedDiff: string): AddedDiffLine[] => {
   const results: AddedDiffLine[] = [];
@@ -195,17 +210,9 @@ export const parseAddedDiffLines = (unifiedDiff: string): AddedDiffLine[] => {
   let currentLine = 0;
 
   for (const rawLine of unifiedDiff.split(/\r?\n/)) {
-    if (rawLine.startsWith("diff --git ")) {
-      currentPath = "";
-      continue;
-    }
-    if (rawLine.startsWith("+++ b/") || rawLine.startsWith('+++ "b/')) {
-      const decoded = decodeDiffHeaderPath(rawLine.slice("+++ ".length));
-      currentPath = normalizeRepoPath(decoded.slice("b/".length));
-      continue;
-    }
-    if (rawLine.startsWith("+++ /dev/null")) {
-      currentPath = "";
+    const headerPath = readFileHeaderPath(rawLine);
+    if (headerPath !== undefined) {
+      currentPath = headerPath;
       continue;
     }
     const hunkMatch = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u.exec(rawLine);
