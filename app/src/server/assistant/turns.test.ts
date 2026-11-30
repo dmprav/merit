@@ -877,6 +877,68 @@ it("records a retried delivery in a stopped chat as failed again, keeping the ch
   });
 });
 
+/** A stopped chat whose invitation failed, ready to retry; the retried message answers `retried`. */
+const stoppedWithFailedInvitation = async (retried: "pending" | "failed") => {
+  const ctx = await fixture();
+  ctx.model.mockResolvedValueOnce(calls("invite", "only"));
+  ctx.catalog.execute.mockImplementation(async () => ({
+    ...ok,
+    delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
+  }));
+  ctx.catalog.deliver
+    .mockResolvedValueOnce("pending")
+    .mockResolvedValueOnce("failed")
+    .mockResolvedValue(retried);
+  await ctx.run();
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  await ctx.turns.approve(...address, { previewId: group.id });
+  await ctx.run();
+  await ctx.turns.stop(...address);
+  await ctx.turns.advance(...address);
+  const action = (await ctx.open())?.groups[0]?.actions[0];
+  assert.isDefined(action);
+  expect(action.status).toBe("failed");
+  await ctx.turns.retry(...address, { previewId: group.id, actionId: action.id });
+  return { ctx, group, action };
+};
+
+it("runs a new turn without waiting for a retried delivery in a stopped chat", async () => {
+  const { ctx } = await stoppedWithFailedInvitation("pending");
+  const modelCalls = ctx.model.mock.calls.length;
+  ctx.model.mockResolvedValueOnce(answer("Anything else is ready."));
+  await ctx.turns.start(...address, { message: "Anything else?" });
+
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect(ctx.model).toHaveBeenCalledTimes(modelCalls + 1);
+  const tools = ctx.model.mock.calls.at(-1)?.[1].map((tool) => tool.name);
+  expect(tools).toContain("invite");
+  const chat = await ctx.open();
+  expect(chat?.status).toBe("completed");
+  expect(chat?.groups).toHaveLength(1);
+  expect(chat?.groups[0]?.actions[0]?.status).toBe("stopped");
+});
+
+it("records a retried delivery that fails after a new turn started without taking that turn's tools", async () => {
+  const { ctx, group, action } = await stoppedWithFailedInvitation("failed");
+  ctx.model.mockResolvedValueOnce(answer("Anything else is ready."));
+  await ctx.turns.start(...address, { message: "Anything else?" });
+
+  // The failure is recorded, and the same step still runs the new turn with its tools.
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  const tools = ctx.model.mock.calls.at(-1)?.[1].map((tool) => tool.name);
+  expect(tools).toContain("invite");
+  expect(ctx.model.mock.calls.at(-1)?.[2]).toBeUndefined();
+  const stored = ctx.store.read ? await ctx.store.read(...address) : null;
+  expect(stored?.state).toMatchObject({ partialFailure: false });
+  const chat = await ctx.open();
+  expect(chat?.groups).toHaveLength(1);
+  expect(chat?.groups[0]).toMatchObject({
+    id: group.id,
+    actions: [{ id: action.id, status: "failed", canRetry: true }],
+  });
+});
+
 it("records a failed delivery when its message cannot be read repeatedly, without writing while it waits", async () => {
   const ctx = await fixture();
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
