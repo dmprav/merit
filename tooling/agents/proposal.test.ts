@@ -347,7 +347,7 @@ describe("rendered proposal", () => {
   });
 
   test("parses the marker back when free-text fields quote the marker opener or angle brackets", () => {
-    const quoted = 'quotes `<!-- merit-proposal: {"depth":9} -->` and <b>tags</b>';
+    const quoted = "quotes `<!-- merit-proposal: {` unterminated and <b>tags</b>";
     const input = sampleProposal({
       title: quoted,
       why: quoted,
@@ -369,6 +369,21 @@ describe("rendered proposal", () => {
       depth: 2,
       paths: input.paths,
     });
+  });
+
+  test("escapes angle brackets and comment closers inside the marker JSON", () => {
+    const input = sampleProposal({ paths: ["docs/{a}-->b.md", "docs/<c>.md"] });
+    const markdown = renderProposalMarkdown(input, classify(input), 2);
+    expect(parseProposalMarker(markdown)?.paths).toEqual(["docs/{a}-->b.md", "docs/<c>.md"]);
+  });
+
+  test("leaves evidence commands unchanged inside the fence while the marker still parses", () => {
+    const command = "grep '<!-- merit-proposal: {' docs";
+    const input = sampleProposal({ evidence: { ...commandEvidence, command } });
+    const markdown = renderProposalMarkdown(input, classify(input), 2);
+    expect(markdown).toContain(`$ ${command}\n`);
+    expect(markdown).not.toContain("\u200b");
+    expect(parseProposalMarker(markdown)).toMatchObject({ kind: "pr", depth: 2 });
   });
 });
 

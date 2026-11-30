@@ -326,8 +326,13 @@ export const findDuplicateProposal = (
   return { duplicate: false };
 };
 
+/** A zero-width space splits a quoted comment opener, so only the real marker starts a parse match. */
+const neutralizeCommentOpeners = (text: string): string => text.replaceAll("<!--", "<\u200b!--");
+
 const renderBullets = (items: readonly string[]) =>
-  items.length > 0 ? items.map((item) => `- ${item}`).join("\n") : "- None.";
+  items.length > 0
+    ? items.map((item) => `- ${neutralizeCommentOpeners(item)}`).join("\n")
+    : "- None.";
 
 const renderDetails = (summary: string, body: readonly string[]) => [
   "<details>",
@@ -344,10 +349,10 @@ const renderDesignDetails = (
     "**Options:**",
     renderBullets(design.options),
     "",
-    `**Recommendation:** ${design.recommendation}`,
+    `**Recommendation:** ${neutralizeCommentOpeners(design.recommendation)}`,
     "",
     "**PR sequence:**",
-    ...design.prSequence.map((step, index) => `${index + 1}. ${step}`),
+    ...design.prSequence.map((step, index) => `${index + 1}. ${neutralizeCommentOpeners(step)}`),
     "",
     "**Open questions:**",
     renderBullets(design.openQuestions),
@@ -448,16 +453,16 @@ export const renderProposalMarkdown = (
     .replaceAll(">", "\\u003e");
 
   const visible = [
-    `**${proposal.title}**`,
+    `**${neutralizeCommentOpeners(proposal.title)}**`,
     `\`${renderBlastRadius(proposal, classification, depth, normalizedPaths.length)}\``,
     "",
-    `**Why:** ${proposal.why}`,
+    `**Why:** ${neutralizeCommentOpeners(proposal.why)}`,
     "",
     ...renderEvidence(proposal.evidence),
     "**Change:**",
-    ...proposal.change.map((item) => `- ${item}`),
-    `**Decision / catch:** ${proposal.decision}`,
-    `**Why NOT:** ${proposal.whyNot}`,
+    ...proposal.change.map((item) => `- ${neutralizeCommentOpeners(item)}`),
+    `**Decision / catch:** ${neutralizeCommentOpeners(proposal.decision)}`,
+    `**Why NOT:** ${neutralizeCommentOpeners(proposal.whyNot)}`,
     "",
     ...(proposal.kind === "design"
       ? renderDesignDetails(proposal.design)
@@ -465,8 +470,7 @@ export const renderProposalMarkdown = (
     "",
   ].join("\n");
 
-  // A zero-width space splits any quoted comment opener, so only the real marker starts a match.
-  return `${visible.replaceAll("<!--", "<\u200b!--")}\n<!-- merit-proposal: ${metadata} -->\n`;
+  return `${visible}\n<!-- merit-proposal: ${metadata} -->\n`;
 };
 
 const listExistingIssues = (
