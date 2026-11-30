@@ -39,6 +39,18 @@ test("ready:tests caps package concurrency cleanly", async () => {
   });
 });
 
+test("cleanup branch pushes and pull requests trigger CI with the GitHub App token", async () => {
+  const workflow = await readFile(`${REPO_ROOT}/.github/workflows/prune-verifications.yml`, "utf8");
+  const steps = workflow.split(/^      - /m);
+  const mint = steps.find((step) => step.includes("uses: actions/create-github-app-token@"));
+  const tokenStep = mint?.match(/^        id: ([\w-]+)$/m)?.[1];
+  assert(tokenStep, "cleanup needs an installation token to trigger pull_request workflows");
+  for (const command of ["gh auth setup-git", "git push", "gh pr create", "gh pr edit"]) {
+    const publish = steps.find((step) => step.includes(command));
+    expect(publish, command).toContain(`GH_TOKEN: \${{ steps.${tokenStep}.outputs.token }}`);
+  }
+});
+
 test("CI verify workflow covers every ready stage and sharded browser suite", async () => {
   const tasks = await loadTasks();
   const ready = tasks.ready;

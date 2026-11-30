@@ -16,8 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       issues: read
     steps:
       - name: Check out source
@@ -37,23 +36,38 @@ jobs:
       # cursor is read from the head of the state comments on pinned issue #219 (the `issues: read`
       # permission covers the read), else, while no state comment exists, from the legacy marker on
       # pinned issue #219 or the old `verification-flakes` cursor.
-      - name: Prune scouted verification records at least 7 days old
+      - name: Find scouted verification records at least 7 days old
+        id: records
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Capture stdout directly so a script error aborts under `set -e` (process substitution hides exit codes).
-          output="$(node tooling/agents/prune-verifications.ts --paths --ref origin/main)"
-          files=()
-          if [ -n "$output" ]; then
-            mapfile -t files <<< "$output"
-          fi
-          if [ "${#files[@]}" -eq 0 ]; then
+          node tooling/agents/prune-verifications.ts --paths --ref origin/main > "$RUNNER_TEMP/prune-paths"
+          if [[ -s "$RUNNER_TEMP/prune-paths" ]]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
             echo "No verification records eligible for pruning."
-            exit 0
           fi
 
+      - name: Create cleanup App token
+        if: steps.records.outputs.found == 'true'
+        id: cleanup-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CLEANUP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CLEANUP_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Publish cleanup pull request
+        if: steps.records.outputs.found == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.cleanup-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < "$RUNNER_TEMP/prune-paths"
           branch="chore/prune-verifications"
           gh auth setup-git
           git config user.name "github-actions[bot]"
@@ -73,8 +87,7 @@ jobs:
           count="${#files[@]}"
           first="${files[0]}"
           last="${files[$((count - 1))]}"
-          # GitHub suppresses `pull_request` workflows for `GITHUB_TOKEN`-created PRs; note the manual trigger in the PR body.
-          body=$(printf '## Why\n\nRemove %d verification record(s) already read by the `records` scout run and at least 7 days old.\n\n## What changed\n\n- Deleted %d verification record(s) (`%s` through `%s`).\n\n> Note: Because this PR was opened with `GITHUB_TOKEN`, close and reopen it (or push a commit) to trigger the required `verify` check.\n' "$count" "$count" "$first" "$last")
+          body=$(printf '## Why\n\nRemove %d verification record(s) already read by the `records` scout run and at least 7 days old.\n\n## What changed\n\n- Deleted %d verification record(s) (`%s` through `%s`).\n' "$count" "$count" "$first" "$last")
 
           existing_pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
           if [ -n "$existing_pr" ]; then

@@ -218,7 +218,17 @@ The `records` run of the
 once enough have accumulated and proposes fixes for recurring blockers or
 dismissals. A weekly
 [pruning workflow](../../.github/workflows/prune-verifications.yml) removes
-scouted records whose last change is at least 7 days old.
+scouted records whose last change is at least 7 days old. It pushes the cleanup
+branch and opens the pull request as a GitHub App so the usual PR checks run
+automatically on creation and on later pushes.
+
+For one-time setup, install a dedicated GitHub App on the Merit repository only.
+Grant it **Contents** and **Pull requests** read and write access. In the
+repository's **Settings → Secrets and variables → Actions**, save the App's
+client ID as the variable `CLEANUP_APP_CLIENT_ID` and its PEM private key as
+the secret `CLEANUP_APP_PRIVATE_KEY`. The built-in workflow token reads the
+scout state. The workflow requests an installation token only when it finds
+records to prune.
 
 ## Security checks
 
