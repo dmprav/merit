@@ -811,6 +811,52 @@ it("ends staff review access when their membership is removed and requires expli
   expect((await s.read()).draft).toEqual(page.draft);
 });
 
+const assignmentStatus = async (
+  database: {
+    client: {
+      query: <T>(text: string, values: string[]) => Promise<{ rows: T[] }>;
+    };
+  },
+  id: string,
+) =>
+  (
+    await database.client.query<{ status: string }>(
+      "SELECT status FROM review_assignments WHERE id = $1",
+      [id],
+    )
+  ).rows[0]?.status;
+
+// Disabled accounts cannot access assignments, so reinstating one would report the request
+// outstanding while nobody can ever work on it.
+it("refuses to reinstate an accepted assignment for a reviewer whose account is disabled", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.manage("cancel");
+  await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
+
+  expect(await s.manage("reinstate")).toEqual({
+    status: "invalid",
+    error: "workspace_membership_required",
+  });
+  expect(await assignmentStatus(database, s.assignmentId)).toBe("cancelled");
+});
+
+it("refuses to reinstate an unbound assignment for an invited reviewer whose account is disabled", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.manage("cancel");
+  await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
+
+  expect(await s.manage("reinstate")).toEqual({
+    status: "invalid",
+    error: "workspace_membership_required",
+  });
+  expect(await assignmentStatus(database, s.assignmentId)).toBe("cancelled");
+});
+
 it("rejects changing a submitted assessment's author", async ({
   database,
   reviewerScenario: s,

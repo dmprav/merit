@@ -204,11 +204,12 @@ export const reviewerMembership = async (db: Database, organizationId: string, u
     await db
       .select({ id: memberships.id })
       .from(memberships)
+      .innerJoin(appUsers, eq(appUsers.id, memberships.userId))
       .where(
         and(
           eq(memberships.organizationId, organizationId),
           eq(memberships.userId, userId),
-          inArray(memberships.role, ["reviewer", "program_manager"]),
+          membershipScope("assess_grants", organizationId),
         ),
       )
   )[0]?.id ?? null;
@@ -227,8 +228,7 @@ export const reviewerMembershipByEmail = async (
         and(
           eq(memberships.organizationId, organizationId),
           eq(memberships.email, email),
-          eq(appUsers.active, true),
-          inArray(memberships.role, ["reviewer", "program_manager"]),
+          membershipScope("assess_grants", organizationId),
         ),
       )
   )[0]?.id ?? null;
