@@ -17,9 +17,9 @@ export const workspaceOptions = (slug: string) =>
     queryKey: [...privateKey, "workspace", slug, "access"],
     queryFn: async ({ signal }) =>
       // A slug that can never validate is not a retryable failure; answer it without the server call.
-      workspaceSlugSchema.safeParse(slug).success
-        ? available(await readWorkspace({ signal, data: slug }))
-        : available({ status: "workspace_not_found" as const }),
+      !workspaceSlugSchema.safeParse(slug).success
+        ? ({ status: "workspace_not_found" } as const)
+        : available(await readWorkspace({ signal, data: slug })),
   });
 
 export const invitationOptions = (token: string, fingerprint: string) =>

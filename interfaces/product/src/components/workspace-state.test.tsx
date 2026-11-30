@@ -249,11 +249,15 @@ describe("workspace layout", () => {
   it.each(["/app/Alder/rounds", "/app/alder_/rounds", "/app/alder-/rounds"])(
     "presents %s as a workspace that is not available, not as a retryable failure",
     async (path) => {
-      await workspacePage(path, [alder], { status: "ok" } as never);
+      // Mirrors the server function: its validator rejects the slug before the handler answers.
+      await workspacePage(path, [alder], new Error("Invalid workspace slug"));
 
       expect(await screen.findByRole("heading", { name: "Workspace not available" })).toBeVisible();
       expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("link", { name: /Alder Foundation/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Back to Merit" })).toHaveAttribute(
+        "href",
+        "/app/alder/rounds",
+      );
       expect(readWorkspace).not.toHaveBeenCalled();
     },
   );
