@@ -62,7 +62,8 @@ export const changeAssistantConsent = async (
       .onConflictDoNothing();
     return { enabled, ending: [] };
   }
-  // The administrator's own transaction learns which chats this ends, before consent is gone.
+  // The administrator's own transaction stops every running chat and learns which ones,
+  // before consent is gone. Chats stay private; only their ids come back.
   const running = await tx.execute<{ id: string }>(
     sql`select merit_workspace_running_assistant_conversations() as id`,
   );

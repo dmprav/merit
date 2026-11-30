@@ -595,7 +595,12 @@ it(
     });
     await s.closed(id);
     expect(s.fetchModel).toHaveBeenCalledTimes(1);
+    expect((await s.open(id)).status).toBe("stopped");
     expect(await s.driver.store.running(100)).toEqual([]);
+    expect((await s.command({ action: "set_consent", enabled: true }, s.admin)).status).toBe(200);
+    await s.reconcile();
+    expect(s.fetchModel).toHaveBeenCalledTimes(1);
+    expect((await s.open(id)).status).toBe("stopped");
   },
 );
 
