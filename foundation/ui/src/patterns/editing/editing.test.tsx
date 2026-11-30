@@ -165,6 +165,66 @@ it("is read-only while saving and does not save twice", async () => {
   await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
 });
 
+it("retains a conflicting rename across blur and uses a fresh save only on an explicit retry", async () => {
+  const first = vi.fn(async () => ({ status: "conflict" as const }));
+  const replacement = vi.fn(async () => null);
+
+  const page = (save: () => Promise<{ status: "conflict" } | null>, revision: number) => (
+    <>
+      <InlineName
+        {...props}
+        onSave={save}
+        conflictRecovery={{
+          revision,
+          message: "The name changed.",
+          label: "Save my changes over latest",
+        }}
+      />
+      <button>Elsewhere</button>
+    </>
+  );
+
+  const { rerender } = render(page(first, 1));
+  const user = userEvent.setup();
+  const input = await openEditor(user);
+  await user.type(input, " 2027{Enter}");
+  expect(first).toHaveBeenCalledOnce();
+  rerender(page(replacement, 2));
+  await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+  expect(input).toHaveValue("Community grants 2027");
+  expect(replacement).not.toHaveBeenCalled();
+  const retry = screen.getByRole("button", { name: "Save my changes over latest" });
+  retry.focus();
+  await user.keyboard("{Enter}");
+  expect(replacement).toHaveBeenCalledOnce();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Community grants" })).toHaveFocus(),
+  );
+});
+
+it("saves the opening name when the author explicitly restores it over a newer name", async () => {
+  const first = vi.fn(async () => ({ status: "conflict" as const }));
+  const replacement = vi.fn(async () => null);
+  const recovery = { revision: 1, message: "The name changed.", label: "Replace saved name" };
+  const { rerender } = render(<InlineName {...props} onSave={first} conflictRecovery={recovery} />);
+  const user = userEvent.setup();
+  const input = await openEditor(user);
+  await user.type(input, " 2027{Enter}");
+  expect(first).toHaveBeenCalledWith("Community grants 2027");
+  rerender(
+    <InlineName
+      {...props}
+      value="Spring grants"
+      onSave={replacement}
+      conflictRecovery={{ ...recovery, revision: 2 }}
+    />,
+  );
+  await user.clear(input);
+  await user.type(input, props.value);
+  await user.click(screen.getByRole("button", { name: recovery.label }));
+  expect(replacement).toHaveBeenCalledExactlyOnceWith(props.value);
+});
+
 it("preserves a failed rename, its focus, and exposes the recovery message", async () => {
   const user = userEvent.setup();
   const message = "Someone changed this round. Close and reopen to use its latest version.";

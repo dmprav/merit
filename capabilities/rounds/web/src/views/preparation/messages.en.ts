@@ -16,12 +16,6 @@ export const preparationMessages = {
     criterionMoved: "{{title}} moved to position {{number}}.",
     criterionRemoved: "{{title}} removed.",
     untitledCriterion: "Untitled criterion",
-    conflictTitle: "This round changed while you were editing",
-    conflictMessage: "Review the latest saved version or save your changes over it.",
-    keepMine: "Keep my changes",
-    useSaved: "Discard & load latest",
-    viewLatest: "View latest",
-    hideLatest: "Hide latest",
     refreshReadError: "The latest round could not be loaded.",
     create: "Create funding round",
     creating: "Creating…",
@@ -85,8 +79,9 @@ export const preparationMessages = {
       "That person no longer has program-manager access. Choose a current manager.",
     saveError: "We couldn’t save this round. Your draft is still here. Try again.",
     accessLost: "You no longer have access to change this round. Your draft is still here.",
-    conflict: "This round has changed. Review the latest saved values before saving again.",
-    latestSaved: "Latest saved values",
+    conflict: "This round changed while you were editing. Your draft is still here.",
+    replace: "Save my changes over latest",
+    refreshBeforeSave: "Refresh the round before saving your changes.",
     refreshError: "Saved, but the latest round could not be loaded.",
     refresh: "Refresh",
     delete: "Delete round",
@@ -100,7 +95,7 @@ export const preparationMessages = {
     budgetBelowCommitments:
       "{{committed}} is already committed by committee decisions. The budget cannot be lower than that or removed.",
     deleteConflict:
-      "This round has changed. Close this dialog, review the latest round, and start deletion again.",
+      "This round changed. Review the current details before confirming deletion again.",
     deleteError:
       "We couldn’t confirm deletion. Close this dialog and refresh the rounds list before trying again.",
     alreadyDeleted: "This round was already deleted. Cancel to start a new round.",

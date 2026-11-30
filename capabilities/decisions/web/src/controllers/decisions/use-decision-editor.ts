@@ -22,7 +22,7 @@ export const useDecisionEditor = ({
   current: DecisionVersion | undefined;
   ready?: boolean;
   draft?: DecisionDraft;
-  onDraftChange: (draft: DecisionDraft | undefined, cleanClose?: boolean) => void;
+  onDraftChange: (draft: DecisionDraft | undefined, pristine?: boolean) => void;
   onSave: SaveDecision;
   onClose: () => void | Promise<void>;
 }) =>

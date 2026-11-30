@@ -204,7 +204,9 @@ This sequence must be achievable through ordinary controls without seeded assess
 or reviewer accounts.
 
 Assessment editors follow the shared [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx).
-Writes check the original review revision and current application and criteria
+If another manager changes the assessment, the editor retains the writing and **Save my assessment**
+submits it against the current assessment version.
+Writes check the review revision shown on the page and the current application and criteria
 versions, then preserve attribution and history with the change. The
 [review presentation guide](../../capabilities/reviews/web/src/views/reviews/README.md)
 connects request controls, assessment forms, and reading views to their examples.

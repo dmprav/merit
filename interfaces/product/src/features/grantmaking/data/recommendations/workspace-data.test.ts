@@ -131,6 +131,7 @@ it("reloads the current application on conflict without applying the rejected re
   const data = workspaceRecommendationData(client, "alder", "b8q3w5j7c2df", 3, saveRecommendation);
 
   expect(await data.save(recommendation, baseline)).toEqual({ status: "conflict" });
+  await data.refresh();
   expect(client.getQueryData(options.queryKey)).toEqual(latest);
 });
 
@@ -141,5 +142,6 @@ it("retains a known conflict when refreshing the latest application fails", asyn
   const data = workspaceRecommendationData(client, "alder", "b8q3w5j7c2df", 3, saveRecommendation);
 
   expect(await data.save(recommendation, baseline)).toEqual({ status: "conflict" });
+  await expect(data.refresh()).rejects.toThrow();
   expect(client.getQueryData(options.queryKey)).toEqual(page);
 });

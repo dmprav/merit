@@ -17,7 +17,7 @@ export const recommendationSaveError = (
   }
   switch (failure.status) {
     case "conflict":
-      return t("editor.conflict");
+      return null;
     case "invalid":
       return recommendationError(t, failure.error);
     case "not_found":

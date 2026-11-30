@@ -566,17 +566,17 @@ it("saves details independently and reconciles preserved submission writing befo
   expect(screen.getAllByRole("textbox", { name: "Applicant’s response" })[0]).toHaveValue(
     "Unfinished local writing",
   );
-  expect(screen.getByRole("button", { name: "Save working revision" })).toBeDisabled();
-  expect(screen.getByText("This application changed while you were editing")).toBeVisible();
-
-  await user.click(await screen.findByRole("button", { name: "Keep my changes" }));
-  expect(screen.getByRole("button", { name: "Save working revision" })).toBeEnabled();
+  expect(
+    await screen.findByRole("alertdialog", {
+      name: /This application changed while you were editing/,
+    }),
+  ).toBeVisible();
 
   expect(screen.getByRole("textbox", { name: "What changed and why" })).toHaveValue(
     "Revised costs and plan",
   );
 
-  await user.click(await screen.findByRole("button", { name: "Save working revision" }));
+  await user.click(screen.getByRole("button", { name: "Save my changes over latest" }));
 
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Record revision" })).toBeEnabled(),
@@ -856,6 +856,10 @@ it("keeps the dialog open with the failure, and with the revision seen when it o
   calls.mockResolvedValueOnce({ status: "conflict" });
   await user.click(dialog.getByRole("button", { name: "Withdraw application" }));
   await waitFor(() => expect(calls).toHaveBeenCalledTimes(2));
-  expect(await dialog.findByText(/This application has changed\. Close this dialog/)).toBeVisible();
+  expect(
+    await dialog.findByText("Refresh the application before saving your changes."),
+  ).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Refresh" }));
+  expect(dialog.getByRole("textbox", { name: /Reason/ })).toHaveValue("Stepped back");
   expect(calls.mock.calls.map((call) => call[1])).toEqual([0, 0]);
 });

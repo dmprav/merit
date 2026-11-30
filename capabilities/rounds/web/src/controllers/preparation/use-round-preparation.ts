@@ -66,6 +66,7 @@ const preparePreparationFormDraft = ({
 };
 
 type RoundDeletionOptions = {
+  empty: boolean;
   ready: boolean;
   revision: number;
   busyRef: RefObject<boolean>;
@@ -78,6 +79,7 @@ type RoundDeletionOptions = {
 };
 
 const useRoundDeletion = ({
+  empty,
   ready,
   revision,
   busyRef,
@@ -97,6 +99,10 @@ const useRoundDeletion = ({
     throw leaveFailure.error;
   }
 
+  useEffect(() => {
+    setDeleteRevision((opened) => (empty ? opened : null));
+  }, [empty]);
+
   const setDeleting = (open: boolean) => {
     if (busyRef.current) {
       return;
@@ -109,15 +115,19 @@ const useRoundDeletion = ({
   };
 
   const confirmDelete = async () => {
-    if (busyRef.current || !ready || deleteRevision === null) {
+    if (busyRef.current || !ready || !empty || deleteRevision === null) {
       return;
     }
+    if (deleteError?.status === "conflict" && revision === deleteRevision) {
+      return refresh("read");
+    }
+    setDeleteRevision(revision);
     busyRef.current = true;
     setPending(true);
     setDeleteError(null);
     let deleted = false;
     try {
-      const result = await deleteMutation.mutateAsync(deleteRevision);
+      const result = await deleteMutation.mutateAsync(revision);
       if (result.status !== "ok") {
         setDeleteError(result);
         await refresh("read");
@@ -144,7 +154,12 @@ const useRoundDeletion = ({
 
   return {
     deleting: deleteRevision !== null,
-    deleteError,
+    deleteError:
+      deleteError ??
+      (deleteRevision !== null && deleteRevision !== revision
+        ? { status: "conflict" as const }
+        : null),
+    needsDeleteRefresh: deleteError?.status === "conflict" && deleteRevision === revision,
     setDeleting,
     confirmDelete,
   };
@@ -161,10 +176,15 @@ export const useRoundPreparation = ({
   const [editing, setEditing] = useState<PreparationSection | null>(null);
   const [error, setError] = useState<PreparationProblem | null>(null);
   const [pending, setPending] = useState(false);
+  const [rejectedRevision, setRejectedRevision] = useState<number>();
+  const needsRefresh = rejectedRevision !== undefined && data.state.revision <= rejectedRevision;
   const [submitted, setSubmitted] = useState<PreparationDraft>();
   const busyRef = useRef(false);
   const [undo, setUndo] = useState<{ revision: number; draft: PreparationDraft } | null>(null);
-  const [feedback, setFeedback] = useState<{ event: number; outcome: "saved" | "undone" | null }>({
+  const [feedback, setFeedback] = useState<{
+    event: number;
+    outcome: "saved" | "undoable" | "undone" | null;
+  }>({
     event: 0,
     outcome: null,
   });
@@ -199,6 +219,7 @@ export const useRoundPreparation = ({
       setEdit(
         `${data.draftKey}/${editing}`,
         buildPreparationDraft(editing, round, data.state.revision),
+        true,
       );
     }
     if (ready) {
@@ -240,7 +261,7 @@ export const useRoundPreparation = ({
 
     const draft = draftFor(section);
     if (ready && (!draft || !hasPreparationDraft(draft))) {
-      updateDraft(buildPreparationDraft(section, round, data.state.revision));
+      setEdit(key(section), buildPreparationDraft(section, round, data.state.revision), true);
     }
     waitingForRecovery.current = !ready;
     setError(null);
@@ -260,13 +281,15 @@ export const useRoundPreparation = ({
     mutationFn: ({
       draft,
       requireCurrentRevision,
+      revision,
     }: {
       draft: PreparationDraft;
+      revision: number;
       requireCurrentRevision?: boolean;
     }) =>
       data.save(
         draftChange(draft),
-        draft.revision,
+        revision,
         requireCurrentRevision ? { requireCurrentRevision: true } : undefined,
       ),
   });
@@ -276,8 +299,9 @@ export const useRoundPreparation = ({
     mode: "form" | "quick" | "undo",
     revision: number,
   ) => {
+    const undoable = mode === "quick" && revision !== draft.revision;
     setUndo(
-      mode === "quick" && revision !== draft.revision
+      undoable
         ? {
             revision,
             draft: buildPreparationDraft(draft.section, round, data.state.revision),
@@ -288,21 +312,8 @@ export const useRoundPreparation = ({
     setEditing(null);
     setFeedback((previous) => ({
       event: previous.event + 1,
-      outcome: mode === "undo" ? "undone" : "saved",
+      outcome: undoable ? "undoable" : mode === "undo" ? "undone" : "saved",
     }));
-  };
-
-  const keepDraft = (section: PreparationSection) => {
-    const draft = draftFor(section);
-    if (draft && (draft.mixedBasis || draft.revision !== data.state.revision)) {
-      updateDraft(rebasePreparationDraft(draft, round, data.state.revision));
-    }
-    setError(null);
-  };
-
-  const loadLatest = (section: PreparationSection) => {
-    updateDraft(buildPreparationDraft(section, round, data.state.revision));
-    setError(null);
   };
 
   const prepareFormDraft = (draft: PreparationDraft) =>
@@ -320,14 +331,21 @@ export const useRoundPreparation = ({
   const commitPreparationDraft = async (
     current: PreparationDraft,
     mode: "form" | "quick" | "undo",
+    replaceRevision: number | undefined,
   ): Promise<PreparationProblem | null> => {
+    const revision = replaceRevision ?? current.revision;
     try {
       const result = await editMutation.mutateAsync({
+        revision,
         draft: current,
-        requireCurrentRevision: mode === "undo",
+        requireCurrentRevision: mode === "undo" || replaceRevision !== undefined,
       });
       if (result.status !== "ok") {
         setError(result);
+        if (result.status === "conflict") {
+          setRejectedRevision(revision);
+          setUndo(null);
+        }
         if (result.status === "conflict" || result.status === "invalid") {
           await refresh("read");
         }
@@ -347,12 +365,22 @@ export const useRoundPreparation = ({
   const save = async (
     draft: PreparationDraft,
     mode: "form" | "quick" | "undo" = "form",
+    replaceRevision?: number,
   ): Promise<PreparationProblem | null> => {
     if (busyRef.current || !ready) {
       return { status: "busy" };
     }
+    if (needsRefresh) {
+      await refresh("read");
+      return { status: "conflict" };
+    }
     let current = draft;
-    if (mode === "form") {
+    if (replaceRevision !== undefined) {
+      if (replaceRevision !== data.state.revision) {
+        return { status: "conflict" };
+      }
+      setSubmitted(draft);
+    } else if (mode === "form") {
       const prepared = prepareFormDraft(draft);
       if (!prepared) {
         return null;
@@ -367,7 +395,7 @@ export const useRoundPreparation = ({
     busyRef.current = true;
     setPending(true);
     setError(null);
-    const saveError = await commitPreparationDraft(current, mode);
+    const saveError = await commitPreparationDraft(current, mode, replaceRevision);
     if (saveError && mode === "form") {
       setEdit(key(current.section), (latest) => latest ?? current);
     }
@@ -381,6 +409,7 @@ export const useRoundPreparation = ({
   };
 
   const deletion = useRoundDeletion({
+    empty: round.applicationCount === 0,
     ready,
     revision: data.state.revision,
     busyRef,
@@ -415,9 +444,9 @@ export const useRoundPreparation = ({
     open,
     close,
     discard,
-    keepDraft,
-    loadLatest,
-    saveDraft: (draft: PreparationDraft) => save(draft),
+    needsRefresh,
+    saveDraft: (draft: PreparationDraft, replaceRevision?: number) =>
+      save(draft, "form", replaceRevision),
     renameRound: (title: string) =>
       save({ ...preparationDraft("title", round, data.state.revision), value: { title } }, "quick"),
     changeMeetingDate: (meetingDate: string | null) => {
@@ -439,7 +468,9 @@ export const useRoundPreparation = ({
 
     refresh,
     undoSave: () =>
-      undo ? save({ ...undo.draft, revision: undo.revision }, "undo") : Promise.resolve(null),
+      undo && data.state.revision <= undo.revision
+        ? save({ ...undo.draft, revision: undo.revision }, "undo")
+        : Promise.resolve(null),
   };
 };
 

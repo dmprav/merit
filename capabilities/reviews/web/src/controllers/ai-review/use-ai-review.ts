@@ -57,21 +57,24 @@ const observation = (
 
 const useRunOutcome = (data: AiReviewData | null | undefined) => {
   const [failure, setFailure] = useState<AiReviewFailure | null>(null);
+  const [awaitingCurrent, setAwaitingCurrent] = useState(false);
   const [saved, setSaved] = useState(0);
   const [cancelled, setCancelled] = useState(false);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   // A page refresh can fail, leaving a completed run in the last successful page snapshot.
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
+  const latestRead = useRef(0);
   const { refresh, refreshError, refreshing } = useWorkflowRefresh(async () => {
+    const read = ++latestRead.current;
     await data?.refresh();
+    if (read !== latestRead.current) {
+      return;
+    }
+    setAwaitingCurrent(false);
     setFailure((current) => (current?.kind === "not_available" ? null : current));
   });
 
-  const { observedId, confirmed, activeState, otherRuns, uncertainId, previous } = observation(
-    data,
-    attempt,
-    settled,
-  );
+  const { previous, ...observed } = observation(data, attempt, settled);
 
   const finish = (runId: string) => {
     setSettled((old) => new Set(old).add(runId));
@@ -81,7 +84,7 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
   const receive = async (response: AiReviewRunResponse, runId: string) => {
     if (response.status === "unavailable") {
       setFailure({ kind: "unconfirmed" });
-      if (!confirmed) {
+      if (!observed.confirmed) {
         setAttempt({ runId, state: "unconfirmed" });
       }
       return;
@@ -91,8 +94,12 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
       if (response.status === "not_available") {
         setFailure({ kind: "not_available", availability: response.availability });
         await refresh("read");
+      } else if (response.status === "conflict") {
+        setFailure({ kind: "failed" });
+        setAwaitingCurrent(true);
+        await refresh("read");
       } else {
-        setFailure({ kind: response.status === "conflict" ? "failed" : "accessLost" });
+        setFailure({ kind: "accessLost" });
       }
       return;
     }
@@ -112,18 +119,15 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
   };
 
   return {
-    observedId,
-    confirmed,
+    ...observed,
     receive,
+    awaitingCurrent,
     failure: failure ?? (previous && terminalFailure[previous]),
     saved,
     cancelled: cancelled || previous === "cancelled",
     refreshError,
     refresh,
     refreshing,
-    activeState,
-    otherRuns,
-    uncertainId,
     clearFeedback: () => {
       const previousId = data?.latestReviewOutcome?.runId;
       if (previousId) {
@@ -226,6 +230,7 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
     availability,
     provider: data.provider,
     pending: busy || refreshing,
+    awaitingCurrent: outcome.awaitingCurrent,
     running: busy || confirmed,
     activeState: outcome.activeState,
     otherRuns: outcome.otherRuns,
@@ -234,7 +239,7 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
     saved: outcome.saved,
     refreshError,
     run: async () => {
-      if (availability === "available" && !confirmed) {
+      if (availability === "available" && !confirmed && !outcome.awaitingCurrent) {
         await perform(data.run, crypto.randomUUID());
       }
     },
@@ -242,6 +247,8 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
       uncertainId && availability === "available" ? () => perform(data.run, uncertainId) : null,
     cancel: confirmed && observedId ? () => perform(data.cancel, observedId) : null,
     refresh: () =>
-      observedId ? perform(data.read, observedId, true) : refresh(refreshError ?? "read"),
+      observedId && !outcome.awaitingCurrent
+        ? perform(data.read, observedId, true)
+        : refresh(refreshError ?? "read"),
   };
 };

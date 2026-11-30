@@ -122,7 +122,16 @@ export const IntakeTitle = ({
 }: {
   intake: Pick<
     ApplicationIntakeController,
-    "application" | "withdrawn" | "preparing" | "pending" | "unsavedContent" | "rename" | "ready"
+    | "application"
+    | "withdrawn"
+    | "preparing"
+    | "pending"
+    | "unsavedContent"
+    | "rename"
+    | "ready"
+    | "revision"
+    | "needsRefresh"
+    | "refresh"
   >;
   titleRef?: Ref<HTMLSpanElement>;
   onReveal: () => void;
@@ -139,10 +148,22 @@ export const IntakeTitle = ({
         value={intake.application.title}
         label={t(intake.preparing ? "intake.rename" : "intake.renameRecorded")}
         errorMessage={t("intake.saveError")}
+        conflictRecovery={{
+          revision: intake.revision,
+          label: t(intake.needsRefresh ? "intake.refresh" : "intake.replace"),
+          message: t(intake.needsRefresh ? "intake.refreshReadError" : "intake.conflict"),
+        }}
         isPreparing={!intake.ready}
         isDisabled={intake.pending || intake.unsavedContent}
         onSave={async (title) => {
+          if (intake.needsRefresh) {
+            await intake.refresh();
+            return { status: "conflict" };
+          }
           const error = await intake.rename(title);
+          if (error?.status === "conflict") {
+            return { status: "conflict" };
+          }
           if (!error && !intake.preparing) {
             onReveal();
           }
@@ -434,6 +455,7 @@ export const IntakeFeedback = ({
     | "saved"
     | "pending"
     | "confirm"
+    | "needsRefresh"
     | "confirmationKey"
     | "outstandingReviews"
     | "hasCommitment"
@@ -444,7 +466,7 @@ export const IntakeFeedback = ({
   useEventToast(saved, { tone: "success", message: t("intake.saved") });
   const error =
     confirmation && failure?.status === "conflict"
-      ? t("intake.confirmationConflict")
+      ? t(intake.needsRefresh ? "intake.refreshReadError" : "intake.confirmationConflict")
       : intakeError(t, failure);
 
   return (
@@ -478,7 +500,9 @@ export const useIntakeRefreshToast = (
     intake.refreshError
       ? {
           tone: "warning",
-          message: t("intake.refreshError"),
+          message: t(
+            intake.refreshError === "read" ? "intake.refreshReadError" : "intake.refreshError",
+          ),
           action: { label: t("intake.refresh"), onPress: () => void intake.refresh() },
         }
       : null,
@@ -496,6 +520,7 @@ const IntakeConfirmations = ({
     | "setConfirmation"
     | "pending"
     | "confirm"
+    | "needsRefresh"
     | "confirmationKey"
     | "outstandingReviews"
     | "hasCommitment"
@@ -507,6 +532,7 @@ const IntakeConfirmations = ({
   const shared = {
     application,
     pending: intake.pending,
+    needsRefresh: intake.needsRefresh,
     error,
     onClose: () => setConfirmation(null),
     onConfirm: intake.confirm,
@@ -533,7 +559,13 @@ const IntakeConfirmations = ({
           { title: application.title },
         )}
         cancelLabel={t("common:cancel")}
-        confirmLabel={t(confirmation === "delete" ? "intake.delete" : "intake.discardRevision")}
+        confirmLabel={t(
+          intake.needsRefresh
+            ? "intake.refresh"
+            : confirmation === "delete"
+              ? "intake.delete"
+              : "intake.discardRevision",
+        )}
         intent="destructive"
         isOpen={confirmation === "delete" || confirmation === "discard_revision"}
         onOpenChange={(value) => {
@@ -553,6 +585,7 @@ type ReasonDialogProps = {
   isOpen: boolean;
   application: ApplicationIntakeController["application"];
   pending: boolean;
+  needsRefresh: boolean;
   error: string | null;
   onClose: () => void;
   onConfirm: ApplicationIntakeController["confirm"];
@@ -677,6 +710,7 @@ const WithdrawForm = ({
   application,
   outstandingReviews,
   pending,
+  needsRefresh,
   error,
   onClose,
   onConfirm,
@@ -697,13 +731,17 @@ const WithdrawForm = ({
       title={t("intake.withdrawFor", { title: application.title })}
       description={description}
       cancelLabel={t("common:cancel")}
-      confirmLabel={t("intake.withdraw")}
+      confirmLabel={t(needsRefresh ? "intake.refresh" : "intake.withdraw")}
       intent="destructive"
       isOpen={isOpen}
       onOpenChange={(open) => !open && onClose()}
       isPending={pending}
       error={error}
       onConfirm={() => {
+        if (needsRefresh) {
+          void onConfirm();
+          return;
+        }
         // Check both fields so every problem shows at once.
         const valid = [date.check(), reason.check()].every(Boolean);
         if (valid) {
@@ -732,6 +770,7 @@ const ReinstateDialog = ({
   isOpen,
   application,
   pending,
+  needsRefresh,
   error,
   onClose,
   onConfirm,
@@ -744,12 +783,16 @@ const ReinstateDialog = ({
       title={t("intake.reinstateFor", { title: application.title })}
       description={t("intake.reinstateDescription")}
       cancelLabel={t("common:cancel")}
-      confirmLabel={t("intake.reinstate")}
+      confirmLabel={t(needsRefresh ? "intake.refresh" : "intake.reinstate")}
       isOpen={isOpen}
       onOpenChange={(open) => !open && onClose()}
       isPending={pending}
       error={error}
-      onConfirm={() => reason.check() && void onConfirm({ reason: reason.reason })}
+      onConfirm={() =>
+        needsRefresh
+          ? void onConfirm()
+          : reason.check() && void onConfirm({ reason: reason.reason })
+      }
     >
       <ReasonField
         label={t("intake.reinstateReason")}

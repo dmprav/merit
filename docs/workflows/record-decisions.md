@@ -89,11 +89,14 @@ that starts from the current decision or, for the first one, from the manager re
 position and amount (Fund with a condition becomes Fund with conditions). The editor shows
 the recommendation for comparison and previews the committed and available funding, or the
 excess, before saving. It asks for a change explanation only when a saved decision is being changed. A
-withdrawn application shows its decision without an edit action.
+withdrawn application shows its decision. A manager with an unfinished local decision can
+recover the draft to copy or discard it.
 
 A draft is kept in this browser like a recommendation draft. If the decision changed while it
-was open, the person can reaffirm the draft against the latest version or discard it and load
-the latest. The round's application list adds a **Decision** column beside the recommendation,
+was open, a notification explains the change. **Record amended decision** submits the
+retained writing against the displayed revision with the usual amendment validation. If that
+revision changes again, the editor keeps the draft and asks again. **Retry loading latest**
+retries a failed read before another amendment can be recorded. The round's application list adds a **Decision** column beside the recommendation,
 and its budget summary adds Committed and Available beside Proposed, with the same note on
 withdrawn applications.
 

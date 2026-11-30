@@ -211,7 +211,7 @@ it.each([
       screen.getByRole("alertdialog", { name: warningName }),
     );
     if (status === "conflict") {
-      expect(screen.getByText(/This work changed while you were editing/)).toBeVisible();
+      expect(screen.getByText(/This contact changed/)).toBeVisible();
     }
 
     read.mockClear().mockResolvedValue(response);
@@ -229,7 +229,7 @@ it.each([
       expectedContactRevision: 0,
     });
     if (status === "conflict") {
-      expect(screen.getByText(/This work changed while you were editing/)).toBeVisible();
+      expect(screen.getByText(/This contact changed/)).toBeVisible();
     }
     client.clear();
   },
