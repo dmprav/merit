@@ -71,14 +71,18 @@ describe("membership decisions", () => {
     },
   );
 
-  it("keeps the owner's ownership and issued invitations when their grant access changes", () => {
-    expect(evaluateMemberChange(admin, owner, adminAccess)).toEqual({
+  it("keeps the owner's ownership and issued invitations when they change their own grant access", () => {
+    expect(evaluateMemberChange(owner, owner, adminAccess)).toEqual({
       status: "ok",
       value: {
         access: { administration: "owner", role: "member" },
         revokeIssuedInvitations: false,
       },
     });
+  });
+
+  it("refuses an administrator changing the owner's grant access", () => {
+    expect(evaluateMemberChange(admin, owner, adminAccess)).toEqual({ status: "forbidden" });
   });
 });
 

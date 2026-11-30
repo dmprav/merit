@@ -20,19 +20,22 @@ active memberships or its demo has expired. Members who can access the workspace
 receive a permission denial if their role does not allow the requested team action.
 
 Membership has two independent attributes: organization responsibility and grant-work
-role. The owner controls administrator appointments; administrators manage ordinary
-membership and invitations. Program managers can read and edit current grant work.
-Ownership and administration do not themselves grant access to grant information.
-An administrator can explicitly grant program-manager access to anyone, including
-themselves. This is trusted access administration, not a confidentiality boundary
-against administrators granting themselves access.
+role. The owner controls administrator appointments and the grant role of the owner
+and of every administrator. Administrators manage ordinary membership and
+invitations, and may change their own grant role. Program managers can read and
+edit current grant work. Ownership and administration do not themselves grant
+access to grant information. An administrator can explicitly grant program-manager
+access to an ordinary member or to themselves. This is trusted access
+administration, not a confidentiality boundary against administrators granting
+themselves access.
 
 Every organization has one owner after initial onboarding. The first recipient
 explicitly accepts both ownership and program-manager access. The owner cannot be
-removed or demoted through Team. Ownership transfer and self-service departure or
-self-demotion are not available; contact the Merit operator for ownership changes
-or recovery. Administrators cannot remove fellow administrators or change their
-administrative responsibility; the owner can.
+removed or demoted through Team, and an administrator cannot change the owner's
+grant role. Ownership transfer and self-service departure or self-demotion are
+not available; contact the Merit operator for ownership changes or recovery.
+Administrators cannot remove fellow administrators, change their administrative
+responsibility, or change their grant role; the owner can.
 
 Members other than reviewers can see names, emails, and responsibilities in **Workspace settings → Members & access**. Reviewers see this directory only when they independently hold organization administration. Administrators
 also manage invitations, with expired invitations and sending problems visible as
@@ -80,6 +83,8 @@ or consequences require discarding the draft and reviewing current details.
 ## Change access and remove members
 
 **Edit access** changes administrative responsibility and grant access separately.
+An administrator edits ordinary members and their own grant access. Only the owner
+edits the owner or another administrator.
 A committee reader keeps that role unless the administrator chooses another; Team
 cannot grant committee readership to anyone else. Keeping a draft after their role
 changed elsewhere keeps its other changes with the member's current role.

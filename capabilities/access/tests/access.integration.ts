@@ -46,6 +46,7 @@ it("SQL filtering and in-memory decisions agree across attributes, tenants, and 
     "assess_grants",
     "configure_assistant",
     "manage_members",
+    "edit_member",
     "manage_administrators",
     "work_on_grants",
     "remove_member",

@@ -63,7 +63,7 @@ type Member = Pick<OrganizationSubject, "userId" | "organizationId" | "administr
 type Access = Pick<OrganizationSubject, "administration" | "role">;
 
 export const memberActions = (actor: OrganizationSubject, target: Member) => ({
-  canEdit: permits(actor, "manage_members", target),
+  canEdit: permits(actor, "edit_member", target),
   canRemove: permits(actor, "remove_member", target),
   canChangeAdministration: permits(actor, "change_administration", target),
 });
@@ -80,7 +80,7 @@ export const evaluateMemberAccess = (
   change: (Pick<TeamAccess, "administration"> & Pick<OrganizationSubject, "role">) | null,
 ): MemberAccess => {
   const allowed = memberActions(actor, target);
-  if (!allowed.canEdit) {
+  if (!permits(actor, "manage_members", target)) {
     return { status: "forbidden" };
   }
   if (target.administration === "owner" && change?.administration !== "administrator") {
@@ -93,6 +93,10 @@ export const evaluateMemberAccess = (
     return { status: "self_change" };
   }
   if (!change && !allowed.canRemove) {
+    return { status: "forbidden" };
+  }
+  // A proposed change follows edit_member. Removal stays on remove_member.
+  if (change && !allowed.canEdit) {
     return { status: "forbidden" };
   }
   if (
