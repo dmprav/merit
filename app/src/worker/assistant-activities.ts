@@ -30,6 +30,7 @@ export const createAssistantActivities = ({
             turns.advance({ userId }, workspaceSlug, conversationId, cancellation),
           )
         : "finished",
+    (work) => work.traceparent,
   ),
 });
 

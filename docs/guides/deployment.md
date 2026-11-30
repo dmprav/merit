@@ -407,7 +407,7 @@ to the enforced header while retaining the per-response nonce.
 
 ## Configure tracing and synthetic checks
 
-Trace export is disabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is empty. To export
+To export
 OpenTelemetry spans from Node.js to Checkly (or another OTLP/HTTP collector),
 set these server environment variables:
 
@@ -423,6 +423,33 @@ rolling minute. The marker is a correlation hint anyone can send. Requests
 share the budget across routes and callers, so a busy minute can leave a check
 without a trace. Child spans follow their request's decision. The exporter
 rejects redirects.
+
+To enable PostHog traces, set `MERIT_POSTHOG_TRACING=1` and the project's
+`VITE_POSTHOG_KEY` in the runtime environment of both the web process and the
+worker. Set `VITE_POSTHOG_HOST` to `https://eu.i.posthog.com` (default) or
+`https://us.i.posthog.com` for that project. Other origins disable this export.
+The worker uses the web service name with a `-worker` suffix. Both processes
+authenticate over HTTPS with the project token as a Bearer token.
+
+Each process admits up to ten ordinary HTTP requests or worker activities in a
+rolling minute, along with their child spans, to `/i/v1/traces`. Checkly's
+collector and budget are configured independently. Every assistant and review
+provider attempt goes to `/i/v0/ai/otel`. The available token counts, provider,
+model, duration, HTTP status and bounded outcome can be inspected without
+capturing prompts, completions, source text or provider request IDs. Missing
+token counts stay absent. An HTTP success with rejected citations retains
+its usage and has a separate validation outcome. Export is best effort. The
+database remains the source for authorized usage and settlement.
+
+After deploying, run a test assistant turn or review. In PostHog AI Observability,
+check Generations for `gen_ai.chat` on the worker service. Attempts in the same
+turn or review share a trace ID. Assistant turns share an opaque conversation
+session ID. In Distributed Tracing, find a sampled web request or activity by
+service name. On a generation, the `merit.app_trace_id` and `merit.app_span_id`
+properties identify the application span that dispatched the call in a sampled distributed trace. Graceful shutdown drains the remaining batches.
+[PostHog AI ingestion](https://posthog.com/docs/ai-observability/installation/opentelemetry)
+and [distributed tracing](https://posthog.com/docs/distributed-tracing/start-here)
+describe the two wire formats.
 
 Synthetic checks live in [`tooling/checkly`](../../tooling/checkly/README.md). Set
 `MERIT_BASE_URL` to your target origin and run `vp run @merit/checkly#test:synthetic` to

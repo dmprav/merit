@@ -29,6 +29,7 @@ import { handleMcp } from "./server/mcp.server";
 import { openAiProvider } from "./server/openai-request.server";
 import { readAppOrigin, readDatabaseUrl } from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
+import { readTracingConfig } from "./server/tracing-config.server";
 import { readWorkSettings } from "./worker/task-queue";
 
 const fileStorage = createFileStorage(createFileObjects(env));
@@ -99,56 +100,47 @@ const peerAddress = (request: Request) =>
 export default createServerEntry({
   async fetch(request, options) {
     const nonce = publicHttps ? randomBytes(16).toString("base64") : undefined;
-    const response = await traceServerRequest(
-      request,
-      {
-        endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
-        headers: env.OTEL_EXPORTER_OTLP_HEADERS,
-        serviceName: env.OTEL_SERVICE_NAME,
-        traceFilter: env.OTEL_TRACE_FILTER,
-      },
-      async () => {
-        const url = new URL(request.url);
-        try {
-          if (url.pathname === "/.well-known/oauth-protected-resource/mcp/workspace") {
-            return mcpResourceMetadata(clerkConfig);
-          }
-
-          const dependencies = {
-            analytics,
-            aiReviewProvider,
-            networkAddress: import.meta.env.DEV ? "local" : peerAddress(request),
-            startReviewerMessage,
-            startOrganizationInvitation,
-            startReviewWork,
-            stopReviewWork,
-          };
-          // An MCP response stream can open before its tool runs. Each operation releases
-          // its own pool checkout, including operations submitted after the headers are sent.
-          if (url.pathname === "/mcp/workspace") {
-            return await handleMcp(request, clerkConfig, { ...dependencies, database });
-          }
-          const requestDatabase = createRequestDatabase(database);
-          try {
-            return await handleWebRequest(
-              request,
-              options,
-              { ...dependencies, database: requestDatabase.run },
-              nonce,
-            );
-          } finally {
-            await requestDatabase.close();
-          }
-        } catch (error) {
-          reportError(error, {
-            surface: "server",
-            operation: "server.fetch",
-            tags: { route: url.pathname, method: request.method },
-          });
-          throw error;
+    const response = await traceServerRequest(request, readTracingConfig(env), async () => {
+      const url = new URL(request.url);
+      try {
+        if (url.pathname === "/.well-known/oauth-protected-resource/mcp/workspace") {
+          return mcpResourceMetadata(clerkConfig);
         }
-      },
-    );
+
+        const dependencies = {
+          analytics,
+          aiReviewProvider,
+          networkAddress: import.meta.env.DEV ? "local" : peerAddress(request),
+          startReviewerMessage,
+          startOrganizationInvitation,
+          startReviewWork,
+          stopReviewWork,
+        };
+        // An MCP response stream can open before its tool runs. Each operation releases
+        // its own pool checkout, including operations submitted after the headers are sent.
+        if (url.pathname === "/mcp/workspace") {
+          return await handleMcp(request, clerkConfig, { ...dependencies, database });
+        }
+        const requestDatabase = createRequestDatabase(database);
+        try {
+          return await handleWebRequest(
+            request,
+            options,
+            { ...dependencies, database: requestDatabase.run },
+            nonce,
+          );
+        } finally {
+          await requestDatabase.close();
+        }
+      } catch (error) {
+        reportError(error, {
+          surface: "server",
+          operation: "server.fetch",
+          tags: { route: url.pathname, method: request.method },
+        });
+        throw error;
+      }
+    });
     return applySecurityHeaders(response, nonce, documentPolicy);
   },
 });

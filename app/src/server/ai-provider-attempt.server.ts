@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { DatabaseRunner, Transaction } from "@merit/db";
 import type {
   ProviderAttempt,
@@ -12,12 +14,13 @@ import { reportError } from "@merit/telemetry/errors";
 
 export const openAiProvider = "OpenAI";
 
-type AiProviderStart = Omit<ProviderAttemptIdentity, "organizationId"> & {
+export type AiProviderStart = Omit<ProviderAttemptIdentity, "organizationId"> & {
   provider: typeof openAiProvider;
   startedAt: Date;
+  workspaceKey: string;
 };
 
-type AiProviderObservation = AiProviderStart & ProviderAttemptResult;
+export type AiProviderObservation = AiProviderStart & ProviderAttemptResult;
 
 type Observer = (start: AiProviderStart) => ((event: AiProviderObservation) => void) | void;
 
@@ -81,6 +84,7 @@ export const observeProviderAttempt = (
     start() {
       started = performance.now();
       start = {
+        workspaceKey: createHash("sha256").update(identity.organizationId).digest("hex"),
         provider: openAiProvider,
         feature,
         requestedModel,

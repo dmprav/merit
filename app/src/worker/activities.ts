@@ -167,13 +167,16 @@ const createReviewRunActivities = (
   database: DatabaseRunner,
   { start, ...deps }: WorkerActivityDependencies["aiReviews"],
 ) => ({
-  executeReviewRun: reported("aiReviewRun.execute", (work: AiReviewRunWork) =>
-    withHeartbeat((signal) =>
-      executeAiReviewRun(database, work, {
-        ...deps,
-        reviewer: deps.reviewer && { ...deps.reviewer, signal },
-      }),
-    ),
+  executeReviewRun: reported(
+    "aiReviewRun.execute",
+    (work: AiReviewRunWork & { traceparent?: string }) =>
+      withHeartbeat((signal) =>
+        executeAiReviewRun(database, work, {
+          ...deps,
+          reviewer: deps.reviewer && { ...deps.reviewer, signal },
+        }),
+      ),
+    (work) => work.traceparent,
   ),
   settleInterruptedReviewRun: reported("aiReviewRun.settle", (work: AiReviewRunWork) =>
     settleInterruptedAiReviewRun(database, work),
