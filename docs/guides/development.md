@@ -144,12 +144,12 @@ Both processes read `app/.env.local`. The defaults need no configuration:
 | ---------------------- | ------------------------- | --------------------------------------------------------- |
 | `TEMPORAL_ADDRESS`     | `127.0.0.1:7233`          | Temporal frontend (`host:port`).                          |
 | `TEMPORAL_NAMESPACE`   | `default`                 | Namespace for workflows and task queues.                  |
-| `TEMPORAL_API_KEY`     | Unset                     | Hosted-service credential; setting it enables TLS.        |
+| `TEMPORAL_API_KEY`     | Unset                     | Hosted-service credential. Sent only over TLS.            |
 | `TEMPORAL_PAYLOAD_KEY` | Published development key | Base64 AES-256 key for every payload; not secret locally. |
 
-The Temporal UI shows ciphertext for payloads because the worker and client encrypt them;
-see the [workflows package](../../foundation/workflows/README.md) for the codec, workflow
-conventions, and test helpers.
+The Temporal UI shows ciphertext for payloads because the worker and client encrypt them.
+A non-loopback address uses TLS. See the [workflows package](../../foundation/workflows/README.md)
+for the codec, certificates, the plaintext opt-in, workflow conventions, and test helpers.
 
 ### Work locally without Clerk
 

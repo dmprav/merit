@@ -12,6 +12,7 @@
     "./testing": "./testing/index.ts"
   },
   "dependencies": {
+    "@merit/http": "workspace:*",
     "@temporalio/activity": "catalog:",
     "@temporalio/client": "catalog:",
     "@temporalio/common": "catalog:",

@@ -2667,6 +2667,9 @@ importers:
 
   foundation/workflows:
     dependencies:
+      '@merit/http':
+        specifier: workspace:*
+        version: link:../http
       '@temporalio/activity':
         specifier: 'catalog:'
         version: 1.26.0(long@5.3.2)(protobufjs@8.8.1)

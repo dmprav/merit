@@ -12,17 +12,33 @@ Temporal starts, retries, and resumes that work.
 Call `readTemporalConfig(env, { local })` from host wiring, which owns reading the
 environment, and pass the result to the client and worker.
 
-| Setting                | Local default    | Elsewhere | Purpose                                                    |
-| ---------------------- | ---------------- | --------- | ---------------------------------------------------------- |
-| `TEMPORAL_ADDRESS`     | `127.0.0.1:7233` | Required  | `host:port` of the Temporal frontend.                      |
-| `TEMPORAL_NAMESPACE`   | `default`        | `default` | Namespace for workflows and task queues.                   |
-| `TEMPORAL_API_KEY`     | Unset            | Optional  | Credential for a hosted service. Setting it turns on TLS.  |
-| `TEMPORAL_PAYLOAD_KEY` | Development key  | Required  | Base64 AES-256 key that encrypts every payload (32 bytes). |
+| Setting                   | Local default    | Elsewhere | Purpose                                                               |
+| ------------------------- | ---------------- | --------- | --------------------------------------------------------------------- |
+| `TEMPORAL_ADDRESS`        | `127.0.0.1:7233` | Required  | `host:port` of the Temporal frontend.                                 |
+| `TEMPORAL_NAMESPACE`      | `default`        | `default` | Namespace for workflows and task queues.                              |
+| `TEMPORAL_API_KEY`        | Unset            | Optional  | Credential for a hosted service. Sent only over TLS.                  |
+| `TEMPORAL_TLS_CA`         | Unset            | Optional  | PEM CA bundle. Replaces the system trust store.                       |
+| `TEMPORAL_TLS_CERT`       | Unset            | Optional  | PEM client certificate for mutual TLS. Required with the key.         |
+| `TEMPORAL_TLS_KEY`        | Unset            | Optional  | PEM client private key for mutual TLS. Required with the certificate. |
+| `TEMPORAL_ALLOW_INSECURE` | Unset            | Optional  | Set to `1` to allow plaintext to a non-loopback address.              |
+| `TEMPORAL_PAYLOAD_KEY`    | Development key  | Required  | Base64 AES-256 key that encrypts every payload (32 bytes).            |
 
 `local` is true only for development and preview. The development payload key is
 published in the repository and protects nothing; a deployment without its own key
 fails to start. Errors name the invalid setting and never its value. Generate a key
 with `openssl rand -base64 32`.
+
+A loopback address (`localhost`, `127.0.0.1`, or `[::1]`) connects in plaintext, which
+is the Compose development server. Every other address uses TLS with the system trust
+store. An API key, a CA, or a client certificate forces TLS even on loopback, so those
+bytes never travel in the clear. `TEMPORAL_TLS_CA` replaces that trust
+store; it does not add to it. `TEMPORAL_TLS_CERT` and `TEMPORAL_TLS_KEY` are PEM text
+(a `\n` escape is accepted) and must be set together. An API key and a client
+certificate are alternative credentials, so setting both fails. `TEMPORAL_ALLOW_INSECURE=1`
+is the plaintext exception for a frontend that cannot speak TLS. It is refused when an
+API key, CA, or client certificate is also set, so a credential never travels on that
+connection. Plaintext leaves workflow identifiers visible and accepts unauthenticated
+control of the frontend.
 
 ## Keep payloads small and encrypted
 
