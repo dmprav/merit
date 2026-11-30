@@ -75,12 +75,22 @@ the state directory across releases and host restarts. Its client asset
 directory grows with new content hashes so already-open tabs can load their
 original assets.
 
-The listener binds to `127.0.0.1`. Before exposing a public origin, configure
-TLS and verify that the ingress sees the browser's actual IP for rate limiting.
-An additional TLS proxy changes the socket peer seen by nginx and requires an
-explicit trusted-proxy configuration. Verify HTTPS headers, streaming, and
-client-IP handling at that boundary. This rehearsal exercises deploys while the
-single host and its dependencies stay available.
+The listener binds to `127.0.0.1`. Configure TLS on the host in front of that
+port. Docker presents each connection to the published port as the release
+network's gateway address. Demo entry and access requests are limited per
+address, so every visitor would otherwise share one hourly allowance.
+
+Set `MERIT_DEPLOY_TRUST_FORWARDED_IP=1` when that TLS proxy is the only client
+of the published port and it sets `X-Forwarded-For` to the client address it
+observed, by replacing the header or appending the address. nginx then trusts
+forwarding headers only from the gateway Docker recorded for the release
+network. Set `MERIT_DEPLOY_FORWARDED_PEER` to one IPv4 address when the peer
+nginx sees is different. A request that still arrives as that peer is rejected.
+Leave both unset when no TLS proxy is in front: client-supplied forwarding
+headers stay ignored. Verify HTTPS headers, streaming, and separate client
+allowances at the TLS boundary. This rehearsal exercises deploys while the
+single host and its dependencies stay available. It does not place a TLS proxy
+in front of the listener.
 
 The release nginx buffers incoming requests and enforces the same 26 MiB
 body ceiling as the Node listener. Budget up to 26 MiB per concurrent upload
@@ -316,10 +326,13 @@ defines the events and how to count repeat use.
 Verify client assets, server-side rendering, and the shared origin for web and MCP.
 The packaged HTTP adapter accepts forwarding headers from the exact nginx peer
 address supplied by the release command. nginx overwrites client-supplied
-forwarding headers with the address of its socket peer. Before
-launch, verify through that ingress that two distinct client addresses receive
-separate allowances and that changing a client-supplied forwarding header leaves
-the allowance unchanged.
+forwarding headers with the address of its socket peer. Set
+`MERIT_DEPLOY_TRUST_FORWARDED_IP=1` so that peer is the browser address recorded
+by the host TLS proxy. Before launch, verify through that ingress that two
+distinct client addresses receive separate allowances and that adding a forged
+forwarding address leaves the allowance unchanged.
+`vpx app/tests/forwarded-client.ts` checks the release nginx configuration for
+those two results.
 
 Set `MERIT_BASE_URL` to the deployed origin and run `vp run @merit/app#smoke`.
 It checks public pages, 404 recovery, and workspace MCP authentication. It also verifies
