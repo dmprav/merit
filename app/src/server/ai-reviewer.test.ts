@@ -1,10 +1,20 @@
-import { assert, afterEach, expect, it, vi } from "vite-plus/test";
+import { assert, afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { aiReviewInstructions, aiReviewOutputJsonSchema } from "@merit/reviews/domain";
+import { setErrorReporter, type ErrorReport } from "@merit/telemetry/errors";
 
 import { createOpenAiReviewer } from "./ai-reviewer.server";
 
-afterEach(() => vi.unstubAllGlobals());
+let reports: ErrorReport[] = [];
+
+beforeEach(() => {
+  reports = [];
+  setErrorReporter((report) => reports.push(report));
+});
+afterEach(() => {
+  setErrorReporter(null);
+  vi.unstubAllGlobals();
+});
 
 const request = {
   instructions: aiReviewInstructions,
@@ -80,7 +90,7 @@ it("fails on a provider error, a truncated reply, a refusal, invalid JSON and an
         choices: [{ finish_reason: "stop", message: { content: null, refusal: "No." } }],
       }),
     )
-    .mockResolvedValueOnce(completion("not json"))
+    .mockResolvedValueOnce(completion("not json secret-reply"))
     .mockResolvedValueOnce(new Response(" ".repeat(1_048_577)));
   vi.stubGlobal("fetch", fetch);
   const reviewer = createOpenAiReviewer({ apiKey: "test-only", model: "merit-test" });
@@ -89,6 +99,14 @@ it("fails on a provider error, a truncated reply, a refusal, invalid JSON and an
     await expect(reviewer.review(request)).rejects.toThrow();
   }
   expect(fetch).toHaveBeenCalledTimes(5);
+  const report = { surface: "server", operation: "aiReview.request", tags: { provider: "OpenAI" } };
+  expect(reports).toEqual(
+    ["Error", "Error", "Error", "SyntaxError", "Error"].map((errorType) => ({
+      ...report,
+      errorType,
+    })),
+  );
+  expect(JSON.stringify(reports)).not.toMatch(/secret-reply|test-only/);
 });
 
 it("abandons the provider request when the run is stopped", async () => {
@@ -107,4 +125,5 @@ it("abandons the provider request when the run is stopped", async () => {
   stop.abort();
 
   await expect(running).rejects.toThrow("aborted");
+  expect(reports).toEqual([]);
 });
