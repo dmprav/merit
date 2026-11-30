@@ -23,6 +23,7 @@ export const MoneyField = ({
   ...props
 }: MoneyFieldProps) => {
   // The value the field held when it rejected a keystroke; feedback ends once the value differs.
+  // A replacement with that same value is indistinguishable from no change, so feedback stays.
   const [rejectedFor, setRejectedFor] = useState<string | null>(null);
   if (rejectedFor !== null && rejectedFor !== value) {
     setRejectedFor(null);
