@@ -268,33 +268,40 @@ it("keeps an incomplete judgment local and reports each problem beside its field
   expect(result.current.problems).toEqual(["reasoning"]);
 });
 
+type Assessment = NonNullable<ReviewerPage["assessment"]>;
+
+const submittedAssessment = (
+  page: ReviewerPage,
+  content: Pick<Assessment["versions"][number]["content"], "amount"> &
+    Partial<Pick<Assessment["versions"][number]["content"], "position" | "reasoning">>,
+): Assessment => ({
+  id: "2c92018b-fcad-5d1e-b25c-1fa6430a57af",
+  contactId: "sam",
+  requestId: page.assignment.requestId,
+  previousId: null,
+  reviewer: "Sam",
+  authorUserId: "sam",
+  versions: [
+    {
+      content: {
+        ...page.draft!.content,
+        date: null,
+        applicationVersion: materialVersionSchema.parse(1),
+        criteriaVersion: criteriaVersionSchema.parse(1),
+        ...content,
+      },
+      criteria: [],
+      recorder: null,
+      note: "",
+    },
+  ],
+});
+
 // A submitted judgment ("Original", €40) with an unfinished amendment saved as the draft.
 const setupSubmitted = () =>
   setup((page) => {
-    const submitted = { ...page.draft!.content };
     page.assignment.status = "submitted";
-    page.assessment = {
-      id: "2c92018b-fcad-5d1e-b25c-1fa6430a57af",
-      contactId: "sam",
-      requestId: page.assignment.requestId,
-      previousId: null,
-      reviewer: "Sam",
-      authorUserId: "sam",
-      versions: [
-        {
-          content: {
-            ...submitted,
-            amount: encodeMoney(fromMinorUnits(4000n)),
-            date: null,
-            applicationVersion: materialVersionSchema.parse(1),
-            criteriaVersion: criteriaVersionSchema.parse(1),
-          },
-          criteria: [],
-          recorder: null,
-          note: "",
-        },
-      ],
-    };
+    page.assessment = submittedAssessment(page, { amount: encodeMoney(fromMinorUnits(4000n)) });
     page.draft!.content.reasoning = "Unfinished amendment";
   });
 
@@ -364,18 +371,11 @@ it("treats the next submission as an amendment once a submit conflict shows anot
   const submittedElsewhere: ReviewerPage = {
     ...page,
     assignment: { ...page.assignment, status: "submitted", hasSubmitted: true, revision: 2 },
-    assessment: {
-      versions: [
-        {
-          content: {
-            position: "Decline",
-            amount: null,
-            reasoning: "Other device",
-            observations: [],
-          },
-        },
-      ],
-    } as unknown as NonNullable<ReviewerPage["assessment"]>,
+    assessment: submittedAssessment(page, {
+      position: "Decline",
+      amount: null,
+      reasoning: "Other device",
+    }),
     draft: { revision: 2, content: { ...page.draft!.content, reasoning: "Other device" } },
   };
   data.read.mockResolvedValue({ status: "ok", value: submittedElsewhere });
@@ -398,9 +398,14 @@ it("treats the next submission as an amendment once a submit conflict shows anot
   expect(data.submit).toHaveBeenCalledOnce();
 });
 
-it.each(["not_found", "signed_out"] as const)(
-  "reports lost access, like saving and submitting do, when a participation response is %s",
-  async (status) => {
+it.each([
+  { status: "not_found", error: "accessLost" },
+  { status: "signed_out", error: "accessLost" },
+  { status: "unavailable", error: "unavailable" },
+  { status: "conflict", error: "stale" },
+] as const)(
+  "reports $error when a participation response is $status",
+  async ({ status, error }) => {
     const { result, data } = setup((page) => {
       page.assignment.status = "invited";
     });
@@ -408,7 +413,20 @@ it.each(["not_found", "signed_out"] as const)(
 
     await act(() => result.current.respond("accept", ""));
 
-    // "unavailable" tells the reviewer to try again; a lost assignment cannot succeed on retry.
-    expect(result.current.error).toBe("accessLost");
+    expect(result.current.error).toBe(error);
   },
 );
+
+it("retries an unavailable participation response with the same command", async () => {
+  const { result, data } = setup((page) => {
+    page.assignment.status = "invited";
+  });
+  data.respond.mockResolvedValue({ status: "unavailable" });
+
+  await act(() => result.current.respond("accept", ""));
+  const first = data.respond.mock.lastCall?.[0];
+  await act(() => result.current.respond("accept", ""));
+
+  expect(data.respond).toHaveBeenCalledTimes(2);
+  expect(data.respond.mock.lastCall?.[0].commandId).toBe(first?.commandId);
+});
