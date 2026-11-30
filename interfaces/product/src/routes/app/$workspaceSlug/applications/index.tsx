@@ -107,13 +107,25 @@ const WorkspaceApplications = () => {
 
 export const Route = createFileRoute("/_product/app/$workspaceSlug/applications/")({
   validateSearch: applicationsSearch,
-  loader: async ({ params, context }) => {
+  loaderDeps: ({ search }) => ({
+    round: search.round,
+    sort: search.sort,
+    direction: search.direction,
+  }),
+  loader: async ({ params, context, deps }) => {
     const workspace = await context.queryClient.fetchQuery(workspaceOptions(params.workspaceSlug));
     if (workspace.status === "ok" && !workspace.workspace.canWorkOnGrants) {
       throw redirect({ to: "/app/$workspaceSlug/settings/members", params, replace: true });
     }
     await Promise.all([
-      context.queryClient.fetchQuery(applicationsOptions(params.workspaceSlug)),
+      // Prefetch the list the page requests; a failure reaches the list's retry control.
+      context.queryClient.prefetchQuery(
+        applicationsOptions(params.workspaceSlug, {
+          roundId: deps.round,
+          sort: deps.sort,
+          direction: deps.sort ? (deps.direction ?? "ascending") : undefined,
+        }),
+      ),
       context.queryClient.fetchQuery(roundsOptions(params.workspaceSlug)),
     ]);
   },

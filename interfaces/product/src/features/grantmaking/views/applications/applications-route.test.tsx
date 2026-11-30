@@ -370,6 +370,29 @@ it("restores the round and sorting from the URL", async () => {
   );
 });
 
+it("loads the round and sorting the URL asks for before the page renders", async () => {
+  await renderApplications(listLocation);
+
+  // The server-rendered and hydrating page shows only loaded data, so the loader reads this list.
+  expect(vi.mocked(readWorkspaceApplications).mock.calls.map(([{ data }]) => data)).toContainEqual(
+    expect.objectContaining({ roundId, sort: "application", direction: "descending" }),
+  );
+  expect(
+    vi.mocked(readWorkspaceApplications).mock.calls.map(([{ data }]) => data),
+  ).not.toContainEqual(expect.objectContaining({ roundId: undefined, sort: undefined }));
+});
+
+it("keeps the page header and filters when the list cannot be read", async () => {
+  vi.mocked(readWorkspaceApplications).mockRejectedValue(new Error("Read unavailable"));
+  await renderApplications(listLocation);
+
+  expect(await screen.findByRole("heading", { name: "Applications" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove filter: Neighbourhood grants" })).toBeVisible();
+  expect(await screen.findByText("Applications could not be loaded.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add application" })).toBeVisible();
+});
+
 it("keeps search text and work-state criteria out of the URL", async () => {
   vi.mocked(readWorkspaceApplications).mockImplementation(
     mockPage([applications[0]!, { ...applications[1]!, intakeStatus: "ready" }, applications[2]!]),
