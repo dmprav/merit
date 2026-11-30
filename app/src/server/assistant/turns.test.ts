@@ -1,9 +1,11 @@
-import { assert, expect, it, vi } from "vite-plus/test";
+import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { Transaction } from "@merit/db";
 import type { AssistantPreview, AssistantReceipt } from "@merit/mcp/assistant";
+import { setErrorReporter } from "@merit/telemetry/errors";
 
+import { observeProviderAttempt } from "../ai-provider-attempt.server";
 import type { Stored, TurnDependencies } from "./access.server";
 import { createOpenAiAssistantModel, type AssistantDecision } from "./openai.server";
 import { conversationState, recordReceipt } from "./state";
@@ -77,7 +79,7 @@ const fixture = async () => {
           slug,
           id,
           revision,
-          await operation(tx, structuredClone(row)),
+          await operation(tx, structuredClone(row), "workspace"),
         );
       } finally {
         locks.open--;
@@ -107,7 +109,23 @@ const fixture = async () => {
   };
   const model = vi.fn<TurnDependencies["model"]>(async () => answer("Done."));
   const create = vi.fn<TurnDependencies["catalog"]>(() => catalog);
-  const turns = createAssistantTurns({ store, model, catalog: create });
+  const turns = createAssistantTurns({
+    store,
+    model,
+    catalog: create,
+    prepareAttempt: async (_db, organizationId, attemptId, conversationId, turnNumber) =>
+      observeProviderAttempt(
+        {
+          organizationId,
+          attemptId,
+          conversationId,
+          turnNumber,
+          requestedModel: "merit-test",
+          feature: "assistant",
+        },
+        async () => {},
+      ),
+  });
   await turns.create(actor, "workspace");
   await turns.start(...address, {
     message: "What needs attention?",
@@ -127,6 +145,9 @@ const fixture = async () => {
 
 it("follows evidence across reads, repairs invalid citations and retains the versions behind the answer", async () => {
   const ctx = await fixture();
+  const report = vi.fn();
+  setErrorReporter(report);
+  onTestFinished(() => setErrorReporter(null));
   ctx.catalog.read
     .mockResolvedValueOnce({ ...ok, result: { status: "ok", applicationId: "A" } })
     .mockResolvedValueOnce({
@@ -142,6 +163,12 @@ it("follows evidence across reads, repairs invalid citations and retains the ver
     .mockResolvedValueOnce(answer("The report needs attention [E9]."))
     .mockResolvedValueOnce(answer("The report needs attention [E1]."));
   await ctx.run();
+  expect(report).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      operation: "assistant.verifyAnswer",
+      tags: { provider: "OpenAI", providerOutcome: "unverifiable_citation" },
+    }),
+  );
   expect(await ctx.open()).toMatchObject({
     status: "completed",
     messages: [

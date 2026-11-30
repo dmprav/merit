@@ -13,7 +13,11 @@ import {
 import { askProvider, runAvailability, saveRun, type AiReviewDependencies } from "./ai-reviews";
 
 /** Commit the one allowed claim before any external side effect. */
-const claimRun = async (database: DatabaseRunner, work: AiReviewRunWork) => {
+const claimRun = async (
+  database: DatabaseRunner,
+  work: AiReviewRunWork,
+  deps: AiReviewDependencies,
+) => {
   const address = await database((db) => reviewRunAddress(db, work));
   if (!address) {
     return;
@@ -33,53 +37,87 @@ const claimRun = async (database: DatabaseRunner, work: AiReviewRunWork) => {
         userId: run.userId,
         provenance: decodeProvenanceColumns(run.provenanceInterface, run.provenanceClientId),
       };
-      return { actor, request };
+      let attempt;
+      if (deps.prepareAttempt) {
+        if (
+          !deps.reviewer ||
+          deps.reviewer.model !== run.model ||
+          deps.reviewer.provider !== run.provider ||
+          (await runAvailability(tx, access, true)) !== "available" ||
+          deps.reviewer.signal?.aborted
+        ) {
+          await transitionRun(tx, work, ["running"], "failed");
+          return;
+        }
+        attempt = await deps.prepareAttempt(tx, {
+          organizationId: work.organizationId,
+          feature: "ai_review",
+          runId: run.runId,
+          attemptId: crypto.randomUUID(),
+          requestedModel: run.model,
+        });
+      }
+      return { actor, request, attempt };
     }),
   );
 };
 
 /** Starting the request shares a lock with revocation. Return the promise inside the handoff
  * so that the transaction commits before the worker waits for the provider's response. */
-const sendClaimedRun = (
+const sendClaimedRun = async (
   database: DatabaseRunner,
   work: AiReviewRunWork,
   claim: NonNullable<Awaited<ReturnType<typeof claimRun>>>,
   reviewer: AiReviewDependencies["reviewer"],
-) =>
-  database((db) =>
-    writeWorkspace(db, claim.actor.userId, claim.request.workspaceSlug, async (tx) => {
-      const access = await lockApplicationCase(tx, claim.actor.userId, claim.request);
-      if (access?.organizationId !== work.organizationId) {
-        return;
-      }
-      const run = await lockRun(tx, work);
-      if (run?.state !== "running") {
-        return;
-      }
-      if (
-        !reviewer ||
-        reviewer.provider !== run.provider ||
-        reviewer.model !== run.model ||
-        (await runAvailability(tx, access, true)) !== "available"
-      ) {
-        await transitionRun(tx, work, ["running"], "failed");
-        return;
-      }
-      const basis = await readPinnedRunBasis(tx, run);
-      if (!basis || reviewer.signal?.aborted) {
-        await transitionRun(tx, work, ["running"], "failed");
-        return;
-      }
-      return { basis, reviewer, response: askProvider(reviewer, basis) };
-    }),
-  );
+) => {
+  let response: ReturnType<typeof askProvider> | undefined;
+  try {
+    const sent = await database((db) =>
+      writeWorkspace(db, claim.actor.userId, claim.request.workspaceSlug, async (tx) => {
+        const access = await lockApplicationCase(tx, claim.actor.userId, claim.request);
+        if (access?.organizationId !== work.organizationId) {
+          return;
+        }
+        const run = await lockRun(tx, work);
+        if (run?.state !== "running") {
+          return;
+        }
+        if (
+          !reviewer ||
+          reviewer.provider !== run.provider ||
+          reviewer.model !== run.model ||
+          (await runAvailability(tx, access, true)) !== "available"
+        ) {
+          await transitionRun(tx, work, ["running"], "failed");
+          return;
+        }
+        const basis = await readPinnedRunBasis(tx, run);
+        if (!basis || reviewer.signal?.aborted) {
+          await transitionRun(tx, work, ["running"], "failed");
+          return;
+        }
+        response = askProvider(reviewer, basis, claim.attempt);
+        void response.catch(() => undefined);
+        return { basis, reviewer, response };
+      }),
+    );
+    return sent && { basis: sent.basis, reviewer: sent.reviewer, output: await sent.response };
+  } finally {
+    // The handoff transaction itself can fail after dispatch. Drain the response independently.
+    if (response) {
+      await response;
+    } else {
+      await claim.attempt?.finish("not_sent");
+    }
+  }
+};
 
 export const executeAiReviewRun = async (
   database: DatabaseRunner,
   work: AiReviewRunWork,
   deps: AiReviewDependencies,
 ) => {
-  const claim = await claimRun(database, work);
+  const claim = await claimRun(database, work, deps);
   if (!claim) {
     return;
   }
@@ -88,8 +126,7 @@ export const executeAiReviewRun = async (
     return;
   }
   const { actor, request } = claim;
-  const { basis, reviewer } = sent;
-  const output = await sent.response;
+  const { basis, reviewer, output } = sent;
   await database((db) =>
     writeObservedWorkspace(db, actor, request, deps.onSaved, async (tx, changed) => {
       const access = await lockApplicationCase(tx, actor.userId, request);

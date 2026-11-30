@@ -1,8 +1,32 @@
 import { assert, afterEach, expect, it, vi } from "vite-plus/test";
 
+import { observeProviderAttempt } from "../ai-provider-attempt.server";
 import { createOpenAiAssistantModel } from "./openai.server";
 
-const model = createOpenAiAssistantModel({ apiKey: "test-only", model: "merit-test" });
+const configured = createOpenAiAssistantModel({ apiKey: "test-only", model: "merit-test" });
+
+const model = (
+  messages: Parameters<typeof configured>[0],
+  tools: Parameters<typeof configured>[1],
+) =>
+  configured(
+    messages,
+    tools,
+    undefined,
+    undefined,
+    observeProviderAttempt(
+      {
+        organizationId: "workspace",
+        attemptId: "attempt",
+        conversationId: "chat",
+        turnNumber: 1,
+        requestedModel: "merit-test",
+        feature: "assistant",
+      },
+      async () => {},
+    ),
+  );
+
 afterEach(() => vi.unstubAllGlobals());
 
 it("rejects truncated provider generations and oversized response bodies", async () => {

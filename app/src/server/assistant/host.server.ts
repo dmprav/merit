@@ -9,6 +9,7 @@ import {
 } from "@merit/reviews/server/delivery";
 import { reportError } from "@merit/telemetry/errors";
 
+import { prepareOpenAiAttempt } from "../ai-provider-attempt.server";
 import { createApplicationServices, toolIdentity, toolOperations } from "../services.server";
 import type { AssistantWork } from "./conversation-work";
 import { assistantJson, type AssistantCommand } from "./http.server";
@@ -249,6 +250,15 @@ export const createAssistantRuntime = (
     store,
     catalog: catalogFor(dependencies),
     model: createOpenAiAssistantModel(config),
+    prepareAttempt: (tx, organizationId, attemptId, conversationId, turnNumber) =>
+      prepareOpenAiAttempt(dependencies.database, tx, {
+        organizationId,
+        attemptId,
+        conversationId,
+        turnNumber,
+        feature: "assistant",
+        requestedModel: config.model,
+      }),
   });
   return { store, turns, configured: Boolean(config.model && config.apiKey) };
 };

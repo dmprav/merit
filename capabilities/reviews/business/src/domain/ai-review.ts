@@ -3,6 +3,7 @@ import { z } from "zod";
 import { decodeApplicationMaterial, materialVersionSchema } from "@merit/applications/domain";
 import { provenanceSchema } from "@merit/auth";
 import { moneyDataSchema, toDecimal } from "@merit/money";
+import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import {
@@ -281,6 +282,7 @@ export const aiReviewOutputJsonSchema = {
 } as const;
 
 export type AiReviewerRequest = {
+  attempt?: ProviderAttempt;
   instructions: string;
   input: AiReviewInput;
   outputSchema: typeof aiReviewOutputJsonSchema;

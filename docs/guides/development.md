@@ -373,19 +373,19 @@ outstanding-review index, the audit organization foreign key, and immutability
 triggers. Keep the search extensions and indexes, workspace row-security policies
 and helpers, the reviewer delivery, retry, and pending-message functions, the
 invitation outbox functions and cleanup trigger, the assistant conversation
-functions and access triggers, and the AI review run discovery functions and
-cancellation triggers, all with their restricted privileges.
+functions and access triggers, the AI review run discovery functions and
+cancellation triggers, and the provider-attempt settlement function and policy
+with their restricted privileges.
 Once deployed, keep applied migrations unchanged and add a migration for each change.
 `vp run @merit/db#db:check` checks migration metadata.
 
 ## Local database recovery
 
-The current pre-deployment baseline,
-[`0000_baseline.sql`](../../foundation/db/database/migrations/0000_baseline.sql),
-creates the complete schema in one migration. Recreate all databases initialized
+Databases initialized with [`0000_baseline.sql`](../../foundation/db/database/migrations/0000_baseline.sql)
+can apply [`0001_ai_provider_attempts.sql`](../../foundation/db/database/migrations/0001_ai_provider_attempts.sql)
+through the normal migration command. Recreate prototype databases initialized
 before this baseline, including those migrated from the earlier `0000_initial.sql`.
-The baseline has no upgrade or backfill path for prototype data; rerunning
-migrations or the seed preserves existing work and does not upgrade it.
+The baseline has no upgrade or backfill path for that prototype data.
 
 To replace the disposable local Compose database, stop the development server and run:
 

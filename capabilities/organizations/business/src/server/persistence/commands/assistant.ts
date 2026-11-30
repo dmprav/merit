@@ -136,7 +136,7 @@ export const updateConversation = async (
   }
   const checkpoint =
     typeof change === "function"
-      ? await change(tx, storedConversation(current, owner.slug))
+      ? await change(tx, storedConversation(current, owner.slug), current.organizationId)
       : change;
   // Stopping can reconcile a committed review even after consent has been withdrawn.
   if (intent === "stop" && checkpoint.status !== "stopped" && checkpoint.status !== "unavailable") {

@@ -63,6 +63,26 @@ The product has no consent settings
 screen yet, so `set_consent` is how an owner or administrator changes it.
 The public demo panel continues to use recorded conversations.
 
+## Provider accounting
+
+Every assistant or review request begins with a committed workspace-scoped
+`ai_provider_attempts` row. The assistant associates it with the conversation,
+turn number and model attempt. A review associates it with its accepted run.
+The worker rechecks consent and authorization under lock before sending.
+An interrupted worker can leave an unresolved intent. A worker that observes
+a blocked handoff records `not_sent`.
+
+The worker settles the row once, independently of whether a conversation or review
+can still save its output. It records the requested and returned model, elapsed
+milliseconds, HTTP status, provider request ID, bounded retry delay, and available
+input, cached-input and output token counts. A missing count means unknown.
+Cached input is part of total input. A failed settlement write gets one
+idempotent database retry. If both writes fail, the intent remains unresolved
+and the worker emits the `aiProvider.settle` diagnostic. A successful response rejected by the
+review verifier retains its reported usage and the verification error code.
+Accounting lasts until workspace deletion and is accessible to database operators.
+The assistant and review interfaces do not expose these rows.
+
 ## Run AI reviews
 
 The same server settings, `OPENAI_API_KEY` and `MERIT_AI_MODEL`, and the same
@@ -75,10 +95,11 @@ limit. The request carries only the entered fields (title, applicant, requested 
 period, submitted date and answers) and the criteria; attached PDFs and their filenames are
 not sent, so a review never reads or cites them. The business package validates the reply with Zod, and every cited quote
 must appear in the field it names, before anything is saved. Any provider error,
-timeout, malformed reply or unverifiable citation saves nothing. A failed provider request
-or unparseable reply, but not a run a manager stopped, is also reported as the
-`aiReview.request` diagnostic with only the provider name and error type, never the
-application, prompt, reply or key.
+timeout, malformed reply or unverifiable citation saves nothing. Provider failures and rejected review output emit a bounded
+`aiReview.request` diagnostic with the failure category, provider and available
+HTTP status. Assistant model failures use `assistant.request`. A committed
+request for corrected evidence citations emits `assistant.verifyAnswer`. Person-initiated
+cancellation produces no failure diagnostic.
 
 The request asks for at most 16,384 completion tokens (`max_completion_tokens`, about
 65,000 characters), so besides the per-list limits (20 items per list, 10 citations

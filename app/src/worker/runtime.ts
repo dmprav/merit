@@ -4,6 +4,7 @@ import { createServerAnalytics } from "@merit/analytics/server";
 import { createDatabasePool } from "@merit/db";
 import { createWorkflowClient, readTemporalConfig, type TemporalConfig } from "@merit/workflows";
 
+import { prepareOpenAiAttempt } from "../server/ai-provider-attempt.server";
 import { createOpenAiReviewer } from "../server/ai-reviewer.server";
 import { createAssistantRuntime } from "../server/assistant/host.server";
 import { createBackgroundWork } from "../server/background-work.server";
@@ -70,6 +71,7 @@ export const createWorkerRuntime = (
     database,
     aiReviews: {
       reviewer,
+      prepareAttempt: (tx, identity) => prepareOpenAiAttempt(database, tx, identity),
       start: background.startReviewWork,
       onSaved: (workspace) =>
         analytics?.captureGrantOutcome({ event: "ai_review_saved", ...workspace }),

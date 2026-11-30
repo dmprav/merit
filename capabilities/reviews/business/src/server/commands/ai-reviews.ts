@@ -2,6 +2,10 @@ import type { lockApplicationCase } from "@merit/applications/locks";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
+import type {
+  ProviderAttempt,
+  ProviderAttemptIdentity,
+} from "@merit/organizations/domain/provider-attempt";
 
 import type { AiReviewRunRequest } from "../../api/commands/ai-reviews";
 import {
@@ -28,6 +32,7 @@ import { recordReviewAuditEvent } from "../persistence/commands/audit-events";
 export type AiReviewDependencies = {
   /** Absent when this server has no provider configured. */
   reviewer?: AiReviewer;
+  prepareAttempt?: (tx: Transaction, identity: ProviderAttemptIdentity) => Promise<ProviderAttempt>;
   onSaved?: WorkspaceChangeObserver;
 };
 
@@ -57,19 +62,27 @@ export const runAvailability = async (
 type RunBasis = NonNullable<Awaited<ReturnType<typeof readPinnedRunBasis>>>;
 
 /** Ask the provider and verify its reply against exactly what it was sent. Any doubt is a failed run. */
-export const askProvider = async (reviewer: AiReviewer, basis: RunBasis) => {
+export const askProvider = async (
+  reviewer: AiReviewer,
+  basis: RunBasis,
+  attempt?: ProviderAttempt,
+) => {
+  let reply: unknown;
   try {
-    const reply = await reviewer.review({
+    reply = await reviewer.review({
+      attempt,
       instructions: aiReviewInstructions,
       input: basis.input,
       outputSchema: aiReviewOutputJsonSchema,
       signal: reviewer.signal,
     });
-    const verified = verifyAiReviewOutput(basis.input, reply);
-    return verified.ok ? verified.output : undefined;
   } catch {
+    await attempt?.finish("invalid_response");
     return undefined;
   }
+  const verified = verifyAiReviewOutput(basis.input, reply);
+  await attempt?.finish(verified.ok ? "succeeded" : verified.error);
+  return verified.ok ? verified.output : undefined;
 };
 
 /** Save the run against the basis it read, with its audit event, under the caller's transaction. */

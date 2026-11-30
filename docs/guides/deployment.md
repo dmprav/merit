@@ -243,6 +243,10 @@ using the actual runtime role name, for example:
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_runtime -f foundation/db/database/runtime-grants.sql
 ```
 
+On existing deployments, reapply this file after the provider-attempt migration
+and before starting the updated worker. The worker needs permission to insert
+claim fields and execute `merit_settle_ai_provider_attempt` to record the outcome.
+
 New application pool connections verify that row security applies to every public
 table except the global identity, access-request and rate-limit tables. The local
 Compose migration provisions the separate `merit_runtime` login automatically.
