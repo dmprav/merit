@@ -51,7 +51,10 @@ export const createDemoServices = (
         if (current.status === "unavailable") {
           return { state: { status: "unavailable" } };
         }
-        if (current.status === "signed_out" && guestToken && !input.fresh) {
+        if (
+          current.status === "signed_out" &&
+          ((guestToken && !input.fresh) || input.resetWorkspaceId)
+        ) {
           return { state: { status: "expired" } };
         }
 
