@@ -360,9 +360,7 @@ export const aiReviewRunLeases = pgTable(
       .references(() => appUsers.id),
     claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull(),
     // A leftover lease disappears with its admission when calls older than a day are pruned.
-    admissionId: uuid("admission_id")
-      .notNull()
-      .references(() => providerAdmissions.id, { onDelete: "cascade" }),
+    admissionId: uuid("admission_id").notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.runId] }),
@@ -370,9 +368,13 @@ export const aiReviewRunLeases = pgTable(
       columns: [t.organizationId, t.caseId],
       foreignColumns: [applicationCases.organizationId, applicationCases.id],
     }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.organizationId, t.admissionId],
+      foreignColumns: [providerAdmissions.organizationId, providerAdmissions.id],
+    }).onDelete("cascade"),
     index("ai_review_run_leases_case_idx").on(t.organizationId, t.caseId),
     index("ai_review_run_leases_user_idx").on(t.userId),
-    index("ai_review_run_leases_admission_idx").on(t.admissionId),
+    index("ai_review_run_leases_admission_idx").on(t.organizationId, t.admissionId),
   ],
 );
 

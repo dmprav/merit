@@ -1318,7 +1318,8 @@ CREATE TABLE "provider_admissions" (
 	"started_at" timestamp with time zone NOT NULL,
 	"finished_at" timestamp with time zone,
 	CONSTRAINT "provider_admissions_kind_check" CHECK ("provider_admissions"."kind" IN ('assistant_step', 'ai_review')),
-	CONSTRAINT "provider_admissions_finished_check" CHECK ("provider_admissions"."finished_at" IS NULL OR "provider_admissions"."finished_at" >= "provider_admissions"."started_at")
+	CONSTRAINT "provider_admissions_finished_check" CHECK ("provider_admissions"."finished_at" IS NULL OR "provider_admissions"."finished_at" >= "provider_admissions"."started_at"),
+	CONSTRAINT "provider_admissions_owner_key" UNIQUE("organization_id","id")
 );
 --> statement-breakpoint
 ALTER TABLE "provider_admissions" ADD CONSTRAINT "provider_admissions_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1383,11 +1384,11 @@ CREATE TABLE "ai_review_run_leases" (
 );
 --> statement-breakpoint
 ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_admission_id_provider_admissions_id_fk" FOREIGN KEY ("admission_id") REFERENCES "public"."provider_admissions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_admission_id_provider_admissions_organization_id_id_fk" FOREIGN KEY ("organization_id","admission_id") REFERENCES "public"."provider_admissions"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "ai_review_run_leases_case_idx" ON "ai_review_run_leases" USING btree ("organization_id","case_id");--> statement-breakpoint
 CREATE INDEX "ai_review_run_leases_user_idx" ON "ai_review_run_leases" USING btree ("user_id");--> statement-breakpoint
-CREATE INDEX "ai_review_run_leases_admission_idx" ON "ai_review_run_leases" USING btree ("admission_id");
+CREATE INDEX "ai_review_run_leases_admission_idx" ON "ai_review_run_leases" USING btree ("organization_id","admission_id");
 --> statement-breakpoint
 -- AI reviews and a run's lease belong to program-manager work in one workspace (the work_on_grants
 -- policy). Neither discovery nor an assignment scope reaches them, and a reviewer member's

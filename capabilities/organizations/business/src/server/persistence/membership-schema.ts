@@ -106,6 +106,8 @@ export const providerAdmissions = pgTable(
       "provider_admissions_finished_check",
       sql`${table.finishedAt} IS NULL OR ${table.finishedAt} >= ${table.startedAt}`,
     ),
+    // The target of a lease's tenant-scoped foreign key.
+    unique("provider_admissions_owner_key").on(table.organizationId, table.id),
     index("provider_admissions_started_idx").on(table.organizationId, table.startedAt),
     index("provider_admissions_open_idx")
       .on(table.organizationId)
