@@ -384,7 +384,7 @@ it("treats the next submission as an amendment once a submit conflict shows anot
     .mockResolvedValueOnce({ status: "invalid", error: "submission_incomplete" });
 
   await act(() => result.current.submit());
-  expect(result.current.conflict?.assessment).not.toBeNull();
+  expect(result.current.conflict?.assessment?.id).toBe(submittedElsewhere.assessment!.id);
   act(() => result.current.reconcile(false));
 
   // An amendment needs an explanation; the hook must ask for it before sending.
@@ -399,21 +399,27 @@ it("treats the next submission as an amendment once a submit conflict shows anot
 });
 
 it.each([
-  { status: "not_found", error: "accessLost" },
-  { status: "signed_out", error: "accessLost" },
-  { status: "unavailable", error: "unavailable" },
-  { status: "conflict", error: "stale" },
+  { outcome: "not_found", response: { status: "not_found" }, expected: "accessLost" },
+  { outcome: "signed_out", response: { status: "signed_out" }, expected: "accessLost" },
+  { outcome: "unavailable", response: { status: "unavailable" }, expected: "unavailable" },
+  { outcome: "expired", response: { status: "expired" }, expected: "expired" },
+  { outcome: "conflict", response: { status: "conflict" }, expected: "stale" },
+  {
+    outcome: "action_unavailable",
+    response: { status: "invalid", error: "action_unavailable" },
+    expected: "stale",
+  },
 ] as const)(
-  "reports $error when a participation response is $status",
-  async ({ status, error }) => {
+  "reports $expected when a participation response is $outcome",
+  async ({ response, expected }) => {
     const { result, data } = setup((page) => {
       page.assignment.status = "invited";
     });
-    data.respond.mockResolvedValue({ status });
+    data.respond.mockResolvedValue(response);
 
     await act(() => result.current.respond("accept", ""));
 
-    expect(result.current.error).toBe(error);
+    expect(result.current.error).toBe(expected);
   },
 );
 
@@ -424,9 +430,8 @@ it("retries an unavailable participation response with the same command", async 
   data.respond.mockResolvedValue({ status: "unavailable" });
 
   await act(() => result.current.respond("accept", ""));
-  const first = data.respond.mock.lastCall?.[0];
   await act(() => result.current.respond("accept", ""));
 
   expect(data.respond).toHaveBeenCalledTimes(2);
-  expect(data.respond.mock.lastCall?.[0].commandId).toBe(first?.commandId);
+  expect(data.respond.mock.calls[1]![0]).toEqual(data.respond.mock.calls[0]![0]);
 });
