@@ -14,12 +14,15 @@ Follow [.agents/skills/build-feature/review.md](../../.agents/skills/build-featu
 and return its findings and coverage.
 
 Also flag, as a finding the builder must fix, any added test that passes without the
-production fix. Check it in a separate scratch worktree, never the builder's: run
-`vp run worktree:create review-revert --base <the builder's HEAD sha> --no-db`; inside
-that worktree run `git restore --source=origin/main --staged --worktree -- <production
-paths>` (this also removes production files the fix added) and then the added tests;
-always finish with `vp run worktree:clean review-revert`, even when the tests fail. Also
-flag any added test that duplicates existing coverage,
+production fix. When the change touches production code, check it in a scratch worktree
+of your own, never the builder's: run `vp run worktree:create review-revert-<short HEAD
+sha> --base <the builder's HEAD sha> --no-db`; inside it run `git restore
+--source=<the base branch you were given> --staged --worktree -- <production paths>` (this
+also removes production files the fix added) and then the added tests; if the create
+succeeded, always finish with `vp run worktree:clean review-revert-<short HEAD sha>`,
+even when the tests fail. A tests-only change has no production fix to revert: instead
+check that each added test fails on the surviving mutation it names. Also flag any added
+test that duplicates existing coverage,
 or exceeds what the root cause needs; prefer a new case in an existing test or table
 over a new describe block or file. A tests-only change must name, per added test, the
 surviving mutation it kills.
