@@ -370,16 +370,31 @@ it("restores the round and sorting from the URL", async () => {
   );
 });
 
-it("loads the round and sorting the URL asks for before the page renders", async () => {
-  await renderApplications(listLocation);
+const listReads = () => vi.mocked(readWorkspaceApplications).mock.calls.map(([{ data }]) => data);
 
-  // The server-rendered and hydrating page shows only loaded data, so the loader reads this list.
-  expect(vi.mocked(readWorkspaceApplications).mock.calls.map(([{ data }]) => data)).toContainEqual(
-    expect.objectContaining({ roundId, sort: "application", direction: "descending" }),
-  );
-  expect(
-    vi.mocked(readWorkspaceApplications).mock.calls.map(([{ data }]) => data),
-  ).not.toContainEqual(expect.objectContaining({ roundId: undefined, sort: undefined }));
+// The hydrating page reuses the loader's cache entry; a differently keyed prefetch would read twice.
+it.each([
+  {
+    name: "the round and sorting the URL asks for",
+    search: listLocation,
+    expected: { roundId, sort: "application", direction: "descending" },
+  },
+  {
+    name: "ascending order for a sort without a direction",
+    search: `?round=${roundId}&sort=applicant`,
+    expected: { roundId, sort: "applicant", direction: "ascending" },
+  },
+  {
+    name: "no sorting for a direction without a sort",
+    search: "?direction=descending",
+    expected: { roundId: undefined, sort: undefined, direction: "ascending" },
+  },
+])("loads $name before the page renders", async ({ search, expected }) => {
+  await renderApplications(search);
+  expect(await screen.findByRole("heading", { name: "Applications" })).toBeVisible();
+
+  expect(listReads()).toHaveLength(1);
+  expect(listReads()[0]).toEqual(expect.objectContaining(expected));
 });
 
 it("keeps the page header and filters when the list cannot be read", async () => {
