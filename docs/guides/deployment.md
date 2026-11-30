@@ -432,7 +432,10 @@ The worker uses the web service name with a `-worker` suffix. Both processes
 authenticate over HTTPS with the project token as a Bearer token.
 
 Each process admits up to ten ordinary HTTP requests or worker activities in a
-rolling minute, along with their child spans, to `/i/v1/traces`. Checkly's
+rolling minute, along with their child spans, to `/i/v1/traces`. Public requests
+share the web allowance. An incoming W3C trace ID can be chosen by the caller,
+so use it to correlate timing. The workspace-scoped receipt identifies the
+provider work for accounting. Checkly's
 collector and budget are configured independently. Every assistant and review
 provider attempt goes to `/i/v0/ai/otel`. The available token counts, provider,
 model, duration, HTTP status and bounded outcome can be inspected without
