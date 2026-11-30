@@ -37,7 +37,8 @@ the workspace, and stops the model from echoing a reviewer's judgment back as an
 independent perspective.
 
 Every quote the model cites must appear, ignoring case and spacing, in the field
-it names. A review with an unverifiable citation, malformed output or a provider
+it names. A submitted answer's question ID names the applicant's response, not the
+funder's question wording, so a quote of the question is not evidence. A review with an unverifiable citation, malformed output or a provider
 failure is discarded whole. Nothing partial is saved.
 
 ## Why it runs only on demand
