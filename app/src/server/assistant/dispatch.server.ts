@@ -15,7 +15,7 @@ import {
 
 const progress = (state: ConversationState) => {
   const actions = state.groups.flatMap((group) => group.actions);
-  if (actions.some((item) => item.status === "approved" || item.status === "delivering")) {
+  if (actions.some((item) => ["approved", "reviewing", "delivering"].includes(item.status))) {
     return "running";
   }
   if (actions.some((item) => item.status === "waiting")) {
@@ -85,7 +85,7 @@ const prerequisite = (state: ConversationState, pendingActions: Action[], id: st
   if (action?.status === "succeeded") {
     return "succeeded";
   }
-  if (action && ["waiting", "approved", "delivering"].includes(action.status)) {
+  if (action && ["waiting", "approved", "reviewing", "delivering"].includes(action.status)) {
     return "pending";
   }
   if (action) {
@@ -223,18 +223,37 @@ export const disposition = (
 };
 
 export const nextAction = (state: ConversationState) => {
-  for (const group of state.groups) {
-    const action = group.actions.find(
-      (item) => item.status === "approved" || item.status === "delivering",
-    );
-    if (action) {
-      return { group, action };
+  // Accept independent approved actions before polling an outstanding review.
+  for (const statuses of [["approved", "delivering"], ["reviewing"]]) {
+    for (const group of state.groups) {
+      const action = group.actions.find((item) => statuses.includes(item.status));
+      if (action) {
+        return { group, action };
+      }
     }
   }
   return null;
 };
 
 export type Receipt = Awaited<ReturnType<AssistantRuntimeCatalog["execute"]>>;
+
+const replaceStaleAction = async (
+  state: ConversationState,
+  action: Action,
+  catalog: AssistantRuntimeCatalog,
+  receipt: Receipt,
+) => {
+  const { name, input } = action.preview;
+  const fresh = await catalog.preview(name, receipt.retry?.input ?? input, true);
+  recordReceipt(state, name, input, fresh);
+  if (fresh.preview) {
+    const replacement = newAction(fresh.preview);
+    state.groups.push({ id: randomUUID(), actions: [replacement] });
+    for (const pending of state.deferred) {
+      pending.after = pending.after.map((id) => (id === action.id ? replacement.id : id));
+    }
+  }
+};
 
 /** Record what executing an approved action returned, and what that means for the rest of its group. */
 export const applyReceipt = async (
@@ -245,6 +264,11 @@ export const applyReceipt = async (
   receipt: Receipt,
 ) => {
   const { name, input } = action.preview;
+  if (name === "run_ai_review" && receipt.result.status === "ok" && receipt.result.run) {
+    // The accepted run and this action commit together. Only its terminal outcome is evidence.
+    action.status = "reviewing";
+    return disposition(state, group);
+  }
   recordReceipt(state, name, input, {
     ...receipt,
     result: { ...receipt.result, phase: "execution" },
@@ -252,15 +276,10 @@ export const applyReceipt = async (
   action.result = receipt.result;
   if (receipt.result.status === "stale" || receipt.result.status === "conflict") {
     action.status = "stale";
-    const fresh = await catalog.preview(name, receipt.retry?.input ?? input, true);
-    recordReceipt(state, name, input, fresh);
-    if (fresh.preview) {
-      const replacement = newAction(fresh.preview);
-      state.groups.push({ id: randomUUID(), actions: [replacement] });
-      for (const pending of state.deferred) {
-        pending.after = pending.after.map((id) => (id === action.id ? replacement.id : id));
-      }
-    }
+    await replaceStaleAction(state, action, catalog, receipt);
+  } else if (name === "run_ai_review" && receipt.result.status === "cancelled") {
+    action.status = "stopped";
+    state.partialFailure = true;
   } else if (receipt.delivery) {
     action.delivery = receipt.delivery;
     action.status = "delivering";
@@ -288,7 +307,6 @@ export const failNext = (state: ConversationState) => {
     return change(state, "failed");
   }
   const { action, group } = next;
-  delete action.executing;
   action.status = "failed";
   action.result = { status: "failed" };
   recordReceipt(state, action.preview.name, action.preview.input, {

@@ -3795,6 +3795,294 @@
       },
       "isRLSEnabled": false
     },
+    "public.ai_review_runs": {
+      "name": "ai_review_runs",
+      "schema": "",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "case_id": {
+          "name": "case_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "round_id": {
+          "name": "round_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "application_version": {
+          "name": "application_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "criteria_version": {
+          "name": "criteria_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provenance_interface": {
+          "name": "provenance_interface",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provenance_client_id": {
+          "name": "provenance_client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_review_runs_case_idx": {
+          "name": "ai_review_runs_case_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_review_runs_round_idx": {
+          "name": "ai_review_runs_round_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "round_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_review_runs_material_idx": {
+          "name": "ai_review_runs_material_idx",
+          "columns": [
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "application_version",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_review_runs_criteria_idx": {
+          "name": "ai_review_runs_criteria_idx",
+          "columns": [
+            {
+              "expression": "round_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "criteria_version",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_review_runs_active_idx": {
+          "name": "ai_review_runs_active_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"ai_review_runs\".\"state\" in ('queued','running')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_review_runs_active_actor_idx": {
+          "name": "ai_review_runs_active_actor_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"ai_review_runs\".\"state\" in ('queued','running')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_review_runs_case_fk": {
+          "name": "ai_review_runs_case_fk",
+          "tableFrom": "ai_review_runs",
+          "tableTo": "application_cases",
+          "columnsFrom": ["organization_id", "case_id"],
+          "columnsTo": ["organization_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_review_runs_round_fk": {
+          "name": "ai_review_runs_round_fk",
+          "tableFrom": "ai_review_runs",
+          "tableTo": "funding_rounds",
+          "columnsFrom": ["organization_id", "round_id"],
+          "columnsTo": ["organization_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ai_review_runs_material_fk": {
+          "name": "ai_review_runs_material_fk",
+          "tableFrom": "ai_review_runs",
+          "tableTo": "material_versions",
+          "columnsFrom": ["case_id", "application_version"],
+          "columnsTo": ["case_id", "version"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ai_review_runs_criteria_fk": {
+          "name": "ai_review_runs_criteria_fk",
+          "tableFrom": "ai_review_runs",
+          "tableTo": "criteria_versions",
+          "columnsFrom": ["round_id", "criteria_version"],
+          "columnsTo": ["round_id", "version"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "ai_review_runs_organization_id_run_id_pk": {
+          "name": "ai_review_runs_organization_id_run_id_pk",
+          "columns": ["organization_id", "run_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_review_runs_provider_check": {
+          "name": "ai_review_runs_provider_check",
+          "value": "length(btrim(\"ai_review_runs\".\"provider\")) > 0"
+        },
+        "ai_review_runs_model_check": {
+          "name": "ai_review_runs_model_check",
+          "value": "length(btrim(\"ai_review_runs\".\"model\")) > 0"
+        },
+        "ai_review_runs_application_version_check": {
+          "name": "ai_review_runs_application_version_check",
+          "value": "\"ai_review_runs\".\"application_version\" > 0"
+        },
+        "ai_review_runs_criteria_version_check": {
+          "name": "ai_review_runs_criteria_version_check",
+          "value": "\"ai_review_runs\".\"criteria_version\" > 0"
+        },
+        "ai_review_runs_state_check": {
+          "name": "ai_review_runs_state_check",
+          "value": "\"ai_review_runs\".\"state\" IN ('queued', 'running', 'saved', 'failed', 'cancelled', 'unconfirmed')"
+        },
+        "ai_review_runs_provenance_check": {
+          "name": "ai_review_runs_provenance_check",
+          "value": "((\"ai_review_runs\".\"provenance_interface\" IS NULL AND \"ai_review_runs\".\"provenance_client_id\" IS NULL) OR (((\"ai_review_runs\".\"provenance_interface\" = 'web' AND \"ai_review_runs\".\"provenance_client_id\" IS NULL) OR (\"ai_review_runs\".\"provenance_interface\" = 'mcp' AND \"ai_review_runs\".\"provenance_client_id\" ~ '[^\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]')))) IS TRUE"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.ai_review_sections": {
       "name": "ai_review_sections",
       "schema": "",

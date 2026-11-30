@@ -1,18 +1,18 @@
 import { expect, it } from "vite-plus/test";
 
-import { publication, slowToolNames } from "./publication";
+import { publication } from "./publication";
 
-it("declares an AI review as an additive, non-idempotent write that reaches an external provider", () => {
+it("declares an AI review as an additive, idempotent write that reaches an external provider", () => {
   expect(publication.run_ai_review).toEqual({
     scope: "grants:write",
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
-      idempotentHint: false,
+      idempotentHint: true,
       openWorldHint: true,
     },
-    slow: true,
   });
   expect(publication.read_ai_reviews.annotations.readOnlyHint).toBe(true);
-  expect([...slowToolNames]).toEqual(["run_ai_review"]);
+  expect(publication.get_ai_review_run.scope).toBe("workspace:read");
+  expect(publication.cancel_ai_review_run.scope).toBe("grants:write");
 });

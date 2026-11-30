@@ -99,7 +99,9 @@ const fixture = async () => {
       preview: proposal(name, input),
     })),
     execute: vi.fn<ReturnType<TurnDependencies["catalog"]>["execute"]>(async () => ok),
-    recover: vi.fn<ReturnType<TurnDependencies["catalog"]>["recover"]>(async () => undefined),
+    reviewOutcome: vi.fn<ReturnType<TurnDependencies["catalog"]>["reviewOutcome"]>(
+      async () => undefined,
+    ),
     deliver: vi.fn<ReturnType<TurnDependencies["catalog"]>["deliver"]>(async () => "sent"),
     retryDelivery: vi.fn<ReturnType<TurnDependencies["catalog"]>["retryDelivery"]>(async () => {}),
   };
@@ -1100,173 +1102,112 @@ it("rechecks access before using a saved observation for the next model request"
   });
 });
 
-const slowReview = async () => {
+const acceptedRunId = "5807d735-0678-4628-a204-b686fa725839";
+
+const acceptedReview = async () => {
   const ctx = await fixture();
+  ctx.catalog.preview.mockImplementationOnce(async (name, input) => ({
+    ...ok,
+    preview: proposal(name, { ...input, runId: acceptedRunId }),
+  }));
   ctx.model.mockResolvedValueOnce(calls("run_ai_review", "application"));
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
-  assert.isDefined(group);
+  assert(group);
   await ctx.turns.approve(...address, { previewId: group.id });
-
-  let finish: (receipt: AssistantReceipt) => void = () => {};
-
-  let announce = () => {};
-
-  const started = new Promise<void>((resolve) => {
-    announce = resolve;
+  ctx.catalog.execute.mockResolvedValueOnce({
+    ...ok,
+    result: { status: "ok", run: { runId: acceptedRunId, state: "queued" } },
   });
-  const held: { locks?: number; open?: unknown } = {};
-  ctx.catalog.execute.mockImplementationOnce(async () => {
-    held.locks = ctx.locks.open;
-    held.open = await ctx.open();
-    announce();
-    return new Promise((resolve) => {
-      finish = resolve;
-    });
-  });
-  return { ...ctx, group, started, held, finish: (receipt: AssistantReceipt) => finish(receipt) };
-};
-
-it("runs an approved slow tool with no conversation lock, and keeps the conversation readable and stoppable meanwhile", async () => {
-  const ctx = await slowReview();
-  const cancellation = new AbortController();
-  const running = ctx.turns.advance(...address, cancellation.signal);
-  await ctx.started;
-  expect(ctx.held.locks).toBe(0);
-  expect(ctx.held.open).toMatchObject({
-    status: "running",
-    groups: [{ actions: [{ status: "approved" }] }],
-  });
-  // The model request of the run is aborted by Stop's cancellation, never by a lock.
-  const run = ctx.create.mock.calls.find((call) => call[3]);
-  expect(run?.[2]).toBeUndefined();
-  const signal = run?.[3];
-  expect(signal?.aborted).toBe(false);
-  cancellation.abort();
-  expect(signal?.aborted).toBe(true);
-  ctx.finish(ok);
-  await running;
-  expect(await ctx.open()).toMatchObject({
-    status: "running",
-    groups: [{ actions: [{ status: "succeeded" }] }],
-  });
-  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
-});
-
-it("leaves a live claim to the worker that holds it", async () => {
-  const ctx = await slowReview();
-  const running = ctx.turns.advance(...address);
-  await ctx.started;
-  expect(await ctx.turns.advance(...address)).toBe("waiting");
-  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
-  ctx.finish(ok);
-  await running;
-  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
-});
-
-it("stops a slow run that saved nothing, and reports a review that committed before Stop as succeeded", async () => {
-  const saved = await slowReview();
-  const savedRun = saved.turns.advance(...address);
-  await saved.started;
-  await saved.turns.stop(...address);
-  saved.finish({ ...ok, result: { status: "failed" } });
-  await savedRun;
-  expect(await saved.open()).toMatchObject({
-    status: "stopped",
-    groups: [{ actions: [{ status: "stopped", canRetry: false }] }],
-  });
-
-  const committed = await slowReview();
-  const committedRun = committed.turns.advance(...address);
-  await committed.started;
-  await committed.turns.stop(...address);
-  committed.finish(ok);
-  await committedRun;
-  const view = await committed.open();
-  expect(view).toMatchObject({
-    status: "stopped",
-    groups: [{ actions: [{ status: "succeeded", canRetry: false }] }],
-  });
-  const action = view?.groups[0]?.actions[0];
-  assert.isDefined(action);
-  await expect(
-    committed.turns.retry(...address, { previewId: committed.group.id, actionId: action.id }),
-  ).rejects.toThrow(AssistantTurnConflict);
-});
-
-it("reports an expired claim as a failed action that is retried only by approval, never run again", async () => {
-  const ctx = await fixture();
-  ctx.model.mockResolvedValueOnce(calls("run_ai_review", "application"));
-  await ctx.run();
-  const group = (await ctx.open())?.groups[0];
-  assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
-  // A worker claimed the run and died: its claim has passed with no outcome.
-  const stored = await ctx.store.read(...address);
-  assert.isNotNull(stored);
-  const state = conversationState.parse(stored.state);
-  const claimed = state.groups[0]?.actions[0];
-  assert.isDefined(claimed);
-  claimed.executing = { id: "dead", until: 0 };
-  assert.isNotNull(await ctx.store.save(...address, stored.revision, { status: "running", state }));
-
-  await ctx.run();
-  expect(ctx.catalog.execute).not.toHaveBeenCalled();
-  const failed = (await ctx.open())?.groups[0]?.actions[0];
-  expect(failed).toMatchObject({ status: "failed", canRetry: true });
-  assert.isDefined(failed);
-  await ctx.turns.retry(...address, { previewId: group.id, actionId: failed.id });
-  const retried = (await ctx.open())?.groups[1];
-  assert.isDefined(retried);
-  await ctx.turns.approve(...address, { previewId: retried.id });
-  await ctx.run();
-  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
-  expect((await ctx.open())?.groups.map((item) => item.actions[0]?.status)).toEqual([
-    "failed",
-    "succeeded",
-  ]);
-});
-
-const approvedReview = async () => {
-  const ctx = await fixture();
-  ctx.model.mockResolvedValueOnce(calls("run_ai_review", "application"));
-  await ctx.run();
-  const group = (await ctx.open())?.groups[0];
-  assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
-  ctx.catalog.execute.mockRejectedValueOnce(new Error("The run ended after the review committed."));
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("reviewing");
   return { ...ctx, group };
 };
 
-it("records the review a run committed before it threw, without running it again", async () => {
-  const ctx = await approvedReview();
-  ctx.catalog.recover.mockResolvedValueOnce(ok);
-  await ctx.turns.advance(...address);
-  expect(ctx.catalog.recover).toHaveBeenCalledWith(
-    expect.objectContaining({ name: "run_ai_review" }),
-  );
-  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
-    status: "succeeded",
-    canRetry: false,
+it("accepts once and waits on the exact run across worker steps without holding the chat lock", async () => {
+  const ctx = await acceptedReview();
+  let saved = false;
+  ctx.catalog.reviewOutcome.mockImplementation(async (preview) => {
+    expect(ctx.locks.open).toBe(0);
+    expect(preview).toMatchObject({ name: "run_ai_review", input: { runId: acceptedRunId } });
+    return saved ? ok : { ...ok, result: { status: "pending" } };
   });
+  expect(await ctx.turns.advance(...address)).toBe("waiting");
+  saved = true;
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
-it("reports a run that threw with no saved review as failed and retryable", async () => {
-  const ctx = await approvedReview();
-  await ctx.turns.advance(...address);
-  expect(ctx.catalog.recover).toHaveBeenCalledTimes(1);
-  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
-    status: "failed",
-    canRetry: true,
+it.each([
+  ["ok", "succeeded"],
+  ["cancelled", "stopped"],
+])("records %s atomically when Stop races a review", async (outcome, actionStatus) => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, result: { status: outcome } });
+  expect(await ctx.turns.stop(...address)).toMatchObject({
+    status: "stopped",
+    groups: [{ actions: [{ status: actionStatus, canRetry: false }] }],
   });
+  expect(ctx.catalog.reviewOutcome).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: "run_ai_review" }),
+    true,
+  );
+  expect(await ctx.turns.advance(...address)).toBe("finished");
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
-it("leaves the claim for expiry recovery when looking for the committed review fails", async () => {
-  const ctx = await approvedReview();
-  ctx.catalog.recover.mockRejectedValueOnce(new Error("The database is unavailable."));
-  expect(await ctx.turns.advance(...address)).toBe("waiting");
-  const state = conversationState.parse((await ctx.store.read(...address))?.state);
-  expect(state.groups[0]?.actions[0]?.status).toBe("approved");
-  expect(state.groups[0]?.actions[0]?.executing).toBeDefined();
+it("preserves a reviewing action when cancellation cannot confirm the run, then records its saved outcome", async () => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce(undefined);
+  await expect(ctx.turns.stop(...address)).rejects.toThrow("Could not settle the stopped review");
+  expect(await ctx.open()).toMatchObject({
+    status: "running",
+    groups: [{ actions: [{ status: "reviewing", canRetry: false }] }],
+  });
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce(ok);
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+});
+
+it("requires fresh approval and a fresh identity after an interrupted provider attempt", async () => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, result: { status: "unconfirmed" } });
+  await ctx.run();
+  const action = (await ctx.open())?.groups[0]?.actions[0];
+  assert(action);
+  expect(action).toMatchObject({ status: "failed", canRetry: true });
+  const retried = await ctx.turns.retry(...address, {
+    previewId: ctx.group.id,
+    actionId: action.id,
+  });
+  expect(retried?.status).toBe("awaiting_approval");
+  const replacement = retried?.groups.at(-1)?.actions[0]?.preview;
+  expect(replacement?.name).toBe("run_ai_review");
+  expect(z.uuid().parse(replacement?.input.runId)).not.toBe(acceptedRunId);
+  expect(ctx.catalog.preview).toHaveBeenLastCalledWith("run_ai_review", replacement?.input, true);
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+});
+
+it("retains an accepted run when reading its status fails and recovers the saved result on the next step", async () => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockRejectedValueOnce(new Error("Database unavailable"));
+  await expect(ctx.turns.advance(...address)).rejects.toThrow("Database unavailable");
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce(ok);
+  await ctx.run();
+  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+});
+
+it("observes a review cancelled from another interface as stopped without offering a retry", async () => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, result: { status: "cancelled" } });
+  await ctx.run();
+  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
+    status: "stopped",
+    canRetry: false,
+    result: { status: "cancelled" },
+  });
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });

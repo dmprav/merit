@@ -67,10 +67,17 @@ export const changeAssistantConsent = async (
   const running = await tx.execute<{ id: string }>(
     sql`select merit_workspace_running_assistant_conversations() as id`,
   );
+  const reviews = await tx.execute<{ organizationId: string; runId: string }>(
+    sql`select * from merit_workspace_active_ai_review_runs()`,
+  );
   await tx
     .delete(assistantConsents)
     .where(eq(assistantConsents.organizationId, member.organizationId));
-  return { enabled, ending: running.rows.map((row) => row.id) };
+  return {
+    enabled,
+    ending: running.rows.map((row) => row.id),
+    ...(reviews.rows.length ? { endingReviews: reviews.rows } : {}),
+  };
 };
 
 export const createConversation = async (
@@ -101,6 +108,7 @@ export const updateConversation = async (
   id: string,
   revision: number,
   change: AssistantCheckpoint | CheckpointOperation,
+  intent?: "stop",
 ) => {
   const member = await lockAssistantOwner(
     tx,
@@ -114,7 +122,7 @@ export const updateConversation = async (
   const halting =
     typeof change !== "function" &&
     (change.status === "stopped" || change.status === "unavailable");
-  if (!halting && !(await hasAssistantConsent(tx, member.organizationId))) {
+  if (intent !== "stop" && !halting && !(await hasAssistantConsent(tx, member.organizationId))) {
     return null;
   }
   const address = and(
@@ -130,6 +138,10 @@ export const updateConversation = async (
     typeof change === "function"
       ? await change(tx, storedConversation(current, owner.slug))
       : change;
+  // Stopping can reconcile a committed review even after consent has been withdrawn.
+  if (intent === "stop" && checkpoint.status !== "stopped" && checkpoint.status !== "unavailable") {
+    throw new Error("A stop must end the conversation's work.");
+  }
   const [row] = await tx
     .update(conversations)
     .set({
@@ -160,13 +172,24 @@ export const updateConversation = async (
   return storedConversation(row, owner.slug);
 };
 
-export const deleteConversation = async (tx: Transaction, owner: AssistantOwner, id: string) => {
+export const deleteConversation = async (
+  tx: Transaction,
+  owner: AssistantOwner,
+  id: string,
+  revision?: number,
+) => {
   const member = await lockAssistantOwner(tx, owner, "read_workspace", "share");
   if (!member) {
     return false;
   }
   const result = await tx
     .delete(conversations)
-    .where(and(ownedConversation(owner.userId, member), eq(conversations.id, id)));
+    .where(
+      and(
+        ownedConversation(owner.userId, member),
+        eq(conversations.id, id),
+        revision === undefined ? undefined : eq(conversations.revision, revision),
+      ),
+    );
   return result.rowCount === 1;
 };

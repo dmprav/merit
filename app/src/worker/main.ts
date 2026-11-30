@@ -84,7 +84,10 @@ try {
         );
         // Worker polling continues independently while startup recovery runs or retries.
         if (active) {
-          await activities.reconcileOrganizationInvitations();
+          await Promise.all([
+            activities.reconcileOrganizationInvitations(),
+            activities.reconcileReviewRuns(),
+          ]);
         }
         if (env.MERIT_WORKER_READINESS_PORT && !stop.signal.aborted) {
           await listenForWorkerReadiness(Number(env.MERIT_WORKER_READINESS_PORT), stop.signal);

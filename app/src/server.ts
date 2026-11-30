@@ -17,7 +17,6 @@ import {
 
 import { readAnalyticsConfig } from "./analytics-config";
 import type { ApplicationRequestContext } from "./request-context";
-import { createOpenAiReviewer } from "./server/ai-reviewer.server";
 import { handleApplicationPdfHttp } from "./server/application-pdfs/http.server";
 import { createAssistantHost } from "./server/assistant/host.server";
 import { handleAssistantHttp } from "./server/assistant/http.server";
@@ -27,6 +26,7 @@ import { createFileObjects } from "./server/file-objects.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./server/http-headers.server";
 import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
+import { openAiProvider } from "./server/openai-request.server";
 import { readAppOrigin, readDatabaseUrl } from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
 import { readWorkSettings } from "./worker/task-queue";
@@ -53,6 +53,8 @@ let workflowClient: WorkflowClient | undefined;
 const queues = readWorkSettings(env);
 const {
   startReviewerMessage,
+  startReviewWork,
+  stopReviewWork,
   startOrganizationInvitation,
   wakeAssistantConversation,
   cancelAssistantTurn,
@@ -68,7 +70,10 @@ const {
 });
 
 const modelProvider = { apiKey: env.OPENAI_API_KEY ?? "", model: env.MERIT_AI_MODEL ?? "" };
-const aiReviewer = createOpenAiReviewer(modelProvider);
+const aiReviewProvider =
+  modelProvider.apiKey && modelProvider.model
+    ? { provider: openAiProvider, model: modelProvider.model }
+    : undefined;
 
 // Requests wake a conversation's workflow; the worker process runs its turns.
 const assistant = createAssistantHost(
@@ -76,11 +81,13 @@ const assistant = createAssistantHost(
     database,
     analytics,
     startReviewerMessage,
+    startReviewWork,
+    stopReviewWork,
     startOrganizationInvitation,
     wakeConversation: wakeAssistantConversation,
     cancelConversation: cancelAssistantTurn,
     invitationOrigin: origin,
-    aiReviewer,
+    aiReviewProvider,
   },
   modelProvider,
 );
@@ -107,21 +114,28 @@ export default createServerEntry({
             return mcpResourceMetadata(clerkConfig);
           }
 
+          const dependencies = {
+            analytics,
+            aiReviewProvider,
+            networkAddress: import.meta.env.DEV ? "local" : peerAddress(request),
+            startReviewerMessage,
+            startOrganizationInvitation,
+            startReviewWork,
+            stopReviewWork,
+          };
+          // An MCP response stream can open before its tool runs. Each operation releases
+          // its own pool checkout, including operations submitted after the headers are sent.
+          if (url.pathname === "/mcp/workspace") {
+            return await handleMcp(request, clerkConfig, { ...dependencies, database });
+          }
           const requestDatabase = createRequestDatabase(database);
           try {
-            const dependencies = {
-              analytics,
-              aiReviewer,
-              database: requestDatabase.run,
-              networkAddress: import.meta.env.DEV ? "local" : peerAddress(request),
-              startReviewerMessage,
-              startOrganizationInvitation,
-            };
-            if (url.pathname === "/mcp/workspace") {
-              return await handleMcp(request, clerkConfig, dependencies);
-            }
-
-            return await handleWebRequest(request, options, dependencies, nonce);
+            return await handleWebRequest(
+              request,
+              options,
+              { ...dependencies, database: requestDatabase.run },
+              nonce,
+            );
           } finally {
             await requestDatabase.close();
           }

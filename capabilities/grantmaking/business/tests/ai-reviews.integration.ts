@@ -9,7 +9,7 @@ import {
 } from "@merit/grantmaking/server";
 import { createGrantmakingService } from "@merit/grantmaking/server";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
-import { saveApplicationReview } from "@merit/reviews/server";
+import { createReviewService, saveApplicationReview } from "@merit/reviews/server";
 import { aiReviewTest as it, questionId, stub, validReply } from "@merit/reviews/testing/ai-review";
 
 // Database guarantees of AI review commands are tested with Reviews.
@@ -216,4 +216,55 @@ it("presents availability and provider with the application page, keeping saved 
     aiReviewAvailability: "demo",
     aiReviews: [{ id: saved.review.id }],
   });
+});
+
+it("reopens outstanding and interrupted runs alongside an older saved review", async ({
+  db,
+  database,
+  aiReviewSetup,
+}) => {
+  const { address, run, runtime } = await aiReviewSetup();
+  const reviewer = stub().reviewer;
+  assert((await run(reviewer)).status === "ok");
+  const reviews = createReviewService({ database: runtime, reviewer });
+  const runId = randomUUID();
+  assert((await reviews.startAiReviewRun(actor, { ...address, runId })).status === "ok");
+
+  const reopen = () => getFundingApplicationPage(db, actor, address);
+
+  expect((await reopen())?.activeAiReviewRuns).toEqual([{ runId, state: "queued" }]);
+  // The worker settled an ambiguous attempt while the manager was away.
+  await database.client.query("update ai_review_runs set state='unconfirmed' where run_id=$1", [
+    runId,
+  ]);
+  const page = await reopen();
+  expect(page?.aiReviews).toHaveLength(1);
+  expect(page?.activeAiReviewRuns).toEqual([]);
+  expect(page?.latestReviewOutcome).toEqual({ runId, state: "unconfirmed" });
+});
+
+it("reopens the last accepted review when its transaction started before an earlier failure", async ({
+  db,
+  aiReviewSetup,
+}) => {
+  const { address, run } = await aiReviewSetup();
+  const reviewer = stub().reviewer;
+  const runId = randomUUID();
+
+  await db.transaction(async (olderTransaction) => {
+    // A second transaction can accept and finish a run before the first takes the case lock.
+    expect((await run(stub(() => null).reviewer)).status).toBe("failed");
+    const reviews = createReviewService({
+      database: (operation) => operation(olderTransaction),
+      reviewer,
+    });
+    expect(await reviews.startAiReviewRun(actor, { ...address, runId })).toMatchObject({
+      run: { runId, state: "queued" },
+    });
+  });
+  const saved = await run(reviewer, { runId });
+  assert(saved.status === "ok");
+  const page = await getFundingApplicationPage(db, actor, address);
+  expect(page?.aiReviews.map(({ id }) => id)).toEqual([saved.review.id]);
+  expect(page?.latestReviewOutcome).toBeNull();
 });

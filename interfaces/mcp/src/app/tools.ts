@@ -10,7 +10,7 @@ import { createWorkspaceTools } from "@merit/organizations-ai";
 import { createDemoTools } from "@merit/organizations-ai/demo";
 import { createRecommendationTools } from "@merit/recommendations-ai";
 import { createReviewerTools } from "@merit/reviews-ai";
-import { createManagerTools } from "@merit/reviews-ai/manager";
+import { createAiReviewRunTools, createManagerTools } from "@merit/reviews-ai/manager";
 import { createRoundTools } from "@merit/rounds-ai";
 
 import type { McpActor } from "../contracts";
@@ -35,7 +35,10 @@ export const workspaceCatalog = (
 
 export type AssistantToolName = ReturnType<typeof workspaceCatalog>[number]["name"];
 
-export type WorkspaceToolName = AssistantToolName | "start_demo";
+export type WorkspaceToolName =
+  | AssistantToolName
+  | ReturnType<typeof createAiReviewRunTools>[number]["name"]
+  | "start_demo";
 
 type WorkspaceListing = Extract<
   ReturnType<typeof workspaceCatalog>[number],
@@ -66,6 +69,7 @@ const withClientScopes = (tool: WorkspaceListing, scopes: readonly string[]) => 
 export const createMcpCatalog = (actor: McpActor, ops: McpOperations, origin: string) =>
   [
     ...workspaceCatalog(actor, ops, origin),
+    ...createAiReviewRunTools(actor, ops.reviews),
     ...createDemoTools(actor, ops.demo, ops.organizations.workspaceHomeUrl),
   ].map((definition) => {
     const { scope, annotations } = publication[definition.name];

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useFormat } from "@merit/i18n/format";
@@ -63,7 +63,7 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
   // Held here because the button and the explanation never exist together: whether the button had
   // focus as it left decides whether the explanation that replaces it takes it.
   const buttonHadFocus = useRef(false);
-  return work.availability === "available" ? (
+  return work.availability === "available" || work.cancel ? (
     <RunControl
       work={work}
       onLeave={(hadFocus) => {
@@ -120,15 +120,62 @@ const RunFailure = ({ work }: { work: AiReviewWork }) => {
       role="alert"
       actions={
         failure.kind === "unconfirmed" ? (
-          <Button variant="quiet" isDisabled={work.pending} onPress={() => void work.refresh()}>
-            {t("refresh")}
-          </Button>
+          <>
+            <Button variant="quiet" isDisabled={work.pending} onPress={() => void work.refresh()}>
+              {t("refresh")}
+            </Button>
+            {work.retry && (
+              <Button variant="quiet" isDisabled={work.pending} onPress={() => void work.retry?.()}>
+                {t("retrySubmission")}
+              </Button>
+            )}
+          </>
         ) : undefined
       }
     >
       {t(failure.kind)}
     </Notice>
   );
+};
+
+const RunStatus = ({ work }: { work: AiReviewWork }) => {
+  const { t } = useTranslation("aiReview");
+  if (!work.running && !work.cancelled) {
+    return null;
+  }
+  const status = work.running
+    ? t(work.activeState === "queued" ? "queuedStatus" : "runningStatus")
+    : t("cancelled");
+  return (
+    <Text as="p" variant="supporting">
+      <span role="status">
+        {status}
+        {work.otherRuns > 0 && ` ${t("otherRuns", { count: work.otherRuns })}`}
+      </span>
+    </Text>
+  );
+};
+
+const useRunControlFocus = (onLeave: (hadFocus: boolean) => void) => {
+  const button = useRef<HTMLButtonElement | null>(null);
+  const cancelButton = useRef<HTMLButtonElement | null>(null);
+  const registerCancel = useCallback((element: HTMLButtonElement | null) => {
+    if (!element && cancelButton.current === document.activeElement) {
+      button.current?.focus();
+    }
+    cancelButton.current = element;
+  }, []);
+
+  const registerRun = (element: HTMLButtonElement | null) => {
+    if (element) {
+      button.current = element;
+    } else {
+      // Both controls can leave at once when availability changes.
+      onLeave(Boolean(button.current?.parentElement?.contains(document.activeElement)));
+    }
+  };
+
+  return { registerRun, registerCancel };
 };
 
 const RunControl = ({
@@ -141,48 +188,47 @@ const RunControl = ({
 }) => {
   const { t } = useTranslation("aiReview");
   const { failure, pending, provider, reviews } = work;
-  const button = useRef<HTMLButtonElement | null>(null);
+  const { registerRun, registerCancel } = useRunControlFocus(onLeave);
   const latest = reviews[0];
+  const runDisabled = pending || work.running;
   // One button keeps its place, and focus, through a run and a retry.
-  const label = pending
+  const label = work.running
     ? t("running")
     : failure?.kind === "failed"
       ? t("tryAgain")
-      : t(latest ? "runAgain" : "run");
+      : t(latest || failure?.kind === "unconfirmed" ? "runAgain" : "run");
   // A run is the main next step until the latest review is current.
   const variant = latest?.freshness === "current" ? "quiet" : "secondary";
   return (
     <>
-      {provider && !pending && (
+      {provider && !work.running && (
         <Text as="p" variant="supporting">
           {t("sends", { provider: provider.provider, model: provider.model })}
         </Text>
       )}
-      {work.running && (
-        <Text as="p" variant="supporting">
-          <span role="status">{t("runningStatus")}</span>
-        </Text>
-      )}
+      <RunStatus work={work} />
       <RunFailure work={work} />
       <div>
         <Button
-          ref={(element) => {
-            // React detaches the button just before removing it, while focus is still readable.
-            // Whoever holds focus then decides whether the explanation that replaces it takes it.
-            if (element) {
-              button.current = element;
-            } else {
-              onLeave(document.activeElement === button.current);
-            }
-          }}
+          ref={registerRun}
           variant={variant}
           alignment="start"
           aria-busy={pending}
-          aria-disabled={pending}
-          onPress={pending ? undefined : () => void work.run()}
+          aria-disabled={runDisabled}
+          onPress={runDisabled ? undefined : () => void work.run()}
         >
           {label}
         </Button>
+        {work.cancel && (
+          <Button
+            ref={registerCancel}
+            variant="quiet"
+            aria-disabled={pending}
+            onPress={pending ? undefined : () => void work.cancel?.()}
+          >
+            {t("cancel")}
+          </Button>
+        )}
       </div>
     </>
   );

@@ -266,10 +266,23 @@ const dispatchCases: DispatchCase[] = [
   {
     name: "run_ai_review",
     args: { ...address, runId: commandId },
-    fn: (o) => o.reviews.runAiReview,
+    fn: (o) => o.reviews.startAiReviewRun,
     input: { workspaceSlug: "alder", publicId: applicationId, runId: commandId },
-    result: { status: "ok", review: savedAiReview },
-    response: { status: "ok", applicationId, aiReview: savedAiReview },
+    result: { status: "ok", run: { runId: commandId, state: "queued" } },
+  },
+  {
+    name: "get_ai_review_run",
+    args: { ...address, runId: commandId },
+    fn: (o) => o.reviews.getAiReviewRun,
+    input: { workspaceSlug: "alder", publicId: applicationId, runId: commandId },
+    result: { status: "ok", run: { runId: commandId, state: "saved", review: savedAiReview } },
+  },
+  {
+    name: "cancel_ai_review_run",
+    args: { ...address, runId: commandId },
+    fn: (o) => o.reviews.cancelAiReviewRun,
+    input: { workspaceSlug: "alder", publicId: applicationId, runId: commandId },
+    result: { status: "ok", run: { runId: commandId, state: "cancelled" } },
   },
   {
     name: "read_ai_reviews",
@@ -604,16 +617,19 @@ it.each(["expired", "limited", "unavailable"] as const)(
 it.each([
   { status: "not_available", availability: "consent_required" },
   { status: "not_available", availability: "demo" },
-  { status: "failed" },
+  { status: "conflict" },
   { status: "not_found" },
 ] as const)(
   "returns the AI review refusal %j unchanged and never an unrelated error",
   async (refusal) => {
     const operations = testOperations();
-    vi.mocked(operations.reviews.runAiReview).mockResolvedValue(refusal);
+    vi.mocked(operations.reviews.startAiReviewRun).mockResolvedValue(refusal);
     const client = await connect(operations);
     try {
-      expect((await client.callTool("run_ai_review", address)).structuredContent).toEqual(refusal);
+      expect(
+        (await client.callTool("run_ai_review", { ...address, runId: commandId }))
+          .structuredContent,
+      ).toEqual(refusal);
     } finally {
       await client.close();
     }

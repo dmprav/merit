@@ -27,6 +27,7 @@ beforeAll(async () => {
         return { listed: 0, started: 0 };
       },
       reconcileOrganizationInvitations: async () => ({ listed: 0, handedOff: 0 }),
+      reconcileReviewRuns: async () => {},
       reconcileConversations: async () => ({ listed: 0, started: 0 }),
     },
   });
