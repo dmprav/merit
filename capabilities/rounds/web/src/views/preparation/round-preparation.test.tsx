@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode } from "react";
 import { afterEach, assert, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -44,12 +44,14 @@ const renderPreparation = ({
   scope,
   current = round,
   revision = 0,
+  beside,
 }: {
   client?: ReturnType<typeof createQueryClient>;
   repeatActions?: boolean;
   scope?: string;
   current?: typeof round;
   revision?: number;
+  beside?: ReactNode;
 } = {}) => {
   const data = createPreparationData(
     client,
@@ -87,6 +89,7 @@ const renderPreparation = ({
               </>
             )}
           </RoundPreparation>
+          {beside}
           <Toasts />
         </RoundDrafts>
       </GrantmakingMessagesProvider>
@@ -274,6 +277,35 @@ it("returns focus to the section's edit button after its editor saves", async ()
   }
 
   await waitFor(() => expect(screen.getByRole("button", { name: "Edit purpose" })).toHaveFocus());
+});
+
+it("leaves focus where the person moved it while a section save was pending", async () => {
+  renderPreparation({ beside: <button type="button">Reference material</button> });
+  let finish!: (value: { status: "ok"; revision: number }) => void;
+  editRound.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Edit purpose" }));
+  await user.type(screen.getByRole("textbox", { name: "Purpose" }), " New detail.");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(editRound).toHaveBeenCalled());
+
+  // While the save is pending, the person moves on to material outside the editor.
+  const elsewhere = screen.getByRole("button", { name: "Reference material" });
+  await user.click(elsewhere);
+  expect(elsewhere).toHaveFocus();
+
+  await act(async () => finish({ status: "ok", revision: 1 }));
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: "Purpose" })).not.toBeInTheDocument(),
+  );
+  // Let the scheduled focus restoration frame run.
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+  expect(elsewhere).toHaveFocus();
 });
 
 it("opens a searchable person picker and keeps failures visible", async () => {
