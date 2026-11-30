@@ -111,3 +111,21 @@ it("authenticates the record context of a pending handoff", () => {
   expect(() => decryptBytes(key, sealed, "invitation-2")).toThrow();
   expect(() => decryptBytes(key, sealed)).toThrow();
 });
+
+it("rejects an empty envelope whose authentication tag was truncated", () => {
+  const sealed = encryptBytes(key, Buffer.alloc(0), "invitation-1");
+
+  for (const length of [16, 27]) {
+    expect(() => decryptBytes(key, sealed.subarray(0, length), "invitation-1")).toThrow(
+      "Invalid ciphertext length.",
+    );
+  }
+});
+
+it("round-trips an empty plaintext", () => {
+  const plain = Buffer.alloc(0);
+  const sealed = encryptBytes(key, plain);
+
+  expect(sealed.byteLength).toBe(28);
+  expect(decryptBytes(key, sealed).equals(plain)).toBe(true);
+});
