@@ -9,6 +9,6 @@ A short notification that reports the outcome of something the person did when t
 - Keep failures of open input beside that input instead, and a page that cannot load in its place (`StateMessage`).
 - `useEventToast(eventId, toast)` shows a toast each time a controller reports a new event, such as a save counter. Each event replaces the previous event's toast; the event present at mount is not shown again, and actionable toasts leave with their owner.
 - `useToastWhile(toast)` keeps a toast up while a condition lasts, such as a failed refresh; it leaves when the toast becomes `null` or its owner unmounts.
-- Appearance: `surface` card with `border`, `control-radius` and `popover-shadow`; the icon takes the tone colour (`success`, `warning`, `danger`; `muted` for neutral).
+- Appearance: a card with a `border-raised` edge, `panel-radius` corners and `popover-shadow`. Neutral toasts sit on `surface`; `success`, `warning` and `danger` toasts take their `-subtle` fill and a tinted edge, so the outcome reads before its words. The icon takes the tone colour (`muted` for neutral).
 
 Exports: `showToast`, `useEventToast`, `useToastWhile`, `Toasts`, `ToastMessage`.
