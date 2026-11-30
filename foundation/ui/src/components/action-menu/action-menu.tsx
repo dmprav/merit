@@ -90,8 +90,7 @@ const renderMenuItem = (item: ActionItem) => (
  * naming the outcome, in sentence case, such as "Copy link" or "Discard draft". The menu is the
  * shared popover surface, 6px from its trigger, and its items share the list-row hover and focus
  * treatment. Enter or Space on the trigger opens the menu and focuses the first item; Escape closes
- * it and returns focus to the trigger. See [control
- * selection](?path=/docs/overview--docs#choose-controls-by-outcome) for the related patterns.
+ * it and returns focus to the trigger.
  */
 export const ActionMenu = ({
   label,

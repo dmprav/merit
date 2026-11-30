@@ -245,7 +245,8 @@ const exportedDeclaration = (lookup: Lookup, module: Module, name: string): Decl
   return null;
 };
 
-const markdownBlock = /^(?:[-*] |\d+\. |@)/;
+/** A list item or a JSDoc tag, but not a package name such as @merit/forms. */
+const markdownBlock = /^(?:[-*] |\d+\. |@[a-z]+\b(?!\/))/;
 
 /** Reflows a doc comment's hard-wrapped lines into paragraphs, keeping list items and code fences. */
 const reflow = (lines: string[]) => {
@@ -618,23 +619,56 @@ const tokenSection = (used: Set<string>, tokens: TokenFamilies) => {
   return lines.length === 0 ? "" : `## Tokens\n\n${lines.join("\n")}\n`;
 };
 
-/** The custom properties a stylesheet reads, including those of the modules it composes from. */
-const stylesheetProperties = (file: string, seen: Set<string>): string[] => {
-  if (seen.has(file)) {
-    return [];
+type Stylesheets = { used: string[]; aliases: Map<string, string[]> };
+
+const stripComments = (css: string) => css.replaceAll(/\/\*[\s\S]*?\*\//g, "");
+
+const referencedProperties = (value: string) =>
+  [...value.matchAll(/var\(\s*--([\w-]+)/g)].map(([, name = ""]) => name);
+
+/** Reads a stylesheet's custom property declarations: each name and the properties its value references. */
+const declaredAliases = (css: string, into: Map<string, string[]>) => {
+  for (const [, name = "", value = ""] of stripComments(css).matchAll(
+    /--([\w-]+)\s*:\s*([^;{}]+)/g,
+  )) {
+    into.set(name, [...(into.get(name) ?? []), ...referencedProperties(value)]);
   }
-  seen.add(file);
-  const css = readFileSync(file, "utf8").replaceAll(/\/\*[\s\S]*?\*\//g, "");
-  const used = [...css.matchAll(/var\(\s*--([\w-]+)/g)].map(([, name = ""]) => name);
-  const composed = [...css.matchAll(/composes:[^;]*\sfrom\s+["'](\.[^"']+)["']/g)].flatMap(
-    ([, specifier = ""]) => stylesheetProperties(path.resolve(path.dirname(file), specifier), seen),
-  );
-  return [...used, ...composed];
 };
 
-const usedProperties = (files: string[]) => {
+/** The custom properties a stylesheet reads, including those of the modules it composes from. */
+const scanStylesheet = (file: string, seen: Set<string>, into: Stylesheets): void => {
+  if (seen.has(file)) {
+    return;
+  }
+  seen.add(file);
+  const text = readFileSync(file, "utf8");
+  const css = stripComments(text);
+  into.used.push(...referencedProperties(css));
+  declaredAliases(css, into.aliases);
+  for (const [, specifier = ""] of css.matchAll(/composes:[^;]*\sfrom\s+["'](\.[^"']+)["']/g)) {
+    scanStylesheet(path.resolve(path.dirname(file), specifier), seen, into);
+  }
+};
+
+/** Every property the stylesheets read, and each one's references through aliases, such as --gap: var(--space-2). */
+const usedProperties = (files: string[], tokensCss: string) => {
+  const found: Stylesheets = { used: [], aliases: new Map() };
+  declaredAliases(tokensCss, found.aliases);
   const seen = new Set<string>();
-  return new Set(files.flatMap((file) => stylesheetProperties(file, seen)));
+  for (const file of files) {
+    scanStylesheet(file, seen, found);
+  }
+  const used = new Set<string>();
+
+  const visit = (name: string) => {
+    if (!used.has(name)) {
+      used.add(name);
+      (found.aliases.get(name) ?? []).forEach(visit);
+    }
+  };
+
+  found.used.forEach(visit);
+  return used;
 };
 
 const propLine = (member: Member) => {
@@ -683,11 +717,13 @@ export const buildCardReadmes = ({
   folders,
   entries,
   tokens,
+  tokensCss,
 }: {
   meta: CardMeta;
   folders: string[];
   entries: string[];
   tokens: TokenFamilies;
+  tokensCss: string;
 }) => {
   const problems = [
     ...folders
@@ -729,7 +765,10 @@ export const buildCardReadmes = ({
       });
       files.push(...cssModules(lookup, declaration.module));
     }
-    readmes.set(card, readme(card, documented, tokenSection(usedProperties(files), tokens)));
+    readmes.set(
+      card,
+      readme(card, documented, tokenSection(usedProperties(files, tokensCss), tokens)),
+    );
   }
   if (problems.length > 0) {
     throw new Error(`Design-system cards do not match the code:\n- ${problems.join("\n- ")}`);

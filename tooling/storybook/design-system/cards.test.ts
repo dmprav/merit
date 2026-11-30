@@ -40,7 +40,7 @@ const project = (files: Record<string, string>) => {
 const build = (
   meta: Record<string, string[]>,
   files: Record<string, string>,
-  { folders = Object.keys(meta), tokens = noTokens } = {},
+  { folders = Object.keys(meta), tokens = noTokens, tokensCss = "" } = {},
 ) => {
   const file = project(files);
   return buildCardReadmes({
@@ -48,12 +48,16 @@ const build = (
     folders,
     entries: [file("index.tsx")],
     tokens,
+    tokensCss,
   });
 };
 
+const realTokensCss = () =>
+  readFileSync(new URL("foundation/ui/src/foundations/tokens.css", root), "utf8");
+
 const realTokens = () =>
   buildTokens(
-    readFileSync(new URL("foundation/ui/src/foundations/tokens.css", root), "utf8"),
+    realTokensCss(),
     parseTokenMeta(JSON.parse(readFileSync(new URL("tokens.meta.json", import.meta.url), "utf8"))),
   );
 
@@ -67,6 +71,7 @@ const realReadmes = async () =>
       .map((entry) => entry.name),
     entries: await exportedFiles(),
     tokens: realTokens(),
+    tokensCss: realTokensCss(),
   });
 
 test("documents every card folder from the code, with a doc comment on every export", async () => {
@@ -117,6 +122,31 @@ test("lists an icon set's names, drops Storybook links and leaves no empty entry
   expect(readmes.get("ActionMenu")).not.toContain("?path=");
   expect(readmes.get("Brand")).not.toContain("## Exports");
   expect(readmes.get("Toast")).not.toContain("### `Toasts`");
+});
+
+test("expands custom properties through aliases to the tokens they reference", async () => {
+  const readmes = await realReadmes();
+
+  expect(readmes.get("Button")).toContain("`--control-height-small`");
+  expect(readmes.get("MetaItem")).toContain("`--space-2`");
+  expect(readmes.get("Attribution")).toContain("`--space-2`");
+
+  const tokens: TokenFamilies = { ...noTokens, spacing: { tokens: [{ name: "space-2" }] } };
+  const readme =
+    build(
+      { Row: ["Row"] },
+      {
+        "index.tsx": `
+          import styles from "./row.module.css";
+          /** A row. */
+          export const Row = () => styles.row;
+        `,
+        "row.module.css": ".row { --alias: var(--space-3); gap: var(--alias); }",
+      },
+      { tokens, tokensCss: ":root { --space-3: var(--space-2); }" },
+    ).get("Row") ?? "";
+
+  expect(readme).toContain("- Spacing: `--space-2`");
 });
 
 test("reads var() usages through composes, ignoring comments", () => {
@@ -287,6 +317,24 @@ test("keeps list items and paragraphs of a doc comment and joins its wrapped lin
   expect(readme).toContain(
     "A flow that wraps across lines.\n\n- one: first continued\n- two: second",
   );
+});
+
+test("joins a wrapped line that starts with a package name", () => {
+  const readme =
+    build(
+      { Field: ["Field"] },
+      {
+        "index.tsx": `
+          /**
+           * Use it in forms with
+           * @merit/forms for validation.
+           */
+          export const Field = () => null;
+        `,
+      },
+    ).get("Field") ?? "";
+
+  expect(readme).toContain("Use it in forms with @merit/forms for validation.");
 });
 
 test("finds an export through re-exports and its doc comment at the declaration", () => {

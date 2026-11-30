@@ -100,6 +100,7 @@ const main = async (output: string) => {
     folders: names,
     entries: await exportedFiles(),
     tokens,
+    tokensCss,
   });
   for (const [card, text] of readmes) {
     await writeFile(path.join(components, card, "README.md"), text);

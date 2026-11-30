@@ -82,10 +82,9 @@ export const Inline = ({
   });
 
 /**
- * Constrain prose without narrowing surrounding controls or comparison columns. Reading keeps the
- * line breaks of text people wrote and wraps long unbroken values. It uses reading typography
- * unless prose is false, for prose that sits within a compact summary. It constrains prose to the
- * reading measure.
+ * Constrain prose to the reading measure without narrowing surrounding controls or comparison
+ * columns. Reading keeps the line breaks of text people wrote and wraps long unbroken values. It
+ * uses reading typography unless prose is false, for prose that sits within a compact summary.
  */
 export const Reading = ({
   as = "div",

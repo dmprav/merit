@@ -40,7 +40,8 @@ type ConfirmationDialogProps = {
  * blocked. On failure keep the dialog open and pass `error`, shown as inline danger feedback above
  * the footer so the person can retry. Pass `trigger` for the opening control; triggerless flows
  * restore focus to a useful feature control when the dialog closes. The close control uses the
- * shared "Close dialog" label. Supply localized labels and consequence text.
+ * shared "Close dialog" label. Supply localized labels and consequence text. intent="destructive"
+ * renders the confirm action in the danger style.
  */
 export const ConfirmationDialog = ({
   title,

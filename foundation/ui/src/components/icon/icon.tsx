@@ -8,7 +8,7 @@ import { LoadingIconBase } from "./loading-icon-base";
 
 /**
  * An interface symbol from Merit's named Lucide set, used to reinforce a label. Pass `name`, one of
- * an IconName, listed on this card. Names say what the glyph draws, never a Merit concept:
+ * an IconName; IconName lists the valid names. Names say what the glyph draws, never a Merit concept:
  * calendar, document, people and addressBook, not round, application, team or contacts. Its Lucide
  * glyphs share a 16 px size, 1.75 stroke width, normal stroke scaling, and the surrounding text
  * color. The filled pin uses a lighter 1.25 stroke and muted color to keep its saved state quiet.

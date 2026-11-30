@@ -111,10 +111,11 @@ export const useToastWhile = (toast: ToastMessage | null) => {
 };
 
 /**
- * The page's single toast region, a landmark named Notifications that F6 reaches. Render it once at
- * the document root; it centers over the page content, between the application shell's sidebar and
- * companion panel, and shows up to three toasts at a time. Unmounting it discards its toasts. Show
- * toasts with showToast.
+ * A short notification that reports the outcome of something the person did when the screen does
+ * not already show it. Render `Toasts` once at the document root: it is the page's single toast
+ * region, a landmark named Notifications that F6 reaches. It centers over the page content, between
+ * the application shell's sidebar and companion panel, and shows up to three toasts at a time.
+ * Unmounting it discards its toasts. Show toasts with showToast.
  */
 export const Toasts = () => {
   // Content mounted beside the region may show a toast before this effect runs, so only unmounting

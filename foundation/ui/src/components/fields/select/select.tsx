@@ -62,8 +62,7 @@ export type SelectProps<Id extends string> = Pick<
  * field; appearance="criterion" puts the label inside the trigger. The popover is the shared
  * popover surface, fading in and out; its options are the shared popover scroller, with padding
  * inside it so its scrollbar runs at the surface edge, and a long list is cut partway through a row
- * so it visibly continues above the footer actions. See [control
- * selection](?path=/docs/overview--docs#choose-controls-by-outcome) for the related patterns.
+ * so it visibly continues above the footer actions.
  */
 export const Select = <Id extends string>({
   label,
