@@ -494,8 +494,8 @@ export type ProposalParent = {
 
 /**
  * Computes a proposal's depth: 0 for a scout finding, else one more than its parent issue's, or than
- * the first issue a parent pull request links with any keyword the queue gate accepts (depth 1 when it closes none). Reads the parent, so a
- * parent that does not exist refuses the proposal.
+ * the lowest-numbered issue a parent pull request links with any keyword the queue gate accepts, as the queue reads
+ * it (depth 1 when it links none). Reads the parent, so a parent that does not exist refuses the proposal.
  */
 export const resolveProposalParent = (
   client: Pick<GitHubIssueClient, "viewIssue">,
