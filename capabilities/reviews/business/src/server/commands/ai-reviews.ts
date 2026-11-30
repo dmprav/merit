@@ -344,25 +344,14 @@ export const runAiReview = async (
     return { status: "stopped" } as const;
   }
   if (!output) {
-    return recheckFailedRun(
-      database,
-      actor,
-      request,
-      started.organizationId,
-      started.admissionId,
-    );
+    return recheckFailedRun(database, actor, request, started.organizationId, started.admissionId);
   }
 
   return database((db) =>
     writeObservedWorkspace(db, actor, request, onSaved, async (tx, changed) => {
       // The case lock is taken before the lease, matching the claim.
       const opened = await openRun(tx, actor, request, reviewer);
-      await releaseAiReviewLease(
-        tx,
-        started.organizationId,
-        request.runId,
-        started.admissionId,
-      );
+      await releaseAiReviewLease(tx, started.organizationId, request.runId, started.admissionId);
       if (opened.status === "saved") {
         return { status: "ok", review: opened.review } as const;
       }

@@ -62,29 +62,29 @@ export const claimAiReviewRun = async (
     return { status: "rate_limited" } as const;
   }
   const claimedAt = sql`statement_timestamp()`;
-  const [held] = lease
+  const claim = {
+    caseId: input.caseId,
+    userId: input.userId,
+    claimedAt,
+    admissionId: admitted.id,
+  };
+  // Admit drops admissions older than a day, and that delete cascades to the lease just read.
+  // An update then matches nothing; insert the lease for the admission this call just created.
+  const [updated] = lease
     ? await tx
         .update(aiReviewRunLeases)
-        .set({
-          caseId: input.caseId,
-          userId: input.userId,
-          claimedAt,
-          admissionId: admitted.id,
-        })
+        .set(claim)
         .where(runLease(input.organizationId, input.runId))
         .returning({ runId: aiReviewRunLeases.runId })
-    : await tx
-        .insert(aiReviewRunLeases)
-        .values({
-          organizationId: input.organizationId,
-          runId: input.runId,
-          caseId: input.caseId,
-          userId: input.userId,
-          claimedAt,
-          admissionId: admitted.id,
-        })
-        .onConflictDoNothing()
-        .returning({ runId: aiReviewRunLeases.runId });
+    : [];
+  const [held] =
+    updated === undefined
+      ? await tx
+          .insert(aiReviewRunLeases)
+          .values({ organizationId: input.organizationId, runId: input.runId, ...claim })
+          .onConflictDoNothing()
+          .returning({ runId: aiReviewRunLeases.runId })
+      : [updated];
   if (held) {
     return { status: "claimed", admissionId: admitted.id } as const;
   }

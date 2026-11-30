@@ -118,14 +118,14 @@ Runs happen only on request through the web or the `run_ai_review` MCP tool,
 and only when all of these hold. Otherwise the application page explains why and the
 tool returns `not_available` with the reason:
 
-| Reason                  | Meaning                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------ |
-| `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace. |
-| `provider_unconfigured` | The server has no model provider.                                                    |
-| `withdrawn`             | Withdrawn applications are not reviewed.                                             |
-| `demo`                  | A public demo shows a prepared example for each application and runs no new review.  |
-| `rate_limited`          | The workspace has reached its Merit AI limit. Nothing was sent. Wait, then try again. |
-| `too_large`             | The application is too long to review in one pass. Nothing was sent.                |
+| Reason                  | Meaning                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace.           |
+| `provider_unconfigured` | The server has no model provider.                                                              |
+| `withdrawn`             | Withdrawn applications are not reviewed.                                                       |
+| `demo`                  | A public demo shows a prepared example for each application and runs no new review.            |
+| `rate_limited`          | The workspace has reached its Merit AI limit. Nothing was sent. A later request can run again. |
+| `too_large`             | The application is too long to review in one pass. Nothing was sent.                           |
 
 A run takes up to about two minutes. The workspace shares one Merit AI budget with the
 assistant: 2 calls in flight, 60 in the last hour, and 300 in the last 24 hours. An

@@ -479,11 +479,15 @@ it("makes one provider call when two runs share an identity, and the other is to
 }) => {
   const { run, rows } = await aiReviewSetup();
   const runId = randomUUID();
+
   let release = () => {};
+
   const entered = new Promise<void>((resolve) => {
     release = resolve;
   });
+
   let proceed = () => {};
+
   const gate = new Promise<void>((resolve) => {
     proceed = resolve;
   });
@@ -536,11 +540,15 @@ it.for([
     const { run } = await aiReviewSetup();
     await fillAdmissions(database, count, age, finished);
     const runId = randomUUID();
+
     let release = () => {};
+
     const entered = new Promise<void>((resolve) => {
       release = resolve;
     });
+
     let proceed = () => {};
+
     const gate = new Promise<void>((resolve) => {
       proceed = resolve;
     });
@@ -568,11 +576,15 @@ it.for([
   async ([outcome, answer], { aiReviewSetup, database }) => {
     const { run } = await aiReviewSetup();
     const runId = randomUUID();
+
     let releaseFirst = () => {};
+
     const firstEntered = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
+
     let finishFirst = () => {};
+
     const holdFirst = new Promise<void>((resolve) => {
       finishFirst = resolve;
     });
@@ -597,10 +609,13 @@ it.for([
     );
 
     let releaseSecond = () => {};
+
     const secondEntered = new Promise<void>((resolve) => {
       releaseSecond = resolve;
     });
+
     let finishSecond = () => {};
+
     const holdSecond = new Promise<void>((resolve) => {
       finishSecond = resolve;
     });
@@ -643,6 +658,75 @@ it.for([
     await takeover;
   },
 );
+
+it("takes over a day-old lease instead of refusing it", async ({ aiReviewSetup, database }) => {
+  const { run } = await aiReviewSetup();
+  const runId = randomUUID();
+
+  let release = () => {};
+
+  const entered = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  let proceed = () => {};
+
+  const gate = new Promise<void>((resolve) => {
+    proceed = resolve;
+  });
+  const running = run(
+    stub(async (request) => {
+      release();
+      await gate;
+      return validReply(request);
+    }).reviewer,
+    { runId },
+  );
+  await entered;
+  await database.client.query(
+    `update provider_admissions set started_at = statement_timestamp() - interval '25 hours'
+     where id = (select admission_id from ai_review_run_leases where run_id = $1)`,
+    [runId],
+  );
+  await database.client.query(
+    "update ai_review_run_leases set claimed_at = statement_timestamp() - interval '25 hours' where run_id = $1",
+    [runId],
+  );
+
+  let releaseSecond = () => {};
+
+  const secondEntered = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+
+  let finishSecond = () => {};
+
+  const holdSecond = new Promise<void>((resolve) => {
+    finishSecond = resolve;
+  });
+  const second = stub(async (request) => {
+    releaseSecond();
+    await holdSecond;
+    return validReply(request);
+  });
+  const takeover = run(second.reviewer, { runId });
+  await secondEntered;
+  expect(second.calls).toHaveLength(1);
+  const lease = await database.client.query<{ finished_at: Date | null }>(
+    `select a.finished_at
+     from ai_review_run_leases l
+     join provider_admissions a on a.id = l.admission_id
+     where l.run_id = $1`,
+    [runId],
+  );
+  expect(lease.rows).toHaveLength(1);
+  expect(lease.rows[0]?.finished_at).toBeNull();
+
+  finishSecond();
+  expect((await takeover).status).toBe("ok");
+  proceed();
+  await running;
+});
 
 it.for([
   ["hourly", providerAdmissionLimits.hourly, "0 seconds", true],
@@ -1022,11 +1106,15 @@ it("fails a run whose provider fails while another caller is told the same ident
 }) => {
   const { run, rows } = await aiReviewSetup();
   const runId = randomUUID();
+
   let finish = () => {};
+
   const release = new Promise<void>((resolve) => {
     finish = resolve;
   });
+
   let enter = () => {};
+
   const failingEntered = new Promise<void>((resolve) => {
     enter = resolve;
   });

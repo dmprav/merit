@@ -174,17 +174,17 @@ const response = await fetch("/api/assistant/alder", {
 const conversation = await response.json();
 ```
 
-| Action               | Additional fields                | Result                                                                           |
-| -------------------- | -------------------------------- | -------------------------------------------------------------------------------- |
-| `settings`           |                                  | Configured provider, model, and workspace consent                                |
-| `set_consent`        | `enabled`                        | Updated settings                                                                 |
+| Action               | Additional fields                | Result                                                                            |
+| -------------------- | -------------------------------- | --------------------------------------------------------------------------------- |
+| `settings`           |                                  | Configured provider, model, and workspace consent                                 |
+| `set_consent`        | `enabled`                        | Updated settings                                                                  |
 | `create`, `list`     |                                  | New private conversation, or summaries: id, status, revision, updated time, title |
-| `start`              | `id`, `message`, optional `page` | Accepted turn. The optional page is a path inside the same workspace.            |
-| `open`, `watch`      | `id`                             | Current snapshot or a stream of committed snapshots                              |
-| `evidence`           | `id`, `key`                      | Saved source observations for a citation such as `E1`, subject to current access |
-| `approve`, `decline` | `id`, `previewId`                | Decision about the exact preview group                                           |
-| `retry`              | `id`, `previewId`, `actionId`    | Retry one eligible failed action                                                 |
-| `stop`, `delete`     | `id`                             | Stop further work or delete the conversation                                     |
+| `start`              | `id`, `message`, optional `page` | Accepted turn. The optional page is a path inside the same workspace.             |
+| `open`, `watch`      | `id`                             | Current snapshot or a stream of committed snapshots                               |
+| `evidence`           | `id`, `key`                      | Saved source observations for a citation such as `E1`, subject to current access  |
+| `approve`, `decline` | `id`, `previewId`                | Decision about the exact preview group                                            |
+| `retry`              | `id`, `previewId`, `actionId`    | Retry one eligible failed action                                                  |
+| `stop`, `delete`     | `id`                             | Stop further work or delete the conversation                                      |
 
 Use the server-issued group ID for `previewId`. Show each action's targets,
 proposed changes, and external effects before asking for approval. Display the

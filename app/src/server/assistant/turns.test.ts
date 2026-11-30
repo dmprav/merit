@@ -81,9 +81,7 @@ const fixture = async (admission: ProviderAdmissionPort = permissiveAdmission())
         : [],
     ),
     head: async () =>
-      row && row.status !== "unavailable"
-        ? { revision: row.revision, status: row.status }
-        : null,
+      row && row.status !== "unavailable" ? { revision: row.revision, status: row.status } : null,
     finishAdmission: vi.fn(async () => {}),
     read: async () => structuredClone(row),
     remove: async () => {

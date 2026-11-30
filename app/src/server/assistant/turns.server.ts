@@ -161,6 +161,7 @@ export const createAssistantTurns = (input: TurnDependencies) => {
       running: countRunningAssistantConversations,
     },
   };
+
   const open = async (...args: Address) => {
     const row = await conversationAccess(deps, ...args).read();
     return row ? view(row) : null;

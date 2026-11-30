@@ -49,6 +49,24 @@ const settleAttempt = async (
 
 const budgetMessage = "This workspace has reached its Merit AI limit. Ask again later.";
 
+const finishAdmission = async (
+  access: Access,
+  attempt: string,
+  admissionId: string | undefined,
+  update: Parameters<Access["locked"]>[1],
+) => {
+  const recorded = await settleAttempt(access, attempt, async (current, catalog, scope) => {
+    if (admissionId) {
+      await access.admission.finish(scope.tx, admissionId);
+    }
+    return update(current, catalog, scope);
+  });
+  if (!recorded && admissionId) {
+    await access.finishAdmission(admissionId);
+  }
+  return recorded;
+};
+
 const runModel = async (
   access: Access,
   row: Stored,
@@ -62,20 +80,7 @@ const runModel = async (
     admissionId?: string;
     settled: "call" | "wait" | "refused";
   } = { settled: "wait" };
-  const finish = async (
-    update: Parameters<Access["locked"]>[1],
-  ) => {
-    const recorded = await settleAttempt(access, id, async (current, catalog, scope) => {
-      if (work.admissionId) {
-        await access.admission.finish(scope.tx, work.admissionId);
-      }
-      return update(current, catalog, scope);
-    });
-    if (!recorded && work.admissionId) {
-      await access.finishAdmission(work.admissionId);
-    }
-    return recorded;
-  };
+
   try {
     const claimed = await access.locked(row, async (state, catalog, scope) => {
       if (state.steps >= 24) {
@@ -127,9 +132,11 @@ const runModel = async (
     }
     try {
       const decision = await work.reply;
-      return await finish((current, catalog) => applyDecision(current, catalog, decision));
+      return await finishAdmission(access, id, work.admissionId, (current, catalog) =>
+        applyDecision(current, catalog, decision),
+      );
     } catch {
-      await finish((current) => {
+      await finishAdmission(access, id, work.admissionId, (current) => {
         delete current.modelAttempt;
         current.error = "The assistant could not complete this step. Ask again to continue.";
         return change(current, "failed");

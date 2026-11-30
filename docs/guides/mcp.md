@@ -233,12 +233,12 @@ same `runId` while that run is still going returns `in_progress`: retry the same
 `runId` and do not start another. Nothing further is sent while the lease is live.
 The result is the saved review in `aiReview`, or:
 
-| Result                              | Meaning                                                                                                                                                                                                          |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Result                              | Meaning                                                                                                                                                                                                                                       |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `not_available` with `availability` | `consent_required`, `provider_unconfigured`, `withdrawn`, `demo`, `rate_limited` or `too_large`. Nothing was sent when the first check refused; a refusal at save time came after the provider had the material, and no new review was saved. |
-| `in_progress`                       | This `runId` is already running. Retry the same `runId`. Nothing further is sent while the lease is live.                                                                                                        |
-| `failed`                            | The provider, its output or a citation could not be trusted. Nothing was saved. Retrying runs it again.                                                                                                          |
-| `not_found`                         | The application does not exist for you, or you do not work on grants in the workspace.                                                                                                                           |
+| `in_progress`                       | This `runId` is already running. Retry the same `runId`. Nothing further is sent while the lease is live.                                                                                                                                     |
+| `failed`                            | The provider, its output or a citation could not be trusted. Nothing was saved. Retrying runs it again.                                                                                                                                       |
+| `not_found`                         | The application does not exist for you, or you do not work on grants in the workspace.                                                                                                                                                        |
 
 A review has `claims` with `citations` (a `source` of `title`, `applicant`,
 `requested`, `projectPeriod`, `submittedOn` or a submission question ID, and a

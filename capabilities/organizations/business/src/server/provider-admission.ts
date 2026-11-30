@@ -2,10 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 
-import {
-  providerAdmissions,
-  type ProviderCallKind,
-} from "./persistence/provider-admission-schema";
+import { providerAdmissions, type ProviderCallKind } from "./persistence/provider-admission-schema";
 
 export type { ProviderCallKind } from "./persistence/provider-admission-schema";
 
@@ -69,14 +66,17 @@ const refusalFor = (counts: {
   hourly: number;
   daily: number;
 }): ProviderAdmissionRefusal | null => {
-  if (counts.inFlight >= providerAdmissionLimits.inFlight) {
-    return "in_flight";
-  }
+  // A full hour or day does not clear when an in-flight call finishes, so those caps decide
+  // first. Otherwise a workspace at its budget and still holding two calls looks merely busy,
+  // and a turn waits for a slot that cannot admit it.
   if (counts.hourly >= providerAdmissionLimits.hourly) {
     return "hourly";
   }
   if (counts.daily >= providerAdmissionLimits.daily) {
     return "daily";
+  }
+  if (counts.inFlight >= providerAdmissionLimits.inFlight) {
+    return "in_flight";
   }
   return null;
 };

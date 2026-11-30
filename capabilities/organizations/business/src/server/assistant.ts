@@ -3,7 +3,6 @@ import { sql } from "drizzle-orm";
 import type { Actor } from "@merit/auth";
 import type { DatabaseRunner, Transaction } from "@merit/db";
 
-import { finishProviderCall } from "./provider-admission";
 import {
   hasAssistantConsent,
   readAssistantOwner,
@@ -23,6 +22,7 @@ import {
   updateConversation,
 } from "./persistence/commands/assistant";
 import { readWorkspace, writeWorkspace } from "./persistence/tenant";
+import { finishProviderCall } from "./provider-admission";
 
 export { AssistantStoreError } from "./persistence/assistant-access";
 export type { AssistantCheckpoint, AssistantSummary } from "./persistence/assistant-conversations";

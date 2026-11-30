@@ -29,7 +29,11 @@ it("publishes an already settled conversation once and closes the stream", async
 
 it("publishes each changed revision once until the conversation settles", async () => {
   const next = { ...running, revision: 2 };
-  const open = vi.fn().mockResolvedValueOnce(running).mockResolvedValueOnce(next).mockResolvedValue(settled);
+  const open = vi
+    .fn()
+    .mockResolvedValueOnce(running)
+    .mockResolvedValueOnce(next)
+    .mockResolvedValue(settled);
   const poll = vi
     .fn()
     .mockResolvedValueOnce(running)

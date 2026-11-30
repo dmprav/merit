@@ -6,6 +6,31 @@ import { assistantJson } from "./http.server";
 
 type Head = { revision: number; status: string };
 
+const eventStream = (events: AsyncGenerator<Uint8Array>, reader: AbortController) =>
+  new Response(
+    new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const next = await events.next();
+        if (next.done) {
+          controller.close();
+        } else {
+          controller.enqueue(next.value);
+        }
+      },
+      async cancel() {
+        reader.abort();
+        await events.return(undefined);
+      },
+    }),
+    {
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "private, no-store",
+        "X-Accel-Buffering": "no",
+      },
+    },
+  );
+
 /**
  * Observe committed progress. The first event is a full snapshot. Later polls read only the
  * revision and status, and open the snapshot again when the revision changes. Closing this
@@ -75,28 +100,5 @@ export const watchAssistant = async <Snapshot extends Head>(
     }
   };
 
-  const events = changes();
-  return new Response(
-    new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const next = await events.next();
-        if (next.done) {
-          controller.close();
-        } else {
-          controller.enqueue(next.value);
-        }
-      },
-      async cancel() {
-        reader.abort();
-        await events.return(undefined);
-      },
-    }),
-    {
-      headers: {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "private, no-store",
-        "X-Accel-Buffering": "no",
-      },
-    },
-  );
+  return eventStream(changes(), reader);
 };

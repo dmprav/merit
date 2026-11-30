@@ -5,8 +5,8 @@ import { providerAdmissionLimits } from "@merit/organizations/provider-admission
 import { createAssistantStore } from "@merit/organizations/server/assistant";
 import { workspaceTest } from "@merit/organizations/testing/workspace";
 
-import { createAssistantHost } from "../src/server/assistant/host.server";
 import { change } from "../src/server/assistant/access.server";
+import { createAssistantHost } from "../src/server/assistant/host.server";
 import { conversationState, initialState } from "../src/server/assistant/state";
 import { createAssistantTurns } from "../src/server/assistant/turns.server";
 
@@ -45,14 +45,15 @@ const fill = (
 
 const idle = () => change(initialState(), "idle");
 
-const reset = (database: {
-  client: { query: (text: string) => Promise<unknown> };
-}) =>
+const reset = (database: { client: { query: (text: string) => Promise<unknown> } }) =>
   database.client.query(
     "delete from provider_admissions where organization_id = 'birch'; delete from assistant_conversations where organization_id = 'birch'",
   );
 
-it("returns 429 when the person already has a running conversation", async ({ database, runtime }) => {
+it("returns 429 when the person already has a running conversation", async ({
+  database,
+  runtime,
+}) => {
   await reset(database);
   const store = createAssistantStore((operation) => withDatabase(runtime, operation));
   await store.setConsent(owner, workspace, true);
@@ -122,6 +123,32 @@ const turnsFor = (runtimeUrl: string, model: () => Promise<{ kind: "answer"; tex
   return { store, turns };
 };
 
+it("returns 429 when in-flight calls and the hourly cap are both full", async ({
+  database,
+  runtime,
+}) => {
+  await reset(database);
+  const store = createAssistantStore((operation) => withDatabase(runtime, operation));
+  await store.setConsent(owner, workspace, true);
+  await fill(
+    database,
+    providerAdmissionLimits.hourly - providerAdmissionLimits.inFlight,
+    "0 seconds",
+    true,
+  );
+  await fill(database, providerAdmissionLimits.inFlight, "0 seconds", false);
+  const chat = await store.create(owner, workspace, idle());
+  const refused = await hostFor(runtime).command(
+    owner,
+    workspace,
+    { action: "start", id: chat.id, message: "What needs attention?" },
+    new AbortController().signal,
+  );
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toEqual({ status: "rate_limited", reason: "budget" });
+  expect(await store.read(owner, workspace, chat.id)).toMatchObject({ status: "idle" });
+});
+
 it("waits without calling the model when the workspace has two provider calls in flight", async ({
   database,
   runtime,
@@ -141,7 +168,37 @@ it("waits without calling the model when the workspace has two provider calls in
   expect(conversationState.parse(stored?.state).steps).toBe(0);
 });
 
-it("fails the turn when an assistant step is over the hourly budget", async ({ database, runtime }) => {
+it("fails the turn when the hourly cap is full and two calls are still in flight", async ({
+  database,
+  runtime,
+}) => {
+  await reset(database);
+  const model = vi.fn(async () => ({ kind: "answer" as const, text: "Done." }));
+  const { store, turns } = turnsFor(runtime, model);
+  await store.setConsent(owner, workspace, true);
+  const chat = await store.create(owner, workspace, idle());
+  await turns.start(owner, workspace, chat.id, { message: "What needs attention?" });
+  await fill(
+    database,
+    providerAdmissionLimits.hourly - providerAdmissionLimits.inFlight,
+    "0 seconds",
+    true,
+  );
+  await fill(database, providerAdmissionLimits.inFlight, "0 seconds", false);
+
+  expect(await turns.advance(owner, workspace, chat.id)).toBe("progressed");
+  expect(model).not.toHaveBeenCalled();
+  const open = await turns.open(owner, workspace, chat.id);
+  expect(open).toMatchObject({
+    status: "failed",
+    error: "This workspace has reached its Merit AI limit. Ask again later.",
+  });
+});
+
+it("fails the turn when an assistant step is over the hourly budget", async ({
+  database,
+  runtime,
+}) => {
   await reset(database);
   const model = vi.fn(async () => ({ kind: "answer" as const, text: "Done." }));
   const { store, turns } = turnsFor(runtime, model);

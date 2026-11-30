@@ -16,7 +16,6 @@ import {
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
 import { contacts } from "@merit/contacts/schema";
-import { providerAdmissions } from "@merit/organizations/provider-admission-schema";
 import {
   enumCheck,
   moneyMinorUnits,
@@ -28,6 +27,7 @@ import {
   recordedAt,
   uuidPk,
 } from "@merit/db/schema";
+import { providerAdmissions } from "@merit/organizations/provider-admission-schema";
 import { fundingRounds, criteriaVersions } from "@merit/rounds/schema";
 
 export const reviewRequests = pgTable(

@@ -15,8 +15,7 @@ export const en = {
     provider_unconfigured: "Merit AI isn't set up on this server.",
     withdrawn: "Withdrawn applications can't be reviewed.",
     demo: "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",
-    rate_limited:
-      "This workspace has reached its Merit AI limit. Wait a little, then try again. Nothing was sent.",
+    rate_limited: "This workspace has reached its Merit AI limit. Nothing was sent.",
     too_large: "This application is too long to review in one pass. Nothing was sent.",
   },
   failed: "The AI review couldn't be completed. Nothing was saved.",

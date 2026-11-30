@@ -3,6 +3,9 @@ import { expect } from "vite-plus/test";
 
 import { withDatabase } from "@merit/db";
 
+import { createAssistantStore } from "../src/server/assistant";
+import { memberships } from "../src/server/persistence/membership-schema";
+import { writeWorkspace } from "../src/server/persistence/tenant";
 import {
   admitProviderCall,
   countRunningAssistantConversations,
@@ -10,9 +13,6 @@ import {
   providerAdmissionLimits,
   providerAdmissionRefusal,
 } from "../src/server/provider-admission";
-import { createAssistantStore } from "../src/server/assistant";
-import { memberships } from "../src/server/persistence/membership-schema";
-import { writeWorkspace } from "../src/server/persistence/tenant";
 import { actor, workspaceTest } from "./workspace-test";
 
 const it = workspaceTest.extend("runtimeUrl", { scope: "file" }, async ({ database }) =>
