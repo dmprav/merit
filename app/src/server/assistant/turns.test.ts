@@ -108,6 +108,7 @@ const fixture = async () => {
     retryDelivery: vi.fn<ReturnType<TurnDependencies["catalog"]>["retryDelivery"]>(async () => {}),
   };
   const model = vi.fn<TurnDependencies["model"]>(async () => answer("Done."));
+  const persistAttempt = vi.fn(async () => {});
   const create = vi.fn<TurnDependencies["catalog"]>(() => catalog);
   const turns = createAssistantTurns({
     store,
@@ -123,7 +124,7 @@ const fixture = async () => {
           requestedModel: "merit-test",
           feature: "assistant",
         },
-        async () => {},
+        persistAttempt,
       ),
   });
   await turns.create(actor, "workspace");
@@ -137,6 +138,7 @@ const fixture = async () => {
     create,
     locks,
     model,
+    persistAttempt,
     store,
     run: () => turns.run(...address),
     open: () => turns.open(...address),
@@ -393,6 +395,22 @@ it("stops the investigation after 24 model steps", async () => {
     error: "This turn reached its investigation limit. Ask a follow-up question to continue.",
   });
   expect(ctx.model).toHaveBeenCalledTimes(24);
+});
+
+it("retries immediately without spending a model step when listing tools fails before dispatch", async () => {
+  const ctx = await fixture();
+  vi.spyOn(ctx.catalog, "list").mockRejectedValueOnce(new Error("Catalog unavailable"));
+
+  await expect(ctx.turns.advance(...address)).rejects.toThrow("Catalog unavailable");
+  expect(ctx.model).not.toHaveBeenCalled();
+  expect(ctx.persistAttempt).toHaveBeenCalledExactlyOnceWith({ outcome: "not_sent", elapsedMs: 0 });
+  const row = await ctx.store.read(...address);
+  expect(row).toMatchObject({ status: "running", state: { steps: 0 } });
+  expect(row?.state).not.toHaveProperty("modelAttempt");
+
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect(await ctx.open()).toMatchObject({ status: "completed" });
+  expect(ctx.model).toHaveBeenCalledOnce();
 });
 
 it("records a failed model request and clears its lease", async () => {

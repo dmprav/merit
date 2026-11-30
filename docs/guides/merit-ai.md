@@ -69,8 +69,11 @@ Every assistant or review request begins with a committed workspace-scoped
 `ai_provider_attempts` row. The assistant associates it with the conversation,
 turn number and model attempt. A review associates it with its accepted run.
 The worker rechecks consent and authorization under lock before sending.
-An interrupted worker can leave an unresolved intent. A worker that observes
-a blocked handoff records `not_sent`.
+A worker that observes a blocked handoff records `not_sent`. If it crashes
+after the intent commits, the row can look the same whether the worker stopped
+before dispatch or the provider received the request and its response was lost.
+An unresolved intent therefore leaves dispatch and usage unknown. Reclaiming
+an expired assistant lease starts a separate attempt.
 
 The worker settles the row once, independently of whether a conversation or review
 can still save its output. It records the requested and returned model, elapsed
@@ -78,10 +81,18 @@ milliseconds, HTTP status, provider request ID, bounded retry delay, and availab
 input, cached-input and output token counts. A missing count means unknown.
 Cached input is part of total input. A failed settlement write gets one
 idempotent database retry. If both writes fail, the intent remains unresolved
-and the worker emits the `aiProvider.settle` diagnostic. A successful response rejected by the
-review verifier retains its reported usage and the verification error code.
+and the worker emits the `aiProvider.settle` diagnostic.
 Accounting lasts until workspace deletion and is accessible to database operators.
 The assistant and review interfaces do not expose these rows.
+
+For AI reviews, `succeeded` means the output passed verification against the
+material sent to the provider. A rejected review retains its reported usage and
+verification error code. For assistant requests, `succeeded` means the model
+returned a decision the assistant could parse. The conversation checks answer
+citations when it applies that decision. If it requests corrected citations, it
+emits `assistant.verifyAnswer` with `unverifiable_citation`. The original
+provider receipt keeps its outcome and usage. Either feature can settle a
+provider receipt even when the workspace has withdrawn consent to save the reply.
 
 ## Run AI reviews
 

@@ -142,6 +142,11 @@ const runModel = async (
       await reply.catch(() => undefined);
     } else {
       await attempt?.finish("not_sent");
+      await settleAttempt(access, id, (current) => {
+        delete current.modelAttempt;
+        current.steps--;
+        return change(current, "running");
+      });
     }
     endModelRequest(row.id, id);
   }

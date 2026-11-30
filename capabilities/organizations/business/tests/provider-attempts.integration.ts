@@ -42,48 +42,69 @@ const prepare = (runtime: DatabaseRunner, identity: ProviderAttemptIdentity) =>
     writeWorkspace(db, admin.userId, "birch", (tx) => prepareProviderAttempt(tx, identity)),
   );
 
-it("records unknown usage until the worker settles and keeps its first outcome after access ends", async ({
+const result = {
+  outcome: "invalid_output",
+  elapsedMs: 405,
+  httpStatus: 200,
+  inputTokens: 200,
+  outputTokens: 8,
+  cachedInputTokens: 125,
+  returnedModel: "gpt-4.1-2025-04-14",
+  requestId: "req_123",
+} as const;
+
+it("prepares one pending receipt per attempt with unknown usage", async ({
   db,
   runtime,
   identity,
 }) => {
   await prepare(runtime, identity);
-
-  const rows = () => db.select().from(aiProviderAttempts);
-
-  expect(await rows()).toMatchObject([
+  await expect(prepare(runtime, identity)).rejects.toMatchObject({ cause: { code: "23505" } });
+  expect(await db.select().from(aiProviderAttempts)).toMatchObject([
     { ...identity, provider: "openai", outcome: null, completedAt: null, inputTokens: null },
   ]);
-  await expect(prepare(runtime, identity)).rejects.toMatchObject({ cause: { code: "23505" } });
+});
 
+it("settles only an attempt in the matching workspace", async ({ db, runtime, identity }) => {
+  await prepare(runtime, identity);
+  await settleProviderAttempt(runtime, { ...identity, organizationId: "alder" }, result);
+  expect(await db.select().from(aiProviderAttempts)).toMatchObject([{ outcome: null }]);
+});
+
+it("settles after the conversation and the owner's membership are removed", async ({
+  db,
+  runtime,
+  identity,
+}) => {
+  await prepare(runtime, identity);
   await createAssistantStore(runtime).remove(admin, "birch", identity.conversationId);
   await db.delete(memberships).where(eq(memberships.userId, admin.userId));
-  await settleProviderAttempt(
-    runtime,
-    { ...identity, organizationId: "alder" },
-    { outcome: "cancelled", elapsedMs: 1 },
-  );
-  expect(await rows()).toMatchObject([{ outcome: null }]);
 
-  const result = {
-    outcome: "invalid_output",
-    elapsedMs: 405,
-    httpStatus: 200,
-    inputTokens: 200,
-    outputTokens: 8,
-    cachedInputTokens: 125,
-    returnedModel: "gpt-4.1-2025-04-14",
-    requestId: "req_123",
-  } as const;
   await settleProviderAttempt(runtime, identity, result);
-  await settleProviderAttempt(runtime, identity, { outcome: "cancelled", elapsedMs: 410 });
-  const settled = await rows();
+  const settled = await db.select().from(aiProviderAttempts);
   expect(settled).toMatchObject([result]);
   expect(settled[0]?.completedAt).toBeInstanceOf(Date);
+});
 
+it("retains the first outcome when settlement is repeated", async ({ db, runtime, identity }) => {
+  await prepare(runtime, identity);
+  await settleProviderAttempt(runtime, identity, result);
+  await settleProviderAttempt(runtime, identity, { outcome: "cancelled", elapsedMs: 410 });
+  expect(await db.select().from(aiProviderAttempts)).toMatchObject([result]);
+});
+
+it("removes the receipt on workspace deletion even when a late settlement arrives", async ({
+  db,
+  runtime,
+  identity,
+}) => {
+  await prepare(runtime, identity);
+  await settleProviderAttempt(runtime, identity, result);
+  await createAssistantStore(runtime).remove(admin, "birch", identity.conversationId);
+  await db.delete(memberships).where(eq(memberships.organizationId, "birch"));
   await db.delete(organizations).where(eq(organizations.id, "birch"));
   await settleProviderAttempt(runtime, identity, result);
-  expect(await rows()).toEqual([]);
+  expect(await db.select().from(aiProviderAttempts)).toEqual([]);
 });
 
 it("prepares only under the owning actor and workspace with consent, without read or update privileges", async ({
