@@ -53,6 +53,19 @@ const navigatesAway = (event: MouseEvent) => {
   );
 };
 
+const LocationKeyContext = createContext<string | undefined>(undefined);
+
+/** Runs `close` when the location key changes after mount, such as on browser Back. */
+const useCloseOnLocationChange = (locationKey: string | undefined, close: () => void) => {
+  const previous = useRef(locationKey);
+  useEffect(() => {
+    if (previous.current !== locationKey) {
+      previous.current = locationKey;
+      close();
+    }
+  });
+};
+
 const CloseNavigationContext = createContext<() => void>(() => {});
 
 /**
@@ -127,6 +140,8 @@ const MobileHeader = ({
   children: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
+  const locationKey = useContext(LocationKeyContext);
+  useCloseOnLocationChange(locationKey, () => setOpen(false));
 
   useEffect(() => {
     if (!compact) {
@@ -188,6 +203,7 @@ export const ApplicationShell = ({
   openNavigationLabel,
   closeNavigationLabel,
   companion,
+  locationKey,
   children,
 }: {
   /** The home link in the sidebar and the compact header. */
@@ -219,6 +235,12 @@ export const ApplicationShell = ({
    * Toasts stay centered on the page beside it.
    */
   companion?: ApplicationCompanion;
+  /**
+   * Changes with the current location, as for ApplicationPage. When it changes, including on
+   * browser Back and Forward, the navigation drawer and the workspace switcher close. The
+   * companion panel stays open.
+   */
+  locationKey?: string;
   children: ReactNode;
 }) => {
   const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
@@ -239,24 +261,26 @@ export const ApplicationShell = ({
   );
 
   return (
-    <div className={styles.shell}>
-      <a href="#main" className={styles.skip}>
-        {skipLabel}
-      </a>
-      <MobileHeader
-        compact={compact}
-        navigationLabel={navigationLabel}
-        openNavigationLabel={openNavigationLabel}
-        closeNavigationLabel={closeNavigationLabel}
-        contextLabel={contextLabel}
-        utility={utility}
-      >
-        {navigationContent}
-      </MobileHeader>
-      {!compact && <aside className={styles.sidebar}>{navigationContent}</aside>}
-      <div className={styles.stage}>{children}</div>
-      {companion && <CompanionPanel {...companion} />}
-    </div>
+    <LocationKeyContext value={locationKey}>
+      <div className={styles.shell}>
+        <a href="#main" className={styles.skip}>
+          {skipLabel}
+        </a>
+        <MobileHeader
+          compact={compact}
+          navigationLabel={navigationLabel}
+          openNavigationLabel={openNavigationLabel}
+          closeNavigationLabel={closeNavigationLabel}
+          contextLabel={contextLabel}
+          utility={utility}
+        >
+          {navigationContent}
+        </MobileHeader>
+        {!compact && <aside className={styles.sidebar}>{navigationContent}</aside>}
+        <div className={styles.stage}>{children}</div>
+        {companion && <CompanionPanel {...companion} />}
+      </div>
+    </LocationKeyContext>
   );
 };
 
@@ -308,6 +332,8 @@ export const ApplicationContext = ({
 }) => {
   const [open, setOpen] = useState(false);
   const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
+  const locationKey = useContext(LocationKeyContext);
+  useCloseOnLocationChange(locationKey, () => setOpen(false));
 
   return children ? (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>

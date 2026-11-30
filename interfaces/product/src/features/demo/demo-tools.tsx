@@ -16,6 +16,16 @@ export const DemoGuidance = ({ children }: { children: ReactNode }) => {
   const [open, setOpen] = useState(false);
   const introduced = useRef(false);
   const search = useLocation({ select: (location) => location.searchStr });
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const shownAt = useRef(pathname);
+
+  // Back and forward navigate too: the guide never stays over a page it was not opened for.
+  useEffect(() => {
+    if (shownAt.current !== pathname) {
+      shownAt.current = pathname;
+      setOpen(false);
+    }
+  }, [pathname]);
 
   useEffect(() => {
     if (introduced.current) {
