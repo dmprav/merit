@@ -77,6 +77,7 @@ const common = {
   // and this address is the Docker network name, so plaintext has to be opted in.
   TEMPORAL_ALLOW_INSECURE: "1",
   TEMPORAL_PAYLOAD_KEY: randomBytes(32).toString("base64"),
+  INVITATION_TOKEN_KEY: randomBytes(32).toString("base64"),
   MERIT_TASK_QUEUE: name,
   MERIT_TURN_TASK_QUEUE: `${name}-turns`,
   MERIT_RECONCILE_SCHEDULE_ID: name,

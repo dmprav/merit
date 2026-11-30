@@ -12,6 +12,7 @@ import {
 } from "@merit/organizations/server";
 import { databaseTest } from "@merit/test-support/database";
 import type { createTestDatabase } from "@merit/test-support/test-database";
+import { singleKey } from "@merit/workflows/encryption";
 import {
   readTestTemporalConfig,
   startTestWorker,
@@ -46,6 +47,8 @@ let mail: InvitationMessage[];
 let works: InvitationWork[];
 let sendingFails: boolean;
 
+const invitationKey = () => singleKey(new Uint8Array(32).fill(11));
+
 const invitationUrl = (token: string) => `https://merit.test/invitations/${token}`;
 
 const sendInvitation = async (message: InvitationMessage) => {
@@ -59,7 +62,7 @@ const tokenOf = (message: InvitationMessage | undefined) => message?.url.split("
 
 const serviceWith = (start = background.startOrganizationInvitation, deliveryWait = wait) =>
   createOrganizationService({
-    invitationKey: () => config.payloadKey,
+    invitationKey,
     revokeReviewAccess: async () => {},
     database: run,
     isOperator: async (actor) => actor.userId === "operator",
@@ -125,7 +128,7 @@ beforeAll(async () => {
     },
     assistant: { configured: false, running: async () => [], wake: async () => true },
     invitationDispatch: {
-      invitationKey: () => config.payloadKey,
+      invitationKey,
       start: (work) => background.startOrganizationInvitation(work),
     },
     reconcileReviewerMessage: async () => "exists",
@@ -324,9 +327,10 @@ describe("organization invitation workflow", () => {
     const pending = rows[0];
     assert(pending?.dispatch_ciphertext);
     expect(pending.token_hash).not.toBe(work.token);
-    expect(
-      Buffer.from(pending.dispatch_ciphertext, "base64").includes(Buffer.from(work.token)),
-    ).toBe(false);
+    expect(pending.dispatch_ciphertext.startsWith("v2:")).toBe(true);
+    const body = pending.dispatch_ciphertext.split(":").at(-1);
+    expect(body).toEqual(expect.any(String));
+    expect(Buffer.from(body ?? "", "base64").includes(Buffer.from(work.token))).toBe(false);
 
     const reconcile = () =>
       worker.client.workflow.execute("reconcile", {

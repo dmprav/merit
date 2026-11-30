@@ -30,7 +30,8 @@ committed reviewer messages, organization invitations and Merit AI turns that ha
 none. When Temporal is unavailable, requests still commit and their work starts
 once it returns. Organization invitations save their verification hash and an
 AES-GCM-encrypted copy of the token in the issuing transaction. The web server and
-worker use the existing payload key and bind the ciphertext to the invitation ID.
+worker encrypt that copy with `INVITATION_TOKEN_KEY` and bind the ciphertext to the
+invitation ID and its key id.
 An acknowledged start releases the database copy. Reconciliation retries an
 unconfirmed start under the same workflow ID and discards expired handoffs.
 Delivery, acceptance and revocation clear the envelope in their own transactions.
@@ -56,6 +57,11 @@ encrypted with a server-held key. Sending the email does not remove it: Temporal
 history keeps the encrypted token for the namespace's retention period. Grant
 content, email addresses, rendered messages, and AI conversations never enter
 Temporal history.
+
+Updated 30 November 2026. Payload encryption is a keyring. A bare
+`TEMPORAL_PAYLOAD_KEY` is key id `1`. Rotation writes with a new first id and keeps
+older ids while workflows they sealed are still open. Invitation handoffs use their
+own keyring, `INVITATION_TOKEN_KEY`.
 
 ## Ownership and local runtime
 

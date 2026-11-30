@@ -10,6 +10,7 @@ import {
   reconcileOrganizationInvitations,
 } from "@merit/organizations/server";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
+import { singleKey } from "@merit/workflows/encryption";
 
 import { invitationTest } from "./invitation-test";
 
@@ -357,7 +358,7 @@ describe("organization team", () => {
       const dispatchTest = it.extend("dispatch", ({ database, runtimeUrl }) => {
         const run: DatabaseRunner = (operation) => withDatabase(runtimeUrl, operation);
 
-        const invitationKey = () => new Uint8Array(32);
+        const invitationKey = () => singleKey(new Uint8Array(32));
 
         const issue = async (acceptedByTemporal: boolean) => {
           const invitations = createOrganizationService({
@@ -656,7 +657,7 @@ describe("organization team", () => {
       let started = false;
       const reported = vi.fn();
       const flaky = createOrganizationService({
-        invitationKey: () => new Uint8Array(32),
+        invitationKey: () => singleKey(new Uint8Array(32)),
         revokeReviewAccess: async () => {},
         database: (operation) => {
           if (started) {

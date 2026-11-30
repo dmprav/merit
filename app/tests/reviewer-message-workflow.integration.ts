@@ -18,6 +18,7 @@ import {
   type ReviewerDelivery,
 } from "@merit/reviews/server";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
+import { singleKey } from "@merit/workflows/encryption";
 import {
   readStoredFailures,
   readTestTemporalConfig,
@@ -79,7 +80,10 @@ beforeAll(async () => {
       invitationUrl: (token) => token,
     },
     assistant: { configured: false, running: async () => [], wake: async () => true },
-    invitationDispatch: { invitationKey: () => config.payloadKey, start: async () => false },
+    invitationDispatch: {
+      invitationKey: () => singleKey(new Uint8Array(32)),
+      start: async () => false,
+    },
     reconcileReviewerMessage: (work) => current.background.reconcileReviewerMessage(work),
   });
   const activities = {

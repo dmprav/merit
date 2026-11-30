@@ -35,7 +35,7 @@ Build an image for the host's architecture and keep a tag or digest for each
 release. Supply public client settings such as `VITE_CLERK_PUBLISHABLE_KEY` at
 build time with Docker build arguments. Keep database credentials, Temporal and
 provider secrets in a mode-0600 Docker env file outside the build context.
-Use the same `APP_ORIGIN`, payload key, namespace, and task queues in both slots.
+Use the same `APP_ORIGIN`, payload key, invitation key, namespace, and task queues in both slots.
 
 Apply any schema changes with the migration credential before switching. The
 old and new processes share the database and Temporal history during a deploy.
@@ -148,11 +148,22 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   the new image starts. An older image does not read the certificate settings, so it cannot
   connect to a frontend that requires them. A deployment must set the address, which has
   no deployed default; the namespace defaults to `default`.
-- **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` to a base64-encoded 32-byte key
-  (`openssl rand -base64 32`) in the web server and worker environments. They must share it.
-  The development key is public, so a deployment without its own key refuses to start. Keep
-  the key in the secret store. Rotation must account for both retained workflow history and
-  pending organization-invitation handoffs encrypted with the old key.
+- **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` in the web server and worker environments.
+  They must share it. A bare base64-encoded 32-byte key (`openssl rand -base64 32`) is key
+  id `1`. To rotate, prepend the new key and keep every id that still has an open workflow:
+  `2:<new>,1:<old>`. The first id encrypts new payloads. Each id decrypts only the payloads
+  it wrote. The development key is public, so a deployment without its own key refuses to
+  start. Keep the key in the secret store. History already written under a leaked key stays
+  readable for the namespace retention period. Rotation keeps those open workflows running
+  and protects payloads written afterward. Revoke invitation tokens that were inside history
+  the leaked key can still open.
+- **An invitation key.** Set `INVITATION_TOKEN_KEY` to a different 32-byte key, using the
+  same bare-key or `id:base64` list. It encrypts only the organization-invitation token
+  saved until Temporal accepts the handoff, and it is required outside local development.
+  Drain pending handoffs before the first deploy that splits this key from the payload
+  key. An unprefixed envelope opens with key id `1` of `INVITATION_TOKEN_KEY`. To carry
+  a pending handoff across that deploy, set that id to the payload key that sealed it
+  and put the new invitation key first. After the split, rotate this key on its own.
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
   with the same environment as the web server, without `MERIT_LOCAL_WORKER`. It needs outbound
   access to Temporal and, once capabilities register workflows, to the database and other

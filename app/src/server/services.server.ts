@@ -38,6 +38,7 @@ import {
 import { createRoundsService } from "@merit/rounds/server";
 import { instrumentService } from "@merit/telemetry";
 import { reportError } from "@merit/telemetry/errors";
+import type { Keyring } from "@merit/workflows/encryption";
 import type { OutcomeWait } from "@merit/workflows/outcome";
 
 import type { EmailSender } from "./email-delivery.server";
@@ -46,7 +47,7 @@ import { sendInvitationEmail } from "./invitation-email.server";
 import { readInvitationKey } from "./runtime-config.server";
 
 type Dependencies = {
-  invitationKey?: () => Uint8Array;
+  invitationKey?: () => Keyring;
   database: <T>(operation: (db: Database) => Promise<T>) => Promise<T>;
   analytics?: ServerAnalytics;
   identity: OrganizationIdentity;
