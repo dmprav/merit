@@ -29,7 +29,7 @@ export type MechanismClassification = {
   matched: MatchedMechanism[];
 };
 
-/** Collects the anchors GitHub generates for a file's headings, including duplicate `-1` suffixes. */
+/** Collects the anchors GitHub generates for a file's plain-text ATX headings, including duplicate `-1` suffixes. */
 const collectMarkdownAnchors = (content: string) => {
   const slugger = new GithubSlugger();
   const anchors = new Set<string>();
@@ -50,7 +50,7 @@ const collectMarkdownAnchors = (content: string) => {
   return anchors;
 };
 
-/** Reads the first paragraph after the title as the status and looks for a Superseded sentence. */
+/** Reads the first paragraph after the title as the status and looks for a sentence that starts with Superseded. */
 const isSupersededDecision = (content: string) => {
   const lines = content.split(/\r?\n/).map((line) => line.trim());
   const paragraph: string[] = [];
@@ -66,7 +66,7 @@ const isSupersededDecision = (content: string) => {
     }
     paragraph.push(line);
   }
-  return /(^|[.:*\s])superseded\b/i.test(paragraph.join(" "));
+  return /(^|[.:]\s+|\*\*\s*)superseded\b/i.test(paragraph.join(" "));
 };
 
 const checkDocReference = (repoRoot: string, ref: string): string | null => {
