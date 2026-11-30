@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ApplicationPdf, IntakeApplication } from "@merit/applications/domain";
+import { parseMoney } from "@merit/money";
 import { Attribution } from "@merit/ui/attribution";
+import { Disclosure } from "@merit/ui/disclosure";
 import { Reading, Stack } from "@merit/ui/layout";
 import { PanelSection } from "@merit/ui/panel-section";
 import { SectionHeader } from "@merit/ui/section-header";
@@ -28,7 +30,7 @@ import {
 import styles from "./intake-content.module.css";
 import { IntakeForm } from "./intake-form";
 import { SubmissionAnswers } from "./submission-answers";
-import { ManagerPdfAddress } from "./submitted-pdf-reference";
+import { ManagerPdfAddress, SnapshotPdfList } from "./submitted-pdf-reference";
 
 export type IntakeSession = { data: IntakeData; onDeleted: () => Promise<void> };
 
@@ -47,6 +49,7 @@ type IntakeContent = {
 };
 
 type Props = {
+  readOnly?: boolean;
   application: IntakeApplication;
   session?: IntakeSession & { activity: IntakeActivity };
   onReveal: () => void;
@@ -56,7 +59,35 @@ type Props = {
 /** Owns intake editing and presentation; the workspace only arranges its content. */
 export const ApplicationIntake = (props: Props) =>
   props.session ? (
-    <EditableIntake {...props} session={props.session} />
+    <ManagerPdfAddress
+      value={{
+        workspaceSlug: props.session.data.workspaceSlug,
+        applicationId: props.session.data.publicId,
+      }}
+    >
+      {props.readOnly ? (
+        <IntakePresentation {...props}>
+          {(content) =>
+            props.children({
+              ...content,
+              evidence: (
+                <>
+                  {content.evidence}
+                  {props.session?.data.state.workingRevision && (
+                    <SavedWorkingRevision
+                      application={props.application}
+                      revision={props.session.data.state.workingRevision}
+                    />
+                  )}
+                </>
+              ),
+            })
+          }
+        </IntakePresentation>
+      ) : (
+        <EditableIntake {...props} session={props.session} />
+      )}
+    </ManagerPdfAddress>
   ) : (
     <IntakePresentation {...props} />
   );
@@ -64,16 +95,7 @@ export const ApplicationIntake = (props: Props) =>
 const EditableIntake = (props: Props & { session: NonNullable<Props["session"]> }) => {
   const intakeEditing = useApplicationIntake({ application: props.application, ...props.session });
   useIntakeRefreshToast(intakeEditing);
-  return (
-    <ManagerPdfAddress
-      value={{
-        workspaceSlug: props.session.data.workspaceSlug,
-        applicationId: props.session.data.publicId,
-      }}
-    >
-      <IntakePresentation {...props} intakeEditing={intakeEditing} />
-    </ManagerPdfAddress>
-  );
+  return <IntakePresentation {...props} intakeEditing={intakeEditing} />;
 };
 
 const IntakePresentation = ({
@@ -184,6 +206,42 @@ const IntakePresentation = ({
       onAction: (action) => intakeAction(intakeEditing, revealIntake, action),
     },
   });
+};
+
+const SavedWorkingRevision = ({
+  revision,
+  application,
+}: {
+  revision: NonNullable<IntakeData["state"]["workingRevision"]>;
+  application: IntakeApplication;
+}) => {
+  const { t } = useTranslation("applicationIntake");
+  const { content, reason, kind } = revision;
+  const requested = parseMoney(content.requested);
+  return (
+    <Disclosure
+      title={t(kind === "correction" ? "intake.workingCorrection" : "intake.workingRevision")}
+    >
+      <Stack gap={3}>
+        <Text variant="emphasis">{content.title}</Text>
+        <ApplicationDetails
+          application={{
+            requested: requested.ok ? requested.value : null,
+            submission: {
+              ...application.submission,
+              version: application.version,
+              organization: content.applicant,
+              projectPeriod: content.projectPeriod,
+              answers: content.answers,
+            },
+          }}
+        />
+        {reason && <Reading as="p">{reason}</Reading>}
+        <SubmissionAnswers answers={content.answers} />
+        <SnapshotPdfList pdfs={content.pdfs ?? application.submission?.pdfs ?? []} />
+      </Stack>
+    </Disclosure>
+  );
 };
 
 type SectionProps = {

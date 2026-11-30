@@ -205,6 +205,13 @@ CREATE TABLE "committee_decision_versions" (
 	CONSTRAINT "committee_decision_provenance_check" CHECK ((("committee_decision_versions"."provenance_interface" IS NULL AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ((("committee_decision_versions"."provenance_interface" = 'web' AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ("committee_decision_versions"."provenance_interface" = 'mcp' AND "committee_decision_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
+CREATE TABLE "decision_condition_confirmations" (
+	"case_id" text NOT NULL,
+	"decision_revision" integer NOT NULL,
+	"confirmed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "decision_condition_confirmations_case_id_decision_revision_pk" PRIMARY KEY("case_id","decision_revision")
+);
+--> statement-breakpoint
 CREATE TABLE "grant_navigation_pins" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" text NOT NULL,
@@ -326,6 +333,7 @@ CREATE TABLE "review_assignments" (
 	"email" text NOT NULL,
 	"reviewer_user_id" text,
 	"membership_id" uuid NOT NULL,
+	"access_revoked_at" timestamp with time zone,
 	"manager_user_id" text NOT NULL,
 	"manager_name" text NOT NULL,
 	"manager_email" text NOT NULL,
@@ -483,7 +491,7 @@ CREATE TABLE "review_requests" (
 	CONSTRAINT "review_requests_recorder_provenance_check" CHECK ((("review_requests"."recorder_provenance_interface" IS NULL AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_user_id" IS NOT NULL AND (("review_requests"."recorder_provenance_interface" = 'web' AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_provenance_interface" = 'mcp' AND "review_requests"."recorder_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
 	CONSTRAINT "review_requests_closed_by_check" CHECK ((("review_requests"."closed_by_user_id" is null) = ("review_requests"."closed_by_name" is null)) and (("review_requests"."closed_by_user_id" is null) = ("review_requests"."closed_by_recorded_at" is null))),
 	CONSTRAINT "review_requests_closed_by_provenance_check" CHECK ((("review_requests"."closed_by_provenance_interface" IS NULL AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_user_id" IS NOT NULL AND (("review_requests"."closed_by_provenance_interface" = 'web' AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_provenance_interface" = 'mcp' AND "review_requests"."closed_by_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
-	CONSTRAINT "review_requests_closed_cause_check" CHECK ("review_requests"."closed_cause" is null or ("review_requests"."closed_by_user_id" is not null and "review_requests"."closed_cause" = 'application_withdrawn'))
+	CONSTRAINT "review_requests_closed_cause_check" CHECK ("review_requests"."closed_cause" is null or ("review_requests"."closed_by_user_id" is not null and "review_requests"."closed_cause" in ('application_withdrawn', 'round_ended')))
 );
 --> statement-breakpoint
 CREATE TABLE "review_states" (
@@ -526,6 +534,7 @@ CREATE TABLE "funding_rounds" (
 	"budget_minor_units" numeric(30, 0),
 	"meeting_date" date,
 	"snapshot_date" date NOT NULL,
+	"ended_at" timestamp with time zone,
 	"decision_status" text NOT NULL,
 	"criteria_version" integer DEFAULT 1 NOT NULL,
 	CONSTRAINT "funding_rounds_owner_key" UNIQUE("organization_id","id"),
@@ -662,6 +671,7 @@ ALTER TABLE "contacts" ADD CONSTRAINT "contacts_organization_id_organizations_id
 ALTER TABLE "committee_decision_versions" ADD CONSTRAINT "committee_decision_versions_case_id_application_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."application_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "committee_decision_versions" ADD CONSTRAINT "committee_decision_versions_actor_user_id_app_users_id_fk" FOREIGN KEY ("actor_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "committee_decision_versions" ADD CONSTRAINT "committee_decision_versions_case_id_material_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","material_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "decision_condition_confirmations" ADD CONSTRAINT "decision_condition_confirmations_case_id_decision_revision_committee_decision_versions_case_id_revision_fk" FOREIGN KEY ("case_id","decision_revision") REFERENCES "public"."committee_decision_versions"("case_id","revision") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "grant_navigation_pins" ADD CONSTRAINT "grant_navigation_pins_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "grant_navigation_pins" ADD CONSTRAINT "grant_navigation_pins_round_id_funding_rounds_id_fk" FOREIGN KEY ("round_id") REFERENCES "public"."funding_rounds"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "grant_navigation_pins" ADD CONSTRAINT "grant_navigation_pins_case_id_application_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."application_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -823,6 +833,8 @@ CREATE TRIGGER assessment_versions_immutable BEFORE UPDATE OR DELETE ON assessme
 CREATE TRIGGER assessment_version_observations_immutable BEFORE INSERT OR UPDATE OR DELETE ON assessment_version_observations FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 CREATE TRIGGER recommendation_versions_immutable BEFORE UPDATE OR DELETE ON recommendation_versions FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 CREATE TRIGGER committee_decision_versions_immutable BEFORE UPDATE OR DELETE ON committee_decision_versions FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
+CREATE TRIGGER decision_condition_confirmations_immutable BEFORE UPDATE OR DELETE
+  ON decision_condition_confirmations FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 --> statement-breakpoint
 CREATE FUNCTION preserve_assessment_author() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -934,6 +946,17 @@ BEGIN
       ((SELECT merit_scope()->>''kind'') IN (''workspace'', ''assignment'') AND %s)', entry.name, entry.predicate);
   END LOOP;
 END $policies$;
+--> statement-breakpoint
+ALTER TABLE decision_condition_confirmations ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY workspace_read ON decision_condition_confirmations FOR SELECT USING (
+  EXISTS (SELECT 1 FROM application_cases parent WHERE parent.id = case_id)
+);
+--> statement-breakpoint
+CREATE POLICY workspace_write ON decision_condition_confirmations FOR INSERT WITH CHECK (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND EXISTS (SELECT 1 FROM application_cases parent WHERE parent.id = case_id)
+);
 --> statement-breakpoint
 ALTER TABLE application_pdfs ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint

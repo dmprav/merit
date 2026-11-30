@@ -47,6 +47,7 @@ export type RecommendationUpdateError =
   | "application_not_found"
   | "allocation_total_too_large"
   | "application_not_ready"
+  | "round_ended"
   | "application_withdrawn";
 
 export const parseRecommendation = (input: unknown) => {

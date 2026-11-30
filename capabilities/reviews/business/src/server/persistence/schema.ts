@@ -105,7 +105,7 @@ export const reviewRequests = pgTable(
     ),
     check(
       "review_requests_closed_cause_check",
-      sql`${t.closedCause} is null or (${t.closedByUserId} is not null and ${t.closedCause} = 'application_withdrawn')`,
+      sql`${t.closedCause} is null or (${t.closedByUserId} is not null and ${t.closedCause} in ('application_withdrawn', 'round_ended'))`,
     ),
   ],
 );

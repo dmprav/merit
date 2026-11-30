@@ -143,6 +143,7 @@ export const intakeMessages = {
       "The application returns to its earlier status and working revision and counts as active work again. Review requests closed by the withdrawal stay closed.",
     reinstateReason: "Reason for reinstating",
     reinstateReasonRequired: "Enter the reason for reinstating.",
+    roundEnded: "This funding round has ended.",
     applicationWithdrawn: "This application is withdrawn. Reinstate it to make changes.",
     notWithdrawn: "This application is not withdrawn.",
     deleteDescription:

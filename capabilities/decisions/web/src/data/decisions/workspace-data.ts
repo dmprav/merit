@@ -22,7 +22,7 @@ type DecisionSource<TApplication, TKey extends QueryKey> = {
 /** Decodes the transported decision case into versions, newest first. */
 const decodeDecisionVersions = (state: DecisionStateData): readonly DecisionVersion[] =>
   state.versions.map((version) => ({
-    revision: version.revision,
+    ...version,
     decision: decodeDecision(version.decision),
   }));
 

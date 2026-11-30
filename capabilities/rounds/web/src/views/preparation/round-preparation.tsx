@@ -218,7 +218,11 @@ export const RoundEditor = ({
   );
 };
 
-const BudgetHistory = ({ preparation }: Props) => {
+export const BudgetHistory = ({
+  preparation,
+}: {
+  preparation: Pick<PreparationEditing, "budgetHistory" | "historySource">;
+}) => {
   const { t } = useTranslation("roundPreparation");
   const { money } = useFormat();
   const [expanded, setExpanded] = useState(false);
@@ -459,8 +463,14 @@ export const RoundActions = ({
       <ActionMenu
         label={t("preparation.moreActions")}
         trigger={
-          <Button ref={triggerRef} variant="quiet" isDisabled={pending}>
-            {t("preparation.moreActions")}
+          <Button
+            ref={triggerRef}
+            variant="quiet"
+            isDisabled={pending}
+            iconOnly
+            aria-label={t("preparation.moreActions")}
+          >
+            <Icon name="more" />
           </Button>
         }
         items={[{ id: "delete", label: t("preparation.delete") }]}

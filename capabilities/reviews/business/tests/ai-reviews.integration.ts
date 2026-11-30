@@ -161,6 +161,7 @@ it("reviews an application with no submitted answers and reports the gaps", asyn
 it.for([
   ["consent_required", "DELETE FROM assistant_consents"],
   ["provider_unconfigured", null],
+  ["round_ended", "UPDATE funding_rounds SET ended_at = now()"],
   [
     "withdrawn",
     null, // The application is withdrawn through the intake command below.
@@ -381,6 +382,7 @@ it("holds no database connection while the provider works", async ({ aiReviewSet
 it.for([
   ["consent is turned off", "consent_required"],
   ["the application is withdrawn", "withdrawn"],
+  ["the round ends", "round_ended"],
   ["the manager loses the program manager role", "not_found"],
 ] as const)(
   "saves nothing when %s during the run",
@@ -391,6 +393,8 @@ it.for([
     const during = async () => {
       if (outcome === "consent_required") {
         await database.client.query("DELETE FROM assistant_consents");
+      } else if (outcome === "round_ended") {
+        await database.client.query("UPDATE funding_rounds SET ended_at = now()");
       } else if (outcome === "withdrawn") {
         const withdrawn = await edit({
           action: "withdraw",

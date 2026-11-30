@@ -119,6 +119,7 @@ const openRun = async (
     return saved;
   }
   const availability = aiReviewAvailability({
+    roundEnded: access.roundEnded,
     workspaceKind: access.organizationKind,
     withdrawn: access.withdrawn,
     providerConfigured: reviewer !== undefined,

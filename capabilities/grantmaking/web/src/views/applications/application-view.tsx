@@ -24,6 +24,7 @@ import type { ReviewData } from "@merit/reviews-web/contracts";
 import type { AiReviewData } from "@merit/reviews-web/contracts/ai-review";
 import { ReviewWork, ReviewOverview, type ReviewWorkspace } from "@merit/reviews-web/work";
 import { ActionMenu } from "@merit/ui/action-menu";
+import { Badge } from "@merit/ui/badge";
 import { Button } from "@merit/ui/button";
 import { Icon } from "@merit/ui/icon";
 import { PageHeader } from "@merit/ui/page-header";
@@ -85,7 +86,8 @@ export const ApplicationView = (props: ApplicationViewProps) => {
     <ReviewWork
       application={application}
       round={round}
-      data={locked ? null : reviewData}
+      data={locked && !round.endedAt ? null : reviewData}
+      readOnly={Boolean(round.endedAt)}
       disabled={Boolean(editor)}
       availableApplicationVersions={
         intake?.data.state.materialVersions ??
@@ -131,6 +133,7 @@ const ApplicationWorkspace = (
   return (
     <ApplicationIntake
       application={application}
+      readOnly={props.readOnly}
       session={
         intake && {
           ...intake,
@@ -195,12 +198,13 @@ const ApplicationLayout = (props: ApplicationLayoutProps) => {
   );
 };
 
-const ApplicationHeader = ({ application, content, navigation }: ApplicationLayoutProps) => {
+const ApplicationHeader = ({ application, content, navigation, round }: ApplicationLayoutProps) => {
   const { t } = useTranslation(["fundingRounds", "reviews"]);
   return (
     <PageHeader
       density="compact"
       title={content.title}
+      status={round.endedAt && <Badge>{t("closure.ended")}</Badge>}
       description={application.submission?.organization}
       actions={
         <>

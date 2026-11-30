@@ -94,6 +94,7 @@ export type ReviewerErrorKey =
   | "saveConflict"
   | "stale"
   | "expired"
+  | "roundEnded"
   | "applicationWithdrawn"
   | "draftInvalid"
   | "submissionInvalid"
@@ -140,7 +141,7 @@ export const useReviewer = (
   const pendingResponse = useRef<Parameters<ReviewerService["respond"]>[1] | null>(null);
   const [submissionPending, setSubmissionPending] = useState(false);
   // Reviews decides whether writes can succeed; each save and submission is checked again.
-  const canWrite = page.work.available;
+  const canWrite = page.work.available && !page.assignment.endedAt;
 
   const [draft, setDraft] = useState(start.draft);
   const latestDraft = useRef(start.draft);
@@ -432,6 +433,9 @@ export const useReviewer = (
 type Failure = { status: string; error?: string };
 
 const responseError = ({ status, error }: Failure) => {
+  if (error === "round_ended") {
+    return "roundEnded";
+  }
   if (error === "application_withdrawn") {
     return "applicationWithdrawn";
   }
@@ -445,6 +449,9 @@ const responseError = ({ status, error }: Failure) => {
 };
 
 const submitError = ({ status, error }: Failure) => {
+  if (error === "round_ended") {
+    return "roundEnded";
+  }
   if (error === "application_withdrawn") {
     return "applicationWithdrawn";
   }
@@ -527,6 +534,9 @@ const persistDraft = async (
 const saveError = (result: Failure, attempted: Draft, latest: Draft | undefined) => {
   if (result.error === "invalid_input") {
     return same(attempted, latest) ? "draftInvalid" : null;
+  }
+  if (result.error === "round_ended") {
+    return "roundEnded";
   }
   if (result.error === "application_withdrawn") {
     return "applicationWithdrawn";

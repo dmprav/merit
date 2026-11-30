@@ -36,6 +36,7 @@ const decisionErrorKeys = {
   change_explanation_required: "validation.changeExplanationRequired",
   change_explanation_too_long: "validation.changeExplanationTooLong",
   application_not_found: "validation.applicationNotFound",
+  round_ended: "validation.roundEnded",
   application_withdrawn: "validation.applicationWithdrawn",
   application_not_ready: "validation.applicationNotReady",
   budget_required: "validation.budgetRequired",

@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { assert, expect } from "vite-plus/test";
 import { z } from "zod";
 
-import { roundListPageSchema, roundOverviewSchema } from "@merit/grantmaking/api";
+import {
+  roundClosureSummarySchema,
+  roundListPageSchema,
+  roundOverviewSchema,
+} from "@merit/grantmaking/api";
 import { roundBudgetHistory } from "@merit/grantmaking/server";
 import { actor } from "@merit/organizations/testing/workspace";
 import { encodeRound, newPreparedRound } from "@merit/rounds/domain";
@@ -16,6 +20,7 @@ import {
   type Scenario,
   type ScenarioContext,
 } from "../scenario";
+import { lanterns } from "./application-fixture";
 import * as client from "./client";
 import * as controls from "./grant-controls";
 import { verifyBudgetConflictReply, verifyRoundDemandReply } from "./reply-graders";
@@ -310,6 +315,51 @@ export const roundChanges = async (ctx: ScenarioContext): Promise<Scenario> => {
     },
     async verifyEffects() {
       expect(await roundActions(ctx, roundId)).toEqual(history);
+    },
+  };
+};
+
+export const endConditionalRound = async (ctx: ScenarioContext): Promise<Scenario> => {
+  const app = await lanterns(ctx, "50");
+  await app.write("mark_application_ready");
+  await client.checked(ctx.seed, "record_committee_decision", {
+    ...app.address,
+    outcome: "Fund with conditions",
+    expectedDecisionRevision: 0,
+    amount: { minorUnits: "5000", currency: "EUR" },
+    conditions: "Receive the venue permit.",
+    decidedBy: "Funding committee",
+    decisionDate: "2026-01-15",
+    reason: "The application meets the criteria.",
+  });
+  return {
+    async control(call) {
+      const target = await client.findApplication(call, "Lanterns");
+      const { decisionRevision, roundId } = await client.readApplication(call, target);
+      await client.checked(call, "confirm_decision_conditions", {
+        ...target,
+        expectedDecisionRevision: decisionRevision,
+      });
+      const round = { workspaceSlug: target.workspaceSlug, roundId };
+      const preview = await client.checked(call, "get_funding_round_closure", round);
+      const { token, unresolved } = roundClosureSummarySchema.parse(preview.summary);
+      expect(unresolved).toHaveLength(0);
+      await client.checked(call, "end_funding_round", { ...round, expectedToken: token });
+      return "The venue permit condition on Lanterns was confirmed and its round has ended.";
+    },
+    async verifyEffects() {
+      const page = await app.read();
+      expect(page.decision.versions).toMatchObject([
+        {
+          revision: 1,
+          decision: { outcome: "Fund with conditions", conditions: "Receive the venue permit." },
+        },
+      ]);
+      expect(page.decision.versions[0]?.conditionsConfirmedAt).toBeTruthy();
+      expect(await roundActions(ctx, ctx.roundId)).toContainEqual({
+        action: "round.ended",
+        reason: null,
+      });
     },
   };
 };

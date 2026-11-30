@@ -40,6 +40,7 @@ const reviewerSummary = (row: ReviewerRecord): ReviewerSummary => {
       )
     : { applicationVersion: "unknown", criteriaVersion: "unknown", criteriaContent: "unknown" };
   return {
+    endedAt: row.endedAt?.toISOString() ?? null,
     basisComparison,
     id: row.assignment.id,
     requestId: row.assignment.requestId,
@@ -144,6 +145,7 @@ export const readReviewerAssignment = (
     const assignment = reviewerSummary(record);
     const work = decideReviewerWork({
       permitted: record.evidenceAvailable,
+      roundEnded: Boolean(record.endedAt),
       withdrawn: record.withdrawn,
     });
     if (!record.evidenceAvailable) {

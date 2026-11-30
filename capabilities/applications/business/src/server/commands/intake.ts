@@ -101,6 +101,9 @@ export const createFundingApplication = async (
         : ({ status: "invalid", error: "application_deleted" } as const);
     }
 
+    if (round.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
+    }
     const application = newIntakeApplication(await allocatePublicId(tx), request);
     if (application.requested !== null) {
       const amounts = await readRequestedAmounts(round);
@@ -150,81 +153,89 @@ export const editFundingApplication = async (
 
   const request = parsed.data;
 
-  const editIntakeTransaction = async (tx: Transaction) => {
-    // Amount changes coordinate round totals; other edits lock only this case for writing.
-    const access = await lockApplicationCase(
-      tx,
-      actor.userId,
-      request,
-      amountChanges(request.change) ? "update" : "share",
-    );
-    if (!access) {
-      return { status: "not_found" } as const;
-    }
+  return writeWorkspace(db, actor.userId, request.workspaceSlug, (tx) =>
+    editIntakeTransaction(tx, actor, request, work),
+  );
+};
 
-    const row = await findLockedIntakeApplication(access);
-    if (!row) {
-      return { status: "not_found" } as const;
-    }
-    if (request.change.action !== "details" && row.revision !== request.expectedRevision) {
-      return { status: "conflict" } as const;
-    }
+const editIntakeTransaction = async (
+  tx: Transaction,
+  actor: Actor,
+  request: EditApplicationRequest,
+  work: ApplicationWork,
+) => {
+  // Amount changes coordinate round totals; other edits lock only this case for writing.
+  const access = await lockApplicationCase(
+    tx,
+    actor.userId,
+    request,
+    amountChanges(request.change) ? "update" : "share",
+  );
+  if (!access) {
+    return { status: "not_found" } as const;
+  }
 
-    const { application, workingRevision: draft } = row;
-    const author = intakeAuthor(access.actor);
-    // A withdrawn case rejects every change but reinstatement before contact eligibility matters.
-    if (isWithdrawn(application) && request.change.action !== "reinstate") {
-      return { status: "invalid", error: "application_withdrawn" } as const;
-    }
-    const contactChange = await resolveIntakeContactChange(
-      tx,
-      access.organizationId,
-      application.contactId,
-      request.change,
-    );
-    if (contactChange.status === "invalid") {
-      return contactChange;
-    }
+  if (access.roundEnded) {
+    return { status: "invalid", error: "round_ended" } as const;
+  }
+  const row = await findLockedIntakeApplication(access);
+  if (!row) {
+    return { status: "not_found" } as const;
+  }
+  if (request.change.action !== "details" && row.revision !== request.expectedRevision) {
+    return { status: "conflict" } as const;
+  }
 
-    const result = prepareIntakeChange(
-      application,
-      draft,
-      request.change,
-      author,
-      request.change.action === "delete" || request.change.action === "withdraw"
-        ? await applicationUsage(access, work)
-        : { hasReviews: false, hasRecommendation: false, hasDecision: false, hasCommitment: false },
-    );
-    if (!result.ok) {
-      return { status: "invalid", error: result.error } as const;
-    }
-    const problem = await intakeTotalProblem(access, work, request.change, result.application);
-    if (problem) {
-      return { status: "invalid", error: problem } as const;
-    }
+  const { application, workingRevision: draft } = row;
+  const author = intakeAuthor(access.actor);
+  // A withdrawn case rejects every change but reinstatement before contact eligibility matters.
+  if (isWithdrawn(application) && request.change.action !== "reinstate") {
+    return { status: "invalid", error: "application_withdrawn" } as const;
+  }
+  const contactChange = await resolveIntakeContactChange(
+    tx,
+    access.organizationId,
+    application.contactId,
+    request.change,
+  );
+  if (contactChange.status === "invalid") {
+    return contactChange;
+  }
 
-    if (!(await attachEditPdfs(access, actor.userId, request.change))) {
-      return { status: "invalid", error: "invalid_application" } as const;
-    }
-    const revision = await recordIntakeChange(
-      row,
-      {
-        ...result,
-        application:
-          contactChange.status === "changed"
-            ? withIntakeContact(result.application, contactChange.contactId, contactChange.contact)
-            : result.application,
-      },
-      actor,
-    );
-    if (request.change.action === "withdraw") {
-      await work.reviews.closeForWithdrawal(access, { actor, name: author.name });
-    }
+  const result = prepareIntakeChange(
+    application,
+    draft,
+    request.change,
+    author,
+    await applicationUsage(access, work, request.change.action),
+  );
+  if (!result.ok) {
+    return { status: "invalid", error: result.error } as const;
+  }
+  const problem = await intakeTotalProblem(access, work, request.change, result.application);
+  if (problem) {
+    return { status: "invalid", error: problem } as const;
+  }
 
-    return { status: "ok", revision } as const;
-  };
+  if (!(await attachEditPdfs(access, actor.userId, request.change))) {
+    return { status: "invalid", error: "invalid_application" } as const;
+  }
+  const revision = await recordIntakeChange(
+    row,
+    {
+      ...result,
+      application:
+        contactChange.status === "changed"
+          ? withIntakeContact(result.application, contactChange.contactId, contactChange.contact)
+          : result.application,
+    },
+    actor,
+  );
+  if (request.change.action === "withdraw") {
+    await work.reviews.closeForWithdrawal(access, { actor, name: author.name });
+  }
 
-  return writeWorkspace(db, actor.userId, request.workspaceSlug, editIntakeTransaction);
+  return { status: "ok", revision } as const;
 };
 
 const intakeAuthor = (person: { userId: string; name: string | null; email: string | null }) => ({
@@ -236,12 +247,23 @@ const intakeAuthor = (person: { userId: string; name: string | null; email: stri
 const applicationUsage = async (
   locked: LockedApplicationCase,
   work: ApplicationWork,
-): Promise<ApplicationUsage> => ({
-  hasReviews: await work.reviews.hasActivity(locked),
-  hasRecommendation: await work.recommendations.hasRecommendation(locked),
-  hasDecision: await work.decisions.hasDecision(locked),
-  hasCommitment: await work.decisions.hasCommitment(locked),
-});
+  action: EditApplicationRequest["change"]["action"],
+): Promise<ApplicationUsage> => {
+  if (action !== "delete" && action !== "withdraw") {
+    return {
+      hasReviews: false,
+      hasRecommendation: false,
+      hasDecision: false,
+      hasCommitment: false,
+    };
+  }
+  return {
+    hasReviews: await work.reviews.hasActivity(locked),
+    hasRecommendation: await work.recommendations.hasRecommendation(locked),
+    hasDecision: await work.decisions.hasDecision(locked),
+    hasCommitment: await work.decisions.hasCommitment(locked),
+  };
+};
 
 const amountChanges = (change: EditApplicationRequest["change"]) =>
   change.action === "save_content" ||

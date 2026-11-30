@@ -38,6 +38,7 @@ import type { en } from "./messages.en.ts";
 import styles from "./reviewer.module.css";
 
 type ManagerReviewersProps = {
+  readOnly?: boolean;
   reviews: ReviewState;
   work: ManagerWork;
 };
@@ -53,10 +54,12 @@ type ManagerError =
   | "managerEmailRequired"
   | "stale"
   | "applicationWithdrawn"
+  | "roundEnded"
   | "unavailable"
   | null;
 
 const invalidErrors: Partial<Record<ReviewerProblem, ManagerError>> = {
+  round_ended: "roundEnded",
   application_withdrawn: "applicationWithdrawn",
   workspace_membership_required: "reviewerMembershipRequired",
   contact_unavailable: "contactUnavailable",
@@ -99,7 +102,7 @@ const useDialogTarget = <T,>() => {
   };
 };
 
-export const ManagerReviewers = ({ reviews, work }: ManagerReviewersProps) => {
+export const ManagerReviewers = ({ reviews, work, readOnly = false }: ManagerReviewersProps) => {
   const { t } = useTranslation("reviewer");
   const inviting = useDialogTarget<ReviewRequest>();
   const revoking = useDialogTarget<ReviewerSummary>();
@@ -133,7 +136,8 @@ export const ManagerReviewers = ({ reviews, work }: ManagerReviewersProps) => {
   return (
     <Stack as="section" gap={3} aria-label={t("reviewerAccess")}>
       {work.loaded && !reviews.requests.length && <p>{t("noAssignments")}</p>}
-      {work.loaded &&
+      {!readOnly &&
+        work.loaded &&
         uninvited.map((request) => (
           <UninvitedRequest
             key={request.id}
@@ -148,6 +152,7 @@ export const ManagerReviewers = ({ reviews, work }: ManagerReviewersProps) => {
             <ReviewerAssignment
               key={assignment.id}
               assignment={assignment}
+              readOnly={readOnly || Boolean(assignment.endedAt)}
               historySource={work.historySource?.(assignment)}
               work={work}
               onClear={() => clearing.open(assignment)}
@@ -255,6 +260,7 @@ const assignmentState = (assignment: ReviewerSummary): AssignmentState => {
 };
 
 type AssignmentProps = {
+  readOnly: boolean;
   historySource?: PageSource<ReviewerEvent>;
   assignment: ManagerWork["assignments"][number];
   work: ManagerWork;
@@ -267,6 +273,7 @@ const ReviewerAssignment = ({
   work,
   onClear,
   onRevoke,
+  readOnly,
   historySource,
 }: AssignmentProps) => {
   const { t } = useTranslation("reviewer");
@@ -301,6 +308,7 @@ const ReviewerAssignment = ({
             <PersonIdentity name={assignment.reviewer} description={assignment.email} />
             <AssignmentActions
               assignment={assignment}
+              readOnly={readOnly}
               work={work}
               triggerRef={historyTrigger}
               onClear={onClear}
@@ -322,13 +330,15 @@ const ReviewerAssignment = ({
               appearance="inline"
               tone="warning"
               actions={
-                <Button
-                  variant="quiet"
-                  isDisabled={work.pending}
-                  onPress={() => void work.manage(assignment, "retry_notification")}
-                >
-                  {t("retryNotification")}
-                </Button>
+                !readOnly && (
+                  <Button
+                    variant="quiet"
+                    isDisabled={work.pending}
+                    onPress={() => void work.manage(assignment, "retry_notification")}
+                  >
+                    {t("retryNotification")}
+                  </Button>
+                )
               }
             >
               {t("notificationFailed")}
@@ -417,24 +427,25 @@ const AssignmentActions = ({
   onClear,
   onRevoke,
   onHistory,
+  readOnly,
   triggerRef,
 }: AssignmentProps & { onHistory: () => void; triggerRef: Ref<HTMLButtonElement> }) => {
   const { t } = useTranslation("reviewer");
   const items = [
-    ...(assignment.status === "invited" ? [{ id: "resend", label: t("resend") }] : []),
-    ...(!["cancelled", "declined"].includes(assignment.status)
+    ...(!readOnly && assignment.status === "invited" ? [{ id: "resend", label: t("resend") }] : []),
+    ...(!readOnly && !["cancelled", "declined"].includes(assignment.status)
       ? [{ id: "revoke", label: t("revoke") }]
       : []),
     { id: "history", label: t("recordHistory") },
   ];
   return (
     <Inline>
-      {assignment.status === "conflict" && (
+      {!readOnly && assignment.status === "conflict" && (
         <Button variant="secondary" isDisabled={work.pending} onPress={onClear}>
           {t("clearConflict")}
         </Button>
       )}
-      {assignment.status === "cancelled" && (
+      {!readOnly && assignment.status === "cancelled" && (
         <Button
           variant="secondary"
           isDisabled={work.pending}

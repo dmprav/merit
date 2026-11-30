@@ -52,7 +52,11 @@ const WorkspaceApplications = () => {
   if (roundResult.status !== "ok") {
     return <WorkspaceStatusPage resource="applications" status={roundResult.status} />;
   }
-  const rounds = roundResult.rounds.map((round) => ({ id: round.publicId, title: round.title }));
+  const rounds = roundResult.rounds.map((round) => ({
+    id: round.publicId,
+    title: round.title,
+    endedAt: round.endedAt,
+  }));
 
   return (
     <AppPage width="full" breadcrumb={[t("web:navigation.applications")]}>
@@ -62,7 +66,7 @@ const WorkspaceApplications = () => {
           <WorkspaceApplicationCreate
             workspaceSlug={workspaceSlug}
             workspaceKind={workspace.workspace.kind}
-            rounds={rounds}
+            rounds={rounds.filter((round) => !round.endedAt)}
             search={search}
           />
         }

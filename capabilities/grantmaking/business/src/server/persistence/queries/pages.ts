@@ -161,6 +161,7 @@ export const listRoundSummaries = async (db: Database, userId: string, workspace
       workspaceSlug: workspace.slug,
       publicId: fundingRounds.id,
       title: fundingRounds.title,
+      endedAt: fundingRounds.endedAt,
       decisionStatus: fundingRounds.decisionStatus,
       manager: fundingRounds.managerName,
       managerNeedsReassignment,
@@ -178,6 +179,7 @@ export const listRoundSummaries = async (db: Database, userId: string, workspace
 
   return rows.map(({ budgetMinorUnits, currency, ...rest }) => ({
     ...rest,
+    endedAt: rest.endedAt?.toISOString() ?? null,
     budget: rest.publicId === null ? null : toMoneyData(budgetMinorUnits, currency ?? "EUR"),
   }));
 };

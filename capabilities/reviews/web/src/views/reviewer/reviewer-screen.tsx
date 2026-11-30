@@ -286,7 +286,7 @@ const ReviewerParticipation = ({
   const { t } = useTranslation("reviewer");
   const assignment = work.page.assignment;
   const format = useFormat();
-  const invited = assignment.status === "invited" && !expired;
+  const invited = assignment.status === "invited" && !expired && !assignment.endedAt;
   const title = expired
     ? t("invitationState.expired")
     : assignment.status === "invited"

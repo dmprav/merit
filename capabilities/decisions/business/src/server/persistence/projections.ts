@@ -7,7 +7,7 @@ import type { Database } from "@merit/db";
 
 import { commitsFunding } from "../../domain/decision-outcome";
 import type { DecisionStateData } from "../../domain/encoding";
-import { committeeDecisionVersions } from "./schema";
+import { committeeDecisionVersions, decisionConditionConfirmations } from "./schema";
 
 type DecisionRow = typeof committeeDecisionVersions.$inferSelect;
 
@@ -31,6 +31,33 @@ const assembleDecisionRecord = (row: DecisionRow) => {
   };
 };
 
+const decisionRows = (db: Database) =>
+  db
+    .select({
+      decision: committeeDecisionVersions,
+      confirmedAt: decisionConditionConfirmations.confirmedAt,
+    })
+    .from(committeeDecisionVersions)
+    .leftJoin(
+      decisionConditionConfirmations,
+      and(
+        eq(decisionConditionConfirmations.caseId, committeeDecisionVersions.caseId),
+        eq(decisionConditionConfirmations.decisionRevision, committeeDecisionVersions.revision),
+      ),
+    );
+
+const decisionVersion = ({
+  decision,
+  confirmedAt,
+}: {
+  decision: DecisionRow;
+  confirmedAt: Date | null;
+}) => ({
+  revision: decision.revision,
+  decision: assembleDecisionRecord(decision),
+  ...(confirmedAt ? { conditionsConfirmedAt: confirmedAt.toISOString() } : {}),
+});
+
 /** Every version of each case's decision, newest first, with the case's current revision. */
 export const readDecisionStatesMap = async (db: Database, caseIds: string[]) => {
   const uniqueIds = [...new Set(caseIds)];
@@ -38,41 +65,37 @@ export const readDecisionStatesMap = async (db: Database, caseIds: string[]) => 
   if (uniqueIds.length === 0) {
     return result;
   }
-  const rows = await db
-    .select()
-    .from(committeeDecisionVersions)
+  const rows = await decisionRows(db)
     .where(inArray(committeeDecisionVersions.caseId, uniqueIds))
     .orderBy(committeeDecisionVersions.caseId, desc(committeeDecisionVersions.revision));
   for (const row of rows) {
-    const state = result.get(row.caseId) ?? { revision: row.revision, versions: [] };
-    state.versions.push({ revision: row.revision, decision: assembleDecisionRecord(row) });
-    result.set(row.caseId, state);
+    const state = result.get(row.decision.caseId) ?? {
+      revision: row.decision.revision,
+      versions: [],
+    };
+    state.versions.push(decisionVersion(row));
+    result.set(row.decision.caseId, state);
   }
   return result;
 };
 
 /** The case's current version only; the save path never needs the history. */
 export const readDecisionHead = async (db: Database, caseId: string) => {
-  const [row] = await db
-    .select()
-    .from(committeeDecisionVersions)
+  const [row] = await decisionRows(db)
     .where(eq(committeeDecisionVersions.caseId, caseId))
     .orderBy(desc(committeeDecisionVersions.revision))
     .limit(1);
-  return row ? { revision: row.revision, decision: assembleDecisionRecord(row) } : undefined;
+  return row ? decisionVersion(row) : undefined;
 };
 
 export const readDecisionChange = async (db: Database, caseId: string, revision: number) => {
-  const [version] = await db
-    .select()
-    .from(committeeDecisionVersions)
-    .where(
-      and(
-        eq(committeeDecisionVersions.caseId, caseId),
-        eq(committeeDecisionVersions.revision, revision),
-      ),
-    );
-  return version ? { revision, decision: assembleDecisionRecord(version) } : undefined;
+  const [version] = await decisionRows(db).where(
+    and(
+      eq(committeeDecisionVersions.caseId, caseId),
+      eq(committeeDecisionVersions.revision, revision),
+    ),
+  );
+  return version ? decisionVersion(version) : undefined;
 };
 
 /** Current commitments of the round's active cases. */

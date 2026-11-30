@@ -38,6 +38,10 @@ export const testOperations = (): McpOperations => ({
     recordDecision: vi.fn<McpOperations["decisions"]["recordDecision"]>(),
   },
   grantmaking: {
+    readRoundClosure: vi.fn<McpOperations["grantmaking"]["readRoundClosure"]>(),
+    endRound: vi.fn<McpOperations["grantmaking"]["endRound"]>(),
+    confirmDecisionConditions: vi.fn<McpOperations["grantmaking"]["confirmDecisionConditions"]>(),
+
     listRoundSummaries: vi.fn<McpOperations["grantmaking"]["listRoundSummaries"]>(),
     readRound: vi.fn<McpOperations["grantmaking"]["readRound"]>(),
     listApplications: vi.fn<McpOperations["grantmaking"]["listApplications"]>(),

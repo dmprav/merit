@@ -168,6 +168,7 @@ export const getFundingApplicationPage = async (
           }),
         ),
         aiReviewAvailability: aiReviewAvailability({
+          roundEnded: Boolean(round.endedAt),
           workspaceKind: row.workspaceKind,
           withdrawn: application.withdrawal !== undefined,
           providerConfigured: aiReviewProvider !== null,

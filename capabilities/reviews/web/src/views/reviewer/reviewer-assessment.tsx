@@ -91,6 +91,9 @@ export const ReviewerAssessment = ({ work }: { work: ReviewerWork }) => {
 /** Access that ends removes the material, so only withdrawal explains itself in this pane. */
 const WithdrawnNotice = ({ page }: { page: ReviewerPage }) => {
   const { t } = useTranslation("reviewer");
+  if (page.assignment.endedAt) {
+    return <Notice tone="neutral">{t("roundEndedReadOnly")}</Notice>;
+  }
   if (page.work.available || page.work.reason !== "application_withdrawn") {
     return null;
   }

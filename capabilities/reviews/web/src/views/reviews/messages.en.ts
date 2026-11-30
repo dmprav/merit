@@ -1,4 +1,5 @@
 export const en = {
+  roundEnded: "This funding round has ended.",
   applicationWithdrawn: "This application is withdrawn. Reinstate it to change its reviews.",
   reviewerAuthored: "This assessment belongs to the reviewer. Ask them to submit an amendment.",
   decline: "Decline",
@@ -33,6 +34,7 @@ export const en = {
   invalidContact: "Enter a name or a valid email address.",
   title: "Reviewer assessments",
   assessmentTitle: "Assessment",
+  reviewerAssignments: "Reviewer assignments",
   manageReviews: "Manage reviews",
   reviewTask: "Review task",
   reference: "Reference",
@@ -65,6 +67,8 @@ export const en = {
   outstanding: "Awaiting assessment",
   received: "Assessment received",
   cancelled: "Cancelled",
+  closedRoundEnded: "Closed when the round ended",
+  requestClosedRoundEnded: "Closed when the round ended, recorded by {{name}}",
   closedWithdrawn: "Closed: application withdrawn",
   requestHistory: "Request history",
   assessmentHistory: "Earlier assessments and edits",
@@ -140,5 +144,7 @@ export const en = {
   invalidReview: "Check the assessment text and amount.",
   useSaved: "Discard & load latest",
   keepDraft: "Keep my draft",
+  unsavedAssessment: "Unsaved assessment",
+  roundEndedDraft: "The round has ended. You can copy your draft or discard it from this browser.",
   retainedTitle: "Assessment no longer available",
 } as const;

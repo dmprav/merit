@@ -461,6 +461,10 @@ describe("funding-round preparation", () => {
     const active = await create(db);
     const former = await create(db);
     const unassigned = await create(db);
+    const ended = await create(db);
+    await database.client.query("UPDATE funding_rounds SET ended_at = now() WHERE id = $1", [
+      ended.publicId,
+    ]);
     await addManager(db);
 
     const assigned = await editFundingRound(
@@ -486,6 +490,10 @@ describe("funding-round preparation", () => {
 
     expect(listed.rounds.find((round) => round.publicId === active.publicId)).toMatchObject({
       manager: "Pat Taylor",
+      managerNeedsReassignment: false,
+    });
+    expect(listed.rounds.find((round) => round.publicId === ended.publicId)).toMatchObject({
+      manager: "Dana Reed",
       managerNeedsReassignment: false,
     });
     expect(listed.rounds.find((round) => round.publicId === former.publicId)).toMatchObject({

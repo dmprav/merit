@@ -116,6 +116,9 @@ describe("workspace MCP contracts", () => {
   });
   it.each([
     ["create_funding_round", "grants:write", ["workspace:read"]],
+    ["end_funding_round", "grants:write", ["workspace:read"]],
+    ["confirm_decision_conditions", "grants:write", ["workspace:read"]],
+    ["get_funding_round_closure", "workspace:read", ["grants:write"]],
     ["list_workspace_activity", "workspace:read", ["grants:write"]],
     ["run_ai_review", "grants:write", ["workspace:read"]],
     ["read_ai_reviews", "workspace:read", ["grants:write"]],

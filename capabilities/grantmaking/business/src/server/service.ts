@@ -20,6 +20,7 @@ import {
   listFundingRoundHistory,
   listFundingApplicationHistory,
 } from "./queries/reading";
+import { readRoundClosure } from "./queries/round-closure";
 import { searchWorkspace } from "./queries/workspace-search";
 
 type Dependencies = {
@@ -39,7 +40,8 @@ export const createNavigationService = ({ database }: Dependencies): NavigationS
 export const createGrantmakingService = ({
   database,
   aiReviewProvider = null,
-}: QueryDependencies): GrantmakingQueries => ({
+}: QueryDependencies): Omit<GrantmakingQueries, "endRound" | "confirmDecisionConditions"> => ({
+  readRoundClosure: (actor, input) => database((db) => readRoundClosure(db, actor, input)),
   applicationAuditHistory: (actor, input) =>
     database((db) => applicationAuditHistory(db, actor, input)),
   roundBudgetHistory: (actor, input) => database((db) => roundBudgetHistory(db, actor, input)),

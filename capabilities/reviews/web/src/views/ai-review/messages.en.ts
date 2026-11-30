@@ -12,6 +12,7 @@ export const en = {
   availability: {
     consent_required:
       "An organization owner or administrator must turn on Merit AI for this workspace before Merit can send application material to the AI provider.",
+    round_ended: "This funding round has ended.",
     provider_unconfigured: "Merit AI isn't set up on this server.",
     withdrawn: "Withdrawn applications can't be reviewed.",
     demo: "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",

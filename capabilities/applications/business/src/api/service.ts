@@ -25,10 +25,14 @@ export interface ApplicationsService {
   selectContact: (
     actor: Actor,
     input: SelectContactRequest,
-  ) => Promise<Saved<"contact_unavailable" | "application_withdrawn">>;
+  ) => Promise<Saved<"contact_unavailable" | "application_withdrawn" | "round_ended">>;
   createApplication: (
     actor: Actor,
     input: CreateApplicationRequest,
-  ) => Promise<Created<"invalid_application" | "application_deleted" | "request_total_too_large">>;
+  ) => Promise<
+    Created<
+      "invalid_application" | "application_deleted" | "request_total_too_large" | "round_ended"
+    >
+  >;
   editApplication: (actor: Actor, input: EditApplicationRequest) => Promise<Saved<IntakeSaveError>>;
 }

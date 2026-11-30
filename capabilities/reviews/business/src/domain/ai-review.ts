@@ -303,6 +303,7 @@ export type AiReviewer = {
 /** Why an AI review cannot be run now. */
 export const aiReviewAvailabilitySchema = z.enum([
   "available",
+  "round_ended",
   "consent_required",
   "provider_unconfigured",
   "withdrawn",
@@ -315,9 +316,13 @@ export type AiReviewAvailability = z.infer<typeof aiReviewAvailabilitySchema>;
 export const aiReviewAvailability = (facts: {
   workspaceKind: "standard" | "demo";
   withdrawn: boolean;
+  roundEnded?: boolean;
   providerConfigured: boolean;
   consent: boolean;
 }): AiReviewAvailability => {
+  if (facts.roundEnded) {
+    return "round_ended";
+  }
   if (facts.workspaceKind === "demo") {
     return "demo";
   }
