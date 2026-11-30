@@ -277,22 +277,25 @@ it("keeps the run identity when an in-progress review is still unfinished at 160
   }
 });
 
-it("clears a rate limit when the person refreshes and the page can run again", async () => {
-  const { result, page } = setupPage(
-    { status: "not_available", availability: "rate_limited" },
-    { reloaded: "available" },
-  );
+it.each(["rate_limited", "too_large"] as const)(
+  "clears %s when the person refreshes and the page can run again",
+  async (availability) => {
+    const { result, page } = setupPage(
+      { status: "not_available", availability },
+      { reloaded: "available" },
+    );
 
-  await act(() => result.current!.run());
-  expect(result.current?.availability).toBe("rate_limited");
+    await act(() => result.current!.run());
+    expect(result.current?.availability).toBe(availability);
 
-  await act(() => result.current!.refresh());
+    await act(() => result.current!.refresh());
 
-  expect(result.current?.availability).toBe("available");
-  expect(result.current?.failure).toBeNull();
-  await act(() => result.current!.run());
-  expect(page.run).toHaveBeenCalledTimes(2);
-});
+    expect(result.current?.availability).toBe("available");
+    expect(result.current?.failure).toBeNull();
+    await act(() => result.current!.run());
+    expect(page.run).toHaveBeenCalledTimes(2);
+  },
+);
 
 it.each(["rate_limited", "too_large"] as const)(
   "keeps %s on the section after the page is read again",

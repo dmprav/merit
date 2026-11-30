@@ -1101,6 +1101,62 @@ it("refuses a run whose application changed after it was shown, once the applica
   expect(await rows()).toBe(0);
 });
 
+it("keeps a live run in progress when the application changes before its poll", async ({
+  aiReviewSetup,
+}) => {
+  const { run, rows, edit, applicationState } = await aiReviewSetup();
+  const runId = randomUUID();
+
+  let release = () => {};
+
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  let entered = () => {};
+
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const first = run(
+    stub(async (request) => {
+      entered();
+      await gate;
+      return validReply(request);
+    }).reviewer,
+    { runId, expected: { applicationVersion: 1 } },
+  );
+  await started;
+  assert((await edit({ action: "mark_ready" })).status === "ok");
+  assert((await edit({ action: "start_revision", kind: "correction" })).status === "ok");
+  assert(
+    (
+      await edit({
+        action: "save_revision",
+        draft: {
+          kind: "correction",
+          reason: "Fix the title",
+          content: { title: "Workshop Sundays" },
+        },
+      })
+    ).status === "ok",
+  );
+  assert((await edit({ action: "publish_revision" })).status === "ok");
+  expect((await applicationState()).version).toBe(2);
+  const poll = stub();
+
+  expect(await run(poll.reviewer, { runId, expected: { applicationVersion: 1 } })).toEqual({
+    status: "in_progress",
+  });
+  expect(poll.calls).toEqual([]);
+  release();
+
+  const saved = await first;
+  assert(saved.status === "ok");
+  expect(saved.review.applicationVersion).toBe(1);
+  expect(await rows()).toBe(1);
+});
+
 it("fails a run whose provider fails while another caller is told the same identity is in progress", async ({
   aiReviewSetup,
 }) => {

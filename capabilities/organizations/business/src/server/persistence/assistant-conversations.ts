@@ -51,7 +51,7 @@ const conversationTitle = sql<string>`coalesce(left(btrim((
   limit 1
 )), 120), '')`;
 
-export type AssistantSummary = {
+type AssistantSummary = {
   id: string;
   status: AssistantStatus;
   revision: number;

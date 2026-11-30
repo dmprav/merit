@@ -37,6 +37,16 @@ const readLease = (tx: Transaction, organizationId: string, runId: string) =>
     .from(aiReviewRunLeases)
     .where(runLease(organizationId, runId));
 
+/** A poll of a run that is already calling the provider, before a new call is admitted. */
+export const aiReviewRunInProgress = async (
+  tx: Transaction,
+  organizationId: string,
+  runId: string,
+) => {
+  const [lease] = await readLease(tx, organizationId, runId);
+  return lease?.live === true;
+};
+
 /**
  * Hold the one provider call for this run, or report that it is already running or that the
  * workspace cannot spend another call. The caller's transaction already holds the case; the

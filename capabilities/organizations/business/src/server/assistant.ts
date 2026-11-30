@@ -26,7 +26,7 @@ import { readWorkspace, writeWorkspace } from "./persistence/tenant";
 
 export { AssistantStoreError } from "./persistence/assistant-access";
 export { AssistantConversationBusy };
-export type { AssistantCheckpoint, AssistantSummary } from "./persistence/assistant-conversations";
+export type { AssistantCheckpoint } from "./persistence/assistant-conversations";
 
 export const createAssistantStore = (database: DatabaseRunner) => {
   const scoped = <T>(

@@ -82,7 +82,7 @@ export const memberships = pgTable(
 );
 
 /** One admitted provider call. Assistant model steps and AI reviews share the table. */
-export const providerCallKinds = ["assistant_step", "ai_review"] as const;
+const providerCallKinds = ["assistant_step", "ai_review"] as const;
 
 export type ProviderCallKind = (typeof providerCallKinds)[number];
 

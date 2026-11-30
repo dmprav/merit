@@ -46,7 +46,8 @@ The provider call stays between two short transactions. Holding the application
 case lock across the call would pin the case for as long as the model takes. A
 lease on `(organization, run identity)` is the claim instead. Two callers with the
 same identity take one provider call; the other is told the run is in progress and
-sends nothing further. The lease is deleted in the transaction that saves the
+sends nothing further, including when the application has changed since that call
+started. The lease is deleted in the transaction that saves the
 review, and on failure, stop, or a provider error. A retry that finds the saved
 review returns it. A retry of a failed run may call the provider again.
 

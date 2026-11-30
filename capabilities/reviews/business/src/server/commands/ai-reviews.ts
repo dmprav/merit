@@ -24,7 +24,11 @@ import {
   type AiReviewOutput,
 } from "../../domain/ai-review";
 import { reviewAuditActions } from "../../domain/audit-actions";
-import { claimAiReviewRun, releaseAiReviewLease } from "../persistence/ai-review-leases";
+import {
+  aiReviewRunInProgress,
+  claimAiReviewRun,
+  releaseAiReviewLease,
+} from "../persistence/ai-review-leases";
 import {
   insertAiReview,
   readAiReviewByRun,
@@ -243,6 +247,11 @@ const startRun = (
       const basis = await readRunBasis(tx, opened.access.organizationId, request.publicId);
       if (!basis) {
         return { status: "not_found" } as const;
+      }
+      // The call already in flight for this identity is still the answer, even when the
+      // application has changed since that call started.
+      if (await aiReviewRunInProgress(tx, opened.access.organizationId, request.runId)) {
+        return { status: "in_progress" } as const;
       }
       if (differsFromExpected(request, basis)) {
         return { status: "conflict" } as const;

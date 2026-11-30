@@ -66,12 +66,12 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
       if (current?.kind !== "not_available") {
         return current;
       }
-      // An oversized application does not shrink by reloading. A limit stays until the person
-      // refreshes, which is when they can try the run again.
-      if (current.availability === "too_large") {
-        return current;
-      }
-      if (current.availability === "rate_limited" && retainLimit.current) {
+      // An automatic reread keeps a workspace limit or an oversized application. An explicit
+      // Refresh clears either one, and the page just read decides whether the run can be tried.
+      if (
+        (current.availability === "too_large" || current.availability === "rate_limited") &&
+        retainLimit.current
+      ) {
         return current;
       }
       return null;
