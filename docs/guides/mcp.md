@@ -38,7 +38,7 @@ monetary formats. Text and structured results carry the same validated data.
 
 | OAuth grant        | Allows, subject to current Merit permissions                                                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace:read`   | Workspace discovery, rounds, applications, manager assignment views, contacts, and workspace members                                               |
+| `workspace:read`   | Workspace discovery, rounds, applications, AI reviews, manager assignment views, contacts, and workspace members                                   |
 | `grants:write`     | Round preparation, intake, reviews, AI reviews, reviewer invitations and assignment management, recommendations, committee decisions, and contacts |
 | `reviews:read`     | Your reviewer assignments, assigned evidence, private drafts, and submissions                                                                      |
 | `reviews:write`    | Accept/decline assignments, report conflicts, save private drafts, submit and amend your assessments                                               |

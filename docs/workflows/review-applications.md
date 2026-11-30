@@ -120,6 +120,7 @@ tool returns `not_available` with the reason:
 
 | Reason                  | Meaning                                                                              |
 | ----------------------- | ------------------------------------------------------------------------------------ |
+| `round_ended`           | The funding round has ended.                                                         |
 | `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace. |
 | `provider_unconfigured` | The server has no model provider.                                                    |
 | `withdrawn`             | Withdrawn applications are not reviewed.                                             |
@@ -128,7 +129,7 @@ tool returns `not_available` with the reason:
 The page shows outstanding runs after a reload. Managers can cancel a queued or running review,
 or leave the page and return to its result. A run takes up to about two minutes. If the provider fails, times out, or returns
 output that does not validate, **nothing is saved** and the manager can try again.
-Permission, consent and withdrawal are checked again when saving. The saved review
+Permission and availability, including round end, are checked again before sending and before saving. The saved review
 records the application and criteria versions selected when the run was accepted, the
 provider and model, who ran it and through which interface. Saved reviews are
 immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace. Turning consent off cancels outstanding runs and blocks new ones. Saved reviews stay readable.
@@ -136,10 +137,8 @@ If a worker loses the provider outcome, the run is unconfirmed. A fresh run send
 
 Freshness follows the [review basis policy](#review-basis-and-freshness-policy)
 unchanged: a saved AI review is current, outdated or unknown. Managers can run
-again whenever a run is available (the workspace has consented, a provider is
-configured, the application is not withdrawn, and the workspace is not the public
-demo), and an outdated review stays readable. Only program managers
-see AI reviews; reviewer members never do.
+again whenever a run is available (see the table above), and an outdated review
+stays readable. Only program managers see AI reviews; reviewer members never do.
 
 ## Respond to application and criteria changes
 
