@@ -30,6 +30,10 @@ const leaseWindow = sql`(${providerAdmissionLimits.leaseWindowMs}::int * interva
 const providerLock = (organizationId: string) =>
   sql`select pg_advisory_xact_lock(hashtextextended(${`provider:${organizationId}`}, 0))`;
 
+/** Serialize this workspace's admissions and review leases until the caller's transaction commits. */
+export const lockProviderAdmissions = (tx: Transaction, organizationId: string) =>
+  tx.execute(providerLock(organizationId));
+
 export type ProviderAdmissionRefusal = "in_flight" | "hourly" | "daily";
 
 export type ProviderAdmissionResult =
@@ -41,7 +45,7 @@ export type ProviderAdmissionResult =
  * call would use. The caller holds the transaction, so the advisory lock lasts until it commits.
  */
 const countAdmissions = async (tx: Transaction, organizationId: string) => {
-  await tx.execute(providerLock(organizationId));
+  await lockProviderAdmissions(tx, organizationId);
   // The runtime role can insert and finish a call. Dropping a day-old row is the one delete,
   // and it stays with the table owner so a member cannot clear the workspace's budget.
   await tx.execute(sql`select merit_prune_provider_admissions(${organizationId})`);

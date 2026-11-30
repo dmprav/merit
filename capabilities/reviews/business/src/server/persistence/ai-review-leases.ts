@@ -4,8 +4,8 @@ import type { Transaction } from "@merit/db";
 import {
   admitProviderCall,
   finishProviderCall,
+  lockProviderAdmissions,
   providerAdmissionLimits,
-  providerAdmissionRefusal,
 } from "@merit/organizations/provider-admission";
 
 import { aiReviewRunLeases } from "./schema";
@@ -26,31 +26,30 @@ const deleteExpiredLeases = (tx: Transaction, organizationId: string, runId: str
       ),
     );
 
+const runLease = (organizationId: string, runId: string) =>
+  and(eq(aiReviewRunLeases.organizationId, organizationId), eq(aiReviewRunLeases.runId, runId));
+
+const readLease = (tx: Transaction, organizationId: string, runId: string) =>
+  tx
+    .select({
+      live: sql<boolean>`${aiReviewRunLeases.claimedAt} > statement_timestamp() - ${leaseWindow}`,
+    })
+    .from(aiReviewRunLeases)
+    .where(runLease(organizationId, runId));
+
 /**
  * Hold the one provider call for this run, or report that it is already running or that the
- * workspace cannot spend another call. The caller's transaction already holds the case only for
- * this short read; the provider call happens after it commits.
+ * workspace cannot spend another call. The caller's transaction already holds the case; the
+ * provider lock is taken after that, and the provider call happens after this transaction commits.
  */
 export const claimAiReviewRun = async (
   tx: Transaction,
   input: { organizationId: string; caseId: string; runId: string; userId: string },
 ) => {
-  const refusal = await providerAdmissionRefusal(tx, input.organizationId);
+  await lockProviderAdmissions(tx, input.organizationId);
   await deleteExpiredLeases(tx, input.organizationId, input.runId);
-  if (refusal) {
-    return { status: "rate_limited" } as const;
-  }
-  const [lease] = await tx
-    .select({
-      live: sql<boolean>`${aiReviewRunLeases.claimedAt} > statement_timestamp() - ${leaseWindow}`,
-    })
-    .from(aiReviewRunLeases)
-    .where(
-      and(
-        eq(aiReviewRunLeases.organizationId, input.organizationId),
-        eq(aiReviewRunLeases.runId, input.runId),
-      ),
-    );
+  const [lease] = await readLease(tx, input.organizationId, input.runId);
+  // A call that is already running answers in progress even when its own admission fills a cap.
   if (lease?.live) {
     return { status: "in_progress" } as const;
   }
@@ -62,42 +61,54 @@ export const claimAiReviewRun = async (
   if (!admitted.ok) {
     return { status: "rate_limited" } as const;
   }
-  if (lease) {
-    await tx
-      .update(aiReviewRunLeases)
-      .set({ claimedAt: sql`statement_timestamp()`, admissionId: admitted.id })
-      .where(
-        and(
-          eq(aiReviewRunLeases.organizationId, input.organizationId),
-          eq(aiReviewRunLeases.runId, input.runId),
-        ),
-      );
-  } else {
-    await tx.insert(aiReviewRunLeases).values({
-      organizationId: input.organizationId,
-      runId: input.runId,
-      caseId: input.caseId,
-      userId: input.userId,
-      claimedAt: sql`statement_timestamp()`,
-      admissionId: admitted.id,
-    });
+  const claimedAt = sql`statement_timestamp()`;
+  const [held] = lease
+    ? await tx
+        .update(aiReviewRunLeases)
+        .set({
+          caseId: input.caseId,
+          userId: input.userId,
+          claimedAt,
+          admissionId: admitted.id,
+        })
+        .where(runLease(input.organizationId, input.runId))
+        .returning({ runId: aiReviewRunLeases.runId })
+    : await tx
+        .insert(aiReviewRunLeases)
+        .values({
+          organizationId: input.organizationId,
+          runId: input.runId,
+          caseId: input.caseId,
+          userId: input.userId,
+          claimedAt,
+          admissionId: admitted.id,
+        })
+        .onConflictDoNothing()
+        .returning({ runId: aiReviewRunLeases.runId });
+  if (held) {
+    return { status: "claimed", admissionId: admitted.id } as const;
   }
-  return { status: "claimed" } as const;
+  // The lease moved while this claim was being written. Do not call the provider without it.
+  await finishProviderCall(tx, admitted.id);
+  const [current] = await readLease(tx, input.organizationId, input.runId);
+  return current?.live
+    ? ({ status: "in_progress" } as const)
+    : ({ status: "rate_limited" } as const);
 };
 
-/** Drop the run's lease and finish its admission. A run that already released changes nothing. */
+/**
+ * Finish the admission this claim holds. A newer lease for the same run is left in place, and
+ * finishing is safe when this admission was already finished.
+ */
 export const releaseAiReviewLease = async (
   tx: Transaction,
   organizationId: string,
   runId: string,
+  admissionId: string,
 ) => {
-  const [lease] = await tx
+  await lockProviderAdmissions(tx, organizationId);
+  await tx
     .delete(aiReviewRunLeases)
-    .where(
-      and(eq(aiReviewRunLeases.organizationId, organizationId), eq(aiReviewRunLeases.runId, runId)),
-    )
-    .returning({ admissionId: aiReviewRunLeases.admissionId });
-  if (lease) {
-    await finishProviderCall(tx, lease.admissionId);
-  }
+    .where(and(runLease(organizationId, runId), eq(aiReviewRunLeases.admissionId, admissionId)));
+  await finishProviderCall(tx, admissionId);
 };

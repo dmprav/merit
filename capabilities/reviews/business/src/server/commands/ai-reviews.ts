@@ -268,6 +268,7 @@ const startRun = (
         basis,
         reviewer: opened.reviewer,
         organizationId: opened.access.organizationId,
+        admissionId: claimed.admissionId,
       } as const;
     }),
   );
@@ -281,11 +282,13 @@ const recheckFailedRun = (
   actor: Actor,
   request: AiReviewRunRequest,
   organizationId: string,
+  admissionId: string,
 ) =>
   database((db) =>
     writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
-      await releaseAiReviewLease(tx, organizationId, request.runId);
+      // Case before the lease, the same order as the claim, so the two cannot deadlock.
       const access = await lockApplicationCase(tx, actor.userId, request);
+      await releaseAiReviewLease(tx, organizationId, request.runId, admissionId);
       if (!access) {
         return { status: "not_found" } as const;
       }
@@ -302,11 +305,13 @@ const releaseRun = (
   actor: Actor,
   request: AiReviewRunRequest,
   organizationId: string,
+  admissionId: string,
 ) =>
   database((db) =>
-    writeWorkspace(db, actor.userId, request.workspaceSlug, (tx) =>
-      releaseAiReviewLease(tx, organizationId, request.runId),
-    ),
+    writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
+      await lockApplicationCase(tx, actor.userId, request);
+      await releaseAiReviewLease(tx, organizationId, request.runId, admissionId);
+    }),
   );
 
 /**
@@ -335,18 +340,29 @@ export const runAiReview = async (
   const output = await askProvider(started.reviewer, started.basis);
   // A stopped run saves nothing, whatever the provider answered before it was told to stop.
   if (started.reviewer.signal?.aborted) {
-    await releaseRun(database, actor, request, started.organizationId);
+    await releaseRun(database, actor, request, started.organizationId, started.admissionId);
     return { status: "stopped" } as const;
   }
   if (!output) {
-    return recheckFailedRun(database, actor, request, started.organizationId);
+    return recheckFailedRun(
+      database,
+      actor,
+      request,
+      started.organizationId,
+      started.admissionId,
+    );
   }
 
   return database((db) =>
     writeObservedWorkspace(db, actor, request, onSaved, async (tx, changed) => {
-      await releaseAiReviewLease(tx, started.organizationId, request.runId);
-      // Permission, consent and withdrawal may have changed while the provider worked.
+      // The case lock is taken before the lease, matching the claim.
       const opened = await openRun(tx, actor, request, reviewer);
+      await releaseAiReviewLease(
+        tx,
+        started.organizationId,
+        request.runId,
+        started.admissionId,
+      );
       if (opened.status === "saved") {
         return { status: "ok", review: opened.review } as const;
       }

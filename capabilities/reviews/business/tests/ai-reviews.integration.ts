@@ -528,6 +528,123 @@ const fillAdmissions = (
   );
 
 it.for([
+  ["hourly", providerAdmissionLimits.hourly - 1, "0 seconds", true],
+  ["in_flight", providerAdmissionLimits.inFlight - 1, "0 seconds", false],
+] as const)(
+  "reports a live run as in progress when its own admission fills the %s cap",
+  async ([_cap, count, age, finished], { aiReviewSetup, database }) => {
+    const { run } = await aiReviewSetup();
+    await fillAdmissions(database, count, age, finished);
+    const runId = randomUUID();
+    let release = () => {};
+    const entered = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let proceed = () => {};
+    const gate = new Promise<void>((resolve) => {
+      proceed = resolve;
+    });
+    const first = stub(async (request) => {
+      release();
+      await gate;
+      return validReply(request);
+    });
+    const running = run(first.reviewer, { runId });
+    await entered;
+    const second = stub();
+    expect(await run(second.reviewer, { runId })).toEqual({ status: "in_progress" });
+    expect(second.calls).toEqual([]);
+    expect(first.calls).toHaveLength(1);
+    proceed();
+    expect((await running).status).toBe("ok");
+  },
+);
+
+it.for([
+  ["saves", (request: AiReviewerRequest) => validReply(request)],
+  ["fails", () => Promise.reject(new Error("The provider timed out."))],
+] as const)(
+  "leaves a takeover lease in place when the first caller %s after the lease expired",
+  async ([outcome, answer], { aiReviewSetup, database }) => {
+    const { run } = await aiReviewSetup();
+    const runId = randomUUID();
+    let releaseFirst = () => {};
+    const firstEntered = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let finishFirst = () => {};
+    const holdFirst = new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    });
+    const first = run(
+      stub(async (request) => {
+        releaseFirst();
+        await holdFirst;
+        return answer(request);
+      }).reviewer,
+      { runId },
+    );
+    await firstEntered;
+    const original = await database.client.query<{ admission_id: string }>(
+      "select admission_id from ai_review_run_leases where run_id = $1",
+      [runId],
+    );
+    const originalAdmission = original.rows[0]?.admission_id;
+    assert(originalAdmission);
+    await database.client.query(
+      "update ai_review_run_leases set claimed_at = statement_timestamp() - interval '151 seconds' where run_id = $1",
+      [runId],
+    );
+
+    let releaseSecond = () => {};
+    const secondEntered = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    let finishSecond = () => {};
+    const holdSecond = new Promise<void>((resolve) => {
+      finishSecond = resolve;
+    });
+    const second = stub(async (request) => {
+      releaseSecond();
+      await holdSecond;
+      return validReply(request);
+    });
+    const takeover = run(second.reviewer, { runId });
+    await secondEntered;
+    expect(second.calls).toHaveLength(1);
+
+    finishFirst();
+    const firstResult = await first;
+    expect(firstResult.status).toBe(outcome === "saves" ? "ok" : "failed");
+    const lease = await database.client.query<{ admission_id: string; finished_at: Date | null }>(
+      `select l.admission_id, a.finished_at
+       from ai_review_run_leases l
+       join provider_admissions a on a.id = l.admission_id
+       where l.run_id = $1`,
+      [runId],
+    );
+    expect(lease.rows).toHaveLength(1);
+    const takeoverAdmission = lease.rows[0]?.admission_id;
+    expect(takeoverAdmission).toBeDefined();
+    expect(takeoverAdmission).not.toBe(originalAdmission);
+    expect(lease.rows[0]?.finished_at).toBeNull();
+    const finished = await database.client.query<{ finished_at: Date | null }>(
+      "select finished_at from provider_admissions where id = $1",
+      [originalAdmission],
+    );
+    expect(finished.rows[0]?.finished_at).not.toBeNull();
+    const extras = await database.client.query<{ count: string }>(
+      "select count(*) from provider_admissions where id <> $1 and id <> $2",
+      [originalAdmission, takeoverAdmission],
+    );
+    expect(extras.rows[0]?.count).toBe("0");
+
+    finishSecond();
+    await takeover;
+  },
+);
+
+it.for([
   ["hourly", providerAdmissionLimits.hourly, "0 seconds", true],
   ["daily", providerAdmissionLimits.daily, "2 hours", true],
   ["in_flight", providerAdmissionLimits.inFlight, "0 seconds", false],
