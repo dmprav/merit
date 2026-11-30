@@ -292,7 +292,8 @@ export class DraftStore<T> {
   // A later write for the key must not land on the stored copy the person discarded, so
   // the discard goes first with its original baseline. Storage then judges the write
   // that follows exactly as it judges one after any other discard, including when another
-  // tab replaced or closed the record in the meantime.
+  // tab replaced or closed the record in the meantime. A discard that is itself the next
+  // write is substituted for the queued one in writeWithToken instead.
   private async retryFailedClears(persistence: DraftPersistence<T>, changes: DraftWrite[]) {
     const clears: DraftWrite[] = [];
     for (const { key, value } of changes) {
@@ -304,9 +305,24 @@ export class DraftStore<T> {
     if (!clears.length) {
       return;
     }
+    const edits = new Map(clears.map(({ key }) => [key, this.failedEdits.get(key)]));
     const result = await persistence.write(this.recovery.epoch, clears);
-    if (!this.isCleared()) {
-      this.acceptWrite(clears, result);
+    if (this.isCleared()) {
+      return;
+    }
+    this.acceptWrite(clears, result);
+    if (result.status !== "saved") {
+      return;
+    }
+    for (const { key, previous } of clears) {
+      if (!result.tokens.has(key)) {
+        // Storage skipped the discard because another tab changed the record. The field
+        // edits typed since then still have to merge into whatever is stored now.
+        this.failedEdits.set(key, {
+          previous,
+          editedFields: edits.get(key)?.editedFields ?? new Set(),
+        });
+      }
     }
   }
 
@@ -314,6 +330,7 @@ export class DraftStore<T> {
     const token = this.recovery.tokens.get(change.key);
     const failedClear = change.value === undefined ? this.failedClears.get(change.key) : undefined;
     if (failedClear) {
+      // Same discard that retryFailedClears sends ahead of a later write.
       return { ...failedClear, token };
     }
     if (!this.failedEdits.has(change.key)) {

@@ -55,6 +55,8 @@ conflict against what the person started from. `@merit/ui/editor-focus` returns 
 to the section's edit action after the editor closes.
 
 When storage fails, input remains in memory. Another edit retries failed writes.
+A discard that failed is retried before the next write to that draft, so its stored
+copy is never merged into.
 If restoration failed, recovery never adopts a write baseline for unseen saved
 content. Keep the tab open until writing has been saved or discarded.
 

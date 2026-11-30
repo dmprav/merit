@@ -377,44 +377,6 @@ it("tracks per-key conflicts and lets a tab either adopt the stored draft or ove
   });
 });
 
-it("does not bring back writing the person discarded while storage was unavailable", async () => {
-  const editor = renderHook(() => useDrafts("account", "scout-access", fieldSyncFormat));
-  await waitFor(() => expect(editor.result.current.ready).toBe(true));
-
-  const seed = { baseline: 1, value: { role: "program_manager", administration: "none" } };
-  const discarded = { baseline: 1, value: { role: "reviewer", administration: "none" } };
-  act(() => editor.result.current.update(() => ({ member: seed })));
-  act(() => editor.result.current.update(() => ({ member: discarded })));
-  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
-
-  // Discard fails to reach storage; the writing is released in memory.
-  const blocked = vi.spyOn(database.drafts, "put").mockRejectedValue(new Error("Unavailable"));
-  try {
-    act(() => editor.result.current.update(() => ({ member: undefined })));
-    await waitFor(() => expect(editor.result.current.status).toBe("unavailable"));
-  } finally {
-    blocked.mockRestore();
-  }
-  expect(editor.result.current.drafts.member).toBeUndefined();
-
-  // Storage recovers. The editor reopens from the server values and the person changes
-  // a different field than the discarded one.
-  act(() => editor.result.current.update(() => ({ member: seed })));
-  act(() =>
-    editor.result.current.update(() => ({
-      member: { baseline: 1, value: { role: "program_manager", administration: "administrator" } },
-    })),
-  );
-  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
-
-  const expected = {
-    baseline: 1,
-    value: { role: "program_manager", administration: "administrator" },
-  };
-  expect(editor.result.current.drafts.member).toEqual(expected);
-  expect((await readDraftStorage("account", "scout-access")).member).toEqual(expected);
-});
-
 const discardWhileUnavailable = async (editor: ReturnType<typeof mountFieldSync>) => {
   const blocked = vi.spyOn(database.drafts, "put").mockRejectedValue(new Error("Unavailable"));
   try {
@@ -439,6 +401,25 @@ const editedMember = async () => {
   await waitFor(() => expect(editor.result.current.status).toBe("saved"));
   return editor;
 };
+
+it("does not bring back writing the person discarded while storage was unavailable", async () => {
+  const editor = await editedMember();
+  await discardWhileUnavailable(editor);
+  expect(editor.result.current.drafts.member).toBeUndefined();
+
+  // Storage recovers. The editor reopens from the server values and the person changes
+  // a different field than the discarded one.
+  const expected = {
+    baseline: 1,
+    value: { role: "program_manager", administration: "administrator" },
+  };
+  act(() => editor.result.current.update(() => ({ member: memberSeed })));
+  act(() => editor.result.current.update(() => ({ member: expected })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+
+  expect(editor.result.current.drafts.member).toEqual(expected);
+  expect((await readDraftStorage("account", "scout-access")).member).toEqual(expected);
+});
 
 it("finishes a failed discard when the next update does not reseed the same draft", async () => {
   const editor = await editedMember();
@@ -480,3 +461,123 @@ it.each([
     );
   },
 );
+
+const noteFormat = {
+  version: 1,
+  syncFields: true,
+  schema: z.object({
+    mixedBasis: z.literal(true).optional(),
+    baseline: z.number(),
+    value: z.object({ role: z.string(), administration: z.string(), note: z.string() }),
+  }),
+};
+
+const mountNotes = () => renderHook(() => useDrafts("account", "scout-access", noteFormat));
+
+const noteSeed = {
+  baseline: 1,
+  value: { role: "program_manager", administration: "none", note: "" },
+};
+
+const withFields = (fields: Partial<typeof noteSeed.value>) => ({
+  ...noteSeed,
+  value: { ...noteSeed.value, ...fields },
+});
+
+const editedNotes = async () => {
+  const editor = mountNotes();
+  await waitFor(() => expect(editor.result.current.ready).toBe(true));
+  act(() => editor.result.current.update(() => ({ member: noteSeed })));
+  act(() => editor.result.current.update(() => ({ member: withFields({ role: "reviewer" }) })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+  return editor;
+};
+
+const whileUnavailable = async (editor: ReturnType<typeof mountNotes>, steps: (() => void)[]) => {
+  const blocked = vi.spyOn(database.drafts, "put").mockRejectedValue(new Error("Unavailable"));
+  try {
+    for (const step of steps) {
+      act(step);
+      await waitFor(() => expect(editor.result.current.status).toBe("unavailable"));
+    }
+  } finally {
+    blocked.mockRestore();
+  }
+};
+
+const storedMember = async () => (await readDraftStorage("account", "scout-access")).member;
+
+it("keeps a field edited after a failed discard when another tab changed the draft meanwhile", async () => {
+  const first = await editedNotes();
+  const second = mountNotes();
+  await waitFor(() => expect(second.result.current.drafts.member?.value.role).toBe("reviewer"));
+
+  await whileUnavailable(first, [
+    () => first.result.current.update(() => ({ member: undefined })),
+    () => first.result.current.update(() => ({ member: noteSeed })),
+    () => first.result.current.update(() => ({ member: withFields({ administration: "admin" }) })),
+  ]);
+
+  act(() =>
+    second.result.current.update((current) => ({
+      member: { ...current.member!, value: { ...current.member!.value, role: "lead" } },
+    })),
+  );
+  await waitFor(() => expect(second.result.current.status).toBe("saved"));
+
+  const expected = withFields({ role: "lead", administration: "admin", note: "B" });
+  act(() =>
+    first.result.current.update(() => ({
+      member: withFields({ administration: "admin", note: "B" }),
+    })),
+  );
+  await waitFor(() => expect(first.result.current.status).toBe("saved"));
+
+  expect(await storedMember()).toEqual(expected);
+  expect(first.result.current.drafts.member).toEqual(expected);
+});
+
+it("stores only the fields changed after a discard when every retry of the discard fails", async () => {
+  const editor = await editedNotes();
+  await whileUnavailable(editor, [
+    () => editor.result.current.update(() => ({ member: undefined })),
+    () => editor.result.current.update(() => ({ member: noteSeed })),
+    () => editor.result.current.update(() => ({ member: withFields({ administration: "admin" }) })),
+  ]);
+
+  const expected = withFields({ administration: "admin", note: "B" });
+  act(() => editor.result.current.update(() => ({ member: expected })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+
+  expect(await storedMember()).toEqual(expected);
+  expect(editor.result.current.drafts.member).toEqual(expected);
+});
+
+it("does not bring back a field edit that failed to save when the draft is then discarded", async () => {
+  const editor = await editedNotes();
+  await whileUnavailable(editor, [
+    () => editor.result.current.update(() => ({ member: withFields({ role: "lead" }) })),
+    () => editor.result.current.update(() => ({ member: undefined })),
+  ]);
+
+  const expected = withFields({ note: "B" });
+  act(() => editor.result.current.update(() => ({ member: noteSeed })));
+  act(() => editor.result.current.update(() => ({ member: expected })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+
+  expect(await storedMember()).toEqual(expected);
+});
+
+it("still discards the draft when the retry of a failed discard fails again", async () => {
+  const editor = await editedNotes();
+  await whileUnavailable(editor, [
+    () => editor.result.current.update(() => ({ member: undefined })),
+    () => editor.result.current.update(() => ({ member: undefined })),
+  ]);
+
+  act(() => editor.result.current.update((current) => ({ ...current, other: noteSeed })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+
+  expect(editor.result.current.drafts.member).toBeUndefined();
+  expect(await storedMember()).toBeUndefined();
+});
