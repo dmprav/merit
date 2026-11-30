@@ -88,7 +88,7 @@ const recovery = (
 const workspacePage = async (
   path: string,
   workspaces: Workspace[],
-  access: Awaited<ReturnType<typeof readWorkspace>>,
+  access: Awaited<ReturnType<typeof readWorkspace>> | Error,
   status: "not_found" | "unavailable" = "not_found",
 ) => {
   vi.mocked(readWorkspaces).mockResolvedValue({
@@ -97,7 +97,11 @@ const workspacePage = async (
     draftScope: "test-account",
     canAdminister: false,
   });
-  vi.mocked(readWorkspace).mockResolvedValue(access);
+  if (access instanceof Error) {
+    vi.mocked(readWorkspace).mockRejectedValue(access);
+  } else {
+    vi.mocked(readWorkspace).mockResolvedValue(access);
+  }
   const root = createRootRoute({ component: Outlet });
   const product = productRoute(root);
   workspaceRoute.update({
@@ -240,6 +244,27 @@ describe("workspace layout", () => {
       "/app/birch/settings/members",
     );
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  });
+
+  it.each(["/app/Alder/rounds", "/app/alder_/rounds", "/app/alder-/rounds"])(
+    "presents %s as a workspace that is not available, not as a retryable failure",
+    async (path) => {
+      await workspacePage(path, [alder], { status: "ok" } as never);
+
+      expect(await screen.findByRole("heading", { name: "Workspace not available" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /Alder Foundation/ })).not.toBeInTheDocument();
+      expect(readWorkspace).not.toHaveBeenCalled();
+    },
+  );
+
+  it("offers retry when the read of a valid workspace slug fails", async () => {
+    await workspacePage("/app/alder/rounds", [alder], new Error("outage"));
+
+    expect(
+      await screen.findByRole("heading", { name: "Workspace could not be loaded" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
   });
 
   it("does not reuse workspace destinations after sign-out", async () => {
