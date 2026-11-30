@@ -370,7 +370,8 @@ may be consolidated into a fresh baseline; existing local databases then need
 the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
 triggers. Keep the search extensions and indexes, workspace row-security policies
-and helpers, the reviewer delivery, retry, and pending-message functions, the
+and helpers, the assignment and reviewer-draft policies, the per-kind onboarding
+policies, the reviewer delivery, retry, and pending-message functions, the
 invitation outbox functions and cleanup trigger, and the assistant conversation
 functions and access triggers, all with their restricted privileges.
 Once deployed, keep applied migrations unchanged and add a migration for each change.

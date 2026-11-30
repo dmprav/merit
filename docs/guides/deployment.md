@@ -154,7 +154,8 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   the key in the secret store. Rotation must account for both retained workflow history and
   pending organization-invitation handoffs encrypted with the old key.
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
-  with the same environment as the web server, without `MERIT_LOCAL_WORKER`. It needs outbound
+  with the same environment as the web server, without `MERIT_LOCAL_WORKER`, and with
+  `WORKER_DATABASE_URL` set to the worker login described below. It needs outbound
   access to Temporal and, once capabilities register workflows, to the database and other
   services their activities use. Stop it with `SIGTERM` so it finishes work in flight.
 - **Recovery interval.** Invitation requests hand off to Temporal immediately after commit.
@@ -208,19 +209,29 @@ every role.
 
 ### Check runtime privileges
 
-Use a dedicated login with `NOSUPERUSER` and `NOBYPASSRLS`. The migration
-credential owns the tables and policy functions. Keep the runtime outside the
-owner role and grant it database `CONNECT`. Apply the
-[runtime grants](../../foundation/db/database/runtime-grants.sql) after migration
-using the actual runtime role name, for example:
+Use dedicated logins with `NOSUPERUSER` and `NOBYPASSRLS`. The migration
+credential owns the tables and policy functions. Keep the web and worker outside the
+owner role and grant them database `CONNECT`. `merit_app` is a `NOLOGIN` group that
+holds the shared table grants. `merit_web` is the web server's `DATABASE_URL`.
+`merit_worker` is the worker's `WORKER_DATABASE_URL`; it is the only login that can
+execute the cross-tenant reconciliation functions. Apply the
+[runtime grants](../../foundation/db/database/runtime-grants.sql) and
+[worker grants](../../foundation/db/database/worker-grants.sql) after migration:
 
 ```sh
-psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_runtime -f foundation/db/database/runtime-grants.sql
+psql "$MIGRATION_DATABASE_URL" <<'SQL'
+CREATE ROLE merit_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE merit_web LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE merit_worker LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;
+GRANT merit_app TO merit_web, merit_worker;
+SQL
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_app -f foundation/db/database/runtime-grants.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f foundation/db/database/worker-grants.sql
 ```
 
 New application pool connections verify that row security applies to every public
 table except the global identity, access-request and rate-limit tables. The local
-Compose migration provisions the separate `merit_runtime` login automatically.
+Compose migration provisions `merit_web` and `merit_worker` automatically.
 The [access contract](../../capabilities/access/README.md#isolate-a-workspace-operation)
 explains transaction scope, action checks and the isolation tests.
 
@@ -256,10 +267,11 @@ owns deletion of disposable demo history.
 Contacts require profile reads and writes. The [contact and review integration tests](../../capabilities/grantmaking/business/tests/reviews.integration.ts)
 exercise those operations with restricted runtime grants.
 
-PostgreSQL row locks also require `UPDATE` privileges on the locked round, case,
-organization, user, and membership rows. Retain the listed identifier-column
-privileges when using narrower update grants. A lock does not itself change those
-identifiers, but the grants are actual update privileges, not lock-only permissions.
+PostgreSQL row locks also require `UPDATE` privilege on at least one column of the
+locked round, case, organization, user, and membership rows. The runtime grant uses
+a column the application already updates (`name` on users, `version` on memberships)
+so a lock does not also grant `UPDATE` on `app_users.id` or `memberships.user_id`.
+Those identifier grants would be real update privileges, not lock-only permissions.
 The [recommendation tests](../../capabilities/recommendations/business/tests/recommendations.integration.ts)
 verify these locks and append-only recommendation writes. The
 [round preparation tests](../../capabilities/rounds/business/tests/round-preparation.integration.ts)

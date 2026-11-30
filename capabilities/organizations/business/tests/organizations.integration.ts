@@ -774,11 +774,9 @@ describe("organization provisioning", () => {
               `GRANT INSERT ON app_users, memberships, organizations, organization_invitations, audit_events TO ${role}`,
             ),
           );
-          await tx.execute(sql.raw(`GRANT UPDATE (id, name) ON app_users TO ${role}`));
+          await tx.execute(sql.raw(`GRANT UPDATE (name) ON app_users TO ${role}`));
           await tx.execute(
-            sql.raw(
-              `GRANT UPDATE (user_id, role, administration, version) ON memberships TO ${role}`,
-            ),
+            sql.raw(`GRANT UPDATE (role, administration, version) ON memberships TO ${role}`),
           );
           await tx.execute(sql.raw(`GRANT UPDATE (name) ON organizations TO ${role}`));
           await tx.execute(sql.raw(`GRANT DELETE ON memberships TO ${role}`));

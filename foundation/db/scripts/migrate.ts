@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { Client } from "pg";
 
 import { migrate } from "../database/migrate";
-import { grantRuntimePrivileges } from "../database/runtime-grants";
+import { grantRuntimePrivileges, grantWorkerPrivileges } from "../database/runtime-grants";
 
 const rootEnvFile = resolve(import.meta.dirname, "../../..", ".env.local");
 if (existsSync(rootEnvFile)) {
@@ -39,10 +39,20 @@ try {
   await migrate(client);
   if (isLocalComposeOwner(connectionString)) {
     await client.query(`DO $$ BEGIN
-      CREATE ROLE merit_runtime LOGIN PASSWORD 'merit';
+      CREATE ROLE merit_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
       EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
     END $$`);
-    await grantRuntimePrivileges(client, "merit_runtime");
+    await client.query(`DO $$ BEGIN
+      CREATE ROLE merit_web LOGIN PASSWORD 'merit' NOSUPERUSER NOBYPASSRLS;
+      EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+    END $$`);
+    await client.query(`DO $$ BEGIN
+      CREATE ROLE merit_worker LOGIN PASSWORD 'merit' NOSUPERUSER NOBYPASSRLS;
+      EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+    END $$`);
+    await client.query(`GRANT merit_app TO merit_web, merit_worker`);
+    await grantRuntimePrivileges(client, "merit_app");
+    await grantWorkerPrivileges(client, "merit_worker");
   }
   console.log("Database migrations applied.");
 } finally {

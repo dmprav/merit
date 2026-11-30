@@ -59,10 +59,15 @@ workspace when calling another operation.
 
 Personal navigation and reviewer inboxes explicitly select the actor's active
 memberships across workspaces. An assignment address without a workspace slug
-resolves to the assignment's organization and still requires current membership.
-Organizations owns separate entry points for operator provisioning, invitation
-tokens and demo creation. These operations need access before an ordinary
-workspace membership exists.
+resolves to that assignment's organization only for its reviewer or its manager,
+and only while that person is an active member. The reviewer can read the
+assignment's evidence and write their own draft and assessment. The manager can
+read the assignment to deliver its message. Neither can use that scope on the
+rest of the organization's grant records, and a draft's content is visible only
+to its reviewer. Organizations owns separate entry points for operator
+provisioning, invitation tokens and demo creation. These operations need access
+before an ordinary workspace membership exists, and each scope can use only the
+verbs that operation needs.
 
 When adding a tenant-owned table, include its direct organization or parent-key
 policy in the migration and exercise it with the

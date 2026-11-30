@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { createWorkerRuntime } from "./runtime";
@@ -19,4 +21,15 @@ it.each([
       [name]: value,
     }),
   ).toThrow(message);
+});
+
+it("requires the worker database login outside local development", () => {
+  expect(() =>
+    createWorkerRuntime({
+      DATABASE_URL: "postgres://localhost/web",
+      APP_ORIGIN: "https://worker.example",
+      TEMPORAL_ADDRESS: "temporal.example:7233",
+      TEMPORAL_PAYLOAD_KEY: randomBytes(32).toString("base64"),
+    }),
+  ).toThrow("WORKER_DATABASE_URL is required.");
 });

@@ -95,6 +95,15 @@ export const lockMembership = async (tx: Transaction, organizationId: string, us
   return membership;
 };
 
+/** A completed invitation reads the membership. Its update policy covers a live token only. */
+export const findMembership = async (tx: Transaction, organizationId: string, userId: string) => {
+  const [membership] = await tx
+    .select()
+    .from(memberships)
+    .where(and(eq(memberships.organizationId, organizationId), eq(memberships.userId, userId)));
+  return membership;
+};
+
 export const recordInvitationAcceptance = async (
   tx: Transaction,
   invitation: Pick<

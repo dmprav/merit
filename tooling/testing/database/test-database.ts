@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 
 import { migrate as migrateDatabase } from "@merit/db/migrate";
-import { grantRuntimePrivileges } from "@merit/db/runtime-grants";
+import { grantRuntimePrivileges, grantWorkerPrivileges } from "@merit/db/runtime-grants";
 
 import { loadRepoEnvLocal } from "../env.ts";
 
@@ -35,7 +35,10 @@ export const createTestDatabase = async () => {
     const password = randomUUID();
     runtimeCreationStarted = true;
     await client.query(`CREATE ROLE "${role}" LOGIN NOBYPASSRLS PASSWORD '${password}'`);
+    // One login stands in for both processes. Production grants the worker functions
+    // to a separate login; runtime-grants.integration.ts checks that split.
     await grantRuntimePrivileges(client, role);
+    await grantWorkerPrivileges(client, role);
     const runtime = new URL(url);
     runtime.username = role;
     runtime.password = password;

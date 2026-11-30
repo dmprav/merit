@@ -43,11 +43,35 @@ export const readAppOrigin = (request?: Request, env: Environment = processEnvir
 export const readDatabaseUrl = (env: Environment = processEnvironment) => {
   const url =
     env.DATABASE_URL ??
-    (localDefaults(env) ? "postgres://merit_runtime:merit@127.0.0.1:55432/merit" : "");
+    (localDefaults(env) ? "postgres://merit_web:merit@127.0.0.1:55432/merit" : "");
   if (!url.trim()) {
     throw new Error("DATABASE_URL is required.");
   }
   return url;
+};
+
+/** The worker login. Production must set it; local development defaults to merit_worker
+ * unless DATABASE_URL already names the database, which is how tests share one role.
+ * `local` is the worker's own flag. Vite's DEV must not decide it: unit tests run with DEV set. */
+export const readWorkerDatabaseUrl = (
+  env: Environment = processEnvironment,
+  local = localDefaults(env),
+) => {
+  const worker = env.WORKER_DATABASE_URL?.trim() ?? "";
+  if (worker) {
+    return worker;
+  }
+  if (!local) {
+    throw new Error("WORKER_DATABASE_URL is required.");
+  }
+  const shared = env.DATABASE_URL?.trim() ?? "";
+  if (shared) {
+    return shared;
+  }
+  if (env.DATABASE_URL !== undefined) {
+    throw new Error("DATABASE_URL is required.");
+  }
+  return "postgres://merit_worker:merit@127.0.0.1:55432/merit";
 };
 
 export const readInvitationKey = (env: Environment = processEnvironment) =>

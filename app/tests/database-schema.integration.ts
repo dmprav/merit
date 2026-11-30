@@ -311,7 +311,14 @@ it("enables row-level security with at least one policy on every tenant-scoped t
 
 // RLS policies evaluate these two scope helpers directly under the calling role;
 // every other SECURITY DEFINER function must revoke PUBLIC execute explicitly.
-const PUBLIC_RLS_SCOPE_HELPERS = new Set(["merit_onboarding_ids()", "merit_workspace_ids()"]);
+const PUBLIC_RLS_SCOPE_HELPERS = new Set([
+  "merit_onboarding_ids()",
+  "merit_workspace_ids()",
+  "merit_assignment_context()",
+  "merit_reviewer_assignment_ids()",
+  "merit_managed_assignment_ids()",
+  "merit_live_invitation(text)",
+]);
 
 it("pins search_path and revokes PUBLIC execute on every SECURITY DEFINER function", async ({
   database,

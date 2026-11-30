@@ -8,7 +8,7 @@ import { createOpenAiReviewer } from "../server/ai-reviewer.server";
 import { createAssistantRuntime } from "../server/assistant/host.server";
 import { createBackgroundWork } from "../server/background-work.server";
 import { createEmailSender } from "../server/email-delivery.server";
-import { readAppOrigin, readDatabaseUrl } from "../server/runtime-config.server";
+import { readAppOrigin, readWorkerDatabaseUrl } from "../server/runtime-config.server";
 import { organizationInvitationDelivery, reviewerMessageDelivery } from "../server/services.server";
 import { createActivities } from "./activities";
 import { createAssistantActivities } from "./assistant-activities";
@@ -26,7 +26,7 @@ export const createWorkerRuntime = (
 ) => {
   const config: TemporalConfig = readTemporalConfig(env, { local });
   const invitationOrigin = readAppOrigin(undefined, env);
-  const database = createDatabasePool(readDatabaseUrl(env));
+  const database = createDatabasePool(readWorkerDatabaseUrl(env, local));
   const client = createWorkflowClient(config);
   const sendEmail = createEmailSender({
     from: env.EMAIL_FROM ?? (local ? "invitations@merit.local" : ""),
