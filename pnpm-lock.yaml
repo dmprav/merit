@@ -362,6 +362,9 @@ catalogs:
     fallow:
       specifier: 3.41.0
       version: 3.41.0
+    github-slugger:
+      specifier: 2.0.0
+      version: 2.0.0
     i18next:
       specifier: ^26.7.2
       version: 26.7.2
@@ -496,6 +499,9 @@ importers:
       fallow:
         specifier: 'catalog:'
         version: 3.41.0
+      github-slugger:
+        specifier: 'catalog:'
+        version: 2.0.0
       oxc-transform-react:
         specifier: 'catalog:'
         version: 0.156.0
