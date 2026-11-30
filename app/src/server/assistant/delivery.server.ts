@@ -73,10 +73,16 @@ type Attempt = { id: string; errors?: number };
  * The action Stop left with a started delivery and no recorded outcome. Stop keeps its ticket and
  * attempt, so the conversation can still record whether the email was sent.
  */
-export const unsettledDelivery = (state: ConversationState) =>
+export const unsettledDelivery = (state: ConversationState, status: Stored["status"]) =>
   state.groups
     .flatMap((group) => group.actions)
-    .find((action) => action.status === "stopped" && action.delivery && action.deliveryAttempt);
+    .find(
+      (action) =>
+        action.delivery &&
+        action.deliveryAttempt &&
+        // A retry from a stopped chat resends the email while the chat stays stopped.
+        (action.status === "stopped" || (action.status === "delivering" && status === "stopped")),
+    );
 
 const ask = (access: Access, ticket: DeliveryTicket) =>
   access
@@ -135,7 +141,7 @@ const record = async (
  * final. This is all a stopped conversation does, so Stop never leaves the email unaccounted for.
  */
 export const settleStopped = async (access: Access, row: Stored) => {
-  const action = unsettledDelivery(conversationState.parse(row.state));
+  const action = unsettledDelivery(conversationState.parse(row.state), row.status);
   if (!action?.delivery || !action.deliveryAttempt) {
     return "unchanged";
   }

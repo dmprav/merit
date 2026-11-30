@@ -152,7 +152,7 @@ export const advanceTurn = async (
   // A delivery Stop left unconfirmed settles whatever the conversation does next: a new turn,
   // an approval or a finished answer must not strand it. Asking only reads the message and
   // records its outcome on that action; it never resumes the action or changes the status.
-  const unsettled = Boolean(unsettledDelivery(conversationState.parse(row.state)));
+  const unsettled = Boolean(unsettledDelivery(conversationState.parse(row.state), row.status));
   const settlement = unsettled ? await settleStopped(access, row) : "unchanged";
   if (settlement === "recorded") {
     return "progressed";
