@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type ReactNode, type SetStateAction } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { makeApplication } from "@merit/applications/testing/fixtures";
@@ -25,7 +26,45 @@ const recovered = {
   value: { summary: "Unfinished staff summary" },
 };
 
-const show = (revision = 2, draft: IntakeDraft = recovered) => {
+const RetainedDrafts = ({
+  ready,
+  initial,
+  onSet,
+  children,
+}: {
+  ready: boolean;
+  initial: Record<string, IntakeDraft>;
+  onSet: (key: string, value: SetStateAction<IntakeDraft | undefined>) => void;
+  children: ReactNode;
+}) => {
+  const [changes, setChanges] = useState<Record<string, IntakeDraft | undefined>>({});
+  const drafts = Object.fromEntries(
+    Object.entries({ ...initial, ...changes }).filter(([, value]) => value !== undefined),
+  ) as Record<string, IntakeDraft>;
+  return (
+    <DraftContext
+      value={{
+        ready,
+        drafts,
+        setDraft: (key, value) => {
+          onSet(key, value);
+          setChanges((current) => ({
+            ...current,
+            [key]: typeof value === "function" ? value(drafts[key]) : value,
+          }));
+        },
+      }}
+    >
+      {children}
+    </DraftContext>
+  );
+};
+
+const show = (
+  revision = 2,
+  draft: IntakeDraft = recovered,
+  shown: typeof application = application,
+) => {
   const data: IntakeData = {
     draftKey: "application",
     workspaceSlug: "alder",
@@ -41,15 +80,13 @@ const show = (revision = 2, draft: IntakeDraft = recovered) => {
   const page = (ready: boolean) => (
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
-        <DraftContext
-          value={{
-            ready,
-            drafts: ready ? { [`application:${draft.section}`]: draft } : {},
-            setDraft: setApplicationEdit,
-          }}
+        <RetainedDrafts
+          ready={ready}
+          initial={ready ? { [`application:${draft.section}`]: draft } : {}}
+          onSet={setApplicationEdit}
         >
           <ApplicationIntake
-            application={application}
+            application={shown}
             session={{
               activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
               data,
@@ -71,7 +108,7 @@ const show = (revision = 2, draft: IntakeDraft = recovered) => {
               </>
             )}
           </ApplicationIntake>
-        </DraftContext>
+        </RetainedDrafts>
       </GrantmakingMessagesProvider>
     </QueryClientProvider>
   );
@@ -130,6 +167,28 @@ it("closes an intake editor during restoration without losing or reopening recov
     "Unfinished staff summary",
   );
   expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
+it("reaches the retained-draft notice from the pencil after the working revision is gone", async () => {
+  const user = userEvent.setup();
+  const ready = makeApplication({ title: "Saved application", intakeStatus: "ready" });
+  const { recover } = show(2, recoveredContent, ready);
+  recover();
+  expect(screen.getByText("Unsaved edits")).toBeVisible();
+  // Sections without a changed draft stay closed outside preparation or a working revision.
+  expect(screen.queryByRole("button", { name: "Edit summary" })).not.toBeInTheDocument();
+  await user.click(
+    await screen.findByRole("button", { name: "Continue editing application details" }),
+  );
+  expect(
+    screen.getByRole("region", { name: "Working revision no longer available" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy draft" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Discard draft" }));
+  expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Continue editing application details" }),
+  ).not.toBeInTheDocument();
 });
 
 it("saves recovered intake writing against its original revision once recovery is ready", async () => {

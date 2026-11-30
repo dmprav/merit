@@ -104,7 +104,9 @@ export const useApplicationIntake = ({
     canOpen: (target: IntakeSection) =>
       !isWithdrawn(application) &&
       editing.section !== target &&
-      (target === "details" || canEditIntakeContent(application, intake.workingRevision)),
+      (target === "details" ||
+        editing.changed(target) ||
+        canEditIntakeContent(application, intake.workingRevision)),
     section: editing.section,
     preparing: editing.preparing,
     pending: saving.pending,
