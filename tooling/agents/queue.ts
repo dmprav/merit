@@ -1132,11 +1132,20 @@ const readPilotPrs = (
       if (state !== "merged") {
         return base;
       }
+      // Line counts are only tracked, so a failed file listing leaves them out without
+      // touching the touch count the auto-merge gate depends on.
       let withLines: PilotPr = base;
       try {
         const changes = client.listPullFileChanges(pr.number);
         withLines = changes ? { ...base, lines: countPullLines(changes) } : base;
-        return kind === "other" ? withLines : { ...withLines, touches: countTouchesOf(client, pr) };
+      } catch {
+        withLines = base;
+      }
+      if (kind === "other") {
+        return withLines;
+      }
+      try {
+        return { ...withLines, touches: countTouchesOf(client, pr) };
       } catch (error) {
         return { ...withLines, error: errorMessage(error) };
       }

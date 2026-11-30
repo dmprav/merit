@@ -2603,6 +2603,7 @@ describe("updateDesk", () => {
       { number: 30, title: "Design it", labels: [AGENT_LABELS.design] },
       mergedPr(101, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
       mergedPr(102, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
+      { number: 2, title: "Fixed by 102", state: "closed" },
       agentPr(122),
       {
         number: 40,
@@ -2630,8 +2631,11 @@ describe("updateDesk", () => {
         }
         return client.listIssueComments(number);
       },
-      listReviews: () => {
-        throw new Error("reviews are gone");
+      listReviews: (number) => {
+        if (number === 101) {
+          throw new Error("reviews are gone");
+        }
+        return client.listReviews(number);
       },
       listPullFileChanges: (number) => {
         if (number === 102) {
@@ -2655,14 +2659,13 @@ describe("updateDesk", () => {
       "- #30 Design it (design)\n- #121 (could not read: comments are gone)",
     );
     expect(report.body).toContain("- #101 (could not read: reviews are gone)");
-    expect(report.body).toContain("- #102 (could not read: files are gone)");
     expect(report.body).toContain("- #122 (could not read: pull is gone)");
     expect(report.body).toContain("- #40 (could not read: rejection comments are gone)");
+    // A failed file listing only drops the PR's line counts; its touches still count.
     expect(report.unreadablePrs).toEqual([
       { number: 101, title: "PR 101", error: "reviews are gone" },
-      { number: 102, title: "PR 102", error: "files are gone" },
     ]);
-    expect(report.body).toContain("no merged agent:skim PRs yet");
+    expect(report.body).not.toContain("#102 (could not read");
   });
 
   test("counts skipped findings only on the winning chain within the pilot window", () => {

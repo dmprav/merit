@@ -298,6 +298,7 @@ describe("rendered proposal", () => {
     });
     const markdown = renderProposalMarkdown(proposal, classify(proposal), 0);
 
+    expect(markdown).toContain("**Impact:** code-reduction");
     expect(markdown.indexOf("**Impact:** code-reduction")).toBeLessThan(
       markdown.indexOf("**Evidence:**"),
     );
