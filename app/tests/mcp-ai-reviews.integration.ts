@@ -18,7 +18,9 @@ const reply = ({ input }: AiReviewerRequest) => ({
       claims: [
         {
           text: "Activities run weekly.",
-          citations: [{ source: questionId, quote: "Weekly community activities" }],
+          citations: [
+            { source: questionId, part: "response", quote: "Weekly community activities" },
+          ],
         },
       ],
       gaps: [],

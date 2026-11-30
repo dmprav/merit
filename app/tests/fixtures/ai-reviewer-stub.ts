@@ -11,7 +11,7 @@ export const stubAiReviewer: AiReviewer = {
         claims: [
           {
             text: `${input.application.title} is a community project.`,
-            citations: [{ source: "title", quote: input.application.title }],
+            citations: [{ source: "title", part: null, quote: input.application.title }],
           },
         ],
         gaps: ["No volunteer rota is described."],

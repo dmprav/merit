@@ -489,7 +489,16 @@ it(
     assert(group);
     s.fetchModel.mockImplementationOnce(cited("Sam was invited."));
 
-    expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    expect(
+      (
+        await s.command({
+          action: "approve",
+          id,
+          previewId: group.id,
+          actionIds: group.actions.map((action) => action.id),
+        })
+      ).status,
+    ).toBe(202);
 
     const done = await s.settled(id);
     expect(done.status).toBe("completed");
@@ -733,7 +742,16 @@ it(
     const [group] = (await s.settled(id)).groups;
     assert(group);
     s.mail.hold = true;
-    expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    expect(
+      (
+        await s.command({
+          action: "approve",
+          id,
+          previewId: group.id,
+          actionIds: group.actions.map((action) => action.id),
+        })
+      ).status,
+    ).toBe(202);
     await actionIn(s, id, "delivering");
 
     expect((await s.command({ action: "stop", id })).status).toBe(200);
@@ -761,7 +779,16 @@ it(
     assert(group);
     s.mail.hold = true;
     s.mail.failing = true;
-    expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    expect(
+      (
+        await s.command({
+          action: "approve",
+          id,
+          previewId: group.id,
+          actionIds: group.actions.map((action) => action.id),
+        })
+      ).status,
+    ).toBe(202);
     await actionIn(s, id, "delivering");
     expect((await s.command({ action: "stop", id })).status).toBe(200);
 
@@ -819,7 +846,16 @@ const runningAiReview = async (
   const [group] = waiting.groups;
   assert(group);
   s.fetchModel.mockResolvedValue(answer("The AI review was stopped."));
-  expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+  expect(
+    (
+      await s.command({
+        action: "approve",
+        id,
+        previewId: group.id,
+        actionIds: group.actions.map((action) => action.id),
+      })
+    ).status,
+  ).toBe(202);
   await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 15_000, interval: 50 });
   expect(requests[0]?.aborted).toBe(false);
   return { id, requests, answered: answer_ };

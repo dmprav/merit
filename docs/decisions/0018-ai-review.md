@@ -37,8 +37,12 @@ the workspace, and stops the model from echoing a reviewer's judgment back as an
 independent perspective.
 
 Every quote the model cites must appear, ignoring case and spacing, in the field
-it names. A review with an unverifiable citation, malformed output or a provider
-failure is discarded whole. Nothing partial is saved.
+it names. A quote is that whole field, or at least 20 characters of it. An answer
+citation says whether it quotes the question or the response. The proposed amount
+cannot exceed the amount the application requested. A review with an unverifiable
+citation, an amount above the request, malformed output or a provider failure is
+discarded whole. Nothing partial is saved. The round's criteria travel with the
+instructions. The application is the only user message.
 
 ## Why it runs only on demand
 

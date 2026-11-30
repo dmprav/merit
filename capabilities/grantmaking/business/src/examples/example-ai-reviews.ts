@@ -9,7 +9,45 @@ export const exampleAiReviewProvider = { provider: "Example", model: "Prepared e
 // The review schema rejects a missing criterion ID when the module loads.
 const [connection, demand, readiness, budget] = exampleRound.criteria.map(({ id }) => id);
 
-const review = (value: unknown): AiReviewOutput => aiReviewOutputSchema.parse(value);
+const fieldSources = new Set(["title", "applicant", "requested", "projectPeriod", "submittedOn"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const partFor = (source: unknown) =>
+  typeof source === "string" && fieldSources.has(source) ? null : "response";
+
+const fillCitation = (citation: unknown) => {
+  if (isRecord(citation) && !("part" in citation)) {
+    citation.part = partFor(citation.source);
+  }
+};
+
+const fillClaim = (claim: unknown) => {
+  if (isRecord(claim) && Array.isArray(claim.citations)) {
+    for (const citation of claim.citations) {
+      fillCitation(citation);
+    }
+  }
+};
+
+const fillSection = (section: unknown) => {
+  if (isRecord(section) && Array.isArray(section.claims)) {
+    for (const claim of section.claims) {
+      fillClaim(claim);
+    }
+  }
+};
+
+/** Prepared reviews quote an answer's response unless a citation already names its part. */
+const review = (value: unknown): AiReviewOutput => {
+  if (isRecord(value) && Array.isArray(value.criteria)) {
+    for (const section of value.criteria) {
+      fillSection(section);
+    }
+  }
+  return aiReviewOutputSchema.parse(value);
+};
 
 export const exampleAiReviews: Record<string, AiReviewOutput> = {
   A1: review({

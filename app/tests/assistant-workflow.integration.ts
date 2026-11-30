@@ -429,7 +429,20 @@ it(
         })
       ).status,
     ).toBe(202);
-    const researched = await untilSettled();
+    let researched = await untilSettled();
+    while (researched.status === "awaiting_approval") {
+      const group = researched.groups.find((item) =>
+        item.actions.some((action) => action.status === "waiting"),
+      );
+      assert(group);
+      const actionIds = group.actions
+        .filter((action) => action.status === "waiting")
+        .map((action) => action.id);
+      expect(
+        (await command({ action: "approve", id, previewId: group.id, actionIds })).status,
+      ).toBe(202);
+      researched = await untilSettled();
+    }
     expect(researched.status).toBe("completed");
     expect(researched.messages.at(-1)).toMatchObject({
       role: "assistant",
@@ -493,7 +506,12 @@ it(
         )
       ).rows;
 
-    const stale = await command({ action: "approve", id, previewId: "superseded" });
+    const stale = await command({
+      action: "approve",
+      id,
+      previewId: "superseded",
+      actionIds: ["missing"],
+    });
     expect(stale.status).toBe(409);
     expect(await stale.json()).toEqual({ status: "conflict" });
     expect(await open()).toEqual(waiting);
@@ -510,7 +528,12 @@ it(
     expect(
       (
         await command(
-          { action: "approve", id, previewId: group.id },
+          {
+            action: "approve",
+            id,
+            previewId: group.id,
+            actionIds: group.actions.map((action) => action.id),
+          },
           actor,
           workspaceSlug,
           tab.signal,
@@ -664,7 +687,16 @@ it(
       assert(saved);
       return answer(`Merit AI proposes funding in full [${saved.key}].`);
     });
-    expect((await command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    expect(
+      (
+        await command({
+          action: "approve",
+          id,
+          previewId: group.id,
+          actionIds: group.actions.map((action) => action.id),
+        })
+      ).status,
+    ).toBe(202);
     const completed = await settled();
     expect(completed.status).toBe("completed");
     expect(completed.messages.at(-1)?.citations).toMatchObject([
@@ -764,7 +796,12 @@ const approvedRun = async (
       .find((item) => item.kind === "ai_review");
     return answer(saved ? `Merit AI proposes funding [${saved.key}].` : "No AI review was saved.");
   });
-  await command({ action: "approve", id, previewId: group.id });
+  await command({
+    action: "approve",
+    id,
+    previewId: group.id,
+    actionIds: group.actions.map((action) => action.id),
+  });
   return { id, group, read, fetchModel };
 };
 
@@ -1261,7 +1298,12 @@ it(
     expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
     // Nothing is sent to the provider again until the retry is approved.
     expect(crashed.review).toHaveBeenCalledOnce();
-    await command({ action: "approve", id, previewId: retried.id });
+    await command({
+      action: "approve",
+      id,
+      previewId: retried.id,
+      actionIds: retried.actions.map((action) => action.id),
+    });
     await vi.waitFor(() => expect(crashed.review).toHaveBeenCalledTimes(2), {
       timeout: 10_000,
       interval: 50,
@@ -1380,7 +1422,12 @@ it(
       })
     ).groups[1];
     assert(retried);
-    await command({ action: "approve", id, previewId: retried.id });
+    await command({
+      action: "approve",
+      id,
+      previewId: retried.id,
+      actionIds: retried.actions.map((action) => action.id),
+    });
     await vi.waitFor(
       async () => expect((await read()).groups[1]?.actions[0]?.status).toBe("succeeded"),
       {

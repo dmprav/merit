@@ -10,6 +10,7 @@ import {
   type Stored,
   type TurnDependencies,
 } from "./access.server";
+import { seedIds } from "./scope.server";
 import {
   conversationState,
   initialState,
@@ -43,27 +44,32 @@ const commands = (deps: TurnDependencies, args: Address) => {
     return result ? view(result) : null;
   };
 
-  const decide = (previewId: string, approved: boolean) =>
+  const decide = (previewId: string, actionIds: readonly string[], approved: boolean) =>
     update((row) => (state) => {
       const group = state.groups.find((item) => item.id === previewId);
+      const waiting = group?.actions.filter((item) => item.status === "waiting") ?? [];
+      const chosen = new Set(approved ? actionIds : waiting.map((item) => item.id));
       if (
         row.status !== "awaiting_approval" ||
-        !group?.actions.some((item) => item.status === "waiting")
+        waiting.length === 0 ||
+        chosen.size === 0 ||
+        (approved && chosen.size !== actionIds.length) ||
+        ![...chosen].every((id) => waiting.some((item) => item.id === id))
       ) {
         return conflict();
       }
-      for (const item of group.actions) {
-        if (item.status === "waiting") {
-          item.status = approved ? "approved" : "declined";
-          if (!approved) {
-            state.partialFailure = true;
-            recordReceipt(state, item.preview.name, item.preview.input, {
-              result: { status: "declined" },
-              dependencies: [],
-              citations: [],
-            });
-          }
+      for (const item of waiting) {
+        if (approved && chosen.has(item.id)) {
+          item.status = "approved";
+          continue;
         }
+        item.status = "declined";
+        state.partialFailure = true;
+        recordReceipt(state, item.preview.name, item.preview.input, {
+          result: { status: "declined" },
+          dependencies: [],
+          citations: [],
+        });
       }
       const stillPending = state.groups.some((item) =>
         item.actions.some((action) => action.status === "waiting"),
@@ -181,17 +187,27 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
           return conflict();
         }
         state.steps = 0;
+        state.bodyReads = 0;
         state.partialFailure = false;
         state.deferred = [];
         delete state.error;
         delete state.modelAttempt;
+        for (const id of seedIds(input.message, input.page)) {
+          if (!state.scope.includes(id)) {
+            state.scope.push(id);
+          }
+        }
         state.messages.push({ role: "user", text: input.message, page: input.page });
         return change(state, "running");
       }),
-    approve: (actor: Actor, workspace: string, id: string, { previewId }: { previewId: string }) =>
-      commands(deps, [actor, workspace, id]).decide(previewId, true),
+    approve: (
+      actor: Actor,
+      workspace: string,
+      id: string,
+      { previewId, actionIds }: { previewId: string; actionIds: readonly string[] },
+    ) => commands(deps, [actor, workspace, id]).decide(previewId, actionIds, true),
     decline: (actor: Actor, workspace: string, id: string, { previewId }: { previewId: string }) =>
-      commands(deps, [actor, workspace, id]).decide(previewId, false),
+      commands(deps, [actor, workspace, id]).decide(previewId, [], false),
     retry: (
       actor: Actor,
       workspace: string,

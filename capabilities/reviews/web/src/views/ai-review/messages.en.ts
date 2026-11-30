@@ -59,6 +59,8 @@ export const en = {
     submittedOn: "Submitted on",
     question: "Application question",
     from: "Quoted from {{source}}",
+    fromAnswer: "Quoted from the answer to {{source}}",
+    fromQuestion: "Quoted from the question {{source}}",
   },
   earlier: "Earlier AI reviews",
   open: "Open",

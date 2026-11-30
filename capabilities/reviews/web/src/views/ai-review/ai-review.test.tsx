@@ -362,7 +362,7 @@ describe("AI review in full", () => {
     const connection = within(section().getByRole("region", { name: "Community connection" }));
     expect(connection.getByRole("heading", { name: "Claims" })).toBeVisible();
     expect(connection.getByText("\u201cweekly shared meal over 24 weeks\u201d")).toBeVisible();
-    expect(connection.getByText("Quoted from Project overview")).toBeVisible();
+    expect(connection.getByText("Quoted from the answer to Project overview")).toBeVisible();
     expect(connection.getByText("Quoted from Application title")).toBeVisible();
     expect(connection.getByRole("heading", { name: "Gaps" })).toBeVisible();
     expect(connection.getByRole("heading", { name: "Strengths" })).toBeVisible();
@@ -372,7 +372,7 @@ describe("AI review in full", () => {
     const demand = within(section().getByRole("region", { name: "Evidence of demand" }));
     expect(demand.getByRole("heading", { name: "Weaknesses" })).toBeVisible();
     expect(demand.getByRole("heading", { name: "Concerns" })).toBeVisible();
-    expect(demand.getByText("Quoted from Community need")).toBeVisible();
+    expect(demand.getByText("Quoted from the answer to Community need")).toBeVisible();
   });
 
   it("reads like a recorded assessment: outcome, basis, note, reasoning, criteria, questions, then run details", async () => {
@@ -412,7 +412,7 @@ describe("AI review in full", () => {
 
     expect(
       within(section().getByRole("region", { name: "Evidence of demand" })).getByText(
-        "Quoted from Application question",
+        "Quoted from the answer to Application question",
       ),
     ).toBeVisible();
   });

@@ -65,6 +65,10 @@ export const conversationState = z.object({
     )
     .default([]),
   partialFailure: z.boolean().default(false),
+  /** Record ids this conversation may read without another approval. */
+  scope: z.array(z.string()).default([]),
+  /** Record-body reads already performed in the current turn. */
+  bodyReads: z.number().int().nonnegative().default(0),
   steps: z.number().int().nonnegative(),
   error: z.string().optional(),
   modelAttempt: z
@@ -90,6 +94,8 @@ export const initialState = (): ConversationState => ({
   groups: [],
   deferred: [],
   partialFailure: false,
+  scope: [],
+  bodyReads: 0,
   steps: 0,
 });
 

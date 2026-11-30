@@ -64,8 +64,11 @@ it("sends one strict structured-output request with storage disabled and returns
       },
     },
     messages: [
-      { role: "system", content: aiReviewInstructions },
-      { role: "user", content: JSON.stringify(request.input) },
+      {
+        role: "system",
+        content: `${aiReviewInstructions}\n\nTrusted funding-round criteria, as JSON:\n${JSON.stringify(request.input.criteria)}`,
+      },
+      { role: "user", content: JSON.stringify(request.input.application) },
     ],
   });
 });

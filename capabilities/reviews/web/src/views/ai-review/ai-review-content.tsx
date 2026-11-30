@@ -201,6 +201,12 @@ const Citation = ({ citation }: { citation: Section["claims"][number]["citations
   const fields = ["title", "applicant", "requested", "projectPeriod", "submittedOn"] as const;
   const field = fields.find((name) => name === citation.source);
   const source = field ? t(`citation.${field}`) : (citation.label ?? t("citation.question"));
+  const caption =
+    citation.part === "response"
+      ? t("citation.fromAnswer", { source })
+      : citation.part === "question"
+        ? t("citation.fromQuestion", { source })
+        : t("citation.from", { source });
   return (
     <figure className={styles.quote}>
       <blockquote>
@@ -208,7 +214,7 @@ const Citation = ({ citation }: { citation: Section["claims"][number]["citations
       </blockquote>
       <figcaption>
         <Text as="span" variant="caption">
-          {t("citation.from", { source })}
+          {caption}
         </Text>
       </figcaption>
     </figure>

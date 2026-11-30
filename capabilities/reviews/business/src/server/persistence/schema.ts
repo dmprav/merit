@@ -411,6 +411,7 @@ export const aiReviewCitations = pgTable(
     ordinal: integer().notNull(),
     source: text().notNull(),
     quote: text().notNull(),
+    part: text({ enum: ["question", "response"] }),
   },
   (t) => [
     primaryKey({
@@ -439,6 +440,16 @@ export const aiReviewCitations = pgTable(
     nonBlankCheck("ai_review_citations_source_check", t.source),
     nonBlankCheck("ai_review_citations_quote_check", t.quote),
     check("ai_review_citations_quote_length_check", sql`length(${t.quote}) <= 500`),
+    check(
+      "ai_review_citations_part_check",
+      sql`(
+        ${t.source} in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
+        and ${t.part} is null
+      ) or (
+        ${t.source} not in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
+        and (${t.part} is null or ${t.part} in ('question', 'response'))
+      )`,
+    ),
   ],
 );
 
