@@ -25,11 +25,8 @@ import {
 
 export const postHogTraceDestination = (host: string, token?: string) => {
   const projectToken = token?.trim();
-  const origin = host.trim().replace(/\/+$/u, "");
-  return projectToken &&
-    (origin === "https://eu.i.posthog.com" || origin === "https://us.i.posthog.com")
-    ? { host: origin, projectToken }
-    : undefined;
+  const origin = /^(https:\/\/(?:eu|us)\.i\.posthog\.com)\/*$/u.exec(host.trim())?.[1];
+  return origin && projectToken ? { host: origin, projectToken } : undefined;
 };
 
 export type ServerTelemetryConfig = {

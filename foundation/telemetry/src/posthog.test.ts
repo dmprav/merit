@@ -30,7 +30,7 @@ const capture = () => {
     const request = new Request(input, init);
     const url = request.url;
     expect(request.headers.get("authorization")).toBe(
-      url.startsWith(eu) ? "Bearer ph_project" : "collector-token",
+      new URL(url).origin === eu ? "Bearer ph_project" : "collector-token",
     );
     const payload = (await request.json()) as {
       resourceSpans: { scopeSpans: { spans: WireSpan[] }[] }[];
@@ -50,10 +50,11 @@ afterEach(async () => {
 
 it("accepts only configured regional PostHog ingest origins and project tokens", () => {
   expect(postHogSampler(undefined).toString()).toBe("PostHogRoutingSampler");
-  expect(postHogTraceDestination(us + "/", " ph_project ")).toEqual({
+  expect(postHogTraceDestination(us + "///", " ph_project ")).toEqual({
     host: us,
     projectToken: "ph_project",
   });
+  expect(postHogTraceDestination(eu + ".example.org", "ph_project")).toBeUndefined();
   expect(postHogTraceDestination(eu)).toBeUndefined();
   expect(postHogTraceDestination(eu, " ")).toBeUndefined();
   expect(postHogTraceDestination("https://example.com", "ph_project")).toBeUndefined();
