@@ -186,6 +186,8 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
+const listReads = () => vi.mocked(readWorkspaceApplications).mock.calls.map(([{ data }]) => data);
+
 const renderApplications = async (search = "") => {
   const root = createRootRoute({
     component: () => (
@@ -220,6 +222,7 @@ const renderApplications = async (search = "") => {
     defaultPendingMinMs: 0,
   });
   await router.load();
+  const loaderReads = listReads();
 
   render(
     <QueryClientProvider client={queryClient}>
@@ -230,7 +233,7 @@ const renderApplications = async (search = "") => {
     expect(screen.queryByRole("heading", { name: "Restoring drafts…" })).not.toBeInTheDocument(),
   );
 
-  return { router, user: userEvent.setup() };
+  return { router, user: userEvent.setup(), loaderReads };
 };
 
 it.each([
@@ -368,6 +371,45 @@ it("restores the round and sorting from the URL", async () => {
     "aria-sort",
     "descending",
   );
+});
+
+// The hydrating page reuses the loader's cache entry; a differently keyed prefetch would read twice.
+it.each([
+  {
+    name: "the round and sorting the URL asks for",
+    search: listLocation,
+    expected: { roundId, sort: "application", direction: "descending" },
+  },
+  {
+    name: "ascending order for a sort without a direction",
+    search: `?round=${roundId}&sort=applicant`,
+    expected: { roundId, sort: "applicant", direction: "ascending" },
+  },
+  {
+    name: "no sorting for a direction without a sort",
+    search: "?direction=descending",
+    expected: { roundId: undefined, sort: undefined, direction: "ascending" },
+  },
+])("loads $name before the page renders", async ({ search, expected }) => {
+  const { loaderReads } = await renderApplications(search);
+  // Only the loader can have read the list before the page renders.
+  expect(loaderReads).toHaveLength(1);
+  expect(loaderReads[0]).toEqual(expect.objectContaining(expected));
+  expect(await screen.findByRole("heading", { name: "Applications" })).toBeVisible();
+
+  expect(listReads()).toHaveLength(1);
+  expect(listReads()[0]).toEqual(expect.objectContaining(expected));
+});
+
+it("keeps the page header and filters when the list cannot be read", async () => {
+  vi.mocked(readWorkspaceApplications).mockRejectedValue(new Error("Read unavailable"));
+  await renderApplications(listLocation);
+
+  expect(await screen.findByRole("heading", { name: "Applications" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove filter: Neighbourhood grants" })).toBeVisible();
+  expect(await screen.findByText("Applications could not be loaded.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add application" })).toBeVisible();
 });
 
 it("keeps search text and work-state criteria out of the URL", async () => {

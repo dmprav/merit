@@ -8,7 +8,10 @@ import { PageHeader } from "@merit/ui/page-header";
 import { AppPage } from "../../../../app/app-shell";
 import { webTranslator } from "../../../../app/messages";
 import { WorkspaceStatusPage } from "../../../../app/workspace-page";
-import { applicationsSearch } from "../../../../features/grantmaking/contracts/applications-location";
+import {
+  applicationsListSorting,
+  applicationsSearch,
+} from "../../../../features/grantmaking/contracts/applications-location";
 import { resourceRef } from "../../../../features/grantmaking/contracts/resource-url";
 import { applicationsOptions, roundsOptions } from "../../../../features/grantmaking/data/queries";
 import { useWorkspaceApplications } from "../../../../features/grantmaking/data/workspace-applications";
@@ -23,9 +26,7 @@ const WorkspaceApplications = () => {
     viewId: "workspace",
     roundId: search.round,
     sorting: {
-      value: search.sort
-        ? { columnId: search.sort, direction: search.direction ?? "ascending" }
-        : null,
+      value: applicationsListSorting(search),
       onChange: (sorting) =>
         void navigate({
           search: (current) =>
@@ -107,13 +108,26 @@ const WorkspaceApplications = () => {
 
 export const Route = createFileRoute("/_product/app/$workspaceSlug/applications/")({
   validateSearch: applicationsSearch,
-  loader: async ({ params, context }) => {
+  loaderDeps: ({ search }) => ({
+    round: search.round,
+    sort: search.sort,
+    direction: search.direction,
+  }),
+  loader: async ({ params, context, deps }) => {
     const workspace = await context.queryClient.fetchQuery(workspaceOptions(params.workspaceSlug));
     if (workspace.status === "ok" && !workspace.workspace.canWorkOnGrants) {
       throw redirect({ to: "/app/$workspaceSlug/settings/members", params, replace: true });
     }
+    const sorting = applicationsListSorting(deps);
     await Promise.all([
-      context.queryClient.fetchQuery(applicationsOptions(params.workspaceSlug)),
+      // Prefetch the list the page requests; a failure reaches the list's retry control.
+      context.queryClient.prefetchQuery(
+        applicationsOptions(params.workspaceSlug, {
+          roundId: deps.round,
+          sort: sorting?.columnId,
+          direction: sorting?.direction,
+        }),
+      ),
       context.queryClient.fetchQuery(roundsOptions(params.workspaceSlug)),
     ]);
   },
