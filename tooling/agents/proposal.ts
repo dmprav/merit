@@ -7,6 +7,7 @@ import { normalizeRepoPath, parseCliArgs } from "../cli.ts";
 import { REPO_ROOT } from "../paths.ts";
 import {
   AGENT_LABELS,
+  extractLinkedIssueNumbers,
   findProtectedPaths,
   parseProposalMarker,
 } from "../verification/agent-policy.ts";
@@ -442,9 +443,11 @@ export const renderProposalMarkdown = (
     tier: classification.tier,
     paths: normalizedPaths,
     evidence: { type, ...(branch ? { branch } : {}), ...(commit ? { commit } : {}) },
-  });
+  })
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e");
 
-  return [
+  const visible = [
     `**${proposal.title}**`,
     `\`${renderBlastRadius(proposal, classification, depth, normalizedPaths.length)}\``,
     "",
@@ -460,9 +463,10 @@ export const renderProposalMarkdown = (
       ? renderDesignDetails(proposal.design)
       : renderBriefDetails(proposal.brief)),
     "",
-    `<!-- merit-proposal: ${metadata} -->`,
-    "",
   ].join("\n");
+
+  // A zero-width space splits any quoted comment opener, so only the real marker starts a match.
+  return `${visible.replaceAll("<!--", "<\u200b!--")}\n<!-- merit-proposal: ${metadata} -->\n`;
 };
 
 const listExistingIssues = (
@@ -479,8 +483,6 @@ const listExistingIssues = (
   return [...byNumber.values()];
 };
 
-const CLOSES_ISSUE_PATTERN = /\bclose[sd]?\s+#(\d+)/i;
-
 /** Steps from a scout finding that a marker records, or 0 for an issue no scout or work session filed. */
 const markerDepth = (body: string): number => parseProposalMarker(body)?.depth ?? 0;
 
@@ -492,7 +494,7 @@ export type ProposalParent = {
 
 /**
  * Computes a proposal's depth: 0 for a scout finding, else one more than its parent issue's, or than
- * the first issue a parent pull request closes with `Closes #n` (depth 1 when it closes none). Reads the parent, so a
+ * the first issue a parent pull request links with any keyword the queue gate accepts (depth 1 when it closes none). Reads the parent, so a
  * parent that does not exist refuses the proposal.
  */
 export const resolveProposalParent = (
@@ -506,8 +508,8 @@ export const resolveProposalParent = (
   if (parent.type === "issue") {
     return { depth: markerDepth(body) + 1, issue: parent.number };
   }
-  const closedIssue = Number.parseInt(CLOSES_ISSUE_PATTERN.exec(body)?.[1] ?? "", 10);
-  return Number.isNaN(closedIssue)
+  const closedIssue = extractLinkedIssueNumbers(body)[0];
+  return closedIssue === undefined
     ? { depth: 1 }
     : { depth: markerDepth(client.viewIssue(closedIssue).body) + 1, issue: closedIssue };
 };
