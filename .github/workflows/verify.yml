@@ -57,8 +57,9 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: node tooling/verification/ci-changes.ts
 
+  # Gate the steps, not the job: a job skipped on pushes would skip every check below `changes`,
+  # whose conditions carry GitHub's implicit `success()` over all their ancestors.
   verification-record:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -67,12 +68,14 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out source
+        if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Node.js
+        if: github.event_name == 'pull_request'
         uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
           node-version-file: .node-version
@@ -80,6 +83,7 @@ jobs:
           run-install: false
 
       - name: Check autonomous agent policy
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,6 +105,7 @@ jobs:
           fi
 
       - name: Check verification record
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}

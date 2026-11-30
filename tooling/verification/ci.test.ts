@@ -249,6 +249,22 @@ const uploadPathsIn = (text: string) =>
 const jobBlock = (workflow: string, job: string) =>
   workflow.split(new RegExp(`^  ${job}:\\r?$`, "m"))[1]?.split(/^  [a-z0-9-]+:\r?$/m)[0] ?? "";
 
+const jobIdsOf = (workflow: string) =>
+  [...(workflow.split(/^jobs:\r?\n/m)[1] ?? "").matchAll(/^  ([a-z0-9-]+):\r?$/gm)].flatMap(
+    ([, id]) => (id ? [id] : []),
+  );
+
+const needsOf = (workflow: string, job: string) =>
+  (jobBlock(workflow, job).match(/^ {4}needs: (.+)$/m)?.[1] ?? "")
+    .replace(/^\[|\]$/g, "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+
+/** A job's own `if:`, not a step's. */
+const jobConditionOf = (workflow: string, job: string) =>
+  jobBlock(workflow, job).match(/^ {4}if: (.+)$/m)?.[1] ?? "";
+
 test("CI uploads package Vitest reports from each workspace package without walking node_modules", async () => {
   const uploadPaths = uploadPathsIn(await readWorkflow());
   const workspace = await readFile(`${REPO_ROOT}/pnpm-workspace.yaml`, "utf8");
@@ -296,31 +312,43 @@ test("CI uploads every Playwright suite's output directory from the job that run
 
 test("pull request checks start only once the verification record passes", async () => {
   const workflow = await readWorkflow();
-  const jobsBlock = workflow.split(/^jobs:\r?\n/m)[1] ?? "";
-  const jobIds = [...jobsBlock.matchAll(/^  ([a-z0-9-]+):\r?$/gm)].flatMap(([, id]) =>
-    id ? [id] : [],
-  );
-
-  const needsOf = (job: string) => {
-    const value = jobBlock(workflow, job).match(/^ {4}needs: (.+)$/m)?.[1] ?? "";
-    return value
-      .replace(/^\[|\]$/g, "")
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean);
-  };
+  const jobIds = jobIdsOf(workflow);
 
   const waitsForRecord = (job: string): boolean =>
-    needsOf(job).some((need) => need === "verification-record" || waitsForRecord(need));
+    needsOf(workflow, job).some((need) => need === "verification-record" || waitsForRecord(need));
 
-  // A push has no record: the job is skipped there, and `changes` must still run.
-  expect(needsOf("changes")).toEqual(["verification-record"]);
+  expect(needsOf(workflow, "changes")).toEqual(["verification-record"]);
   expect(jobBlock(workflow, "changes")).toContain(
     "if: ${{ !cancelled() && (needs.verification-record.result == 'success' || needs.verification-record.result == 'skipped') }}",
   );
   const waiting = jobIds.filter((id) => id !== "verification-record" && id !== "verify");
 
   expect(waiting.filter((id) => !waitsForRecord(id))).toEqual([]);
+});
+
+test("no job is skipped by event ahead of checks that gate on implicit success", async () => {
+  const workflow = await readWorkflow();
+  const jobIds = jobIdsOf(workflow);
+  // Without a status function, GitHub prefixes a job's `if:` with `success()`, which is false
+  // when any transitive ancestor was skipped. A job skipped on pushes for its event would skip
+  // every such check below it on `main`, and `verify` would fail with "no verification path ran".
+  const STATUS_FUNCTION = /\b(?:success|failure|always|cancelled)\(\)/;
+  const skippedByEvent = jobIds.filter((id) =>
+    jobConditionOf(workflow, id).includes("github.event_name"),
+  );
+
+  const ancestorsOf = (job: string): string[] =>
+    needsOf(workflow, job).flatMap((need) => [need, ...ancestorsOf(need)]);
+
+  const blocked = jobIds.flatMap((id) =>
+    STATUS_FUNCTION.test(jobConditionOf(workflow, id))
+      ? []
+      : [...new Set(ancestorsOf(id))]
+          .filter((ancestor) => skippedByEvent.includes(ancestor))
+          .map((ancestor) => `${id} is skipped whenever ${ancestor} is`),
+  );
+
+  expect(blocked).toEqual([]);
 });
 
 test("a review label change reruns only the agent policy, loaded from the base revision", async () => {
@@ -347,11 +375,13 @@ test("a review label change reruns only the agent policy, loaded from the base r
   expect(workflow).toContain("persist-credentials: false");
 
   // The same policy step as verify.yml's verification-record job, which loads it from the base.
+  // Only verify.yml also runs on pushes, so only it guards the step by event.
   const step = (text: string) => {
     const start = text.indexOf("      - name: Check autonomous agent policy\n");
     expect(start).toBeGreaterThan(-1);
     const end = text.indexOf("\n\n", start);
-    return end === -1 ? text.slice(start).trimEnd() : text.slice(start, end);
+    const body = end === -1 ? text.slice(start).trimEnd() : text.slice(start, end);
+    return body.replace("\n        if: github.event_name == 'pull_request'", "");
   };
 
   expect(step(workflow)).toBe(step(verify));
