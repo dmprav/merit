@@ -79,6 +79,17 @@ describe("reportError and setErrorReporter", () => {
       operation: "server.fetch",
       errorType: "TypeError",
     });
+    reportError(new SyntaxError("private reply"), {
+      surface: "server",
+      operation: "aiReview.request",
+      tags: { provider: "OpenAI" },
+    });
+    expect(reporter).toHaveBeenLastCalledWith({
+      surface: "server",
+      operation: "aiReview.request",
+      errorType: "SyntaxError",
+      tags: { provider: "OpenAI" },
+    });
   });
 
   it("routes reports to a custom reporter and resets to default on null", () => {

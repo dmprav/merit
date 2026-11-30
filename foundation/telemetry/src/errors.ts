@@ -3,7 +3,7 @@ import { describeHttpRoute } from "./route-label.ts";
 export type ErrorSurface = "server" | "web" | "mcp" | "auth" | "email" | "demo" | "admin";
 
 type DiagnosticTags = {
-  provider?: "Mailpit" | "Resend";
+  provider?: "Mailpit" | "Resend" | "OpenAI";
   status?: number;
   route?: string;
   method?: string;
@@ -50,7 +50,7 @@ const httpMethods = new Set([
 
 const pickTags = (tags: NonNullable<ErrorReportContext["tags"]>): DiagnosticTags => {
   const allowed: DiagnosticTags = {};
-  if (tags.provider === "Mailpit" || tags.provider === "Resend") {
+  if (tags.provider === "Mailpit" || tags.provider === "Resend" || tags.provider === "OpenAI") {
     allowed.provider = tags.provider;
   }
   if (typeof tags.status === "number") {
