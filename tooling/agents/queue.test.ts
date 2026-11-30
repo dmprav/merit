@@ -24,6 +24,7 @@ import {
   takeIssues,
   takePr,
 } from "./queue.ts";
+import { formatStateComment, SKIPPED_LINE_PREFIX } from "./scout/state-comments.ts";
 import { SCOUT_STATE_ISSUE_NUMBER } from "./scout/state-marker.ts";
 
 const NOW = Date.UTC(2026, 10, 28, 12, 0, 0);
@@ -553,7 +554,9 @@ const fakeRepository = (
         .map(asRest);
     },
     listIssueComments: (number) =>
-      number === SCOUT_STATE_ISSUE_NUMBER ? [] : [...find(number).comments],
+      number === SCOUT_STATE_ISSUE_NUMBER
+        ? [...(store.find((entry) => entry.number === number)?.comments ?? [])]
+        : [...find(number).comments],
     getPull: (number) => {
       const data = pull(number);
       const entry = find(number);
@@ -2599,6 +2602,7 @@ describe("updateDesk", () => {
       agentPr(121, { labels: [AGENT_LABELS.pr, AGENT_LABELS.needsHuman] }),
       { number: 30, title: "Design it", labels: [AGENT_LABELS.design] },
       mergedPr(101, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
+      mergedPr(102, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
       agentPr(122),
       {
         number: 40,
@@ -2629,6 +2633,12 @@ describe("updateDesk", () => {
       listReviews: () => {
         throw new Error("reviews are gone");
       },
+      listPullFileChanges: (number) => {
+        if (number === 102) {
+          throw new Error("files are gone");
+        }
+        return client.listPullFileChanges(number);
+      },
     });
 
     const report = JSON.parse(
@@ -2645,12 +2655,41 @@ describe("updateDesk", () => {
       "- #30 Design it (design)\n- #121 (could not read: comments are gone)",
     );
     expect(report.body).toContain("- #101 (could not read: reviews are gone)");
+    expect(report.body).toContain("- #102 (could not read: files are gone)");
     expect(report.body).toContain("- #122 (could not read: pull is gone)");
     expect(report.body).toContain("- #40 (could not read: rejection comments are gone)");
     expect(report.unreadablePrs).toEqual([
       { number: 101, title: "PR 101", error: "reviews are gone" },
+      { number: 102, title: "PR 102", error: "files are gone" },
     ]);
     expect(report.body).toContain("no merged agent:skim PRs yet");
+  });
+
+  test("counts skipped findings only on the winning chain within the pilot window", () => {
+    const link = (hours: number, parent: number | null, summary: string, extra = {}) =>
+      commentAgo(
+        hours,
+        formatStateComment({ seq: 1, parent, state: {}, summary: `State.\n${summary}` }),
+        extra,
+      );
+
+    const skipped = (text: string) => `${SKIPPED_LINE_PREFIX}${text}`;
+
+    const before = link(24 * 10, null, skipped("before the pilot"));
+    const inWindow = link(24 * 2, before.id, skipped("in window"));
+    const raced = link(24 * 2, before.id, skipped("lost the race"));
+    const child = link(24, inWindow.id, `${skipped("child one")}\n${skipped("child two")}`);
+    const outsider = link(24, child.id, skipped("spoofed"), { authorAssociation: "NONE" });
+    const { report } = run([
+      desk(5, marker(STARTED)),
+      {
+        number: SCOUT_STATE_ISSUE_NUMBER,
+        title: "Scout state",
+        comments: [before, inWindow, raced, child, outsider],
+      },
+    ]);
+
+    expect(measure(report, "skipped-findings")?.value).toBe("3");
   });
 
   test("fails when the desk itself cannot be listed or written", () => {

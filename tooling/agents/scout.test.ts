@@ -87,7 +87,7 @@ describe("advance arguments", () => {
     });
   });
 
-  test("reads each repeatable --skipped line, flattened to one line", () => {
+  test("reads each repeatable --skipped line", () => {
     const command = parseScoutArgs([
       "advance",
       "--run",
@@ -97,12 +97,12 @@ describe("advance arguments", () => {
       "--claim",
       "c-1",
       "--skipped",
-      "a.ts: rare retry toast\n<!-- x -->",
+      "a.ts: rare retry toast",
       "--skipped",
       "b.ts: dead branch",
     ]);
     expect(command.command === "advance" && command.options.skipped).toEqual([
-      "a.ts: rare retry toast <\u200b!-- x -->",
+      "a.ts: rare retry toast",
       "b.ts: dead branch",
     ]);
   });

@@ -686,9 +686,18 @@ describe("advancing a run", () => {
 
   test("writes skipped findings into the state comment's summary, outside the parsed state", () => {
     const fake = createFakePorts({ state: startedState([RUN]) });
-    advanceRun(fake.ports, { ...options, skipped: ["a.ts: rare retry toast, minor"] });
+    advanceRun(fake.ports, {
+      ...options,
+      skipped: ["a.ts:\n rare retry toast <!-- x -->  ", "   "],
+    });
     expect(fake.state()).toEqual({ [RUN]: advancedCursor });
-    expect(fake.repo.comments.at(-1)?.body).toContain("- Skipped (minor): a.ts: rare retry toast");
+    expect(fake.repo.comments.at(-1)?.body).toContain(
+      "\n- Skipped (minor): a.ts: rare retry toast <\u200b!-- x -->\n",
+    );
+    expect(fake.repo.comments.at(-1)?.body.match(/Skipped \(minor\)/g)).toHaveLength(1);
+    expect(buildContext(fake.ports, RUN).skippedFindings).toEqual([
+      "a.ts: rare retry toast <\u200b!-- x -->",
+    ]);
   });
 
   test("records the pull request for the records run and carries it forward", () => {

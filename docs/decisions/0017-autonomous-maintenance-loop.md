@@ -93,13 +93,18 @@ judge value. Every proposal states its impact (who, how often, what it costs) an
 impact class: `core-workflow`, `data-integrity`, `security`, `code-reduction`, or
 `minor`. A `minor` finding is never filed, not even as `agent:proposed`; the scout
 records it as a skipped finding in its state comment so later runs do not
-rediscover it. Findings in one area are bundled into one issue and one pull request.
+rediscover it. Docs, verification-record, and enforcement-ladder findings are filed
+only as `code-reduction` or `security`, and a tooling or loop bug is `core-workflow`
+only when it stops CI or the loop from working. Every finding is proven first; only findings in one area with the same
+concern, kind, impact class, and ambiguity share an issue and a pull request.
 Tests must earn their place: one regression test per root cause, checked by
 reverting the fix, and a reviewer who flags tests that pass without it. Dead code and
-redundant tests are findings of their own, filed as `code-reduction` and net-negative
-in production lines. The desk tracks, without thresholds, the mean net production
-lines per merged agent pull request, the ratio of test lines added to production
-lines added, and the count of skipped findings.
+redundant tests are findings of their own, filed as `code-reduction`, which removes more
+code than it adds (a tests-only cleanup counts) and never adds production lines. The
+desk tracks, without thresholds, the mean net production lines per merged agent pull
+request, the ratio of test lines added to production lines added, and the count of
+skipped findings. Test files, stories, fixtures, and testing helpers count as tests;
+markdown and verification records count as neither.
 
 ## Costs and reasons to reconsider
 

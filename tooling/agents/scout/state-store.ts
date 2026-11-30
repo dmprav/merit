@@ -5,6 +5,7 @@ import {
   readStateHead,
   readStateLinks,
   winningChain,
+  normalizeSkippedLine,
   SKIPPED_LINE_PREFIX,
 } from "./state-comments.ts";
 import { SCOUT_STATE_ISSUE_NUMBER, SCOUT_STATE_ISSUE_TITLE } from "./state-marker.ts";
@@ -197,7 +198,9 @@ export const updateScoutState = <T>(
         state: { ...state, ...cursors },
         summary: [
           `Scout state: ${verb} ${Object.keys(cursors).toSorted().join(", ")}.`,
-          ...skipped.map((line) => `${SKIPPED_LINE_PREFIX}${line}`),
+          ...skipped
+            .map(normalizeSkippedLine)
+            .flatMap((line) => (line ? [`${SKIPPED_LINE_PREFIX}${line}`] : [])),
         ].join("\n"),
       }),
     );

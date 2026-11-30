@@ -135,10 +135,14 @@ describe("code kept measures", () => {
         { path: "a/src/x.test.ts", additions: 30, deletions: 9 },
         { path: "a/tests/y.ts", additions: 5, deletions: 0 },
         { path: "a/e2e/z.ts", additions: 5, deletions: 0 },
+        { path: "a/ui/x.stories.tsx", additions: 2, deletions: 0 },
+        { path: "tooling/testing/helper.ts", additions: 3, deletions: 0 },
+        { path: "a/b.fixtures.ts", additions: 4, deletions: 0 },
+        { path: "docs/guide.md", additions: 50, deletions: 20 },
         { path: "a/tests/browser/w.integration.ts", additions: 1, deletions: 0 },
         { path: "docs/verifications/pr-1.json", additions: 99, deletions: 0 },
       ]),
-    ).toEqual({ productionAdded: 10, productionRemoved: 4, testAdded: 41 });
+    ).toEqual({ productionAdded: 10, productionRemoved: 4, testAdded: 50 });
 
     const lines = (productionAdded: number, productionRemoved: number, testAdded: number) => ({
       lines: { productionAdded, productionRemoved, testAdded },

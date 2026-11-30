@@ -40,7 +40,7 @@ import {
   type PilotPr,
 } from "./queue/desk.ts";
 import { areaForPath, MS_PER_DAY, MS_PER_HOUR } from "./scout/runs.ts";
-import { countSkippedLines } from "./scout/state-comments.ts";
+import { readSkippedLines, readStateLinks, winningChain } from "./scout/state-comments.ts";
 import { SCOUT_STATE_ISSUE_NUMBER } from "./scout/state-marker.ts";
 import { compactReason, extractLatestTrustedRejectionReason } from "./scout/tracked-issues.ts";
 
@@ -1132,25 +1132,26 @@ const readPilotPrs = (
       if (state !== "merged") {
         return base;
       }
-      const changes = client.listPullFileChanges(pr.number);
-      const withLines = changes ? { ...base, lines: countPullLines(changes) } : base;
-      if (kind === "other") {
-        return withLines;
-      }
+      let withLines: PilotPr = base;
       try {
-        return { ...withLines, touches: countTouchesOf(client, pr) };
+        const changes = client.listPullFileChanges(pr.number);
+        withLines = changes ? { ...base, lines: countPullLines(changes) } : base;
+        return kind === "other" ? withLines : { ...withLines, touches: countTouchesOf(client, pr) };
       } catch (error) {
-        return { ...base, error: errorMessage(error) };
+        return { ...withLines, error: errorMessage(error) };
       }
     });
 };
 
 /** Skipped-finding lines in the scout's state comments written since the pilot started. */
-const countSkippedFindings = (client: GitHubRestClient, pilotStartedAt: string): number =>
-  client
-    .listIssueComments(SCOUT_STATE_ISSUE_NUMBER)
-    .filter((comment) => Date.parse(comment.createdAt) >= Date.parse(pilotStartedAt))
-    .reduce((sum, comment) => sum + countSkippedLines(comment.body), 0);
+const countSkippedFindings = (client: GitHubRestClient, pilotStartedAt: string): number => {
+  const comments = client.listIssueComments(SCOUT_STATE_ISSUE_NUMBER);
+  const chain = winningChain(readStateLinks(comments));
+  return readSkippedLines(
+    comments.filter((comment) => Date.parse(comment.createdAt) >= Date.parse(pilotStartedAt)),
+    chain,
+  ).length;
+};
 
 export type DeskReport = Pick<
   Desk,

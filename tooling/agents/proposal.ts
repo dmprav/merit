@@ -86,6 +86,7 @@ const evidenceListSchema = z.preprocess(
   z.tuple([evidenceSchema], evidenceSchema),
 );
 
+/** `code-reduction` removes more code than it adds (tests count) and never adds production lines. */
 export const IMPACT_CLASSES = [
   "core-workflow",
   "data-integrity",
@@ -122,7 +123,7 @@ const baseProposalFields = {
     .enum(IMPACT_CLASSES)
     .refine(
       (impactClass) => impactClass !== "minor",
-      "a minor finding is never filed: list it in the run's skipped findings (`scout.ts advance --skipped`) instead",
+      "a minor finding is never filed: record it with `scout.ts advance --skipped` (scout run) or drop it (follow-up)",
     ),
   evidence: evidenceListSchema,
   change: z.array(singleLine(140)).min(1).max(5),

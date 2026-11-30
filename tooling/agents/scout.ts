@@ -51,13 +51,7 @@ const parseAdvanceArgs = (args: readonly string[]): AdvanceOptions => {
     commitSha: values.commit,
     claim: values.claim,
     ...(values.pr !== undefined ? { prNumber: parseWholeNumber(values.pr, "--pr") } : {}),
-    ...(values.skipped?.length
-      ? {
-          skipped: values.skipped.map((line) =>
-            line.replace(/\s+/g, " ").trim().replaceAll("<!--", "<\u200b!--"),
-          ),
-        }
-      : {}),
+    ...(values.skipped ? { skipped: values.skipped } : {}),
   };
 };
 

@@ -70,13 +70,18 @@ export type DeskItem = {
 /** Lines a pull request adds and removes, split into production and test code. */
 export type PullLines = { productionAdded: number; productionRemoved: number; testAdded: number };
 
-const TEST_PATH_PATTERN = /\.(?:test|spec)\.|\/(?:tests|e2e)\/|\.integration\.ts$/;
+const TEST_PATH_PATTERN =
+  /\.(?:test|spec|stories|fixtures)\.|\/(?:tests|e2e|testing)\/|\.integration\.ts$/;
 
-/** Splits changed files into production and test lines; verification records count as neither. */
+/** Splits changed files into production and test lines; markdown and verification records count as neither. */
 export const countPullLines = (changes: readonly PullFileChange[]): PullLines => {
   const lines: PullLines = { productionAdded: 0, productionRemoved: 0, testAdded: 0 };
   for (const { path, additions, deletions } of changes) {
-    if (path.startsWith("verifications/") || path.includes("/verifications/")) {
+    if (
+      /\.mdx?$/.test(path) ||
+      path.startsWith("verifications/") ||
+      path.includes("/verifications/")
+    ) {
       continue;
     }
     if (TEST_PATH_PATTERN.test(`/${path}`)) {

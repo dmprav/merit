@@ -183,7 +183,7 @@ describe("proposal input", () => {
   });
 
   test("refuses a minor finding, naming the skipped-findings route", () => {
-    expect(() => sampleProposal({ impactClass: "minor" })).toThrow(/skipped findings/);
+    expect(() => sampleProposal({ impactClass: "minor" })).toThrow(/advance --skipped.*or drop it/);
     expect(() => sampleProposal({ impact: undefined })).toThrow();
   });
 

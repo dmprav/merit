@@ -64,7 +64,7 @@ a dirty worktree or an unrelated branch.
 Start the [feature-builder](../../../.claude/agents/feature-builder.md) subagent
 with **only**:
 
-- the failing test's path and the command that runs it, when the issue has an evidence
+- the failing tests' paths and the command that runs it, when the issue has an evidence
   commit (the builder must see it fail, then pass),
 - the issue's brief (the **Implementer brief**, or a maintainer issue's body, plus
   any trusted maintainer steering overrides from step 1.4, its `paths` scope when it
@@ -99,7 +99,7 @@ When the builder finishes, verify before review:
   production change, run the added tests, delete any that still pass, then restore
   the fix; record this revert check in `verifications/<pr-number>.md`. A tests-only
   change names, per added test, the surviving mutation it kills. A `code-reduction`
-  issue must end net-negative in production lines.
+  issue must remove more code than it adds (tests count) and never add production lines.
 - For UI changes, run `vp run ui:verify` with `--story` or `--route` selecting
   both the changed UI and its named precedent (not only the unfiltered default
   curated sweep; see [drive-merit](../drive-merit/SKILL.md)), then inspect
