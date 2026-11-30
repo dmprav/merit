@@ -26,8 +26,12 @@ const python = (code: string) =>
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
   });
 
-const evaluate = async (expression: string) =>
-  JSON.parse((await python(`${load}\nprint(json.dumps(${expression}))`)).stdout);
+const evaluate = async (expression: string) => {
+  const parsed: unknown = JSON.parse(
+    (await python(`${load}\nprint(json.dumps(${expression}))`)).stdout,
+  );
+  return parsed;
+};
 
 const rejects = (expression: string, pattern: RegExp) =>
   assert.rejects(() => python(`${load}\n${expression}`), pattern);
@@ -46,13 +50,18 @@ assert.equal(
   "10.81.0.1",
 );
 assert.equal(
-  await evaluate(`str(release.choose_forwarded_peer(True, None, ${JSON.stringify(observedGateway)}, "10.55.55.2"))`),
+  await evaluate(
+    `str(release.choose_forwarded_peer(True, None, ${JSON.stringify(observedGateway)}, "10.55.55.2"))`,
+  ),
   "10.55.55.128",
 );
 assert.deepEqual(await evaluate('release.parse_forwarded_trust("", "")'), [false, null]);
 assert.deepEqual(await evaluate('release.parse_forwarded_trust("1", "")'), [true, null]);
 await rejects('release.parse_forwarded_trust("yes", "")', /MERIT_DEPLOY_TRUST_FORWARDED_IP/);
-await rejects('release.parse_forwarded_trust("", "10.55.55.128")', /MERIT_DEPLOY_FORWARDED_PEER requires/);
+await rejects(
+  'release.parse_forwarded_trust("", "10.55.55.128")',
+  /MERIT_DEPLOY_FORWARDED_PEER requires/,
+);
 await rejects('release.parse_forwarded_trust("1", "0.0.0.0/0")', /one IPv4 address/);
 await rejects('release.parse_forwarded_trust("1", "10.0.0.0/8")', /one IPv4 address/);
 await rejects('release.parse_forwarded_trust("1", "127.0.0.1")', /loopback/);
@@ -98,7 +107,10 @@ assert.match(trusted, /proxy_set_header X-Forwarded-For \$remote_addr;/);
 assert.equal(trusted.match(/proxy_pass/g)?.length, 2);
 assert.doesNotMatch(trusted, /@slot@|@proxy@|@forwarded_peer@|@real_ip@/);
 const ignored = await rendered(null);
-assert.doesNotMatch(ignored, /set_real_ip_from|real_ip_header|@slot@|@proxy@|@forwarded_peer@|@real_ip@/);
+assert.doesNotMatch(
+  ignored,
+  /set_real_ip_from|real_ip_header|@slot@|@proxy@|@forwarded_peer@|@real_ip@/,
+);
 assert.match(ignored, /proxy_set_header X-Forwarded-For \$remote_addr;/);
 const empty = String(
   await evaluate(
@@ -110,10 +122,13 @@ assert.doesNotMatch(empty, /proxy_pass/);
 assert.match(empty, /set_real_ip_from 10\.55\.55\.128;/);
 
 const docker = async (...args: string[]) => (await run("docker", args)).stdout.trim();
+
 const image = String(await evaluate("release.NGINX"));
 const name = `merit-forward-${randomBytes(3).toString("hex")}`;
 const directory = join(tmpdir(), name);
+
 const octet = () => randomInt(20, 200);
+
 const subnet = `10.${octet()}.${octet()}`;
 const network = `${name}-net`;
 const proxyIp = `${subnet}.2`;
@@ -130,7 +145,7 @@ await mkdir(join(directory, "proxy"), { recursive: true });
 await mkdir(join(directory, "echo"), { recursive: true });
 await writeFile(
   join(directory, "echo/nginx.conf"),
-  "worker_processes 1;\nevents {}\nhttp {\n  server {\n    listen 8080;\n    default_type text/plain;\n    location / { return 200 \"$http_x_forwarded_for\\n\"; }\n  }\n}\n",
+  'worker_processes 1;\nevents {}\nhttp {\n  server {\n    listen 8080;\n    default_type text/plain;\n    location / { return 200 "$http_x_forwarded_for\\n"; }\n  }\n}\n',
 );
 
 const remove = async () => {
@@ -162,10 +177,7 @@ try {
       `str(release.network_gateway(json.loads(${JSON.stringify(await docker("network", "inspect", "--format", "{{json .IPAM.Config}}", network))}), ${JSON.stringify(proxyIp)}))`,
     ),
   );
-  await writeFile(
-    join(directory, "proxy/trusted.conf"),
-    await rendered(gateway),
-  );
+  await writeFile(join(directory, "proxy/trusted.conf"), await rendered(gateway));
   await writeFile(join(directory, "proxy/ignored.conf"), await rendered(null));
   await docker(
     "run",
@@ -180,6 +192,7 @@ try {
     `${directory}/echo/nginx.conf:/etc/nginx/nginx.conf:ro`,
     image,
   );
+
   const startProxy = async (config: string) => {
     await run("docker", ["rm", "-f", `${name}-proxy`]).catch(() => undefined);
     await docker(
@@ -204,7 +217,9 @@ try {
     while (Date.now() <= deadline) {
       try {
         const probe = await request("203.0.113.10");
-        if (probe.status === 200) return;
+        if (probe.status === 200) {
+          return;
+        }
         lastError = `${probe.status} ${probe.body}`;
       } catch (error) {
         lastError = String(error);
@@ -243,7 +258,9 @@ try {
   assert.equal(assistant.status, 200);
   assert.equal((await assistant.text()).trim(), "203.0.113.50");
   assert.equal(
-    (await docker("exec", `${name}-proxy`, "wget", "-qO-", "-T", "3", "http://127.0.0.1:8080/")).trim(),
+    (
+      await docker("exec", `${name}-proxy`, "wget", "-qO-", "-T", "3", "http://127.0.0.1:8080/")
+    ).trim(),
     "127.0.0.1",
   );
 
