@@ -43,7 +43,9 @@ links for workspace navigation.
 Use meaningful parent destinations in the page's breadcrumb trail. The feature
 chooses which context a parent link restores; [breadcrumbs](?path=/docs/components-breadcrumbs--docs)
 own the trail's presentation. Pass the current location through `locationKey` so
-page navigation can move focus to the main landmark.
+page navigation can move focus to the main landmark. The shell's `locationKey` closes the
+navigation drawer and workspace switcher on any location change, including Back and Forward,
+and moves focus to main; the companion panel stays open.
 
 Use `breadcrumbAction` for a personal navigation action, such as pinning the
 current item to the sidebar. It sits beside the trail, outside the navigation

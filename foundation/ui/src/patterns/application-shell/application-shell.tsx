@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -55,15 +56,23 @@ const navigatesAway = (event: MouseEvent) => {
 
 const LocationKeyContext = createContext<string | undefined>(undefined);
 
-/** Runs `close` when the location key changes after mount, such as on browser Back. */
-const useCloseOnLocationChange = (locationKey: string | undefined, close: () => void) => {
-  const previous = useRef(locationKey);
-  useEffect(() => {
-    if (previous.current !== locationKey) {
-      previous.current = locationKey;
-      close();
+/** Navigation owns focus once a closing popup's focus scope has restored its trigger. */
+const focusMainAfterRestore = () =>
+  requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true }));
+
+/** Closes an open popup when the location changes, such as on browser Back or Forward. */
+const useCloseOnLocationChange = (
+  locationKey: string | undefined,
+  open: boolean,
+  setOpen: (open: boolean) => void,
+) => {
+  const closeIfOpen = useEffectEvent(() => {
+    if (open) {
+      setOpen(false);
+      focusMainAfterRestore();
     }
   });
+  useEffect(() => closeIfOpen(), [locationKey]);
 };
 
 const CloseNavigationContext = createContext<() => void>(() => {});
@@ -141,7 +150,7 @@ const MobileHeader = ({
 }) => {
   const [open, setOpen] = useState(false);
   const locationKey = useContext(LocationKeyContext);
-  useCloseOnLocationChange(locationKey, () => setOpen(false));
+  useCloseOnLocationChange(locationKey, open, setOpen);
 
   useEffect(() => {
     if (!compact) {
@@ -152,8 +161,7 @@ const MobileHeader = ({
   const closeAfterLink = (event: MouseEvent) => {
     if (navigatesAway(event)) {
       setOpen(false);
-      // Navigation owns focus after the drawer's focus scope has restored its trigger.
-      requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true }));
+      focusMainAfterRestore();
     }
   };
 
@@ -333,7 +341,7 @@ export const ApplicationContext = ({
   const [open, setOpen] = useState(false);
   const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
   const locationKey = useContext(LocationKeyContext);
-  useCloseOnLocationChange(locationKey, () => setOpen(false));
+  useCloseOnLocationChange(locationKey, open, setOpen);
 
   return children ? (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>

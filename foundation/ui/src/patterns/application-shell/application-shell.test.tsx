@@ -124,7 +124,7 @@ it.each([
     rerender(shellAt("/b"));
 
     expect(screen.queryByRole("dialog", { name })).not.toBeInTheDocument();
-    expect(screen.getByRole("main")).not.toHaveAttribute("aria-hidden");
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
   },
 );
 
