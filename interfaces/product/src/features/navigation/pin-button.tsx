@@ -16,13 +16,19 @@ export const PinButton = ({ target, title }: { target: NavigationTarget; title: 
   const [error, setError] = useState(false);
   const interaction = useRef(0);
   const { kind, id } = target;
-  useEffect(() => {
+  // Clear an earlier record's error before the new record first renders.
+  const [shown, setShown] = useState({ kind, id });
+  if (shown.kind !== kind || shown.id !== id) {
+    setShown({ kind, id });
     setError(false);
-    interaction.current += 1;
-    return () => {
+  }
+  // Leaving the record or unmounting drops a save still pending for it.
+  useEffect(
+    () => () => {
       interaction.current += 1;
-    };
-  }, [kind, id]);
+    },
+    [kind, id],
+  );
   if (!state) {
     return null;
   }
