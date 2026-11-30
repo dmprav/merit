@@ -44,7 +44,7 @@ covers this contract.
 **Card READMEs are generated, so the code is their only source.** Each folder in
 `content/cards/` needs an entry in [cards.json](content/cards.json) that lists the
 exports it documents, the first being the card's summary. For every card the build writes
-`README.md` with the title, the first export's doc comment, each export's doc comment, the
+`README.md` with the title, the first export's doc comment as the summary, each later export's doc comment (the first export lists only its props under Exports), the
 props Merit declares for components (name, type, default and comment; props inherited from
 React Aria or React are left out) and the design tokens the component's CSS modules use,
 grouped by family (the CSS modules the declaring file imports, directly or through the files beside it). MDX pages and story descriptions are not read, so guidance that belongs

@@ -98,7 +98,7 @@ test("reads the Toast card's tokens from its CSS, not from the old hand-written 
   expect(toast).not.toContain("`--control-radius`");
 });
 
-test("titles a card, summarizes it with the first export, and documents every export", () => {
+test("summarizes a card with its first export, whose entry lists only props, and documents the rest", () => {
   const readmes = build(
     { Panel: ["Panel", "PanelKind"] },
     {
@@ -118,8 +118,6 @@ A bordered region. Group related fields.
 ## Exports
 
 ### \`Panel\`
-
-A bordered region. Group related fields.
 
 Props:
 

@@ -170,7 +170,10 @@ const useTabStrip = <Id extends string>({
  * ellipsis, and the shared tooltip shows the full label only when it is cut off; counts stay
  * visible. The selected tab carries an action-colored rule over a subtle rail. The first label's
  * text aligns with the content's left edge: the tab list is outdented by the tab and label padding,
- * so hover fills extend into the gutter while the rail and the selected rule span the text.
+ * so hover fills extend into the gutter while the rail and the selected rule span the text. With
+ * `scrollPanels`, each panel scrolls independently and remembers its scroll position per tab.
+ * Panels bleed to the rail's edges, so outdented content such as table rows stays on the rail's
+ * edges without scrolling sideways.
  */
 export const Tabs = <Id extends string>({
   label,

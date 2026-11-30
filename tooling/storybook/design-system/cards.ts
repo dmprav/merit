@@ -576,10 +576,10 @@ const propLine = (member: Member) => {
 
 type Documented = { name: string; comment: string; props: Member[] };
 
-const exportSection = ({ name, comment, props }: Documented) =>
+const exportSection = ({ name, comment, props }: Documented, isSummary: boolean) =>
   [
     `### \`${name}\``,
-    comment,
+    ...(isSummary ? [] : [comment]),
     ...(props.length === 0 ? [] : [`Props:\n\n${props.map(propLine).join("\n")}`]),
   ].join("\n\n");
 
@@ -587,7 +587,7 @@ const readme = (card: string, documented: Documented[], tokens: string) =>
   [
     `# ${card}`,
     documented[0]?.comment ?? "",
-    `## Exports\n\n${documented.map(exportSection).join("\n\n")}`,
+    `## Exports\n\n${documented.map((entry, index) => exportSection(entry, index === 0)).join("\n\n")}`,
     ...(tokens === "" ? [] : [tokens.trimEnd()]),
   ].join("\n\n") + "\n";
 

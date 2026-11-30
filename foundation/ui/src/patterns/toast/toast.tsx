@@ -16,7 +16,8 @@ import styles from "./toast.module.css";
  * for a failure, plus warning and neutral), `message` (one short sentence, such as "Recommendation
  * saved"), an optional `action` (one follow-up, such as Undo, Retry or Refresh, which also
  * dismisses the toast when pressed) and an optional `onDismiss` called when the person closes it.
- * The icon takes the tone's shared icon.
+ * The icon takes the tone's shared icon. The icon takes the tone's color: success, warning or
+ * danger, and muted for neutral.
  */
 export type ToastMessage = {
   /** The same tones as Notice: success for a completed action, danger for a failure. */

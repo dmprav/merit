@@ -47,6 +47,7 @@ type ButtonProps = Pick<
  * StatusMessage, as a confirmation dialog does. isDisabled removes the button from focus and
  * interaction; do not hang the only explanation of an unavailable action on a disabled button. Pass
  * aria-expanded, aria-pressed, aria-haspopup and aria-controls when the button drives a disclosure,
- * toggle or popup.
+ * toggle or popup. SectionHeader and PanelSection shift a trailing quiet action in their aside so
+ * its text or glyph ends on the content's edge, as alignment="end" does.
  */
 export const Button = (props: ButtonProps) => <ButtonBase {...props} />;
