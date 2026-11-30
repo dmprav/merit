@@ -36,6 +36,14 @@ export const CollectionRecovery = ({
   showsEntries?: boolean;
 }) => {
   const [dismissed, setDismissed] = useState(false);
+  const [wasPending, setWasPending] = useState(isPending);
+  if (isPending !== wasPending) {
+    setWasPending(isPending);
+    // A settled retry is a new attempt: if it failed, raise the toast again.
+    if (!isPending) {
+      setDismissed(false);
+    }
+  }
   useToastWhile(
     showsEntries && !isPending && !dismissed
       ? {
