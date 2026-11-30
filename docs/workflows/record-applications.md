@@ -99,10 +99,12 @@ Managers enter the applicant’s material in sections with headings or original
 questions and response text. Sections can be completed in any order; one section
 can contain the complete submission. Budget details can be included in the text.
 The browser also accepts up to five submitted PDFs per material version, up to
-25 MB each. Choose unencrypted PDFs with at least one page and readable page
-dimensions throughout. A manager can attach them during creation or while editing
-a submission. If the page or metadata report exceeds the 2 MiB inspection limit,
-export a simpler copy and attach it again. The public demo offers a sample proposal, budget, and revised budget.
+25 MB each. Choose static, unencrypted PDFs with at least one page and readable
+page dimensions throughout. JavaScript, automatic actions, launches, form
+submissions, rich media, embedded files, and XFA are rejected. A manager can
+attach them during creation or while editing a submission. If the page report
+exceeds 2 MiB, or the structure report exceeds 8 MiB, export a simpler copy and
+attach it again. The public demo offers a sample proposal, budget, and revised budget.
 Enter the applicant, amount, and answers manually. A PDF is optional and does
 not satisfy the answer requirement for readiness.
 

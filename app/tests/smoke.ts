@@ -29,10 +29,18 @@ assert.equal(landing.status, 200);
 assertHeaders(landing);
 const landingPage = await landing.text();
 assert.ok(landingPage.includes("Bring your grantmaking together."));
-const candidate = landing.headers.get("content-security-policy-report-only");
-if (publicHttps || candidate) {
-  const nonce = candidate?.match(/'nonce-([A-Za-z0-9+/]+=*)'/)?.[1];
-  assert.ok(nonce, "HTTPS HTML needs the report-only script nonce");
+if (publicHttps) {
+  const enforced = landing.headers.get("content-security-policy") ?? "";
+  const nonce = enforced.match(/'nonce-([A-Za-z0-9+/]+=*)'/)?.[1];
+  assert.ok(nonce, "HTTPS HTML needs the enforced script nonce");
+  assert.equal(landing.headers.get("content-security-policy-report-only"), null);
+  assert.ok(enforced.includes("form-action 'self'"));
+  const jitlessAt = landingPage.indexOf("globalThis.__zod_globalConfig={jitless:true}");
+  const moduleAt = landingPage.search(/<script\b[^>]*type="module"/u);
+  assert.ok(
+    jitlessAt >= 0 && (moduleAt === -1 || jitlessAt < moduleAt),
+    "Zod JIT is disabled before modules",
+  );
   const scripts = landingPage.match(/<script\b[^>]*>/gi) ?? [];
   assert.ok(scripts.length > 0, "SSR must emit hydration scripts");
   assert.ok(

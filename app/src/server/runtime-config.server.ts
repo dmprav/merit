@@ -40,6 +40,24 @@ export const readAppOrigin = (request?: Request, env: Environment = processEnvir
   return url.origin;
 };
 
+export const readCspReportUri = (env: Environment = processEnvironment) => {
+  const value = env.MERIT_CSP_REPORT_URI?.trim();
+  if (!value) {
+    return undefined;
+  }
+  const url = URL.parse(value);
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    /["\\\s]/u.test(url.href)
+  ) {
+    throw new Error("MERIT_CSP_REPORT_URI must be an https URL.");
+  }
+  return url.href;
+};
+
 export const readDatabaseUrl = (env: Environment = processEnvironment) => {
   const url =
     env.DATABASE_URL ??
