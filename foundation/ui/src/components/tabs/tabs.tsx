@@ -164,8 +164,7 @@ const useTabStrip = <Id extends string>({
  * counts are included in accessible names. Features decide what is counted. `countWarning` gives
  * the count badge an amber treatment and supplies its hover explanation and the tab's accessible
  * description; keep the underlying status visible in the panel too. Control selection with
- * `selectedKey` and `onSelectionChange`, or start from `defaultSelectedKey`. `scrollPanels` lets
- * each panel scroll independently. Left and Right move between tabs, skipping disabled ones; Tab
+ * `selectedKey` and `onSelectionChange`, or start from `defaultSelectedKey`. Left and Right move between tabs, skipping disabled ones; Tab
  * continues through the scroll controls to the panel. Long labels stay on one line with an
  * ellipsis, and the shared tooltip shows the full label only when it is cut off; counts stay
  * visible. The selected tab carries an action-colored rule over a subtle rail. The first label's

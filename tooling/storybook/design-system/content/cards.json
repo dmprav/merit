@@ -49,7 +49,7 @@
   "EditorLoading": ["EditorLoading", "EditorClose"],
   "FormDialog": ["FormDialog", "Form", "FormActions", "useForm", "useTranslatedSchema"],
   "FormFields": ["FormTextField", "FormMoneyField", "FormDateField", "FormSelect"],
-  "Icon": ["Icon", "toneIcons"],
+  "Icon": ["Icon", "toneIcons", "IconName"],
   "InlineName": ["InlineName"],
   "Judgment": ["Judgment", "JudgmentChoice"],
   "Layout": ["Stack", "Inline", "Reading"],

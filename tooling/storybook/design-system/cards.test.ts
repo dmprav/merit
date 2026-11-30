@@ -98,6 +98,52 @@ test("reads the Toast card's tokens from its CSS, not from the old hand-written 
   expect(toast).not.toContain("`--control-radius`");
 });
 
+test("reads tokens through shared foundations and composed modules", async () => {
+  const readmes = await realReadmes();
+
+  expect(readmes.get("Select")).toContain("`--popover-radius`");
+  expect(readmes.get("SearchPalette")).toContain("`--action-subtle`");
+  expect(readmes.get("Link")).toContain("`--on-action`");
+});
+
+test("takes defaults from the component a wrapper spreads its props into", async () => {
+  expect((await realReadmes()).get("Button")).toContain('(default `"primary"`)');
+});
+
+test("lists an icon set's names, drops Storybook links and leaves no empty entry", async () => {
+  const readmes = await realReadmes();
+
+  expect(readmes.get("Icon")).toContain("Values: `success`, `attention`");
+  expect(readmes.get("ActionMenu")).not.toContain("?path=");
+  expect(readmes.get("Brand")).not.toContain("## Exports");
+  expect(readmes.get("Toast")).not.toContain("### `Toasts`");
+});
+
+test("reads var() usages through composes, ignoring comments", () => {
+  const tokens: TokenFamilies = {
+    ...noTokens,
+    color: { tokens: [{ name: "surface" }, { name: "action" }, { name: "commented" }] },
+  };
+  const readme =
+    build(
+      { Row: ["Row"] },
+      {
+        "index.tsx": `
+          import styles from "./row.module.css";
+          /** A row. */
+          export const Row = () => styles.row;
+        `,
+        "row.module.css":
+          '.row { composes: base from "./base.module.css"; color: var(--surface); /* var(--commented) */ }',
+        "base.module.css": ".base { color: var(--action); }",
+      },
+      { tokens },
+    ).get("Row") ?? "";
+
+  expect(readme).toContain("`--surface`, `--action`");
+  expect(readme).not.toContain("commented");
+});
+
 test("summarizes a card with its first export, whose entry lists only props, and documents the rest", () => {
   const readmes = build(
     { Panel: ["Panel", "PanelKind"] },

@@ -30,7 +30,8 @@ const FormDialogContext = createContext(false);
  * pending dismissal guard: pass the pending state to isDismissDisabled so the close control and
  * Escape are blocked during the same operation the actions block. Keep failed saves open with their
  * input intact. Nested forms do not inherit these conventions. Build the form with useForm and pair
- * its submission with Form and FormActions.
+ * its submission with Form and FormActions. The header close button uses the shared "Close dialog"
+ * label.
  */
 export const FormDialog = ({
   children,

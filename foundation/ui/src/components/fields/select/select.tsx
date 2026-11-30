@@ -53,7 +53,7 @@ export type SelectProps<Id extends string> = Pick<
  * label. Use field-level `description` for guidance on the whole choice, not a repeat of the
  * selected option's description. Control the value with `selectedKey` and `onSelectionChange`, or
  * start from `defaultSelectedKey`; `placeholder` shows when nothing is selected. `actions`, shaped
- * `{ id, label, icon?, onAction }`, are related commands below the options, such as adding a
+ * `{ id, label, icon, onAction }`, are related commands below the options, such as adding a
  * missing choice, in a separate footer. Options use the shared list row: the selected one shows a
  * checkmark and keyboard focus the shared side marker. Long menus scroll, and long selected values
  * truncate in the trigger. isRequired shows a quiet "Required" label and is exposed as the

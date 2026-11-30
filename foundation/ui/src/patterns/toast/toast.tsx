@@ -16,7 +16,7 @@ import styles from "./toast.module.css";
  * for a failure, plus warning and neutral), `message` (one short sentence, such as "Recommendation
  * saved"), an optional `action` (one follow-up, such as Undo, Retry or Refresh, which also
  * dismisses the toast when pressed) and an optional `onDismiss` called when the person closes it.
- * The icon takes the tone's shared icon. The icon takes the tone's color: success, warning or
+ * The icon is the tone's shared icon, in the tone's color: success, warning or
  * danger, and muted for neutral.
  */
 export type ToastMessage = {
@@ -111,11 +111,10 @@ export const useToastWhile = (toast: ToastMessage | null) => {
 };
 
 /**
- * A short notification that reports the outcome of something the person did when the screen does
- * not already show it. Toasts is the page's single toast region, a landmark named Notifications
- * that F6 reaches. Render it once at the document root; it centers over the page content, between
- * the application shell's sidebar and companion panel, and shows up to three toasts at a time.
- * Unmounting it discards its toasts.
+ * The page's single toast region, a landmark named Notifications that F6 reaches. Render it once at
+ * the document root; it centers over the page content, between the application shell's sidebar and
+ * companion panel, and shows up to three toasts at a time. Unmounting it discards its toasts. Show
+ * toasts with showToast.
  */
 export const Toasts = () => {
   // Content mounted beside the region may show a toast before this effect runs, so only unmounting

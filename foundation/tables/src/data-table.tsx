@@ -119,7 +119,8 @@ type DataTableProps<T extends object> = {
   /**
    * Page mode requires columns that fit and ancestors that permit page scrolling;
    * top offsets the header below fixed navigation (default zero). Table mode owns
-   * both scroll axes in a named, focusable region. Stacked layouts disable stickiness.
+   * both scroll axes in a named, focusable region. Stacked layouts disable stickiness. The shapes
+   * are `{ mode: "page", top? }` and `{ mode: "table", maxHeight }`.
    */
   stickyHeader?: StickyHeader;
   /** Keep the previous records during a refresh or recoverable error. */
@@ -152,7 +153,7 @@ type DataTableProps<T extends object> = {
  * replaces the column header buttons. Text aligns with the surrounding content edges: the table is
  * outdented by its cell padding, so the first column starts and the last column ends on the
  * heading's edges while row hover and focus fills extend into the gutter, and row rules stay on the
- * content edges.
+ * content edges. Status and empty messages start on the cell text's edge.
  */
 export const DataTable = <T extends object>({
   data,

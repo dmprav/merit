@@ -29,6 +29,7 @@ type FormTextFieldProps = Omit<
  * restrictions. Give empty or malformed values specific corrective messages in the schema, such as
  * "Enter a title." or "Enter a valid date.", and preserve entries after an unsuccessful save.
  * FormTextField is a string field that supports multiline and rows and still calls your onBlur.
+ * Field parts use space-1 gaps, and Form separates fields by space-2.
  */
 export const FormTextField = ({ field, onBlur, isDisabled, ...props }: FormTextFieldProps) => {
   const { value, meta } = field.state;

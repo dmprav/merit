@@ -7,6 +7,7 @@ import {
   type Expression,
   type ExportNamedDeclaration,
   type Function as FunctionNode,
+  type Node,
   type PropertyKey as AstPropertyKey,
   type Statement,
   type TSInterfaceDeclaration,
@@ -274,12 +275,18 @@ const reflow = (lines: string[]) => {
     .trim();
 };
 
+/** Storybook-relative links do not resolve in the published design system, so keep their text. */
+const withoutStorybookLinks = (text: string) =>
+  text.replaceAll(/\[([^\]]+)\]\(\?path=[^)]*\)/g, "$1");
+
 const commentText = (comment: Comment) =>
-  reflow(
-    comment.value
-      .slice(1)
-      .split("\n")
-      .map((line) => line.replace(/^\s*\* ?/, "").trimEnd()),
+  withoutStorybookLinks(
+    reflow(
+      comment.value
+        .slice(1)
+        .split("\n")
+        .map((line) => line.replace(/^\s*\* ?/, "").trimEnd()),
+    ),
   );
 
 /** The doc comment directly above a node, as markdown text, or null. */
@@ -455,7 +462,7 @@ const bodyLiteral = (node: TSInterfaceDeclaration) =>
     end: node.body.end,
   }) as Extract<TSType, { type: "TSTypeLiteral" }>;
 
-type FunctionLike = Pick<FunctionNode, "params">;
+type FunctionLike = Pick<FunctionNode, "params"> & { body: Node | null };
 
 const functionLike = (expression: Expression | null | undefined): FunctionLike | null => {
   if (!expression) {
@@ -472,6 +479,23 @@ const functionLike = (expression: Expression | null | undefined): FunctionLike |
     );
   }
   return null;
+};
+
+/** The component a wrapper spreads its props into, such as `(props) => <Base {...props} />`. */
+const spreadTarget = (fn: FunctionLike) => {
+  const [param] = fn.params;
+  const body = fn.body;
+  if (param?.type !== "Identifier" || body?.type !== "JSXElement") {
+    return null;
+  }
+  const { name, attributes } = body.openingElement;
+  const spreads = attributes.some(
+    (attribute) =>
+      attribute.type === "JSXSpreadAttribute" &&
+      attribute.argument.type === "Identifier" &&
+      attribute.argument.name === param.name,
+  );
+  return spreads && name.type === "JSXIdentifier" ? name.name : null;
 };
 
 /** The function a PascalCase export declares, which makes it a component. */
@@ -508,7 +532,13 @@ const componentMembers = (lookup: Lookup, declaration: Declaration): Members => 
   if (!fn || !annotation) {
     return new Map();
   }
-  const defaults = defaultValues(declaration.module, fn);
+  const target = spreadTarget(fn);
+  const base = target ? resolveLocal(lookup, declaration.module, target) : null;
+  const baseFn = base && componentFunction(base);
+  const defaults = new Map([
+    ...(base && baseFn ? defaultValues(base.module, baseFn) : []),
+    ...defaultValues(declaration.module, fn),
+  ]);
   return new Map(
     [...typeMembers(lookup, declaration.module, annotation)].map(([name, member]) => [
       name,
@@ -517,9 +547,36 @@ const componentMembers = (lookup: Lookup, declaration: Declaration): Members => 
   );
 };
 
+/** The keys of the object literal a `keyof typeof name` type names, such as an icon set's names. */
+const keyofNames = (lookup: Lookup, { module, node }: Declaration): string[] => {
+  const annotation = node.type === "TSTypeAliasDeclaration" ? node.typeAnnotation : undefined;
+  if (
+    annotation?.type !== "TSTypeOperator" ||
+    annotation.operator !== "keyof" ||
+    annotation.typeAnnotation.type !== "TSTypeQuery" ||
+    annotation.typeAnnotation.exprName.type !== "Identifier"
+  ) {
+    return [];
+  }
+  const source = resolveLocal(lookup, module, annotation.typeAnnotation.exprName.name);
+  const init = source?.node.type === "VariableDeclarator" ? source.node.init : null;
+  const object = init?.type === "TSAsExpression" ? init.expression : init;
+  return object?.type === "ObjectExpression"
+    ? object.properties.flatMap((property) =>
+        property.type === "Property" ? [propertyName(property.key)] : [],
+      )
+    : [];
+};
+
 const cssModuleImport = /\.module\.css$/;
 
-/** The CSS modules a declaring file imports, directly or through the files beside it. */
+const foundationsDirectory = path.join(REPO_ROOT, "foundation/ui/src/foundations");
+
+/** Files beside the declaring file, and the shared foundations, style a component; other packages' components have their own cards. */
+const sharesStyling = (from: string, file: string) =>
+  path.dirname(file) === path.dirname(from) || path.dirname(file) === foundationsDirectory;
+
+/** The CSS modules a declaring file imports, directly or through the files beside it and the shared foundations. */
 const cssModules = (lookup: Lookup, entry: Module, seen = new Set<string>()): string[] => {
   if (seen.has(entry.file)) {
     return [];
@@ -537,7 +594,7 @@ const cssModules = (lookup: Lookup, entry: Module, seen = new Set<string>()): st
       return [path.resolve(path.dirname(entry.file), specifier)];
     }
     const file = resolveSpecifier(entry.file, specifier);
-    return file && path.dirname(file) === path.dirname(entry.file)
+    return file && sharesStyling(entry.file, file)
       ? cssModules(lookup, loadModule(lookup.project, file), seen)
       : [];
   });
@@ -561,12 +618,24 @@ const tokenSection = (used: Set<string>, tokens: TokenFamilies) => {
   return lines.length === 0 ? "" : `## Tokens\n\n${lines.join("\n")}\n`;
 };
 
-const usedProperties = (files: string[]) =>
-  new Set(
-    files.flatMap((file) =>
-      [...readFileSync(file, "utf8").matchAll(/var\(\s*--([\w-]+)/g)].map(([, name = ""]) => name),
-    ),
+/** The custom properties a stylesheet reads, including those of the modules it composes from. */
+const stylesheetProperties = (file: string, seen: Set<string>): string[] => {
+  if (seen.has(file)) {
+    return [];
+  }
+  seen.add(file);
+  const css = readFileSync(file, "utf8").replaceAll(/\/\*[\s\S]*?\*\//g, "");
+  const used = [...css.matchAll(/var\(\s*--([\w-]+)/g)].map(([, name = ""]) => name);
+  const composed = [...css.matchAll(/composes:[^;]*\sfrom\s+["'](\.[^"']+)["']/g)].flatMap(
+    ([, specifier = ""]) => stylesheetProperties(path.resolve(path.dirname(file), specifier), seen),
   );
+  return [...used, ...composed];
+};
+
+const usedProperties = (files: string[]) => {
+  const seen = new Set<string>();
+  return new Set(files.flatMap((file) => stylesheetProperties(file, seen)));
+};
 
 const propLine = (member: Member) => {
   const signature = `\`${member.name}${member.optional ? "?" : ""}: ${member.type}\``;
@@ -574,20 +643,33 @@ const propLine = (member: Member) => {
   return `- ${signature}${fallback}${member.description === "" ? "" : ` — ${member.description}`}`;
 };
 
-type Documented = { name: string; comment: string; props: Member[] };
+type Documented = { name: string; comment: string; props: Member[]; names: string[] };
 
-const exportSection = ({ name, comment, props }: Documented, isSummary: boolean) =>
-  [
-    `### \`${name}\``,
-    ...(isSummary ? [] : [comment]),
-    ...(props.length === 0 ? [] : [`Props:\n\n${props.map(propLine).join("\n")}`]),
-  ].join("\n\n");
+/** An export's entry; the summary export repeats nothing, so it has none without props. */
+const exportSection = ({ name, comment, props, names }: Documented, isSummary: boolean) =>
+  isSummary && props.length === 0 && names.length === 0
+    ? null
+    : [
+        `### \`${name}\``,
+        ...(isSummary ? [] : [comment]),
+        ...(props.length === 0 ? [] : [`Props:\n\n${props.map(propLine).join("\n")}`]),
+        ...(names.length === 0
+          ? []
+          : [`Values: ${names.map((value) => `\`${value}\``).join(", ")}`]),
+      ].join("\n\n");
+
+const exportsSection = (documented: Documented[]) => {
+  const sections = documented
+    .map((entry, index) => exportSection(entry, index === 0))
+    .filter((section) => section !== null);
+  return sections.length === 0 ? [] : [`## Exports\n\n${sections.join("\n\n")}`];
+};
 
 const readme = (card: string, documented: Documented[], tokens: string) =>
   [
     `# ${card}`,
     documented[0]?.comment ?? "",
-    `## Exports\n\n${documented.map((entry, index) => exportSection(entry, index === 0)).join("\n\n")}`,
+    ...exportsSection(documented),
     ...(tokens === "" ? [] : [tokens.trimEnd()]),
   ].join("\n\n") + "\n";
 
@@ -643,6 +725,7 @@ export const buildCardReadmes = ({
         name,
         comment,
         props: [...componentMembers(lookup, declaration).values()],
+        names: keyofNames(lookup, declaration),
       });
       files.push(...cssModules(lookup, declaration.module));
     }

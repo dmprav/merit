@@ -358,7 +358,7 @@ const PaletteFooter = ({
  * A search box near the top of the page with no visible title bar. `title` names the dialog for
  * assistive technology, and a small close control floats over the end of the first row. Outside
  * presses dismiss it unless `isDismissable` is false. On viewports up to 600px wide the box fills
- * the screen. `title` names the dialog and `closeLabel` the floating close control.
+ * the screen. `closeLabel` names the floating close control.
  */
 export const SearchPaletteDialog = ({
   title,

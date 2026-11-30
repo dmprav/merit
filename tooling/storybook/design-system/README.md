@@ -47,11 +47,11 @@ exports it documents, the first being the card's summary. For every card the bui
 `README.md` with the title, the first export's doc comment as the summary, each later export's doc comment (the first export lists only its props under Exports), the
 props Merit declares for components (name, type, default and comment; props inherited from
 React Aria or React are left out) and the design tokens the component's CSS modules use,
-grouped by family (the CSS modules the declaring file imports, directly or through the files beside it). MDX pages and story descriptions are not read, so guidance that belongs
+grouped by family (the CSS modules the declaring file imports, directly or through the files beside it and the shared `foundations`, plus any module they `composes` from). Storybook-relative links in comments render as their text. MDX pages and story descriptions are not read, so guidance that belongs
 on the card goes in the doc comment, written as rules, one per sentence. The build fails,
 naming the card and export, when an export has no doc comment, is missing from the three
 entry points, or a card folder and its entry disagree. `vp run test:design-system`
-covers this contract. Props need no comments to pass: an undocumented prop is listed
+covers this contract. Defaults come from the props destructuring, and from the component a wrapper spreads its props into when it is a direct `(props) => <Base {...props} />`. Props need no comments to pass: an undocumented prop is listed
 without a description.
 
 **Previews, the Cover and the brand book are authored.** Each card's `preview.html` mounts

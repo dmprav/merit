@@ -85,6 +85,7 @@ const icons = {
   filter: ListFilter,
 } as const;
 
+/** Every name an Icon accepts. Names say what the glyph draws, never a Merit concept. */
 export type IconName = keyof typeof icons;
 
 /**

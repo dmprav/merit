@@ -24,7 +24,9 @@ import styles from "./calendar.module.css";
  * valid dates) and `onChange`, which receives a valid date string on selection. Arrow-key
  * navigation alone moves focus but does not choose a date. Days and month navigation outside the
  * permitted range are disabled. isDisabled greys the grid and month navigation. At enlarged text
- * sizes the day grid can scroll horizontally while month navigation stays visible.
+ * sizes the day grid can scroll horizontally while month navigation stays visible. A filled
+ * action-colored day is selected, a dot marks today, and an underline with an inset marker
+ * identifies keyboard focus.
  */
 export const Calendar = ({
   value,
