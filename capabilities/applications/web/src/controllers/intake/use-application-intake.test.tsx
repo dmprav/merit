@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { expect, it, vi } from "vite-plus/test";
 
+import { intakeContent } from "@merit/applications/domain";
 import { makeApplication } from "@merit/applications/testing/fixtures";
 import { createQueryClient } from "@merit/query";
 
@@ -170,4 +171,97 @@ it("rechecks the original draft after a racing write and retries only once", asy
   });
   expect(save.mock.calls.map(([, revision]) => revision)).toEqual([1, 2]);
   expect(result.current.saved).toBe(0);
+});
+
+const readyApplication = makeApplication({ intakeStatus: "ready" });
+const retainedWorking = {
+  kind: "revision" as const,
+  reason: "",
+  content: intakeContent(readyApplication),
+};
+
+const renderReadyIntake = () => {
+  const data: IntakeData = {
+    draftKey: "application",
+    workspaceSlug: "alder",
+    publicId: readyApplication.id,
+    state: { revision: 1, history: [], workingRevision: retainedWorking, workingRevisionStart: 1 },
+    save: vi.fn<IntakeData["save"]>(),
+    refresh: vi.fn().mockResolvedValue(undefined),
+    refreshCurrent: vi.fn().mockResolvedValue(undefined),
+  };
+  const client = createQueryClient();
+  return renderHook(
+    ({ state }) =>
+      useApplicationIntake({
+        activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
+        application: readyApplication,
+        data: { ...data, state },
+        onDeleted: vi.fn(),
+      }),
+    {
+      initialProps: { state: data.state },
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <GrantmakingMessagesProvider>
+            <GrantmakingDrafts>{children}</GrantmakingDrafts>
+          </GrantmakingMessagesProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+};
+
+it("keeps a closed revision draft reachable after the revision is recorded elsewhere", () => {
+  const { result, rerender } = renderReadyIntake();
+
+  act(() => result.current.open("metadata"));
+  const draft = result.current.editor.draft;
+  if (draft?.section !== "metadata") {
+    throw new Error("Expected a metadata draft.");
+  }
+  act(() =>
+    result.current.editor.updateDraft({
+      ...draft,
+      value: { ...draft.value, applicant: "Changed applicant" },
+    }),
+  );
+  act(() => result.current.close());
+  expect(result.current.unsavedContent).toBe(true);
+
+  // A colleague records the working revision: no working revision remains.
+  rerender({ state: { revision: 2, history: [], workingRevision: null } });
+
+  // The retained-draft notice renders only inside an open editor, so the author needs a way back.
+  expect(result.current.canOpen("metadata")).toBe(true);
+  expect(result.current.canOpen("content")).toBe(false);
+});
+
+it("keeps a closed applicant-submission draft reachable after the revision is recorded elsewhere", () => {
+  const { result, rerender } = renderReadyIntake();
+
+  act(() => result.current.open("content"));
+  const draft = result.current.editor.draft;
+  if (draft?.section !== "content") {
+    throw new Error("Expected a content draft.");
+  }
+  act(() =>
+    result.current.editor.updateDraft({
+      ...draft,
+      value: {
+        ...draft.value,
+        answers: [
+          ...draft.value.answers,
+          { questionId: crypto.randomUUID(), question: "Added", response: "Changed response" },
+        ],
+      },
+    }),
+  );
+  act(() => result.current.close());
+  expect(result.current.unsavedContent).toBe(true);
+
+  rerender({ state: { revision: 2, history: [], workingRevision: null } });
+
+  expect(result.current.canOpen("content")).toBe(true);
+  expect(result.current.canOpen("metadata")).toBe(false);
 });
