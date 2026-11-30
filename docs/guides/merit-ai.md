@@ -76,7 +76,10 @@ limit. The request carries only the entered fields (title, applicant, requested 
 period, submitted date and answers) and the criteria; attached PDFs and their filenames are
 not sent, so a review never reads or cites them. The business package validates the reply with Zod, and every cited quote
 must appear in the field it names, before anything is saved. Any provider error,
-timeout, malformed reply or unverifiable citation saves nothing.
+timeout, malformed reply or unverifiable citation saves nothing. A failed provider request
+or unparseable reply, but not a run a manager stopped, is also reported as the
+`aiReview.request` diagnostic with only the provider name and error type, never the
+application, prompt, reply or key.
 
 The request asks for at most 16,384 completion tokens (`max_completion_tokens`, about
 65,000 characters), so besides the per-list limits (20 items per list, 10 citations
