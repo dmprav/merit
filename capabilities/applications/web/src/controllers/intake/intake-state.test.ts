@@ -299,6 +299,17 @@ it("offers revision actions according to the submission lifecycle", () => {
   ]);
 });
 
+it("keeps a closed title draft reachable once no working revision remains", () => {
+  const submitted = makeApplication({ intakeStatus: "ready" });
+
+  expect(intakeMenuActions(submitted, null, true, noUsage)).toEqual([
+    "start_revision",
+    "title",
+    "correct",
+    "withdraw",
+  ]);
+});
+
 it("hides deletion once the application has a committee decision", () => {
   const preparing = makeApplication();
 

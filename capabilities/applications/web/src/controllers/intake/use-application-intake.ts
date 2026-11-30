@@ -93,7 +93,7 @@ export const useApplicationIntake = ({
     withdrawn: isWithdrawn(application),
     outstandingReviews: activity.outstandingReviews,
     hasCommitment: decisions.hasCommitment,
-    metadataEditing: intakeMetadataEditing(application, data, editing.section),
+    metadataEditing: intakeMetadataEditing(application, data, editing.section, editing.changed),
     workingRevision: intake.workingRevision,
     canStartRevision: canStartIntakeRevision(application, intake.workingRevision),
     missingFields: missingIntakeFields(intakeContent(application)),
@@ -141,11 +141,17 @@ const intakeMetadataEditing = (
   application: IntakeApplication,
   data: IntakeData,
   section: IntakeSection | null,
+  changed: (target: IntakeSection) => boolean,
 ) => {
   if (isWithdrawn(application)) {
     return { kind: "read" } as const;
   }
-  if (canEditIntakeContent(application, data.state.workingRevision) || section === "metadata") {
+  // A changed metadata draft keeps its editor pencil so the retained-draft notice stays reachable.
+  if (
+    canEditIntakeContent(application, data.state.workingRevision) ||
+    section === "metadata" ||
+    changed("metadata")
+  ) {
     return { kind: "intake" } as const;
   }
   return data.selectContact

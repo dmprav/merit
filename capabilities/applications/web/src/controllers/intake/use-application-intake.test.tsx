@@ -233,5 +233,6 @@ it("keeps a closed revision draft reachable after the revision is recorded elsew
   rerender({ state: { revision: 2, history: [], workingRevision: null } });
 
   // The retained-draft notice renders only inside an open editor, so the author needs a way back.
-  expect(result.current.unsavedContent && !result.current.canOpen("metadata")).toBe(false);
+  expect(result.current.canOpen("metadata")).toBe(true);
+  expect(result.current.canOpen("content")).toBe(false);
 });

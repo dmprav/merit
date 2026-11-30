@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode, type SetStateAction } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -71,6 +71,7 @@ const show = (
     publicId: application.id,
     state: { revision, history: [], workingRevision: null },
     save: vi.fn().mockResolvedValue({ status: "unavailable" }),
+    selectContact: vi.fn(),
     refresh: vi.fn(),
     refreshCurrent: vi.fn(),
   };
@@ -176,7 +177,9 @@ it("reaches the retained-draft notice from the pencil after the working revision
   recover();
   expect(screen.getByText("Unsaved edits")).toBeVisible();
   // Sections without a changed draft stay closed outside preparation or a working revision.
-  expect(screen.queryByRole("button", { name: "Edit summary" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Edit applicant submission" }),
+  ).not.toBeInTheDocument();
   await user.click(
     await screen.findByRole("button", { name: "Continue editing application details" }),
   );
@@ -188,6 +191,33 @@ it("reaches the retained-draft notice from the pencil after the working revision
   expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Continue editing application details" }),
+  ).not.toBeInTheDocument();
+  // The trigger is gone, so focus lands on the title rather than dropping to the page.
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: /Saved application/ }).querySelector("span"),
+    ).toHaveFocus(),
+  );
+});
+
+it("reaches a closed title draft from the menu after the working revision is gone", async () => {
+  const user = userEvent.setup();
+  const ready = makeApplication({ title: "Saved application", intakeStatus: "ready" });
+  const titleDraft = {
+    ...newIntakeDraft("title", intakeSnapshot(ready, null), 1),
+    value: { title: "Unfinished application title" },
+  };
+  const { recover } = show(2, titleDraft, ready);
+  recover();
+  expect(await screen.findByText("Unsaved edits")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Continue correcting application title" }));
+  expect(
+    screen.getByRole("region", { name: "Working revision no longer available" }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Discard draft" }));
+  expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "Working revision no longer available" }),
   ).not.toBeInTheDocument();
 });
 
