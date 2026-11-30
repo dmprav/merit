@@ -156,16 +156,21 @@ const useTabStrip = <Id extends string>({
 };
 
 /**
- * Switch between sibling sections of one page while keeping the page's context in view.
- *
- * Tabs keep their supplied order. Supply an optional numeric count separately from the label; zero
- * is shown, and counts are included in accessible names. Features decide what is counted. A
- * countWarning gives the badge an amber treatment and supplies its hover explanation and the tab's
- * accessible description; keep the underlying status visible in the panel too. When the row
- * overflows, scroll controls reveal neighboring tabs without selecting them. Left/Right moves
- * between tabs; Tab continues through the scroll controls to the panel. The first label's text
- * aligns with the content edge, with hover fills reaching into the gutter. Long labels stay on one
- * line with an ellipsis and a tooltip, and each count stays visible.
+ * Switch between sibling sections of one page while keeping the page's context in view. Supply
+ * `label`, the tab list's accessible name, and `items`: `{ id, label, content, count?,
+ * countWarning?, isDisabled? }`. Tabs keep their supplied order. Supply `scrollBackwardLabel` and
+ * `scrollForwardLabel`: when the row overflows, these scroll controls reveal neighboring tabs
+ * without selecting them. `count` is a number kept separate from the label; zero is shown, and
+ * counts are included in accessible names. Features decide what is counted. `countWarning` gives
+ * the count badge an amber treatment and supplies its hover explanation and the tab's accessible
+ * description; keep the underlying status visible in the panel too. Control selection with
+ * `selectedKey` and `onSelectionChange`, or start from `defaultSelectedKey`. `scrollPanels` lets
+ * each panel scroll independently. Left and Right move between tabs, skipping disabled ones; Tab
+ * continues through the scroll controls to the panel. Long labels stay on one line with an
+ * ellipsis, and the shared tooltip shows the full label only when it is cut off; counts stay
+ * visible. The selected tab carries an action-colored rule over a subtle rail. The first label's
+ * text aligns with the content's left edge: the tab list is outdented by the tab and label padding,
+ * so hover fills extend into the gutter while the rail and the selected rule span the text.
  */
 export const Tabs = <Id extends string>({
   label,

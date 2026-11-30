@@ -11,6 +11,13 @@ import { ButtonBase } from "../../components/button/button-base";
 import { IconBase, toneIcons } from "../../components/icon/icon-base";
 import styles from "./toast.module.css";
 
+/**
+ * What showToast shows: `tone` (the same tones as Notice: success for a completed action, danger
+ * for a failure, plus warning and neutral), `message` (one short sentence, such as "Recommendation
+ * saved"), an optional `action` (one follow-up, such as Undo, Retry or Refresh, which also
+ * dismisses the toast when pressed) and an optional `onDismiss` called when the person closes it.
+ * The icon takes the tone's shared icon.
+ */
 export type ToastMessage = {
   /** The same tones as Notice: success for a completed action, danger for a failure. */
   tone: "neutral" | "success" | "warning" | "danger";
@@ -25,10 +32,11 @@ export type ToastMessage = {
 const queue = new ToastQueue<ToastMessage>({ maxVisibleToasts: 3 });
 
 /**
- * Report the outcome of something the person did when the screen does not already show it.
- * A plain success disappears after four seconds; a toast with an action, or any other tone,
- * stays until the person dismisses it or acts, so nobody has to catch a recovery in time. Keep
- * failures of open input beside that input instead, and a page that cannot load in its place.
+ * Report the outcome of something the person did when the screen does not already show it. A plain
+ * success disappears after four seconds; a toast with an action, or any other tone, stays until the
+ * person dismisses it or acts, so nobody has to catch a recovery in time. Keep failures of open
+ * input beside that input instead, and a page that cannot load in its place. Call showToast({ tone,
+ * message, action?, onDismiss? }); see ToastMessage.
  */
 export const showToast = (toast: ToastMessage) =>
   queue.add(toast, {
@@ -39,7 +47,8 @@ export const showToast = (toast: ToastMessage) =>
  * Show a toast each time a controller reports a new event, such as a save counter, so the
  * controller stays free of presentation. Each event replaces the previous event's toast, so an
  * earlier Undo cannot outlive a later save. The event present at mount is not shown again, and a
- * null toast only clears the previous one. Actionable toasts leave with their owner.
+ * null toast only clears the previous one. Actionable toasts leave with their owner. Call it as
+ * useEventToast(eventId, toast).
  */
 export const useEventToast = (eventId: string | number, toast: ToastMessage | null) => {
   const shown = useRef(eventId);
@@ -70,6 +79,7 @@ export const useEventToast = (eventId: string | number, toast: ToastMessage | nu
  * Keep a toast up while a condition lasts, such as a failed refresh with its Refresh action. It
  * appears when the toast becomes non-null and leaves when it becomes null again or its owner
  * unmounts; the person can also dismiss it. Content changes while it is shown do not replace it.
+ * Call it as useToastWhile(toast).
  */
 export const useToastWhile = (toast: ToastMessage | null) => {
   const active = toast !== null;
@@ -100,8 +110,10 @@ export const useToastWhile = (toast: ToastMessage | null) => {
 };
 
 /**
- * The page's single toast region, a landmark named Notifications that F6 reaches. Render it once
- * at the document root; it centers over the page content, between the application shell's sidebar and companion panel.
+ * A short notification that reports the outcome of something the person did when the screen does
+ * not already show it. Toasts is the page's single toast region, a landmark named Notifications
+ * that F6 reaches. Render it once at the document root; it centers over the page content, between
+ * the application shell's sidebar and companion panel, and shows up to three toasts at a time.
  * Unmounting it discards its toasts.
  */
 export const Toasts = () => {

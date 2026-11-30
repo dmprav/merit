@@ -14,7 +14,20 @@ type MoneyFieldProps = Omit<
   precisionMessage: string;
 };
 
-/** Rejects invalid input without rounding; restored invalid values remain editable and exact. */
+/**
+ * A controlled text field for decimal money amounts that rejects invalid input without rounding;
+ * restored invalid values remain editable and exact. Use it for amounts such as a proposed
+ * allocation, and FormMoneyField from @merit/forms with a shared form. Supply `value` as decimal
+ * text and `onChange`. It accepts decimal commas and grouped paste with a decimal point, and
+ * normalizes accepted values on blur. Supply `precisionMessage`, localized feedback announced
+ * beside the input when typing is rejected for excess precision. Supply the currency through
+ * prefix, such as `{ text: "€", label: "Euros" }`; the prefix is announced but never part of the
+ * value. Restored invalid values, such as 123.456, stay exact and editable until corrected; pair
+ * them with isInvalid and errorMessage. The feature keeps responsibility for required amounts,
+ * allowed funding positions, and save validation. It accepts the other TextField props, such as
+ * label, description, isRequired, isReadOnly, isDisabled, isLabelHidden and onBlur, except
+ * defaultValue, inputMode, multiline, and rows. It shares TextField's look.
+ */
 export const MoneyField = ({
   value,
   onChange,

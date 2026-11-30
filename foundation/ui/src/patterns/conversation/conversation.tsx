@@ -11,7 +11,9 @@ import { useFollowEnd } from "./use-follow-end";
  * The thread of an assistant conversation, in the order the messages were sent. It is a labelled
  * log that stays silent while text streams in: announce each finished answer with StatusMessage
  * instead of reading every word. In a scrolling container it stays scrolled to its end while the
- * person reads the end, and leaves the scroll where they put it once they scroll up.
+ * person reads the end, and leaves the scroll where they put it once they scroll up. Wrap turns in
+ * Conversation with a descriptive `label`, and change `followKey` whenever the person asks a new
+ * question so the thread follows its end again.
  */
 export const Conversation = ({
   label,
@@ -58,7 +60,11 @@ export const ConversationMessage = ({
   </li>
 );
 
-/** One command in a message's actions: an icon named by its label, which a tooltip also shows. */
+/**
+ * One command in a message's actions: an icon named by its label, which a tooltip also shows. Place
+ * these quiet follow-up commands in a message's `actions`; they stay visible on the latest message
+ * and appear on hover or focus for earlier turns.
+ */
 export const ConversationAction = ({
   icon,
   label,

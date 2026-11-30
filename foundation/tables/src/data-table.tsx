@@ -122,8 +122,10 @@ type DataTableProps<T extends object> = {
    * both scroll axes in a named, focusable region. Stacked layouts disable stickiness.
    */
   stickyHeader?: StickyHeader;
+  /** Keep the previous records during a refresh or recoverable error. */
   data: readonly T[];
   columns: readonly TableColumn<T>[];
+  /** A stable, unique ID for each record. */
   getRowId: (row: T) => string;
   label: string;
   emptyMessage: string;
@@ -132,15 +134,25 @@ type DataTableProps<T extends object> = {
 };
 
 /**
- * Renders records with stable, unique row IDs. Local sorting expects a complete collection;
- * use sorting.manual for a page already ordered by its server.
- * Supply sorting to enable controlled single-column ordering. Missing values sort
- * last in either direction; clearing sorting restores source order without mutation.
- * A selection for an absent or display-only column uses source order until valid again.
- * State messages are informational; callers own loading, recovery and toolbar
- * actions. Keep data during refresh or recoverable errors. Use emptyMessage for
- * both an empty collection and no matching results. Mark at most one column as
- * primary and render a real link in its cell to preserve native navigation.
+ * A labelled table of records with stable row IDs, optional controlled single-column sorting, and
+ * informational loading, error and empty states. Use it for collections people scan and compare by
+ * column; give every record a stable, unique ID through `getRowId` and name the table with `label`.
+ * Supply `columns` as flat TableColumn objects: a unique `id`, a text `header` and `cell(record)`.
+ * Mark at most one column primary and render a real link in its cell to preserve native navigation;
+ * rows themselves are not clickable. Local sorting expects a complete collection; use
+ * sorting.manual for a page already ordered by its server. Supply `sorting` to enable controlled
+ * single-column ordering. Missing values sort last in either direction; clearing sorting restores
+ * source order without mutation. A selection for an absent or display-only column uses source order
+ * until valid again. Pass `state` for informational status above the table: loading sets aria-busy
+ * and an error announces as an alert, and a state without a message shows nothing, for when the
+ * surrounding toolbar presents the status. Callers own loading, recovery and toolbar actions. Keep
+ * data during a refresh or a recoverable error so people keep their place. Use `emptyMessage` for
+ * both an empty collection and no matching results, worded for the case, such as "No projects yet."
+ * or "No matching projects.". On narrow containers rows stack into labelled cards and a sort select
+ * replaces the column header buttons. Text aligns with the surrounding content edges: the table is
+ * outdented by its cell padding, so the first column starts and the last column ends on the
+ * heading's edges while row hover and focus fills extend into the gutter, and row rules stay on the
+ * content edges.
  */
 export const DataTable = <T extends object>({
   data,

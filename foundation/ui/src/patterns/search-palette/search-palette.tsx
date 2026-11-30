@@ -29,6 +29,12 @@ import styles from "./search-palette.module.css";
 /** The row's DOM props, for the router's link component to render as the real link. */
 export type SearchPaletteLinkProps = ComponentProps<"a"> & { href: string };
 
+/**
+ * One row of results: `id`, `textValue` (the row as plain text), `title`, and optional `detail`,
+ * `label` and `icon`. A row is either a navigation link, with `href` and `renderLink` (the router's
+ * link component), or a command with `onAction`. Mark an item availableWhileBusy when it answers
+ * the current input even while other results are loading.
+ */
 export type SearchPaletteItem = {
   id: string;
   /** The row as plain text, for assistive technology. */
@@ -46,6 +52,10 @@ export type SearchPaletteItem = {
   | { href?: never; renderLink?: never; onAction: () => void }
 );
 
+/**
+ * A group of rows with an `id`, its `items` and an optional `heading` with a `note`, such as
+ * "Showing 3 of 43 applications. Type more to narrow.". A group without a heading has no note.
+ */
 export type SearchPaletteGroup = {
   id: string;
   items: readonly SearchPaletteItem[];
@@ -258,10 +268,18 @@ const usePaletteRoot = ({
 };
 
 /**
- * A search field above links and actions, optionally grouped. The field keeps focus. The top
- * match is highlighted when settled results arrive, Up and Down move the highlight through every
- * row across groups, and Enter opens the highlighted row. Navigation rows are real links, so the browser
- * handles modifier and middle clicks.
+ * A search field above links and actions, optionally grouped, for jumping to funding rounds,
+ * applications and other workspace records. The field keeps focus. The top match is highlighted
+ * when settled results arrive, Up and Down move the highlight through every row across groups, and
+ * Enter opens the highlighted row. Navigation rows are real links, so the browser handles modifier
+ * and middle clicks. Supply `label`, `resultsLabel`, `value`, `onValueChange`, `groups`,
+ * `announcement` and `announcementId`. `announcement` is spoken politely through StatusMessage;
+ * change `announcementId` so repeated text counts as new. `busy` keeps previous rows visible but
+ * disabled while results are replaced, except items marked availableWhileBusy. `message` replaces
+ * the results with guidance, an empty result or a failure; `feedback` shows recovery or truncation
+ * alongside usable results; `keyboardHelp` labels the arrow, Enter and Esc hints in the footer.
+ * `onOpen` reports a row opened in this tab; `onEscape` dismisses even with text in the field. Host
+ * it in SearchPaletteDialog.
  */
 export const SearchPalette = ({
   label,
@@ -337,10 +355,10 @@ const PaletteFooter = ({
   );
 
 /**
- * A search box near the top of the page with no visible title bar. `title` names the
- * dialog for assistive technology, and a small close control floats over the end of the
- * first row. Outside presses dismiss it unless `isDismissable` is false. On viewports up
- * to 600px wide the box fills the screen.
+ * A search box near the top of the page with no visible title bar. `title` names the dialog for
+ * assistive technology, and a small close control floats over the end of the first row. Outside
+ * presses dismiss it unless `isDismissable` is false. On viewports up to 600px wide the box fills
+ * the screen. `title` names the dialog and `closeLabel` the floating close control.
  */
 export const SearchPaletteDialog = ({
   title,

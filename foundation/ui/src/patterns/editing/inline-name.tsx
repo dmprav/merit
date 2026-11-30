@@ -25,8 +25,22 @@ type InlineNameProps = {
 };
 
 /**
- * A heading-sized editor that takes exactly the box of the name it replaces. Enter or leaving the
- * field saves; Escape reverts. An unchanged or empty name reverts without saving.
+ * A heading-sized editor for renaming a record in place, such as a funding round's title. Use it
+ * for a short name; use DateChoice for a calendar date and PropertyButton for other single
+ * properties. At rest it is a quiet button showing `value` with a pencil cue; its accessible name
+ * is the value and `label` describes the action, such as "Rename round". Editing shows a text field
+ * of at most 200 characters that takes exactly the box of the name it replaces, with the same font,
+ * line height and text position, so nothing around it moves. A long name wraps in both modes and is
+ * never truncated. There are no Save or Cancel buttons: this single-field rename is the one
+ * exception to explicit save and close controls. Enter or leaving the field saves; Escape reverts.
+ * Enter and Escape keep or return focus to the name, while leaving the field leaves focus where the
+ * person put it. An unchanged or empty name reverts without saving. A trailing slot shows the
+ * pencil, a spinner while the save is pending (the field stays focused but read-only) or while the
+ * editor prepares, and a failure glyph when the save fails. Supply `onSave(value)` returning a
+ * promise of null on success or an error message; a thrown error shows `errorMessage`. The error is
+ * an alert caption below the field that overlays the content instead of pushing it down; the draft
+ * and focus stay for another try. Set isPreparing while a draft is restored, and isDisabled when
+ * renaming is unavailable. Place it as a PageHeader `title` so it takes heading size.
  */
 export const InlineName = ({
   value,

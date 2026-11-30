@@ -21,8 +21,14 @@ export type ConflictLatestPreview = {
 };
 
 /**
- * Explains a save or basis conflict above an editable form while keeping
- * any saved-content preview outside the warning notice container.
+ * Warning notice that explains a save or basis conflict above an editable form, when the record
+ * changed while someone was editing or the material their draft depends on changed. Supply `title`
+ * and `message`, plus optional `attribution` naming who changed it and when. Offer the resolutions
+ * as `keepMine` and `useSaved`, each `{ label, onPress }`, with specific labels such as "Save my
+ * changes over latest" and "Discard & load latest"; set isDisabled while a resolution is in
+ * progress. Pass `latest` (`{ toggleLabel, hideLabel, heading?, children }`) to let people view the
+ * latest saved content; it opens outside the warning notice, in its own panel. The banner announces
+ * as an alert with the warning tone, and its buttons sit in the notice's actions.
  */
 export const ConflictBanner = ({
   title,
@@ -133,6 +139,7 @@ const ConflictActions = ({
 /**
  * Under a field whose draft differs from the latest saved version: the saved value, so the person
  * compares it where they edit instead of in a separate panel. Place it after the field's control.
+ * Supply `label` (for example "Now saved as") and the saved value as `children`.
  */
 export const SavedValue = ({ label, children }: { label: string; children: ReactNode }) => (
   <p className={styles.savedValue}>
@@ -190,8 +197,13 @@ const useRetainedDraftLabels = (labels: {
 };
 
 /**
- * Preserves unsaved writing when an editor can no longer save (access lost,
- * record deleted, or withdrawn) so the author can copy it out or discard it.
+ * Preserves unsaved writing when an editor can no longer save (access lost, record deleted, or
+ * withdrawn) so the author can copy it out or discard it. Supply `title`, `message` and
+ * `textToCopy`, and render the retained writing as `children` below the notice. Copy uses the
+ * clipboard and confirms with a success or danger toast. The copy, copying, copied, copy-failed and
+ * discard labels default to shared messages; override them with copyLabel, copyingLabel,
+ * copiedLabel, copyFailedLabel and discardLabel. Pass `onDiscard` to offer discarding the draft;
+ * omit it to offer only Copy. isDisabled blocks both actions.
  */
 export const RetainedDraftNotice = ({
   title,

@@ -41,10 +41,15 @@ const useWorkspace = () => {
 };
 
 /**
- * Frames sustained work beside reference material. Place it in a contained
- * `ApplicationPage`: on desktop the header stays put and each pane scrolls on its own;
- * narrow screens stack the panes with links between them. Supply a `ReferencePane`
- * and a `WorkPane`, or a `WorkPane` alone when no reference material is available.
+ * A frame for sustained work beside reference material, such as assessing an application or
+ * drafting a recommendation, so the reference stays readable while the work stays in reach. Place
+ * it in a contained ApplicationPage: on desktop the header stays put and each pane scrolls on its
+ * own; narrow and short screens stack the panes in reading order with links between them. Supply a
+ * ReferencePane and a WorkPane, or a WorkPane alone when no reference material is available; it
+ * then uses the full width. Reserve dialogs for short actions. Both panes use the dialog frame's
+ * anatomy: a header bar, one scrolling body, and a footer. The bars share one height so their rules
+ * line up across the split, both bodies start at the same distance below them, and pane headers
+ * keep their rule at rest while footers show an edge only while content continues below.
  */
 export const ReferenceWorkspace = ({
   header,
@@ -53,7 +58,10 @@ export const ReferenceWorkspace = ({
   after,
   children,
 }: {
-  /** Usually a compact `PageHeader`; it is inset to align with the panes. */
+  /**
+   * Usually a compact PageHeader with the facts people need while working; it is inset to align
+   * with the panes. Put occasional, consequential actions in its "More actions" menu.
+   */
   header?: ReactNode;
   /** Names the link from the top of stacked panes to the work pane. */
   toWorkLabel?: string;
@@ -81,7 +89,11 @@ export const ReferenceWorkspace = ({
   );
 };
 
-/** The reading side. The scroll viewport is keyboard-focusable and named by `label`. */
+/**
+ * The reading side. The scroll viewport is keyboard-focusable and named by `label`. `label` is the
+ * header's title when there is no `toolbar`; do not repeat it as a heading in the content.
+ * `viewportRef` receives the scroll viewport.
+ */
 export const ReferencePane = ({
   label,
   toolbar,
@@ -123,9 +135,12 @@ export const ReferencePane = ({
 };
 
 /**
- * The working side. Its header shows `title`, or the pane's `label` when there is none,
- * with optional `titleActions`. Use `fill` when the child owns its scrolling and actions,
- * such as a `Form`; otherwise the pane scrolls and an optional `footer` keeps actions in reach.
+ * The working side. Its header shows `title`, or the pane's `label` when there is none, with
+ * optional `titleActions`. Use `fill` when the child owns its scrolling and actions, such as a
+ * `Form`; otherwise the pane scrolls and an optional `footer` keeps actions in reach. `footer`
+ * keeps status and the commitment action visible, sticky at the bottom on stacked screens.
+ * `titleActions` show only with a `title`. Use as="section" when the work is the page's main task;
+ * the default aside suits work that supports the reference.
  */
 export const WorkPane = ({
   label,
@@ -190,7 +205,12 @@ export const WorkPane = ({
   );
 };
 
-/** Chooses which reference material the reference pane shows. */
+/**
+ * Chooses which reference material the reference pane shows. Use it when there is more than one
+ * kind of material. Supply `label`, `triggerLabel`, `options`, `selected`, `onChange` and
+ * `triggerRef`. Keep it in the same place when reading and editing, and keep each choice mounted
+ * with `hidden`.
+ */
 export const ReferenceSwitcher = <Key extends string>({
   label,
   triggerLabel,
@@ -252,9 +272,9 @@ export const ReferenceSwitcher = <Key extends string>({
 };
 
 /**
- * Tracks the chosen reference and restores each one's scroll position when
- * people return to it. `moveReference` focuses the viewport unless called with
- * `focusViewport: false`, such as while an editor beside it keeps focus.
+ * Tracks the chosen reference and restores each one's scroll position when people return to it.
+ * `moveReference` focuses the viewport unless called with `focusViewport: false`, such as while an
+ * editor beside it keeps focus. Call it as useReferenceViewport(initial).
  */
 export const useReferenceViewport = <Key extends string>(initial: Key) => {
   const [reference, setReference] = useState<Key>(initial);
@@ -330,10 +350,10 @@ const useReadingPosition = (anchor: RefObject<HTMLElement | null>) => {
 };
 
 /**
- * Visits details within a pane and returns through their reading positions.
- * Attach root and heading to each destination. Resolve the originating control
- * after it remounts; Back restores its focus without moving the saved position.
- * Destinations and their labels remain feature-owned.
+ * Visits details within a pane and returns through their reading positions. Attach root and heading
+ * to each destination. Resolve the originating control after it remounts; Back restores its focus
+ * without moving the saved position. Destinations and their labels remain feature-owned. It returns
+ * `root`, `heading`, `open`, `back`, `reset` and `previous`.
  */
 export const useReadingNavigation = <Destination,>(initial: Destination | null = null) => {
   const root = useRef<HTMLElement>(null);

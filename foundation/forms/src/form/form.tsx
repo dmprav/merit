@@ -19,10 +19,18 @@ import { useFormFocus } from "./use-form-focus";
 const FormDialogContext = createContext(false);
 
 /**
- * Frames a bounded editing task. The contained Form inherits scrolling, persistent
- * actions, and Cmd/Ctrl+Enter submission within the shared centered dialog. Features
- * own drafts and the pending dismissal guard; nested forms do not inherit these
- * conventions.
+ * Frames a bounded create or edit task in the shared centered dialog, with a validated Form,
+ * persistent feedback and FormActions. Use it for short, bounded editing tasks; sustained
+ * assessment or recommendation writing belongs in the reference workspace's work pane. Supply
+ * `title`, and `context` with `contextLabel` when the parent record helps people identify what they
+ * are working within. Control it with isOpen and onOpenChange and pass `trigger` for the opening
+ * control. Every form dialog shares one width and position; callers do not choose a size. The
+ * contained Form inherits scrolling, persistent actions, and Cmd/Ctrl+Enter submission within the
+ * dialog. Features own drafts, business validation, saving, the outcome after commitment and the
+ * pending dismissal guard: pass the pending state to isDismissDisabled so the close control and
+ * Escape are blocked during the same operation the actions block. Keep failed saves open with their
+ * input intact. Nested forms do not inherit these conventions. Build the form with useForm and pair
+ * its submission with Form and FormActions.
  */
 export const FormDialog = ({
   children,
@@ -82,8 +90,13 @@ const FormLayout = ({
 
 /**
  * Names the form, announces save errors, and disables its fields and their popups while saving.
- * After validation, focuses the first enabled invalid control. Failed saves restore
- * lost focus to the submitting control so keyboard users can retry.
+ * After validation, focuses the first enabled invalid control. Failed saves restore lost focus to
+ * the submitting control so keyboard users can retry. Pair the `submission` returned by useForm
+ * with Form, and give it `label`, `children` and `actions`, usually FormActions. Save errors appear
+ * as an inline danger notice. Outside a dialog, set `stickyActions` on a long form that scrolls
+ * with its pane, `layout="inline"` for a single field with its actions beside it, `scrollFields`
+ * for a bounded parent, and `submitOnModEnter` for keyboard submission. Fields are separated by the
+ * standard form gap. Forms accept no class name.
  */
 export const Form = ({
   submission,
@@ -196,6 +209,12 @@ export const Form = ({
   );
 };
 
+/**
+ * The form's footer actions: Cancel, an optional Discard and the submit button. Supply `submission`
+ * from useForm, `onCancel`, task-specific `cancelLabel`, `submitLabel` and `submittingLabel`,
+ * optional `isSubmitDisabled`, and optional `discard` as `{ label, onPress }`. Closing preserves
+ * unfinished work; discarding removes it.
+ */
 export const FormActions = ({
   submission,
   onCancel,

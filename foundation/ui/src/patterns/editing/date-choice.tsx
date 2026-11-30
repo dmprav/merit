@@ -21,6 +21,20 @@ type DateChoiceProps = {
   isDisabled?: boolean;
 };
 
+/**
+ * A calendar-date picker for one property, combining a typed date field with check and close
+ * controls, a calendar, and a Clear action. Use it for a single calendar date such as a committee
+ * date, presented in a PickerPopover like other small pickers; it supplies its own Cancel control.
+ * Supply `value` (YYYY-MM-DD or null), `label` and `onChoose(value | null)`. Picking a day or
+ * clearing commits immediately through the owning workflow, when the scope is clear, with feedback
+ * and recovery such as undo; explain further consequences before commitment. Typed dates apply with
+ * the check control (`applyLabel`) or Enter. The close control (`cancelLabel`) calls `onCancel`,
+ * abandoning this small edit. Supply `invalidMessage` for a typed value that is not a valid date;
+ * the unsuccessful choice stays visible for retry. Supply `clearLabel` for the quiet Clear action,
+ * disabled when there is no date. Set isDisabled while a choice is saving or unavailable. The
+ * feature owns saving, conflicts and revision-checked undo. The field takes focus on open, and
+ * icon controls carry accessible names and tooltips. It composes DateField and Calendar.
+ */
 export const DateChoice = ({
   value,
   label,

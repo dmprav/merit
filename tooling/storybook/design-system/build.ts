@@ -5,7 +5,8 @@ import { parseCliArgs } from "../../cli.ts";
 import { runGit } from "../../git.ts";
 import { REPO_ROOT } from "../../paths.ts";
 import { buildIcons, buildMark } from "./assets";
-import { buildDeclarations, buildLibrary } from "./bundle";
+import { buildDeclarations, buildLibrary, exportedFiles } from "./bundle";
+import { buildCardReadmes, parseCardMeta } from "./cards";
 import { collectFonts } from "./fonts";
 import { buildTokens, cssOnlyProperties, parseTokenMeta } from "./tokens";
 
@@ -94,6 +95,15 @@ const main = async (output: string) => {
   await cp(path.join(here, "content/cover"), path.join(components, "Cover"), { recursive: true });
 
   const names = await cardNames();
+  const readmes = buildCardReadmes({
+    meta: parseCardMeta(JSON.parse(await readFile(path.join(here, "content/cards.json"), "utf8"))),
+    folders: names,
+    entries: await exportedFiles(),
+    tokens,
+  });
+  for (const [card, text] of readmes) {
+    await writeFile(path.join(components, card, "README.md"), text);
+  }
   await buildLibrary(components, names);
   const library = await readFile(path.join(components, "bundle.css"), "utf8");
   const documentDefaults = await Promise.all(
