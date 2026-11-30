@@ -302,6 +302,7 @@ export const useReviewer = (
       const current = await data.read();
       if (current.status === "ok") {
         setConflict(current.value);
+        setPage(current.value);
       }
     }
   };
@@ -436,6 +437,9 @@ const responseError = ({ status, error }: Failure) => {
   }
   if (status === "conflict" || error === "action_unavailable") {
     return "stale";
+  }
+  if (status === "not_found" || status === "signed_out") {
+    return "accessLost";
   }
   return status === "expired" ? "expired" : "unavailable";
 };

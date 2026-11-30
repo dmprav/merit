@@ -357,3 +357,58 @@ it("keeps an unsaved amendment local when Reviews reports the application withdr
   expect(data.save).not.toHaveBeenCalled();
   expect(withdrawn.current.draft?.reasoning).toBe("Typed after");
 });
+
+it("treats the next submission as an amendment once a submit conflict shows another device's submission", async () => {
+  const { result, data, page } = setup();
+  // Another device submitted first: the reloaded page carries its assessment and newer draft.
+  const submittedElsewhere: ReviewerPage = {
+    ...page,
+    assignment: { ...page.assignment, status: "submitted", hasSubmitted: true, revision: 2 },
+    assessment: {
+      versions: [
+        {
+          content: {
+            position: "Decline",
+            amount: null,
+            reasoning: "Other device",
+            observations: [],
+          },
+        },
+      ],
+    } as unknown as NonNullable<ReviewerPage["assessment"]>,
+    draft: { revision: 2, content: { ...page.draft!.content, reasoning: "Other device" } },
+  };
+  data.read.mockResolvedValue({ status: "ok", value: submittedElsewhere });
+  data.submit
+    .mockResolvedValueOnce({ status: "conflict" })
+    .mockResolvedValueOnce({ status: "invalid", error: "submission_incomplete" });
+
+  await act(() => result.current.submit());
+  expect(result.current.conflict?.assessment).not.toBeNull();
+  act(() => result.current.reconcile(false));
+
+  // An amendment needs an explanation; the hook must ask for it before sending.
+  let outcome: Awaited<ReturnType<typeof result.current.submit>> | undefined;
+  await act(async () => {
+    outcome = await result.current.submit();
+  });
+  expect(result.current.page.assessment).not.toBeNull();
+  expect(outcome).toBe("invalid");
+  expect(result.current.problems).toContain("note");
+  expect(data.submit).toHaveBeenCalledOnce();
+});
+
+it.each(["not_found", "signed_out"] as const)(
+  "reports lost access, like saving and submitting do, when a participation response is %s",
+  async (status) => {
+    const { result, data } = setup((page) => {
+      page.assignment.status = "invited";
+    });
+    data.respond.mockResolvedValue({ status });
+
+    await act(() => result.current.respond("accept", ""));
+
+    // "unavailable" tells the reviewer to try again; a lost assignment cannot succeed on retry.
+    expect(result.current.error).toBe("accessLost");
+  },
+);
