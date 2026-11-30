@@ -27,6 +27,8 @@ export class DraftStore<T> {
     incompatible: new Set(),
   };
   // Preserve explicit field edits across retries, including a return to the starting value.
+  /** Keys whose discard never reached storage, so the stored copy still holds the old writing. */
+  private failedClears = new Set<string>();
   private failedEdits = new Map<string, { previous: unknown; editedFields: Set<string> }>();
   private pending = Promise.resolve();
   private listeners = new Set<() => void>();
@@ -243,6 +245,7 @@ export class DraftStore<T> {
     for (const change of changes) {
       failures.delete(change.key);
       this.failedEdits.delete(change.key);
+      this.failedClears.delete(change.key);
       if (change.value === undefined) {
         incompatible.delete(change.key);
       }
@@ -284,6 +287,9 @@ export class DraftStore<T> {
 
   private writeWithToken(change: DraftWrite): DraftWrite {
     const token = this.recovery.tokens.get(change.key);
+    if (this.failedClears.has(change.key) && change.value !== undefined) {
+      return { key: change.key, value: change.value, token };
+    }
     if (!this.failedEdits.has(change.key)) {
       return { ...change, token };
     }
@@ -312,7 +318,12 @@ export class DraftStore<T> {
   private retainFailedWrites(changes: DraftWrite[]) {
     for (const change of changes) {
       const { key } = change;
-      if ("previous" in change) {
+      if (change.value === undefined) {
+        // A discard that never reached storage must not leave its field baseline queued:
+        // the next write replaces the stored copy instead of merging fields into it.
+        this.failedEdits.delete(key);
+        this.failedClears.add(key);
+      } else if ("previous" in change) {
         this.failedEdits.set(key, this.accumulateEdits(change));
       }
       this.recovery.failures.set(key, "unavailable");
@@ -376,6 +387,7 @@ export class DraftStore<T> {
         this.recovery.failures.set(key, "unavailable");
       } else {
         this.failedEdits.delete(key);
+        this.failedClears.delete(key);
         this.publish({ ...this.snapshot.drafts, [key]: latest.drafts[key] });
       }
       return;
