@@ -66,7 +66,8 @@ const isSupersededDecision = (content: string) => {
     }
     paragraph.push(line);
   }
-  return /(^|[.:]\s+|\*\*\s*)superseded\b/i.test(paragraph.join(" "));
+  const status = paragraph.join(" ").replace(/[*_]+/g, "");
+  return /(^|[.:!?]\s+)superseded\b/i.test(status);
 };
 
 const checkDocReference = (repoRoot: string, ref: string): string | null => {

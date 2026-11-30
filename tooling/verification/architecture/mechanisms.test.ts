@@ -292,6 +292,7 @@ it("rejects a decision superseded on its status line", () => {
 it.each([
   "Accepted 1 December 2026. Supersedes [0003](0003-a.md).",
   "Accepted 1 December 2026. Replaces the superseded queue worker.",
+  "Accepted 1 December 2026. Replaces **superseded** queue workers.",
 ])("keeps a decision active when its status line reads %s", (status) => {
   withTempRepo(
     {
@@ -303,6 +304,25 @@ it.each([
       expect(
         validateMechanismMap([docMechanism({ decisions: ["docs/decisions/0001-sample.md"] })], dir),
       ).toEqual([]);
+    },
+  );
+});
+
+it.each([
+  "**Status:** Superseded by [0002](0002-y.md).",
+  "Accepted 7 November 2026! Superseded by [0002](0002-y.md).",
+  "Is this still active? Superseded by [0002](0002-y.md).",
+])("reports a decision superseded when its status line reads %s", (status) => {
+  withTempRepo(
+    {
+      "foundation/sample/src/index.ts": "export {};\n",
+      "docs/guide.md": guide,
+      "docs/decisions/0001-sample.md": `# Use X\n\n${status}\n`,
+    },
+    (dir) => {
+      expect(
+        validateMechanismMap([docMechanism({ decisions: ["docs/decisions/0001-sample.md"] })], dir),
+      ).toEqual([expect.stringContaining("superseded")]);
     },
   );
 });
