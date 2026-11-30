@@ -430,6 +430,7 @@ export const imports = {
         "**/foundation/analytics/src/posthog.ts",
         "**/foundation/analytics/src/posthog.test.ts",
         "**/foundation/analytics/src/posthog-client.test.tsx",
+        "**/foundation/analytics/src/posthog-remote-config.test.tsx",
       ],
       rules: importRules(allowImports(posthogImports)),
     },
