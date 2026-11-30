@@ -17,9 +17,9 @@ import styles from "./section-header.module.css";
  * page. Supply `title`; add `count` for a count chip and `aside` for the section's action, pushed
  * to the end of the line. `level`, 2 to 5 and 2 by default, keeps the document outline and sets the
  * size, all in heading weight. emphasis="quiet" renders the heading smaller than a section heading,
- * still a heading and distinct from muted labels. `id` lets content refer to the heading. The
- * heading is programmatically focusable, not a control. It sets the space below itself, and the
- * title wraps rather than truncating. Use PageHeader for the page's own title and one labelled
+ * still a heading and distinct from muted labels. `id` lets content refer to the heading. With
+ * headingRef, the heading is programmatically focusable, not a control. It sets the space below
+ * itself, and the title wraps rather than truncating. Use PageHeader for the page's own title and one labelled
  * action.
  */
 export const SectionHeader = ({

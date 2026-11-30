@@ -14,8 +14,8 @@ import styles from "./notice.module.css";
  * button in actions, never in the message, so all notices place their controls the same way, and
  * keep them quiet: the tinted surface already draws the eye, and its tone tints their hover. Notice
  * spaces direct blocks; use Inline for a wrapping action group. Tone controls appearance only:
- * callers choose role and aria-live when an update needs announcing. Use showToast for an action's
- * outcome. With as="ul", give the notice an aria-label; it names the list.
+ * callers set role, such as "status" or "alert", when an update needs announcing. Use showToast
+ * for an action's outcome. With as="ul", give the notice an aria-label; it names the list.
  */
 export const Notice = ({
   as = "p",

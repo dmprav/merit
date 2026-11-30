@@ -727,7 +727,7 @@ export const buildCardReadmes = ({
 }) => {
   const problems = [
     ...folders
-      .filter((folder) => !(folder in meta))
+      .filter((folder) => !Object.hasOwn(meta, folder))
       .map((folder) => `Card "${folder}" has a folder but no entry in cards.json.`),
     ...Object.keys(meta)
       .filter((card) => !folders.includes(card))
@@ -737,7 +737,7 @@ export const buildCardReadmes = ({
   const lookup: Lookup = { project, seen: new Set() };
   const modules = entries.map((file) => loadModule(project, file));
   const readmes = new Map<string, string>();
-  for (const card of folders.filter((folder) => folder in meta)) {
+  for (const card of folders.filter((folder) => Object.hasOwn(meta, folder))) {
     const documented: Documented[] = [];
     const files: string[] = [];
     for (const name of meta[card] ?? []) {
