@@ -236,3 +236,32 @@ it("keeps a closed revision draft reachable after the revision is recorded elsew
   expect(result.current.canOpen("metadata")).toBe(true);
   expect(result.current.canOpen("content")).toBe(false);
 });
+
+it("keeps a closed applicant-submission draft reachable after the revision is recorded elsewhere", () => {
+  const { result, rerender } = renderReadyIntake();
+
+  act(() => result.current.open("content"));
+  const draft = result.current.editor.draft;
+  if (draft?.section !== "content") {
+    throw new Error("Expected a content draft.");
+  }
+  act(() =>
+    result.current.editor.updateDraft({
+      ...draft,
+      value: {
+        ...draft.value,
+        answers: [
+          ...draft.value.answers,
+          { questionId: crypto.randomUUID(), question: "Added", response: "Changed response" },
+        ],
+      },
+    }),
+  );
+  act(() => result.current.close());
+  expect(result.current.unsavedContent).toBe(true);
+
+  rerender({ state: { revision: 2, history: [], workingRevision: null } });
+
+  expect(result.current.canOpen("content")).toBe(true);
+  expect(result.current.canOpen("metadata")).toBe(false);
+});

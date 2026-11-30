@@ -280,8 +280,8 @@ export const intakeMenuActions = (
   isWithdrawn(application)
     ? []
     : [
-        ...(canStartIntakeRevision(application, working) ? ["start_revision" as const] : []),
         ...(hasTitleDraft ? ["title" as const] : []),
+        ...(canStartIntakeRevision(application, working) ? ["start_revision" as const] : []),
         ...(working
           ? ["discard_revision" as const]
           : canStartIntakeRevision(application, working)

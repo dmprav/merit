@@ -139,7 +139,8 @@ edited, a conflict keeps the editor mounted with an inline banner so managers ca
 saved values, keep their edits (incorporating untouched fields), or discard and load latest.
 If a working revision is published or discarded elsewhere before saving, the retained draft
 notice lets the author copy or discard their unsaved text. A closed changed draft keeps
-its pencil as Continue editing so the notice stays reachable.
+its pencil as Continue editing, and a closed title draft keeps Continue correcting application
+title first in the intake menu, so the notice stays reachable.
 
 **Mark ready for review** requires a title, applicant, confirmed requested amount,
 and at least one substantive section, with a heading and response for every section.

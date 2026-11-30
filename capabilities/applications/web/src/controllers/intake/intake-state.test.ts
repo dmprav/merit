@@ -303,8 +303,8 @@ it("keeps a closed title draft reachable once no working revision remains", () =
   const submitted = makeApplication({ intakeStatus: "ready" });
 
   expect(intakeMenuActions(submitted, null, true, noUsage)).toEqual([
-    "start_revision",
     "title",
+    "start_revision",
     "correct",
     "withdraw",
   ]);
