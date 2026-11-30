@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -113,7 +113,7 @@ const docker = async (...args: string[]) => (await run("docker", args)).stdout.t
 const image = String(await evaluate("release.NGINX"));
 const name = `merit-forward-${randomBytes(3).toString("hex")}`;
 const directory = join(tmpdir(), name);
-const octet = () => 20 + (randomBytes(1)[0] % 180);
+const octet = () => randomInt(20, 200);
 const subnet = `10.${octet()}.${octet()}`;
 const network = `${name}-net`;
 const proxyIp = `${subnet}.2`;
