@@ -16,6 +16,17 @@ export const useCollectionRecovery = (failed: boolean, fetching: boolean) => {
   return failed || (previouslyFailed && fetching);
 };
 
+/** A dismissal lasts until the next retry settles: if that retry failed, recovery is offered again. */
+const useDismissedUntilSettled = (isPending: boolean) => {
+  const [dismissed, setDismissed] = useState(false);
+  const [wasPending, setWasPending] = useState(isPending);
+  if (isPending !== wasPending) {
+    setWasPending(isPending);
+    setDismissed(dismissed && isPending);
+  }
+  return [dismissed, setDismissed] as const;
+};
+
 /**
  * Recovers a collection read. While earlier entries stay on screen, a failed page is a toast
  * with Retry, the entries remain usable. A retry in progress is a quiet status line, never a
@@ -36,15 +47,7 @@ export const CollectionRecovery = ({
   isPending?: boolean;
   showsEntries?: boolean;
 }) => {
-  const [dismissed, setDismissed] = useState(false);
-  const [wasPending, setWasPending] = useState(isPending);
-  if (isPending !== wasPending) {
-    setWasPending(isPending);
-    // A settled retry is a new attempt: if it failed, raise the toast again.
-    if (!isPending) {
-      setDismissed(false);
-    }
-  }
+  const [dismissed, setDismissed] = useDismissedUntilSettled(isPending);
   useToastWhile(
     showsEntries && !isPending && !dismissed
       ? {
