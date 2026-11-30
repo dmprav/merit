@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { sameNavigationTarget, type NavigationTarget } from "@merit/grantmaking/api";
@@ -13,7 +13,11 @@ import styles from "./navigation.module.css";
 export const PinButton = ({ target, title }: { target: NavigationTarget; title: string }) => {
   const { t } = useTranslation("web");
   const state = useContext(NavigationPinsContext);
-  const [error, setError] = useState(false);
+  const [errorTarget, setErrorTarget] = useState<NavigationTarget | null>(null);
+  const currentTarget = useRef(target);
+  useEffect(() => {
+    currentTarget.current = target;
+  }, [target]);
   if (!state) {
     return null;
   }
@@ -29,14 +33,20 @@ export const PinButton = ({ target, title }: { target: NavigationTarget; title: 
             aria-pressed={pinned}
             isDisabled={state.loading || state.unavailable || state.busy}
             onPress={async () => {
-              setError(false);
-              setError(!(await state.change({ action: pinned ? "unpin" : "pin", target })));
+              setErrorTarget(null);
+              const saved = await state.change({ action: pinned ? "unpin" : "pin", target });
+              if (!sameNavigationTarget(currentTarget.current, target)) {
+                return;
+              }
+              setErrorTarget(saved ? null : target);
             }}
           >
             <Icon name={pinned ? "pinned" : "pin"} />
           </Button>
         </Tooltip>
-        {error && <span role="alert">{t("pins.saveError")}</span>}
+        {errorTarget && sameNavigationTarget(errorTarget, target) && (
+          <span role="alert">{t("pins.saveError")}</span>
+        )}
       </Inline>
     </div>
   );
