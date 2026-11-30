@@ -207,3 +207,122 @@ it("routes feature views, stories, server commands, and schemas to their mechani
     ).toEqual([...expectedIds]);
   }
 });
+
+const docMechanism = (overrides: Partial<Mechanism>) =>
+  sampleMechanism({
+    adapters: [],
+    docs: ["docs/guide.md"],
+    decisions: [],
+    invariants: undefined,
+    ...overrides,
+  });
+
+const guide = [
+  "# Guide",
+  "",
+  "## Share builders and verify against `pg_catalog`",
+  "",
+  "## Inputs & outputs",
+  "",
+  "## Setup",
+  "",
+  "## Setup",
+  "",
+].join("\n");
+
+it("accepts the anchors GitHub and remark generate for headings", () => {
+  withTempRepo(
+    { "foundation/sample/src/index.ts": "export {};\n", "docs/guide.md": guide },
+    (dir) => {
+      expect(
+        validateMechanismMap(
+          [
+            docMechanism({
+              docs: [
+                "docs/guide.md#share-builders-and-verify-against-pg_catalog",
+                "docs/guide.md#inputs--outputs",
+                "docs/guide.md#setup-1",
+              ],
+            }),
+          ],
+          dir,
+        ),
+      ).toEqual([]);
+    },
+  );
+});
+
+it("rejects anchors GitHub does not generate for headings", () => {
+  withTempRepo(
+    { "foundation/sample/src/index.ts": "export {};\n", "docs/guide.md": guide },
+    (dir) => {
+      expect(
+        validateMechanismMap(
+          [
+            docMechanism({
+              docs: [
+                "docs/guide.md#share-builders-and-verify-against-pgcatalog",
+                "docs/guide.md#inputs-outputs",
+              ],
+            }),
+          ],
+          dir,
+        ),
+      ).toHaveLength(2);
+    },
+  );
+});
+
+it("rejects a decision superseded on its status line", () => {
+  withTempRepo(
+    {
+      "foundation/sample/src/index.ts": "export {};\n",
+      "docs/guide.md": guide,
+      "docs/decisions/0001-sample.md":
+        "# Use X\n\nAccepted 7 November 2026. Superseded by [0002](0002-y.md) on 1 December 2026.\n",
+    },
+    (dir) => {
+      expect(
+        validateMechanismMap([docMechanism({ decisions: ["docs/decisions/0001-sample.md"] })], dir),
+      ).toEqual([expect.stringContaining("superseded")]);
+    },
+  );
+});
+
+it.each([
+  "Accepted 1 December 2026. Supersedes [0003](0003-a.md).",
+  "Accepted 1 December 2026. Replaces the superseded queue worker.",
+  "Accepted 1 December 2026. Replaces **superseded** queue workers.",
+])("keeps a decision active when its status line reads %s", (status) => {
+  withTempRepo(
+    {
+      "foundation/sample/src/index.ts": "export {};\n",
+      "docs/guide.md": guide,
+      "docs/decisions/0001-sample.md": `# Use X\n\n${status}\n`,
+    },
+    (dir) => {
+      expect(
+        validateMechanismMap([docMechanism({ decisions: ["docs/decisions/0001-sample.md"] })], dir),
+      ).toEqual([]);
+    },
+  );
+});
+
+it.each([
+  "**Status:** Superseded by [0002](0002-y.md).",
+  "Accepted 7 November 2026! Superseded by [0002](0002-y.md).",
+  "Is this still active? Superseded by [0002](0002-y.md).",
+])("reports a decision superseded when its status line reads %s", (status) => {
+  withTempRepo(
+    {
+      "foundation/sample/src/index.ts": "export {};\n",
+      "docs/guide.md": guide,
+      "docs/decisions/0001-sample.md": `# Use X\n\n${status}\n`,
+    },
+    (dir) => {
+      expect(
+        validateMechanismMap([docMechanism({ decisions: ["docs/decisions/0001-sample.md"] })], dir),
+      ).toEqual([expect.stringContaining("superseded")]);
+    },
+  );
+});
