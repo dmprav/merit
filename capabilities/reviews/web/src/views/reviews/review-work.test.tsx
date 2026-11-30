@@ -887,6 +887,34 @@ it("keeps reference focus when delayed assessment save completes", async () => {
   expect(details).toHaveFocus();
 });
 
+it.each([
+  { canManage: true, role: "button", name: "Reviewer assignments" },
+  { canManage: false, role: "heading", name: /Reviewer assessments/ },
+])(
+  "returns focus to $name when an open editor becomes read-only",
+  async ({ canManage, role, name }) => {
+    const participation: ManagerReviewerData = {
+      read: vi.fn<ManagerReviewerData["read"]>().mockResolvedValue({ status: "ok", value: [] }),
+      invite: vi.fn(),
+      manage: vi.fn(),
+      refresh: vi.fn(),
+    };
+    const { user, props, rerender } = renderReview({
+      data: {
+        draftKey,
+        workspaceSlug: "alder",
+        participation: canManage ? participation : undefined,
+        save: vi.fn(),
+        refresh: vi.fn(),
+      },
+    });
+    const form = await openCorrection(user);
+    await user.click(form.getByRole("textbox", { name: "Assessment text" }));
+    rerender(<ReviewWork {...props} readOnly />);
+    await waitFor(() => expect(screen.getByRole(role, { name })).toHaveFocus());
+  },
+);
+
 it("keeps reference focus when the target assessment changes under open writing", async () => {
   const { user, props, rerender } = renderReview();
   const form = await openCorrection(user);

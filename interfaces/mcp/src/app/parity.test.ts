@@ -111,6 +111,27 @@ const contact = {
 };
 const dispatchCases: DispatchCase[] = [
   {
+    name: "end_funding_round",
+    args: { workspaceSlug: "alder", roundId, expectedToken: "a".repeat(64) },
+    fn: (o) => o.grantmaking.endRound,
+    input: { workspaceSlug: "alder", publicId: roundId, expectedToken: "a".repeat(64) },
+    result: { status: "conflict" },
+  },
+  {
+    name: "get_funding_round_closure",
+    args: { workspaceSlug: "alder", roundId },
+    fn: (o) => o.grantmaking.readRoundClosure,
+    input: { workspaceSlug: "alder", publicId: roundId },
+    result: { status: "not_found" },
+  },
+  {
+    name: "confirm_decision_conditions",
+    args: { ...address, expectedDecisionRevision: 4 },
+    fn: (o) => o.grantmaking.confirmDecisionConditions,
+    input: { workspaceSlug: "alder", publicId: applicationId, expectedRevision: 4 },
+    result: { status: "conflict" },
+  },
+  {
     name: "list_my_reviews",
     args: {},
     fn: (o) => o.reviewer.list,

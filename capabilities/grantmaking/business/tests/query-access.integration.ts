@@ -15,7 +15,10 @@ import { contactWork } from "./contact-work";
 
 type Records = { roundId: string; applicationId: string; contactId: string };
 
-type Query = (service: GrantmakingQueries, records: Records) => Promise<unknown>;
+type Query = (
+  service: Omit<GrantmakingQueries, "endRound" | "confirmDecisionConditions">,
+  records: Records,
+) => Promise<unknown>;
 
 const placeholders: Records = {
   roundId: "000000000001",

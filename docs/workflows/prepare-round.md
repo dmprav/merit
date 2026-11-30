@@ -83,7 +83,8 @@ error handling takes over; deletion is never repeated.
 
 ## Find and compare applications
 
-The rounds list helps people find their work. Within a round, Overview explains its
+The rounds list opens on **In progress**. The **Ended** tab holds permanently
+[completed funding rounds](record-decisions.md#end-a-funding-round). Within a round, Overview explains its
 purpose and assessment criteria; Applications supports checking details and comparing
 review progress and manager recommendations. Keep requested and proposed totals
 available while comparing applications, including the remaining amount if approved.

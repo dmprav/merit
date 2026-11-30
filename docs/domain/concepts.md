@@ -26,6 +26,8 @@ organizational home for work through another organization. **Matching funding**
 depends on other contributions.
 ([Candid glossary](https://candid.org/resources/glossary-nonprofit-terms/))
 
+An ended funding round is the permanent record of a completed decision cycle. Its applications, awards, and reviews remain readable.
+
 A funding opportunity describes the route to support; a round organizes a bounded
 cycle of work. A funder may also organize received applications for committee
 review without operating their original application process.

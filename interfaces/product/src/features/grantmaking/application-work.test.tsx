@@ -139,6 +139,98 @@ it("closes active recommendation editing when intake access changes and retains 
   expect(data.recommendation.save).not.toHaveBeenCalled();
 });
 
+it("closes a decision draft when the round ends and keeps the application readable", async () => {
+  const user = userEvent.setup();
+  const data = dataFor("ended");
+  const { rerender } = renderApplication(data);
+  await user.click(
+    screen.getByRole("button", { name: `Record decision for ${data.application.title}` }),
+  );
+  expect(screen.getByRole("form")).toBeVisible();
+  rerender(view({ ...data, round: { ...data.round, endedAt: "2026-11-30T10:00:00.000Z" } }));
+  expect(screen.getByText("Round ended")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Committee decision" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Record decision/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  expect(data.decision.save).not.toHaveBeenCalled();
+});
+
+it("keeps assignment history accessible after ending the round and hides every reviewer command", async () => {
+  const data = dataFor("history");
+  const user = userEvent.setup();
+  const manage = vi.fn();
+  const invite = vi.fn();
+  const endedAt = "2026-11-30T10:00:00.000Z";
+  renderApplication({
+    ...data,
+    round: { ...data.round, endedAt },
+    reviews: {
+      draftKey: "review-history",
+      workspaceSlug: "alder",
+      save: vi.fn(),
+      refresh: vi.fn(),
+      participation: {
+        manage,
+        invite,
+        refresh: vi.fn(),
+        read: async () => ({
+          status: "ok",
+          value: [
+            {
+              id: "70000000-0000-4000-8000-000000000001",
+              requestId: "70000000-0000-4000-8000-000000000002",
+              endedAt,
+              revision: 3,
+              status: "cancelled",
+              hasSubmitted: false,
+              reviewer: "Sam Morgan",
+              email: "sam@example.test",
+              applicant: "Kitchen",
+              applicationTitle: "Project history",
+              organization: "Alder",
+              workspaceSlug: "alder",
+              dueDate: null,
+              managerName: "Dana",
+              managerEmail: "dana@example.test",
+              applicationVersion: 1,
+              criteriaVersion: 1,
+              basisComparison: {
+                applicationVersion: "same",
+                criteriaVersion: "same",
+                criteriaContent: "same",
+              },
+              materialChanged: false,
+              criteriaChanged: false,
+              conflict: "",
+              delivery: "sent",
+              notification: "failed",
+              expiresAt: "2027-01-10T00:00:00.000Z",
+              history: [
+                {
+                  action: "review_assignment.invited",
+                  actor: "Dana",
+                  at: "2026-11-10T10:00:00.000Z",
+                  note: "Original invitation.",
+                },
+              ],
+            },
+          ],
+        }),
+      },
+    },
+  });
+  await user.click(screen.getByRole("button", { name: "Reviewer assignments" }));
+  expect(await screen.findByText("Sam Morgan")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /Retry notification|Reinstate|Invite a reviewer/ }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "More actions for Sam Morgan" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Assignment history" }));
+  expect(await screen.findByText("Original invitation.")).toBeVisible();
+  expect(manage).not.toHaveBeenCalled();
+  expect(invite).not.toHaveBeenCalled();
+});
+
 it("shows the committee decision above the recommendation and opens its own editor", async () => {
   const user = userEvent.setup();
   const data = dataFor("first");

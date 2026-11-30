@@ -24,17 +24,35 @@ type ApplicationChanges = (
   title: string,
 ) => void | Promise<void>;
 
+const loadApplication = async (ctx: PreviewContext, preview: AssistantPreview) => {
+  const applicationId = z.string().parse(preview.input.applicationId);
+  const loaded = await ctx.ops.grantmaking.readApplication(ctx.actor, {
+    workspaceSlug: ctx.workspaceSlug,
+    applicationId,
+  });
+  if (loaded.status !== "ok") {
+    throw new PreviewProblem(loaded.status);
+  }
+  return loaded.application;
+};
+
+export const confirmConditions = async (ctx: PreviewContext, preview: AssistantPreview) => {
+  const app = await loadApplication(ctx, preview);
+  const current = app.decision;
+  if (app.withdrawn || app.roundEndedAt || current?.decision.outcome !== "Fund with conditions") {
+    throw new PreviewProblem("unavailable");
+  }
+  bindRevision(ctx, preview.input, "expectedDecisionRevision", current.revision);
+  preview.targets.push(target("application", app.applicationId, app.title, current.revision));
+  preview.changes = { conditionsMet: current.decision.conditions, amount: current.decision.amount };
+};
+
 export const application =
   (revision: keyof typeof revisionInputs | "context" | "material", changes?: ApplicationChanges) =>
   async (ctx: PreviewContext, preview: AssistantPreview) => {
-    const { actor, ops, workspaceSlug } = ctx;
+    const app = await loadApplication(ctx, preview);
     const { input } = preview;
-    const applicationId = z.string().parse(input.applicationId);
-    const loaded = await ops.grantmaking.readApplication(actor, { workspaceSlug, applicationId });
-    if (loaded.status !== "ok") {
-      throw new PreviewProblem(loaded.status);
-    }
-    const app = loaded.application;
+    const { applicationId } = app;
     if (revision === "material") {
       // The material a person approves sending is the application and criteria versions shown;
       // the run refuses when either has moved on. A refresh rebases them like any other revision.
@@ -84,6 +102,28 @@ export const round =
       bindRevision(ctx, preview.input, "expectedPreparationRevision", preparationRevision);
     }
   };
+
+export const roundClosure = async (ctx: PreviewContext, preview: AssistantPreview) => {
+  const publicId = z.string().parse(preview.input.roundId);
+  const result = await ctx.ops.grantmaking.readRoundClosure(ctx.actor, {
+    workspaceSlug: ctx.workspaceSlug,
+    publicId,
+  });
+  if (result.status !== "ok") {
+    throw new PreviewProblem(result.status);
+  }
+  const { token, funded, declined, committed, outstandingReviews, unresolved, endedAt } =
+    result.summary;
+  if (endedAt) {
+    throw new PreviewProblem("ended");
+  }
+  if (unresolved.length) {
+    throw new PreviewProblem("unresolved");
+  }
+  bindRevision(ctx, preview.input, "expectedToken", token);
+  preview.changes = { funded, declined, committed, outstandingReviews };
+  preview.effects.push("Permanently freeze the round and close all outstanding review requests.");
+};
 
 export const proposed =
   (kind: "application" | "round") => (_ctx: PreviewContext, preview: AssistantPreview) => {

@@ -34,7 +34,7 @@ name at the time, whether the web or an MCP client saved it, the time, and the
 application's recorded material version. Authorship supplied by a client cannot replace
 it.
 
-Every outcome can change, including a final one. A correction and a later meeting's
+While the round is in progress, every outcome can change, including a final one. A correction and a later meeting's
 decision after a deferral are both new versions with an explanation. Saving without
 changing the outcome, amount, conditions, reason, Decided by, or date records nothing, asks
 for no explanation, and closes the editor with **No changes to record**.
@@ -96,6 +96,24 @@ was open, the person can reaffirm the draft against the latest version or discar
 the latest. The round's application list adds a **Decision** column beside the recommendation,
 and its budget summary adds Committed and Available beside Proposed, with the same note on
 withdrawn applications.
+
+## End a funding round
+
+A program manager chooses **End round** from the round overview. The summary shows
+the number of funded and declined applications, the amount committed, and the
+applications that still need a decision. Withdrawn applications are excluded.
+A missing decision or a deferral must be resolved through the existing decision
+editor. For a conditional award, a manager can confirm that all conditions on
+the current decision were met. Amending the decision requires checking the new
+version’s conditions. The original decision and its history remain readable.
+
+The manager reviews the final totals and how many outstanding review requests
+will close. A round can end with no awards or with budget remaining. Confirming
+permanently freezes the round, its applications, and their reviews and decisions.
+Outstanding requests close in the same transaction, and Activity records who
+ended the round and when. If the summary has changed, the manager reviews it again.
+The Funding rounds list opens on **In progress**. Choose **Ended** to find and read
+the completed rounds.
 
 ## In MCP
 

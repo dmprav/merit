@@ -11,6 +11,7 @@ type CreationResult =
       status: "invalid";
       error:
         | "invalid_round"
+        | "round_ended"
         | "round_deleted"
         | "invalid_application"
         | "application_deleted"

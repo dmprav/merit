@@ -23,6 +23,25 @@ export const ApplicationWork = ({
 }: ApplicationWorkProps) => {
   const navigate = useNavigate();
   const { t } = useTranslation("committeeDecisions");
+  if (data.round.endedAt) {
+    return (
+      <ApplicationView
+        readOnly
+        round={data.round}
+        application={data.application}
+        intake={
+          data.intake
+            ? { data: data.intake, onDeleted: () => navigate(returnLocation ?? roundLocation) }
+            : undefined
+        }
+        reviewData={data.reviews}
+        aiReviewData={data.aiReview}
+        decisionVersions={data.decision.versions}
+        tab={tab}
+        onTabChange={onTabChange}
+      />
+    );
+  }
   return (
     <ApplicationDecision
       key={`${data.key}/${Boolean(data.intake)}/decision`}

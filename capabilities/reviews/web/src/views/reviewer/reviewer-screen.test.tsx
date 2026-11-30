@@ -331,6 +331,17 @@ it("keeps unsaved writing visible after access ends", async () => {
   expect(screen.getByRole("button", { name: "Copy draft" })).toBeVisible();
 });
 
+it("keeps the submitted assessment readable after the round ends and hides amendment controls", () => {
+  const page = submittedPage();
+  page.assignment.endedAt = "2026-11-30T10:00:00.000Z";
+  renderReviewer(page, "ordinary", { amending: true });
+  const assessment = within(screen.getByRole("region", { name: "Your assessment" }));
+  expect(assessment.getByText(/^This funding round has ended/)).toBeVisible();
+  expect(assessment.getByText(/^The free venue/)).toBeVisible();
+  expect(screen.queryByRole("textbox", { name: "Overall reasoning" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
+});
+
 const withdrawnApplication = () => {
   const page = submittedPage();
   page.work = { available: false, reason: "application_withdrawn" };

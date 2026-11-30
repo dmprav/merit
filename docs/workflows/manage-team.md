@@ -101,7 +101,9 @@ memberships in other organizations.
 Access ends on subsequent requests, including protected MCP reads. Removing a
 reviewer or program-manager membership, or changing its grant-work role to an
 ineligible role, also ends its review assignments. After qualifying membership is
-restored, a program manager must explicitly **Reinstate assignment** to resume it. Historical
+restored, a program manager must explicitly **Reinstate assignment** to resume work in an
+in-progress round. In an ended round, loss of access is permanent. The assignment’s
+recorded status, submitted assessment, and participation history remain available to managers. Historical
 recommendations and their author records remain. Funding rounds identify their
 responsible manager and show a need for reassignment when that person loses grant
 access. Another current program manager can take responsibility from the round.

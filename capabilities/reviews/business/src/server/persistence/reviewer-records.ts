@@ -67,6 +67,7 @@ const selectReviewerRows = (db: Database, reviewerId?: string) =>
       applicant: sql<string>`coalesce(${materialVersions.applicantOrganization}, '')`,
       currentVersion: applicationCases.materialVersion,
       withdrawn: caseWithdrawn,
+      endedAt: fundingRounds.endedAt,
       currentCriteriaVersion: fundingRounds.criteriaVersion,
       organization: organizations.name,
       organizationKind: organizations.kind,
@@ -146,7 +147,8 @@ export const reviewerOwns = (record: ReviewerRecord, userId: string) =>
 /** The assignment's membership still belongs to its reviewer and may assess grants in its workspace. */
 const currentMembership = sql<boolean>`EXISTS (SELECT 1 FROM ${memberships}
   INNER JOIN ${appUsers} ON ${appUsers.id} = ${memberships.userId}
-  WHERE ${memberships.id} = ${reviewAssignments.membershipId}
+  WHERE ${reviewAssignments.accessRevokedAt} IS NULL
+    AND ${memberships.id} = ${reviewAssignments.membershipId}
     AND (${reviewAssignments.reviewerUserId} IS NULL OR ${memberships.userId} = ${reviewAssignments.reviewerUserId})
     AND ${membershipScope("assess_grants", reviewAssignments.organizationId)})`;
 

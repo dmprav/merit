@@ -37,7 +37,11 @@ export const decisionSchema = decisionContentSchema.safeExtend({
 export type Decision = z.infer<typeof decisionSchema>;
 
 /** A decision case: versions newest first. The head defines the current decision. */
-export type DecisionVersion = { revision: number; decision: Decision };
+export type DecisionVersion = {
+  revision: number;
+  decision: Decision;
+  conditionsConfirmedAt?: string;
+};
 
 export type DecisionIssueCode =
   | "reason_required"

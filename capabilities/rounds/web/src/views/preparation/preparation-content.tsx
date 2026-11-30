@@ -15,6 +15,7 @@ import { showToast } from "@merit/ui/toast";
 import type { PreparationData, PreparationRound } from "../../contracts/preparation";
 import styles from "./preparation-content.module.css";
 import {
+  BudgetHistory,
   RoundTitle,
   RoundEditButton,
   RoundEditor,
@@ -40,12 +41,13 @@ type Content = {
 type Props = {
   round: PreparationRound;
   session?: PreparationSession;
+  readOnly?: boolean;
   children: (content: Content) => ReactNode;
 };
 
 /** Owns round editing and its reading views without exposing editor state to screens. */
 export const RoundPreparation = (props: Props) =>
-  props.session ? (
+  props.session && !props.readOnly ? (
     <EditablePreparation {...props} session={props.session} />
   ) : (
     <PreparationPresentation {...props} />
@@ -67,6 +69,7 @@ const EditablePreparation = (props: Props & { session: PreparationSession }) => 
 const PreparationPresentation = ({
   round,
   children,
+  session,
   preparation,
 }: Props & { preparation?: PreparationEditing }) =>
   children({
@@ -86,7 +89,19 @@ const PreparationPresentation = ({
       </>
     ),
     overview: <RoundOverview round={round} preparation={preparation} />,
-    properties: <RoundProperties round={round} preparation={preparation} />,
+    properties: (
+      <>
+        <RoundProperties round={round} preparation={preparation} />
+        {round.endedAt && session && session.data.state.budgetHistory.length > 0 && (
+          <BudgetHistory
+            preparation={{
+              budgetHistory: session.data.state.budgetHistory,
+              historySource: session.data.historySource,
+            }}
+          />
+        )}
+      </>
+    ),
   });
 
 const RoundOverview = ({
@@ -158,7 +173,7 @@ const RoundProperties = ({
     <div className={styles.properties}>
       <DescriptionList layout="rows">
         <DescriptionListItem label={t("round.status")}>
-          <Badge>{round.decisionStatus}</Badge>
+          <Badge>{round.endedAt ? t("round.ended") : round.decisionStatus}</Badge>
         </DescriptionListItem>
         <DescriptionListItem label={t("budget.total")}>
           {preparation ? (
@@ -179,30 +194,41 @@ const RoundProperties = ({
           )}
         </DescriptionListItem>
         <DescriptionListItem label={t("preparation.responsibleManager")}>
-          <span className={styles.manager}>
-            {preparation ? (
-              <RoundManager preparation={preparation} />
-            ) : round.manager.trim() ? (
-              <PersonIdentity name={round.manager.trim()} />
-            ) : (
-              <PersonIdentity
-                name={t(
-                  round.managerNeedsReassignment
-                    ? "preparation.unassigned"
-                    : "preparation.unknownPerson",
-                )}
-                isPlaceholder
-              />
-            )}
-            {round.manager.trim() && round.managerNeedsReassignment && (
-              <StatusIndicator
-                label={t("preparation.reassignmentStatus")}
-                explanation={t("preparation.reassignmentNeeded")}
-              />
-            )}
-          </span>
+          <ResponsibleManager round={round} preparation={preparation} />
         </DescriptionListItem>
       </DescriptionList>
     </div>
+  );
+};
+
+const ResponsibleManager = ({
+  round,
+  preparation,
+}: {
+  round: PreparationRound;
+  preparation?: PreparationEditing;
+}) => {
+  const { t } = useTranslation("roundPreparation");
+  return (
+    <span className={styles.manager}>
+      {preparation ? (
+        <RoundManager preparation={preparation} />
+      ) : round.manager.trim() ? (
+        <PersonIdentity name={round.manager.trim()} />
+      ) : (
+        <PersonIdentity
+          name={t(
+            round.managerNeedsReassignment ? "preparation.unassigned" : "preparation.unknownPerson",
+          )}
+          isPlaceholder
+        />
+      )}
+      {round.manager.trim() && round.managerNeedsReassignment && (
+        <StatusIndicator
+          label={t("preparation.reassignmentStatus")}
+          explanation={t("preparation.reassignmentNeeded")}
+        />
+      )}
+    </span>
   );
 };

@@ -148,6 +148,7 @@ const explainedActions = new Set<ParticipationAction>(["report_conflict", "clear
 export const reviewerProblems = [
   "invalid_input",
   "application_withdrawn",
+  "round_ended",
   "workspace_membership_required",
   "invitation_exists",
   "request_unavailable",
@@ -171,6 +172,7 @@ type Decision<T> = ({ ok: true } & T) | { ok: false; error: ReviewerProblem };
 const reject = (error: ReviewerProblem) => ({ ok: false, error }) as const;
 
 const workBlocks = [
+  "round_ended",
   "action_unavailable",
   "application_withdrawn",
 ] as const satisfies readonly ReviewerProblem[];
@@ -191,7 +193,11 @@ export type ReviewerWorkAvailability = z.infer<typeof reviewerWorkSchema>;
 export const decideReviewerWork = (facts: {
   permitted: boolean;
   withdrawn: boolean;
+  roundEnded?: boolean;
 }): ReviewerWorkAvailability => {
+  if (facts.roundEnded) {
+    return { available: false, reason: "round_ended" };
+  }
   if (!facts.permitted) {
     return { available: false, reason: "action_unavailable" };
   }

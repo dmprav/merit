@@ -12,6 +12,7 @@ export const decisionsMessages = {
     amount: "{{amount}} committed",
     noAmount: "No funding committed",
     conditions: "Conditions",
+    conditionsConfirmed: "Confirmed met",
     reason: "Reason",
     history: "Version history",
     version: "Version {{revision}}",
@@ -98,6 +99,7 @@ export const decisionsMessages = {
     changeExplanationRequired: "Explain why the decision is changing.",
     changeExplanationTooLong: "Keep the explanation under 2,000 characters.",
     applicationNotFound: "Application not found.",
+    roundEnded: "This funding round has ended.",
     applicationWithdrawn: "This application is withdrawn. Reinstate it to change the decision.",
     applicationNotReady:
       "Mark the application ready before funding it. You can record a deferral or decline while information is missing.",

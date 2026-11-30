@@ -9,6 +9,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  timestamp,
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -42,6 +43,7 @@ export const fundingRounds = pgTable(
     budgetMinorUnits: moneyMinorUnits("budget_minor_units"),
     meetingDate: date("meeting_date"),
     snapshotDate: date("snapshot_date").notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
     decisionStatus: text("decision_status").notNull(),
     criteriaVersion: integer("criteria_version").notNull().default(1),
   },

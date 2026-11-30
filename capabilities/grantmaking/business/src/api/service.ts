@@ -39,6 +39,7 @@ import type { RoundPage } from "./queries/round-page";
 import type { RoundSummary } from "./queries/round-summary";
 import type { ApplicationView, ApplicationRoundContext } from "./queries/round-view";
 import type { workspaceSearchInput, WorkspaceSearch } from "./queries/workspace-search";
+import type { RoundClosureService } from "./round-closure";
 
 type NotFound = { status: "not_found" };
 
@@ -67,7 +68,7 @@ type ApplicationListResult =
   | NotFound;
 
 /** Authorized business operations shared by transports; each call supplies its current actor. */
-export interface GrantmakingQueries {
+export interface GrantmakingQueries extends RoundClosureService {
   applicationAuditHistory: (
     actor: Actor,
     input: z.input<typeof applicationAuditInput>,

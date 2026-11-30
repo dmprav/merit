@@ -1,7 +1,7 @@
 # Grantmaking workflows
 
 Merit currently supports a program manager's work from round preparation through
-funding recommendations and the committee's recorded decisions. Managers record
+funding recommendations, committee decisions, and ending a round. Managers record
 applications, assessments, and decisions made elsewhere; applicants and external correspondents need no Merit account. These
 manager workflows are available through web and authenticated MCP. Invited reviewers
 can use a separate browser workspace or authenticated MCP to submit their own assessments. The browser demo runs them in
@@ -95,7 +95,7 @@ read "Changed".
 | Shown                                                                                                                                                                                  | Not shown here                                             |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | Application created, material, staff summary, or contact changed, marked ready, revised, corrected, withdrawn, reinstated, or deleted; working revision started, updated, or discarded | Team changes and contact profile edits                     |
-| Round created, details, budget, criteria, or manager changed, or deleted                                                                                                               | Reviewer drafts and email delivery, which are not recorded |
+| Round created, details, budget, criteria, or manager changed, ended, or deleted                                                                                                        | Reviewer drafts and email delivery, which are not recorded |
 | Review requested or cancelled; reviewer invited, renewed, accepted, declined, withdrew, reported or cleared a conflict, ended, or reinstated                                           |                                                            |
 | Assessment recorded, corrected, submitted, or amended                                                                                                                                  |                                                            |
 | Recommendation saved; committee decision recorded or amended, with the amendment's explanation                                                                                         |                                                            |
@@ -139,7 +139,7 @@ ownership and cross-capability coordination.
 
 Applicant-facing submission, OCR, live AI processing, reviewer discussions,
 committee briefs, publication, voting, award terms, and payments are not implemented.
-[Recording committee decisions](record-decisions.md) is the end of current grant work.
+[Ending the funding round](record-decisions.md#end-a-funding-round) completes the decision cycle.
 [Future committee design](committee-decisions.md) preserves the agreed direction
 separately from current behavior. GitHub issues and milestones track delivery.
 

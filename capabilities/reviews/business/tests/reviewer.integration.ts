@@ -1162,3 +1162,23 @@ it.for(["first invitation", "retry"] as const)(
     expect(persisted.rows).toEqual([{ request_id: invitation.requestId, status: "pending" }]);
   },
 );
+
+it("keeps submitted assessments readable and rejects reviewer and manager changes after the round ends", async ({
+  database,
+  rounds,
+  reviewerScenario: s,
+}) => {
+  expect(await s.respond("accept")).toMatchObject({ status: "ok" });
+  expect(await s.save()).toMatchObject({ status: "ok" });
+  expect(await s.submit()).toMatchObject({ status: "ok" });
+  const before = await s.read();
+  await database.client.query("UPDATE funding_rounds SET ended_at = now() WHERE id = $1", [
+    rounds.pageInput.publicId,
+  ]);
+  expect((await s.read()).assessment).toEqual(before.assessment);
+  const ended = { status: "invalid", error: "round_ended" };
+  expect(await s.respond("report_conflict", "Late conflict")).toEqual(ended);
+  expect(await s.save("A late amendment", "Late basis")).toEqual(ended);
+  expect(await s.submit()).toEqual(ended);
+  expect(await s.manage("cancel")).toEqual(ended);
+});

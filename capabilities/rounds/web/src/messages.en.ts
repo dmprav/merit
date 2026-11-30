@@ -9,6 +9,7 @@ export const en = {
     total: "Round budget",
   },
   round: {
+    ended: "Ended",
     purpose: "Purpose",
     committeeDate: "Committee date",
     criteria: "Assessment criteria",

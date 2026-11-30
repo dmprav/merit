@@ -429,6 +429,7 @@ it("reports why a run is unavailable, with a demo taking precedence", () => {
   expect(aiReviewAvailability({ ...facts, providerConfigured: false })).toBe(
     "provider_unconfigured",
   );
+  expect(aiReviewAvailability({ ...facts, roundEnded: true })).toBe("round_ended");
   expect(aiReviewAvailability({ ...facts, withdrawn: true })).toBe("withdrawn");
   expect(
     aiReviewAvailability({

@@ -12,6 +12,7 @@ export type DecisionUpdateError =
   | DecisionIssueCode
   | "application_not_found"
   | "application_withdrawn"
+  | "round_ended"
   | "application_not_ready"
   | "committed_total_too_large";
 

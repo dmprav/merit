@@ -27,13 +27,17 @@ const FundingRoundContent = ({ data, roundsLocation, ...props }: FundingRoundWor
     <FundingRoundView
       {...props}
       round={data.round}
+      closure={data.closure}
       preparation={
         data.preparation
           ? { data: data.preparation, onDeleted: () => navigate(roundsLocation) }
           : undefined
       }
       applicationList={data.applicationList}
-      applicationAction={data.createApplication && <CreateAction data={data.createApplication} />}
+      applicationAction={
+        !data.round.endedAt &&
+        data.createApplication && <CreateAction data={data.createApplication} />
+      }
     />
   );
 };

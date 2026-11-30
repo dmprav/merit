@@ -128,6 +128,14 @@ required source identifier return `invalid_range`. No content is silently trunca
 
 `get_contact` returns the current profile. `list_contact_applications` shows
 applicant and reviewer associations, including historical review use.
+Filter `list_funding_rounds` by `lifecycle` (`in_progress` or `ended`), or omit the filter for all rounds.
+Use `get_funding_round_closure` to see the final totals, unresolved applications,
+and outstanding reviews. For a current conditional award, `confirm_decision_conditions`
+records fulfillment against its `expectedDecisionRevision`. Pass the reviewed
+summary’s token as `expectedToken` to `end_funding_round`. A conflict requires
+reading the summary again. [Ending a round](../workflows/record-decisions.md#end-a-funding-round)
+permanently closes outstanding requests and freezes the round.
+
 Use `list_team_members` to find eligible people when choosing a round manager or
 inviting a reviewer. A round manager must be an active program manager. The
 save operation checks eligibility again.
@@ -261,7 +269,8 @@ to evidence. Other people's drafts are never available to managers.
 
 The read's `work` says whether a save, submission, or amendment can succeed now. When
 `work.available` is false, `work.reason` is `action_unavailable` before acceptance or
-while access is paused or ended, and `application_withdrawn` while the application is
+while assignment access is paused or ended, `round_ended` after permanent round closure,
+and `application_withdrawn` while the application is
 withdrawn, which also refuses every `respond_to_review` action. Writes check again when
 they commit.
 

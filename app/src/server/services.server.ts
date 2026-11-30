@@ -11,10 +11,15 @@ import {
 } from "@merit/applications/server/integrations";
 import { createContactService } from "@merit/contacts/server";
 import type { Database, DatabaseRunner } from "@merit/db";
-import { createDecisionsService } from "@merit/decisions/server";
+import { confirmDecisionConditions, createDecisionsService } from "@merit/decisions/server";
 import { applicationDecisionWork, roundCommitments } from "@merit/decisions/server/integrations";
 import { renderReviewerEmail } from "@merit/emails/reviewer";
-import { createGrantmakingService, createNavigationService } from "@merit/grantmaking/server";
+import type { RoundClosureService } from "@merit/grantmaking/api";
+import {
+  readClosureFacts,
+  createGrantmakingService,
+  createNavigationService,
+} from "@merit/grantmaking/server";
 import type { InvitationMessage } from "@merit/organizations/api";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import { createOrganizationService, type InvitationWork } from "@merit/organizations/server";
@@ -30,12 +35,13 @@ import {
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
 import {
+  closeOutstandingCaseReviews,
   applicationReviewWork,
   contactReviewWork,
   isCurrentAssessment,
   revokeMembershipReviews,
 } from "@merit/reviews/server/integrations";
-import { createRoundsService } from "@merit/rounds/server";
+import { endRound, createRoundsService } from "@merit/rounds/server";
 import { instrumentService } from "@merit/telemetry";
 import { reportError } from "@merit/telemetry/errors";
 import type { OutcomeWait } from "@merit/workflows/outcome";
@@ -110,10 +116,20 @@ const createGrantWorkServices = (
   observe: Observe,
   aiReviewer: AiReviewer | undefined,
 ) => ({
-  grantmaking: instrumentService(
-    "grantmaking",
-    createGrantmakingService({ database, aiReviewProvider: aiReviewer }),
-  ),
+  grantmaking: instrumentService("grantmaking", {
+    ...createGrantmakingService({ database, aiReviewProvider: aiReviewer }),
+    endRound: ((actor, input) =>
+      database((db) =>
+        endRound(db, actor, input, {
+          readFacts: readClosureFacts,
+          closeReviews: closeOutstandingCaseReviews,
+        }),
+      )) satisfies RoundClosureService["endRound"],
+    confirmDecisionConditions: ((actor, input) =>
+      database((db) =>
+        confirmDecisionConditions(db, actor, input),
+      )) satisfies RoundClosureService["confirmDecisionConditions"],
+  }),
   rounds: instrumentService(
     "rounds",
     createRoundsService({
