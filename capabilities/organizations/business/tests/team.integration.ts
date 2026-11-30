@@ -462,6 +462,45 @@ describe("organization team", () => {
       ]);
     });
 
+    it.for([
+      { field: "email", change: { email: "other@example.test" } },
+      { field: "role", change: { role: "reviewer" } },
+      { field: "administration", change: { administration: "administrator" } },
+    ] as const)(
+      "rejects a retried request that changes the $field",
+      async ({ change }, { mail, members: { service, team } }) => {
+        const invitation = request();
+        await service().inviteMember({ userId: "owner" }, invitation);
+        const before = mail.messages.length;
+        const pending = await team();
+
+        expect(
+          await service().inviteMember({ userId: "owner" }, { ...invitation, ...change }),
+        ).toEqual({
+          status: "invalid_input",
+        });
+        expect(mail.messages).toHaveLength(before);
+        expect(await team()).toEqual(pending);
+      },
+    );
+
+    it("rejects a retried request from another issuer", async ({
+      mail,
+      members: { service, team, join },
+    }) => {
+      await join("admin", "administrator", "member");
+      const invitation = request();
+      await service().inviteMember({ userId: "admin" }, invitation);
+      const sent = mail.messages.length;
+      const pending = await team();
+
+      expect(await service().inviteMember({ userId: "owner" }, invitation)).toEqual({
+        status: "invalid_input",
+      });
+      expect(mail.messages).toHaveLength(sent);
+      expect(await team()).toEqual(pending);
+    });
+
     it("rejects a second invitation to an address that already has one outstanding", async ({
       members: { service, team },
     }) => {
@@ -1004,6 +1043,83 @@ describe("organization team", () => {
     expect(mail.messages).toHaveLength(before);
     expect((await team()).invitations.map((pending) => pending.id)).toEqual([invitationId]);
     expect((await service().accept({ userId: "waiting" }, { token: link })).status).toBe("ok");
+  });
+
+  it.for([
+    { action: "resend", actor: "manager", administration: "none" },
+    { action: "revoke", actor: "manager", administration: "none" },
+    { action: "resend", actor: "admin", administration: "administrator" },
+    { action: "revoke", actor: "admin", administration: "administrator" },
+  ] as const)(
+    "rejects $actor trying to $action an invitation with $administration administration",
+    async (
+      { action, actor, administration },
+      { mail, members: { service, team, invite, join, ageInvitations } },
+    ) => {
+      await join("admin", "administrator", "member");
+      await join("manager");
+      await invite("waiting", administration);
+      await ageInvitations("waiting@example.test");
+      const before = await team();
+      const invitationId = (
+        before.invitations[0] ?? assert.fail("Expected an outstanding invitation")
+      ).id;
+      const sent = mail.messages.length;
+      const request = { ...input, invitationId };
+
+      const result =
+        action === "resend"
+          ? await service().resendMemberInvitation({ userId: actor }, request)
+          : await service().revokeMemberInvitation({ userId: actor }, request);
+
+      expect(result).toEqual({ status: "forbidden" });
+      expect(mail.messages).toHaveLength(sent);
+      expect(await team()).toEqual(before);
+    },
+  );
+
+  it.for(["accepted", "revoked"] as const)(
+    "rejects resending an invitation that is already %s",
+    async (state, { database, mail, members: { service, team, invite, join, ageInvitations } }) => {
+      if (state === "accepted") {
+        await join("waiting");
+      } else {
+        await invite("waiting");
+        const pending = (await team()).invitations[0] ?? assert.fail("Expected an invitation");
+        await service().revokeMemberInvitation(
+          { userId: "owner" },
+          { ...input, invitationId: pending.id },
+        );
+      }
+      await ageInvitations("waiting@example.test");
+      const { rows } = await database.client.query<{ id: string }>(
+        "SELECT id FROM organization_invitations WHERE email='waiting@example.test'",
+      );
+      const invitationId = rows[0]?.id ?? assert.fail("Expected the invitation");
+      const before = await team();
+      const sent = mail.messages.length;
+
+      expect(
+        await service().resendMemberInvitation({ userId: "owner" }, { ...input, invitationId }),
+      ).toEqual({ status: state === "accepted" ? "already_joined" : "revoked" });
+      expect(mail.messages).toHaveLength(sent);
+      expect(await team()).toEqual(before);
+    },
+  );
+
+  it("rejects accepting a team invitation after its issuer is disabled", async ({
+    database,
+    members: { service, team, join, invite },
+  }) => {
+    await join("admin", "administrator", "member");
+    const link = await invite("recipient", "none", "program_manager", "admin");
+    await database.client.query("UPDATE app_users SET active=false WHERE id='admin'");
+    const before = await team();
+
+    expect(await service().accept({ userId: "recipient" }, { token: link })).toEqual({
+      status: "forbidden",
+    });
+    expect(await team()).toEqual(before);
   });
 
   it("applies the cooldown to a new invitation after the previous one was revoked", async ({
