@@ -46,17 +46,21 @@ Stop left unconfirmed. A new turn after `stop` does not strand it: the
 conversation keeps recording how that email settles, without resuming the stopped action or
 changing the new turn, even after the new turn completes. A step that cannot read the message ten
 times in a row records the delivery as failed, and the action can be retried; one successful read
-resets that count. Withdrawing consent reports the
-workspace's running conversations to the administrator's own change, so only an authorized
-administrator learns which conversations to cancel. A retry of an invitation that has since
+resets that count. Withdrawing consent stops every running conversation in the
+workspace the way Stop does, in the administrator's own change, and reports their
+ids so only an authorized administrator can cancel the work in flight. A later
+opt-in does not resume those turns. A delivery already handed to email, or a
+slow-tool claim, is still settled after consent returns; nothing new is sent to
+the provider. A retry of an invitation that has since
 expired or been revoked revives nothing; the action reports it as unavailable.
 
 In each workspace, read `settings` to show the configured provider and model to
 an organization administrator or owner. Send `set_consent` with `enabled: true`
 after opt-in. Set it to false to turn off provider access for that workspace.
-Turning consent off blocks new conversation turns and new
-[AI reviews](#run-ai-reviews) only. Saved AI reviews stay readable, because
-the material was shared while consent was on. The product has no consent settings
+Turning consent off stops in-flight conversation turns and blocks new turns and new
+[AI reviews](#run-ai-reviews). A conversation waiting for approval stays waiting.
+Saved conversations and AI reviews stay readable, because the material was shared
+while consent was on. The product has no consent settings
 screen yet, so `set_consent` is how an owner or administrator changes it.
 The public demo panel continues to use recorded conversations.
 
