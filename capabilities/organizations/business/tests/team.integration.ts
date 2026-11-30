@@ -1046,12 +1046,32 @@ describe("organization team", () => {
   });
 
   it.for([
-    { action: "resend", actor: "manager", administration: "none" },
-    { action: "revoke", actor: "manager", administration: "none" },
-    { action: "resend", actor: "admin", administration: "administrator" },
-    { action: "revoke", actor: "admin", administration: "administrator" },
+    {
+      action: "resend",
+      actor: "manager",
+      administration: "none",
+      subject: "a program manager resending an invitation",
+    },
+    {
+      action: "revoke",
+      actor: "manager",
+      administration: "none",
+      subject: "a program manager revoking an invitation",
+    },
+    {
+      action: "resend",
+      actor: "admin",
+      administration: "administrator",
+      subject: "an administrator resending an owner-issued administrator invitation",
+    },
+    {
+      action: "revoke",
+      actor: "admin",
+      administration: "administrator",
+      subject: "an administrator revoking an owner-issued administrator invitation",
+    },
   ] as const)(
-    "rejects $actor trying to $action an invitation with $administration administration",
+    "rejects $subject",
     async (
       { action, actor, administration },
       { mail, members: { service, team, invite, join, ageInvitations } },
@@ -1080,22 +1100,17 @@ describe("organization team", () => {
 
   it.for(["accepted", "revoked"] as const)(
     "rejects resending an invitation that is already %s",
-    async (state, { database, mail, members: { service, team, invite, join, ageInvitations } }) => {
-      if (state === "accepted") {
-        await join("waiting");
-      } else {
-        await invite("waiting");
-        const pending = (await team()).invitations[0] ?? assert.fail("Expected an invitation");
-        await service().revokeMemberInvitation(
-          { userId: "owner" },
-          { ...input, invitationId: pending.id },
-        );
-      }
+    async (state, { mail, members: { service, team, invite, ageInvitations } }) => {
+      const link = await invite("waiting");
+      const invitationId = (
+        (await team()).invitations[0] ?? assert.fail("Expected an outstanding invitation")
+      ).id;
+      const settled =
+        state === "accepted"
+          ? await service().accept({ userId: "waiting" }, { token: link })
+          : await service().revokeMemberInvitation({ userId: "owner" }, { ...input, invitationId });
+      expect(settled.status).toBe("ok");
       await ageInvitations("waiting@example.test");
-      const { rows } = await database.client.query<{ id: string }>(
-        "SELECT id FROM organization_invitations WHERE email='waiting@example.test'",
-      );
-      const invitationId = rows[0]?.id ?? assert.fail("Expected the invitation");
       const before = await team();
       const sent = mail.messages.length;
 
