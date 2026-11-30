@@ -279,7 +279,6 @@ it("records withdrawn consent as a stop and does not resume that turn", async ({
               id: "sending",
               status: "stopped",
               delivery: { assignmentId: "a", kind: "invitation", messageId: "m" },
-              deliveryAttempt: { id: expect.any(String) },
               result: { note: "kept", delivery: "unconfirmed" },
             },
           ],
@@ -287,6 +286,12 @@ it("records withdrawn consent as a stop and does not resume that turn", async ({
       ],
     },
   });
+  const state = settled?.state as
+    | { groups?: Array<{ actions?: Array<{ deliveryAttempt?: { id: string } }> }> }
+    | undefined;
+  const attempt = state?.groups?.[0]?.actions?.[0]?.deliveryAttempt;
+  expect(typeof attempt?.id).toBe("string");
+  expect(attempt?.id).not.toBe("");
   expect(await store.read(actor, "birch", waiting.id)).toMatchObject({
     status: "awaiting_approval",
     revision: 0,
