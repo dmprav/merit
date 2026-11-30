@@ -51,7 +51,9 @@ session: stop without building. Use the prompt's value, never the one you read, 
 
 - **A failing-test evidence branch and commit:** `git fetch origin <branch> && git cherry-pick <commit>`
   for every evidence entry the issue lists (a bundled issue has several), before
-  anything else, on the session's branch. That branch, with the evidence
+  anything else, on the session's branch. If any pick fails, run `git cherry-pick --abort`,
+  reset the branch to `origin/main`, and escalate with the failing entry; never build on
+  part of the evidence. That branch, with the evidence
   commit, is the one the build uses; never start a fresh branch from `origin/main`,
   which would drop the commit. The test must fail before the fix and pass after it;
   show both runs, and give the builder the failing tests' paths and the command that
