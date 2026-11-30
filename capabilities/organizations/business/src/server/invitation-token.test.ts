@@ -35,10 +35,26 @@ describe("invitation dispatch envelopes", () => {
   });
 
   it("binds the key id, so a swapped id does not open under the other key", () => {
-    const sealed = sealInvitationToken(rotated, id, token);
+    const sameBytes: Keyring = {
+      activeId: "2",
+      keys: new Map([
+        ["2", current],
+        [legacyKeyId, current],
+      ]),
+    };
+    const sealed = sealInvitationToken(sameBytes, id, token);
     const swapped = sealed.replace("v2:2:", "v2:1:");
 
-    expect(() => openInvitationToken(rotated, id, swapped)).toThrow();
+    expect(() => openInvitationToken(sameBytes, id, swapped)).toThrow();
+  });
+
+  it("keeps the previous envelope shape for a bare key", () => {
+    const bare: Keyring = { ...singleKey(retired), legacyWire: true };
+    const sealed = sealInvitationToken(bare, id, token);
+
+    expect(sealed.includes(":")).toBe(false);
+    expect(openInvitationToken(bare, id, sealed)).toBe(token);
+    expect(openInvitationToken(rotated, id, sealed)).toBe(token);
   });
 
   it("opens an unprefixed envelope with key 1", () => {

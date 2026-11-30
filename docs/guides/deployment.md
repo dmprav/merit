@@ -148,22 +148,27 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   the new image starts. An older image does not read the certificate settings, so it cannot
   connect to a frontend that requires them. A deployment must set the address, which has
   no deployed default; the namespace defaults to `default`.
-- **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` in the web server and worker environments.
-  They must share it. A bare base64-encoded 32-byte key (`openssl rand -base64 32`) is key
-  id `1`. To rotate, prepend the new key and keep every id that still has an open workflow:
-  `2:<new>,1:<old>`. The first id encrypts new payloads. Each id decrypts only the payloads
-  it wrote. The development key is public, so a deployment without its own key refuses to
-  start. Keep the key in the secret store. History already written under a leaked key stays
-  readable for the namespace retention period. Rotation keeps those open workflows running
-  and protects payloads written afterward. Revoke invitation tokens that were inside history
-  the leaked key can still open.
-- **An invitation key.** Set `INVITATION_TOKEN_KEY` to a different 32-byte key, using the
-  same bare-key or `id:base64` list. It encrypts only the organization-invitation token
-  saved until Temporal accepts the handoff, and it is required outside local development.
-  Drain pending handoffs before the first deploy that splits this key from the payload
-  key. An unprefixed envelope opens with key id `1` of `INVITATION_TOKEN_KEY`. To carry
-  a pending handoff across that deploy, set that id to the payload key that sealed it
-  and put the new invitation key first. After the split, rotate this key on its own.
+- **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` to the same value in the web server and
+  worker environments, and in both deploy slots. A bare base64-encoded 32-byte key
+  (`openssl rand -base64 32`) is key id `1` and writes the previous ciphertext, which a
+  process still running the previous release can read. The development key is public, so a
+  deployment without its own key refuses to start. Keep the key in the secret store.
+  History already written under a leaked key stays readable for the namespace retention
+  period. Revoke invitation tokens that history held.
+  Rotate only after every running process is this release, and do it in two deploys so the
+  slots overlap safely. First set `1:<current>,2:<new>` in both slots and restart them one
+  at a time. Writes stay on id `1`, and each slot can decrypt either id. After both slots
+  are running that list, set `2:<new>,1:<current>`. Only then do new payloads use id `2`.
+  Keep id `1` until every workflow it sealed has closed. A list writes a key id into the
+  payload and binds it with associated data. The previous release cannot read that shape,
+  so do not switch to a list while a previous image can still take work.
+- **An invitation key.** Set `INVITATION_TOKEN_KEY` in the same places. It is required
+  outside local development. On the first deploy of this release, set it to the same bare
+  key as `TEMPORAL_PAYLOAD_KEY`, and drain pending handoffs first if that deploy would
+  change the bytes. A bare key writes the previous unprefixed envelope, which the previous
+  release opens with the payload key. After that release is gone, rotate this key with the
+  same two deploys. A list writes `v2:<keyId>:<base64>`. An unprefixed envelope opens with
+  key id `1`.
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
   with the same environment as the web server, without `MERIT_LOCAL_WORKER`. It needs outbound
   access to Temporal and, once capabilities register workflows, to the database and other

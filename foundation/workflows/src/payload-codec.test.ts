@@ -85,6 +85,20 @@ describe("payload codec", () => {
     expect(Buffer.from(first?.data ?? []).equals(Buffer.from(second?.data ?? []))).toBe(false);
   });
 
+  it("writes the previous payload shape for a bare key", async () => {
+    const bare: Keyring = { ...ring, legacyWire: true };
+    const [encrypted] = await createPayloadCodec(bare).encode([payloadFor("previous")]);
+    assert(encrypted);
+
+    expect(encrypted.metadata?.[payloadKeyIdField]).toBeUndefined();
+    const [decoded] = await createPayloadCodec(bare).decode([encrypted]);
+    assert(decoded);
+    expect(defaultPayloadConverter.fromPayload(decoded)).toBe("previous");
+    const [also] = await createPayloadCodec(ring).decode([encrypted]);
+    assert(also);
+    expect(defaultPayloadConverter.fromPayload(also)).toBe("previous");
+  });
+
   it("writes with the active id and still decrypts a retired id", async () => {
     const retired = material(3);
     const rotated: Keyring = {

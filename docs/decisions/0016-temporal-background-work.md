@@ -59,9 +59,10 @@ content, email addresses, rendered messages, and AI conversations never enter
 Temporal history.
 
 Updated 30 November 2026. Payload encryption is a keyring. A bare
-`TEMPORAL_PAYLOAD_KEY` is key id `1`. Rotation writes with a new first id and keeps
-older ids while workflows they sealed are still open. Invitation handoffs use their
-own keyring, `INVITATION_TOKEN_KEY`.
+`TEMPORAL_PAYLOAD_KEY` is key id `1` and keeps the previous ciphertext while an older
+release can still take work. A key list writes with its first id. Rotation adds the new
+id everywhere before any process writes with it. Invitation handoffs use their own
+keyring, `INVITATION_TOKEN_KEY`.
 
 ## Ownership and local runtime
 

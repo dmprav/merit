@@ -29,10 +29,17 @@ const versionedEnvelope = (ciphertext: string) => {
   return { keyId, encoded };
 };
 
-/** Seal the token until Temporal accepts the handoff. New envelopes name their key id. */
+/**
+ * Seal the token until Temporal accepts the handoff. A bare key keeps the previous
+ * unprefixed envelope. A key list writes `v2:<keyId>:<base64>`.
+ */
 export const sealInvitationToken = (ring: Keyring, id: string, token: string) => {
+  const key = activeKey(ring);
+  if (ring.legacyWire) {
+    return encryptBytes(key, Buffer.from(token), purpose(id, undefined)).toString("base64");
+  }
   const keyId = ring.activeId;
-  const sealed = encryptBytes(activeKey(ring), Buffer.from(token), purpose(id, keyId));
+  const sealed = encryptBytes(key, Buffer.from(token), purpose(id, keyId));
   return `v2:${keyId}:${sealed.toString("base64")}`;
 };
 

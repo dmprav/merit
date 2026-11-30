@@ -62,8 +62,19 @@ const payloadKeyId = (payload: Payload) => {
   return keyId;
 };
 
+const legacyMetadata = () => ({
+  encoding: text.encode(encryptedEncoding),
+  cipher: text.encode(cipherName),
+});
+
 const encryptPayload = (ring: Keyring, payload: Payload): Payload => {
   const plain = temporal.api.common.v1.Payload.encode(payload).finish();
+  if (ring.legacyWire) {
+    return {
+      metadata: legacyMetadata(),
+      data: encryptBytes(activeKey(ring), plain, undefined),
+    };
+  }
   const keyId = ring.activeId;
   return {
     metadata: outerMetadata(keyId),

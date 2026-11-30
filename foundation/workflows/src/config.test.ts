@@ -355,13 +355,16 @@ describe("keyring", () => {
   const bytes = (encoded: string) => new Uint8Array(Buffer.from(encoded, "base64"));
 
   it("treats a bare key as id 1 and an explicit id as that id", () => {
-    expect(readPayloadKeyring(productionKey, { local: false }).keys.get("1")).toEqual(
-      bytes(productionKey),
-    );
+    const bare = readPayloadKeyring(productionKey, { local: false });
+
+    expect(bare.keys.get("1")).toEqual(bytes(productionKey));
+    expect(bare.legacyWire).toBe(true);
     expect(readPayloadKeyring(`2:${newer}`, { local: false }).activeId).toBe("2");
+    expect(readPayloadKeyring(`2:${newer}`, { local: false }).legacyWire).toBeUndefined();
     expect(readPayloadKeyring(`1:${productionKey}`, { local: false }).keys.get("1")).toEqual(
       bytes(productionKey),
     );
+    expect(readPayloadKeyring(`1:${productionKey}`, { local: false }).legacyWire).toBeUndefined();
   });
 
   it("writes with the first id and keeps every later id", () => {
@@ -371,6 +374,7 @@ describe("keyring", () => {
     ).payloadKeyring;
 
     expect(ring.activeId).toBe("2");
+    expect(ring.legacyWire).toBeUndefined();
     expect(ring.keys.get("2")).toEqual(new Uint8Array(32).fill(5));
     expect(ring.keys.get("1")).toEqual(new Uint8Array(32).fill(4));
   });
@@ -379,6 +383,7 @@ describe("keyring", () => {
     const ring = readInvitationKeyring(productionKey, { local: false });
 
     expect(ring.activeId).toBe("1");
+    expect(ring.legacyWire).toBe(true);
     expect(ring.keys.get("1")).toEqual(bytes(productionKey));
     expect(() => readInvitationKeyring(undefined, { local: false })).toThrow(
       "INVITATION_TOKEN_KEY is required.",

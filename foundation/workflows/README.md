@@ -51,22 +51,27 @@ organization-invitation token, travels only inside an encrypted payload.
 `createDataConverter` (worker) and `createClientDataConverter` (client) apply a codec to
 every payload the client and worker exchange with the server. Each payload, metadata
 included, is encrypted with AES-256-GCM under a fresh nonce. The server and its history
-store the `binary/encrypted` encoding, the cipher name, and the key id. Those three fields
-are the associated data, so a stored payload cannot be decrypted under a different id.
-Payloads written before key ids existed omit the id and the associated data; they decrypt
-with key id `1`. The codec rejects payloads that are not encrypted. Failures are covered
+store the `binary/encrypted` encoding and the cipher name. A key list also stores the key
+id, and those fields are then the associated data, so a stored payload cannot be decrypted
+under a different id. Payloads written before key ids existed, and payloads written from a
+bare key, omit the id and the associated data; they decrypt with key id `1`. The codec
+rejects payloads that are not encrypted. Failures are covered
 too: the failure converter moves error messages and stack traces into encoded attributes,
 which the codec then encrypts, so history keeps only "Encoded failure" in plaintext. The
 worker names the converter by path (`failureConverterPath`) because workflow code converts
 failures inside its sandbox. The Temporal UI therefore shows ciphertext.
 
-A bare `TEMPORAL_PAYLOAD_KEY` is key id `1`. Rotation is a comma-separated list of
-`id:base64` entries with the write key first, for example `2:<new>,1:<old>`. Decrypt uses
-only the id stored with the payload. Keep every id that still has an open workflow. The
-same syntax applies to `INVITATION_TOKEN_KEY`, which encrypts only the organization-invitation
-token saved until Temporal accepts the handoff. New handoffs are `v2:<keyId>:<base64>` and
-bind that id into their associated data. Unprefixed handoffs open with key id `1`. The two
-settings are different keys. Generate each with `openssl rand -base64 32`.
+A bare key is id `1` and writes the ciphertext shape from before key ids, so a process
+running the previous release can still read it. A comma-separated list of `id:base64`
+entries writes with the first id, stores that id, and binds it into the associated data.
+Decrypt uses only the stored id. Keep every id that still has an open workflow. Put a new
+id on every running process before any of them writes with it: deploy `1:<current>,2:<new>`
+first, then `2:<new>,1:<current>`. The
+[deployment guide](../../docs/guides/deployment.md#prepare-background-work) has the overlap
+rules. The same syntax applies to `INVITATION_TOKEN_KEY`, which encrypts only the
+organization-invitation token saved until Temporal accepts the handoff. A bare invitation
+key writes an unprefixed envelope. A list writes `v2:<keyId>:<base64>`. Unprefixed
+envelopes open with key id `1`. Generate each key with `openssl rand -base64 32`.
 
 ## Start workflows
 

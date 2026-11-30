@@ -16,6 +16,11 @@ export type Keyring = {
   activeId: string;
   /** Decrypt keys, including the one named by `activeId`. */
   keys: ReadonlyMap<string, Uint8Array>;
+  /**
+   * Set for a bare key. Writes then keep the ciphertext shape from before key ids, so a
+   * process still running the previous release can read them during an overlapping deploy.
+   */
+  legacyWire?: boolean;
 };
 
 export const isKeyId = (id: string) => keyIdPattern.test(id);
@@ -105,7 +110,7 @@ export const readKeyring = (
     return invalid(name);
   }
   if (!encoded.includes(":") && !encoded.includes(",")) {
-    return singleKey(decodeKey(encoded, name));
+    return { ...singleKey(decodeKey(encoded, name)), legacyWire: true };
   }
   return ringFrom(encoded, name);
 };
