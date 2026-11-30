@@ -425,6 +425,97 @@ describe("application history comparison", () => {
     expect(screen.getByText("Delivery arrangements 2.")).toBeVisible();
   });
 
+  it("compares the latest pair once older history pages load", () => {
+    // The newest page holds only a contact correction of the current version.
+    const correction = { ...entry(3, 3), revision: 5, action: "application.contact_corrected" };
+    const revision = { ...entry(2, 3), revision: 4 };
+    const { rerender } = render(
+      <ApplicationHistory application={application(3)} history={[correction]} hasMore />,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+
+    rerender(<ApplicationHistory application={application(3)} history={[correction, revision]} />);
+
+    const from = screen.getByRole("button", { name: /Compare from/ });
+    expect(from).toHaveTextContent("Version 2");
+    expect(from).not.toHaveTextContent("not available");
+    expect(screen.getByRole("button", { name: /Compare to/ })).toHaveTextContent(
+      "Version 3 (current)",
+    );
+    expect(screen.getByRole("tab", { name: "Changes" })).toBeVisible();
+  });
+
+  it("compares from an unavailable reviewed basis once its history page loads", () => {
+    const { rerender } = render(
+      <ApplicationHistory
+        application={application(3)}
+        history={[entry(2, 3)]}
+        initialFromVersion={1}
+        hasMore
+      />,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+    expect(screen.queryByRole("tab", { name: "Changes" })).not.toBeInTheDocument();
+
+    rerender(
+      <ApplicationHistory
+        application={application(3)}
+        history={[entry(1, 2), entry(2, 3)]}
+        initialFromVersion={1}
+      />,
+    );
+
+    const from = screen.getByRole("button", { name: /Compare from/ });
+    expect(from).toHaveTextContent("Version 1");
+    expect(from).not.toHaveTextContent("not available");
+    expect(screen.getByRole("tab", { name: "Changes" })).toBeVisible();
+  });
+
+  it("keeps a chosen From version when later history pages load", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <ApplicationHistory
+        application={application(4)}
+        history={[entry(2, 3), entry(3, 4)]}
+        hasMore
+      />,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+
+    await user.click(screen.getByRole("button", { name: /Compare from/ }));
+    await user.click(screen.getByRole("option", { name: "Version 2" }));
+    rerender(
+      <ApplicationHistory
+        application={application(4)}
+        history={[entry(1, 2), entry(2, 3), entry(3, 4)]}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Compare from/ })).toHaveTextContent("Version 2");
+  });
+
+  it("keeps To on the current version when the person chooses only From", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <ApplicationHistory application={application(3)} history={[entry(1, 2), entry(2, 3)]} />,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+
+    await user.click(screen.getByRole("button", { name: /Compare from/ }));
+    await user.click(screen.getByRole("option", { name: "Version 1" }));
+    rerender(
+      <ApplicationHistory
+        application={application(4)}
+        history={[entry(1, 2), entry(2, 3), entry(3, 4)]}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Compare from/ })).toHaveTextContent("Version 1");
+    expect(screen.getByRole("button", { name: /Compare to/ })).toHaveTextContent(
+      "Version 4 (current)",
+    );
+  });
+
   it("does not offer a fabricated earlier version for records without history", () => {
     render(<ApplicationHistory application={application(3)} history={[]} />, {
       wrapper: GrantmakingMessagesProvider,
