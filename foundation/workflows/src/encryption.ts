@@ -4,10 +4,13 @@ export const cipherName = "aes-256-gcm";
 const ivBytes = 12;
 const tagBytes = 16;
 
+/** 128-bit tags only. OpenSSL otherwise accepts a prefix as short as 4 bytes of a valid tag. */
+const gcmOptions = { authTagLength: tagBytes };
+
 /** The optional associated data binds a stored envelope to its purpose and record. */
 export const encryptBytes = (key: Uint8Array, plain: Uint8Array, context?: string) => {
   const iv = randomBytes(ivBytes);
-  const cipher = createCipheriv(cipherName, key, iv);
+  const cipher = createCipheriv(cipherName, key, iv, gcmOptions);
   if (context !== undefined) {
     cipher.setAAD(Buffer.from(context));
   }
@@ -16,7 +19,10 @@ export const encryptBytes = (key: Uint8Array, plain: Uint8Array, context?: strin
 };
 
 export const decryptBytes = (key: Uint8Array, data: Uint8Array, context?: string) => {
-  const decipher = createDecipheriv(cipherName, key, data.subarray(0, ivBytes));
+  if (data.byteLength < ivBytes + tagBytes) {
+    throw new Error("Invalid ciphertext length.");
+  }
+  const decipher = createDecipheriv(cipherName, key, data.subarray(0, ivBytes), gcmOptions);
   if (context !== undefined) {
     decipher.setAAD(Buffer.from(context));
   }
