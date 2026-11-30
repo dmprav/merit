@@ -30,7 +30,7 @@ You were given one run id and its claim id.
    and the checkout stays at the scan tip until the first one.
    `context` prints `run`, `scanTipSha`, `cursor`, `commits`, `changedFiles`,
    `matchedMechanisms`, `concerns`, `openIssues`, `wontfixIssues` (with each
-   maintainer rejection `reason`), and, by run kind, `telemetry` (`area` and
+   maintainer rejection `reason`), `skippedFindings`, and, by run kind, `telemetry` (`area` and
    `mechanism` runs, filtered to the target; `capabilitySymmetry` for mechanisms,
    `entryWeights` for `app` and `interfaces/*` areas) or `unreadVerifications`
    (`records`). `commits` and `changedFiles` cover only the target's paths for
@@ -46,9 +46,12 @@ You were given one run id and its claim id.
 5. **Advance.** After inspection, even when nothing was filed:
    `vpx tooling/agents/scout.ts advance --run <id> --commit <scanTipSha> --claim <claim>`.
    For `records`, add `--pr <highest verification record pull request number read>`.
+   Add one `--skipped "<what, where, why minor>"` per evidenced finding you judged
+   `minor` (see [What to file](#what-to-file)); `advance` writes them into the state
+   comment's summary, outside the parsed state.
    If `advance` fails because the run was superseded, a newer session owns it: stop
    without retrying or editing the state issue. Do not advance when `context` or
-   `proposal.ts` failed for an unfiled finding; the run is due again once
+   `proposal.ts` failed for an unfiled finding (a `minor` refusal is not a failure); the run is due again once
    `check.startedRunTimeoutHours` pass.
 
 ## Evidence rules
@@ -83,9 +86,23 @@ ran is a hypothesis, and the builder pays for testing it.
   micro-proposals (a one-line wording tweak, a single missing assertion, an
   isolated style nit) unless the evidence shows a real defect or a guarded
   invariant.
-- **Bundle within the audited target.** Several findings of one concern in one
-  area, mechanism, or slice become one cohesive proposal, each with its evidence
-  cited.
+- **Impact gates filing.** Every proposal carries `impact` (`who`, `frequency`,
+  `consequence`, single lines) and an `impactClass`: `core-workflow` (a path people
+  use to do grant work), `data-integrity`, `security`, `code-reduction` (removes more code than it adds,
+  production or tests; a tests-only cleanup counts; never net-positive in production lines), or `minor`. State who hits the
+  problem and how often; a rare edge case with no named affected user is `minor`.
+  Docs, verification-record, and enforcement-ladder findings are filed only as
+  `code-reduction` or `security`; otherwise record them as skipped. A tooling or
+  maintenance-loop bug is `core-workflow` only when it stops CI or the loop from
+  working; other tooling quirks are `minor`. `proposal.ts` refuses `minor`. Record
+  each evidenced `minor` finding with `advance --skipped` instead, and skip a finding
+  already listed in `context`'s `skippedFindings`. The loop prefers fewer,
+  higher-impact pull requests: a finding must justify the code it leaves behind.
+- **Prove every finding, then file one proposal per bundle.** Bundle only findings
+  in one area with the same concern, `kind`, `impactClass`, and `ambiguous` value;
+  anything else is filed separately. Pass `evidence` as an array, one entry per
+  finding; each renders with its own pick-up command and the work session
+  cherry-picks every evidence commit. A single object still works.
 - **Do not repeat work** covered by `openIssues` or rejected in `wontfixIssues`;
   read `reason` to honor maintainer taste. `proposal.ts` also refuses a duplicate.
 - **`kind`:** `"pr"` (default) for a change one pull request can carry, with a
@@ -95,8 +112,9 @@ ran is a hypothesis, and the builder pays for testing it.
   with bounded `design` fields (`options` 2-3, `recommendation`, `prSequence` 2-4
   where PR 1 ships alone, `openQuestions` 1-4).
 - **Source:** `"run": "<run id>"` on every finding.
-- **Fields:** `title`, `why`, `evidence` (`type`, `command`, `output`,
-  `citations`, plus `branch` and `commit` for a failing test), `change`
+- **Fields:** `title`, `why`, `impact`, `impactClass`, `evidence` (`type`, `command`,
+  `output`, `citations`, plus `branch` and `commit` for a failing test; or an array of
+  them), `change`
   (1-5 single-line bullets), `decision`, `whyNot`, explicit `paths`, and
   `ambiguous: true` whenever intended behavior or a trade-off is unsettled. Keep
   every field a crisp single line (`output` aside). Never pass `agent:*` labels in
@@ -147,7 +165,7 @@ and [rule enforcement](../../docs/guides/verification-tooling.md#rule-enforcemen
   wiring.
 - Recurring prose or review rules that belong higher on the enforcement ladder
   (lint, types, fallow, mechanisms, architecture tests), and growing `oxlint`
-  disables or fallow overrides.
+  disables or fallow overrides. File these only as `code-reduction` or `security`.
 - For a `mechanism` run, check every adapter against the mechanism's `invariants`
   and `docs`.
 - **Guardrail:** honor
@@ -186,7 +204,17 @@ Read the [testing guide](../../docs/guides/testing.md) and
   coverage thresholds, narrowing measured scope, adding coverage-ignore
   directives, or skipping a test, except as `ambiguous: true` for explicit owner
   approval ([coverage policy](../../docs/guides/testing.md#coverage-policy-changes)).
-  Do not mix test cleanup with production edits; file production bugs separately.
+  Do not mix test cleanup with production edits; file production bugs separately
+  (bundling above never merges different kinds).
+
+### Deleting code
+
+Dead code, duplicated logic, and overlapping or redundant tests are first-class
+findings under `simplification` and `tests`. Find them in the fallow reports in
+`telemetry` and the architecture checks (`vp run code-health`, `vp run architecture`)
+you already run, and file them as `code-reduction` with the command output as
+evidence. Their pull requests must remove more code than they add and never add production
+lines. Pruning stale docs or verification records counts too.
 
 ### `simplification`
 
@@ -235,7 +263,8 @@ pruning, and fixing real contradictions**:
 - drift in the [drive-merit feature maps](../skills/drive-merit/SKILL.md#feature-maps-user-pov)
   when routes, workflows, or primary ARIA handles change.
 
-**Guardrails:** cite the rule in the documentation guide a finding breaks; prefer
+**Guardrails:** file only `code-reduction` or `security` findings (otherwise record
+them as skipped); cite the rule in the documentation guide a finding breaks; prefer
 removal to rewriting; when code and docs disagree and intent is unclear, set
 `ambiguous: true`. Skip a one- or two-line wording tweak unless it misleads
 callers into bugs. Include `vp run check:docs` (and the public-doc checks in
@@ -261,7 +290,8 @@ Read the [verification guide](../../docs/guides/verification.md) and
      dismissal is actionable once.
 
   A cause recurs when it appears in **two or more records** inside the 4-week
-  window. Leave harmless one-offs alone.
+  window. Leave harmless one-offs alone. File a fix only when it is `code-reduction`
+  or `security`; otherwise record it as skipped.
 
 - **Fix routing:**
   - Environment blocks a check: update `.agents/install-environment.sh` or

@@ -511,7 +511,8 @@ so work left out of a pull request becomes an issue, not a line in its
 description. Once the pull request is open, file each piece of follow-up work
 through [`proposal.ts`](../../tooling/agents/proposal.ts), following the
 [scout's evidence rules](../../.agents/tasks/scout.md#evidence-rules), with
-`"parent": { "type": "pr", "number": <pr> }` in place of `run`. Depth follows
+`"parent": { "type": "pr", "number": <pr> }` in place of `run`, and with `impact`
+and `impactClass` (drop a `minor` follow-up). Depth follows
 the issue the pull request closes. Run it with `--dry-run` first to check the
 rendered issue; only a real run checks for duplicates. A `duplicate` result
 names the open or rejected issue that already covers the work, which is never
