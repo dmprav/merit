@@ -93,11 +93,17 @@ prevent stale tabs from recreating discarded drafts. These tokens are technical
 concurrency controls and are unrelated to application material versions.
 
 Await `clearDrafts(scope)` when replacing a demo; omit the scope for sign-out or
-an account change. Cleanup immediately invalidates mounted stores, waits for
-queued operations, and clears stored records transactionally. Scope epochs
-reject writes from old editors in other tabs. A cleared store cannot write again; account composition
-remounts it. The result is `false` if browser storage could not be cleared;
-in-memory stores are still cleared. Cleanup is best-effort when storage is blocked.
+an account change. Call `retainDraftScopes(userId)` when a shell first learns the
+signed-in or guest principal, including a cold load. It keeps that account and its
+`userId:demo:*` scopes and deletes every other scope. `useRetainDraftPrincipal(userId)`
+is the shell hook for that adoption. Cleanup immediately invalidates mounted stores,
+waits for queued operations, and clears stored records transactionally. Scope epochs
+reject writes from old editors in other tabs. Every scoped editor watches its scope
+epoch, so a clear reaches editors that do not sync fields. A cleared store cannot
+write again; account composition remounts it. If the cleanup transaction fails, the
+package deletes the IndexedDB database. The result is `false` only when that deletion
+fails too; in-memory stores are still cleared. Cleanup is best-effort when storage
+is blocked.
 
 ## Validate stored writing
 

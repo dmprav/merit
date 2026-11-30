@@ -24,6 +24,7 @@ import { handleAssistantHttp } from "./server/assistant/http.server";
 import { createBackgroundWork } from "./server/background-work.server";
 import { createDemoServices, demoCookie } from "./server/demo.server";
 import { createFileObjects } from "./server/file-objects.server";
+import { retireGuestBearer } from "./server/guest-retirement.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./server/http-headers.server";
 import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
@@ -206,10 +207,18 @@ const handleWebRequest = async (
     contacts: services.contacts,
   };
 
-  return handler.fetch(request, {
-    ...options,
-    context: { ...options?.context, ...context, nonce },
-  });
+  return retireGuestBearer(
+    await handler.fetch(request, {
+      ...options,
+      context: { ...options?.context, ...context, nonce },
+    }),
+    {
+      guestToken,
+      secureCookies: publicHttps,
+      identity,
+      database: dependencies.database,
+    },
+  );
 };
 
 type LocalIdentity = Pick<

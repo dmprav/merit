@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { database } from "./database";
-import { useDrafts, clearDrafts } from "./index";
+import { useDrafts, clearDrafts, retainDraftScopes } from "./index";
 import { clearStoredDrafts } from "./storage";
 import * as storage from "./storage";
 
@@ -293,13 +293,67 @@ it("reports failed account cleanup while still removing mounted drafts from memo
   await ready(view);
   act(() => view.result.current.update(() => ({ record: draft })));
   await saved(view);
-  const write = vi.spyOn(database.scopes, "clear").mockRejectedValue(new Error("Blocked"));
+  const blocked = vi.spyOn(database.scopes, "clear").mockRejectedValue(new Error("Blocked"));
+  const removed = vi.spyOn(database, "delete").mockRejectedValue(new Error("Blocked"));
   await act(async () => {
     expect(await clearDrafts()).toBe(false);
   });
   expect(view.result.current.drafts).toEqual({});
   expect(view.result.current.status).toBe("cleared");
-  write.mockRestore();
+  blocked.mockRestore();
+  removed.mockRestore();
+});
+
+it("deletes the draft database when scoped cleanup cannot finish", async () => {
+  const view = mount();
+  await ready(view);
+  act(() => view.result.current.update(() => ({ record: draft })));
+  await saved(view);
+  const blocked = vi.spyOn(database.scopes, "clear").mockRejectedValue(new Error("Blocked"));
+  await act(async () => {
+    expect(await clearDrafts()).toBe(true);
+  });
+  expect(view.result.current.status).toBe("cleared");
+  blocked.mockRestore();
+  expect(await database.drafts.count()).toBe(0);
+});
+
+it("keeps the adopted account and its demo drafts, and drops every other account", async () => {
+  const kept = mount("account-b");
+  const demo = mount("account-b:demo:workshop");
+  const other = mount("account-a");
+  const otherDemo = mount("account-a:demo:workshop");
+  const lookalike = mount("account-b-extra");
+  for (const view of [kept, demo, other, otherDemo, lookalike]) {
+    await ready(view);
+    act(() => view.result.current.update(() => ({ record: draft })));
+    await saved(view);
+  }
+
+  await act(async () => {
+    expect(await retainDraftScopes("account-b")).toBe(true);
+  });
+
+  expect(kept.result.current.drafts.record).toEqual(draft);
+  expect(kept.result.current.status).toBe("saved");
+  expect(demo.result.current.drafts.record).toEqual(draft);
+  expect(other.result.current.status).toBe("cleared");
+  expect(otherDemo.result.current.status).toBe("cleared");
+  expect(lookalike.result.current.status).toBe("cleared");
+  expect(await database.drafts.where("scope").equals("account-a").count()).toBe(0);
+  expect(await database.drafts.where("scope").equals("account-b").count()).toBe(1);
+  expect(await database.drafts.where("scope").equals("account-b:demo:workshop").count()).toBe(1);
+  expect(await database.drafts.where("scope").equals("account-b-extra").count()).toBe(0);
+});
+
+it("clears an open editor when another context removes its scope", async () => {
+  const view = mount();
+  await ready(view);
+  act(() => view.result.current.update(() => ({ record: draft })));
+  await saved(view);
+  await clearStoredDrafts("account");
+  await waitFor(() => expect(view.result.current.status).toBe("cleared"));
+  expect(view.result.current.drafts).toEqual({});
 });
 
 it("does not restore or write drafts when cleanup interrupts a storage retry", async () => {

@@ -427,4 +427,13 @@ export class DraftStore<T> {
     this.lifecycle = { phase: "cleared" };
     this.publish({});
   };
+
+  noteScopeEpoch = (epoch: string | undefined) => {
+    if (this.lifecycle.phase !== "ready" || !this.recovery.epoch) {
+      return;
+    }
+    if (epoch !== this.recovery.epoch) {
+      this.invalidate();
+    }
+  };
 }

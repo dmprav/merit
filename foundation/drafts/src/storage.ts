@@ -63,6 +63,15 @@ export const observeDrafts = <T>(
   receive: (current: DraftRecovery<T> | undefined) => void,
 ) => liveQuery(read).subscribe(receive);
 
+export const observeScopeEpoch = (scope: string, receive: (epoch: string | undefined) => void) =>
+  liveQuery(async () => (await database.scopes.get(scope))?.epoch).subscribe({
+    next: receive,
+  });
+
+/** Demo work for an account stays with that account. Other accounts do not. */
+export const scopeBelongsToPrincipal = (scope: string, userId: string) =>
+  scope === userId || scope.startsWith(`${userId}:demo:`);
+
 // Live tokens keep their draft lifetime across edits. A hard deletion establishes the
 // next lifetime. Pre-sync UUIDs are valid lifetime identifiers without a write suffix.
 
@@ -186,4 +195,20 @@ export const clearStoredDrafts = (scope?: string) =>
     }
     await database.scopes.put({ scope, epoch: crypto.randomUUID() });
     await database.drafts.where("scope").equals(scope).delete();
+  });
+
+export const retainStoredDrafts = (userId: string) =>
+  database.transaction("rw", database.scopes, database.drafts, async () => {
+    const keys = [
+      ...(await database.scopes.toCollection().primaryKeys()),
+      ...(await database.drafts.orderBy("scope").uniqueKeys()),
+    ];
+    const scopes = new Set(keys.filter((key): key is string => typeof key === "string"));
+    for (const scope of scopes) {
+      if (scopeBelongsToPrincipal(scope, userId)) {
+        continue;
+      }
+      await database.drafts.where("scope").equals(scope).delete();
+      await database.scopes.delete(scope);
+    }
   });

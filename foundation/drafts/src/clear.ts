@@ -1,13 +1,57 @@
+import { useEffect, useRef } from "react";
+
+import { deleteDraftDatabase } from "./database";
 import { sessions } from "./sessions";
-import { clearStoredDrafts } from "./storage";
+import { clearStoredDrafts, retainStoredDrafts, scopeBelongsToPrincipal } from "./storage";
+
+const commitCleanup = async (operation: () => Promise<void>) => {
+  try {
+    await operation();
+    return true;
+  } catch {
+    // A blocked transaction can leave another account's writing on disk. Deleting the
+    // database removes every local draft, including the current account.
+    try {
+      await deleteDraftDatabase();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+};
 
 /** Await before navigating after sign-out/account changes or demo reset. */
 export const clearDrafts = async (scope?: string): Promise<boolean> => {
   await sessions.invalidate(scope);
-  try {
-    await clearStoredDrafts(scope);
-    return true;
-  } catch {
-    return false;
-  }
+  return commitCleanup(() => clearStoredDrafts(scope));
+};
+
+/**
+ * Keep one account's drafts, including its demo workspaces, and delete every other scope.
+ * Call when a shell first learns the principal, including a cold load.
+ */
+export const retainDraftScopes = async (userId: string): Promise<boolean> => {
+  await sessions.invalidateWhere(
+    (scope) => scope !== undefined && !scopeBelongsToPrincipal(scope, userId),
+  );
+  return commitCleanup(() => retainStoredDrafts(userId));
+};
+
+/** Drop other accounts' drafts once the signed-in or guest principal is known. */
+export const useRetainDraftPrincipal = (userId: string | undefined) => {
+  const retained = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!userId || retained.current === userId) {
+      return;
+    }
+    let active = true;
+    void retainDraftScopes(userId).then((cleared) => {
+      if (active && cleared) {
+        retained.current = userId;
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 };

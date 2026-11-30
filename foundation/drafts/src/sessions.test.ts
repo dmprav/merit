@@ -101,6 +101,32 @@ it("keeps a remounted session registered until its last user leaves", async () =
   expect(store.getSnapshot()).toMatchObject({ status: "cleared", drafts: {} });
 });
 
+it("invalidates other principals and leaves the adopted account mounted", async () => {
+  const sessions = new DraftSessions();
+  const kept = new DraftStore<string>();
+  const demo = new DraftStore<string>();
+  const other = new DraftStore<string>();
+  const preview = new DraftStore<string>();
+  sessions.register("account-b", "applications", kept);
+  sessions.register("account-b:demo:workshop", "applications", demo);
+  sessions.register("account-a", "applications", other);
+  sessions.register(undefined, "applications", preview);
+  await Promise.all([kept, demo, other, preview].map((store) => store.whenIdle()));
+  kept.update(() => ({ record: "Kept" }));
+  demo.update(() => ({ record: "Demo" }));
+  other.update(() => ({ record: "Other" }));
+  preview.update(() => ({ record: "Preview" }));
+
+  await sessions.invalidateWhere(
+    (scope) => scope !== undefined && scope !== "account-b" && !scope.startsWith("account-b:demo:"),
+  );
+
+  expect(kept.getSnapshot().drafts.record).toBe("Kept");
+  expect(demo.getSnapshot().drafts.record).toBe("Demo");
+  expect(preview.getSnapshot().drafts.record).toBe("Preview");
+  expect(other.getSnapshot()).toMatchObject({ status: "cleared", drafts: {} });
+});
+
 it("releases an unmounted session once its work has settled", async () => {
   const sessions = new DraftSessions();
   const store = new DraftStore<string>();
