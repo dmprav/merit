@@ -20,8 +20,8 @@ sha> --base <the builder's HEAD sha> --no-db`; inside it run `git restore
 --source=$(git merge-base <the base branch you were given> HEAD) --staged --worktree --
 <production paths>` (this also removes production files the fix added) and then the added
 tests; only a failing assertion about the changed behavior counts, not an import or
-collection error (for a test that imports a module the fix added, keep that module and
-mutate its behavior instead, as in [focused mutation checks](../../docs/guides/testing.md#focused-mutation-checks)); if the create
+collection error (for a test that imports a module or export the fix added, keep that
+interface and mutate its behavior instead, as in [focused mutation checks](../../docs/guides/testing.md#focused-mutation-checks)); if the create
 succeeded, always finish with `vp run worktree:clean review-revert-<short HEAD sha>`,
 even when the tests fail. A tests-only change has no production fix to revert: instead
 check that each added test fails on the surviving mutation it names. Also flag any added
