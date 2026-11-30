@@ -6,6 +6,11 @@ import type { Database } from "@merit/db";
 import { memberships, organizations } from "../membership-schema";
 import { invitations } from "../schema";
 
+const ownerMembership = and(
+  eq(memberships.organizationId, organizations.id),
+  eq(memberships.administration, "owner"),
+);
+
 const organizationQuery = (db: Database) =>
   db
     .select({
@@ -15,30 +20,49 @@ const organizationQuery = (db: Database) =>
       hasOwner: sql<boolean>`${memberships.userId} IS NOT NULL`,
     })
     .from(organizations)
-    .leftJoin(
-      memberships,
-      and(
-        eq(memberships.organizationId, organizations.id),
-        eq(memberships.administration, "owner"),
-      ),
-    );
+    .leftJoin(memberships, ownerMembership);
 
 export const listOrganizations = async (db: Database) => {
-  const rows = await organizationQuery(db).orderBy(organizations.name, organizations.id);
-  const invites = await db
+  // One open provisioning invitation per organization is guaranteed by
+  // organization_invitations_provisioning_key, so this join stays one row per workspace.
+  const rows = await db
     .select({
-      organizationId: invitations.organizationId,
+      id: organizations.id,
+      name: organizations.name,
+      slug: organizations.slug,
+      hasOwner: sql<boolean>`${memberships.userId} IS NOT NULL`,
       email: invitations.email,
       acceptedAt: invitations.acceptedAt,
       expiresAt: invitations.expiresAt,
       delivery: invitations.delivery,
     })
-    .from(invitations)
-    .where(and(isNull(invitations.revokedAt), eq(invitations.purpose, "provisioning")));
+    .from(organizations)
+    .leftJoin(memberships, ownerMembership)
+    .leftJoin(
+      invitations,
+      and(
+        eq(invitations.organizationId, organizations.id),
+        eq(invitations.purpose, "provisioning"),
+        isNull(invitations.revokedAt),
+      ),
+    )
+    .orderBy(organizations.name, organizations.id);
 
   return rows.map((row) => ({
-    ...row,
-    invitation: invites.find((invite) => invite.organizationId === row.id) ?? null,
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    hasOwner: row.hasOwner,
+    invitation:
+      row.email !== null && row.expiresAt !== null && row.delivery !== null
+        ? {
+            organizationId: row.id,
+            email: row.email,
+            acceptedAt: row.acceptedAt,
+            expiresAt: row.expiresAt,
+            delivery: row.delivery,
+          }
+        : null,
   }));
 };
 

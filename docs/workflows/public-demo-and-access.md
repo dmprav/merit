@@ -88,7 +88,8 @@ copies until they expire. A demo cannot become a standard workspace.
 ## Experiment within clear limits
 
 Demo visitors have ordinary program-manager access without team-administration
-privileges. Invitations into demo workspaces are forbidden on the server. Existing
+privileges. Invitations into demo workspaces are forbidden on the server.
+Operators do not list, read, or rename them. Existing
 grant operations retain their normal validation and history; review requests do
 not send notifications. Workspace type does not grant access.
 
