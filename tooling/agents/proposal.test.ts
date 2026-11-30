@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vite-plus/test";
 
+import { parseProposalMarker } from "../verification/agent-policy.ts";
 import type { IssueListItem, IssueListQuery } from "./github.ts";
 import {
   classifyProposalTier,
@@ -344,6 +345,70 @@ describe("rendered proposal", () => {
     expect(markdown).not.toContain("Implementer brief");
     expect(markdown).toContain('"kind":"design"');
   });
+
+  test("parses the marker back when free-text fields quote the marker opener or angle brackets", () => {
+    const quoted = "quotes `<!-- merit-proposal: {` unterminated and <b>tags</b>";
+    const input = sampleProposal({
+      title: quoted,
+      why: quoted,
+      change: [quoted],
+      decision: quoted,
+      whyNot: quoted,
+      brief: {
+        behavior: [quoted],
+        outOfScope: [quoted],
+        precedents: [quoted],
+        plan: [quoted],
+        verification: [quoted],
+      },
+    });
+    const markdown = renderProposalMarkdown(input, classify(input), 2);
+    expect(parseProposalMarker(markdown)).toMatchObject({
+      kind: "pr",
+      run: input.run,
+      depth: 2,
+      paths: input.paths,
+    });
+  });
+
+  test("escapes angle brackets and comment closers inside the marker JSON", () => {
+    const input = sampleProposal({ paths: ["docs/{a}-->b.md", "docs/<c>.md"] });
+    const markdown = renderProposalMarkdown(input, classify(input), 2);
+    expect(parseProposalMarker(markdown)?.paths).toEqual(["docs/{a}-->b.md", "docs/<c>.md"]);
+    expect(markdown).toContain('"docs/{a}--\\u003eb.md","docs/\\u003cc\\u003e.md"');
+  });
+
+  test("parses a design marker back when its sequencing fields quote the marker opener", () => {
+    const quoted = "quotes `<!-- merit-proposal: {` unterminated";
+    const input = proposalInputSchema.parse({
+      kind: "design",
+      run: "area:app",
+      title: "Sequence the route split",
+      why: "The router eagerly loads every product route.",
+      evidence: { ...commandEvidence },
+      change: ["Split product routes"],
+      decision: "Needs agreement on route-split boundaries.",
+      whyNot: "Eager routes slow the first load.",
+      paths: ["docs/foundations/architecture.md"],
+      design: {
+        options: [quoted, quoted],
+        recommendation: quoted,
+        prSequence: [quoted, quoted],
+        openQuestions: [quoted],
+      },
+    });
+    const markdown = renderProposalMarkdown(input, classify(input), 1);
+    expect(parseProposalMarker(markdown)).toMatchObject({ kind: "design", depth: 1 });
+  });
+
+  test("leaves evidence commands unchanged inside the fence while the marker still parses", () => {
+    const command = "grep '<!-- merit-proposal: {' docs";
+    const input = sampleProposal({ evidence: { ...commandEvidence, command } });
+    const markdown = renderProposalMarkdown(input, classify(input), 2);
+    expect(markdown).toContain(`$ ${command}\n`);
+    expect(markdown).not.toContain("\u200b");
+    expect(parseProposalMarker(markdown)).toMatchObject({ kind: "pr", depth: 2 });
+  });
 });
 
 describe("duplicate detection", () => {
@@ -569,12 +634,12 @@ describe("proposal depth", () => {
     expect(resolveProposalParent(client, followUp(22))).toEqual({ depth: 1 });
   });
 
-  test("follows the first issue a pull request closes in body order, not the lowest number", () => {
+  test("follows the lowest issue a pull request links, as the queue reads linked issues", () => {
     const { client, viewed } = fakeIssues({
       bodies: {
-        30: "Refs #5. closed #32 and Fixes #6, then Closes #31",
-        31: markerBody({ depth: 0 }),
-        32: markerBody({ depth: 2 }),
+        30: "Refs #5. closed #32, then Closes #31",
+        31: markerBody({ depth: 2 }),
+        32: markerBody({ depth: 0 }),
       },
     });
     expect(
@@ -582,9 +647,24 @@ describe("proposal depth", () => {
         client,
         sampleProposal({ run: undefined, parent: { type: "pr", number: 30 } }),
       ),
-    ).toEqual({ depth: 3, issue: 32 });
-    expect(viewed).toEqual([30, 32]);
+    ).toEqual({ depth: 3, issue: 31 });
+    expect(viewed).toEqual([30, 31]);
   });
+
+  test.each(["Fixes #41", "Resolves #41", "Closes: #41"])(
+    "follows a parent pull request that links its issue with %j, as the queue gate accepts",
+    (link) => {
+      const { client } = fakeIssues({
+        bodies: { 40: `Adds the fix.\n\n${link}`, 41: markerBody({ depth: 2 }) },
+      });
+      expect(
+        resolveProposalParent(
+          client,
+          sampleProposal({ run: undefined, parent: { type: "pr", number: 40 } }),
+        ),
+      ).toEqual({ depth: 3, issue: 41 });
+    },
+  );
 
   test("fails when the parent cannot be read", () => {
     const { client } = fakeIssues();

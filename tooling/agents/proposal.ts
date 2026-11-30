@@ -7,6 +7,7 @@ import { normalizeRepoPath, parseCliArgs } from "../cli.ts";
 import { REPO_ROOT } from "../paths.ts";
 import {
   AGENT_LABELS,
+  extractLinkedIssueNumbers,
   findProtectedPaths,
   parseProposalMarker,
 } from "../verification/agent-policy.ts";
@@ -325,8 +326,13 @@ export const findDuplicateProposal = (
   return { duplicate: false };
 };
 
+/** A zero-width space splits a quoted comment opener, so only the real marker starts a parse match. */
+const neutralizeCommentOpeners = (text: string): string => text.replaceAll("<!--", "<\u200b!--");
+
 const renderBullets = (items: readonly string[]) =>
-  items.length > 0 ? items.map((item) => `- ${item}`).join("\n") : "- None.";
+  items.length > 0
+    ? items.map((item) => `- ${neutralizeCommentOpeners(item)}`).join("\n")
+    : "- None.";
 
 const renderDetails = (summary: string, body: readonly string[]) => [
   "<details>",
@@ -343,10 +349,10 @@ const renderDesignDetails = (
     "**Options:**",
     renderBullets(design.options),
     "",
-    `**Recommendation:** ${design.recommendation}`,
+    `**Recommendation:** ${neutralizeCommentOpeners(design.recommendation)}`,
     "",
     "**PR sequence:**",
-    ...design.prSequence.map((step, index) => `${index + 1}. ${step}`),
+    ...design.prSequence.map((step, index) => `${index + 1}. ${neutralizeCommentOpeners(step)}`),
     "",
     "**Open questions:**",
     renderBullets(design.openQuestions),
@@ -442,27 +448,29 @@ export const renderProposalMarkdown = (
     tier: classification.tier,
     paths: normalizedPaths,
     evidence: { type, ...(branch ? { branch } : {}), ...(commit ? { commit } : {}) },
-  });
+  })
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e");
 
-  return [
-    `**${proposal.title}**`,
+  const visible = [
+    `**${neutralizeCommentOpeners(proposal.title)}**`,
     `\`${renderBlastRadius(proposal, classification, depth, normalizedPaths.length)}\``,
     "",
-    `**Why:** ${proposal.why}`,
+    `**Why:** ${neutralizeCommentOpeners(proposal.why)}`,
     "",
     ...renderEvidence(proposal.evidence),
     "**Change:**",
-    ...proposal.change.map((item) => `- ${item}`),
-    `**Decision / catch:** ${proposal.decision}`,
-    `**Why NOT:** ${proposal.whyNot}`,
+    ...proposal.change.map((item) => `- ${neutralizeCommentOpeners(item)}`),
+    `**Decision / catch:** ${neutralizeCommentOpeners(proposal.decision)}`,
+    `**Why NOT:** ${neutralizeCommentOpeners(proposal.whyNot)}`,
     "",
     ...(proposal.kind === "design"
       ? renderDesignDetails(proposal.design)
       : renderBriefDetails(proposal.brief)),
     "",
-    `<!-- merit-proposal: ${metadata} -->`,
-    "",
   ].join("\n");
+
+  return `${visible}\n<!-- merit-proposal: ${metadata} -->\n`;
 };
 
 const listExistingIssues = (
@@ -479,8 +487,6 @@ const listExistingIssues = (
   return [...byNumber.values()];
 };
 
-const CLOSES_ISSUE_PATTERN = /\bclose[sd]?\s+#(\d+)/i;
-
 /** Steps from a scout finding that a marker records, or 0 for an issue no scout or work session filed. */
 const markerDepth = (body: string): number => parseProposalMarker(body)?.depth ?? 0;
 
@@ -492,8 +498,8 @@ export type ProposalParent = {
 
 /**
  * Computes a proposal's depth: 0 for a scout finding, else one more than its parent issue's, or than
- * the first issue a parent pull request closes with `Closes #n` (depth 1 when it closes none). Reads the parent, so a
- * parent that does not exist refuses the proposal.
+ * the lowest-numbered issue a parent pull request links with any keyword the queue gate accepts, as the queue reads
+ * it (depth 1 when it links none). Reads the parent, so a parent that does not exist refuses the proposal.
  */
 export const resolveProposalParent = (
   client: Pick<GitHubIssueClient, "viewIssue">,
@@ -506,8 +512,8 @@ export const resolveProposalParent = (
   if (parent.type === "issue") {
     return { depth: markerDepth(body) + 1, issue: parent.number };
   }
-  const closedIssue = Number.parseInt(CLOSES_ISSUE_PATTERN.exec(body)?.[1] ?? "", 10);
-  return Number.isNaN(closedIssue)
+  const closedIssue = extractLinkedIssueNumbers(body)[0];
+  return closedIssue === undefined
     ? { depth: 1 }
     : { depth: markerDepth(client.viewIssue(closedIssue).body) + 1, issue: closedIssue };
 };
