@@ -16,6 +16,7 @@ import {
   newAction,
   recordReceipt,
   savedEvidence,
+  type Action,
   type ConversationState,
 } from "./state";
 import { advanceTurn, runTurn } from "./worker.server";
@@ -83,6 +84,12 @@ const commands = (deps: TurnDependencies, args: Address) => {
       }
       if (action.delivery) {
         await tools.retryDelivery(action.delivery);
+        if (row.status === "stopped") {
+          // Stop ended assistant work: only resend the email. A fresh attempt lets the stopped
+          // conversation record this send's outcome without resuming the action.
+          leaveUnconfirmed(action, { id: randomUUID() });
+          return change(state, "stopped");
+        }
         action.status = "delivering";
         return change(state, "running");
       }
@@ -104,14 +111,22 @@ const commands = (deps: TurnDependencies, args: Address) => {
   return { update, decide, retry };
 };
 
+/**
+ * Leave a committed delivery stopped and unconfirmed. Its ticket and attempt stay, so the stopped
+ * conversation records whether the email was sent once it settles.
+ */
+const leaveUnconfirmed = (action: Action, attempt: NonNullable<Action["deliveryAttempt"]>) => {
+  action.deliveryAttempt = attempt;
+  action.result = { ...action.result, delivery: "unconfirmed" };
+  action.status = "stopped";
+};
+
 const stopActions = (state: ConversationState) => {
   state.deferred = [];
   for (const action of state.groups.flatMap((item) => item.actions)) {
     if (action.status === "delivering" && action.delivery) {
-      // The message is committed and still sends. Keep its ticket and an attempt, so the
-      // conversation records the outcome once it settles even though it is stopped.
-      action.deliveryAttempt ??= { id: randomUUID() };
-      action.result = { ...action.result, delivery: "unconfirmed" };
+      // The message is committed and still sends.
+      leaveUnconfirmed(action, action.deliveryAttempt ?? { id: randomUUID() });
     }
     if (["approved", "waiting", "delivering"].includes(action.status)) {
       action.status = "stopped";

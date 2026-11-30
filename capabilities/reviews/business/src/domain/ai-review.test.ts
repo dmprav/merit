@@ -134,6 +134,7 @@ it.each([
   ["a paraphrase", { source: questionId, quote: "The venue is not booked" }],
   ["the wrong field", { source: "title", quote: "The replacement venue" }],
   ["an unknown question", { source: second, quote: "The replacement venue" }],
+  ["the question wording", { source: questionId, quote: "Revised venue" }],
 ])("rejects the whole review for an unverifiable citation: %s", (_name, citation) => {
   const reply = {
     ...output,

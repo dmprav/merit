@@ -21,7 +21,8 @@ const { temporal } = proto;
 
 const material = (fill: number) => new Uint8Array(32).fill(fill);
 
-const ring = singleKey(material(3));
+const key = material(3);
+const ring = singleKey(key);
 
 const payloadFor = (value: unknown) => defaultPayloadConverter.toPayload(value) as Payload;
 
@@ -242,7 +243,6 @@ describe("failure conversion", () => {
 });
 
 it("authenticates the record context of a pending handoff", () => {
-  const key = material(3);
   const data = Buffer.from("private token");
   const sealed = encryptBytes(key, data, "invitation-1");
 
@@ -250,4 +250,22 @@ it("authenticates the record context of a pending handoff", () => {
   expect(() => decryptBytes(key, sealed, "invitation-2")).toThrow();
   expect(() => decryptBytes(key, sealed, undefined)).toThrow();
   expect(() => encryptBytes(key, data, "")).toThrow("associated data");
+});
+
+it("rejects an empty envelope whose authentication tag was truncated", () => {
+  const sealed = encryptBytes(key, Buffer.alloc(0), "invitation-1");
+
+  for (const length of [16, 27]) {
+    expect(() => decryptBytes(key, sealed.subarray(0, length), "invitation-1")).toThrow(
+      "Invalid ciphertext length.",
+    );
+  }
+});
+
+it("round-trips an empty plaintext", () => {
+  const plain = Buffer.alloc(0);
+  const sealed = encryptBytes(key, plain, undefined);
+
+  expect(sealed.byteLength).toBe(28);
+  expect(decryptBytes(key, sealed, undefined).equals(plain)).toBe(true);
 });

@@ -22,6 +22,9 @@ Pass `outcome_branch` on every call too, so the session has a branch it may push
   `claude/scout-area-tooling-agents-3f9c2a1e`).
 
 The session builds on that branch (see its own task document) and pushes only to it.
+Pass `tags` on every call too, so [Archive finished sessions](#archive-finished-sessions)
+can tell what each session was for: `merit-agent` and one of `issue:<n>` (a work
+session), `pr:<n>` (a takeover), or `scout` (a scout run).
 
 ## Protocol
 
@@ -66,7 +69,8 @@ The session builds on that branch (see its own task document) and pushes only to
 5. Run the [scout check](#scout-check).
 6. `vpx tooling/agents/queue.ts desk --apply`. It rewrites the [agent desk](#agent-desk).
    If it fails, say so in the final summary and why; the next check repeats it.
-7. Exit. Do not build, review, file, or advance anything yourself.
+7. [Archive finished sessions](#archive-finished-sessions).
+8. Exit. Do not build, review, file, or advance anything yourself.
 
 [queue.ts](../../tooling/agents/queue.ts) sets how many agent pull requests and
 sessions may exist at once (`MAX_OPEN_AGENT_PRS`) and how long a dispatched
@@ -126,6 +130,35 @@ pull request `agent:bad-merge` when it was reverted or needed a fix pull request
 
 An item whose data cannot be read is listed as `#<n> (could not read: <error>)` and does
 not fail the desk; a failure to list or write the desk itself exits non-zero.
+
+## Archive finished sessions
+
+Every session the check starts appears in the maintainer's session list, and the work it
+reports already lives on GitHub, so the check archives each one once its work is over.
+List the maintainer's sessions with `list_sessions` and `mine: true`, paging with
+`after_id` until `has_more` is false, and keep the rows whose `tags` include
+`merit-agent` and that are not already archived. Earlier checks started many of them, so
+do not narrow the list to this session's children, and filter the rows yourself: the
+`tags` filter of `list_sessions` is refused inside a session. Archive a session with
+`archive_session` only when all of these hold:
+
+- its `status_bucket` is `completed` or `review_ready`, never `working`, `blocked`, or
+  `failed`, which the maintainer should still see;
+- its work is over:
+  - a `scout` session has finished its turn;
+  - a `pr:<n>` session's pull request reads `"state": "CLOSED"` in
+    `vpx tooling/agents/queue.ts issue <n>`;
+  - an `issue:<n>` session's issue reads `"state": "CLOSED"` the same way, and no open
+    pull request has the head branch `claude/issue-<n>`
+    (`gh api "repos/dmprav/merit/pulls?state=open&head=dmprav:claude/issue-<n>"` returns
+    `[]`; `queue.ts` has no command for this read).
+
+A work session waits idle, subscribed to its pull request, until the pull request merges or
+closes, so never archive one while that pull request is open: an archived session stops
+receiving pull request events. A takeover ends with its pull request; a closed pull request
+that is reopened is listed by `stale` like any other once its conditions hold. Leave alone every session without the tags, including
+the maintainer's own. If the session tools are unavailable or a call fails, carry
+on and say so in the final summary; the next check repeats this step.
 
 ## Scout check
 

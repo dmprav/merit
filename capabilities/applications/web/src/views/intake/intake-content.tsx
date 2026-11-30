@@ -112,7 +112,8 @@ const IntakePresentation = ({
       if (previous === "title") {
         intakeTitle.current?.focus();
       } else if (previous) {
-        intakeTriggers.current[previous]?.focus();
+        // A discarded retained draft removes its trigger; the title is the stable place to land.
+        (intakeTriggers.current[previous] ?? intakeTitle.current)?.focus();
       }
     });
     return () => cancelAnimationFrame(frame);
