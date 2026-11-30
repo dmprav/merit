@@ -40,7 +40,9 @@ assistant's own `retry` action, which resets that message to pending in its own 
 its workflow delivers it again. `stop` ends all other work at once, but the email is already
 committed and still sends, so a stopped conversation keeps asking where the message stands, with
 no model call and no new action, and records `succeeded` or `failed` when it settles; a failed
-message can then be retried from the chat. A new turn after `stop` does not strand it: the
+message can then be retried from the chat. Retrying it from a stopped chat resends only that
+email, keeps the chat stopped, and makes no model call; the outcome is recorded like any delivery
+Stop left unconfirmed. A new turn after `stop` does not strand it: the
 conversation keeps recording how that email settles, without resuming the stopped action or
 changing the new turn, even after the new turn completes. A step that cannot read the message ten
 times in a row records the delivery as failed, and the action can be retried; one successful read

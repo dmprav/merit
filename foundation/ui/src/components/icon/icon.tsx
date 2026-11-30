@@ -11,7 +11,8 @@ import { LoadingIconBase } from "./loading-icon-base";
  * an IconName; IconName lists the valid names. Names say what the glyph draws, never a Merit concept:
  * calendar, document, people and addressBook, not round, application, team or contacts. Its Lucide
  * glyphs share a 16 px size, 1.75 stroke width, normal stroke scaling, and the surrounding text
- * color. The filled pin uses a lighter 1.25 stroke and muted color to keep its saved state quiet.
+ * color. The filled pin uses a lighter 1.25 stroke and muted color to keep its saved state quiet,
+ * and `stop` is a solid square, so a stop control reads by shape.
  * Extend the explicitly imported set when a new symbol is needed, rather than importing glyphs in
  * features. The control or layout around an icon places it, so never resize or recolor an icon.
  * Icons reinforce labels and are hidden from assistive technology. Give icon-only controls an

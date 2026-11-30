@@ -643,6 +643,8 @@ The [Verify workflow](../../.github/workflows/verify.yml) runs on pull requests
 targeting any branch, pushes to `main`, and manual dispatch. On a pull request it
 starts with the `verification-record` job described below; every other job waits for it
 to pass, so a push without a complete record fails in seconds without taking runners.
+On pushes to `main` and manual runs the job passes without checking, since there is no
+record; it must not be skipped, or GitHub skips every check that depends on it.
 Then a `changes` job ([`ci-changes.ts`](../../tooling/verification/ci-changes.ts))
 diffs against the PR base commit to choose the checks:
 

@@ -176,7 +176,7 @@ const citableText = ({ application }: AiReviewInput, source: string) => {
     return value === null ? [] : [value];
   }
   const answer = application.answers.find((value) => value.questionId === source);
-  return answer ? [answer.question, answer.response] : [];
+  return answer ? [answer.response] : [];
 };
 
 /** A quote is verbatim when it appears in its cited field, ignoring case and runs of whitespace. */

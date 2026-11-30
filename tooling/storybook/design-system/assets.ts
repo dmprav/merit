@@ -7,6 +7,7 @@ import type { LucideProps } from "lucide-react";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { glyphAppearance } from "../../../foundation/ui/src/components/icon/icon-appearance.ts";
 import { REPO_ROOT } from "../../paths.ts";
 
 const uiSource = path.join(REPO_ROOT, "foundation/ui/src");
@@ -57,13 +58,13 @@ export const buildIcons = async (ink: string) =>
       if (!isGlyphComponent(Glyph)) {
         throw new Error(`Icon module ${module} did not export a default component.`);
       }
-      const pinned = name === "pinned";
+      const { strokeWidth, solid } = glyphAppearance(name);
       const svg = renderToStaticMarkup(
         createElement(Glyph, {
           size: 16,
           color: ink,
-          strokeWidth: pinned ? 1.25 : 1.75,
-          fill: pinned ? ink : "none",
+          strokeWidth,
+          fill: solid ? ink : "none",
         }),
       );
       return { file: `${name}.svg`, svg: `${svg}\n` };
