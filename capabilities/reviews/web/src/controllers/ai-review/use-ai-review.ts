@@ -44,6 +44,62 @@ const failureOf = (result: AiReviewRunResponse): AiReviewFailure | null => {
   }
 };
 
+/** A request that cannot be confirmed reads the same as an unreachable server. */
+const attempt = async (
+  run: () => ReturnType<AiReviewData["run"]>,
+): Promise<AiReviewRunResponse> => {
+  try {
+    return await run();
+  } catch {
+    return { status: "unavailable" };
+  }
+};
+
+/** Keep asking about a run that is already calling the provider, until the lease window passes. */
+const pollRun = async (run: AiReviewData["run"], id: string) => {
+  const started = Date.now();
+  let result = await attempt(() => run(id));
+  while (result.status === "in_progress" && Date.now() - started < inProgressForMs) {
+    await wait(1_000);
+    if (Date.now() - started >= inProgressForMs) {
+      break;
+    }
+    result = await attempt(() => run(id));
+  }
+  return result;
+};
+
+/**
+ * Record one finished attempt. A run that is still in progress keeps its identity. A saved review
+ * or a refusal refreshes the page, and an automatic refresh keeps the refusal.
+ */
+const settleRun = async (
+  result: AiReviewRunResponse,
+  session: {
+    runId: { current: string | null };
+    retainLimit: { current: boolean };
+    setFailure: (failure: AiReviewFailure | null) => void;
+    setSaved: (update: (value: number) => number) => void;
+    refresh: (context: "saved" | "read") => Promise<unknown>;
+  },
+) => {
+  if (result.status === "in_progress") {
+    session.setFailure({ kind: "unconfirmed" });
+    return;
+  }
+  if (result.status !== "unavailable") {
+    session.runId.current = null;
+  }
+  session.setFailure(failureOf(result));
+  if (result.status === "ok") {
+    session.setSaved((value) => value + 1);
+  }
+  if (result.status === "ok" || result.status === "not_available") {
+    session.retainLimit.current = true;
+    await session.refresh(result.status === "ok" ? "saved" : "read");
+  }
+};
+
 /**
  * Owns running an AI review and reading the saved ones. The run is a single request that can take
  * minutes, so the controller keeps it pending, reports each outcome apart from the refresh that
@@ -95,32 +151,13 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
     setFailure(null);
     const id = runId.current ?? crypto.randomUUID();
     runId.current = id;
-    const started = Date.now();
-    let result = await attempt(() => data.run(id));
-    while (result.status === "in_progress" && Date.now() - started < inProgressForMs) {
-      await wait(1_000);
-      if (Date.now() - started >= inProgressForMs) {
-        break;
-      }
-      result = await attempt(() => data.run(id));
-    }
-    // The server may still be calling the provider. Keep this identity so the next submission
-    // continues it instead of starting a second review.
-    if (result.status === "in_progress") {
-      setFailure({ kind: "unconfirmed" });
-    } else {
-      if (result.status !== "unavailable") {
-        runId.current = null;
-      }
-      setFailure(failureOf(result));
-      if (result.status === "ok") {
-        setSaved((value) => value + 1);
-      }
-      if (result.status === "ok" || result.status === "not_available") {
-        retainLimit.current = true;
-        await refresh(result.status === "ok" ? "saved" : "read");
-      }
-    }
+    await settleRun(await pollRun(data.run, id), {
+      runId,
+      retainLimit,
+      setFailure,
+      setSaved,
+      refresh,
+    });
     running.current = false;
     setPending(false);
   };
@@ -140,15 +177,4 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
       await refresh(refreshError ?? "read");
     },
   };
-};
-
-/** A request that cannot be confirmed reads the same as an unreachable server. */
-const attempt = async (
-  run: () => ReturnType<AiReviewData["run"]>,
-): Promise<AiReviewRunResponse> => {
-  try {
-    return await run();
-  } catch {
-    return { status: "unavailable" };
-  }
 };

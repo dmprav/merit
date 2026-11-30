@@ -6,6 +6,64 @@ import { assistantJson } from "./http.server";
 
 type Head = { revision: number; status: string };
 
+type WatchEvent = { name: "conversation" | "reconnect" | "unavailable"; data: unknown };
+
+type WatchRead<Snapshot> = {
+  open: () => Promise<Snapshot | null>;
+  poll: () => Promise<Head | null>;
+};
+
+/** Wait out one quiet interval. A lifetime, a missing head, or a finished head ends the stream. */
+const pollHead = async <Snapshot extends Head>(
+  read: WatchRead<Snapshot>,
+  signal: AbortSignal,
+  started: number,
+  revision: number,
+) => {
+  await delay(750, undefined, { signal });
+  if (Date.now() - started >= providerAdmissionLimits.watchLifetimeMs) {
+    return "reconnect" as const;
+  }
+  const head = await read.poll();
+  if (!head) {
+    return "unavailable" as const;
+  }
+  if (head.revision !== revision) {
+    return "reload" as const;
+  }
+  return head.status === "running" ? ("wait" as const) : ("stop" as const);
+};
+
+/** The snapshot event for a revision the stream has not sent yet. */
+const published = (snapshot: Head, revision: number) => ({
+  revision: snapshot.revision === revision ? revision : snapshot.revision,
+  running: snapshot.status === "running",
+  events: snapshot.revision === revision ? [] : [{ name: "conversation" as const, data: snapshot }],
+});
+
+/**
+ * The poll after a snapshot has already been sent. `snapshot` is omitted when the current one
+ * still applies, so a failed poll does not drop the event the caller already yielded.
+ */
+const followHead = async <Snapshot extends Head>(
+  read: WatchRead<Snapshot>,
+  signal: AbortSignal,
+  started: number,
+  revision: number,
+) => {
+  const advance = await pollHead(read, signal, started, revision);
+  if (advance === "reconnect" || advance === "unavailable") {
+    return { stop: true, events: [{ name: advance, data: {} }] };
+  }
+  if (advance !== "reload") {
+    return { stop: advance === "stop", events: [] as WatchEvent[] };
+  }
+  const opened = await read.open();
+  return opened
+    ? { stop: false, events: [] as WatchEvent[], snapshot: opened }
+    : { stop: true, events: [{ name: "unavailable" as const, data: {} }], snapshot: opened };
+};
+
 const eventStream = (events: AsyncGenerator<Uint8Array>, reader: AbortController) =>
   new Response(
     new ReadableStream<Uint8Array>({
@@ -37,10 +95,7 @@ const eventStream = (events: AsyncGenerator<Uint8Array>, reader: AbortController
  * response only detaches its reader.
  */
 export const watchAssistant = async <Snapshot extends Head>(
-  read: {
-    open: () => Promise<Snapshot | null>;
-    poll: () => Promise<Head | null>;
-  },
+  read: WatchRead<Snapshot>,
   requestSignal: AbortSignal,
 ) => {
   const initial = await read.open();
@@ -61,33 +116,23 @@ export const watchAssistant = async <Snapshot extends Head>(
     let revision = -1;
     try {
       while (!signal.aborted && snapshot) {
-        if (snapshot.revision !== revision) {
-          yield event("conversation", snapshot);
-          revision = snapshot.revision;
+        const shown = published(snapshot, revision);
+        for (const item of shown.events) {
+          yield event(item.name, item.data);
         }
-        if (snapshot.status !== "running") {
+        revision = shown.revision;
+        if (!shown.running) {
           return;
         }
-        await delay(750, undefined, { signal });
-        if (Date.now() - started >= providerAdmissionLimits.watchLifetimeMs) {
-          yield event("reconnect", {});
+        const next = await followHead(read, signal, started, revision);
+        for (const item of next.events) {
+          yield event(item.name, item.data);
+        }
+        if (next.stop) {
           return;
         }
-        const head = await read.poll();
-        if (!head) {
-          yield event("unavailable", {});
-          return;
-        }
-        if (head.revision === revision) {
-          if (head.status !== "running") {
-            return;
-          }
-          continue;
-        }
-        snapshot = await read.open();
-        if (!snapshot) {
-          yield event("unavailable", {});
-          return;
+        if (next.snapshot) {
+          snapshot = next.snapshot;
         }
       }
       if (!signal.aborted && !snapshot) {

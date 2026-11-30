@@ -176,6 +176,46 @@ export const settleStoppedClaim = async (access: Access, row: Stored) => {
 };
 
 /**
+ * The run did not report an outcome. The review may have committed first: look for it under the
+ * action's run identity. If looking fails too, the claim stays for expiry recovery.
+ */
+const outcomeOf = async (
+  access: Access,
+  preview: Parameters<AssistantRuntimeCatalog["execute"]>[0],
+  signal: AbortSignal,
+) => {
+  try {
+    return await access.catalog(undefined, signal).execute(preview);
+  } catch {
+    try {
+      return await access.catalog().recover(preview);
+    } catch {
+      return "unconfirmed" as const;
+    }
+  }
+};
+
+/** Drop a claim whose run is already calling the provider, so the next step asks with the same id. */
+const releaseInProgress = async (access: Access, claim: string) => {
+  for (;;) {
+    const currentRow = await access.read();
+    if (!currentRow) {
+      return;
+    }
+    const released = await access.locked(currentRow, (state) => {
+      const held = claimed(state, claim);
+      if (held?.action.status === "approved") {
+        delete held.action.executing;
+      }
+      return change(state, currentRow.status);
+    });
+    if (released || !(await access.consent())) {
+      return;
+    }
+  }
+};
+
+/**
  * Run the next approved slow action: claim it under a short lock, run it with no lock and no
  * surrounding transaction, then apply its outcome under another. The conversation stays readable
  * and Stop works meanwhile; Stop aborts the provider request through `cancellation`, and another
@@ -208,38 +248,13 @@ export const executeSlow = async (access: Access, row: Stored, cancellation?: Ab
     if (!held || !work.signal) {
       return Boolean(held);
     }
-    const signal = work.signal;
-    let receipt: Receipt | undefined;
-    try {
-      receipt = await access.catalog(undefined, signal).execute(current.action.preview);
-    } catch {
-      // The run did not report an outcome, but the review may have committed first: look for it
-      // under the action's run identity. If looking fails too, the claim stays for expiry recovery.
-      try {
-        receipt = await access.catalog().recover(current.action.preview);
-      } catch {
-        return false;
-      }
+    const receipt = await outcomeOf(access, current.action.preview, work.signal);
+    if (receipt === "unconfirmed") {
+      return false;
     }
     if (receipt?.result.status === "in_progress") {
-      // The run is already calling the provider. Leave the approved action in place so the next
-      // step asks again with the same runId, and do not treat the wait as a failure.
-      for (;;) {
-        const currentRow = await access.read();
-        if (!currentRow) {
-          return false;
-        }
-        const released = await access.locked(currentRow, (state) => {
-          const held = claimed(state, claim);
-          if (held?.action.status === "approved") {
-            delete held.action.executing;
-          }
-          return change(state, currentRow.status);
-        });
-        if (released || !(await access.consent())) {
-          return false;
-        }
-      }
+      await releaseInProgress(access, claim);
+      return false;
     }
     return await record(access, claim, current.action.preview.input.runId, receipt);
   } finally {

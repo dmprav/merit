@@ -49,7 +49,9 @@ same identity take one provider call; the other is told the run is in progress a
 sends nothing further, including when the application has changed since that call
 started. The lease is deleted in the transaction that saves the
 review, and on failure, stop, or a provider error. A retry that finds the saved
-review returns it. A retry of a failed run may call the provider again.
+review returns it. A retry of a failed run may call the provider again, and that
+retry spends another admission. The guarantee is one call in flight for an
+identity, not one call ever.
 
 ## Why an oversized review is refused whole
 
