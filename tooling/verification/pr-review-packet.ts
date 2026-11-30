@@ -261,8 +261,10 @@ const SUPPRESSION_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
 // A diff line can contain a quoted example of a directive, including in a lint regression fixture.
 const QUOTED_STRING = /(["'`])(?:\\.|(?!\1)[^\\])*\1/gu;
 
+// Any chain link may be skip/only/todo/fixme; `\b` keeps skipIf and runIf unflagged. A backtick
+// opens a multi-line `.each` table, since one-line template literals are stripped as quoted text.
 const TEST_WEAKENING_PATTERN =
-  /\b(?:it|test|describe)(?:\.\w+)*\.(?:skip|only|todo|fixme)(?:\.each)?\s*[(`[]/u;
+  /\b(?:it|test|describe)(?:\.\w+)*\.(?:skip|only|todo|fixme)\b(?:\.\w+)*\s*[(`[]/u;
 
 const extractDependencyChanges = (addedLines: readonly AddedDiffLine[]): string[] => {
   const found = new Set<string>();
