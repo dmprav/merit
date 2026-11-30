@@ -375,6 +375,30 @@ describe("rendered proposal", () => {
     const input = sampleProposal({ paths: ["docs/{a}-->b.md", "docs/<c>.md"] });
     const markdown = renderProposalMarkdown(input, classify(input), 2);
     expect(parseProposalMarker(markdown)?.paths).toEqual(["docs/{a}-->b.md", "docs/<c>.md"]);
+    expect(markdown).toContain('"docs/{a}--\\u003eb.md","docs/\\u003cc\\u003e.md"');
+  });
+
+  test("parses a design marker back when its sequencing fields quote the marker opener", () => {
+    const quoted = "quotes `<!-- merit-proposal: {` unterminated";
+    const input = proposalInputSchema.parse({
+      kind: "design",
+      run: "area:app",
+      title: "Sequence the route split",
+      why: "The router eagerly loads every product route.",
+      evidence: { ...commandEvidence },
+      change: ["Split product routes"],
+      decision: "Needs agreement on route-split boundaries.",
+      whyNot: "Eager routes slow the first load.",
+      paths: ["docs/foundations/architecture.md"],
+      design: {
+        options: [quoted, quoted],
+        recommendation: quoted,
+        prSequence: [quoted, quoted],
+        openQuestions: [quoted],
+      },
+    });
+    const markdown = renderProposalMarkdown(input, classify(input), 1);
+    expect(parseProposalMarker(markdown)).toMatchObject({ kind: "design", depth: 1 });
   });
 
   test("leaves evidence commands unchanged inside the fence while the marker still parses", () => {
