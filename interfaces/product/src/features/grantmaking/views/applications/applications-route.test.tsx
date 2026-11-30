@@ -186,6 +186,8 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
+const listReads = () => vi.mocked(readWorkspaceApplications).mock.calls.map(([{ data }]) => data);
+
 const renderApplications = async (search = "") => {
   const root = createRootRoute({
     component: () => (
@@ -220,6 +222,7 @@ const renderApplications = async (search = "") => {
     defaultPendingMinMs: 0,
   });
   await router.load();
+  const loaderReads = listReads();
 
   render(
     <QueryClientProvider client={queryClient}>
@@ -230,7 +233,7 @@ const renderApplications = async (search = "") => {
     expect(screen.queryByRole("heading", { name: "Restoring drafts…" })).not.toBeInTheDocument(),
   );
 
-  return { router, user: userEvent.setup() };
+  return { router, user: userEvent.setup(), loaderReads };
 };
 
 it.each([
@@ -370,8 +373,6 @@ it("restores the round and sorting from the URL", async () => {
   );
 });
 
-const listReads = () => vi.mocked(readWorkspaceApplications).mock.calls.map(([{ data }]) => data);
-
 // The hydrating page reuses the loader's cache entry; a differently keyed prefetch would read twice.
 it.each([
   {
@@ -390,7 +391,10 @@ it.each([
     expected: { roundId: undefined, sort: undefined, direction: "ascending" },
   },
 ])("loads $name before the page renders", async ({ search, expected }) => {
-  await renderApplications(search);
+  const { loaderReads } = await renderApplications(search);
+  // Only the loader can have read the list before the page renders.
+  expect(loaderReads).toHaveLength(1);
+  expect(loaderReads[0]).toEqual(expect.objectContaining(expected));
   expect(await screen.findByRole("heading", { name: "Applications" })).toBeVisible();
 
   expect(listReads()).toHaveLength(1);
