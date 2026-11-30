@@ -62,7 +62,7 @@ export const createWorker = (connection: NativeConnection, settings: WorkerSetti
     connection,
     namespace: settings.config.namespace,
     taskQueue: settings.taskQueue,
-    dataConverter: createDataConverter(settings.config.payloadKey),
+    dataConverter: createDataConverter(settings.config.payloadKeyring),
     ...settings.workflows,
     ...(settings.activities === undefined ? {} : { activities: settings.activities }),
     ...(settings.shutdownForceTime === undefined
@@ -102,7 +102,7 @@ export const createWorkers = async (connection: NativeConnection, settings: Work
           connection,
           namespace: settings.config.namespace,
           taskQueue: queue.taskQueue,
-          dataConverter: createDataConverter(settings.config.payloadKey),
+          dataConverter: createDataConverter(settings.config.payloadKeyring),
           activities: queue.activities,
           maxConcurrentActivityTaskExecutions: queue.maxConcurrentActivities,
           ...(settings.shutdownForceTime === undefined

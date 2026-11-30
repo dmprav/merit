@@ -140,12 +140,13 @@ Temporal UI; pausing it pauses recovery only. A new kind of work joins reconcili
 
 Both processes read `app/.env.local`. The defaults need no configuration:
 
-| Setting                | Local default             | Purpose                                                   |
-| ---------------------- | ------------------------- | --------------------------------------------------------- |
-| `TEMPORAL_ADDRESS`     | `127.0.0.1:7233`          | Temporal frontend (`host:port`).                          |
-| `TEMPORAL_NAMESPACE`   | `default`                 | Namespace for workflows and task queues.                  |
-| `TEMPORAL_API_KEY`     | Unset                     | Hosted-service credential. Sent only over TLS.            |
-| `TEMPORAL_PAYLOAD_KEY` | Published development key | Base64 AES-256 key for every payload; not secret locally. |
+| Setting                | Local default             | Purpose                                                                                        |
+| ---------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `TEMPORAL_ADDRESS`     | `127.0.0.1:7233`          | Temporal frontend (`host:port`).                                                               |
+| `TEMPORAL_NAMESPACE`   | `default`                 | Namespace for workflows and task queues.                                                       |
+| `TEMPORAL_API_KEY`     | Unset                     | Hosted-service credential. Sent only over TLS.                                                 |
+| `TEMPORAL_PAYLOAD_KEY` | Published development key | Base64 AES-256 keyring for every payload. A bare key is id `1`. Not secret locally.            |
+| `INVITATION_TOKEN_KEY` | Published development key | Base64 AES-256 keyring for invitation handoffs. A different published key. Not secret locally. |
 
 The Temporal UI shows ciphertext for payloads because the worker and client encrypt them.
 A non-loopback address uses TLS. See the [workflows package](../../foundation/workflows/README.md)

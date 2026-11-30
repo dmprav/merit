@@ -35,7 +35,7 @@ Build an image for the host's architecture and keep a tag or digest for each
 release. Supply public client settings such as `VITE_CLERK_PUBLISHABLE_KEY` at
 build time with Docker build arguments. Keep database credentials, Temporal and
 provider secrets in a mode-0600 Docker env file outside the build context.
-Use the same `APP_ORIGIN`, payload key, namespace, and task queues in both slots.
+Use the same `APP_ORIGIN`, payload key, invitation key, namespace, and task queues in both slots.
 
 Apply any schema changes with the migration credential before switching. The
 old and new processes share the database and Temporal history during a deploy.
@@ -148,11 +148,27 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   the new image starts. An older image does not read the certificate settings, so it cannot
   connect to a frontend that requires them. A deployment must set the address, which has
   no deployed default; the namespace defaults to `default`.
-- **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` to a base64-encoded 32-byte key
-  (`openssl rand -base64 32`) in the web server and worker environments. They must share it.
-  The development key is public, so a deployment without its own key refuses to start. Keep
-  the key in the secret store. Rotation must account for both retained workflow history and
-  pending organization-invitation handoffs encrypted with the old key.
+- **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` to the same value in the web server and
+  worker environments, and in both deploy slots. A bare base64-encoded 32-byte key
+  (`openssl rand -base64 32`) is key id `1` and writes the previous ciphertext, which a
+  process still running the previous release can read. The development key is public, so a
+  deployment without its own key refuses to start. Keep the key in the secret store.
+  History already written under a leaked key stays readable for the namespace retention
+  period. Revoke invitation tokens that history held.
+  Rotate only after every running process is this release, and do it in two deploys so the
+  slots overlap safely. First set `1:<current>,2:<new>` in both slots and restart them one
+  at a time. Writes stay on id `1`, and each slot can decrypt either id. After both slots
+  are running that list, set `2:<new>,1:<current>`. Only then do new payloads use id `2`.
+  Keep id `1` until every workflow it sealed has closed. A list writes a key id into the
+  payload and binds it with associated data. The previous release cannot read that shape,
+  so do not switch to a list while a previous image can still take work.
+- **An invitation key.** Set `INVITATION_TOKEN_KEY` in the same places. It is required
+  outside local development. On the first deploy of this release, set it to the same bare
+  key as `TEMPORAL_PAYLOAD_KEY`, and drain pending handoffs first if that deploy would
+  change the bytes. A bare key writes the previous unprefixed envelope, which the previous
+  release opens with the payload key. After that release is gone, rotate this key with the
+  same two deploys. A list writes `v2:<keyId>:<base64>`. An unprefixed envelope opens with
+  key id `1`.
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
   with the same environment as the web server, without `MERIT_LOCAL_WORKER`. It needs outbound
   access to Temporal and, once capabilities register workflows, to the database and other

@@ -8,7 +8,7 @@ import { createOpenAiReviewer } from "../server/ai-reviewer.server";
 import { createAssistantRuntime } from "../server/assistant/host.server";
 import { createBackgroundWork } from "../server/background-work.server";
 import { createEmailSender } from "../server/email-delivery.server";
-import { readAppOrigin, readDatabaseUrl } from "../server/runtime-config.server";
+import { readAppOrigin, readDatabaseUrl, readInvitationKey } from "../server/runtime-config.server";
 import { organizationInvitationDelivery, reviewerMessageDelivery } from "../server/services.server";
 import { createActivities } from "./activities";
 import { createAssistantActivities } from "./assistant-activities";
@@ -41,7 +41,7 @@ export const createWorkerRuntime = (
   });
   const modelProvider = { apiKey: env.OPENAI_API_KEY ?? "", model: env.MERIT_AI_MODEL ?? "" };
 
-  const invitationKey = () => config.payloadKey;
+  const invitationKey = () => readInvitationKey(env);
 
   // Turns run here, so this process owns what a turn's grant changes report and deliver.
   const assistant = createAssistantRuntime(

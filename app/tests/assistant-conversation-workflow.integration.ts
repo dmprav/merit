@@ -18,6 +18,7 @@ import {
 import { saveApplicationReview, type ReviewerMessageWork } from "@merit/reviews/server";
 import { inlineReviewerDelivery } from "@merit/reviews/testing";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
+import { singleKey } from "@merit/workflows/encryption";
 import {
   readTestTemporalConfig,
   startTestWorker,
@@ -234,7 +235,10 @@ const it = roundTest
             running: driver.store.running,
             wake: background.wakeAssistantConversation,
           },
-          invitationDispatch: { invitationKey: () => config.payloadKey, start: async () => false },
+          invitationDispatch: {
+            invitationKey: () => singleKey(new Uint8Array(32)),
+            start: async () => false,
+          },
           reconcileReviewerMessage: async () => "exists",
         }),
         activityQueues: [

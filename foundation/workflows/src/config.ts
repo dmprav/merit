@@ -2,13 +2,16 @@ import { z } from "zod";
 
 import { isLoopbackHostname } from "@merit/http";
 
+import { readKeyring, type Keyring } from "./keyring.ts";
+
 /**
- * Fixed key for local development and preview only. It is public in the repository, so it
- * protects nothing; every other environment must supply its own `TEMPORAL_PAYLOAD_KEY`.
+ * Fixed keys for local development and preview only. They are public in the repository, so
+ * they protect nothing; every other environment must supply its own payload and invitation keys.
+ * The invitation key is a different value so a local process still exercises two secrets.
  */
 const developmentPayloadKey = "bWVyaXQtbG9jYWwtZGV2ZWxvcG1lbnQta2V5ISEhISE=";
+const developmentInvitationKey = "bWVyaXQtbG9jYWwtaW52aXRhdGlvbi1rZXkhISEhISE=";
 const localAddress = "127.0.0.1:7233";
-const keyBytes = 32;
 
 /** Treat blank settings, as left in an environment example, as unset. */
 const setting = (schema: z.ZodType<string>) =>
@@ -23,7 +26,7 @@ const environment = z.object({
   TEMPORAL_ADDRESS: setting(z.string().regex(/^[^\s/:]+:\d{1,5}$|^\[[0-9a-f:]+\]:\d{1,5}$/iu)),
   TEMPORAL_NAMESPACE: setting(z.string().regex(/^[A-Za-z0-9._-]{1,255}$/u)),
   TEMPORAL_API_KEY: setting(z.string()),
-  TEMPORAL_PAYLOAD_KEY: setting(z.base64()),
+  TEMPORAL_PAYLOAD_KEY: setting(z.string()),
   /** PEM for a private CA. When set, it replaces the system trust store. */
   TEMPORAL_TLS_CA: setting(pemText),
   /** PEM client certificate for mutual TLS. Required together with the key. */
@@ -54,8 +57,8 @@ export type TemporalConfig = {
   /** Hosted-service credential. It is sent only over TLS. */
   apiKey: string | undefined;
   tls: TemporalTls;
-  /** AES-256 key for every workflow payload. */
-  payloadKey: Uint8Array;
+  /** Keyring for every workflow payload. The active id encrypts new payloads. */
+  payloadKeyring: Keyring;
 };
 
 const normalizePem = (value: string) =>
@@ -167,23 +170,22 @@ export const readTemporalConfig = (
     namespace: TEMPORAL_NAMESPACE ?? "default",
     apiKey: TEMPORAL_API_KEY,
     tls: transport(address, allowInsecure, TEMPORAL_API_KEY, ca, client),
-    payloadKey: readPayloadKey(TEMPORAL_PAYLOAD_KEY, { local }),
+    payloadKeyring: readPayloadKeyring(TEMPORAL_PAYLOAD_KEY, { local }),
   };
 };
 
-/** Invitation issuance needs the encryption key even while the Temporal service is unavailable. */
-export const readPayloadKey = (setting: string | undefined, { local }: { local: boolean }) => {
-  const value = setting?.trim() ? setting : undefined;
-  const encodedKey = value ?? (local ? developmentPayloadKey : undefined);
-  if (!encodedKey) {
-    throw new Error("TEMPORAL_PAYLOAD_KEY is required.");
-  }
-  if (!z.base64().safeParse(encodedKey).success) {
-    throw new Error("Invalid TEMPORAL_PAYLOAD_KEY.");
-  }
-  const payloadKey = new Uint8Array(Buffer.from(encodedKey, "base64"));
-  if (payloadKey.byteLength !== keyBytes) {
-    throw new Error("TEMPORAL_PAYLOAD_KEY must be 32 bytes, base64 encoded.");
-  }
-  return payloadKey;
-};
+const keyringOptions = (name: string, localKey: string) => ({ name, localKey });
+
+/** Workflow payloads. A bare key is id `1`; `id:base64` entries write with the first id. */
+export const readPayloadKeyring = (setting: string | undefined, { local }: { local: boolean }) =>
+  readKeyring(setting, { local, ...keyringOptions("TEMPORAL_PAYLOAD_KEY", developmentPayloadKey) });
+
+/**
+ * Organization-invitation handoffs. Independent of the payload key, so a codec server
+ * that can read workflow history cannot derive the token envelopes.
+ */
+export const readInvitationKeyring = (setting: string | undefined, { local }: { local: boolean }) =>
+  readKeyring(setting, {
+    local,
+    ...keyringOptions("INVITATION_TOKEN_KEY", developmentInvitationKey),
+  });

@@ -12,21 +12,23 @@ Temporal starts, retries, and resumes that work.
 Call `readTemporalConfig(env, { local })` from host wiring, which owns reading the
 environment, and pass the result to the client and worker.
 
-| Setting                   | Local default    | Elsewhere | Purpose                                                               |
-| ------------------------- | ---------------- | --------- | --------------------------------------------------------------------- |
-| `TEMPORAL_ADDRESS`        | `127.0.0.1:7233` | Required  | `host:port` of the Temporal frontend.                                 |
-| `TEMPORAL_NAMESPACE`      | `default`        | `default` | Namespace for workflows and task queues.                              |
-| `TEMPORAL_API_KEY`        | Unset            | Optional  | Credential for a hosted service. Sent only over TLS.                  |
-| `TEMPORAL_TLS_CA`         | Unset            | Optional  | PEM CA bundle. Replaces the system trust store.                       |
-| `TEMPORAL_TLS_CERT`       | Unset            | Optional  | PEM client certificate for mutual TLS. Required with the key.         |
-| `TEMPORAL_TLS_KEY`        | Unset            | Optional  | PEM client private key for mutual TLS. Required with the certificate. |
-| `TEMPORAL_ALLOW_INSECURE` | Unset            | Optional  | Set to `1` to allow plaintext to a non-loopback address.              |
-| `TEMPORAL_PAYLOAD_KEY`    | Development key  | Required  | Base64 AES-256 key that encrypts every payload (32 bytes).            |
+| Setting                   | Local default    | Elsewhere | Purpose                                                                |
+| ------------------------- | ---------------- | --------- | ---------------------------------------------------------------------- |
+| `TEMPORAL_ADDRESS`        | `127.0.0.1:7233` | Required  | `host:port` of the Temporal frontend.                                  |
+| `TEMPORAL_NAMESPACE`      | `default`        | `default` | Namespace for workflows and task queues.                               |
+| `TEMPORAL_API_KEY`        | Unset            | Optional  | Credential for a hosted service. Sent only over TLS.                   |
+| `TEMPORAL_TLS_CA`         | Unset            | Optional  | PEM CA bundle. Replaces the system trust store.                        |
+| `TEMPORAL_TLS_CERT`       | Unset            | Optional  | PEM client certificate for mutual TLS. Required with the key.          |
+| `TEMPORAL_TLS_KEY`        | Unset            | Optional  | PEM client private key for mutual TLS. Required with the certificate.  |
+| `TEMPORAL_ALLOW_INSECURE` | Unset            | Optional  | Set to `1` to allow plaintext to a non-loopback address.               |
+| `TEMPORAL_PAYLOAD_KEY`    | Development key  | Required  | Keyring for every payload. A bare 32-byte key is id `1`.               |
+| `INVITATION_TOKEN_KEY`    | Development key  | Required  | Keyring for invitation handoffs. A different key from the payload key. |
 
-`local` is true only for development and preview. The development payload key is
-published in the repository and protects nothing; a deployment without its own key
-fails to start. Errors name the invalid setting and never its value. Generate a key
-with `openssl rand -base64 32`.
+`local` is true only for development and preview. The development payload and invitation
+keys are published in the repository and protect nothing. A deployment without its own
+payload key fails to start, and one without its own invitation key fails when it seals
+or opens a handoff. Errors name the invalid setting and never its value. Generate each
+key with `openssl rand -base64 32`.
 
 A loopback address (`localhost`, `127.0.0.1`, or `[::1]`) connects in plaintext, which
 is the Compose development server. Every other address uses TLS with the system trust
@@ -48,14 +50,28 @@ organization-invitation token, travels only inside an encrypted payload.
 
 `createDataConverter` (worker) and `createClientDataConverter` (client) apply a codec to
 every payload the client and worker exchange with the server. Each payload, metadata
-included, is encrypted with AES-256-GCM under a fresh nonce, so the server and its history
-store only the `binary/encrypted` encoding. The codec rejects payloads that are not
-encrypted. Failures are covered too: the failure converter moves error messages and stack
-traces into encoded attributes, which the codec then encrypts, so history keeps only
-"Encoded failure" in plaintext. The worker names the converter by path
-(`failureConverterPath`) because workflow code converts failures inside its sandbox. The
-Temporal UI therefore shows ciphertext. Rotating the key makes history written under the old key unreadable; plan
-a key-identifier scheme before the first rotation.
+included, is encrypted with AES-256-GCM under a fresh nonce. The server and its history
+store the `binary/encrypted` encoding and the cipher name. A key list also stores the key
+id, and those fields are then the associated data, so a stored payload cannot be decrypted
+under a different id. Payloads written before key ids existed, and payloads written from a
+bare key, omit the id and the associated data; they decrypt with key id `1`. The codec
+rejects payloads that are not encrypted. Failures are covered
+too: the failure converter moves error messages and stack traces into encoded attributes,
+which the codec then encrypts, so history keeps only "Encoded failure" in plaintext. The
+worker names the converter by path (`failureConverterPath`) because workflow code converts
+failures inside its sandbox. The Temporal UI therefore shows ciphertext.
+
+A bare key is id `1` and writes the ciphertext shape from before key ids, so a process
+running the previous release can still read it. A comma-separated list of `id:base64`
+entries writes with the first id, stores that id, and binds it into the associated data.
+Decrypt uses only the stored id. Keep every id that still has an open workflow. Put a new
+id on every running process before any of them writes with it: deploy `1:<current>,2:<new>`
+first, then `2:<new>,1:<current>`. The
+[deployment guide](../../docs/guides/deployment.md#prepare-background-work) has the overlap
+rules. The same syntax applies to `INVITATION_TOKEN_KEY`, which encrypts only the
+organization-invitation token saved until Temporal accepts the handoff. A bare invitation
+key writes an unprefixed envelope. A list writes `v2:<keyId>:<base64>`. Unprefixed
+envelopes open with key id `1`. Generate each key with `openssl rand -base64 32`.
 
 ## Start workflows
 
