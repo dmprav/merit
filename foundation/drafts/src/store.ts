@@ -26,9 +26,9 @@ export class DraftStore<T> {
     failures: new Map(),
     incompatible: new Set(),
   };
-  // Preserve explicit field edits across retries, including a return to the starting value.
   /** Keys whose discard never reached storage, so the stored copy still holds the old writing. */
   private failedClears = new Set<string>();
+  // Preserve explicit field edits across retries, including a return to the starting value.
   private failedEdits = new Map<string, { previous: unknown; editedFields: Set<string> }>();
   private pending = Promise.resolve();
   private listeners = new Set<() => void>();

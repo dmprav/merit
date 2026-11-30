@@ -366,6 +366,7 @@ it("tracks per-key conflicts and lets a tab either adopt the stored draft or ove
     b: { ...draft, text: "Tab 2 b" },
   });
 });
+
 const fieldSyncFormat = {
   version: 1,
   syncFields: true,
