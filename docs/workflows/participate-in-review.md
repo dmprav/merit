@@ -110,7 +110,8 @@ commits, so a form left open is refused too.
 Disabled accounts cannot access assignments. Removing membership or losing the
 reviewer/program-manager role ends assignments too. After qualifying membership
 is restored, a program manager must explicitly **Reinstate assignment** to resume
-access; rejoining alone does not restore it.
+access; rejoining alone does not restore it. Reinstating is refused while the reviewer's
+account is disabled or their membership does not allow assessing grants.
 Revocation and submission serialize so a write cannot commit under revoked authority.
 Private drafts remain with the application, with no time-based deletion policy.
 

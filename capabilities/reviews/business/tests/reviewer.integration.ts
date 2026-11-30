@@ -51,11 +51,17 @@ it("refuses new invitations without a qualifying workspace membership and sends 
     }),
   ).toMatchObject({ status: "ok" });
 
-  for (const membership of ["absent", "member"]) {
+  for (const membership of ["absent", "member", "disabled"]) {
     if (membership === "member") {
       await database.client.query(
         "INSERT INTO memberships (organization_id, user_id, email, role) VALUES ('alder', 'other', 'other@example.test', 'member')",
       );
+    }
+    if (membership === "disabled") {
+      await database.client.query(
+        "UPDATE memberships SET role = 'reviewer' WHERE organization_id = 'alder' AND user_id = 'other'",
+      );
+      await database.client.query("UPDATE app_users SET active = false WHERE id = 'other'");
     }
     const commandId = randomUUID();
     expect(
@@ -809,6 +815,43 @@ it("ends staff review access when their membership is removed and requires expli
   await s.manage("cancel");
   await s.manage("reinstate");
   expect((await s.read()).draft).toEqual(page.draft);
+});
+
+// Disabled accounts cannot access assignments, so reinstating one would report the request
+// outstanding while nobody can ever work on it.
+it("refuses to reinstate an accepted assignment for a reviewer whose account is disabled", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.manage("cancel");
+  await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
+
+  expect(await s.manage("reinstate")).toEqual({
+    status: "invalid",
+    error: "workspace_membership_required",
+  });
+  expect(await s.service.forApplication(actor, s.address)).toMatchObject({
+    status: "ok",
+    value: [{ id: s.assignmentId, status: "cancelled" }],
+  });
+});
+
+it("refuses to reinstate an unbound assignment for an invited reviewer whose account is disabled", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.manage("cancel");
+  await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
+
+  expect(await s.manage("reinstate")).toEqual({
+    status: "invalid",
+    error: "workspace_membership_required",
+  });
+  expect(await s.service.forApplication(actor, s.address)).toMatchObject({
+    status: "ok",
+    value: [{ id: s.assignmentId, status: "cancelled" }],
+  });
 });
 
 it("rejects changing a submitted assessment's author", async ({
