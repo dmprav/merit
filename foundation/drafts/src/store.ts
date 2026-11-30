@@ -315,13 +315,15 @@ export class DraftStore<T> {
       return;
     }
     for (const { key, previous } of clears) {
+      const pending = edits.get(key);
       if (!result.tokens.has(key)) {
         // Storage skipped the discard because another tab changed the record. The field
         // edits typed since then still have to merge into whatever is stored now.
-        this.failedEdits.set(key, {
-          previous,
-          editedFields: edits.get(key)?.editedFields ?? new Set(),
-        });
+        this.failedEdits.set(key, { previous, editedFields: pending?.editedFields ?? new Set() });
+      } else if (pending) {
+        // The discard committed, but edits typed after it have not been written yet. Keep
+        // their delta until a write that includes it succeeds.
+        this.failedEdits.set(key, pending);
       }
     }
   }
@@ -331,7 +333,9 @@ export class DraftStore<T> {
     const failedClear = change.value === undefined ? this.failedClears.get(change.key) : undefined;
     if (failedClear) {
       // Same discard that retryFailedClears sends ahead of a later write.
-      return { ...failedClear, token };
+      // A clean close that failed stays clean only if this discard is one too; an explicit
+      // discard must still end the lifetime.
+      return { ...failedClear, cleanClose: failedClear.cleanClose && change.cleanClose, token };
     }
     if (!this.failedEdits.has(change.key)) {
       return { ...change, token };
@@ -369,7 +373,11 @@ export class DraftStore<T> {
         const pending = this.failedEdits.has(key) ? this.accumulateEdits(change) : undefined;
         this.failedClears.set(
           key,
-          queued ?? (pending ? { ...change, previous: pending.previous } : change),
+          queued
+            ? { ...queued, cleanClose: queued.cleanClose && change.cleanClose }
+            : pending
+              ? { ...change, previous: pending.previous }
+              : change,
         );
         this.failedEdits.delete(key);
       } else if ("previous" in change) {

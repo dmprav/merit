@@ -581,3 +581,64 @@ it("still discards the draft when the retry of a failed discard fails again", as
   expect(editor.result.current.drafts.member).toBeUndefined();
   expect(await storedMember()).toBeUndefined();
 });
+
+it("ends the draft lifetime when a discard follows a clean close that failed", async () => {
+  const first = await editedMember();
+
+  const blocked = vi.spyOn(database.drafts, "put").mockRejectedValue(new Error("Unavailable"));
+  try {
+    act(() => first.result.current.update(() => ({ member: undefined }), true));
+    await waitFor(() => expect(first.result.current.status).toBe("unavailable"));
+  } finally {
+    blocked.mockRestore();
+  }
+  act(() => first.result.current.update(() => ({ member: undefined })));
+  await waitFor(() => expect(first.result.current.status).toBe("saved"));
+
+  // The explicit discard ends the lifetime, so a peer from the old lifetime cannot continue it.
+  const row = await database.drafts.get(["account", "scout-access", "member"]);
+  expect(row?.value).toBeUndefined();
+  expect(row?.cleanClose).toBeFalsy();
+});
+
+it("keeps a field edited after a discard when the retried discard commits and the edit fails again", async () => {
+  const editor = await editedNotes();
+  await whileUnavailable(editor, [
+    () => editor.result.current.update(() => ({ member: undefined })),
+    () => editor.result.current.update(() => ({ member: noteSeed })),
+    () => editor.result.current.update(() => ({ member: withFields({ administration: "admin" }) })),
+  ]);
+  const other = mountNotes();
+  await waitFor(() => expect(other.result.current.ready).toBe(true));
+
+  // The retried discard commits, then the write that carries the note edit fails.
+  const real = database.drafts.put.bind(database.drafts);
+  const flaky = vi
+    .spyOn(database.drafts, "put")
+    .mockRejectedValue(new Error("Unavailable"))
+    .mockImplementationOnce(real);
+  try {
+    act(() =>
+      editor.result.current.update(() => ({
+        member: withFields({ administration: "admin", note: "B" }),
+      })),
+    );
+    await waitFor(() => expect(editor.result.current.status).toBe("unavailable"));
+  } finally {
+    flaky.mockRestore();
+  }
+
+  // Another tab seeds the cleared record in the same lifetime before the next retry.
+  const stored = await storedMember();
+  expect(stored).toBeUndefined();
+  act(() => other.result.current.update(() => ({ member: noteSeed })));
+  await waitFor(() => expect(other.result.current.status).toBe("saved"));
+
+  act(() =>
+    editor.result.current.update(() => ({
+      member: withFields({ administration: "admin", note: "C" }),
+    })),
+  );
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+  expect(await storedMember()).toMatchObject({ value: { administration: "admin" } });
+});
