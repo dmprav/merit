@@ -13,11 +13,16 @@ import styles from "./navigation.module.css";
 export const PinButton = ({ target, title }: { target: NavigationTarget; title: string }) => {
   const { t } = useTranslation("web");
   const state = useContext(NavigationPinsContext);
-  const [errorTarget, setErrorTarget] = useState<NavigationTarget | null>(null);
-  const currentTarget = useRef(target);
+  const [error, setError] = useState(false);
+  const interaction = useRef(0);
+  const { kind, id } = target;
   useEffect(() => {
-    currentTarget.current = target;
-  }, [target]);
+    setError(false);
+    interaction.current += 1;
+    return () => {
+      interaction.current += 1;
+    };
+  }, [kind, id]);
   if (!state) {
     return null;
   }
@@ -33,20 +38,19 @@ export const PinButton = ({ target, title }: { target: NavigationTarget; title: 
             aria-pressed={pinned}
             isDisabled={state.loading || state.unavailable || state.busy}
             onPress={async () => {
-              setErrorTarget(null);
+              setError(false);
+              const version = ++interaction.current;
               const saved = await state.change({ action: pinned ? "unpin" : "pin", target });
-              if (!sameNavigationTarget(currentTarget.current, target)) {
+              if (version !== interaction.current) {
                 return;
               }
-              setErrorTarget(saved ? null : target);
+              setError(!saved);
             }}
           >
             <Icon name={pinned ? "pinned" : "pin"} />
           </Button>
         </Tooltip>
-        {errorTarget && sameNavigationTarget(errorTarget, target) && (
-          <span role="alert">{t("pins.saveError")}</span>
-        )}
+        {error && <span role="alert">{t("pins.saveError")}</span>}
       </Inline>
     </div>
   );

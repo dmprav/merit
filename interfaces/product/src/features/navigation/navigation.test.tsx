@@ -345,6 +345,9 @@ const RecordPage = ({ change }: { change: NavigationPinsState["change"] }) => {
       <button type="button" onClick={() => setRecord(second)}>
         Open another round
       </button>
+      <button type="button" onClick={() => setRecord(round)}>
+        Open first round
+      </button>
       <PinButton target={record.target} title={record.title} />
     </NavigationPinsContext>
   );
@@ -377,6 +380,37 @@ it("does not report a save that fails after the person opened another record", a
   await act(async () => finish(false));
 
   expect(screen.getByRole("button", { name: "Pin Another round to sidebar" })).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("does not show an earlier failed pin save when the person returns to that record", async () => {
+  const { user } = await renderWithRouter(<RecordPage change={async () => false} />);
+
+  await user.click(screen.getByRole("button", { name: "Pin Community grants to sidebar" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Pins could not be saved");
+  await user.click(screen.getByRole("button", { name: "Open another round" }));
+  await user.click(screen.getByRole("button", { name: "Open first round" }));
+
+  expect(screen.getByRole("button", { name: "Pin Community grants to sidebar" })).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("does not report a save that fails after the person left and returned to that record", async () => {
+  let finish!: (saved: boolean) => void;
+
+  const change = () =>
+    new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+
+  const { user } = await renderWithRouter(<RecordPage change={change} />);
+
+  await user.click(screen.getByRole("button", { name: "Pin Community grants to sidebar" }));
+  await user.click(screen.getByRole("button", { name: "Open another round" }));
+  await user.click(screen.getByRole("button", { name: "Open first round" }));
+  await act(async () => finish(false));
+
+  expect(screen.getByRole("button", { name: "Pin Community grants to sidebar" })).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
