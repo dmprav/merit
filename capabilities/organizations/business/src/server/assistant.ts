@@ -21,10 +21,11 @@ import {
   deleteConversation,
   updateConversation,
 } from "./persistence/commands/assistant";
+import { AssistantConversationBusy, finishProviderCall } from "./persistence/provider-admission";
 import { readWorkspace, writeWorkspace } from "./persistence/tenant";
-import { finishProviderCall } from "./provider-admission";
 
 export { AssistantStoreError } from "./persistence/assistant-access";
+export { AssistantConversationBusy };
 export type { AssistantCheckpoint, AssistantSummary } from "./persistence/assistant-conversations";
 
 export const createAssistantStore = (database: DatabaseRunner) => {

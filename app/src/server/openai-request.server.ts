@@ -1,9 +1,11 @@
+import { providerAdmissionLimits } from "@merit/organizations/domain";
+
 import { readBoundedBody } from "./bounded-body.server";
 
 /** Shared by every feature that sends work to the configured OpenAI model. */
 export const openAiProvider = "OpenAI";
 
-const timeoutMs = 90_000;
+const timeoutMs = providerAdmissionLimits.providerTimeoutMs;
 
 const replyLimit = 1_048_576;
 

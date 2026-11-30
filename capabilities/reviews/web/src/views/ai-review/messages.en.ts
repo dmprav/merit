@@ -20,7 +20,7 @@ export const en = {
   },
   failed: "The AI review couldn't be completed. Nothing was saved.",
   unconfirmed:
-    "Merit couldn't confirm the AI review. If it completes, it will appear here once the page reloads.",
+    "Merit couldn't confirm the AI review. Refresh to see it if it has been saved, or run it again to continue the same review.",
   accessLost: "This application is no longer available to you.",
   saved: "AI review saved",
   refresh: "Refresh",

@@ -74,10 +74,15 @@ const runModel = async (
   cancellation?: AbortSignal,
 ) => {
   const id = randomUUID();
-  // `wait` writes nothing. `refused` wrote the failure and the step is done.
+  // `wait` writes nothing. `refused` wrote the failure and the step is done. The request is
+  // sent only after this transaction commits, so a rollback cannot forget an admission the
+  // provider has already accepted.
   const work: {
     reply?: ReturnType<AssistantModel>;
     admissionId?: string;
+    messages?: Parameters<AssistantModel>[0];
+    tools?: Parameters<AssistantModel>[1];
+    note?: string;
     settled: "call" | "wait" | "refused";
   } = { settled: "wait" };
 
@@ -104,32 +109,28 @@ const runModel = async (
       }
       work.settled = "call";
       work.admissionId = admitted.id;
+      work.messages = state.messages;
+      work.tools = [...tools, observationTool];
+      work.note =
+        state.error ??
+        (state.partialFailure
+          ? "Summarize the saved outcomes and independent results."
+          : undefined);
       state.steps++;
       state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
-      const request = beginModelRequest(row.id, id);
-      // Authorize and dispatch under the same lock, then release it during inference.
-      work.reply = model(
-        state.messages,
-        [...tools, observationTool],
-        state.error ??
-          (state.partialFailure
-            ? "Summarize the saved outcomes and independent results."
-            : undefined),
-        // Ends with this process's own supersession or the worker activity's cancellation.
-        cancellation ? AbortSignal.any([request, cancellation]) : request,
-      );
-      void work.reply.catch(() => undefined);
       return change(state, "running");
     });
-    if (!claimed) {
-      return false;
+    if (!claimed || work.settled !== "call" || !work.messages || !work.tools) {
+      return work.settled === "refused";
     }
-    if (work.settled === "refused") {
-      return true;
-    }
-    if (!work.reply) {
-      return false;
-    }
+    const request = beginModelRequest(row.id, id);
+    work.reply = model(
+      work.messages,
+      work.tools,
+      work.note,
+      cancellation ? AbortSignal.any([request, cancellation]) : request,
+    );
+    void work.reply.catch(() => undefined);
     try {
       const decision = await work.reply;
       return await finishAdmission(access, id, work.admissionId, (current, catalog) =>

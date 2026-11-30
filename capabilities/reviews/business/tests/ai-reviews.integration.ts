@@ -8,7 +8,7 @@ import { createFundingApplication, editFundingApplication } from "@merit/applica
 import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
 import type { DatabaseRunner } from "@merit/db";
-import { providerAdmissionLimits } from "@merit/organizations/provider-admission";
+import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
 import { readApplicationAiReviews } from "@merit/reviews/server";
@@ -1256,6 +1256,21 @@ it("answers not found when the caller lost access while the provider failed", as
   expect(await rows()).toBe(0);
 });
 
+it("answers not found and keeps the saved review when the caller lost access", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { run, rows } = await aiReviewSetup();
+  const runId = randomUUID();
+  assert((await run(stub().reviewer, { runId })).status === "ok");
+
+  await database.client.query("UPDATE memberships SET role = 'reviewer' WHERE user_id = 'dana'");
+  const retry = stub();
+  expect(await run(retry.reviewer, { runId })).toEqual({ status: "not_found" });
+  expect(retry.calls).toEqual([]);
+  expect(await rows()).toBe(1);
+});
+
 it.for([
   [
     "the provider answers after the stop",
@@ -1276,8 +1291,8 @@ it.for([
     const result = await run({ ...reviewer, signal: stopped.signal }, { onSaved });
 
     expect(result).toEqual({ status: "stopped" });
-    // The provider request carried the run's signal, so a stop could end it.
-    expect(calls[0]?.signal).toBe(stopped.signal);
+    // The request also carries the lease deadline. Stopping the run aborts that signal too.
+    expect(calls[0]?.signal?.aborted).toBe(true);
     expect(await rows()).toBe(0);
     expect(onSaved).not.toHaveBeenCalled();
     const leases = await database.client.query<{ count: string }>(

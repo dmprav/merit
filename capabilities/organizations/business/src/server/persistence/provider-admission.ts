@@ -2,36 +2,32 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 
-import { providerAdmissions, type ProviderCallKind } from "./persistence/provider-admission-schema";
+import {
+  providerAdmissionLimits,
+  type ProviderAdmissionRefusal,
+} from "../../domain/provider-admission";
+import { providerAdmissions, type ProviderCallKind } from "./membership-schema";
 
-export type { ProviderCallKind } from "./persistence/provider-admission-schema";
+export { providerAdmissionLimits, type ProviderAdmissionRefusal, type ProviderCallKind };
 
-/**
- * Shared Merit AI budget for one workspace. Assistant model steps and AI reviews spend it
- * together. Revisit the three caps after real use. The review input ceiling is the other
- * number to revisit if legitimate applications are refused as too long.
- */
-export const providerAdmissionLimits = {
-  inFlight: 2,
-  hourly: 60,
-  daily: 300,
-  /** Unfinished calls and review leases older than this no longer hold a slot. */
-  leaseWindowMs: 150_000,
-  reviewInputCharacters: 400_000,
-  /** An assistant watch stream asks the client to reconnect after this long. */
-  watchLifetimeMs: 10 * 60 * 1000,
-} as const;
+/** A second conversation cannot become running while this person already has one. */
+export class AssistantConversationBusy extends Error {
+  constructor() {
+    super("A conversation is already running.");
+  }
+}
 
 const leaseWindow = sql`(${providerAdmissionLimits.leaseWindowMs}::int * interval '1 millisecond')`;
 
 const providerLock = (organizationId: string) =>
   sql`select pg_advisory_xact_lock(hashtextextended(${`provider:${organizationId}`}, 0))`;
 
+const userLock = (userId: string) =>
+  sql`select pg_advisory_xact_lock(hashtextextended(${`assistant-user:${userId}`}, 0))`;
+
 /** Serialize this workspace's admissions and review leases until the caller's transaction commits. */
 export const lockProviderAdmissions = (tx: Transaction, organizationId: string) =>
   tx.execute(providerLock(organizationId));
-
-export type ProviderAdmissionRefusal = "in_flight" | "hourly" | "daily";
 
 export type ProviderAdmissionResult =
   | { ok: true; id: string }
@@ -132,4 +128,13 @@ export const countRunningAssistantConversations = async (tx: Transaction, userId
     sql`select merit_user_running_assistant_conversations(${userId})::int as count`,
   );
   return counted.rows[0]?.count ?? 0;
+};
+
+/**
+ * Whether this person already has a running conversation. Holds the user lock until the
+ * caller's transaction commits, so two transitions cannot both pass.
+ */
+export const assistantConversationBusy = async (tx: Transaction, userId: string) => {
+  await tx.execute(userLock(userId));
+  return (await countRunningAssistantConversations(tx, userId)) > 0;
 };

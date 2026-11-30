@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { providerAdmissionLimits } from "@merit/organizations/provider-admission";
+import { providerAdmissionLimits } from "@merit/organizations/domain";
 
 import { change, type Access, type AssistantRuntimeCatalog, type Stored } from "./access.server";
 import { applyReceipt, disposition, failNext, nextAction, type Receipt } from "./dispatch.server";

@@ -56,6 +56,8 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
   const running = useRef(false);
   // Kept after an outcome that may have saved, so sending it again cannot add a second review.
   const runId = useRef<string | null>(null);
+  // The automatic refresh after a limit keeps that outcome. An explicit Refresh may clear it.
+  const retainLimit = useRef(true);
   const { refresh, refreshError, refreshing } = useWorkflowRefresh(async () => {
     await data?.refresh();
     // A refusal at save time speaks for the page as it was. Once the page has been read again,
@@ -64,8 +66,12 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
       if (current?.kind !== "not_available") {
         return current;
       }
-      // A limit or an oversized application is this run's outcome, not a fact the page reloads.
-      if (current.availability === "rate_limited" || current.availability === "too_large") {
+      // An oversized application does not shrink by reloading. A limit stays until the person
+      // refreshes, which is when they can try the run again.
+      if (current.availability === "too_large") {
+        return current;
+      }
+      if (current.availability === "rate_limited" && retainLimit.current) {
         return current;
       }
       return null;
@@ -98,16 +104,22 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
       }
       result = await attempt(() => data.run(id));
     }
-    const settled = result.status === "in_progress" ? { status: "failed" as const } : result;
-    if (settled.status !== "unavailable") {
-      runId.current = null;
-    }
-    setFailure(failureOf(settled));
-    if (settled.status === "ok") {
-      setSaved((value) => value + 1);
-    }
-    if (settled.status === "ok" || settled.status === "not_available") {
-      await refresh(settled.status === "ok" ? "saved" : "read");
+    // The server may still be calling the provider. Keep this identity so the next submission
+    // continues it instead of starting a second review.
+    if (result.status === "in_progress") {
+      setFailure({ kind: "unconfirmed" });
+    } else {
+      if (result.status !== "unavailable") {
+        runId.current = null;
+      }
+      setFailure(failureOf(result));
+      if (result.status === "ok") {
+        setSaved((value) => value + 1);
+      }
+      if (result.status === "ok" || result.status === "not_available") {
+        retainLimit.current = true;
+        await refresh(result.status === "ok" ? "saved" : "read");
+      }
     }
     running.current = false;
     setPending(false);
@@ -123,7 +135,10 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
     saved,
     refreshError,
     run,
-    refresh: () => refresh(refreshError ?? "read"),
+    refresh: async () => {
+      retainLimit.current = false;
+      await refresh(refreshError ?? "read");
+    },
   };
 };
 

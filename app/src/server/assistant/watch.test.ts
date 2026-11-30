@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { assert, expect, it, vi } from "vite-plus/test";
 
-import { providerAdmissionLimits } from "@merit/organizations/provider-admission";
+import { providerAdmissionLimits } from "@merit/organizations/domain";
 
 import { watchAssistant } from "./watch.server";
 

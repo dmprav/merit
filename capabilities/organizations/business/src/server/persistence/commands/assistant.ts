@@ -13,6 +13,7 @@ import {
 } from "../assistant-conversations";
 import { assistantConsents, assistantConversations as conversations } from "../assistant-schema";
 import { memberships, organizations } from "../membership-schema";
+import { AssistantConversationBusy, assistantConversationBusy } from "../provider-admission";
 import { activeOrganization, membershipScope } from "../scope";
 
 // Take workspace locks first, as grant commands and team changes do. A callback that may
@@ -134,6 +135,15 @@ export const updateConversation = async (
       : change;
   if (!checkpoint) {
     return null;
+  }
+  // Every transition into running takes the same one-conversation check, including approval
+  // and a delivery retry. The user lock is held until this transaction commits.
+  if (
+    checkpoint.status === "running" &&
+    current.status !== "running" &&
+    (await assistantConversationBusy(tx, owner.userId))
+  ) {
+    throw new AssistantConversationBusy();
   }
   const [row] = await tx
     .update(conversations)

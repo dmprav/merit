@@ -249,7 +249,7 @@ it("keeps the same run id while a review is already in progress, then saves it",
   }
 });
 
-it("shows the failed review after an in-progress run is still unfinished at 160 seconds", async () => {
+it("keeps the run identity when an in-progress review is still unfinished at 160 seconds", async () => {
   vi.useFakeTimers();
   try {
     const run = vi.fn<AiReviewData["run"]>().mockResolvedValue({ status: "in_progress" });
@@ -265,11 +265,33 @@ it("shows the failed review after an in-progress run is still unfinished at 160 
     expect(ids.size).toBe(1);
     expect(run.mock.calls.length).toBeGreaterThan(1);
     expect(run.mock.calls.length).toBeLessThanOrEqual(160);
-    expect(result.current?.failure).toEqual({ kind: "failed" });
+    expect(result.current?.failure).toEqual({ kind: "unconfirmed" });
     expect(result.current?.running).toBe(false);
+    const id = run.mock.calls[0]?.[0];
+    run.mockResolvedValue({ status: "ok", review: aiReviewFixture() });
+    await act(() => result.current!.run());
+    expect(run.mock.calls.at(-1)?.[0]).toBe(id);
+    expect(result.current?.failure).toBeNull();
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("clears a rate limit when the person refreshes and the page can run again", async () => {
+  const { result, page } = setupPage(
+    { status: "not_available", availability: "rate_limited" },
+    { reloaded: "available" },
+  );
+
+  await act(() => result.current!.run());
+  expect(result.current?.availability).toBe("rate_limited");
+
+  await act(() => result.current!.refresh());
+
+  expect(result.current?.availability).toBe("available");
+  expect(result.current?.failure).toBeNull();
+  await act(() => result.current!.run());
+  expect(page.run).toHaveBeenCalledTimes(2);
 });
 
 it.each(["rate_limited", "too_large"] as const)(

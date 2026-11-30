@@ -22,6 +22,7 @@ The numbers, to revisit after real use:
 | Admissions in the last hour     | 60                 |
 | Admissions in the last 24 hours | 300                |
 | In-flight and lease window      | 150 seconds        |
+| Provider request timeout        | 90 seconds         |
 | Review input ceiling            | 400,000 characters |
 | Assistant watch stream          | 10 minutes         |
 
@@ -30,9 +31,14 @@ dead process releases its place. Rows older than 24 hours are deleted when the
 workspace next admits a call.
 
 A person may have one conversation with status `running`, across workspaces.
-`awaiting_approval` does not count. The check happens at start, before that
-conversation is marked running. Row security would hide another workspace's rows,
-so the count is a security-definer function.
+`awaiting_approval` does not count. The check happens for every transition into
+`running`, including start, approval, and a delivery retry. Row security would hide
+another workspace's rows, so the count is a security-definer function.
+
+The assistant records the admission and the attempt, and commits them, before it
+sends the request. A checkpoint that does not commit sends nothing. A review is
+not sent unless its lease still has the provider timeout left, and the request
+aborts when the lease ends.
 
 ## Why a run lease instead of holding the case lock
 

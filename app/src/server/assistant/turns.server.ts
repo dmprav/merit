@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { sql } from "drizzle-orm";
-
 import type { Actor } from "@merit/auth";
 import {
   admitProviderCall,
-  countRunningAssistantConversations,
+  assistantConversationBusy,
   finishProviderCall,
   providerAdmissionRefusal,
 } from "@merit/organizations/provider-admission";
@@ -16,6 +14,8 @@ import {
   change,
   conversationAccess,
   view,
+  type AssistantLock,
+  type ProviderAdmissionPort,
   type Stored,
   type TurnDependencies,
 } from "./access.server";
@@ -44,6 +44,23 @@ const conflict = () => {
   throw new AssistantTurnConflict();
 };
 
+/** A conversation that is not already running may become running only when this person has none. */
+const enterRunning = async (
+  admission: ProviderAdmissionPort,
+  scope: AssistantLock,
+  from: Stored["status"],
+  next: ReturnType<typeof change>,
+) => {
+  if (
+    next.status === "running" &&
+    from !== "running" &&
+    (await admission.busy(scope.tx, scope.userId))
+  ) {
+    throw new AssistantRateLimited("conversation");
+  }
+  return next;
+};
+
 const commands = (deps: TurnDependencies, args: Address) => {
   const access = conversationAccess(deps, ...args);
 
@@ -57,7 +74,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
   };
 
   const decide = (previewId: string, approved: boolean) =>
-    update((row) => (state) => {
+    update((row) => async (state, _tools, scope) => {
       const group = state.groups.find((item) => item.id === previewId);
       if (
         row.status !== "awaiting_approval" ||
@@ -84,11 +101,16 @@ const commands = (deps: TurnDependencies, args: Address) => {
       if (!approved && stillPending) {
         return change(state, "awaiting_approval");
       }
-      return change(state, approved || state.deferred.length ? "running" : "completed");
+      return enterRunning(
+        access.admission,
+        scope,
+        row.status,
+        change(state, approved || state.deferred.length ? "running" : "completed"),
+      );
     });
 
   const retry = (previewId: string, actionId: string) =>
-    update((row) => async (state, tools) => {
+    update((row) => async (state, tools, scope) => {
       const group = state.groups.find((item) => item.id === previewId);
       const action = group?.actions.find((item) => item.id === actionId);
       if (pending(row.status) || !action || action.status !== "failed") {
@@ -97,7 +119,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
       if (action.delivery) {
         await tools.retryDelivery(action.delivery);
         action.status = "delivering";
-        return change(state, "running");
+        return enterRunning(access.admission, scope, row.status, change(state, "running"));
       }
       if (!action.retry) {
         return conflict();
@@ -158,7 +180,7 @@ export const createAssistantTurns = (input: TurnDependencies) => {
       admit: admitProviderCall,
       finish: finishProviderCall,
       refusal: providerAdmissionRefusal,
-      running: countRunningAssistantConversations,
+      busy: assistantConversationBusy,
     },
   };
 
@@ -194,10 +216,7 @@ export const createAssistantTurns = (input: TurnDependencies) => {
           return conflict();
         }
         const { admission } = conversationAccess(deps, actor, workspace, id);
-        await scope.tx.execute(
-          sql`select pg_advisory_xact_lock(hashtextextended(${`assistant-user:${scope.userId}`}, 0))`,
-        );
-        if ((await admission.running(scope.tx, scope.userId)) > 0) {
+        if (await admission.busy(scope.tx, scope.userId)) {
           throw new AssistantRateLimited("conversation");
         }
         const refusal = await admission.refusal(scope.tx, scope.organizationId);

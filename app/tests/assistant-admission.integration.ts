@@ -1,7 +1,7 @@
 import { expect, vi } from "vite-plus/test";
 
 import { withDatabase } from "@merit/db";
-import { providerAdmissionLimits } from "@merit/organizations/provider-admission";
+import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { createAssistantStore } from "@merit/organizations/server/assistant";
 import { workspaceTest } from "@merit/organizations/testing/workspace";
 

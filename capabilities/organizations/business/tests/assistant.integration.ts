@@ -3,7 +3,7 @@ import { expect } from "vite-plus/test";
 
 import { withDatabase } from "@merit/db";
 
-import { createAssistantStore } from "../src/server/assistant";
+import { AssistantConversationBusy, createAssistantStore } from "../src/server/assistant";
 import { memberships, organizations } from "../src/server/persistence/membership-schema";
 import { readWorkspace, writeWorkspace } from "../src/server/persistence/tenant";
 import { actor, workspaceTest, workspaceSlug } from "./workspace-test";
@@ -37,6 +37,19 @@ it("permanently invalidates only conversations which used a removed role", async
   expect(await store.read(admin, "birch", empty.id)).toMatchObject({ status: "idle" });
   expect(await store.save(admin, "birch", used.id, 0, { status: "running", state: {} })).toBeNull();
   expect(await store.save(admin, "birch", used.id, 1, { status: "running", state: {} })).toBeNull();
+});
+
+it("refuses to mark a second conversation running for the same person", async ({ store }) => {
+  await store.setConsent(admin, "birch", true);
+  const first = await store.create(admin, "birch");
+  const second = await store.create(admin, "birch");
+  expect(
+    await store.save(admin, "birch", first.id, 0, { status: "running", state: {} }),
+  ).toMatchObject({ status: "running" });
+  await expect(
+    store.save(admin, "birch", second.id, 0, { status: "running", state: {} }),
+  ).rejects.toBeInstanceOf(AssistantConversationBusy);
+  expect(await store.read(admin, "birch", second.id)).toMatchObject({ status: "idle" });
 });
 
 it("requires administrator consent for the specific workspace", async ({

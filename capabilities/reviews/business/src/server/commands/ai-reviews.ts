@@ -2,7 +2,7 @@ import { lockApplicationCase } from "@merit/applications/locks";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Database, DatabaseRunner, Transaction } from "@merit/db";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
-import { providerAdmissionLimits } from "@merit/organizations/provider-admission";
+import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 
 import {
@@ -138,13 +138,13 @@ const openRun = async (
 type RunBasis = NonNullable<Awaited<ReturnType<typeof readRunBasis>>>;
 
 /** Ask the provider and verify its reply against exactly what it was sent. Any doubt is a failed run. */
-const askProvider = async (reviewer: AiReviewer, basis: RunBasis) => {
+const askProvider = async (reviewer: AiReviewer, basis: RunBasis, deadline: AbortSignal) => {
   try {
     const reply = await reviewer.review({
       instructions: aiReviewInstructions,
       input: basis.input,
       outputSchema: aiReviewOutputJsonSchema,
-      signal: reviewer.signal,
+      signal: reviewer.signal ? AbortSignal.any([reviewer.signal, deadline]) : deadline,
     });
     const verified = verifyAiReviewOutput(basis.input, reply);
     return verified.ok ? verified.output : undefined;
@@ -269,6 +269,7 @@ const startRun = (
         reviewer: opened.reviewer,
         organizationId: opened.access.organizationId,
         admissionId: claimed.admissionId,
+        claimedAt: claimed.claimedAt,
       } as const;
     }),
   );
@@ -337,7 +338,19 @@ export const runAiReview = async (
   if (started.status !== "ready") {
     return started;
   }
-  const output = await askProvider(started.reviewer, started.basis);
+  // The lease expires on a clock that started at the claim. A request that cannot finish
+  // before then is not sent, and one that is sent is aborted when the lease ends.
+  const remainingMs =
+    started.claimedAt.getTime() + providerAdmissionLimits.leaseWindowMs - Date.now();
+  if (remainingMs < providerAdmissionLimits.providerTimeoutMs) {
+    await releaseRun(database, actor, request, started.organizationId, started.admissionId);
+    return { status: "failed" } as const;
+  }
+  const output = await askProvider(
+    started.reviewer,
+    started.basis,
+    AbortSignal.timeout(remainingMs),
+  );
   // A stopped run saves nothing, whatever the provider answered before it was told to stop.
   if (started.reviewer.signal?.aborted) {
     await releaseRun(database, actor, request, started.organizationId, started.admissionId);

@@ -27,7 +27,7 @@ import {
   recordedAt,
   uuidPk,
 } from "@merit/db/schema";
-import { providerAdmissions } from "@merit/organizations/provider-admission-schema";
+import { providerAdmissions } from "@merit/organizations/schema";
 import { fundingRounds, criteriaVersions } from "@merit/rounds/schema";
 
 export const reviewRequests = pgTable(

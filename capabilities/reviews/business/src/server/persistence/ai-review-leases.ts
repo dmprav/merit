@@ -70,12 +70,13 @@ export const claimAiReviewRun = async (
   };
   // Admit drops admissions older than a day, and that delete cascades to the lease just read.
   // An update then matches nothing; insert the lease for the admission this call just created.
+  const claimedRow = { claimedAt: aiReviewRunLeases.claimedAt };
   const [updated] = lease
     ? await tx
         .update(aiReviewRunLeases)
         .set(claim)
         .where(runLease(input.organizationId, input.runId))
-        .returning({ runId: aiReviewRunLeases.runId })
+        .returning(claimedRow)
     : [];
   const [held] =
     updated === undefined
@@ -83,10 +84,10 @@ export const claimAiReviewRun = async (
           .insert(aiReviewRunLeases)
           .values({ organizationId: input.organizationId, runId: input.runId, ...claim })
           .onConflictDoNothing()
-          .returning({ runId: aiReviewRunLeases.runId })
+          .returning(claimedRow)
       : [updated];
   if (held) {
-    return { status: "claimed", admissionId: admitted.id } as const;
+    return { status: "claimed", admissionId: admitted.id, claimedAt: held.claimedAt } as const;
   }
   // The lease moved while this claim was being written. Do not call the provider without it.
   await finishProviderCall(tx, admitted.id);

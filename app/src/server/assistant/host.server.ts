@@ -1,7 +1,11 @@
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
 import { createAssistantCatalog } from "@merit/mcp/assistant";
-import { AssistantStoreError, createAssistantStore } from "@merit/organizations/server/assistant";
+import {
+  AssistantConversationBusy,
+  AssistantStoreError,
+  createAssistantStore,
+} from "@merit/organizations/server/assistant";
 import {
   deliverCommittedReviewerMessage,
   retryReviewerDelivery,
@@ -275,6 +279,9 @@ export const createAssistantHost = (dependencies: Dependencies, config: Config) 
         }
         if (error instanceof AssistantRateLimited) {
           return assistantJson({ status: "rate_limited", reason: error.reason }, 429);
+        }
+        if (error instanceof AssistantConversationBusy) {
+          return assistantJson({ status: "rate_limited", reason: "conversation" }, 429);
         }
         if (error instanceof AssistantStoreError) {
           return assistantJson({ status: error.code }, 403);

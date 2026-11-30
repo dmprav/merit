@@ -40,7 +40,7 @@ const permissiveAdmission = (): ProviderAdmissionPort => ({
   admit: vi.fn(async () => ({ ok: true as const, id: "admission" })),
   finish: vi.fn(async () => {}),
   refusal: vi.fn(async () => null),
-  running: vi.fn(async () => 0),
+  busy: vi.fn(async () => false),
 });
 
 const fixture = async (admission: ProviderAdmissionPort = permissiveAdmission()) => {
@@ -1230,9 +1230,37 @@ const idleAgain = async (ctx: Awaited<ReturnType<typeof fixture>>) => {
   );
 };
 
+it("does not resume an approval while another conversation is running", async () => {
+  const admission = permissiveAdmission();
+  const ctx = await fixture(admission);
+  const stored = await ctx.store.read(...address);
+  assert.isNotNull(stored);
+  const state = conversationState.parse(stored.state);
+  state.groups = [
+    {
+      id: "group",
+      actions: [
+        {
+          id: "action",
+          preview: { name: "invite", input: {}, targets: [], effects: ["Send"] },
+          status: "waiting",
+        },
+      ],
+    },
+  ];
+  assert.isNotNull(
+    await ctx.store.save(...address, stored.revision, { status: "awaiting_approval", state }),
+  );
+  vi.mocked(admission.busy).mockResolvedValue(true);
+  await expect(ctx.turns.approve(...address, { previewId: "group" })).rejects.toMatchObject({
+    reason: "conversation",
+  });
+  expect(await ctx.open()).toMatchObject({ status: "awaiting_approval" });
+});
+
 it("refuses to start when the person already has a running conversation", async () => {
   const admission = permissiveAdmission();
-  vi.mocked(admission.running).mockResolvedValueOnce(0).mockResolvedValue(1);
+  vi.mocked(admission.busy).mockResolvedValueOnce(false).mockResolvedValue(true);
   const ctx = await fixture(admission);
   await idleAgain(ctx);
   await expect(ctx.turns.start(...address, { message: "Another question" })).rejects.toMatchObject({
@@ -1309,14 +1337,33 @@ const approvedAiReview = async () => {
 };
 
 it("leaves an in-progress AI review in place and asks again with the same run", async () => {
-  const ctx = await approvedAiReview();
-  ctx.catalog.execute.mockResolvedValueOnce({ ...ok, result: { status: "in_progress" } });
+  const ctx = await fixture();
+  const runId = "run-1";
+  ctx.catalog.preview.mockImplementation(async (name, input) => ({
+    ...ok,
+    preview: proposal(name, name === "run_ai_review" ? { ...input, runId } : input),
+  }));
+  ctx.model.mockResolvedValueOnce(calls("run_ai_review", "application"));
+  await ctx.run();
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  await ctx.turns.approve(...address, { previewId: group.id });
+  ctx.catalog.execute.mockImplementation(async (preview) => {
+    const seen = preview.input.runId;
+    const repeated = ctx.catalog.execute.mock.calls.filter(
+      (call) => call[0]?.input.runId === seen,
+    ).length;
+    return repeated > 1 && seen === runId ? ok : { ...ok, result: { status: "in_progress" } };
+  });
   expect(await ctx.turns.advance(...address)).toBe("waiting");
   const waiting = conversationState.parse((await ctx.store.read(...address))?.state);
   expect(waiting.groups[0]?.actions[0]?.status).toBe("approved");
   expect(waiting.groups[0]?.actions[0]?.executing).toBeUndefined();
   expect(await ctx.turns.advance(...address)).toBe("progressed");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(2);
+  const [first, second] = ctx.catalog.execute.mock.calls;
+  expect(first?.[0]?.input.runId).toBe(runId);
+  expect(second?.[0]?.input.runId).toBe(runId);
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
 });
 

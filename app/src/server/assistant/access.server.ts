@@ -3,7 +3,7 @@ import type { Database, Transaction } from "@merit/db";
 import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "@merit/mcp/assistant";
 import type {
   admitProviderCall,
-  countRunningAssistantConversations,
+  assistantConversationBusy,
   finishProviderCall,
   providerAdmissionRefusal,
 } from "@merit/organizations/provider-admission";
@@ -70,7 +70,8 @@ export type ProviderAdmissionPort = {
   admit: typeof admitProviderCall;
   finish: typeof finishProviderCall;
   refusal: typeof providerAdmissionRefusal;
-  running: typeof countRunningAssistantConversations;
+  /** True when this person already has a running conversation. Holds the user lock until commit. */
+  busy: typeof assistantConversationBusy;
 };
 
 export type AssistantLock = {
