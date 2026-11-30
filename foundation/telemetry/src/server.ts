@@ -92,14 +92,43 @@ const batchProcessor = (
   };
 };
 
+type TelemetryOptions = { spanProcessor?: SpanProcessor; fetchFn?: typeof fetch };
+
+const createSpanProcessors = (
+  config: ServerTelemetryConfig,
+  tracesUrl: string | null,
+  options?: TelemetryOptions,
+) => {
+  const postHog = config.postHog;
+  const processors: SpanProcessor[] = [];
+  if (tracesUrl) {
+    processors.push(
+      options?.spanProcessor ??
+        batchProcessor(
+          tracesUrl,
+          parseOtlpHeaders(config.headers),
+          options?.fetchFn,
+          postHog ? "collector" : undefined,
+        ),
+    );
+  }
+  if (postHog) {
+    const headers = { authorization: `Bearer ${postHog.projectToken.trim()}` };
+    processors.push(
+      batchProcessor(`${postHog.host}/i/v0/ai/otel`, headers, options?.fetchFn, "generation"),
+      batchProcessor(`${postHog.host}/i/v1/traces`, headers, options?.fetchFn, "posthog"),
+    );
+  }
+  return processors;
+};
+
 export const ensureServerTelemetry = async (
   config: ServerTelemetryConfig,
-  options?: { spanProcessor?: SpanProcessor; fetchFn?: typeof fetch },
+  options?: TelemetryOptions,
 ): Promise<ServerTelemetryHandle | null> => {
   const tracesUrl = resolveTracesUrl(config.endpoint);
   const postHog = config.postHog;
-  const regionalHost = postHog?.host;
-  if (!tracesUrl && !regionalHost) {
+  if (!tracesUrl && !postHog) {
     await drainOnReconfiguration();
     return null;
   }
@@ -110,10 +139,9 @@ export const ensureServerTelemetry = async (
     serviceName,
     filter,
     config.headers,
-    regionalHost,
+    postHog?.host,
     postHog?.projectToken,
   ]);
-
   const activeTelemetry = registry[providerKey];
   if (activeTelemetry?.configKey === configKey && !options?.spanProcessor && !options?.fetchFn) {
     return activeTelemetry;
@@ -121,26 +149,6 @@ export const ensureServerTelemetry = async (
 
   // Install the new provider before yielding so concurrent requests share its batch.
   const draining = drainOnReconfiguration();
-
-  const processors: SpanProcessor[] = [];
-  if (tracesUrl) {
-    processors.push(
-      options?.spanProcessor ??
-        batchProcessor(
-          tracesUrl,
-          parseOtlpHeaders(config.headers),
-          options?.fetchFn,
-          regionalHost ? "collector" : undefined,
-        ),
-    );
-  }
-  if (regionalHost && postHog) {
-    const headers = { authorization: `Bearer ${postHog.projectToken.trim()}` };
-    processors.push(
-      batchProcessor(`${regionalHost}/i/v0/ai/otel`, headers, options?.fetchFn, "generation"),
-      batchProcessor(`${regionalHost}/i/v1/traces`, headers, options?.fetchFn, "posthog"),
-    );
-  }
   const collectorSampler = createTraceSampler(filter);
   const provider = new TracerProvider({
     resource: resourceFromAttributes({
@@ -148,10 +156,8 @@ export const ensureServerTelemetry = async (
       "process.runtime.name": "nodejs",
     }),
     idGenerator: aiTraceIdGenerator,
-    sampler: regionalHost
-      ? postHogSampler(tracesUrl ? collectorSampler : undefined)
-      : collectorSampler,
-    spanProcessors: processors,
+    sampler: postHog ? postHogSampler(tracesUrl ? collectorSampler : undefined) : collectorSampler,
+    spanProcessors: createSpanProcessors(config, tracesUrl, options),
   });
 
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
