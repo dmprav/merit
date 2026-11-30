@@ -13,6 +13,16 @@ const schema = z.object({ text: z.string(), revision: z.number(), requestId: z.s
 const format = { version: 1, schema };
 const draft = { text: "Unfinished writing", revision: 3, requestId: "same-retry" };
 
+const fieldSyncFormat = {
+  version: 1,
+  syncFields: true,
+  schema: z.object({
+    mixedBasis: z.literal(true).optional(),
+    baseline: z.number(),
+    value: z.object({ role: z.string(), administration: z.string() }),
+  }),
+};
+
 const mount = (scope: string | undefined = "account", kind = "applications") =>
   renderHook(() => useDrafts(scope, kind, format));
 
@@ -367,16 +377,6 @@ it("tracks per-key conflicts and lets a tab either adopt the stored draft or ove
   });
 });
 
-const fieldSyncFormat = {
-  version: 1,
-  syncFields: true,
-  schema: z.object({
-    mixedBasis: z.literal(true).optional(),
-    baseline: z.number(),
-    value: z.object({ role: z.string(), administration: z.string() }),
-  }),
-};
-
 it("does not bring back writing the person discarded while storage was unavailable", async () => {
   const editor = renderHook(() => useDrafts("account", "scout-access", fieldSyncFormat));
   await waitFor(() => expect(editor.result.current.ready).toBe(true));
@@ -414,3 +414,69 @@ it("does not bring back writing the person discarded while storage was unavailab
   expect(editor.result.current.drafts.member).toEqual(expected);
   expect((await readDraftStorage("account", "scout-access")).member).toEqual(expected);
 });
+
+const discardWhileUnavailable = async (editor: ReturnType<typeof mountFieldSync>) => {
+  const blocked = vi.spyOn(database.drafts, "put").mockRejectedValue(new Error("Unavailable"));
+  try {
+    act(() => editor.result.current.update(() => ({ member: undefined })));
+    await waitFor(() => expect(editor.result.current.status).toBe("unavailable"));
+  } finally {
+    blocked.mockRestore();
+  }
+};
+
+const mountFieldSync = () =>
+  renderHook(() => useDrafts("account", "scout-access", fieldSyncFormat));
+
+const memberSeed = { baseline: 1, value: { role: "program_manager", administration: "none" } };
+const memberEdit = { baseline: 1, value: { role: "reviewer", administration: "none" } };
+
+const editedMember = async () => {
+  const editor = mountFieldSync();
+  await waitFor(() => expect(editor.result.current.ready).toBe(true));
+  act(() => editor.result.current.update(() => ({ member: memberSeed })));
+  act(() => editor.result.current.update(() => ({ member: memberEdit })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+  return editor;
+};
+
+it("finishes a failed discard when the next update does not reseed the same draft", async () => {
+  const editor = await editedMember();
+  await discardWhileUnavailable(editor);
+
+  act(() => editor.result.current.update((current) => ({ ...current, other: memberSeed })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+
+  expect(editor.result.current.drafts.member).toBeUndefined();
+  expect((await readDraftStorage("account", "scout-access")).member).toBeUndefined();
+
+  act(() => editor.result.current.update((current) => current));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+  expect(editor.result.current.drafts.member).toBeUndefined();
+  expect((await readDraftStorage("account", "scout-access")).member).toBeUndefined();
+});
+
+it.each([
+  ["discards", false],
+  ["clean-closes", true],
+])(
+  "does not conflict when another tab %s the draft whose discard failed here",
+  async (_, cleanClose) => {
+    const first = await editedMember();
+    const second = mountFieldSync();
+    await waitFor(() => expect(second.result.current.drafts.member).toEqual(memberEdit));
+
+    await discardWhileUnavailable(first);
+    act(() => second.result.current.update(() => ({ member: undefined }), cleanClose));
+    await waitFor(() => expect(second.result.current.status).toBe("saved"));
+
+    act(() => first.result.current.update(() => ({ member: memberSeed })));
+    await waitFor(() => expect(first.result.current.status).toBe("saved"));
+
+    expect(first.result.current.conflicts.size).toBe(0);
+    // A clean close lets the same editor lifetime seed again; a discard stays discarded.
+    expect((await readDraftStorage("account", "scout-access")).member).toEqual(
+      cleanClose ? memberSeed : undefined,
+    );
+  },
+);
