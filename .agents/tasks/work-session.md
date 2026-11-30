@@ -50,7 +50,8 @@ is already a different one, your dispatch expired and the issue went to another
 session: stop without building. Use the prompt's value, never the one you read, below.
 
 - **A failing-test evidence branch and commit:** `git fetch origin <branch> && git cherry-pick <commit>`
-  before anything else, on the session's branch. That branch, with the evidence
+  for every evidence entry the issue lists (a bundled issue has several), before
+  anything else, on the session's branch. That branch, with the evidence
   commit, is the one the build uses; never start a fresh branch from `origin/main`,
   which would drop the commit. The test must fail before the fix and pass after it;
   show both runs, and give the builder the failing test's path and the command that
@@ -62,6 +63,16 @@ session: stop without building. Use the prompt's value, never the one you read, 
 - **No evidence** (a maintainer issue): reproduce the problem first, as
   [fix-bug](../skills/fix-bug/SKILL.md) does. When it cannot be reproduced, escalate
   instead of building.
+
+## Keep the tests small
+
+Default to one regression test per root cause at the owning layer, preferably a new
+case in an existing test or table rather than a new describe block or file. Before
+opening the pull request, revert the production change, run the added tests, delete
+any that still pass, then restore the fix, and record the check in the verification
+record ([implement-proposal](../skills/implement-proposal/SKILL.md#3-delegate-the-build)).
+A tests-only change names, per added test, the surviving mutation it kills.
+A `code-reduction` pull request must remove more production lines than it adds.
 
 ## Build
 

@@ -80,6 +80,29 @@ const evidenceSchema = z
 
 export type ProposalEvidence = z.output<typeof evidenceSchema>;
 
+/** One evidence entry, or several when a run bundles findings from one area into one issue. */
+const evidenceListSchema = z.preprocess(
+  (raw: unknown) => (Array.isArray(raw) ? (raw as unknown[]) : [raw]),
+  z.tuple([evidenceSchema], evidenceSchema),
+);
+
+export const IMPACT_CLASSES = [
+  "core-workflow",
+  "data-integrity",
+  "security",
+  "code-reduction",
+  "minor",
+] as const;
+
+const impactSchema = z.object({
+  /** Who hits the problem or gains from the change. */
+  who: singleLine(160),
+  /** How often they hit it. */
+  frequency: singleLine(160),
+  /** What it costs them, or what the change saves in code to maintain. */
+  consequence: singleLine(200),
+});
+
 const parentSchema = z.object({
   type: z.enum(["issue", "pr"]),
   number: z.number().int().positive(),
@@ -94,7 +117,14 @@ const baseProposalFields = {
   parent: parentSchema.optional(),
   title: singleLine(100),
   why: singleLine(220),
-  evidence: evidenceSchema,
+  impact: impactSchema,
+  impactClass: z
+    .enum(IMPACT_CLASSES)
+    .refine(
+      (impactClass) => impactClass !== "minor",
+      "a minor finding is never filed: list it in the run's skipped findings (`scout.ts advance --skipped`) instead",
+    ),
+  evidence: evidenceListSchema,
   change: z.array(singleLine(140)).min(1).max(5),
   decision: singleLine(200),
   whyNot: singleLine(200),
@@ -402,6 +432,14 @@ const renderBlastRadius = (
 const fenceFor = (text: string): string =>
   "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((match) => match[0].length + 1)));
 
+const renderImpact = ({ impact, impactClass }: Pick<ProposalInput, "impact" | "impactClass">) => [
+  `**Impact:** ${impactClass}`,
+  `- Who: ${neutralizeCommentOpeners(impact.who)}`,
+  `- How often: ${neutralizeCommentOpeners(impact.frequency)}`,
+  `- Consequence: ${neutralizeCommentOpeners(impact.consequence)}`,
+  "",
+];
+
 /** What a builder needs to confirm the finding: the command, its output, where, and the test to pick up. */
 const renderEvidence = (evidence: ProposalEvidence): string[] => {
   const transcript = `$ ${evidence.command}\n${evidence.output}`;
@@ -440,7 +478,7 @@ export const renderProposalMarkdown = (
   depth: number,
 ): string => {
   const normalizedPaths = [...new Set(proposal.paths.map(normalizeRepoPath))];
-  const { type, branch, commit } = proposal.evidence;
+  const [{ type, branch, commit }] = proposal.evidence; // the marker records the first entry
   const metadata = JSON.stringify({
     kind: proposal.kind,
     ...(proposal.run !== undefined ? { run: proposal.run } : { parent: proposal.parent }),
@@ -458,7 +496,8 @@ export const renderProposalMarkdown = (
     "",
     `**Why:** ${neutralizeCommentOpeners(proposal.why)}`,
     "",
-    ...renderEvidence(proposal.evidence),
+    ...renderImpact(proposal),
+    ...proposal.evidence.flatMap(renderEvidence),
     "**Change:**",
     ...proposal.change.map((item) => `- ${neutralizeCommentOpeners(item)}`),
     `**Decision / catch:** ${neutralizeCommentOpeners(proposal.decision)}`,
@@ -613,7 +652,7 @@ export const fileProposal = (
     verifyEvidence,
   }: { dryRun: boolean; verifyEvidence: (evidence: ProposalEvidence) => void },
 ): ProposalOutcome => {
-  verifyEvidence(proposal.evidence);
+  proposal.evidence.forEach(verifyEvidence);
   const { depth, issue: parentIssue } = resolveProposalParent(client, proposal);
   const classification = classifyProposalTier({
     paths: proposal.paths,

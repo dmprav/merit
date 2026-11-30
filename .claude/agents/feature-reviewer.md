@@ -12,3 +12,9 @@ repository.
 
 Follow [.agents/skills/build-feature/review.md](../../.agents/skills/build-feature/review.md)
 and return its findings and coverage.
+
+Also flag, as a finding the builder must fix, any added test that passes without the
+production fix (revert it and run the tests to check), duplicates existing coverage,
+or exceeds what the root cause needs; prefer a new case in an existing test or table
+over a new describe block or file. A tests-only change must name, per added test, the
+surviving mutation it kills.

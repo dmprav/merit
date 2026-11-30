@@ -24,6 +24,7 @@ import {
   takeIssues,
   takePr,
 } from "./queue.ts";
+import { SCOUT_STATE_ISSUE_NUMBER } from "./scout/state-marker.ts";
 
 const NOW = Date.UTC(2026, 10, 28, 12, 0, 0);
 const HOUR = 60 * 60 * 1000;
@@ -551,7 +552,8 @@ const fakeRepository = (
         .filter((entry) => entry.state === "closed" && entry.labels.includes(label))
         .map(asRest);
     },
-    listIssueComments: (number) => [...find(number).comments],
+    listIssueComments: (number) =>
+      number === SCOUT_STATE_ISSUE_NUMBER ? [] : [...find(number).comments],
     getPull: (number) => {
       const data = pull(number);
       const entry = find(number);
@@ -585,6 +587,7 @@ const fakeRepository = (
         .filter((entry) => entry.state === "open" && entry.isPullRequest)
         .map((entry) => client.getPull?.(entry.number) as ReturnType<GitHubRestClient["getPull"]>),
     listPullFiles: (number) => pull(number).files,
+    listPullFileChanges: () => [],
     listReviews: (number) =>
       pull(number).reviews.map((review) => ({
         authorAssociation: "OWNER",
@@ -2513,6 +2516,9 @@ describe("updateDesk", () => {
         value: "50% (1 of 2 merged agent:skim, untouched)",
         result: "not enough data",
       },
+      { id: "net-production", value: "0 (3 merged)", result: "tracked" },
+      { id: "test-ratio", value: "0 test lines, no production lines added", result: "tracked" },
+      { id: "skipped-findings", value: "0", result: "tracked" },
     ]);
     expect(report.body).toContain("Pilot started");
     expect(report.body).toContain("day 4 of 7.");

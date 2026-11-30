@@ -87,6 +87,26 @@ describe("advance arguments", () => {
     });
   });
 
+  test("reads each repeatable --skipped line, flattened to one line", () => {
+    const command = parseScoutArgs([
+      "advance",
+      "--run",
+      "records",
+      "--commit",
+      "abc123",
+      "--claim",
+      "c-1",
+      "--skipped",
+      "a.ts: rare retry toast\n<!-- x -->",
+      "--skipped",
+      "b.ts: dead branch",
+    ]);
+    expect(command.command === "advance" && command.options.skipped).toEqual([
+      "a.ts: rare retry toast <\u200b!-- x -->",
+      "b.ts: dead branch",
+    ]);
+  });
+
   test.each([
     { args: ["--commit", "abc123", "--claim", "c-1"], error: "Missing required --run flag." },
     {

@@ -323,6 +323,8 @@ const restPullReviewSchema = z.object({
 const restPullFileSchema = z.object({
   filename: z.string(),
   previous_filename: z.string().optional(),
+  additions: z.number().int().default(0),
+  deletions: z.number().int().default(0),
 });
 
 const restCommitSchema = z.object({
@@ -575,84 +577,98 @@ const restIssueOperations = (context: RestContext) => ({
   },
 });
 
-const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext) => ({
-  getPull: (number: number): RestPull =>
-    toRestPull(restPullSchema.parse(api([endpoint(`pulls/${number}`)]))),
+/** What a pull request changes in one file. */
+export type PullFileChange = { path: string; additions: number; deletions: number };
 
-  listReviewComments: (prNumber: number): RestPullReviewComment[] =>
-    paginate(
-      endpoint(`pulls/${prNumber}/comments?per_page=${REST_PAGE_SIZE}`),
-      z.array(restPullReviewCommentSchema),
-    )
-      .flat()
-      .map(({ user, ...comment }) => ({
-        ...comment,
-        user: user && { login: user.login },
-        isBot: isBotUser(user),
-      })),
-
-  /** Lists every open pull request, labeled or not. */
-  listOpenPulls: (): RestPull[] =>
-    paginate(endpoint(`pulls?state=open&per_page=${REST_PAGE_SIZE}`), z.array(restPullSchema))
-      .flat()
-      .map(toRestPull),
-
-  /** Returns the first open pull request from `head` into `base`, if any. */
-  findOpenPull: ({ head, base }: { head: string; base: string }) =>
-    z
-      .array(restOpenedPullSchema)
-      .parse(
-        api([
-          endpoint(
-            `pulls?state=open&head=${encodeURIComponent(`${repo().owner}:${head}`)}&base=${encodeURIComponent(base)}&per_page=10`,
-          ),
-        ]),
-      )
-      .map(toOpenedPull)[0] ?? null,
-
-  createPull: (pull: { title: string; head: string; base: string; body: string }) =>
-    toOpenedPull(
-      restOpenedPullSchema.parse(
-        send("POST", endpoint("pulls"), [
-          `title=${pull.title}`,
-          `head=${pull.head}`,
-          `base=${pull.base}`,
-          `body=${pull.body}`,
-        ]),
-      ),
-    ),
-
-  /** Lists the submitted reviews of a pull request; a review still pending has no `submittedAt`. */
-  listReviews: (prNumber: number): RestPullReview[] =>
-    paginate(
-      endpoint(`pulls/${prNumber}/reviews?per_page=${REST_PAGE_SIZE}`),
-      z.array(restPullReviewSchema),
-    )
-      .flat()
-      .map((review) => ({
-        body: review.body ?? "",
-        state: review.state,
-        authorAssociation: review.author_association,
-        isBot: isBotUser(review.user),
-        submittedAt: review.submitted_at,
-      })),
-
-  /**
-   * Lists the paths a pull request changes, including the old path of each renamed file, or null
-   * when it reaches `MAX_LISTED_PULL_FILES`: GitHub then leaves files out, so the paths are unknown.
-   */
-  listPullFiles: (prNumber: number): string[] | null => {
+const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext) => {
+  const readPullFiles = (prNumber: number) => {
     const files = paginate(
       endpoint(`pulls/${prNumber}/files?per_page=${REST_PAGE_SIZE}`),
       z.array(restPullFileSchema),
     ).flat();
-    return files.length >= MAX_LISTED_PULL_FILES
-      ? null
-      : files.flatMap((file) =>
-          file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
-        );
-  },
-});
+    return files.length >= MAX_LISTED_PULL_FILES ? null : files;
+  };
+
+  return {
+    getPull: (number: number): RestPull =>
+      toRestPull(restPullSchema.parse(api([endpoint(`pulls/${number}`)]))),
+
+    listReviewComments: (prNumber: number): RestPullReviewComment[] =>
+      paginate(
+        endpoint(`pulls/${prNumber}/comments?per_page=${REST_PAGE_SIZE}`),
+        z.array(restPullReviewCommentSchema),
+      )
+        .flat()
+        .map(({ user, ...comment }) => ({
+          ...comment,
+          user: user && { login: user.login },
+          isBot: isBotUser(user),
+        })),
+
+    /** Lists every open pull request, labeled or not. */
+    listOpenPulls: (): RestPull[] =>
+      paginate(endpoint(`pulls?state=open&per_page=${REST_PAGE_SIZE}`), z.array(restPullSchema))
+        .flat()
+        .map(toRestPull),
+
+    /** Returns the first open pull request from `head` into `base`, if any. */
+    findOpenPull: ({ head, base }: { head: string; base: string }) =>
+      z
+        .array(restOpenedPullSchema)
+        .parse(
+          api([
+            endpoint(
+              `pulls?state=open&head=${encodeURIComponent(`${repo().owner}:${head}`)}&base=${encodeURIComponent(base)}&per_page=10`,
+            ),
+          ]),
+        )
+        .map(toOpenedPull)[0] ?? null,
+
+    createPull: (pull: { title: string; head: string; base: string; body: string }) =>
+      toOpenedPull(
+        restOpenedPullSchema.parse(
+          send("POST", endpoint("pulls"), [
+            `title=${pull.title}`,
+            `head=${pull.head}`,
+            `base=${pull.base}`,
+            `body=${pull.body}`,
+          ]),
+        ),
+      ),
+
+    /** Lists the submitted reviews of a pull request; a review still pending has no `submittedAt`. */
+    listReviews: (prNumber: number): RestPullReview[] =>
+      paginate(
+        endpoint(`pulls/${prNumber}/reviews?per_page=${REST_PAGE_SIZE}`),
+        z.array(restPullReviewSchema),
+      )
+        .flat()
+        .map((review) => ({
+          body: review.body ?? "",
+          state: review.state,
+          authorAssociation: review.author_association,
+          isBot: isBotUser(review.user),
+          submittedAt: review.submitted_at,
+        })),
+
+    /**
+     * Lists the paths a pull request changes, including the old path of each renamed file, or null
+     * when it reaches `MAX_LISTED_PULL_FILES`: GitHub then leaves files out, so the paths are unknown.
+     */
+    listPullFiles: (prNumber: number): string[] | null =>
+      readPullFiles(prNumber)?.flatMap((file) =>
+        file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
+      ) ?? null,
+
+    /** Lists each file a pull request changes with its added and removed lines; null as `listPullFiles`. */
+    listPullFileChanges: (prNumber: number): PullFileChange[] | null =>
+      readPullFiles(prNumber)?.map((file) => ({
+        path: file.filename,
+        additions: file.additions,
+        deletions: file.deletions,
+      })) ?? null,
+  };
+};
 
 const restCheckOperations = ({ endpoint, api, paginate }: RestContext) => ({
   /** Lists every check run and commit status reported for `sha`, including superseded reruns. */

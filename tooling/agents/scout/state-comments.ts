@@ -113,6 +113,13 @@ export const readStateHead = (comments: readonly StateCommentRecord[]): StateLin
 const escapeForHtmlComment = (json: string): string =>
   json.replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
 
+/** Starts each summary line that records a finding judged minor and so not filed. */
+export const SKIPPED_LINE_PREFIX = "- Skipped (minor): ";
+
+/** How many skipped-finding lines a state comment body records. */
+export const countSkippedLines = (body: string): number =>
+  body.split("\n").filter((line) => line.startsWith(SKIPPED_LINE_PREFIX)).length;
+
 /** The comment that records `state` as the successor of `parent`; it ends with the agent footer. */
 export const formatStateComment = ({
   seq,

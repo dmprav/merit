@@ -684,6 +684,13 @@ describe("advancing a run", () => {
     expect(fake.state()).toEqual({ "change-batch": batchCursor, [RUN]: advancedCursor });
   });
 
+  test("writes skipped findings into the state comment's summary, outside the parsed state", () => {
+    const fake = createFakePorts({ state: startedState([RUN]) });
+    advanceRun(fake.ports, { ...options, skipped: ["a.ts: rare retry toast, minor"] });
+    expect(fake.state()).toEqual({ [RUN]: advancedCursor });
+    expect(fake.repo.comments.at(-1)?.body).toContain("- Skipped (minor): a.ts: rare retry toast");
+  });
+
   test("records the pull request for the records run and carries it forward", () => {
     const fake = createFakePorts({ state: startedState(["records"]) });
     advanceRun(fake.ports, { runId: "records", commitSha: "HEAD", claim: CLAIM, prNumber: 250 });
