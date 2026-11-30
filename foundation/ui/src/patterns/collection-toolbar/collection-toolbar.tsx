@@ -15,10 +15,13 @@ import styles from "./collection-toolbar.module.css";
 type CollectionToolbarProps = {
   filterLabel: string;
   filterTitle: string;
+  /** CollectionFilter rows, one per criterion. */
   filters: ReactNode;
+  /** Active filters, each with an accessible `removeLabel`. */
   chips?: readonly { id: string; label: string; removeLabel: string; onRemove: () => void }[];
   /** The feature decides whether its current criteria can be reset. */
   reset?: { label: string; onReset: () => void; isDisabled?: boolean };
+  /** Scoped search above the criteria; `clearLabel` names its clear control. */
   search?: {
     label: string;
     clearLabel: string;
@@ -27,12 +30,16 @@ type CollectionToolbarProps = {
     value: string;
     onChange: (value: string) => void;
   };
+  /** The result count, announced as a status. */
   summary?: ReactNode;
   /** One command that adds to the collection, at the toolbar's end, such as Add application. */
   action?: ReactNode;
 };
 
-/** An immediately applied collection criterion using the shared select interaction. */
+/**
+ * An immediately applied collection criterion using the shared select interaction. Supply `label`,
+ * `items` as `{ id, label, description?, isDisabled? }`, `selectedKey` and `onSelectionChange`.
+ */
 export const CollectionFilter = <Id extends string>(
   props: Pick<
     SelectProps<Id>,
@@ -40,7 +47,21 @@ export const CollectionFilter = <Id extends string>(
   >,
 ) => <Select {...props} appearance="criterion" />;
 
-/** Feature-owned filters and search retain their values when their controls close. */
+/**
+ * Keeps a labelled Filter action, active filter chips, scoped search and the result count together
+ * above a table or chronological list. Feature-owned filters and search retain their values when
+ * their controls close. Supply `filterLabel` for the Filter button and `filterTitle` as the filter
+ * panel's accessible name. Put the collection's criteria in `filters` as CollectionFilter rows,
+ * showing every available criterion with an unrestricted value such as "All projects"; selection
+ * applies immediately and keeps the panel open. Supply `chips` for active filters; each is a quiet
+ * removable chip with an explicit accessible removal label, and removing a chip returns focus to
+ * Filter. Supply `search` to put scoped search above the criteria; a populated query stays visible
+ * as a removable chip. Supply `reset`; it appears in the panel only while criteria or search are
+ * active. Supply `summary` for the count, such as "5 of 12 projects"; it is a status region, so
+ * keep it accurate for the loaded scope. Escape and outside presses close the panel without
+ * changing values. The toolbar does not fetch, paginate, store queries or write them to the URL;
+ * the feature owns that state.
+ */
 export const CollectionToolbar = ({
   filterLabel,
   filterTitle,

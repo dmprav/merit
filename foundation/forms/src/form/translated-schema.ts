@@ -4,7 +4,11 @@ import type { z } from "zod";
 
 import type {} from "@merit/i18n";
 
-/** Localize schema issues per form without changing shared rules or global Zod configuration. */
+/**
+ * Localize schema issues per form without changing shared rules or global Zod configuration. Wrap a
+ * schema with useTranslatedSchema(schema, message?) before passing it to useForm; the optional
+ * `message` supplies specific text per issue.
+ */
 export const useTranslatedSchema = <Output, Input>(
   schema: z.ZodType<Output, Input>,
   message?: z.core.$ZodErrorMap,

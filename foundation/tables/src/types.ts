@@ -14,7 +14,16 @@ type ColumnLayout = {
   rowActions?: boolean;
 };
 
-/** Flat columns with unique IDs and text headings. */
+/**
+ * Flat columns with unique IDs and text headings. `cell(record)` renders the content; return a
+ * component from it when the content uses hooks. `layout` shapes the column: `width` is a CSS
+ * width, omitted on the main text column so it takes the remaining space; `align: "end"` suits
+ * numbers; `wrap: false` keeps short values on one line on desktop, while mobile always wraps;
+ * `primary` marks the column holding the row's native link; `rowActions` marks the actions column,
+ * whose heading is hidden and which sits beside the first cell on mobile. `sort` is `true` for
+ * server sorting, `{ value, compare }` for local sorting of a complete collection, or omitted for
+ * display-only columns.
+ */
 export type TableColumn<T> = {
   id: string;
   header: string;
@@ -32,9 +41,15 @@ export type TableColumn<T> = {
       };
 };
 
-/** One column and direction, or null to preserve source order. */
 export type { TableSort } from "./contracts";
 
+/**
+ * Controlled single-column sorting for a DataTable. `value` is a TableSort, `{ columnId, direction
+ * }` with direction ascending or descending, or null for source order. `onChange` receives the next
+ * selection, including null when sorting is cleared. `labels` supplies the localized text for the
+ * sort controls: `by`, `original`, `ascending` and `descending`. Set `manual` for server sorting,
+ * where the page is already ordered and the table only reports sort changes.
+ */
 export type TableSorting = {
   /** Server pages already have their global order; only emit sort changes. */
   manual?: boolean;
@@ -44,6 +59,10 @@ export type TableSorting = {
   labels: { by: string; original: string; ascending: string; descending: string };
 };
 
+/**
+ * Informational loading or error status above a DataTable: `type` is "loading" or "error", with an
+ * optional `message`. Omit the message when the surrounding toolbar presents the status.
+ */
 export type TableState = {
   type: "loading" | "error";
   /** Omit when the surrounding toolbar presents the status. */ message?: string;

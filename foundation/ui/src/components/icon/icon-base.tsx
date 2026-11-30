@@ -86,11 +86,14 @@ const icons = {
   filter: ListFilter,
 } as const;
 
+/** Every name an Icon accepts. Names say what the glyph draws, never a Merit concept. */
 export type IconName = keyof typeof icons;
 
 /**
  * The one icon for each tone, wherever a tone shows a glyph: Badge, Notice, Toast, and the
- * toggletip. Each tone keeps its own shape so meaning never rests on color alone.
+ * toggletip. Each tone keeps its own shape so meaning never rests on color alone. Info and neutral
+ * use the info glyph, success its check, warning attention (a triangle) and danger failure (a
+ * circle with a cross).
  */
 export const toneIcons = {
   info: "info",

@@ -27,10 +27,21 @@ type ConfirmationDialogProps = {
 };
 
 /**
- * The feature owns the operation, pending/error state, and closing after success.
- * Keep the dialog open on failure. Supply localized labels and consequence text.
- * Pending prevents confirmation and dismissal; pendingLabel replaces confirmLabel.
- * Triggerless flows restore focus to a useful feature control when it closes.
+ * A narrow centered dialog for reviewing the consequences of a consequential action, such as
+ * revoking an invitation or removing access, before committing. Confirm only consequential actions;
+ * routine, recoverable edits proceed without confirmation, and a form dialog suits editing several
+ * values. Supply `title` as a question naming the action, `description` naming the affected person
+ * or work and what changes, and `children` for further consequences as plain paragraphs. Give
+ * `confirmLabel` a specific action ("Revoke invitation") and `cancelLabel` a specific keep option
+ * ("Keep invitation"). Cancel receives initial focus, so opening never commits. Use
+ * intent="destructive" for removal or loss. The feature owns the operation: control `isOpen` and
+ * `onOpenChange`, run `onConfirm`, and close after success. Set `isPending` during the operation:
+ * pendingLabel replaces confirmLabel ("Revoking invitation…") and confirmation and dismissal are
+ * blocked. On failure keep the dialog open and pass `error`, shown as inline danger feedback above
+ * the footer so the person can retry. Pass `trigger` for the opening control; triggerless flows
+ * restore focus to a useful feature control when the dialog closes. The close control uses the
+ * shared "Close dialog" label. Supply localized labels and consequence text. intent="destructive"
+ * renders the confirm action in the danger style.
  */
 export const ConfirmationDialog = ({
   title,

@@ -371,6 +371,9 @@ catalogs:
     lucide-react:
       specifier: ^1.70.0
       version: 1.70.0
+    oxc-parser:
+      specifier: 0.155.0
+      version: 0.155.0
     oxc-transform-react:
       specifier: 0.156.0
       version: 0.156.0
@@ -3210,6 +3213,9 @@ importers:
       lucide-react:
         specifier: 'catalog:'
         version: 1.70.0(@types/react@19.3.0)(react@19.3.1)
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.155.0
       oxc-transform-react:
         specifier: 'catalog:'
         version: 0.156.0

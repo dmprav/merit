@@ -118,9 +118,12 @@ const StopButton = ({
 };
 
 /**
- * Compose a message to send, with a growing input, Enter to send, optional attachments, and a
- * Stop control while the caller is busy. The caller supplies all copy, sends the text, and clears
- * the box.
+ * Compose a message to send, with a growing input, Enter to send, optional attachments, and a Stop
+ * control while the caller is busy. The caller supplies all copy, sends the text, and clears the
+ * box. Control `value` and `onChange` from the caller, and clear `value` once `onSend` accepts the
+ * message. Supply `label` for the accessible name; set `isLabelHidden` when a surrounding panel
+ * heading already names the composer. Removing a chip moves focus to the next chip or back into the
+ * text area.
  */
 export const MessageBox = ({
   label,

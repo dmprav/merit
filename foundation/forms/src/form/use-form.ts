@@ -31,8 +31,12 @@ export type Submission = {
 };
 
 /**
- * Validates on the first submit, then on change. Pair the returned submission with
- * Form. Repeated submissions are ignored while saving; failed saves retain values.
+ * Validates on the first submit, then on change. Pair the returned `submission` with Form. Call it
+ * as `useForm({ defaultValues, schema, onSubmit, submitErrorMessage, onChange?, syncValues? })`.
+ * `defaultValues` are captured on mount, so remount when switching records. `onSubmit` returns null
+ * on success or a localized failure message, and `submitErrorMessage` is the fallback when it
+ * throws. Repeated submissions are ignored while saving; failed saves retain values. Render each
+ * field within form.Field.
  */
 export const useForm = <Values>({
   defaultValues: initialValues,
