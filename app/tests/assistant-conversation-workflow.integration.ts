@@ -773,13 +773,15 @@ it(
     expect(s.delivered).toEqual([]);
 
     s.mail.failing = false;
-    s.fetchModel.mockImplementationOnce(cited("Sam was invited."));
+    // Stop ended assistant work: the retry only resends the email and the chat stays stopped.
     expect(
       (await s.command({ action: "retry", id, previewId: group.id, actionId: failed.id })).status,
     ).toBe(202);
-    expect((await s.settled(id)).status).toBe("completed");
-    expect((await s.open(id)).groups[0]?.actions[0]?.status).toBe("succeeded");
+    await actionIn(s, id, "succeeded");
+    expect((await s.open(id)).status).toBe("stopped");
     expect(s.delivered).toEqual(["sam@example.test"]);
+    await s.closed(id);
+    expect(s.fetchModel).toHaveBeenCalledTimes(1);
   },
 );
 
