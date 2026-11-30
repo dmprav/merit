@@ -2419,6 +2419,220 @@
       },
       "isRLSEnabled": false
     },
+    "public.ai_provider_attempts": {
+      "name": "ai_provider_attempts",
+      "schema": "",
+      "columns": {
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "feature": {
+          "name": "feature",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turn_number": {
+          "name": "turn_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'openai'"
+        },
+        "requested_model": {
+          "name": "requested_model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "elapsed_ms": {
+          "name": "elapsed_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "http_status": {
+          "name": "http_status",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retry_after_ms": {
+          "name": "retry_after_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cached_input_tokens": {
+          "name": "cached_input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "returned_model": {
+          "name": "returned_model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ai_provider_attempts_workspace_time_idx": {
+          "name": "ai_provider_attempts_workspace_time_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_provider_attempts_organization_id_organizations_id_fk": {
+          "name": "ai_provider_attempts_organization_id_organizations_id_fk",
+          "tableFrom": "ai_provider_attempts",
+          "tableTo": "organizations",
+          "columnsFrom": ["organization_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_provider_attempts_feature_check": {
+          "name": "ai_provider_attempts_feature_check",
+          "value": "\"ai_provider_attempts\".\"feature\" IN ('assistant', 'ai_review')"
+        },
+        "ai_provider_attempts_provider_check": {
+          "name": "ai_provider_attempts_provider_check",
+          "value": "\"ai_provider_attempts\".\"provider\" IN ('openai')"
+        },
+        "ai_provider_attempts_outcome_check": {
+          "name": "ai_provider_attempts_outcome_check",
+          "value": "\"ai_provider_attempts\".\"outcome\" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'not_sent')"
+        },
+        "ai_provider_attempts_origin_check": {
+          "name": "ai_provider_attempts_origin_check",
+          "value": "(\"ai_provider_attempts\".\"feature\" = 'assistant' AND \"ai_provider_attempts\".\"conversation_id\" IS NOT NULL AND \"ai_provider_attempts\".\"turn_number\" IS NOT NULL AND \"ai_provider_attempts\".\"turn_number\" > 0 AND \"ai_provider_attempts\".\"run_id\" IS NULL)\n        OR (\"ai_provider_attempts\".\"feature\" = 'ai_review' AND \"ai_provider_attempts\".\"run_id\" IS NOT NULL AND \"ai_provider_attempts\".\"conversation_id\" IS NULL AND \"ai_provider_attempts\".\"turn_number\" IS NULL)"
+        },
+        "ai_provider_attempts_settlement_check": {
+          "name": "ai_provider_attempts_settlement_check",
+          "value": "(\"ai_provider_attempts\".\"outcome\" IS NULL AND \"ai_provider_attempts\".\"completed_at\" IS NULL AND \"ai_provider_attempts\".\"elapsed_ms\" IS NULL\n          AND \"ai_provider_attempts\".\"http_status\" IS NULL AND \"ai_provider_attempts\".\"request_id\" IS NULL AND \"ai_provider_attempts\".\"retry_after_ms\" IS NULL\n          AND \"ai_provider_attempts\".\"input_tokens\" IS NULL AND \"ai_provider_attempts\".\"output_tokens\" IS NULL AND \"ai_provider_attempts\".\"cached_input_tokens\" IS NULL AND \"ai_provider_attempts\".\"returned_model\" IS NULL)\n        OR (\"ai_provider_attempts\".\"outcome\" IS NOT NULL AND \"ai_provider_attempts\".\"completed_at\" IS NOT NULL AND \"ai_provider_attempts\".\"elapsed_ms\" IS NOT NULL)"
+        },
+        "ai_provider_attempts_identifier_check": {
+          "name": "ai_provider_attempts_identifier_check",
+          "value": "\"ai_provider_attempts\".\"requested_model\" COLLATE \"C\" ~ '^[A-Za-z0-9._:-]{1,200}$'\n        AND (\"ai_provider_attempts\".\"request_id\" IS NULL OR \"ai_provider_attempts\".\"request_id\" COLLATE \"C\" ~ '^[A-Za-z0-9._:-]{1,200}$')\n        AND (\"ai_provider_attempts\".\"returned_model\" IS NULL OR \"ai_provider_attempts\".\"returned_model\" COLLATE \"C\" ~ '^[A-Za-z0-9._:-]{1,200}$')"
+        },
+        "ai_provider_attempts_http_status_check": {
+          "name": "ai_provider_attempts_http_status_check",
+          "value": "\"ai_provider_attempts\".\"http_status\" BETWEEN 100 AND 599"
+        },
+        "ai_provider_attempts_retry_after_check": {
+          "name": "ai_provider_attempts_retry_after_check",
+          "value": "\"ai_provider_attempts\".\"retry_after_ms\" BETWEEN 0 AND 86400000"
+        },
+        "ai_provider_attempts_elapsed_check": {
+          "name": "ai_provider_attempts_elapsed_check",
+          "value": "\"ai_provider_attempts\".\"elapsed_ms\" >= 0"
+        },
+        "ai_provider_attempts_input_check": {
+          "name": "ai_provider_attempts_input_check",
+          "value": "\"ai_provider_attempts\".\"input_tokens\" >= 0"
+        },
+        "ai_provider_attempts_output_check": {
+          "name": "ai_provider_attempts_output_check",
+          "value": "\"ai_provider_attempts\".\"output_tokens\" >= 0"
+        },
+        "ai_provider_attempts_cached_check": {
+          "name": "ai_provider_attempts_cached_check",
+          "value": "\"ai_provider_attempts\".\"cached_input_tokens\" >= 0"
+        },
+        "ai_provider_attempts_cached_input_check": {
+          "name": "ai_provider_attempts_cached_input_check",
+          "value": "\"ai_provider_attempts\".\"cached_input_tokens\" <= \"ai_provider_attempts\".\"input_tokens\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.organization_invitations": {
       "name": "organization_invitations",
       "schema": "",

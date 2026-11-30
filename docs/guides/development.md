@@ -365,8 +365,9 @@ vp run @merit/db#db:migrate
 ```
 
 Every schema change has a reviewed, committed migration so each environment can
-reproduce the same database structure. Before the first deployment, migrations
-may be consolidated into a fresh baseline; existing local databases then need
+reproduce the same database structure. Until the first deployment, fold schema
+changes into the existing baseline and its Drizzle snapshot. Local databases
+initialized with an earlier revision of the baseline need
 [recreation](#local-database-recovery). When regenerating the baseline, carry forward
 the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
@@ -381,11 +382,10 @@ Once deployed, keep applied migrations unchanged and add a migration for each ch
 
 ## Local database recovery
 
-Databases initialized with [`0000_baseline.sql`](../../foundation/db/database/migrations/0000_baseline.sql)
-can apply [`0001_ai_provider_attempts.sql`](../../foundation/db/database/migrations/0001_ai_provider_attempts.sql)
-through the normal migration command. Recreate prototype databases initialized
-before this baseline, including those migrated from the earlier `0000_initial.sql`.
-The baseline has no upgrade or backfill path for that prototype data.
+[`0000_baseline.sql`](../../foundation/db/database/migrations/0000_baseline.sql)
+creates the complete schema in one migration. Drizzle records it as applied on
+first use. Recreate disposable databases initialized with an earlier revision
+of the baseline or with the prototype `0000_initial.sql`.
 
 To replace the disposable local Compose database, stop the development server and run:
 
