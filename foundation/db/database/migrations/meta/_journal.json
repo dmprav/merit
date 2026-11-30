@@ -8,20 +8,6 @@
       "when": 1795697942190,
       "tag": "0000_baseline",
       "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1795995757102,
-      "tag": "0001_provider_admissions",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1795995773273,
-      "tag": "0002_ai_review_run_leases",
-      "breakpoints": true
     }
   ]
 }
