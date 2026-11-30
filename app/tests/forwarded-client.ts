@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -91,7 +92,7 @@ await rejects(
 const rendered = async (peer: string | null) =>
   String(
     await evaluate(
-      `release.render_nginx(open("tooling/deploy/nginx.conf").read(), "blue", "echo:8080", ${peer === null ? "None" : JSON.stringify(peer)})`,
+      `release.render_nginx(open("tooling/deploy/nginx.conf").read(), "blue", "echo:8080", ${peer === null ? "None" : JSON.stringify(peer)}, "merit.example", "merit.example")`,
     ),
   );
 
@@ -105,7 +106,11 @@ assert.match(trusted, /real_ip_header X-Forwarded-For;/);
 assert.match(trusted, /real_ip_recursive on;/);
 assert.match(trusted, /proxy_set_header X-Forwarded-For \$remote_addr;/);
 assert.equal(trusted.match(/proxy_pass/g)?.length, 2);
-assert.doesNotMatch(trusted, /@slot@|@proxy@|@forwarded_peer@|@real_ip@/);
+assert.match(trusted, /listen 8080 default_server;/);
+assert.match(trusted, /return 421;/);
+assert.match(trusted, /server_name merit\.example;/);
+assert.match(trusted, /proxy_set_header Host merit\.example;/);
+assert.doesNotMatch(trusted, /\$http_host|@slot@|@proxy@|@forwarded_peer@|@real_ip@/);
 const ignored = await rendered(null);
 assert.doesNotMatch(
   ignored,
@@ -114,12 +119,33 @@ assert.doesNotMatch(
 assert.match(ignored, /proxy_set_header X-Forwarded-For \$remote_addr;/);
 const empty = String(
   await evaluate(
-    'release.render_nginx(open("tooling/deploy/nginx.conf").read(), "empty", "echo:8080", "10.55.55.128")',
+    'release.render_nginx(open("tooling/deploy/nginx.conf").read(), "empty", "echo:8080", "10.55.55.128", "merit.example", "merit.example")',
   ),
 );
 assert.match(empty, /return 503;/);
 assert.doesNotMatch(empty, /proxy_pass/);
 assert.match(empty, /set_real_ip_from 10\.55\.55\.128;/);
+assert.deepEqual(await evaluate('release.public_endpoint("https://Merit.Example")'), [
+  "merit.example",
+  "merit.example",
+]);
+assert.deepEqual(await evaluate('release.public_endpoint("https://merit.example:8443/")'), [
+  "merit.example",
+  "merit.example:8443",
+]);
+assert.equal(
+  await evaluate(
+    `release.app_origin(${JSON.stringify('# ignored\nAPP_ORIGIN="https://merit.example"\nAPP_ORIGIN=https://other.example\n')})`,
+  ),
+  "https://other.example",
+);
+await rejects('release.public_endpoint("http://merit.example")', /APP_ORIGIN/);
+await rejects('release.public_endpoint("https://merit.example/app")', /APP_ORIGIN/);
+await rejects('release.public_endpoint("https://user:pass@merit.example")', /APP_ORIGIN/);
+await rejects(
+  'release.render_nginx("server_name @server_name@;", "blue", "echo:8080", None, "merit.example\\n", "merit.example")',
+  /APP_ORIGIN/,
+);
 
 const docker = async (...args: string[]) => (await run("docker", args)).stdout.trim();
 
@@ -145,7 +171,22 @@ await mkdir(join(directory, "proxy"), { recursive: true });
 await mkdir(join(directory, "echo"), { recursive: true });
 await writeFile(
   join(directory, "echo/nginx.conf"),
-  'worker_processes 1;\nevents {}\nhttp {\n  server {\n    listen 8080;\n    default_type text/plain;\n    location / { return 200 "$http_x_forwarded_for\\n"; }\n  }\n}\n',
+  [
+    "worker_processes 1;",
+    "events {}",
+    "http {",
+    "  server {",
+    "    listen 8080;",
+    "    default_type text/plain;",
+    "    location / {",
+    "      add_header X-Seen-Host $http_host always;",
+    "      add_header X-Seen-Forwarded-Host $http_x_forwarded_host always;",
+    '      return 200 "$http_x_forwarded_for\\n";',
+    "    }",
+    "  }",
+    "}",
+    "",
+  ].join("\n"),
 );
 
 const remove = async () => {
@@ -154,13 +195,43 @@ const remove = async () => {
   await rm(directory, { recursive: true, force: true });
 };
 
-const request = async (forwardedFor?: string) => {
-  const response = await fetch(`http://127.0.0.1:${port}/`, {
-    headers: forwardedFor ? { "x-forwarded-for": forwardedFor } : {},
-    signal: AbortSignal.timeout(5000),
+const publicHost = "merit.example";
+
+const request = (forwardedFor?: string, host = publicHost, path = "/") =>
+  new Promise<{
+    status: number;
+    body: string;
+    seenHost?: string;
+    seenForwardedHost?: string;
+  }>((resolve, reject) => {
+    const incoming = httpRequest(
+      {
+        host: "127.0.0.1",
+        port,
+        path,
+        headers: {
+          host,
+          ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}),
+        },
+        signal: AbortSignal.timeout(5000),
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("error", reject);
+        response.on("end", () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString("utf8").trim(),
+            seenHost: response.headers["x-seen-host"]?.toString(),
+            seenForwardedHost: response.headers["x-seen-forwarded-host"]?.toString(),
+          }),
+        );
+      },
+    );
+    incoming.on("error", reject);
+    incoming.end();
   });
-  return { status: response.status, body: (await response.text()).trim() };
-};
 
 try {
   await docker(
@@ -236,30 +307,40 @@ try {
   const appended = await request(`203.0.113.10, ${gateway}`);
   const missing = await request();
   const gatewayOnly = await request(gateway);
-  assert.deepEqual(first, { status: 200, body: "203.0.113.10" });
-  assert.deepEqual(second, { status: 200, body: "203.0.113.11" });
-  assert.deepEqual(spoofed, { status: 200, body: "203.0.113.10" });
-  assert.deepEqual(appended, { status: 200, body: "203.0.113.10" });
+  const foreign = await request("203.0.113.10", "attacker.example");
+  const explicitPort = await request("203.0.113.10", "merit.example:443");
+  assert.equal(first.status, 200);
+  assert.equal(first.body, "203.0.113.10");
+  assert.equal(first.seenHost, publicHost);
+  assert.equal(first.seenForwardedHost ?? "", "");
+  assert.equal(second.body, "203.0.113.11");
+  assert.equal(spoofed.body, "203.0.113.10");
+  assert.equal(appended.body, "203.0.113.10");
   assert.equal(missing.status, 400);
   assert.equal(gatewayOnly.status, 400);
-  const asset = await fetch(`http://127.0.0.1:${port}/assets/missing.js`, {
-    headers: { "x-forwarded-for": "203.0.113.10" },
-    signal: AbortSignal.timeout(5000),
-  });
+  assert.equal(foreign.status, 421);
+  assert.equal(explicitPort.status, 200);
+  assert.equal(explicitPort.seenHost, publicHost);
+  const asset = await request("203.0.113.10", publicHost, "/assets/missing.js");
   assert.equal(asset.status, 404);
-  const hiddenAsset = await fetch(`http://127.0.0.1:${port}/assets/missing.js`, {
-    signal: AbortSignal.timeout(5000),
-  });
+  const hiddenAsset = await request(undefined, publicHost, "/assets/missing.js");
   assert.equal(hiddenAsset.status, 400);
-  const assistant = await fetch(`http://127.0.0.1:${port}/api/assistant/watch`, {
-    headers: { "x-forwarded-for": "203.0.113.50" },
-    signal: AbortSignal.timeout(5000),
-  });
+  const assistant = await request("203.0.113.50", publicHost, "/api/assistant/watch");
   assert.equal(assistant.status, 200);
-  assert.equal((await assistant.text()).trim(), "203.0.113.50");
+  assert.equal(assistant.body, "203.0.113.50");
   assert.equal(
     (
-      await docker("exec", `${name}-proxy`, "wget", "-qO-", "-T", "3", "http://127.0.0.1:8080/")
+      await docker(
+        "exec",
+        `${name}-proxy`,
+        "wget",
+        "-qO-",
+        "-T",
+        "3",
+        "--header",
+        "Host: merit.example",
+        "http://127.0.0.1:8080/",
+      )
     ).trim(),
     "127.0.0.1",
   );

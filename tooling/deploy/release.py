@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
 
@@ -72,9 +73,65 @@ def choose_forwarded_peer(enabled, override, pools, proxy_ip):
     return peer
 
 
-def render_nginx(template, slot, upstream, peer):
+def app_origin(env_text):
+    """Return the last APP_ORIGIN in a Docker env file."""
+    origin = None
+    for raw in env_text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, separator, value = line.partition("=")
+        if separator != "=" or key.strip() != "APP_ORIGIN":
+            continue
+        origin = value.strip()
+        if len(origin) >= 2 and origin[0] == origin[-1] and origin[0] in "\"'":
+            origin = origin[1:-1]
+    if not origin:
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return origin
+
+
+def public_endpoint(origin):
+    """Return the nginx server name and Host header for an APP_ORIGIN."""
+    try:
+        parts = urllib.parse.urlsplit(origin)
+        port = parts.port
+    except ValueError as error:
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.") from error
+    host = parts.hostname
+    if (
+        parts.scheme != "https"
+        or host is None
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+        or parts.path not in ("", "/")
+    ):
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    name = host.lower()
+    if not re.fullmatch(
+        r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*",
+        name,
+    ):
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    if port in (None, 443):
+        return name, name
+    return name, f"{name}:{port}"
+
+
+def nginx_token(value, port_allowed):
+    pattern = r"[a-z0-9.-]+(?::[0-9]{1,5})?" if port_allowed else r"[a-z0-9.-]+"
+    if not re.fullmatch(pattern, value):
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return value
+
+
+def render_nginx(template, slot, upstream, peer, server_name, public_host):
     if slot not in (*SLOTS, "empty"):
         raise ValueError("Unrecognized nginx slot")
+    server_name = nginx_token(server_name, port_allowed=False)
+    public_host = nginx_token(public_host, port_allowed=True)
     proxy = "return 503;" if slot == "empty" else (
         f"set $backend {upstream};\n            proxy_pass http://$backend;"
     )
@@ -100,8 +157,20 @@ def render_nginx(template, slot, upstream, peer):
         .replace("@proxy@", proxy)
         .replace("@forwarded_peer@", forwarded)
         .replace("@real_ip@", real_ip)
+        .replace("@server_name@", server_name)
+        .replace("@public_host@", public_host)
     )
-    if any(token in rendered for token in ("@slot@", "@proxy@", "@forwarded_peer@", "@real_ip@")):
+    if any(
+        token in rendered
+        for token in (
+            "@slot@",
+            "@proxy@",
+            "@forwarded_peer@",
+            "@real_ip@",
+            "@server_name@",
+            "@public_host@",
+        )
+    ):
         raise RuntimeError("nginx template placeholder was not filled")
     return rendered
 
@@ -125,6 +194,7 @@ def deploy(image, env_file):
     )
     if not (1 <= port <= 65535 and timeout > 0 and env_file.is_file()):
         raise ValueError("Check the loopback port, readiness timeout and runtime env file")
+    server_name, public_host = public_endpoint(app_origin(env_file.read_text()))
     state = Path(os.getenv("MERIT_DEPLOY_STATE", Path.home() / ".local/state" / name)).resolve()
     os.umask(0o022)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -151,7 +221,11 @@ def deploy(image, env_file):
                 docker("rm", container)
 
     def write_config(path, slot):
-        path.write_text(render_nginx(template, slot, f"{name}-{slot}-web:3000", peer))
+        path.write_text(
+            render_nginx(
+                template, slot, f"{name}-{slot}-web:3000", peer, server_name, public_host
+            )
+        )
 
     def live_slot():
         deadline = time.monotonic() + timeout
@@ -166,7 +240,18 @@ def deploy(image, env_file):
     def verify_serving(slot):
         if slot == "empty":
             return
-        docker("exec", proxy, "wget", "-qO", "/dev/null", "-T", "3", "http://127.0.0.1:8080/_ready")
+        docker(
+            "exec",
+            proxy,
+            "wget",
+            "-qO",
+            "/dev/null",
+            "-T",
+            "3",
+            "--header",
+            f"Host: {public_host}",
+            "http://127.0.0.1:8080/_ready",
+        )
         for role in ("web", "worker"):
             container = f"{name}-{slot}-{role}"
             status = inspect(container)["State"]

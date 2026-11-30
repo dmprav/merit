@@ -27,6 +27,7 @@ import { createFileObjects } from "./server/file-objects.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./server/http-headers.server";
 import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
+import { acceptPublicHost } from "./server/request-host.server";
 import { readAppOrigin, readDatabaseUrl } from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
 import { readWorkSettings } from "./worker/task-queue";
@@ -91,9 +92,13 @@ const peerAddress = (request: Request) =>
 
 export default createServerEntry({
   async fetch(request, options) {
+    const accepted = acceptPublicHost(request);
+    if (accepted instanceof Response) {
+      return applySecurityHeaders(accepted, undefined, documentPolicy);
+    }
     const nonce = publicHttps ? randomBytes(16).toString("base64") : undefined;
     const response = await traceServerRequest(
-      request,
+      accepted,
       {
         endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
         headers: env.OTEL_EXPORTER_OTLP_HEADERS,
@@ -101,7 +106,7 @@ export default createServerEntry({
         traceFilter: env.OTEL_TRACE_FILTER,
       },
       async () => {
-        const url = new URL(request.url);
+        const url = new URL(accepted.url);
         try {
           if (url.pathname === "/.well-known/oauth-protected-resource/mcp/workspace") {
             return mcpResourceMetadata(clerkConfig);
@@ -113,15 +118,15 @@ export default createServerEntry({
               analytics,
               aiReviewer,
               database: requestDatabase.run,
-              networkAddress: import.meta.env.DEV ? "local" : peerAddress(request),
+              networkAddress: import.meta.env.DEV ? "local" : peerAddress(accepted),
               startReviewerMessage,
               startOrganizationInvitation,
             };
             if (url.pathname === "/mcp/workspace") {
-              return await handleMcp(request, clerkConfig, dependencies);
+              return await handleMcp(accepted, clerkConfig, dependencies);
             }
 
-            return await handleWebRequest(request, options, dependencies, nonce);
+            return await handleWebRequest(accepted, options, dependencies, nonce);
           } finally {
             await requestDatabase.close();
           }
@@ -129,7 +134,7 @@ export default createServerEntry({
           reportError(error, {
             surface: "server",
             operation: "server.fetch",
-            tags: { route: url.pathname, method: request.method },
+            tags: { route: url.pathname, method: accepted.method },
           });
           throw error;
         }
