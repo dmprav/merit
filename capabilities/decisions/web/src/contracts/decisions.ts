@@ -20,7 +20,9 @@ export type DecisionApplication = Pick<
   managerRecommendation: Recommendation | null;
 };
 
-export type DecisionRound = ReturnType<typeof decodeCommitmentContext>;
+export type DecisionRound = ReturnType<typeof decodeCommitmentContext> & {
+  endedAt?: string | null;
+};
 
 export type DecisionBaseline = {
   /** The decision revision the person saw when the draft began; 0 before any decision. */
@@ -42,6 +44,7 @@ export type DecisionFailure =
   | { status: "conflict" | "not_found" | "signed_out" | "unavailable" };
 
 export type DecisionData = {
+  refresh: () => Promise<void>;
   /** The saved decision revision; 0 before any decision is recorded. */
   revision: number;
   /** Every saved version, newest first. */

@@ -29,9 +29,9 @@ shared draft recovery rules. Budget changes show their reason and history before
 an explicit save.
 
 Edits to unrelated round sections rebase transparently when saving. When a true
-collision affects the same section (purpose, criteria list, or budget), an inline
-banner keeps the editor open so the manager can view the latest saved values, keep their
-changes over the latest version, or discard and load the latest round. Saving
+collision affects the same section (purpose, criteria list, or budget), a warning
+toast appears and the draft stays open. **Save my changes over latest** commits
+that section against the current revision. A further change requires another explicit save. Saving
 unchanged values creates neither a new revision nor a history entry.
 
 ## Set the budget and criteria

@@ -56,9 +56,8 @@ correction is recorded. Identify the working revision and the version still curr
 Use **Review saved working revision** outside the editor and **View current
 submission** while editing, preserving unsaved writing. Shared-revision discard
 requires confirmation; local draft discard follows the shared editing pattern.
-Deletion and shared-revision discard retain the revision seen when confirmation
-opened. A refresh or retry cannot advance that baseline; after a conflict, close
-the dialog, review the current work, and open confirmation again.
+Deletion and shared-revision discard refresh the open confirmation after a conflict.
+The person reviews the current facts and explicitly confirms again.
 
 **Withdraw application** sits in **Application actions**, before **Delete application**.
 Its confirmation is the destructive shared dialog titled with the application name,
@@ -68,7 +67,7 @@ withdrawn, a distinct record under the submission heading shows the withdrawal
 date, recorder, and reason, plus **Reinstate application**; every section edit, revision action,
 and readiness action is hidden, and the reviews and recommendation editors follow.
 Reinstating asks for a reason and says closed review requests stay closed. Both
-confirmations keep the revision seen when they opened, like deletion.
+confirmations retain their entered reasons while the current facts refresh.
 
 Version and recorded-change comparisons open in **Changes**, showing changed fields
 and sections with labeled previous and recorded values. **Full record** replaces
@@ -79,9 +78,9 @@ for recorded changes; when a snapshot is absent, show the available record with
 an explanation instead of a diff. Keep reasons and attribution visible in either
 mode.
 
-An intake conflict keeps the form mounted with the shared conflict banner above
-its fields; **View latest** shows that editor's latest saved values. Choosing a
-resolution returns to editing for review before saving.
+An intake conflict keeps the form mounted, announces a warning toast, and relabels the primary
+action **Save my changes over latest**. The action preserves untouched fields and commits once
+against the revision presented. A failed refresh offers a read-only retry in the editor.
 
 `SubmissionAnswers` owns the shared reading layout for manager and reviewer
 submissions. Each caller supplies only its authorized source and owns its heading.
@@ -117,7 +116,6 @@ Use the [application-management stories](../../../../../../interfaces/product/sr
 for connected editors and [application-view stories](../../../../../grantmaking/web/src/views/applications/application-view.stories.tsx)
 for their reading context. The [intake tests](../../../../../grantmaking/web/src/views/intake/application-intake.test.tsx) cover
 focused interactions. Check preparation, recorded material, a working revision,
-independent unfinished sections, and stale edits. Form tests show each section's
-conflict disclosure; state tests own the saved command for a chosen resolution. Use
+independent unfinished sections, and stale edits. Form tests cover conflict warnings and explicit saves. State tests cover merging untouched fields. Use
 [UI verification](../../../../../../docs/guides/ui-verification.md) for layout,
 focus, and narrow-screen review.

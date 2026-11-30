@@ -56,13 +56,10 @@ When field messages explain what needs correcting, focus the first invalid field
 instead of repeating a generic validation banner. Reserve form-level feedback for
 problems that cannot be assigned to one field, such as a failed save.
 
-A [concurrent edit](?path=/story/patterns-conflict-recovery--save-conflict) or a
-[change to the underlying evidence](?path=/story/patterns-conflict-recovery--basis-shift) needs an inline `ConflictBanner` above the fields while
-keeping the author's own editor mounted and editable. Offer clear recovery actions (**Keep my changes**
-or **Reaffirm draft…** vs **Discard & load latest**). For a form of short fields, show each
-differing field's saved value beneath it with `SavedValue`, as the application details editor
-does, so people compare where they edit. For longer writing, place an optional **View latest**
-preview outside the warning `Notice` container so the saved content does not crowd the alert.
+For a concurrent edit, keep the form mounted and preserve its writing. Announce the change
+once with a warning toast. Give the normal submit button a label that names the replacement
+or the new material version. Leave Close and Discard available. While reviewer autosave is
+paused, show the choice between private drafts in its save-status area.
 When access or the underlying record is gone before saving, show a
 [retained draft](?path=/story/patterns-conflict-recovery--retained-draft) with `RetainedDraftNotice` and offer
 **Copy draft** and **Discard draft** so unsaved writing is never trapped. The feature owns which differences matter, whether editing can

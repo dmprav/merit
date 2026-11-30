@@ -37,8 +37,7 @@ export const intakeMessages = {
     contactNotAvailable: "Contact unavailable",
     contactUnavailable:
       "This contact is no longer available. Select an active contact and save again.",
-    contactConflict:
-      "This application changed. Close and reopen the contact picker to review the latest information.",
+    contactConflict: "This application changed. Check the current contact before choosing again.",
     contactSaveError: "Could not change the contact. Try again.",
     workingDetailsHint:
       "Contact changes are saved now. Other changes become current when the revision is recorded.",
@@ -92,19 +91,13 @@ export const intakeMessages = {
     refreshError: "Saved, but the latest application could not be loaded.",
     refresh: "Refresh",
     emailInvalid: "Enter a valid email address or leave it blank.",
-    conflictTitle: "This application changed while you were editing",
-    conflict:
-      "The application changed. Your edits are preserved. Review the saved values before continuing.",
+    conflict: "This application changed while you were editing. Your draft is still here.",
+    replace: "Save my changes over latest",
+    refreshReadError: "Refresh the application before saving your changes.",
     confirmationConflict:
-      "This application has changed. Close this dialog, review the latest saved work, and start this action again.",
-    latest: "Latest saved values",
-    conflictFields:
-      "Your edits are preserved. Fields that changed show the saved value; keep your changes or load the latest.",
-    savedValue: "Now saved as",
-    viewLatest: "View latest",
-    hideLatest: "Hide latest",
-    keepChanges: "Keep my changes",
-    useLatest: "Discard & load latest",
+      "This application changed. Review the current details before confirming again.",
+    withdrawnDraftTitle: "Unsaved application edits",
+    withdrawnDraft: "This application was withdrawn. You can copy or discard your draft.",
     retainedTitle: "Working revision no longer available",
     startRevision: "Start revised submission",
     correct: "Correct intake",

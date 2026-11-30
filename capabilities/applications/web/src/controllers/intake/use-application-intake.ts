@@ -29,12 +29,12 @@ import {
   intakeDraftChanged,
   buildIntakeDraft,
   newIntakeDraft,
-  reconcileIntake,
   type IntakeConfirmation,
   type IntakeConfirmationValues,
   type IntakeDraft,
   type IntakeSection,
 } from "./intake-state";
+import { useIntakeConfirmation, type PendingConfirmation } from "./use-intake-confirmation";
 
 type UseApplicationIntakeOptions = {
   activity: IntakeActivity;
@@ -43,30 +43,19 @@ type UseApplicationIntakeOptions = {
   onDeleted: () => Promise<void>;
 };
 
-type PendingConfirmation = { action: IntakeConfirmation; revision: number };
-
-/** The open confirmation, and a count of openings that keys dialogs so each starts with fresh input. */
-const useConfirmationState = () => {
-  const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null);
-  const [openings, setOpenings] = useState(0);
-
-  const countOpening = (action: IntakeConfirmation | null) =>
-    action && setOpenings((count) => count + 1);
-
-  return [confirmation, setConfirmation, openings, countOpening] as const;
-};
-
 export const useApplicationIntake = ({
   application,
   activity,
   data,
   onDeleted,
 }: UseApplicationIntakeOptions) => {
-  const [confirmation, setConfirmation, openings, countOpening] = useConfirmationState();
+  const dialog = useIntakeConfirmation(application, data.state, activity);
+  const { confirmation, setConfirmation, openings } = dialog;
   const saving = useIntakeSave(data, onDeleted, () => setConfirmation(null));
   const editing = useIntakeEditing(application, data, saving.busy);
   const actions = intakeActions(application, data, editing, saving, confirmation, setConfirmation);
   const intake = data.state;
+  const changed = confirmation && confirmation.revision !== intake.revision;
   const decisions = intake.decisions ?? { hasDecision: false, hasCommitment: false };
   return {
     editor: {
@@ -76,19 +65,19 @@ export const useApplicationIntake = ({
       workspaceSlug: data.workspaceSlug,
       section: editing.section,
       draft: editing.draft,
-      latest: editing.latest,
       workingRevision: intake.workingRevision,
       pending: saving.pending,
       reason: editing.reason,
-      conflict: intakeDraftConflict(editing, intake),
+      conflictRevision: intakeDraftConflict(editing, intake) ? intake.revision : undefined,
+      needsRefresh: saving.needsRefresh,
+      refresh: saving.refreshCurrent,
       discard: editing.discard,
       updateDraft: editing.updateDraft,
       changeReason: editing.changeReason,
-      keepMyChanges: () => editing.reconcile("mine"),
-      useLatestSavedValues: () => editing.reconcile("saved"),
       saveDraft: actions.saveDraft,
     },
     ready: editing.ready,
+    revision: intake.revision,
     application,
     withdrawn: isWithdrawn(application),
     outstandingReviews: activity.outstandingReviews,
@@ -101,12 +90,7 @@ export const useApplicationIntake = ({
       ...activity,
       ...decisions,
     }).filter((action) => editing.ready || (action !== "delete" && action !== "discard_revision")),
-    canOpen: (target: IntakeSection) =>
-      !isWithdrawn(application) &&
-      editing.section !== target &&
-      (target === "details" ||
-        editing.changed(target) ||
-        canEditIntakeContent(application, intake.workingRevision)),
+    canOpen: editing.canOpen,
     section: editing.section,
     preparing: editing.preparing,
     pending: saving.pending,
@@ -116,12 +100,12 @@ export const useApplicationIntake = ({
     setConfirmation: (action: IntakeConfirmation | null) => {
       if (!saving.busy.current) {
         saving.setError(null);
-        countOpening(action);
-        setConfirmation(action ? { action, revision: intake.revision } : null);
+        setConfirmation(action);
       }
     },
-    error: saving.error,
-    refreshError: saving.refreshError !== null,
+    error: saving.error ?? (changed ? { status: "conflict" as const } : null),
+    refreshError: saving.refreshError,
+    needsRefresh: saving.needsRefresh,
     refreshing: saving.refreshing,
     saved: saving.saved,
     changed: editing.changed,
@@ -133,7 +117,8 @@ export const useApplicationIntake = ({
     markReady: () => actions.act({ action: "mark_ready" }),
     publishRevision: () => actions.act({ action: "publish_revision" }),
     confirm: actions.confirm,
-    refresh: () => saving.refreshAfterSave("saved"),
+    refresh: () =>
+      saving.refreshAfterSave(saving.refreshError ?? (saving.needsRefresh ? "read" : "saved")),
   };
 };
 
@@ -191,6 +176,7 @@ const useIntakeEditing = (
       setApplicationEdit(
         `${data.draftKey}:${section}`,
         buildIntakeDraft(section, latest, intake.revision),
+        true,
       );
     }
   }, [ready, section, draft, setApplicationEdit, data.draftKey, latest, intake.revision]);
@@ -213,15 +199,6 @@ const useIntakeEditing = (
       value: { reason: value },
     });
 
-  const reconcile = (source: "mine" | "saved") => {
-    if (draft) {
-      const parts = draft.section === "details" || !reasonDraft ? [draft] : [draft, reasonDraft];
-      for (const part of parts) {
-        updateDraft(reconcileIntake(part, latest, intake.revision, source));
-      }
-    }
-  };
-
   const discard = () => {
     if (!section) {
       return;
@@ -236,8 +213,11 @@ const useIntakeEditing = (
 
   return {
     ready,
-    // A withdrawal saved elsewhere hides an open editor; its stored draft returns on reinstatement.
-    section: isWithdrawn(application) ? null : section,
+    // A withdrawn case exposes changed writing for copy or discard.
+    section:
+      isWithdrawn(application) && !intakeDraftChanged(draft) && !intakeDraftChanged(reasonDraft)
+        ? null
+        : section,
     setSection,
     draft,
     latest,
@@ -246,7 +226,12 @@ const useIntakeEditing = (
     discard,
     updateDraft,
     changeReason,
-    reconcile,
+    canOpen: (target: IntakeSection) =>
+      !isWithdrawn(application) &&
+      section !== target &&
+      (target === "details" ||
+        changed(target) ||
+        canEditIntakeContent(application, intake.workingRevision)),
     preparing: application.intakeStatus === "in_preparation",
     unsavedContent: (["title", "metadata", "content", "reason"] as const).some(changed),
     changed,
@@ -269,12 +254,17 @@ type IntakeWrite = {
   reconcile?: (current: CurrentIntake) => DraftCommand;
 };
 
-const persistIntake = async (data: IntakeData, { change, revision, reconcile }: IntakeWrite) => {
+const persistIntake = async (
+  data: IntakeData,
+  { change, revision, reconcile }: IntakeWrite,
+  rejected: (revision: number) => void,
+) => {
   const first = await data.save(change, revision);
   if (first.status !== "conflict") {
     return first;
   }
   // A refresh failure cannot replace the known write outcome or authorize a retry.
+  rejected(revision);
   const latest = await data.refreshCurrent().catch(() => undefined);
   if (!latest || !reconcile || latest.state.revision <= revision) {
     return first;
@@ -285,6 +275,7 @@ const persistIntake = async (data: IntakeData, { change, revision, reconcile }: 
   }
   const retried = await data.save(next.change, next.revision);
   if (retried.status === "conflict") {
+    rejected(next.revision);
     await data.refreshCurrent().catch(() => undefined);
   }
   return retried;
@@ -301,10 +292,14 @@ const useIntakeSave = (
     refresh: refreshAfterSave,
     refreshError,
     refreshing,
-  } = useWorkflowRefresh(() => data.refresh());
+  } = useWorkflowRefresh((context) =>
+    context === "saved" ? data.refresh() : data.refreshCurrent(),
+  );
   const [saved, setSaved] = useState(0);
+  const [rejectedRevision, setRejectedRevision] = useState<number>();
+  const needsRefresh = rejectedRevision !== undefined && intake.revision <= rejectedRevision;
   const mutation = useMutation({
-    mutationFn: (write: IntakeWrite) => persistIntake(data, write),
+    mutationFn: (write: IntakeWrite) => persistIntake(data, write, setRejectedRevision),
   });
   const busy = useRef(false);
 
@@ -318,6 +313,10 @@ const useIntakeSave = (
       return { status: "busy" };
     }
 
+    if (needsRefresh) {
+      await refreshAfterSave("read");
+      return { status: "conflict" };
+    }
     busy.current = true;
     setError(null);
 
@@ -330,6 +329,9 @@ const useIntakeSave = (
       });
       if (response.status !== "ok") {
         failure = response;
+        if (response.status === "invalid" && response.error === "round_ended") {
+          await refreshAfterSave("read");
+        }
       } else {
         setSaved((value) => value + 1);
         if (change.action === "delete") {
@@ -358,6 +360,8 @@ const useIntakeSave = (
     refreshing,
     saved,
     refreshAfterSave,
+    needsRefresh,
+    refreshCurrent: () => refreshAfterSave("read"),
     pending: mutation.isPending || refreshing,
   };
 };
@@ -374,8 +378,9 @@ const intakeActions = (
   const { reasonDraft, setApplicationEdit, key, setSection } = editing;
   const { save, setError } = saving;
 
-  const saveDraft = async (next: IntakeDraft) => {
-    const prepare = (current: CurrentIntake) => intakeDraftCommand(next, current, reasonDraft);
+  const saveDraft = async (next: IntakeDraft, replaceRevision?: number) => {
+    const prepare = (current: CurrentIntake) =>
+      intakeDraftCommand(next, current, reasonDraft, replaceRevision);
 
     const command = prepare({ application, state: intake });
     if (command.status !== "ok") {
@@ -392,7 +397,7 @@ const intakeActions = (
         }
         setSection(null);
       },
-      prepare,
+      replaceRevision === undefined ? prepare : undefined,
     );
   };
 
@@ -409,6 +414,13 @@ const intakeActions = (
   };
 
   const confirm = async (values?: IntakeConfirmationValues) => {
+    if (saving.needsRefresh) {
+      await saving.refreshCurrent();
+      return;
+    }
+    if (confirmation?.action === "withdraw" && intake.decisions?.hasCommitment) {
+      return;
+    }
     const change = confirmation && intakeConfirmationChange(confirmation.action, values);
     if (!confirmation || !change) {
       return;
@@ -420,7 +432,7 @@ const intakeActions = (
     ) {
       return;
     }
-    const failure = await save(change, confirmation.revision, () => {
+    const failure = await save(change, intake.revision, () => {
       setConfirmation(null);
       setSection(null);
       if (confirmation.action === "withdraw" || confirmation.action === "reinstate") {

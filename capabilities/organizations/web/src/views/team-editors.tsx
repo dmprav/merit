@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import { memberActions } from "@merit/access";
 import {
-  ConflictBanner,
   Form,
   FormActions,
   FormSelect,
@@ -14,24 +13,39 @@ import {
 } from "@merit/forms";
 import { invitationEmail, memberAccess, teamAccess } from "@merit/organizations/api";
 import { revokesIssuedInvitations, revokesReviewAccess } from "@merit/organizations/domain";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { TextField } from "@merit/ui/text-field";
+import { useToastWhile } from "@merit/ui/toast";
 
 import type { Team, Member, Invitation } from "../contracts/team";
-import { memberAccessValues, type InviteDraft, type Access } from "../controllers/editors";
+import {
+  memberAccessValues,
+  memberRequest,
+  type InviteDraft,
+  type Access,
+} from "../controllers/editors";
 
-const InvitationImpact = ({ invitations }: { invitations: Invitation[] }) => {
+const InvitationImpact = ({
+  invitations,
+  member,
+  administration,
+}: {
+  invitations: Invitation[];
+  member: Member;
+  administration: Access["administration"];
+}) => {
   const { t } = useTranslation("team");
 
-  if (!invitations.length) {
+  if (!revokesIssuedInvitations(member.administration, administration)) {
+    return null;
+  }
+  const count = invitations.filter((invitation) => invitation.invitedBy === member.userId).length;
+  if (!count) {
     return null;
   }
 
-  const summary = t("savingRevokesInvitations", {
-    count: invitations.length,
-  });
+  const summary = t("savingRevokesInvitations", { count });
 
   return (
     <Notice tone="warning" appearance="inline">
@@ -145,45 +159,7 @@ type EditFormProps = {
   onDiscard: () => void;
   draft?: Access;
   onChange: (value: Access) => void;
-  onKeepDraft?: () => void;
-  onLoadLatest?: () => void;
   conflict: boolean;
-};
-
-const EditAccessConflictBanner = ({
-  member,
-  onKeepDraft,
-  onLoadLatest,
-  isDisabled,
-}: {
-  member: EditFormProps["member"];
-  onKeepDraft?: () => void;
-  onLoadLatest?: () => void;
-  isDisabled: boolean;
-}) => {
-  const { t } = useTranslation("team");
-  return (
-    <ConflictBanner
-      title={t("draftConflictTitle")}
-      message={t("draftConflict")}
-      keepMine={onKeepDraft ? { label: t("keepDraft"), onPress: onKeepDraft } : undefined}
-      useSaved={onLoadLatest ? { label: t("loadLatest"), onPress: onLoadLatest } : undefined}
-      isDisabled={isDisabled}
-      latest={{
-        toggleLabel: t("viewLatest"),
-        hideLabel: t("hideLatest"),
-        heading: t("latestSavedAccess"),
-        children: (
-          <DescriptionList>
-            <DescriptionListItem label={t("administration")}>
-              {t(member.administration)}
-            </DescriptionListItem>
-            <DescriptionListItem label={t("grantAccess")}>{t(member.role)}</DescriptionListItem>
-          </DescriptionList>
-        ),
-      }}
-    />
-  );
 };
 
 const AdministrationAccessField = ({
@@ -211,22 +187,14 @@ const AdministrationAccessField = ({
   );
 };
 
-export const EditForm = ({
+const useAccessForm = ({
   member,
-  team,
-  onSave,
-  onCancel,
-  onDiscard,
   draft,
   onChange,
-  onKeepDraft,
-  onLoadLatest,
-  conflict,
-}: EditFormProps) => {
-  const { t, administrationItems, memberRoleItems } = useAccessChoices();
-  const roleItems = memberRoleItems(member.role, draft?.role);
-  const allowed = memberActions(team.subject, member);
-
+  onSave,
+  onCancel,
+}: Pick<EditFormProps, "member" | "draft" | "onChange" | "onSave" | "onCancel">) => {
+  const { t } = useTranslation("team");
   const [submitted, setSubmitted] = useState<Access>();
   const currentAccess = useMemo(() => memberAccessValues(member), [member]);
   const { form, submission } = useForm<Access>({
@@ -235,9 +203,6 @@ export const EditForm = ({
     schema: useTranslatedSchema(memberAccess),
     onChange,
     onSubmit: async (values) => {
-      if (conflict) {
-        return t("errors.conflict");
-      }
       setSubmitted(values);
       return onSave(values).finally(() => setSubmitted(undefined));
     },
@@ -253,30 +218,61 @@ export const EditForm = ({
     }
   }, [draft, onCancel, submission.isSubmitting]);
 
+  return { form, submission };
+};
+
+const accessConflictIdentity = (team: Team, member: Member, draft?: Access) => {
+  const affected =
+    draft && revokesIssuedInvitations(member.administration, draft.administration)
+      ? memberRequest(team, member).expectedInvitationIds.toSorted()
+      : [];
+  return JSON.stringify([member.membershipId, member.version, ...affected]);
+};
+
+export const EditForm = ({
+  member,
+  team,
+  onSave,
+  onCancel,
+  onDiscard,
+  draft,
+  onChange,
+  conflict,
+}: EditFormProps) => {
+  const { t, administrationItems, memberRoleItems } = useAccessChoices();
+  const roleItems = memberRoleItems(member.role, draft?.role);
+  const allowed = memberActions(team.subject, member);
+
+  useToastWhile(
+    conflict ? { tone: "warning", message: t("draftConflict") } : null,
+    conflict ? accessConflictIdentity(team, member, draft) : null,
+  );
+  const { form, submission } = useAccessForm({ member, draft, onChange, onSave, onCancel });
+
   return (
     <Form
       label={t("edit")}
-      submission={submission}
+      submission={
+        conflict && submission.error === t("errors.conflict")
+          ? { ...submission, error: null }
+          : submission
+      }
       actions={
         <FormActions
           submission={submission}
           onCancel={onCancel}
           cancelLabel={t("closeEditor")}
           discard={{ label: t("discard"), onPress: onDiscard }}
-          submitLabel={t("save")}
+          submitLabel={t(conflict ? "confirmAccess" : "save")}
           submittingLabel={t("saving")}
-          isSubmitDisabled={conflict}
         />
       }
     >
       <Stack gap={5}>
         {conflict && (
-          <EditAccessConflictBanner
-            member={member}
-            onKeepDraft={onKeepDraft}
-            onLoadLatest={onLoadLatest}
-            isDisabled={submission.isSubmitting}
-          />
+          <p>
+            {t("currentAccess", { administration: t(member.administration), role: t(member.role) })}
+          </p>
         )}
         <AdministrationAccessField
           canChangeAdministration={allowed.canChangeAdministration}
@@ -301,14 +297,13 @@ export const EditForm = ({
           }
         </form.Subscribe>
         <form.Subscribe selector={(state) => state.values.administration}>
-          {(administration) =>
-            revokesIssuedInvitations(member.administration, administration) &&
-            team.invitations.some((i) => i.invitedBy === member.userId) ? (
-              <InvitationImpact
-                invitations={team.invitations.filter((i) => i.invitedBy === member.userId)}
-              />
-            ) : null
-          }
+          {(administration) => (
+            <InvitationImpact
+              invitations={team.invitations}
+              member={member}
+              administration={administration}
+            />
+          )}
         </form.Subscribe>
       </Stack>
     </Form>

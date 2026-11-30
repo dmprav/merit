@@ -9,14 +9,6 @@
     "maxCyclomatic": 20,
     "maxCrap": 0,
     "maxFileLines": 0,
-    "thresholdOverrides": [
-      {
-        "files": ["capabilities/reviews/web/src/controllers/reviewer/use-reviewer.ts"],
-        "functions": ["useReviewer"],
-        "maxCognitive": 20,
-        "reason": "Named save, response, submission, and recovery closures share one reviewer session and its retry receipts without passing mutable state between helpers.",
-      },
-    ],
     "ignore": [
       "**/*.gen.ts",
       "**/*.d.ts",

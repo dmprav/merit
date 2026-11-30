@@ -64,11 +64,18 @@ const renderPreparation = ({
     },
     { editRound, deleteRound, round: { queryKey: ["round"] }, grantWorkScope: ["grantWork"] },
   );
-  return render(
+
+  const page = (currentRevision: number) => (
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
         <RoundDrafts scope={scope}>
-          <RoundPreparation round={current} session={{ data, onDeleted: vi.fn() }}>
+          <RoundPreparation
+            round={current}
+            session={{
+              data: { ...data, state: { ...data.state, revision: currentRevision } },
+              onDeleted: vi.fn(),
+            }}
+          >
             {({ title, actions, feedback, overview, properties }) => (
               <>
                 {title}
@@ -83,8 +90,11 @@ const renderPreparation = ({
           <Toasts />
         </RoundDrafts>
       </GrantmakingMessagesProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+
+  const result = render(page(revision));
+  return { ...result, updateRevision: (next: number) => result.rerender(page(next)) };
 };
 
 it("only offers Resume for changed drafts and explicitly discards them", async () => {
@@ -186,6 +196,20 @@ it("commits a typed date with Enter and sends its exact revision when undoing", 
     change: { meetingDate: round.meetingDate },
   });
   expect(await screen.findByRole("alert")).toHaveTextContent("changed");
+});
+
+it("expires a quick-edit Undo when a newer revision arrives", async () => {
+  editRound.mockResolvedValueOnce({ status: "ok", revision: 1 });
+  const { updateRevision } = renderPreparation();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /^Edit committee date:/ }));
+  await user.click(screen.getByRole("button", { name: "Friday, 16 April 2027" }));
+  expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
+  updateRevision(2);
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument(),
+  );
+  expect(editRound).toHaveBeenCalledOnce();
 });
 
 it("keeps a failed calendar choice in the date field for retry", async () => {
@@ -363,7 +387,7 @@ it("retains a failed form draft and reports a failed conflict read separately", 
   await user.type(screen.getByRole("textbox", { name: "Purpose" }), " Keep this work.");
   await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("changed");
+  expect(await screen.findByRole("button", { name: "Refresh" })).toBeEnabled();
   expect(
     await waitForWithTimers(() =>
       screen.getByRole("alertdialog", { name: "The latest round could not be loaded." }),
@@ -374,25 +398,28 @@ it("retains a failed form draft and reports a failed conflict read separately", 
   );
 });
 
-it("removes an earlier quick-edit Undo after a subsequent form save", async () => {
-  editRound
-    .mockResolvedValueOnce({ status: "ok", revision: 1 })
-    .mockResolvedValueOnce({ status: "ok", revision: 2 });
-  renderPreparation();
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: /^Assign manager:/ }));
-  await user.click(screen.getByRole("option", { name: /Dana Reed/ }));
+it.each(["ok", "conflict"] as const)(
+  "removes an earlier quick-edit Undo after a form save returns %s",
+  async (status) => {
+    editRound
+      .mockResolvedValueOnce({ status: "ok", revision: 1 })
+      .mockResolvedValueOnce(status === "ok" ? { status, revision: 2 } : { status });
+    renderPreparation();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^Assign manager:/ }));
+    await user.click(screen.getByRole("option", { name: /Dana Reed/ }));
 
-  expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
 
-  await user.click(screen.getByRole("button", { name: "Edit purpose" }));
-  await user.type(screen.getByRole("textbox", { name: "Purpose" }), " New purpose.");
-  await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await user.click(screen.getByRole("button", { name: "Edit purpose" }));
+    await user.type(screen.getByRole("textbox", { name: "Purpose" }), " New purpose.");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument(),
-  );
-});
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument(),
+    );
+  },
+);
 
 it("rebases a recovered purpose draft past an unrelated round title change on save", async () => {
   const scope = "round-rebase";
@@ -419,7 +446,7 @@ it("rebases a recovered purpose draft past an unrelated round title change on sa
   });
 });
 
-it("resolves a true section collision via ConflictBanner with latest preview", async () => {
+it("saves a conflicting section once against the reviewed revision", async () => {
   const scope = "round-conflict-banner";
   await seedDraftStorage(scope, "rounds", {
     "alder/k7m2p9x4n6rt/purpose": {
@@ -434,24 +461,13 @@ it("resolves a true section collision via ConflictBanner with latest preview", a
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Continue editing purpose" }));
 
-  const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("This round changed while you were editing");
-  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect(await screen.findByRole("alertdialog", { name: /This round changed/ })).toBeVisible();
   expect(screen.getByRole("textbox", { name: "Purpose" })).toHaveValue("My conflicting purpose");
-
-  await user.click(screen.getByRole("button", { name: "View latest" }));
-  expect(screen.getByRole("region", { name: "Latest saved values" })).toHaveTextContent(
-    "Colleague saved purpose",
-  );
-
-  await user.click(screen.getByRole("button", { name: "Keep my changes" }));
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
-
-  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await user.click(screen.getByRole("button", { name: "Save my changes over latest" }));
   await waitFor(() => expect(editRound).toHaveBeenCalledOnce());
   expect(editRound.mock.calls[0]?.[0]).toMatchObject({
     expectedRevision: 1,
+    requireCurrentRevision: true,
     change: { section: "details", purpose: "My conflicting purpose" },
   });
 });

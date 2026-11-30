@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { makeApplication } from "@merit/applications/testing/fixtures";
 import { createQueryClient } from "@merit/query";
+import { Toasts } from "@merit/ui/toast";
 
 import type { IntakeData } from "../../contracts/intake";
 import type { IntakeSection } from "../../controllers/intake/intake-state";
@@ -16,8 +17,6 @@ import { IntakeForm } from "./intake-form";
 
 vi.mock("@merit/contacts-web/contacts", () => ({
   ContactPicker: () => null,
-  ContactLabel: ({ contactId, fallback }: { contactId: string; fallback: ReactNode }) =>
-    contactId === "leah" ? "Leah" : fallback,
 }));
 
 const application = makeApplication({
@@ -99,7 +98,10 @@ const renderForm = (section: IntakeSection, initialWorking = working) => {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>
         <GrantmakingMessagesProvider>
-          <GrantmakingDrafts>{children}</GrantmakingDrafts>
+          <GrantmakingDrafts>
+            {children}
+            <Toasts />
+          </GrantmakingDrafts>
         </GrantmakingMessagesProvider>
       </QueryClientProvider>
     ),
@@ -111,17 +113,14 @@ const sections = [
   {
     section: "title",
     field: "Project title",
-    saved: ["Saved title", "Saved explanation"],
   },
   {
     section: "metadata",
     field: "Applicant",
-    saved: ["Saved applicant", "€28,000", "Leah", "Summer", "Saved explanation"],
   },
   {
     section: "content",
     field: "Applicant’s response",
-    saved: ["Updated project plan", "Saved response", "Saved explanation"],
   },
 ] as const;
 
@@ -158,35 +157,13 @@ const conflictedForm = async (
 };
 
 it.each(sections)(
-  "keeps the $section editor mounted with ConflictBanner and the saved values on conflict",
-  async ({ section, field, saved }) => {
-    const { user, data } = await conflictedForm(section);
-
+  "keeps the $section editor in place and offers a guarded save",
+  async ({ section, field }) => {
+    const { data } = await conflictedForm(section);
     expect(screen.getByRole("textbox", { name: field })).toHaveValue("My unfinished changes");
-    expect(screen.getByRole("button", { name: "Save working revision" })).toBeDisabled();
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("This application changed while you were editing");
+    expect(screen.getByRole("button", { name: "Save my changes over latest" })).toBeEnabled();
+    expect(screen.getByRole("alertdialog", { name: /This application changed/ })).toBeVisible();
     expect(data.save).not.toHaveBeenCalled();
-
-    if (section === "metadata") {
-      // Details compare in place: each differing field shows its saved value beneath it.
-      expect(screen.queryByRole("button", { name: "View latest" })).not.toBeInTheDocument();
-      const field = screen.getByRole("textbox", { name: "Applicant" }).closest("div");
-      expect(field?.parentElement).toHaveTextContent(`Now saved as ${saved[0]}`);
-      for (const value of saved.slice(1, 4)) {
-        expect(screen.getByText(value, { exact: true }).parentElement).toHaveTextContent(
-          `Now saved as ${value}`,
-        );
-      }
-      expect(screen.getByText("Saved explanation")).toBeVisible();
-      return;
-    }
-    await user.click(screen.getByRole("button", { name: "View latest" }));
-    const preview = screen.getByRole("region", { name: "Latest saved values" });
-    expect(alert).not.toContainElement(preview);
-    for (const value of saved) {
-      expect(preview).toHaveTextContent(value);
-    }
   },
 );
 
@@ -214,33 +191,33 @@ it("saves staff summary (details) directly without conflict when application rev
   });
 });
 
-it.each(["Keep my changes", "Discard & load latest"] as const)(
-  "applies %s to conflicting application details and submits that result",
-  async (choice) => {
-    const { user, data, field } = await conflictedForm("metadata");
-    await user.click(screen.getByRole("button", { name: choice }));
-
-    const expected = choice === "Keep my changes" ? "My unfinished changes" : "Saved applicant";
-    expect(screen.getByRole("textbox", { name: field })).toHaveValue(expected);
-    expect(screen.getByRole("textbox", { name: "Requested amount" })).toHaveValue("28000.00");
-    expect(screen.getByRole("textbox", { name: "What changed and why" })).toHaveValue(
-      choice === "Keep my changes" ? "My explanation" : "Saved explanation",
-    );
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Save working revision" }));
-
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
-    expect(data.save).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(data.save).mock.calls[0]).toMatchObject([
+it("saves changed fields over the reviewed revision in one action, preserving untouched values", async () => {
+  const { user, data } = await conflictedForm("metadata");
+  await user.click(screen.getByRole("button", { name: "Save my changes over latest" }));
+  await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+  expect(vi.mocked(data.save).mock.calls).toMatchObject([
+    [
       {
         action: "save_revision",
-        draft: { content: { applicant: expected, requested: "28000.00" } },
+        draft: {
+          content: { applicant: "My unfinished changes", requested: "28000.00" },
+          reason: "My explanation",
+        },
+        contactId: "leah",
       },
       2,
-    ]);
-  },
-);
+    ],
+  ]);
+});
+
+it("requires a fresh revision after a racing replacement and retries only the read", async () => {
+  const { user, data } = await conflictedForm("metadata");
+  vi.mocked(data.save).mockResolvedValue({ status: "conflict" });
+  await user.click(screen.getByRole("button", { name: "Save my changes over latest" }));
+  await user.click(await screen.findByRole("button", { name: "Refresh" }));
+  expect(data.save).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("textbox", { name: "Applicant" })).toHaveValue("My unfinished changes");
+});
 
 it("limits entered money precision while retaining invalid recovered amounts for validation", async () => {
   const { user, data, rerender } = renderForm("metadata");
@@ -285,7 +262,7 @@ it("keeps invalid recovered amounts exact in the mounted form when conflicted", 
     />,
   );
   expect(screen.getByRole("textbox", { name: "Requested amount" })).toHaveValue("24.001");
-  expect(screen.getByRole("alert")).toHaveTextContent(
+  expect(screen.getByRole("alertdialog", { name: /This application changed/ })).toHaveTextContent(
     "This application changed while you were editing",
   );
   expect(data.save).not.toHaveBeenCalled();
@@ -293,7 +270,7 @@ it("keeps invalid recovered amounts exact in the mounted form when conflicted", 
 
 it("keeps focus unchanged when a conflict arrives while reading reference or editing", async () => {
   await conflictedForm("metadata", true);
-  expect(screen.getByRole("alert")).toBeVisible();
+  expect(screen.getByRole("alertdialog", { name: /This application changed/ })).toBeVisible();
   expect(screen.getByRole("button", { name: "Read application reference" })).toHaveFocus();
 });
 
@@ -301,10 +278,36 @@ it("closes an unresolved conflict with Escape and retains the draft for reopenin
   const { user, data } = await conflictedForm("metadata");
   screen.getByRole("textbox", { name: "Applicant" }).focus();
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Edit" }));
   expect(screen.getByRole("textbox", { name: "Applicant" })).toHaveValue("My unfinished changes");
-  expect(screen.getByRole("alert")).toBeVisible();
+  expect(screen.getByRole("alertdialog", { name: /This application changed/ })).toBeVisible();
+  expect(data.save).not.toHaveBeenCalled();
+});
+
+it("keeps withdrawn application writing available to copy or discard", async () => {
+  const { user, data, rerender } = renderForm("details");
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Staff summary" }), {
+    target: { value: "Local notes" },
+  });
+  rerender(
+    <Session
+      section="details"
+      data={data}
+      current={{
+        ...application,
+        withdrawal: {
+          withdrawnOn: "2026-11-14",
+          reason: "Withdrawn",
+          recorder: { name: "Dana", userId: "d", recordedAt: "2026-11-14" },
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText("Unsaved application edits")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy draft" })).toBeEnabled();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(data.save).not.toHaveBeenCalled();
 });
 

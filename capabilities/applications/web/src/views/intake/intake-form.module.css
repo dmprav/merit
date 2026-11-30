@@ -21,13 +21,6 @@
   gap: var(--space-3);
 }
 
-.latestPreview {
-  display: grid;
-  gap: var(--space-3);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* Editable details fill the value column so every field shares one width. */
 .detailField {
   align-self: stretch;

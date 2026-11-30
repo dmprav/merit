@@ -327,20 +327,31 @@ it.each(["unavailable", "transport"] as const)(
 
     expect(screen.getByLabelText(/Reasoning/)).toBe(reasoning);
     expect(reasoning).toHaveValue("Unfinished judgment kept while discovery is unavailable.");
-    expect(screen.getByRole("button", { name: "Save recommendation" })).toBeDisabled();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Recommendation changed while you were editing",
-    );
-
     vi.mocked(saveRecommendation).mockResolvedValue({ status: "conflict" });
-    await user.click(screen.getByRole("button", { name: "Keep my draft" }));
-    await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+    await user.click(screen.getByRole("button", { name: "Replace saved recommendation" }));
     expect(vi.mocked(saveRecommendation).mock.calls[0]?.[0].data).toMatchObject({
       expectedRevision: 1,
       expectedApplicationVersion: 2,
     });
   },
 );
+
+it("removes protected application content when a rejected recommendation save confirms read access was lost", async () => {
+  const { user } = await renderApplication();
+  await user.click(
+    await screen.findByRole("button", { name: "Edit recommendation for Workshop Saturdays" }),
+  );
+  await user.type(await screen.findByLabelText(/Reasoning/), " Local notes");
+  vi.mocked(saveRecommendation).mockResolvedValue({ status: "not_found" });
+  vi.mocked(readFundingApplicationPage).mockResolvedValue({ status: "not_found" });
+  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+
+  expect(await screen.findByRole("heading", { name: "Application not available" })).toBeVisible();
+  expect(screen.queryByText("Support the workshops.", { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/Reasoning/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Copy draft" })).not.toBeInTheDocument();
+  expect(saveRecommendation).toHaveBeenCalledTimes(1);
+});
 
 it("replaces authorized content after an access denial even when discovery is unavailable", async () => {
   const { router } = await renderApplication();
@@ -670,25 +681,22 @@ it("retains the original revision and draft across navigation and a conflicting 
   );
 
   expect(screen.getByLabelText(/Reasoning/)).toHaveValue("Unfinished judgment");
-  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeDisabled();
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "Recommendation changed while you were editing",
-  );
-
-  await user.click(screen.getByRole("button", { name: "Keep my draft" }));
-  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeEnabled();
-
+  expect(
+    await screen.findByText("A newer recommendation was saved. Your draft is still here."),
+  ).toBeVisible();
+  expect(saveRecommendation).not.toHaveBeenCalled();
   vi.mocked(saveRecommendation).mockResolvedValue({ status: "conflict" });
-  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+  await user.click(screen.getByRole("button", { name: "Replace saved recommendation" }));
   const [saveCall] = vi.mocked(saveRecommendation).mock.calls;
 
   assert.isDefined(saveCall);
   expect(saveCall[0].data).toMatchObject({ expectedRevision: 1 });
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "This application or recommendation has changed.",
-  );
   expect(screen.getByLabelText(/Reasoning/)).toHaveValue("Unfinished judgment");
-  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeEnabled();
+  vi.mocked(readFundingApplicationPage).mockResolvedValue({ ...updated, recommendationVersion: 2 });
+  await user.click(await screen.findByRole("button", { name: "Retry loading latest" }));
+  expect(saveRecommendation).toHaveBeenCalledTimes(1);
+  await user.click(await screen.findByRole("button", { name: "Replace saved recommendation" }));
+  expect(vi.mocked(saveRecommendation).mock.calls[1]?.[0].data.expectedRevision).toBe(2);
 });
 
 it("records assessment work beside readable references with one retained draft", async () => {

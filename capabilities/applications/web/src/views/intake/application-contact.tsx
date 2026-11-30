@@ -226,11 +226,20 @@ const ContactChoice = ({
           workspaceSlug={workspaceSlug}
           label={t("contactSelection.contact")}
           value={application.contactId}
-          isDisabled={contact.pending}
+          isDisabled={contact.pending || contact.needsRead}
           onChange={(selected) => void contact.selectContact(selected)}
           onEditorOpenChange={onEditorOpenChange}
         />
         <ContactFeedback {...contact} />
+        {contact.needsRead && (
+          <Button
+            variant="quiet"
+            isDisabled={contact.pending}
+            onPress={() => void contact.retryRefresh()}
+          >
+            {t("contactSelection.refresh")}
+          </Button>
+        )}
       </div>
     </PickerPopover>
   );

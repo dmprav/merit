@@ -2,15 +2,10 @@ import type { TFunction } from "i18next";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
-import { calendarDateSchema } from "@merit/dates";
-import { ConflictBanner, RetainedDraftNotice } from "@merit/forms";
-import { useFormat } from "@merit/i18n/format";
-import { parseMoneyInput } from "@merit/money/input";
-import { assessmentPositionSchema, type ReviewState } from "@merit/reviews/domain";
+import { RetainedDraftNotice } from "@merit/forms";
+import type { ReviewState } from "@merit/reviews/domain";
 import { ActionMenu } from "@merit/ui/action-menu";
-import { ActionProvenance } from "@merit/ui/action-provenance";
 import { Button } from "@merit/ui/button";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { DialogContent } from "@merit/ui/dialog";
 import { Divider } from "@merit/ui/divider";
 import { EditorLoading } from "@merit/ui/editor-loading";
@@ -22,11 +17,9 @@ import { useEventToast, useToastWhile } from "@merit/ui/toast";
 
 import type { ReviewProps, ReviewData } from "../../contracts/reviews";
 import { useManagerReviewers } from "../../controllers/reviewer/use-manager-reviewers";
-import type { ReviewDraft, ReviewFormValues } from "../../controllers/reviews/drafts";
+import type { ReviewFormValues } from "../../controllers/reviews/drafts";
 import { useReview } from "../../controllers/reviews/use-review";
-import { valuesFromContent } from "../../controllers/reviews/values";
 import { ManagerReviewers } from "../reviewer/manager-reviewers";
-import { reviewPositionKeys } from "./assessment-outcome";
 import { reviewError } from "./messages";
 import { RequestPicker } from "./request-picker";
 import { ReviewContent } from "./review-content";
@@ -421,6 +414,7 @@ const ReviewActions = ({
           workspaceSlug={workspaceSlug}
           disabledContactIds={pending.map((request) => request.contactId)}
           trigger={add}
+          awaitingCurrent={work.awaitingCurrent}
           onBegin={beginRequest}
           onClose={() => {
             restoreAdd.current = true;
@@ -495,6 +489,7 @@ const RequestActions = ({
                 <Icon name="more" />
               </Button>
             }
+            awaitingCurrent={work.awaitingCurrent}
             onBegin={() => beginRequest(request.id)}
           />
         ) : (
@@ -557,19 +552,21 @@ const ReviewEditor = ({
   const { t } = useTranslation("reviews");
   const {
     draft,
-    draftReset,
     close,
     conflict,
     missingTarget,
     discard,
-    keepDraft,
-    loadLatest,
-    saving,
     state,
     versions,
     updateValues,
     saveDraft,
   } = work;
+  useToastWhile(
+    conflict && !missingTarget && !work.awaitingCurrent
+      ? { tone: "warning", message: t("conflict") }
+      : null,
+    work.conflictIdentity,
+  );
   if (!work.ready || !draft) {
     return (
       <DialogContent label={t(work.mode ?? "record")}>
@@ -586,7 +583,7 @@ const ReviewEditor = ({
   }
   return (
     <ReviewForm
-      key={`${draft.id}:${draftReset}`}
+      key={draft.id}
       draft={draft}
       followUp={state.assessments.some((item) => item.contactId === draft.values.contactId)}
       workspaceSlug={data.workspaceSlug}
@@ -598,17 +595,8 @@ const ReviewEditor = ({
         }))}
       criteriaHistory={round.criteriaHistory}
       isConflict={conflict}
-      beforeFields={
-        conflict && (
-          <ReviewConflictBanner
-            draft={draft}
-            state={state}
-            onKeepDraft={keepDraft}
-            onLoadLatest={loadLatest}
-            isDisabled={saving}
-          />
-        )
-      }
+      isSaveDisabled={work.awaitingCurrent || work.refreshing}
+      onRetryRead={work.awaitingCurrent && work.refreshError === "read" ? work.refresh : undefined}
       onChange={updateValues}
       onDiscard={discard}
       onClose={close}
@@ -665,148 +653,6 @@ const retainedReviewText = (values: ReviewFormValues, reviewer?: string) =>
   ]
     .filter((part): part is string => Boolean(part?.trim()))
     .join("\n\n");
-
-const ReviewConflictBanner = ({
-  draft,
-  state,
-  onKeepDraft,
-  onLoadLatest,
-  isDisabled,
-}: {
-  draft: ReviewDraft;
-  state: ReviewState;
-  onKeepDraft: () => void;
-  onLoadLatest: () => void;
-  isDisabled: boolean;
-}) => {
-  const { t } = useTranslation("reviews");
-  const { timestamp } = useFormat();
-  const assessment = state.assessments.findLast((item) =>
-    draft.mode === "edit" ? item.id === draft.id : item.contactId === draft.values.contactId,
-  );
-  const request = state.requests.find(
-    (item) => item.contactId === draft.values.contactId && item.status === "outstanding",
-  );
-  const version = assessment?.versions.at(-1);
-  const recorder = version?.recorder ?? null;
-
-  return (
-    <ConflictBanner
-      title={t("conflictTitle")}
-      message={t("conflict")}
-      attribution={
-        recorder ? (
-          <>
-            {t("recordedBy", { name: recorder.name })},{" "}
-            <time dateTime={recorder.recordedAt}>
-              {timestamp(recorder.recordedAt, { timeZone: "UTC" })} UTC
-            </time>
-            {recorder.provenance?.interface === "mcp" && (
-              <>
-                {", "}
-                <ActionProvenance value={recorder.provenance} />
-              </>
-            )}
-          </>
-        ) : undefined
-      }
-      keepMine={{ label: t("keepDraft"), onPress: onKeepDraft }}
-      useSaved={{ label: t("useSaved"), onPress: onLoadLatest }}
-      isDisabled={isDisabled}
-      latest={{
-        toggleLabel: t("viewLatest"),
-        hideLabel: t("hideLatest"),
-        heading: t("savedWork"),
-        children: <LatestAssessmentPreview assessment={assessment} request={request} />,
-      }}
-    />
-  );
-};
-
-const LatestAssessmentPreview = ({
-  assessment,
-  request,
-}: {
-  assessment: ReviewState["assessments"][number] | undefined;
-  request: ReviewState["requests"][number] | undefined;
-}) => {
-  const { t } = useTranslation(["reviews"]);
-  const version = assessment?.versions.at(-1);
-  if (!assessment || !version) {
-    return (
-      <DescriptionList>
-        <DescriptionListItem label={t("reviewer")}>
-          {request ? request.reviewer : t("noMatchingRecord")}
-        </DescriptionListItem>
-      </DescriptionList>
-    );
-  }
-
-  return <LatestAssessmentDetails assessment={assessment} version={version} />;
-};
-
-const formatRecordedObservations = (observations: { criterion: string; text: string }[]) =>
-  observations
-    .filter((item) => item.text.trim())
-    .map((item) => `${item.criterion}\n${item.text}`)
-    .join("\n\n");
-
-const resolveReviewPosition = (position: string) => {
-  const parsed = assessmentPositionSchema.safeParse(position);
-  return parsed.success ? parsed.data : null;
-};
-
-const formatLatestVersionLabel = (
-  t: (key: string, options?: { version: string }) => string,
-  value: string | undefined,
-) => (value && value !== "unknown" ? t("version", { version: value }) : t("unknown"));
-
-const LatestAssessmentDetails = ({
-  assessment,
-  version,
-}: {
-  assessment: ReviewState["assessments"][number];
-  version: ReviewState["assessments"][number]["versions"][number];
-}) => {
-  const { t } = useTranslation(["reviews", "reviewGrant"]);
-  const { money, calendarDate } = useFormat();
-  const values = {
-    ...valuesFromContent(version.content, assessment.contactId),
-    note: version.note,
-  };
-  const amount = parseMoneyInput(values.amount);
-  const position = resolveReviewPosition(values.position);
-  const observations = formatRecordedObservations(values.observations);
-  const formattedDate = calendarDateSchema.safeParse(values.date).success
-    ? calendarDate(values.date)
-    : values.date || t("unknown");
-
-  return (
-    <DescriptionList>
-      <DescriptionListItem label={t("reviewer")}>{assessment.reviewer}</DescriptionListItem>
-      <DescriptionListItem label={t("position")}>
-        {position ? t(reviewPositionKeys[position], { ns: "reviewGrant" }) : t("notStated")}
-      </DescriptionListItem>
-      <DescriptionListItem label={t("amount")}>
-        {amount ? money(amount) : values.amount || t("notStated")}
-      </DescriptionListItem>
-      <DescriptionListItem label={t("assessmentDate")}>{formattedDate}</DescriptionListItem>
-      <DescriptionListItem label={t("applicationVersion")}>
-        {formatLatestVersionLabel(t, values.applicationVersion)}
-      </DescriptionListItem>
-      <DescriptionListItem label={t("criteriaVersion")}>
-        {formatLatestVersionLabel(t, values.criteriaVersion)}
-      </DescriptionListItem>
-      <DescriptionListItem label={t("reasoning")}>
-        {values.reasoning || t("notStated")}
-      </DescriptionListItem>
-      {observations && (
-        <DescriptionListItem label={t("observations")}>{observations}</DescriptionListItem>
-      )}
-      {values.note && <DescriptionListItem label={t("note")}>{values.note}</DescriptionListItem>}
-    </DescriptionList>
-  );
-};
 
 const ReviewFeedback = ({ work }: { work: ReturnType<typeof useReview> }) => {
   const { t } = useTranslation("reviews");

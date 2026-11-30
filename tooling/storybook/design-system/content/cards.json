@@ -28,7 +28,7 @@
   "ChoiceList": ["ChoiceList"],
   "CollectionToolbar": ["CollectionToolbar", "CollectionFilter"],
   "ConfirmationDialog": ["ConfirmationDialog"],
-  "ConflictRecovery": ["ConflictBanner", "RetainedDraftNotice", "SavedValue"],
+  "ConflictRecovery": ["RetainedDraftNotice", "SavedValue"],
   "Conversation": ["Conversation", "ConversationMessage", "ConversationAction"],
   "Count": ["Count"],
   "DataTable": ["DataTable", "TableColumn", "TableSort", "TableSorting", "TableState"],

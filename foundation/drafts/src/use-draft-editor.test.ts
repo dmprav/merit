@@ -35,7 +35,7 @@ it("seeds the draft once opened, and offers to resume it while closed", () => {
 
   act(() => view.result.current.open());
   expect(view.result.current.isOpen).toBe(true);
-  expect(onDraftChange).toHaveBeenCalledWith(initial);
+  expect(onDraftChange).toHaveBeenCalledWith(initial, true);
 
   view.rerender({ draft: { text: "started" } });
   expect(view.result.current.canResume).toBe(false);

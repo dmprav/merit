@@ -37,8 +37,11 @@ export const ApplicationRecommendation = ({
   children,
 }: ApplicationRecommendationProps) => {
   const { t } = useTranslation("fundingRecommendations");
-  const { draft, conflict, saved, save, updateDraft, keepDraft, loadLatest, ready } =
-    useRecommendation(applicationKey, application.version, data);
+  const { draft, conflict, saved, save, updateDraft, ready } = useRecommendation(
+    applicationKey,
+    application.version,
+    data,
+  );
   useEventToast(saved, { tone: "success", message: t("editor.saved") });
 
   return (
@@ -51,8 +54,6 @@ export const ApplicationRecommendation = ({
         draft={draft}
         conflict={conflict}
         onDraftChange={updateDraft}
-        onKeepDraft={keepDraft}
-        onLoadLatest={loadLatest}
         onSave={save}
         onClose={onClose}
       >
