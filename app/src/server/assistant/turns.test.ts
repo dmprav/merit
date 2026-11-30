@@ -813,72 +813,8 @@ it("records a failed delivery after Stop so the invitation can be retried from t
   expect(action).toMatchObject({ status: "failed", canRetry: true });
 });
 
-it("retries a failed delivery in a stopped chat without calling the model again", async () => {
-  const ctx = await fixture();
-  ctx.model.mockResolvedValueOnce(calls("invite", "only"));
-  ctx.catalog.execute.mockImplementation(async () => ({
-    ...ok,
-    delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
-  }));
-  ctx.catalog.deliver
-    .mockResolvedValueOnce("pending")
-    .mockResolvedValueOnce("failed")
-    .mockResolvedValue("sent");
-  await ctx.run();
-  const group = (await ctx.open())?.groups[0];
-  assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
-  await ctx.run();
-  await ctx.turns.stop(...address);
-  await ctx.turns.advance(...address);
-  const action = (await ctx.open())?.groups[0]?.actions[0];
-  assert.isDefined(action);
-  expect(action.status).toBe("failed");
-  const modelCalls = ctx.model.mock.calls.length;
-
-  // Stop ended assistant work: the retry only resends the email.
-  ctx.model.mockResolvedValue(calls("invite", "new person"));
-  await ctx.turns.retry(...address, { previewId: group.id, actionId: action.id });
-  expect((await ctx.open())?.status).toBe("stopped");
-  await ctx.run();
-  await ctx.turns.advance(...address);
-
-  expect(ctx.model).toHaveBeenCalledTimes(modelCalls);
-  const chat = await ctx.open();
-  expect(chat?.status).toBe("stopped");
-  expect(chat?.groups).toHaveLength(1);
-  expect(chat?.groups[0]?.actions[0]?.status).toBe("succeeded");
-});
-
-it("records a retried delivery in a stopped chat as failed again, keeping the chat stopped", async () => {
-  const ctx = await fixture();
-  ctx.model.mockResolvedValueOnce(calls("invite", "only"));
-  ctx.catalog.execute.mockImplementation(async () => ({
-    ...ok,
-    delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
-  }));
-  ctx.catalog.deliver.mockResolvedValueOnce("pending").mockResolvedValue("failed");
-  await ctx.run();
-  const group = (await ctx.open())?.groups[0];
-  assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
-  await ctx.run();
-  await ctx.turns.stop(...address);
-  await ctx.turns.advance(...address);
-  const action = (await ctx.open())?.groups[0]?.actions[0];
-  assert.isDefined(action);
-  const modelCalls = ctx.model.mock.calls.length;
-  await ctx.turns.retry(...address, { previewId: group.id, actionId: action.id });
-  await ctx.turns.advance(...address);
-  expect(ctx.model).toHaveBeenCalledTimes(modelCalls);
-  expect(await ctx.open()).toMatchObject({
-    status: "stopped",
-    groups: [{ actions: [{ status: "failed", canRetry: true }] }],
-  });
-});
-
 /** A stopped chat whose invitation failed, ready to retry; the retried message answers `retried`. */
-const stoppedWithFailedInvitation = async (retried: "pending" | "failed") => {
+const stoppedWithFailedInvitation = async (retried: "sent" | "pending" | "failed") => {
   const ctx = await fixture();
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
   ctx.catalog.execute.mockImplementation(async () => ({
@@ -902,6 +838,36 @@ const stoppedWithFailedInvitation = async (retried: "pending" | "failed") => {
   await ctx.turns.retry(...address, { previewId: group.id, actionId: action.id });
   return { ctx, group, action };
 };
+
+it("retries a failed delivery in a stopped chat without calling the model again", async () => {
+  const { ctx, group, action } = await stoppedWithFailedInvitation("sent");
+  const modelCalls = ctx.model.mock.calls.length;
+  ctx.model.mockResolvedValue(calls("invite", "new person"));
+  // Stop ended assistant work: the retry only resends the email, and cannot be repeated meanwhile.
+  expect((await ctx.open())?.status).toBe("stopped");
+  await expect(
+    ctx.turns.retry(...address, { previewId: group.id, actionId: action.id }),
+  ).rejects.toBeInstanceOf(AssistantTurnConflict);
+  await ctx.run();
+  await ctx.turns.advance(...address);
+
+  expect(ctx.model).toHaveBeenCalledTimes(modelCalls);
+  const chat = await ctx.open();
+  expect(chat?.status).toBe("stopped");
+  expect(chat?.groups).toHaveLength(1);
+  expect(chat?.groups[0]?.actions[0]?.status).toBe("succeeded");
+});
+
+it("records a retried delivery in a stopped chat as failed again, keeping the chat stopped", async () => {
+  const { ctx } = await stoppedWithFailedInvitation("failed");
+  const modelCalls = ctx.model.mock.calls.length;
+  await ctx.turns.advance(...address);
+  expect(ctx.model).toHaveBeenCalledTimes(modelCalls);
+  expect(await ctx.open()).toMatchObject({
+    status: "stopped",
+    groups: [{ actions: [{ status: "failed", canRetry: true }] }],
+  });
+});
 
 it("runs a new turn without waiting for a retried delivery in a stopped chat", async () => {
   const { ctx } = await stoppedWithFailedInvitation("pending");
@@ -929,7 +895,7 @@ it("records a retried delivery that fails after a new turn started without takin
   const tools = ctx.model.mock.calls.at(-1)?.[1].map((tool) => tool.name);
   expect(tools).toContain("invite");
   expect(ctx.model.mock.calls.at(-1)?.[2]).toBeUndefined();
-  const stored = ctx.store.read ? await ctx.store.read(...address) : null;
+  const stored = await ctx.store.read(...address);
   expect(stored?.state).toMatchObject({ partialFailure: false });
   const chat = await ctx.open();
   expect(chat?.groups).toHaveLength(1);
