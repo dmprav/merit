@@ -444,6 +444,35 @@ describe("operator invitation work", () => {
     expect(renameOrganization).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      editor: "Edit name",
+      field: "Organization name",
+      saved: organization.name,
+      draft: "Resume name",
+    },
+    {
+      editor: "Change recipient",
+      field: "Owner email",
+      saved: organization.invitation!.email,
+      draft: "Resume invitation",
+    },
+  ])(
+    "treats retyping the saved value after $editor as no draft",
+    async ({ editor, field, saved, draft }) => {
+      const user = userEvent.setup();
+      const view = render(details, { wrapper: Wrapper });
+      await user.click(screen.getByRole("button", { name: editor }));
+      await user.clear(screen.getByRole("textbox", { name: field }));
+      await user.type(screen.getByRole("textbox", { name: field }), saved);
+      view.rerender(<p>Organizations list</p>);
+      view.rerender(details);
+
+      expect(await screen.findByRole("button", { name: editor })).toBeVisible();
+      expect(screen.queryByRole("button", { name: draft })).not.toBeInTheDocument();
+    },
+  );
+
   it("keeps a failed name edit open and returns to the summary after a successful retry", async () => {
     const user = userEvent.setup();
     render(details, { wrapper: Wrapper });
