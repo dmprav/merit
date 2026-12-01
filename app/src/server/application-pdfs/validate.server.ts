@@ -34,6 +34,17 @@ const activePdfNames = new Set([
   "/XFA",
 ]);
 
+// A PDF chooses these dictionary keys itself. /Font << /JS ... >> is a font name, not a script.
+const resourceNameMaps = new Set([
+  "/ColorSpace",
+  "/ExtGState",
+  "/Font",
+  "/Pattern",
+  "/Properties",
+  "/Shading",
+  "/XObject",
+]);
+
 // pdfinfo prints document-supplied metadata first, then its own page summary.
 // Inspect only the final summary, in the C locale, and check both the physical and visible area of every page.
 const hasReadablePages = (output: string) => {
@@ -66,7 +77,7 @@ const hasReadablePages = (output: string) => {
 const isJsonRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const hasActiveContent = (value: unknown): boolean => {
+const hasActiveContent = (value: unknown, namesAreResources = false): boolean => {
   if (typeof value === "string") {
     return activePdfNames.has(value);
   }
@@ -76,7 +87,12 @@ const hasActiveContent = (value: unknown): boolean => {
   if (!isJsonRecord(value)) {
     return false;
   }
-  return Object.keys(value).some((key) => activePdfNames.has(key) || hasActiveContent(value[key]));
+  return Object.entries(value).some(([key, child]) => {
+    if (!namesAreResources && activePdfNames.has(key)) {
+      return true;
+    }
+    return hasActiveContent(child, !namesAreResources && resourceNameMaps.has(key));
+  });
 };
 
 const reportUnavailable = (signal: AbortSignal, message: string) => {

@@ -33,6 +33,14 @@ it("rejects a file attachment outside the EmbeddedFiles name tree", async () => 
   expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
 });
 
+it("allows a font resource named /JS", async () => {
+  const bytes = await readFile(new URL("./fixtures/font-resource.pdf", import.meta.url));
+  const text = bytes.toString("latin1");
+  expect(text).toContain("/Font << /JS 5 0 R >>");
+  expect(text).toContain("/JS 12 Tf");
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("valid");
+});
+
 it("rejects a 3D instantiation script", async () => {
   const bytes = await readFile(new URL("./fixtures/on-instantiate.pdf", import.meta.url));
   const text = bytes.toString("latin1");
