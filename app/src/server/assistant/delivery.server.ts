@@ -5,6 +5,7 @@ import { disposition, nextAction } from "./dispatch.server";
 import {
   conversationState,
   recordReceipt,
+  type Action,
   type ConversationState,
   type DeliveryTicket,
 } from "./state";
@@ -14,16 +15,10 @@ type DeliveryOutcome = Awaited<ReturnType<AssistantRuntimeCatalog["deliver"]>>;
 const deliveryOutcome = (
   state: ConversationState,
   row: Stored,
-  attemptId: string,
+  group: ConversationState["groups"][number],
+  action: Action,
   status: Exclude<DeliveryOutcome, "pending">,
 ) => {
-  const group = state.groups.find((item) =>
-    item.actions.some((action) => action.deliveryAttempt?.id === attemptId),
-  );
-  const action = group?.actions.find((item) => item.deliveryAttempt?.id === attemptId);
-  if (!group || !action) {
-    return null;
-  }
   const wasPending = action.status === "delivering";
   delete action.deliveryAttempt;
   action.result = { ...action.result, delivery: status };
@@ -41,24 +36,10 @@ const deliveryOutcome = (
     : change(state, row.status);
 };
 
-const recordDelivery = async (
-  access: Access,
-  attemptId: string,
-  status: Exclude<DeliveryOutcome, "pending">,
-) => {
-  let recorded = false;
-  const result = await access.locked("latest", (state, _tools, _prepare, row) => {
-    const outcome = deliveryOutcome(state, row, attemptId, status);
-    recorded = Boolean(outcome);
-    return outcome;
-  });
-  return Boolean(result && recorded);
-};
-
 /** Consecutive failed reads of a message before the delivery is recorded as failed. */
 const failedReadLimit = 10;
 
-type Attempt = { id: string; errors?: number };
+type Settlement = "unchanged" | "saved" | "recorded";
 
 /**
  * The action Stop left with a started delivery and no recorded outcome. Stop keeps its ticket and
@@ -76,49 +57,38 @@ const ask = (access: Access, ticket: DeliveryTicket) =>
     // A read that failed says nothing about the message; the next step asks again.
     .catch(() => "error" as const);
 
-/** Save how many reads of the message failed in a row; zero clears the count. */
-const saveErrors = (access: Access, row: Stored, attemptId: string, errors: number) =>
-  access.locked(row, (state) => {
-    const saved = state.groups
-      .flatMap((group) => group.actions)
-      .find((item) => item.deliveryAttempt?.id === attemptId)?.deliveryAttempt;
-    if (saved) {
-      if (errors) {
-        saved.errors = errors;
-      } else {
-        delete saved.errors;
-      }
-    }
-    return change(state, row.status);
-  });
-
-/**
- * Handle what the message answered: record a final status once, leave a pending one for the next
- * wake, and give up on a message that cannot be read after repeated errors. Only consecutive
- * errors count, so a pending answer clears them; a pending answer with none writes nothing.
- */
+/** Apply each response to the matching attempt and its consecutive error count under one lock. */
 const record = async (
   access: Access,
-  row: Stored,
-  attempt: Attempt,
+  attemptId: string,
   outcome: DeliveryOutcome | "error",
-) => {
-  if (outcome === "pending") {
-    if (attempt.errors) {
-      await saveErrors(access, row, attempt.id, 0);
-      return "saved";
+): Promise<Settlement> => {
+  let settlement: Settlement = "unchanged";
+  const result = await access.locked("latest", (state, _tools, _prepare, row) => {
+    const group = state.groups.find((item) =>
+      item.actions.some((action) => action.deliveryAttempt?.id === attemptId),
+    );
+    const action = group?.actions.find((item) => item.deliveryAttempt?.id === attemptId);
+    if (!group || !action?.deliveryAttempt) {
+      return null;
     }
-    return "unchanged";
-  }
-  if (outcome !== "error") {
-    return (await recordDelivery(access, attempt.id, outcome)) ? "recorded" : "unchanged";
-  }
-  const errors = (attempt.errors ?? 0) + 1;
-  if (errors >= failedReadLimit) {
-    return (await recordDelivery(access, attempt.id, "failed")) ? "recorded" : "unchanged";
-  }
-  await saveErrors(access, row, attempt.id, errors);
-  return "saved";
+    const attempt = action.deliveryAttempt;
+    const errors = attempt.errors ?? 0;
+    if (outcome === "pending") {
+      if (!errors) {
+        return null;
+      }
+      delete attempt.errors;
+    } else if (outcome === "error" && errors + 1 < failedReadLimit) {
+      attempt.errors = errors + 1;
+    } else {
+      settlement = "recorded";
+      return deliveryOutcome(state, row, group, action, outcome === "error" ? "failed" : outcome);
+    }
+    settlement = "saved";
+    return change(state, row.status);
+  });
+  return result ? settlement : "unchanged";
 };
 
 /**
@@ -130,21 +100,20 @@ export const settleStopped = async (access: Access, row: Stored) => {
   if (!action?.delivery || !action.deliveryAttempt) {
     return "unchanged";
   }
-  return record(access, row, action.deliveryAttempt, await ask(access, action.delivery));
+  return record(access, action.deliveryAttempt.id, await ask(access, action.delivery));
 };
 
 /**
  * One delivery step. It never waits for the email: the reviewer-message workflow sends it, and
- * each step asks where the message stands. `pending` answers `false` without writing, so the
- * conversation waits for its next wake with the action still `delivering`; a final status is
- * recorded once.
+ * each step asks where the message stands. A pending answer clears any read errors and the
+ * conversation waits for its next wake with the action still delivering. A final status is recorded once.
  */
 export const deliverNext = async (access: Access, row: Stored) => {
   const next = nextAction(conversationState.parse(row.state));
   const existing = next?.action.deliveryAttempt;
   if (existing && next.action.delivery) {
     return (
-      (await record(access, row, existing, await ask(access, next.action.delivery))) === "recorded"
+      (await record(access, existing.id, await ask(access, next.action.delivery))) === "recorded"
     );
   }
   const id = randomUUID();
@@ -173,5 +142,5 @@ export const deliverNext = async (access: Access, row: Stored) => {
   if (!dispatched || !sent.outcome) {
     return false;
   }
-  return (await record(access, dispatched, { id }, await sent.outcome)) === "recorded";
+  return (await record(access, id, await sent.outcome)) === "recorded";
 };

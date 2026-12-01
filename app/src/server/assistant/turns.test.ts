@@ -1074,13 +1074,28 @@ it("counts only consecutive read errors toward giving up on a delivery", async (
   for (let attempt = 0; attempt < 9; attempt++) {
     expect(await ctx.turns.advance(...address)).toBe("waiting");
   }
-  // A successful read in between starts the count again.
+
+  // The pending answer clears the nine errors before an overlapping read fails.
+  let rejectRead: (error: Error) => void = () => {};
+
+  const slowRead = new Promise<never>((_resolve, reject) => {
+    rejectRead = reject;
+  });
   ctx.catalog.deliver
     .mockReset()
+    .mockReturnValueOnce(slowRead)
     .mockResolvedValueOnce("pending")
     .mockRejectedValue(new Error("down"));
+  const lateError = ctx.turns.advance(...address);
+  await vi.waitFor(() => expect(ctx.catalog.deliver).toHaveBeenCalledOnce());
   expect(await ctx.turns.advance(...address)).toBe("waiting");
-  for (let attempt = 0; attempt < 9; attempt++) {
+  rejectRead(new Error("late error"));
+  expect(await lateError).toBe("waiting");
+  // Concurrent read failures must each contribute to the new count.
+  expect(await Promise.all([ctx.turns.advance(...address), ctx.turns.advance(...address)])).toEqual(
+    ["waiting", "waiting"],
+  );
+  for (let attempt = 3; attempt < 9; attempt++) {
     expect(await ctx.turns.advance(...address)).toBe("waiting");
   }
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("delivering");
