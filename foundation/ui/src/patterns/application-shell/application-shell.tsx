@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -51,6 +52,27 @@ const navigatesAway = (event: MouseEvent) => {
     link.getAttribute("target") !== "_blank" &&
     link.getAttribute("aria-disabled") !== "true"
   );
+};
+
+const LocationKeyContext = createContext<string | undefined>(undefined);
+
+/** Navigation owns focus once a closing popup's focus scope has restored its trigger. */
+const focusMainAfterRestore = () =>
+  requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true }));
+
+/** Closes an open popup when the location changes, such as on browser Back or Forward. */
+const useCloseOnLocationChange = (
+  locationKey: string | undefined,
+  open: boolean,
+  setOpen: (open: boolean) => void,
+) => {
+  const closeIfOpen = useEffectEvent(() => {
+    if (open) {
+      setOpen(false);
+      focusMainAfterRestore();
+    }
+  });
+  useEffect(() => closeIfOpen(), [locationKey]);
 };
 
 const CloseNavigationContext = createContext<() => void>(() => {});
@@ -127,6 +149,8 @@ const MobileHeader = ({
   children: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
+  const locationKey = useContext(LocationKeyContext);
+  useCloseOnLocationChange(locationKey, open, setOpen);
 
   useEffect(() => {
     if (!compact) {
@@ -137,8 +161,7 @@ const MobileHeader = ({
   const closeAfterLink = (event: MouseEvent) => {
     if (navigatesAway(event)) {
       setOpen(false);
-      // Navigation owns focus after the drawer's focus scope has restored its trigger.
-      requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true }));
+      focusMainAfterRestore();
     }
   };
 
@@ -188,6 +211,7 @@ export const ApplicationShell = ({
   openNavigationLabel,
   closeNavigationLabel,
   companion,
+  locationKey,
   children,
 }: {
   /** The home link in the sidebar and the compact header. */
@@ -219,6 +243,12 @@ export const ApplicationShell = ({
    * Toasts stay centered on the page beside it.
    */
   companion?: ApplicationCompanion;
+  /**
+   * Changes with the current location, as for ApplicationPage. When it changes, including on
+   * browser Back and Forward, the navigation drawer and the workspace switcher close. The
+   * companion panel stays open.
+   */
+  locationKey?: string;
   children: ReactNode;
 }) => {
   const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
@@ -239,24 +269,26 @@ export const ApplicationShell = ({
   );
 
   return (
-    <div className={styles.shell}>
-      <a href="#main" className={styles.skip}>
-        {skipLabel}
-      </a>
-      <MobileHeader
-        compact={compact}
-        navigationLabel={navigationLabel}
-        openNavigationLabel={openNavigationLabel}
-        closeNavigationLabel={closeNavigationLabel}
-        contextLabel={contextLabel}
-        utility={utility}
-      >
-        {navigationContent}
-      </MobileHeader>
-      {!compact && <aside className={styles.sidebar}>{navigationContent}</aside>}
-      <div className={styles.stage}>{children}</div>
-      {companion && <CompanionPanel {...companion} />}
-    </div>
+    <LocationKeyContext value={locationKey}>
+      <div className={styles.shell}>
+        <a href="#main" className={styles.skip}>
+          {skipLabel}
+        </a>
+        <MobileHeader
+          compact={compact}
+          navigationLabel={navigationLabel}
+          openNavigationLabel={openNavigationLabel}
+          closeNavigationLabel={closeNavigationLabel}
+          contextLabel={contextLabel}
+          utility={utility}
+        >
+          {navigationContent}
+        </MobileHeader>
+        {!compact && <aside className={styles.sidebar}>{navigationContent}</aside>}
+        <div className={styles.stage}>{children}</div>
+        {companion && <CompanionPanel {...companion} />}
+      </div>
+    </LocationKeyContext>
   );
 };
 
@@ -308,6 +340,8 @@ export const ApplicationContext = ({
 }) => {
   const [open, setOpen] = useState(false);
   const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
+  const locationKey = useContext(LocationKeyContext);
+  useCloseOnLocationChange(locationKey, open, setOpen);
 
   return children ? (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>

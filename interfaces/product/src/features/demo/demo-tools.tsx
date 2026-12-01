@@ -1,6 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { useHydrated, useLocation } from "@tanstack/react-router";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { clearDrafts } from "@merit/drafts";
 
@@ -16,6 +24,17 @@ export const DemoGuidance = ({ children }: { children: ReactNode }) => {
   const [open, setOpen] = useState(false);
   const introduced = useRef(false);
   const search = useLocation({ select: (location) => location.searchStr });
+  const pathname = useLocation({ select: (location) => location.pathname });
+
+  // Back and forward navigate too: the guide never stays over a page it was not opened for, and
+  // focus moves to main once the guide's focus scope has restored its trigger, as the shell does.
+  const closeIfOpen = useEffectEvent(() => {
+    if (open) {
+      setOpen(false);
+      requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true }));
+    }
+  });
+  useEffect(() => closeIfOpen(), [pathname]);
 
   useEffect(() => {
     if (introduced.current) {
