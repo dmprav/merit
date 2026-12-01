@@ -557,9 +557,12 @@ def deploy(image, web_env_file, worker_env_file):
                 path.unlink(missing_ok=True)
 
         def write_private(path, text):
-            # umask does not widen 0600. Register the path before writing so cleanup removes a partial file.
-            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            # A created file is 0600, and an existing one is tightened. A symlink is refused.
+            descriptor = os.open(
+                path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
+            )
             try:
+                os.fchmod(descriptor, 0o600)
                 os.write(descriptor, text.encode())
             finally:
                 os.close(descriptor)
@@ -600,9 +603,10 @@ def deploy(image, web_env_file, worker_env_file):
             info = inspect(proxy)
             if not info:
                 # A saved config from the previous proxy has no writable pid or temp paths.
-                # Rewrite the confirmed slot before this process becomes the listener.
-                write_config(active_config, active)
-                confirmed.write_bytes(active_config.read_bytes())
+                # Stage the replacement, then confirm it, before this process becomes the listener.
+                write_config(staged, active)
+                staged.replace(active_config)
+                confirm_active()
                 docker("run", "-d", "--name", proxy, *labels, "--restart", "unless-stopped",
                        "--network", network, "--ip", proxy_ip, "-p", f"127.0.0.1:{port}:8080",
                        "-v", f"{config}:{CONFIG}:ro", "-v", f"{client}:/srv/merit:ro",
