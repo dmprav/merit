@@ -530,6 +530,18 @@ it("lists a person's conversations without another workspace's rows", async ({ s
   });
 });
 
+it("rejects fractional model lease deadlines before persisting a claim", async ({ store }) => {
+  await store.setConsent(admin, "birch", true);
+  const chat = await store.create(admin, "birch");
+  await expect(
+    store.save(admin, "birch", chat.id, chat.revision, {
+      status: "running",
+      state: { ...initialState(), modelAttempt: { id: "lease", until: 1000.5 } },
+    }),
+  ).rejects.toMatchObject({ name: "ZodError", issues: [{ path: ["modelAttempt", "until"] }] });
+  expect(await store.read(admin, "birch", chat.id)).toEqual(chat);
+});
+
 it("returns the persisted action result on create and save", async ({ store }) => {
   await store.setConsent(admin, "birch", true);
 
@@ -575,6 +587,7 @@ it("publishes the new access dependencies and action receipts with their convers
         status: "running",
         state: next,
       });
+      expect(saved).toMatchObject({ revision: 1 });
       expect(saved?.state).toEqual(next);
       expect(await store.read(admin, "birch", initial.id)).toEqual(initial);
     }),

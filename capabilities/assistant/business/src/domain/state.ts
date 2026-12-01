@@ -73,7 +73,7 @@ export const conversationState = z.object({
   modelAttempt: z
     .object({
       id: z.string(),
-      until: z.number(),
+      until: z.number().int(),
       /** How many messages the request was sent with; later receipts are evidence it never saw. */
       sent: z.number().int().nonnegative().optional(),
     })

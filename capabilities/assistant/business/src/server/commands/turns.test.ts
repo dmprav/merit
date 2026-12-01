@@ -15,6 +15,15 @@ const approve = async (ctx: Awaited<ReturnType<typeof fixture>>, previewId: stri
   return ctx.turns.approve(...address, { previewId, actionIds });
 };
 
+const holdModelReply = (ctx: Awaited<ReturnType<typeof fixture>>) => {
+  let finish!: (decision: AssistantDecision) => void;
+  const reply = new Promise<AssistantDecision>((resolve) => {
+    finish = resolve;
+  });
+  ctx.model.mockReturnValueOnce(reply);
+  return finish;
+};
+
 it.each(["stop", "remove"] as const)(
   "finishes %s while another writer advances every read revision",
   async (command) => {
@@ -164,7 +173,11 @@ it("rejects an unknown preview without approving any action", async () => {
   await ctx.run();
   const pending = await ctx.open();
   expect(pending?.status).toBe("awaiting_approval");
-  await expect(approve(ctx, "old")).rejects.toThrow(AssistantTurnConflict);
+  const action = pending?.groups[0]?.actions[0];
+  assert.isDefined(action);
+  await expect(
+    ctx.turns.approve(...address, { previewId: "old", actionIds: [action.id] }),
+  ).rejects.toThrow(AssistantTurnConflict);
   expect(await ctx.open()).toEqual(pending);
   expect(ctx.catalog.execute).not.toHaveBeenCalled();
 });
@@ -216,19 +229,11 @@ it("withholds the entire chat and pending approval after access to an uncited re
 it("waits for a worker with a live model lease without sending another request", async () => {
   const ctx = await fixture();
 
-  let finish: (decision: AssistantDecision) => void = () => {};
-
-  ctx.model.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
+  const finish = holdModelReply(ctx);
   const first = ctx.turns.advance(...address);
   try {
-    await vi.waitFor(async () => {
-      expect((await ctx.store.read(...address))?.state).toHaveProperty("modelAttempt");
-    });
+    await vi.waitFor(() => expect(ctx.model).toHaveBeenCalledOnce());
+    expect((await ctx.store.read(...address))?.state).toHaveProperty("modelAttempt");
     const claimed = await ctx.open();
     expect(await ctx.turns.advance(...address)).toBe("waiting");
     expect(await ctx.open()).toEqual(claimed);
@@ -243,11 +248,7 @@ it("waits for a worker with a live model lease without sending another request",
 it("applies a model reply after an unrelated save advanced the revision", async () => {
   const ctx = await fixture();
 
-  let finish!: (decision: AssistantDecision) => void;
-  const reply = new Promise<AssistantDecision>((resolve) => {
-    finish = resolve;
-  });
-  ctx.model.mockReturnValueOnce(reply);
+  const finish = holdModelReply(ctx);
   const first = ctx.turns.advance(...address);
   try {
     await vi.waitFor(() => expect(ctx.model).toHaveBeenCalledOnce());
@@ -272,11 +273,7 @@ it("applies a model reply after an unrelated save advanced the revision", async 
 it("accepts a citation-free reply sent before a stopped review's receipt was recorded, and keeps the receipt", async () => {
   const ctx = await fixture();
 
-  let finish!: (decision: AssistantDecision) => void;
-  const reply = new Promise<AssistantDecision>((resolve) => {
-    finish = resolve;
-  });
-  ctx.model.mockReturnValueOnce(reply);
+  const finish = holdModelReply(ctx);
   const first = ctx.turns.advance(...address);
   try {
     await vi.waitFor(() => expect(ctx.model).toHaveBeenCalledOnce());
@@ -303,9 +300,16 @@ it("accepts a citation-free reply sent before a stopped review's receipt was rec
   }
   expect(await first).toBe("progressed");
   expect(await ctx.open()).toMatchObject({ status: "completed", error: undefined });
-  expect(
-    conversationState.parse((await ctx.store.read(...address))?.state).messages.map((m) => m.role),
-  ).toEqual(["user", "tool", "assistant"]);
+  expect((await ctx.store.read(...address))?.state.messages).toMatchObject([
+    { role: "user" },
+    {
+      role: "tool",
+      name: "run_ai_review",
+      result: { status: "ok", phase: "execution" },
+      citations: [{ kind: "ai_review", recordId: "R", version: "1", key: "E1" }],
+    },
+    { role: "assistant", text: "Nothing needs attention.", citations: [] },
+  ]);
 });
 
 it("stops the investigation after 24 model steps", async () => {
