@@ -892,7 +892,7 @@ it("answers not found, and keeps only the other application's review, when a run
     requestId: randomUUID(),
     title: "Another project",
     applicant: "Another Collective",
-    requested: "1000",
+    requested: "18000",
     answers: [{ questionId, question: "Plan", response: "Repair workshops with a free venue." }],
   });
   assert(other.status === "ok");

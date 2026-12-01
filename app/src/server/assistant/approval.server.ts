@@ -22,7 +22,7 @@ export const soloApprovalTools = new Set<string>([
 
 export const writeBatchCap = 8;
 
-export const readBatchCap = 32;
+const readBatchCap = 32;
 
 /** One tool name per group, in the order the tools were first requested, capped by blast radius. */
 export const groupActions = (actions: Action[]): Action[][] => {

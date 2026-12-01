@@ -471,7 +471,9 @@ it(
     ).toBe(202);
     const waiting = await untilSettled();
     expect(waiting.status).toBe("awaiting_approval");
-    const [group] = waiting.groups;
+    const group = waiting.groups.find((item) =>
+      item.actions.some((action) => action.preview.name === "invite_reviewer"),
+    );
     assert(group);
     expect(group.actions).toMatchObject(
       reviewers.map(({ requestId, email }) => ({
@@ -545,12 +547,13 @@ it(
     const returned = await untilSettled();
     expect(returned.status).toBe("completed");
     expect(returned.messages.at(-1)?.text).toContain("one delivery failed");
-    expect(returned.groups[0]?.actions.map((item) => item.status)).toEqual([
+    const invitations = returned.groups.find((item) => item.id === group.id);
+    expect(invitations?.actions.map((item) => item.status)).toEqual([
       "succeeded",
       "failed",
       "succeeded",
     ]);
-    const failed = returned.groups[0]?.actions.find((item) => item.canRetry);
+    const failed = invitations?.actions.find((item) => item.canRetry);
     assert(failed);
     const partial = await invitationRows();
     expect(partial).toMatchObject(
@@ -573,11 +576,9 @@ it(
     ).toBe(202);
     const completed = await untilSettled();
     expect(completed.status).toBe("completed");
-    expect(completed.groups[0]?.actions.map((item) => item.status)).toEqual([
-      "succeeded",
-      "succeeded",
-      "succeeded",
-    ]);
+    expect(
+      completed.groups.find((item) => item.id === group.id)?.actions.map((item) => item.status),
+    ).toEqual(["succeeded", "succeeded", "succeeded"]);
     expect(await invitationRows()).toEqual(partial.map((row) => ({ ...row, status: "sent" })));
     const originalMessage = partial.find((row) => row.recipient === failedEmail);
     assert(originalMessage?.id);
@@ -608,6 +609,7 @@ it(
               citations: [
                 {
                   source: input.application.answers[0]?.questionId,
+                  part: "response",
                   quote: "Weekly community activities",
                 },
               ],
@@ -742,6 +744,7 @@ const reviewOutput = ({ input }: AiReviewerRequest) => ({
           citations: [
             {
               source: input.application.answers[0]?.questionId,
+              part: "response",
               quote: "Weekly community activities",
             },
           ],

@@ -23,6 +23,6 @@ export const stubAiReviewer: AiReviewer = {
     questions: ["Who will run the volunteer rota?"],
     reasoning: "A sound idea whose delivery plan needs a volunteer rota.",
     position: "Fund with a condition",
-    amount: { minorUnits: "20050", currency: "EUR" },
+    amount: { minorUnits: "8000", currency: "EUR" },
   }),
 };

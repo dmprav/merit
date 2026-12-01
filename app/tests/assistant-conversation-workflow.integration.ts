@@ -371,6 +371,7 @@ const reviewReply = ({ input }: AiReviewerRequest) => ({
           citations: [
             {
               source: input.application.answers[0]?.questionId,
+              part: "response",
               quote: "Weekly community activities",
             },
           ],

@@ -11,39 +11,19 @@ const [connection, demand, readiness, budget] = exampleRound.criteria.map(({ id 
 
 const fieldSources = new Set(["title", "applicant", "requested", "projectPeriod", "submittedOn"]);
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
+type PreparedCitation = { source: string; part?: "question" | "response" | null };
 
-const partFor = (source: unknown) =>
-  typeof source === "string" && fieldSources.has(source) ? null : "response";
-
-const fillCitation = (citation: unknown) => {
-  if (isRecord(citation) && !("part" in citation)) {
-    citation.part = partFor(citation.source);
-  }
+type PreparedReview = {
+  criteria: { claims: { citations: PreparedCitation[] }[] }[];
 };
 
-const fillClaim = (claim: unknown) => {
-  if (isRecord(claim) && Array.isArray(claim.citations)) {
-    for (const citation of claim.citations) {
-      fillCitation(citation);
-    }
-  }
-};
-
-const fillSection = (section: unknown) => {
-  if (isRecord(section) && Array.isArray(section.claims)) {
+/** Prepared reviews quote an answer's response, and a field citation quotes that field. */
+const review = <T extends PreparedReview>(value: T): AiReviewOutput => {
+  for (const section of value.criteria) {
     for (const claim of section.claims) {
-      fillClaim(claim);
-    }
-  }
-};
-
-/** Prepared reviews quote an answer's response unless a citation already names its part. */
-const review = (value: unknown): AiReviewOutput => {
-  if (isRecord(value) && Array.isArray(value.criteria)) {
-    for (const section of value.criteria) {
-      fillSection(section);
+      for (const citation of claim.citations) {
+        citation.part = fieldSources.has(citation.source) ? null : "response";
+      }
     }
   }
   return aiReviewOutputSchema.parse(value);

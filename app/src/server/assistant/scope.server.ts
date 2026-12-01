@@ -79,7 +79,7 @@ export const seedIds = (message: string, page?: string) => {
   return [...ids];
 };
 
-export const readTarget = (name: string, input: Record<string, unknown>) => {
+const readTarget = (name: string, input: Record<string, unknown>) => {
   if (!isBodyRead(name)) {
     return undefined;
   }

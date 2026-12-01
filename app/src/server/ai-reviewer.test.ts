@@ -18,7 +18,13 @@ const request = {
       submittedOn: null,
       answers: [],
     },
-    criteria: [],
+    criteria: [
+      {
+        id: "6ab5c8b6-9ad8-5941-b120-30092274597f",
+        title: "Community benefit",
+        description: "Who gains",
+      },
+    ],
   },
 };
 
