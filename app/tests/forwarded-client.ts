@@ -131,30 +131,6 @@ const empty = String(
 assert.match(empty, /return 503;/);
 assert.doesNotMatch(empty, /proxy_pass/);
 assert.match(empty, /set_real_ip_from 10\.55\.55\.128;/);
-assert.deepEqual(await evaluate('release.public_endpoint("https://Merit.Example")'), [
-  "merit.example",
-  "merit.example",
-]);
-assert.deepEqual(await evaluate('release.public_endpoint("https://merit.example:8443/")'), [
-  "merit.example",
-  "merit.example:8443",
-]);
-assert.deepEqual(await evaluate('release.public_endpoint("https://bücher.example")'), [
-  "xn--bcher-kva.example",
-  "xn--bcher-kva.example",
-]);
-assert.deepEqual(await evaluate('release.public_endpoint("https://faß.example")'), [
-  "xn--fa-hia.example",
-  "xn--fa-hia.example",
-]);
-assert.deepEqual(await evaluate('release.public_endpoint("https://[2001:db8::1]")'), [
-  "[2001:db8::1]",
-  "[2001:db8::1]",
-]);
-assert.deepEqual(await evaluate('release.public_endpoint("https://[2001:db8::1]:8443")'), [
-  "[2001:db8::1]",
-  "[2001:db8::1]:8443",
-]);
 assert.match(
   String(
     await evaluate(
@@ -163,43 +139,7 @@ assert.match(
   ),
   /\[2001:db8::1\]:443 1;/,
 );
-assert.equal(
-  await evaluate(
-    `release.app_origin(${JSON.stringify('# ignored\nAPP_ORIGIN="https://merit.example"\nAPP_ORIGIN=https://other.example\n')})`,
-  ),
-  "https://other.example",
-);
-assert.equal(
-  await evaluate(
-    'release.app_origin("APP_ORIGIN\\nAPP_ORIGIN=https://file.example\\n", {"APP_ORIGIN": "https://env.example"})',
-  ),
-  "https://file.example",
-);
-assert.equal(
-  await evaluate(
-    'release.app_origin("APP_ORIGIN=https://file.example\\nAPP_ORIGIN\\n", {"APP_ORIGIN": "https://env.example"})',
-  ),
-  "https://env.example",
-);
-await rejects('release.app_origin("APP_ORIGIN\\n", {})', /APP_ORIGIN/);
-assert.equal(
-  await evaluate('release.app_origin("\\ufeffAPP_ORIGIN=https://merit.example\\n")'),
-  "https://merit.example",
-);
-await rejects('release.public_endpoint("http://merit.example")', /APP_ORIGIN/);
-await rejects('release.public_endpoint("https://merit.example/app")', /APP_ORIGIN/);
-await rejects('release.public_endpoint("https://user:pass@merit.example")', /APP_ORIGIN/);
-assert.deepEqual(
-  await evaluate(`release.public_endpoint("https://${"a".repeat(63)}.example.org")`),
-  [`${"a".repeat(63)}.example.org`, `${"a".repeat(63)}.example.org`],
-);
 const longest = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
-assert.equal(longest.length, 253);
-assert.deepEqual(await evaluate(`release.public_endpoint("https://${longest}")`), [
-  longest,
-  longest,
-]);
-await rejects(`release.public_endpoint("https://${longest}e")`, /APP_ORIGIN/);
 await rejects(
   'release.render_nginx("server_name @server_name@;", "blue", "echo:8080", None, "merit.example\\n", "merit.example")',
   /APP_ORIGIN/,

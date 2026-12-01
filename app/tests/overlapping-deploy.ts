@@ -41,9 +41,7 @@ const hostDatabase = await database.createRuntimeConnection();
 const containerDatabase = new URL(hostDatabase);
 containerDatabase.host = "postgres:5432";
 
-const composeId = (service: string) => docker("compose", "ps", "-q", service);
-
-const postgres = await composeId("postgres");
+const postgres = await docker("compose", "ps", "-q", "postgres");
 const servicesNetwork = await docker(
   "inspect",
   "-f",
@@ -64,7 +62,7 @@ await docker(
   network,
 );
 cleanup.defer(() => docker("network", "rm", network).then(() => {}));
-const mailImage = await docker("inspect", "-f", "{{.Config.Image}}", await composeId("mailpit"));
+const mailImage = await docker("compose", "config", "--images", "mailpit");
 const socket = createServer().listen(0, "127.0.0.1");
 await once(socket, "listening");
 const address = socket.address();
@@ -463,7 +461,7 @@ const accepted = invitation("accept", token);
 assert.equal(accepted.status, 0, accepted.stderr);
 await docker("rm", "-f", mail);
 // Green's longer shutdown budget keeps this response open beyond the new driver's deadline.
-const held = await fetch(origin + "/transfer.bin", { signal: AbortSignal.timeout(150_000) });
+const held = await exchange("/transfer.bin", { signal: AbortSignal.timeout(150_000) });
 try {
   assert.equal(held.status, 200);
   await assert.rejects(

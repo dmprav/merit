@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.parse
 from pathlib import Path
 
 
@@ -77,103 +76,26 @@ class DrainTimeout(RuntimeError):
     """Traffic switched successfully but the previous workers have not exited."""
 
 
-def app_origin(env_text, environ=None):
-    """Return the last APP_ORIGIN in a Docker env file.
-
-    A bare APP_ORIGIN entry takes the deployment process value. Docker passes a
-    host variable through an env file the same way, and the last entry wins.
+def public_endpoint(image, env_file):
+    """Read the public authority with the candidate image and its actual Docker env."""
+    probe = """
+        import { readAppOrigin } from './src/server/runtime-config.server.ts';
+        const url = new URL(readAppOrigin());
+        if (url.protocol !== 'https:') throw new Error('APP_ORIGIN must use HTTPS.');
+        console.log(JSON.stringify([url.hostname, url.host]));
     """
-    environment = os.environ if environ is None else environ
-    origin = None
-    # Docker decodes an env file as UTF-8 with a BOM stripped. The mark is not whitespace.
-    for raw in env_text.lstrip("\ufeff").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        key, separator, value = line.partition("=")
-        if key.strip() != "APP_ORIGIN":
-            continue
-        if separator != "=":
-            origin = environment.get("APP_ORIGIN", "")
-            continue
-        origin = value.strip()
-        if len(origin) >= 2 and origin[0] == origin[-1] and origin[0] in "\"'":
-            origin = origin[1:-1]
-    if not origin:
-        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
-    return origin
-
-
-def public_endpoint(origin):
-    """Return the nginx server name and Host header for an APP_ORIGIN."""
-    try:
-        parts = urllib.parse.urlsplit(origin)
-        port = parts.port
-    except ValueError as error:
-        raise ValueError("APP_ORIGIN must be the public HTTPS origin.") from error
-    host = parts.hostname
-    if (
-        parts.scheme != "https"
-        or host is None
-        or parts.username is not None
-        or parts.password is not None
-        or parts.query
-        or parts.fragment
-        or parts.path not in ("", "/")
-    ):
-        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
-    name = nginx_host(host)
-    if port in (None, 443):
-        return name, name
-    return name, f"{name}:{port}"
-
-
-def application_hostname(host):
-    """Return the ASCII hostname the application derives from APP_ORIGIN.
-
-    Python's IDNA codec maps ß to ss. The application's URL parser keeps it, so
-    a non-ASCII name is resolved with that parser. An ASCII name stays here.
-    """
-    if host.isascii():
-        return host.lower()
-    completed = subprocess.run(
-        [
-            "node",
-            "--input-type=module",
-            "-e",
-            "process.stdout.write(new URL('https://' + process.argv[1]).hostname)",
-            host,
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    name = completed.stdout
-    if completed.returncode != 0 or name == "" or not name.isascii():
-        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
-    return name
-
-
-def nginx_host(host):
-    """Return the nginx server name for a parsed hostname.
-
-    The application normalizes a name to ASCII. An IPv6 literal keeps its brackets
-    because that is the Host header form.
-    """
-    try:
-        address = ipaddress.IPv6Address(host)
-    except ValueError:
-        address = None
-    if address is not None:
-        return f"[{address.compressed}]"
-    name = application_hostname(host)
-    # nginx stores the server name in a 512-byte hash bucket, which fits a DNS name.
-    if len(name) > 253 or not re.fullmatch(
-        r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*",
-        name,
-    ):
-        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
-    return name
+    hostname, host = json.loads(docker(
+        "run", "--rm", "--network", "none", "--env-file", str(env_file),
+        "--entrypoint", "node", image, "--import", "tsx", "--input-type=module", "-e", probe,
+    ))
+    # nginx removes the DNS root dot when selecting a virtual server; the HTTP
+    # authority forwarded to the application must retain it.
+    name = hostname.removesuffix(".")
+    if not name.startswith("["):
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        if len(name) > 253 or not re.fullmatch(rf"{label}(?:\.{label})*", name):
+            raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return name, host
 
 
 def nginx_token(value, port_allowed):
@@ -267,7 +189,6 @@ def deploy(image, env_file):
     )
     if not (1 <= port <= 65535 and timeout > 0 and drain_seconds > 0 and env_file.is_file()):
         raise ValueError("Check the loopback port, readiness and drain timeouts, and runtime env file")
-    server_name, public_host = public_endpoint(app_origin(env_file.read_text()))
     state = Path(os.getenv("MERIT_DEPLOY_STATE", Path.home() / ".local/state" / name)).resolve()
     os.umask(0o022)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -417,6 +338,7 @@ def deploy(image, env_file):
         peer = choose_forwarded_peer(trust_forwarded, forwarded_override, pools, proxy_ip)
         # Resolve the tag once so both processes use identical bytes.
         image_id = docker("image", "inspect", "--format", "{{.Id}}", image)
+        server_name, public_host = public_endpoint(image_id, env_file)
         config.mkdir(exist_ok=True)
         client.mkdir(exist_ok=True)
         active_config = config / "nginx.conf"

@@ -13,6 +13,7 @@ dependencies installed, run these commands from the repository root:
 ```sh
 docker compose up -d --wait
 docker build -t merit:local .
+python3 -B tooling/deploy/test_release_origin.py
 vpx app/tests/overlapping-deploy.ts merit:local
 ```
 
@@ -105,7 +106,9 @@ nginx accepts only the host in `APP_ORIGIN`. Any other `Host` gets 421 and is
 not proxied, and the upstream `Host` is that public host. The application
 checks the same host and discards `X-Forwarded-Host`, `Forwarded`, and forwarded
 scheme headers before authentication, so a Clerk handshake redirect uses the
-configured origin. Pass that public host through the TLS proxy.
+configured origin. The release driver reads that origin using the candidate
+image and the same Docker env file as the web container. Pass the public host
+through the TLS proxy.
 
 The release nginx buffers incoming requests and enforces the same 26 MiB
 body ceiling as the Node listener. Budget up to 26 MiB per concurrent upload
