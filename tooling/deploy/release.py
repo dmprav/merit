@@ -77,15 +77,23 @@ class DrainTimeout(RuntimeError):
     """Traffic switched successfully but the previous workers have not exited."""
 
 
-def app_origin(env_text):
-    """Return the last APP_ORIGIN in a Docker env file."""
+def app_origin(env_text, environ=None):
+    """Return the last APP_ORIGIN in a Docker env file.
+
+    A bare APP_ORIGIN entry takes the deployment process value. Docker passes a
+    host variable through an env file the same way, and the last entry wins.
+    """
+    environment = os.environ if environ is None else environ
     origin = None
     for raw in env_text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         key, separator, value = line.partition("=")
-        if separator != "=" or key.strip() != "APP_ORIGIN":
+        if key.strip() != "APP_ORIGIN":
+            continue
+        if separator != "=":
+            origin = environment.get("APP_ORIGIN", "")
             continue
         origin = value.strip()
         if len(origin) >= 2 and origin[0] == origin[-1] and origin[0] in "\"'":
@@ -132,6 +140,13 @@ def nginx_token(value, port_allowed):
     return value
 
 
+def accepted_hosts(public_host):
+    """Match the public host, and its explicit HTTPS port when that port is the default."""
+    names = [public_host] if ":" in public_host else [public_host, f"{public_host}:443"]
+    entries = "\n".join(f"        {name} 1;" for name in names)
+    return "map $http_host $merit_public_host {\n        default 0;\n" f"{entries}\n" "    }"
+
+
 def render_nginx(template, slot, upstream, peer, server_name, public_host, drain_seconds=30):
     if slot not in (*SLOTS, "empty"):
         raise ValueError("Unrecognized nginx slot")
@@ -165,6 +180,7 @@ def render_nginx(template, slot, upstream, peer, server_name, public_host, drain
         .replace("@real_ip@", real_ip)
         .replace("@server_name@", server_name)
         .replace("@public_host@", public_host)
+        .replace("@accepted_hosts@", accepted_hosts(public_host))
     )
     if any(
         token in rendered
@@ -175,6 +191,7 @@ def render_nginx(template, slot, upstream, peer, server_name, public_host, drain
             "@real_ip@",
             "@server_name@",
             "@public_host@",
+            "@accepted_hosts@",
             "@drain_seconds@",
         )
     ):

@@ -112,7 +112,7 @@ assert.match(trusted, /listen 8080 default_server;/);
 assert.match(trusted, /return 421;/);
 assert.match(trusted, /server_name merit\.example;/);
 assert.match(trusted, /proxy_set_header Host merit\.example;/);
-assert.doesNotMatch(trusted, /\$http_host|@slot@|@proxy@|@forwarded_peer@|@real_ip@/);
+assert.doesNotMatch(trusted, /proxy_set_header Host \$http_host|@slot@|@proxy@|@forwarded_peer@|@real_ip@/);
 const ignored = await rendered(null);
 assert.doesNotMatch(
   ignored,
@@ -141,6 +141,19 @@ assert.equal(
   ),
   "https://other.example",
 );
+assert.equal(
+  await evaluate(
+    'release.app_origin("APP_ORIGIN\\nAPP_ORIGIN=https://file.example\\n", {"APP_ORIGIN": "https://env.example"})',
+  ),
+  "https://file.example",
+);
+assert.equal(
+  await evaluate(
+    'release.app_origin("APP_ORIGIN=https://file.example\\nAPP_ORIGIN\\n", {"APP_ORIGIN": "https://env.example"})',
+  ),
+  "https://env.example",
+);
+await rejects('release.app_origin("APP_ORIGIN\\n", {})', /APP_ORIGIN/);
 await rejects('release.public_endpoint("http://merit.example")', /APP_ORIGIN/);
 await rejects('release.public_endpoint("https://merit.example/app")', /APP_ORIGIN/);
 await rejects('release.public_endpoint("https://user:pass@merit.example")', /APP_ORIGIN/);
@@ -342,6 +355,12 @@ try {
   assert.equal(missing.status, 400);
   assert.equal(gatewayOnly.status, 400);
   assert.equal(foreign.status, 421);
+  const absoluteForeign = await request(
+    "203.0.113.10",
+    "attacker.example",
+    "http://merit.example/",
+  );
+  assert.equal(absoluteForeign.status, 421);
   assert.equal(explicitPort.status, 200);
   assert.equal(explicitPort.seenHost, publicHost);
   const asset = await request("203.0.113.10", publicHost, "/assets/missing.js");
@@ -372,6 +391,7 @@ try {
   // fetch() cannot set Host, and nginx accepts only the public name.
   const watch = () =>
     new Promise<Response>((resolve, reject) => {
+      const signal = AbortSignal.timeout(10_000);
       const incoming = httpRequest(
         {
           host: "127.0.0.1",
@@ -382,18 +402,18 @@ try {
             "x-forwarded-for": "203.0.113.50",
             "x-forwarded-host": "attacker.example",
           },
-          signal: AbortSignal.timeout(10_000),
+          signal,
         },
         (response) => {
           let settled = false;
           const body = new ReadableStream<Uint8Array>({
             start(controller) {
-              const fail = (error: Error) => {
+              const closed = () => {
                 if (settled) {
                   return;
                 }
                 settled = true;
-                controller.error(error);
+                controller.error(signal.aborted ? signal.reason : new Error("upstream closed"));
               };
 
               response.on("data", (chunk: Buffer) => {
@@ -408,13 +428,9 @@ try {
                 settled = true;
                 controller.close();
               });
-              response.on("aborted", () => fail(new Error("upstream closed")));
-              response.on("error", fail);
-              response.on("close", () => {
-                if (!settled) {
-                  fail(new Error("upstream closed"));
-                }
-              });
+              response.on("aborted", closed);
+              response.on("error", closed);
+              response.on("close", closed);
             },
             cancel() {
               response.destroy();
