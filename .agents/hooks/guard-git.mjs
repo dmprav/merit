@@ -29,6 +29,42 @@ const WRAPPERS = new Map([
   ["time", new Set(["-f", "--format", "-o", "--output"])],
 ]);
 
+/** `env` options that run the command in another directory, or split a string into the command. */
+const ENV_CHDIR_FLAGS = new Set(["-C", "--chdir"]);
+const ENV_SPLIT_FLAGS = new Set(["-S", "--split-string"]);
+
+/**
+ * Read the wrapper option at `tokens[index]`. A long option takes its value after `=` or from the
+ * next token; in a short cluster such as `-ca`, the first value-taking letter takes the rest of the
+ * cluster or, when it ends the cluster, the next token.
+ * @param {string[]} tokens
+ * @param {number} index
+ * @param {Set<string>} valueFlags
+ * @returns {{ flag?: string; value?: string; next: number }}
+ */
+const readWrapperOption = (tokens, index, valueFlags) => {
+  const token = tokens[index] ?? "";
+  if (token.startsWith("--")) {
+    const equals = token.indexOf("=");
+    if (equals !== -1) {
+      return { flag: token.slice(0, equals), value: token.slice(equals + 1), next: index + 1 };
+    }
+    return valueFlags.has(token)
+      ? { flag: token, value: tokens[index + 1] ?? "", next: index + 2 }
+      : { next: index + 1 };
+  }
+  for (let letter = 1; letter < token.length; letter += 1) {
+    const flag = `-${token[letter]}`;
+    if (valueFlags.has(flag)) {
+      const inline = token.slice(letter + 1);
+      return inline
+        ? { flag, value: inline, next: index + 1 }
+        : { flag, value: tokens[index + 1] ?? "", next: index + 2 };
+    }
+  }
+  return { next: index + 1 };
+};
+
 const PUSH_VALUE_FLAGS = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
 
 /** @returns {{ command?: string; eventCwd?: string }} */
@@ -432,21 +468,35 @@ const targetsMain = (refspecs, branchName) => {
  * Parse global git options before the subcommand so `-C <dir>`, `--git-dir=...`, etc.
  * do not hide the subcommand or use the wrong checkout for branch lookup.
  *
- * @param {string[]} tokens
+ * @param {string[]} segment
  * @param {string} cwd
  * @returns {{ subcommand: string; subArgs: string[]; targetCwd: string } | null}
  */
-const parseGitInvocation = (tokens, cwd) => {
+const parseGitInvocation = (segment, cwd) => {
+  let tokens = segment;
+  let targetCwd = cwd;
   let index = 0;
   while (index < tokens.length) {
     const token = tokens[index] ?? "";
     if (token === "{" || SHELL_KEYWORDS.has(token) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
       index += 1;
     } else if (WRAPPERS.has(token)) {
-      const valueFlags = WRAPPERS.get(token);
+      const valueFlags = WRAPPERS.get(token) ?? new Set();
       index += 1;
       while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
-        index += valueFlags?.has(tokens[index] ?? "") ? 2 : 1;
+        const { flag = "", value = "", next } = readWrapperOption(tokens, index, valueFlags);
+        if (token === "env" && ENV_SPLIT_FLAGS.has(flag)) {
+          tokens = [
+            ...tokens.slice(0, index),
+            ...value.split(/\s+/).filter(Boolean),
+            ...tokens.slice(next),
+          ];
+          break;
+        }
+        if (token === "env" && ENV_CHDIR_FLAGS.has(flag)) {
+          targetCwd = resolve(targetCwd, value);
+        }
+        index = next;
       }
     } else {
       break;
@@ -456,7 +506,6 @@ const parseGitInvocation = (tokens, cwd) => {
     return null;
   }
   index += 1;
-  let targetCwd = cwd;
 
   while (index < tokens.length) {
     const token = tokens[index] ?? "";

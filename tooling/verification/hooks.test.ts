@@ -140,6 +140,8 @@ it("blocks destructive git commands unless explicitly overridden", () => {
       "time git reset --hard",
       "time -p git reset --hard",
       "exec -a name git reset --hard",
+      "exec -ca name git reset --hard",
+      "env -S 'git reset --hard'",
       "env FOO=1 git reset --hard",
       "command git reset --hard",
       "/usr/bin/git reset --hard",
@@ -161,6 +163,7 @@ it("blocks destructive git commands unless explicitly overridden", () => {
       "git switch main && git push --force origin",
       "git switch -- main && git push --force origin",
       "git -C foundation switch main && git push --force origin",
+      `env -C "${repo}" git push --force origin HEAD`,
     ]) {
       const blocked = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: branchRepo });
       expect(blocked.status, command).toBe(2);
@@ -186,6 +189,7 @@ it("blocks destructive git commands unless explicitly overridden", () => {
       "git status",
       "git reset --soft HEAD~1",
       "echo then git reset --hard",
+      "env -S 'git status'",
       "git push origin main",
       "git push --force-with-lease origin feat/safe",
       "git push origin +HEAD:feat/safe",
