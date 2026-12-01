@@ -37,10 +37,7 @@ if (publicHttps) {
   assert.ok(enforced.includes("form-action 'self'"));
   const jitlessAt = landingPage.indexOf("globalThis.__zod_globalConfig={jitless:true}");
   const moduleAt = landingPage.search(/<script\b[^>]*type="module"/u);
-  assert.ok(
-    jitlessAt >= 0 && (moduleAt === -1 || jitlessAt < moduleAt),
-    "Zod JIT is disabled before modules",
-  );
+  assert.ok(jitlessAt >= 0 && moduleAt > jitlessAt, "Zod JIT is disabled before modules");
   const scripts = landingPage.match(/<script\b[^>]*>/gi) ?? [];
   assert.ok(scripts.length > 0, "SSR must emit hydration scripts");
   assert.ok(
