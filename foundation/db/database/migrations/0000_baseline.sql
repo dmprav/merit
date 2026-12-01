@@ -1173,11 +1173,11 @@ CREATE POLICY assignment_update ON review_assignments FOR UPDATE USING (
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON review_requests FOR SELECT USING (
-  id IN (SELECT request_id FROM merit_assignment_context())
+  (case_id, id) IN (SELECT case_id, request_id FROM merit_assignment_context())
 );
 --> statement-breakpoint
 CREATE POLICY assignment_update ON review_requests FOR UPDATE USING (
-  id IN (SELECT request_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, id) IN (SELECT case_id, request_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON review_states FOR SELECT USING (
@@ -1193,28 +1193,28 @@ CREATE POLICY assignment_update ON review_states FOR UPDATE USING (
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON assessments FOR SELECT USING (
-  id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_insert ON assessments FOR INSERT WITH CHECK (
-  id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
-  AND request_id IN (SELECT request_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
+  AND (case_id, request_id) IN (SELECT case_id, request_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON assessment_versions FOR SELECT USING (
-  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_insert ON assessment_versions FOR INSERT WITH CHECK (
-  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON assessment_version_observations FOR SELECT USING (
-  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_insert ON assessment_version_observations FOR INSERT WITH CHECK (
-  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON material_versions FOR SELECT USING (
@@ -1300,10 +1300,15 @@ CREATE POLICY organization_update ON organizations FOR UPDATE USING (
     AND id IN (SELECT merit_onboarding_ids())
   )
   OR (
-    (SELECT merit_scope()->>'kind') IN ('demo', 'invitation')
+    (SELECT merit_scope()->>'kind') = 'demo'
     AND id IN (SELECT merit_onboarding_ids())
   )
 );
+-- Acceptance locks the organization. The invitation cannot change its columns.
+CREATE POLICY invitation_lock ON organizations FOR UPDATE USING (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND id IN (SELECT merit_onboarding_ids())
+) WITH CHECK (false);
 CREATE POLICY assignment_lock ON organizations FOR UPDATE USING (
   (SELECT merit_scope()->>'kind') = 'assignment' AND id IN (SELECT merit_workspace_ids())
   AND EXISTS (SELECT 1 FROM merit_assignment_context() WHERE assignee)

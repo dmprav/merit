@@ -27,6 +27,12 @@ export type ReviewerDelivery = {
  */
 export type ReviewerMessageWork = ReviewerDelivery & { userId: string };
 
+/**
+ * The delivery token read before an attempt. A later failure may record only that attempt.
+ * Histories started before that read omit it, and their failure still uses the current token.
+ */
+export type ReviewerMessageAttempt = ReviewerMessageWork & { deliveryToken?: string };
+
 /** Durations in milliseconds. Tests inject short ones through the workflow input. */
 export type ReviewerMessageTiming = {
   /** Each send attempt. */
@@ -263,10 +269,26 @@ const sendReviewerMessage = async (
   return "sent";
 };
 
+/**
+ * The token of the attempt that is about to send. The workflow keeps it and passes it to the
+ * final failure, so a reclaim that rotates the token cannot be marked failed by the old attempt.
+ */
+const reviewerDeliveryToken = async (
+  dependencies: Pick<ReviewerMessageActivityDependencies, "database">,
+  work: ReviewerMessageWork,
+): Promise<string | null> => {
+  const current = await readWorkerDelivery(dependencies.database, work);
+  const message = current.message;
+  if (!current.record || !message || message.id !== work.messageId || message.status === "failed") {
+    return null;
+  }
+  return message.deliveryToken;
+};
+
 /** Record the final failure after the retry window, unless the message was sent or replaced. */
 const failReviewerMessage = async (
   dependencies: Pick<ReviewerMessageActivityDependencies, "database">,
-  work: ReviewerMessageWork,
+  work: ReviewerMessageAttempt,
 ): Promise<"failed" | "sent" | "stopped"> => {
   const current = await readWorkerDelivery(dependencies.database, work);
   const message = current.message;
@@ -276,8 +298,14 @@ const failReviewerMessage = async (
   if (message.status === "sent") {
     return "sent";
   }
+  // The token belongs to the attempt that failed. A reclaim leaves the replacement pending.
+  // A run recorded before that token was captured fails the token that is current now.
+  if (work.deliveryToken !== undefined && message.deliveryToken !== work.deliveryToken) {
+    return "stopped";
+  }
+  const deliveryToken = work.deliveryToken ?? message.deliveryToken;
   await dependencies.database((db) =>
-    finishReviewerMessage(db, message.id, message.deliveryToken, "failed"),
+    finishReviewerMessage(db, message.id, deliveryToken, "failed"),
   );
   return "failed";
 };
@@ -304,8 +332,9 @@ const reviewerMessageRetried = async (
 export const createReviewerMessageActivities = (
   dependencies: ReviewerMessageActivityDependencies,
 ) => ({
+  reviewerDeliveryToken: (work: ReviewerMessageWork) => reviewerDeliveryToken(dependencies, work),
   sendReviewerMessage: (work: ReviewerMessageWork) => sendReviewerMessage(dependencies, work),
-  failReviewerMessage: (work: ReviewerMessageWork) => failReviewerMessage(dependencies, work),
+  failReviewerMessage: (work: ReviewerMessageAttempt) => failReviewerMessage(dependencies, work),
   reviewerMessageRetried: (work: ReviewerMessageWork) => reviewerMessageRetried(dependencies, work),
 });
 
