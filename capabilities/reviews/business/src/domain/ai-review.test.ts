@@ -142,6 +142,10 @@ it("accepts verbatim quotes after collapsing whitespace and ignoring case", () =
 
 it.each([
   ["a paraphrase", { source: questionId, part: "response", quote: "The venue is not booked" }],
+  [
+    "a fabricated answer quote",
+    { source: questionId, part: "response", quote: "private fabricated citation" },
+  ],
   ["the wrong field", { source: "title", part: null, quote: "The replacement venue" }],
   ["an unknown question", { source: second, part: "response", quote: "The replacement venue" }],
   ["a one-character excerpt", { source: questionId, part: "response", quote: "T" }],
