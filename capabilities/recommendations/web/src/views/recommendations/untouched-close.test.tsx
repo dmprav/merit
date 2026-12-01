@@ -40,7 +40,8 @@ const page = (selected: RecommendationApplication, data: RecommendationData) => 
 it("leaves no draft indicator after closing an untouched editor while the recommendation changed", async () => {
   const user = userEvent.setup();
   const save = vi.fn<RecommendationData["save"]>();
-  const view = render(page(application, { revision: 1, save }));
+  const refresh = vi.fn<RecommendationData["refresh"]>(async () => undefined);
+  const view = render(page(application, { revision: 1, save, refresh }));
 
   await user.click(await screen.findByRole("button", { name: /Edit recommendation for/ }));
   await screen.findByRole("form");
@@ -54,8 +55,8 @@ it("leaves no draft indicator after closing an untouched editor while the recomm
       reasoning: "Halved after the panel.",
     },
   };
-  view.rerender(page(changed, { revision: 2, save }));
-  expect(await screen.findByText("Recommendation changed while you were editing")).toBeVisible();
+  view.rerender(page(changed, { revision: 2, save, refresh }));
+  expect(await screen.findByRole("button", { name: "Replace saved recommendation" })).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "Close" }));
 
@@ -63,8 +64,8 @@ it("leaves no draft indicator after closing an untouched editor while the recomm
   const action = await screen.findByRole("button", { name: /recommendation for/ });
   expect(action).not.toHaveAttribute("data-draft");
   await waitFor(async () =>
-    expect(
-      (await readDraftStorage("scout-account", "recommendations"))["alder/application"],
-    ).toBe(undefined),
+    expect((await readDraftStorage("scout-account", "recommendations"))["alder/application"]).toBe(
+      undefined,
+    ),
   );
 });
