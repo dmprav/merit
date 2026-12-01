@@ -652,8 +652,9 @@ Then a `changes` job ([`ci-changes.ts`](../../tooling/verification/ci-changes.ts
 diffs against the PR base commit to choose the checks:
 
 - Documentation-only pull requests (including package `README.md` files and
-  verification records) route through `docs-verify` (`check:docs`, `test:docs`,
-  formatting, `check:secrets`, and `test:ci`).
+  verification records) route through `docs-verify` (`check:docs`, the
+  [mechanism reference check](architecture-checks.md), `test:docs`, formatting,
+  `check:secrets`, and `test:ci`).
 - `renovate.json`-only pull requests, with or without a verification record, route
   through `renovate` and `docs-verify`.
 - Pull requests touching root/workflow configuration, pushes to `main`, and manual

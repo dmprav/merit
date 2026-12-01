@@ -310,6 +310,13 @@ test("CI uploads every Playwright suite's output directory from the job that run
   }
 });
 
+test("docs-only pull requests still check mechanism doc, anchor, and decision references", async () => {
+  // Docs-only changes skip the build, but renaming a decision doc can break mechanisms.config.ts.
+  expect(jobBlock(await readWorkflow(), "docs-verify")).toContain(
+    "vpx tooling/verification/architecture/mechanisms.ts --check",
+  );
+});
+
 test("pull request checks start only once the verification record passes", async () => {
   const workflow = await readWorkflow();
   const jobIds = jobIdsOf(workflow);

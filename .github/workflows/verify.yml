@@ -148,9 +148,10 @@ jobs:
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
 
-      - name: Run documentation and secret checks
+      - name: Run documentation, mechanism, and secret checks
         run: |
           vp run --no-cache check:docs
+          vpx tooling/verification/architecture/mechanisms.ts --check
           vp run --no-cache test:docs
           vp fmt --check
           vp run --no-cache check:secrets
