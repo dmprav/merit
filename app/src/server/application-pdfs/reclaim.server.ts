@@ -35,3 +35,18 @@ export const reclaimApplicationFiles = async (db: Database, objects: Objects, no
     }
   }
 };
+
+type DemoCleanup = {
+  assertMaintenance: () => Promise<void>;
+  removeDemos: () => Promise<void>;
+  removeGuests: () => Promise<void>;
+};
+
+/** Lists object storage before any demo row is deleted, then drains queued and orphaned files. */
+export const removeExpiredDemoData = async (db: Database, objects: Objects, steps: DemoCleanup) => {
+  await objects.list("files/")[Symbol.asyncIterator]().next();
+  await steps.assertMaintenance();
+  await steps.removeDemos();
+  await steps.removeGuests();
+  await reclaimApplicationFiles(db, objects);
+};

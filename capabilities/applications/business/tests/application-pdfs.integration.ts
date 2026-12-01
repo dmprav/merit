@@ -269,6 +269,82 @@ it("reuses one demo sample row and records an object key only when a stored file
   const file = upload("Budget.pdf");
   assert("reference" in file);
   const staged = await stage(db, target, file);
+  await database.client.query(
+    "INSERT INTO memberships (organization_id,user_id,email,role) VALUES ('alder','birch-manager','manager@example.test','program_manager')",
+  );
+  expect(
+    await discardStagedApplicationPdf(
+      db,
+      { userId: "birch-manager" },
+      { workspaceSlug: "alder", id: staged.id },
+    ),
+  ).toBe(false);
+  expect(
+    (await database.client.query("SELECT id FROM application_pdfs WHERE id = $1", [staged.id]))
+      .rows,
+  ).toHaveLength(1);
+
+  await database.client.query("BEGIN");
+  const birchRound = await database.client.query<{ id: string }>(
+    `INSERT INTO funding_rounds (
+       id, organization_id, manager_user_id, manager_name, title, purpose, snapshot_date, decision_status
+     )
+     SELECT merit_public_id(), 'birch', 'birch-manager', manager_name, title, purpose, snapshot_date, decision_status
+     FROM funding_rounds WHERE id = $1
+     RETURNING id`,
+    [target.roundId],
+  );
+  await database.client.query("INSERT INTO criteria_versions (round_id, version) VALUES ($1, 1)", [
+    birchRound.rows[0]?.id,
+  ]);
+  await database.client.query("COMMIT");
+  const foreign = upload("Foreign.pdf");
+  assert("reference" in foreign);
+  const foreignId = randomUUID();
+  await database.client.query(
+    `INSERT INTO application_pdfs (
+       id, organization_id, round_id, uploader_id, filename, object_key, byte_length, sha256
+     ) VALUES ($1, 'birch', $2, 'dana', $3, $4, $5, $6)`,
+    [
+      foreignId,
+      birchRound.rows[0]?.id,
+      foreign.filename,
+      foreign.reference.objectKey,
+      foreign.reference.byteLength,
+      foreign.reference.sha256,
+    ],
+  );
+  expect(
+    await discardStagedApplicationPdf(db, actor, { workspaceSlug: "alder", id: foreignId }),
+  ).toBe(false);
+  expect(
+    (await database.client.query("SELECT id FROM application_pdfs WHERE id = $1", [foreignId]))
+      .rows,
+  ).toHaveLength(1);
+
+  const attachedFile = upload("Attached.pdf");
+  assert("reference" in attachedFile);
+  const attached = await stage(db, target, attachedFile);
+  const created = await createFundingApplication(db, actor, {
+    workspaceSlug: target.workspaceSlug,
+    publicId: target.roundId,
+    requestId: randomUUID(),
+    title: "Attached budget",
+    pdfs: [attached],
+  });
+  assert(created.status === "ok");
+  expect(
+    await discardStagedApplicationPdf(db, actor, { workspaceSlug: "alder", id: attached.id }),
+  ).toBe(false);
+  expect(
+    (
+      await database.client.query(
+        "SELECT object_key FROM pending_file_deletions WHERE object_key = $1",
+        [attachedFile.reference.objectKey],
+      )
+    ).rows,
+  ).toEqual([]);
+
   expect(
     await discardStagedApplicationPdf(db, actor, { workspaceSlug: "alder", id: staged.id }),
   ).toBe(true);
