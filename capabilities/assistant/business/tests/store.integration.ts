@@ -530,6 +530,33 @@ it("lists a person's conversations without another workspace's rows", async ({ s
   });
 });
 
+it("returns the persisted action result on create and save", async ({ store }) => {
+  await store.setConsent(admin, "birch", true);
+
+  const stateWithResult = (checkedAt: Date) => ({
+    ...initialState(),
+    groups: [
+      { id: "request", actions: [storedAction({ status: "succeeded", result: { checkedAt } })] },
+    ],
+  });
+
+  const first = new Date("2026-01-01T10:00:00Z");
+  const created = await store.create(admin, "birch", {
+    status: "completed",
+    state: stateWithResult(first),
+  });
+  expect(created.state.groups[0]?.actions[0]?.result).toEqual({ checkedAt: first.toISOString() });
+  expect(await store.read(admin, "birch", created.id)).toStrictEqual(created);
+
+  const second = new Date("2026-01-02T10:00:00Z");
+  const saved = await store.save(admin, "birch", created.id, created.revision, {
+    status: "completed",
+    state: stateWithResult(second),
+  });
+  expect(saved?.state.groups[0]?.actions[0]?.result).toEqual({ checkedAt: second.toISOString() });
+  expect(await store.read(admin, "birch", created.id)).toStrictEqual(saved);
+});
+
 it("publishes the new access dependencies and action receipts with their conversation revision", async ({
   store,
   runtimeUrl,

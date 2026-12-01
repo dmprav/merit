@@ -19,7 +19,12 @@ import {
   type CheckpointOperation,
 } from "../assistant-conversations";
 import { assistantConversations as conversations } from "../assistant-schema";
-import { checkpointColumns, readCheckpoint, storedConversation } from "../checkpoint";
+import {
+  applyConsentStop,
+  checkpointColumns,
+  readCheckpoint,
+  readStoredCheckpoint,
+} from "../checkpoint";
 import { writeCheckpointChildren } from "./checkpoint-children";
 
 export const createConversation = async (
@@ -48,7 +53,7 @@ export const createConversation = async (
     throw new Error("Could not create assistant conversation");
   }
   await writeCheckpointChildren(tx, row.id, state);
-  return storedConversation(row, owner.slug, state);
+  return readCheckpoint(tx, row, owner.slug);
 };
 
 /** One person has one running conversation. Approval and a delivery retry take the same check. */
@@ -100,12 +105,13 @@ export const updateConversation = async (
   if (!current || current.status === "unavailable") {
     return null;
   }
-  const before = await readCheckpoint(tx, current, owner.slug);
+  const before = await readStoredCheckpoint(tx, current, owner.slug);
   // A command may mutate its working state. Preserve the committed rows for the delta below.
   const previous = structuredClone({
     groups: before.state.groups,
     dependencies: before.state.dependencies,
   });
+  applyConsentStop(before, current.stoppedByConsent);
   const checkpoint =
     typeof change === "function" ? await change(tx, before, current.organizationId) : change;
   if (!checkpoint) {
@@ -129,8 +135,8 @@ export const updateConversation = async (
     .where(and(address, eq(conversations.revision, current.revision)))
     .returning();
   if (row) {
-    await writeCheckpointChildren(tx, row.id, state, previous, current.stoppedByConsent);
-    return storedConversation(row, owner.slug, state);
+    await writeCheckpointChildren(tx, row.id, state, previous);
+    return readCheckpoint(tx, row, owner.slug);
   }
   // A confirmed grant command can itself revoke the chat's access.
   const [revoked] = await tx

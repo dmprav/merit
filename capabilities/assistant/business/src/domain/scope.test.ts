@@ -58,17 +58,24 @@ it("stops automatic record reads at the turn cap", () => {
   expect(readGate(state, "search_workspace", { query: "harbour" })).toBe("allow");
 });
 
-it("recognizes complete record ids in prose and keeps invalid addresses out of scope", () => {
+it("recognizes complete record ids in prose", () => {
   expect(seedIds("Compare k7m2p9x4n6rt and (h7m2p9x4n6rt).")).toEqual([
     "k7m2p9x4n6rt",
     "h7m2p9x4n6rt",
   ]);
+});
+
+it("ignores unsuccessful reads when accounting for scope", () => {
   const state = empty();
   expect(readGate(state, "get_application", {})).toBe("allow");
   for (const result of [null, 1, {}, { status: "forbidden" }]) {
     noteRead(state, "get_application", {}, result);
   }
   expect(state).toEqual(empty());
+});
+
+it("counts a successful read while excluding invalid and deeply nested addresses", () => {
+  const state = empty();
   noteRead(
     state,
     "get_application",
@@ -80,8 +87,14 @@ it("recognizes complete record ids in prose and keeps invalid addresses out of s
     },
   );
   expect(state).toEqual({ scope: [], bodyReads: 1 });
+});
+
+it("identifies a tool without a record target in its preview", () => {
   expect(readPreview("search_workspace", {}).targets).toEqual([
     { kind: "record", id: "search_workspace", label: "search_workspace", version: "current" },
   ]);
+});
+
+it("reports the read limit in the receipt", () => {
   expect(readLimitReceipt().result.status).toBe("read_limit");
 });

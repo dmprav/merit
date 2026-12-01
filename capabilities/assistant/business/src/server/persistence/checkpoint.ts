@@ -27,7 +27,7 @@ export const checkpointColumns = (state: ConversationState) => {
   };
 };
 
-export const storedConversation = (row: Row, workspaceSlug: string, state: ConversationState) => ({
+const storedConversation = (row: Row, workspaceSlug: string, state: ConversationState) => ({
   id: row.id,
   workspaceSlug,
   revision: row.revision,
@@ -58,7 +58,7 @@ const decode = (row: Row, dependencies: Dependency[], actions: ActionRow[]) => {
       deliveryAttempt: action.deliveryAttempt ?? undefined,
     });
   }
-  const state = conversationState.parse({
+  return conversationState.parse({
     ...row.state,
     groups,
     dependencies: dependencies.map(({ kind, assignmentId, evidence, active }) =>
@@ -75,12 +75,6 @@ const decode = (row: Row, dependencies: Dependency[], actions: ActionRow[]) => {
             sent: row.modelAttemptSent ?? undefined,
           },
   });
-  // An administrator can stop a private conversation without reading the transcript. Apply
-  // the same transition as an owner's Stop until the owner's next checkpoint materializes it.
-  if (row.stoppedByConsent) {
-    stopActions(state);
-  }
-  return state;
 };
 
 // A single statement also binds all children to the parent revision inside a borrowed
@@ -100,13 +94,24 @@ export const checkpointSelection = {
     FROM ${assistantActions} WHERE ${assistantActions.conversationId} = ${assistantConversations.id}), '[]'::jsonb)`,
 };
 
-export const decodeCheckpoint = (
-  row: Row & { dependencies: Dependency[]; actions: ActionRow[] },
-  slug: string,
-) => storedConversation(row, slug, decode(row, row.dependencies, row.actions));
+type CheckpointRow = Row & { dependencies: Dependency[]; actions: ActionRow[] };
+
+const decodeStoredCheckpoint = (row: CheckpointRow, slug: string) =>
+  storedConversation(row, slug, decode(row, row.dependencies, row.actions));
+
+// An administrator can stop a private conversation without reading the transcript.
+export const applyConsentStop = (checkpoint: StoredConversation, stoppedByConsent: boolean) => {
+  if (stoppedByConsent) {
+    stopActions(checkpoint.state);
+  }
+  return checkpoint;
+};
+
+export const decodeCheckpoint = (row: CheckpointRow, slug: string) =>
+  applyConsentStop(decodeStoredCheckpoint(row, slug), row.stoppedByConsent);
 
 // The caller has locked the parent. Every writer takes that lock before changing the children.
-export const readCheckpoint = async (tx: Transaction, row: Row, slug: string) => {
+const readCheckpointRow = async (tx: Transaction, row: Row) => {
   const [checkpoint] = await tx
     .select(checkpointSelection)
     .from(assistantConversations)
@@ -114,5 +119,11 @@ export const readCheckpoint = async (tx: Transaction, row: Row, slug: string) =>
   if (!checkpoint) {
     throw new Error("Missing locked conversation.");
   }
-  return decodeCheckpoint(checkpoint, slug);
+  return checkpoint;
 };
+
+export const readStoredCheckpoint = async (tx: Transaction, row: Row, slug: string) =>
+  decodeStoredCheckpoint(await readCheckpointRow(tx, row), slug);
+
+export const readCheckpoint = async (tx: Transaction, row: Row, slug: string) =>
+  decodeCheckpoint(await readCheckpointRow(tx, row), slug);

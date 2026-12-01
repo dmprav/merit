@@ -243,25 +243,24 @@ it("waits for a worker with a live model lease without sending another request",
 it("applies a model reply after an unrelated save advanced the revision", async () => {
   const ctx = await fixture();
 
-  let finish: (decision: AssistantDecision) => void = () => {};
-
-  ctx.model.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const first = ctx.turns.advance(...address);
-  await vi.waitFor(async () => {
-    expect((await ctx.store.read(...address))?.state).toHaveProperty("modelAttempt");
+  let finish!: (decision: AssistantDecision) => void;
+  const reply = new Promise<AssistantDecision>((resolve) => {
+    finish = resolve;
   });
-  // An old stopped action settling saves the conversation without touching the request.
-  const held = await ctx.store.read(...address);
-  assert.isNotNull(held);
-  assert.isNotNull(
-    await ctx.store.save(...address, held.revision, { status: held.status, state: held.state }),
-  );
-  finish(answer("Late reply."));
+  ctx.model.mockReturnValueOnce(reply);
+  const first = ctx.turns.advance(...address);
+  try {
+    await vi.waitFor(() => expect(ctx.model).toHaveBeenCalledOnce());
+    // An old stopped action settling saves the conversation without touching the request.
+    const held = await ctx.store.read(...address);
+    assert.isNotNull(held);
+    assert.isNotNull(
+      await ctx.store.save(...address, held.revision, { status: held.status, state: held.state }),
+    );
+  } finally {
+    finish(answer("Late reply."));
+    await first;
+  }
   expect(await first).toBe("progressed");
   expect(await ctx.open()).toMatchObject({
     status: "completed",
@@ -273,35 +272,35 @@ it("applies a model reply after an unrelated save advanced the revision", async 
 it("accepts a citation-free reply sent before a stopped review's receipt was recorded, and keeps the receipt", async () => {
   const ctx = await fixture();
 
-  let finish: (decision: AssistantDecision) => void = () => {};
-
-  ctx.model.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const first = ctx.turns.advance(...address);
-  await vi.waitFor(async () => {
-    expect((await ctx.store.read(...address))?.state).toHaveProperty("modelAttempt");
+  let finish!: (decision: AssistantDecision) => void;
+  const reply = new Promise<AssistantDecision>((resolve) => {
+    finish = resolve;
   });
-  // While the model works, the outcome of an earlier stopped review is recorded in the turn.
-  const held = await ctx.store.read(...address);
-  assert.isNotNull(held);
-  const state = conversationState.parse(held.state);
-  recordReceipt(
-    state,
-    "run_ai_review",
-    {},
-    {
-      result: { status: "ok", phase: "execution" },
-      dependencies: [],
-      citations: [{ kind: "ai_review", label: "AI review", recordId: "R", version: "1" }],
-    },
-  );
-  assert.isNotNull(await ctx.store.save(...address, held.revision, { status: held.status, state }));
-
-  finish(answer("Nothing needs attention."));
+  ctx.model.mockReturnValueOnce(reply);
+  const first = ctx.turns.advance(...address);
+  try {
+    await vi.waitFor(() => expect(ctx.model).toHaveBeenCalledOnce());
+    // While the model works, the outcome of an earlier stopped review is recorded in the turn.
+    const held = await ctx.store.read(...address);
+    assert.isNotNull(held);
+    const state = conversationState.parse(held.state);
+    recordReceipt(
+      state,
+      "run_ai_review",
+      {},
+      {
+        result: { status: "ok", phase: "execution" },
+        dependencies: [],
+        citations: [{ kind: "ai_review", label: "AI review", recordId: "R", version: "1" }],
+      },
+    );
+    assert.isNotNull(
+      await ctx.store.save(...address, held.revision, { status: held.status, state }),
+    );
+  } finally {
+    finish(answer("Nothing needs attention."));
+    await first;
+  }
   expect(await first).toBe("progressed");
   expect(await ctx.open()).toMatchObject({ status: "completed", error: undefined });
   expect(
@@ -744,9 +743,15 @@ it("advances the new turn from the saved chat when settling a stopped delivery o
   await ctx.turns.stop(...address);
   await ctx.turns.start(...address, { message: "Anything else?" });
 
+  const attempt = (await ctx.store.read(...address))?.state.groups[0]?.actions[0]?.deliveryAttempt;
+  assert.isDefined(attempt);
   // The failed read writes its count, and the same step still runs the new turn.
   expect(await ctx.turns.advance(...address)).toBe("progressed");
   expect((await ctx.open())?.status).toBe("completed");
+  expect((await ctx.store.read(...address))?.state.groups[0]?.actions[0]).toMatchObject({
+    status: "stopped",
+    deliveryAttempt: { id: attempt.id, errors: 1 },
+  });
   expect(ctx.model).toHaveBeenCalledTimes(2);
 });
 
@@ -967,11 +972,11 @@ it("rechecks access before using a saved observation for the next model request"
     });
   await ctx.run();
   expect(ctx.model).toHaveBeenCalledTimes(2);
-  expect(await ctx.open()).toBeNull();
   expect(await ctx.store.read(...address)).toMatchObject({
     status: "unavailable",
     state: { messages: [{ role: "user" }, { role: "tool", name: "inspect" }] },
   });
+  expect(await ctx.open()).toBeNull();
 });
 
 const acceptedRunId = "5807d735-0678-4628-a204-b686fa725839";

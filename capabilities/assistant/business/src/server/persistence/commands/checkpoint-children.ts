@@ -35,7 +35,6 @@ export const writeCheckpointChildren = async (
   conversationId: string,
   state: ChildState,
   previous?: ChildState,
-  materializeStop = false,
 ) => {
   await writeDependencies(tx, conversationId, state.dependencies, previous?.dependencies);
 
@@ -46,8 +45,7 @@ export const writeCheckpointChildren = async (
   ) {
     const old = previous?.groups[groupPosition]?.actions ?? [];
     const next = state.groups[groupPosition]?.actions ?? [];
-    // A withdrawn consent was materialized on read. Its action rows still hold the pre-stop values.
-    if (!materializeStop && JSON.stringify(old) === JSON.stringify(next)) {
+    if (JSON.stringify(old) === JSON.stringify(next)) {
       continue;
     }
     if (old.length) {
