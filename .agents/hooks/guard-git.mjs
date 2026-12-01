@@ -489,8 +489,10 @@ const parseGitInvocation = (segment, cwd) => {
         const { flag = "", value = "", next } = readWrapperOption(tokens, index, valueFlags);
         if (token === "env" && ENV_SPLIT_FLAGS.has(flag)) {
           // `env -S` unquotes its string into arguments, which may include more `env` options;
-          // `\_` separates arguments like a space.
-          const words = tokenizeSegments(value.replaceAll("\\_", " ")).flat();
+          // `\_` separates arguments like a space; `\\` stays a literal backslash, read first.
+          const words = tokenizeSegments(
+            value.replace(/\\\\|\\_/g, (escape) => (escape === "\\_" ? " " : escape)),
+          ).flat();
           tokens = [...tokens.slice(0, index), ...words, ...tokens.slice(next)];
           continue;
         }

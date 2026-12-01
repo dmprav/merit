@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -111,6 +111,10 @@ it("blocks destructive git commands unless explicitly overridden", () => {
   const repo = initTempRepo();
   const branchRepo = initTempRepo();
   git(branchRepo, ["checkout", "-b", "feat/safe"]);
+  // `env -S` reads `\\_` as a literal backslash before `_`, so `m\\_r` must not resolve to `m r`.
+  const links = mkdtempSync(join(tmpdir(), "merit-hooks-test-"));
+  symlinkSync(repo, join(links, "m\\_r"));
+  symlinkSync(branchRepo, join(links, "m r"));
   try {
     for (const command of [
       "git reset --hard",
@@ -167,6 +171,7 @@ it("blocks destructive git commands unless explicitly overridden", () => {
       "git switch -- main && git push --force origin",
       "git -C foundation switch main && git push --force origin",
       `env -C "${repo}" git push --force origin HEAD`,
+      `env -S '-C ${links}/m\\\\_r git push --force origin HEAD'`,
     ]) {
       const blocked = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: branchRepo });
       expect(blocked.status, command).toBe(2);
@@ -204,6 +209,7 @@ it("blocks destructive git commands unless explicitly overridden", () => {
   } finally {
     rmSync(repo, { recursive: true, force: true });
     rmSync(branchRepo, { recursive: true, force: true });
+    rmSync(links, { recursive: true, force: true });
   }
 });
 
