@@ -48,7 +48,7 @@ export const retainDraftScopes = async (
   if (!stillCurrent()) {
     return false;
   }
-  return commitCleanup(() => retainStoredDrafts(userId), stillCurrent);
+  return commitCleanup(() => retainStoredDrafts(userId, stillCurrent), stillCurrent);
 };
 
 /** Drop other accounts' drafts once the signed-in or guest principal is known. */

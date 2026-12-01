@@ -3,8 +3,8 @@ import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { deferred } from "../tests/deferred";
 import { readDraftStorage } from "../testing";
+import { deferred } from "../tests/deferred";
 import { database } from "./database";
 import { useDrafts, clearDrafts, retainDraftScopes, useRetainDraftPrincipal } from "./index";
 import { sessions } from "./sessions";
@@ -503,6 +503,25 @@ it("does not erase the database when a superseded retention's cleanup fails", as
   expect(await retainDraftScopes("earlier-account", () => current)).toBe(false);
 
   blocked.mockRestore();
+  expect(await database.drafts.where("scope").equals("later-account").count()).toBe(1);
+  kept.unmount();
+});
+
+it("does not delete drafts when the principal changes inside the retention transaction", async () => {
+  const kept = mount("later-account");
+  await ready(kept);
+  act(() => kept.result.current.update(() => ({ record: draft })));
+  await saved(kept);
+  let current = true;
+  const readScopes = database.scopes.toCollection.bind(database.scopes);
+  const waited = vi.spyOn(database.scopes, "toCollection").mockImplementation(() => {
+    current = false;
+    return readScopes();
+  });
+
+  expect(await retainDraftScopes("earlier-account", () => current)).toBe(false);
+
+  waited.mockRestore();
   expect(await database.drafts.where("scope").equals("later-account").count()).toBe(1);
   kept.unmount();
 });

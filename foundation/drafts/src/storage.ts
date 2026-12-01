@@ -197,12 +197,15 @@ export const clearStoredDrafts = (scope?: string) =>
     await database.drafts.where("scope").equals(scope).delete();
   });
 
-export const retainStoredDrafts = (userId: string) =>
+export const retainStoredDrafts = (userId: string, stillCurrent: () => boolean = () => true) =>
   database.transaction("rw", database.scopes, database.drafts, async () => {
     const keys = [
       ...(await database.scopes.toCollection().primaryKeys()),
       ...(await database.drafts.orderBy("scope").uniqueKeys()),
     ];
+    if (!stillCurrent()) {
+      throw new Error("Draft retention was superseded");
+    }
     const scopes = new Set(keys.filter((key): key is string => typeof key === "string"));
     for (const scope of scopes) {
       if (scopeBelongsToPrincipal(scope, userId)) {
