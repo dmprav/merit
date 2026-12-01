@@ -380,8 +380,8 @@ bootstrap to their own kind, the reviewer delivery, retry, and pending-message
 functions, the invitation outbox functions and cleanup trigger, the assistant
 conversation functions and access triggers, the AI review run discovery functions
 and cancellation triggers, and the provider-attempt settlement function and policy
-with their restricted privileges. Also carry forward the application PDF deletion
-trigger and `merit_discard_staged_pdf` from `0001_application_pdf_objects.sql`.
+with their restricted privileges, and the application PDF deletion trigger and
+`merit_discard_staged_pdf`.
 Once deployed, keep applied migrations unchanged and add a migration for each change.
 `vp run @merit/db#db:check` checks migration metadata.
 

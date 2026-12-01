@@ -342,7 +342,7 @@
           "name": "object_key",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "byte_length": {
           "name": "byte_length",
@@ -354,7 +354,13 @@
           "name": "sha256",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "sample": {
+          "name": "sample",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -483,6 +489,14 @@
         "application_pdfs_attachment_check": {
           "name": "application_pdfs_attachment_check",
           "value": "\"application_pdfs\".\"attached_at\" IS NULL OR \"application_pdfs\".\"case_id\" IS NOT NULL"
+        },
+        "application_pdfs_sample_check": {
+          "name": "application_pdfs_sample_check",
+          "value": "\"application_pdfs\".\"sample\" IN ('proposal', 'budget', 'revised-budget')"
+        },
+        "application_pdfs_bytes_check": {
+          "name": "application_pdfs_bytes_check",
+          "value": "((\"application_pdfs\".\"sample\" IS NOT NULL AND \"application_pdfs\".\"object_key\" IS NULL AND \"application_pdfs\".\"sha256\" IS NULL) OR (\"application_pdfs\".\"sample\" IS NULL AND \"application_pdfs\".\"object_key\" IS NOT NULL AND \"application_pdfs\".\"sha256\" IS NOT NULL)) IS TRUE"
         }
       },
       "isRLSEnabled": false
@@ -997,6 +1011,37 @@
         "material_source_kind_check": {
           "name": "material_source_kind_check",
           "value": "\"material_versions\".\"source_kind\" IN ('recorded_external', 'fictional_example')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.pending_file_deletions": {
+      "name": "pending_file_deletions",
+      "schema": "",
+      "columns": {
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enqueued_at": {
+          "name": "enqueued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "pending_file_deletions_key_check": {
+          "name": "pending_file_deletions_key_check",
+          "value": "\"pending_file_deletions\".\"object_key\" ~ '^files/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'"
         }
       },
       "isRLSEnabled": false
