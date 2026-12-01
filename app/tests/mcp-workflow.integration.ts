@@ -189,8 +189,9 @@ it("completes grant work through MCP with shared web state, safe retries, and ve
     recommendationRevision: refreshed.recommendationVersion,
   });
   const mcpRound = await saved("get_funding_round", address);
-  expect(mcpRound.round).toMatchObject({
-    totals: { proposed: { minorUnits: "40000", currency: "EUR" } },
+  expect(mcpRound).toMatchObject({
+    round: { totals: { proposed: { minorUnits: "40000", currency: "EUR" } } },
+    url: `http://localhost:3000/app/alder/rounds/${address.roundId}`,
   });
 
   const audit = await database.client.query(
