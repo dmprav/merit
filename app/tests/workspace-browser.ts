@@ -50,7 +50,8 @@ try {
       stdio: "inherit",
       env: {
         ...process.env,
-        DATABASE_URL: await database.createRuntimeConnection(),
+        DATABASE_URL: await database.createRuntimeConnection("web"),
+        WORKER_DATABASE_URL: await database.createRuntimeConnection("worker"),
         MERIT_WORKSPACE_TEST_DATABASE_URL: database.connectionString,
         ...work,
         // Only the worker reads it; the web server keeps the origin it serves.

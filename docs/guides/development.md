@@ -189,7 +189,9 @@ ordinary development, stop the server and run `vp run dev`.
 The default Compose setup uses an owner connection for migration and seeding and
 a restricted login for the running server. For another local database, set
 `DATABASE_URL` separately for those commands using the corresponding credentials
-in the [deployment guide](deployment.md#check-runtime-privileges). The [reset command](#local-database-recovery) ignores
+in the [deployment guide](deployment.md#check-runtime-privileges). Set
+`WORKER_DATABASE_URL` to that database’s restricted worker login when starting
+the local worker or running the application with background work. The [reset command](#local-database-recovery) ignores
 remote URLs and resets only the local Compose database.
 
 Clerk keys, if present, are ignored for web identity in this mode. Protected MCP

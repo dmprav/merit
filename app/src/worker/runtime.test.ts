@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
+import { readWorkerDatabaseUrl } from "../server/runtime-config.server";
 import { createWorkerRuntime } from "./runtime";
 
 afterEach(() => vi.unstubAllEnvs());
 
 it.each([
-  ["DATABASE_URL", "", "DATABASE_URL is required."],
+  ["WORKER_DATABASE_URL", "", "WORKER_DATABASE_URL is required."],
   ["APP_ORIGIN", "invalid", "APP_ORIGIN must be the public HTTPS origin."],
 ])("validates %s from the worker environment", (name, value, message) => {
   vi.stubEnv("DATABASE_URL", "postgres://localhost/ambient");
@@ -16,7 +17,7 @@ it.each([
   expect(() =>
     createWorkerRuntime({
       MERIT_LOCAL_WORKER: "1",
-      DATABASE_URL: "postgres://localhost/worker",
+      WORKER_DATABASE_URL: "postgres://localhost/worker",
       APP_ORIGIN: "https://worker.example",
       [name]: value,
     }),
@@ -32,4 +33,13 @@ it("requires the worker database login outside local development", () => {
       TEMPORAL_PAYLOAD_KEY: randomBytes(32).toString("base64"),
     }),
   ).toThrow("WORKER_DATABASE_URL is required.");
+});
+
+it("requires a worker credential for custom local databases", () => {
+  expect(() =>
+    readWorkerDatabaseUrl({ DATABASE_URL: "postgres://localhost/custom" }, true),
+  ).toThrow("WORKER_DATABASE_URL is required.");
+  expect(readWorkerDatabaseUrl({}, true)).toBe(
+    "postgres://merit_worker:merit@127.0.0.1:55432/merit",
+  );
 });

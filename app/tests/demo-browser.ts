@@ -26,7 +26,7 @@ try {
     ],
     {
       stdio: "inherit",
-      env: { ...process.env, DATABASE_URL: await database.createRuntimeConnection() },
+      env: { ...process.env, DATABASE_URL: await database.createRuntimeConnection("web") },
     },
   );
   if (result.error) {

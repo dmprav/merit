@@ -16,7 +16,7 @@ docker build -t merit:local .
 vpx app/tests/overlapping-deploy.ts merit:local
 ```
 
-The rehearsal creates an isolated PostgreSQL database and restricted login, uses
+The rehearsal creates an isolated PostgreSQL database and distinct web and worker logins, uses
 unique Temporal queues and a Schedule, and captures invitation email in Mailpit. Only the email-capture release uses the
 local worker setting.
 It derives two images with different public files from the supplied release.
@@ -27,7 +27,7 @@ holds a 32 MiB response open across the switch, and checks that an old client
 asset still loads. An invitation saved before dispatch must arrive once and its
 link must work. During rollback, a second download holds the old generation past
 the drain deadline. The restored release stays live through a failed redeploy
-and executes a workflow. The command removes its containers, test images, database, login,
+and executes a workflow. The command removes its containers, test images, database, logins,
 Schedule, and release state on exit.
 
 ## Run overlapping releases on one host
@@ -35,7 +35,9 @@ Schedule, and release state on exit.
 Build an image for the host's architecture and keep a tag or digest for each
 release. Supply public client settings such as `VITE_CLERK_PUBLISHABLE_KEY` at
 build time with Docker build arguments. Keep database credentials, Temporal and
-provider secrets in a mode-0600 Docker env file outside the build context.
+provider secrets in two mode-0600 Docker env files outside the build context.
+Put `DATABASE_URL` in the web file and `WORKER_DATABASE_URL` in the worker file.
+Give each process the other settings it consumes.
 Use the same `APP_ORIGIN`, payload key, invitation key, namespace, and task queues in both slots.
 
 Apply any schema changes with the migration credential before switching. The
@@ -51,10 +53,10 @@ export MERIT_DEPLOY_NETWORK=merit-services
 export MERIT_DEPLOY_PROXY_IP=10.81.0.2
 export MERIT_DEPLOY_STATE=/var/lib/merit/release
 export MERIT_DEPLOY_PORT=8080
-tooling/deploy/release.py merit:release-a /etc/merit/runtime.env
-tooling/deploy/release.py merit:release-b /etc/merit/runtime.env
+tooling/deploy/release.py merit:release-a /etc/merit/web.env /etc/merit/worker.env
+tooling/deploy/release.py merit:release-b /etc/merit/web.env /etc/merit/worker.env
 # Roll back using the retained image and its compatible configuration.
-tooling/deploy/release.py merit:release-a /etc/merit/runtime.env
+tooling/deploy/release.py merit:release-a /etc/merit/web.env /etc/merit/worker.env
 ```
 
 If the database and Temporal run on a second Docker network, set
@@ -179,8 +181,8 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   same two deploys. A list writes `v2:<keyId>:<base64>`. An unprefixed envelope opens with
   key id `1`.
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
-  with the same environment as the web server, without `MERIT_LOCAL_WORKER`, and with
-  `WORKER_DATABASE_URL` set to the worker login described below. It needs outbound
+  with its own environment file, the shared Temporal settings, and
+  `WORKER_DATABASE_URL` set to the worker login described below. Keep `MERIT_LOCAL_WORKER` unset. It needs outbound
   access to Temporal and, once capabilities register workflows, to the database and other
   services their activities use. Stop it with `SIGTERM` so it finishes work in flight.
 - **Recovery interval.** Invitation requests hand off to Temporal immediately after commit.

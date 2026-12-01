@@ -115,7 +115,16 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
 
 
-def deploy(image, env_file):
+def validate_env_file(path, forbidden_key):
+    # Docker accepts both NAME=value and a bare NAME imported from the invoking environment.
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if line.lstrip().partition("=")[0] == forbidden_key:
+            raise ValueError(f"{path} must not contain {forbidden_key}")
+
+
+def deploy(image, web_env_file, worker_env_file):
+    validate_env_file(web_env_file, "WORKER_DATABASE_URL")
+    validate_env_file(worker_env_file, "DATABASE_URL")
     name = os.getenv("MERIT_DEPLOY_NAME", "merit")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,48}", name):
         raise ValueError("MERIT_DEPLOY_NAME must be a short lowercase Docker name")
@@ -129,8 +138,8 @@ def deploy(image, env_file):
         os.getenv("MERIT_DEPLOY_TRUST_FORWARDED_IP", ""),
         os.getenv("MERIT_DEPLOY_FORWARDED_PEER", ""),
     )
-    if not (1 <= port <= 65535 and timeout > 0 and drain_seconds > 0 and env_file.is_file()):
-        raise ValueError("Check the loopback port, readiness and drain timeouts, and runtime env file")
+    if not (1 <= port <= 65535 and timeout > 0 and drain_seconds > 0):
+        raise ValueError("Check the loopback port, readiness and drain timeouts")
     state = Path(os.getenv("MERIT_DEPLOY_STATE", Path.home() / ".local/state" / name)).resolve()
     os.umask(0o022)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -307,7 +316,7 @@ def deploy(image, env_file):
             reload_and_drain(active)
             stop_slot(candidate)
         try:
-            for role, container in (("web", web), ("worker", worker)):
+            for role, container, env_file in (("web", web, web_env_file), ("worker", worker, worker_env_file)):
                 env = ["-e", f"TRUSTED_PROXY_IP={proxy_ip}"] if role == "web" else []
                 networks = ["--network", services]
                 if role == "web" and services != network:
@@ -346,9 +355,10 @@ def deploy(image, env_file):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", help="locally built or pulled release image")
-    parser.add_argument("env_file", type=Path, help="Docker-format runtime environment")
+    parser.add_argument("web_env_file", type=Path, help="Docker-format web environment")
+    parser.add_argument("worker_env_file", type=Path, help="Docker-format worker environment")
     args = parser.parse_args()
     try:
-        deploy(args.image, args.env_file)
+        deploy(args.image, args.web_env_file, args.worker_env_file)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))
