@@ -141,12 +141,13 @@ export const updateConversation = async (
   if (intent !== "stop" && !halting && !(await hasAssistantConsent(tx, member.organizationId))) {
     return null;
   }
-  const address = and(
-    ownedConversation(owner.userId, member),
-    eq(conversations.id, id),
-    revision === "latest" ? undefined : eq(conversations.revision, revision),
-  );
-  const [current] = await tx.select().from(conversations).where(address).for("update");
+  const address = and(ownedConversation(owner.userId, member), eq(conversations.id, id));
+  const expectedRevision = revision === "latest" ? undefined : eq(conversations.revision, revision);
+  const [current] = await tx
+    .select()
+    .from(conversations)
+    .where(and(address, expectedRevision))
+    .for("update");
   if (!current || current.status === "unavailable") {
     return null;
   }
@@ -171,24 +172,18 @@ export const updateConversation = async (
     })
     .where(and(address, eq(conversations.revision, current.revision)))
     .returning();
-  if (!row) {
-    // A confirmed grant command can itself revoke the chat's access.
-    const [revoked] = await tx
-      .select()
-      .from(conversations)
-      .where(
-        and(
-          ownedConversation(owner.userId, member),
-          eq(conversations.id, id),
-          eq(conversations.status, "unavailable"),
-        ),
-      );
-    if (revoked) {
-      return storedConversation(revoked, owner.slug);
-    }
-    throw new Error("Lost locked assistant conversation");
+  if (row) {
+    return storedConversation(row, owner.slug);
   }
-  return storedConversation(row, owner.slug);
+  // A confirmed grant command can itself revoke the chat's access.
+  const [revoked] = await tx
+    .select()
+    .from(conversations)
+    .where(and(address, eq(conversations.status, "unavailable")));
+  if (revoked) {
+    return storedConversation(revoked, owner.slug);
+  }
+  throw new Error("Lost locked assistant conversation");
 };
 
 export const deleteConversation = async (
