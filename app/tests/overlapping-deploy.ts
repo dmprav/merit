@@ -81,6 +81,8 @@ const common = {
   MERIT_TASK_QUEUE: name,
   MERIT_TURN_TASK_QUEUE: `${name}-turns`,
   MERIT_RECONCILE_SCHEDULE_ID: name,
+  RESEND_API_KEY: "rehearsal-resend",
+  FILE_STORAGE_SECRET_ACCESS_KEY: "rehearsal-storage",
 };
 const client = createWorkflowClient(
   readTestTemporalConfig({ ...common, TEMPORAL_ADDRESS: "127.0.0.1:7233" }),
@@ -207,6 +209,22 @@ assert.equal(
   proxyIp,
 );
 assert.equal(await docker("exec", `${name}-blue-web`, "printenv", "TRUSTED_PROXY_IP"), proxyIp);
+const webEnv = await docker("exec", `${name}-blue-web`, "printenv");
+const workerEnv = await docker("exec", `${name}-blue-worker`, "printenv");
+assert.match(webEnv, /^FILE_STORAGE_SECRET_ACCESS_KEY=rehearsal-storage$/m);
+assert.doesNotMatch(webEnv, /^RESEND_API_KEY=/m);
+assert.match(workerEnv, /^RESEND_API_KEY=rehearsal-resend$/m);
+assert.doesNotMatch(workerEnv, /^FILE_STORAGE_SECRET_ACCESS_KEY=/m);
+assert.equal(
+  await docker("inspect", "-f", "{{.HostConfig.ReadonlyRootfs}}", `${name}-blue-web`),
+  "true",
+);
+assert.equal(
+  await docker("inspect", "-f", "{{.HostConfig.ReadonlyRootfs}}", `${name}-blue-worker`),
+  "true",
+);
+assert.equal(await docker("inspect", "-f", "{{.HostConfig.CapDrop}}", `${name}-proxy`), "[ALL]");
+assert.equal(await docker("inspect", "-f", "{{.Config.User}}", `${name}-proxy`), "101");
 // Docker returns from restart as soon as the process starts. Wait for nginx to listen
 // before measuring uninterrupted service through the subsequent release switches.
 const proxyDeadline = Date.now() + 15_000;

@@ -88,6 +88,71 @@ await rejects(
   /proxy container address/,
 );
 
+const runtimeEnv = [
+  "# comment",
+  "APP_ORIGIN=https://merit.example",
+  "export DATABASE_URL=postgres://merit",
+  'CLERK_SECRET_KEY="clerk secret"',
+  "FILE_STORAGE_SECRET_ACCESS_KEY=storage",
+  "OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer token",
+  "RESEND_API_KEY=resend",
+  "NOT_A_REAL_SETTING=1",
+  "",
+].join("\n");
+const projected = async (role: string) =>
+  (await evaluate(`release.project_env(${JSON.stringify(runtimeEnv)}, ${JSON.stringify(role)})`)) as [
+    string,
+    string[],
+  ];
+const webEnv = await projected("web");
+assert.match(webEnv[0], /APP_ORIGIN=https:\/\/merit\.example/);
+assert.match(webEnv[0], /export DATABASE_URL=postgres:\/\/merit/);
+assert.match(webEnv[0], /CLERK_SECRET_KEY="clerk secret"/);
+assert.match(webEnv[0], /OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer token/);
+assert.doesNotMatch(webEnv[0], /RESEND_API_KEY|NOT_A_REAL_SETTING/);
+assert.deepEqual(webEnv[1], ["NOT_A_REAL_SETTING", "RESEND_API_KEY"]);
+const workerEnv = await projected("worker");
+assert.match(workerEnv[0], /RESEND_API_KEY=resend/);
+assert.match(workerEnv[0], /OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer token/);
+assert.doesNotMatch(workerEnv[0], /CLERK_SECRET_KEY|FILE_STORAGE_SECRET_ACCESS_KEY/);
+assert.deepEqual(workerEnv[1], [
+  "CLERK_SECRET_KEY",
+  "FILE_STORAGE_SECRET_ACCESS_KEY",
+  "NOT_A_REAL_SETTING",
+]);
+await rejects('release.project_env("BROKEN\\n", "web")', /KEY=VALUE/);
+await rejects('release.project_env("BAD NAME=1\\n", "worker")', /Invalid runtime env name/);
+assert.equal(await evaluate('release.require_image("merit:local")'), "merit:local");
+assert.equal(
+  await evaluate(`release.require_image(${JSON.stringify(String(await evaluate("release.NGINX")))})`),
+  await evaluate("release.NGINX"),
+);
+await rejects('release.require_image("--privileged")', /Image reference/);
+await rejects('release.require_image("registry.example/../merit:local")', /Image reference/);
+await rejects('release.require_network("-host", "MERIT_DEPLOY_NETWORK")', /Docker network name/);
+assert.equal(await evaluate('release.size_bytes("1536m")'), 1536 * 1024 * 1024);
+await rejects('release.require_tmp_headroom("64m", "128m")', /larger than their \/tmp tmpfs/);
+await rejects(
+  'release.os.environ.__setitem__("MERIT_DEPLOY_PIDS_LIMIT", "1"); release.read_count("MERIT_DEPLOY_PIDS_LIMIT", "256", 16, 4096)',
+  /between 16 and 4096/,
+);
+assert.deepEqual(
+  await evaluate(
+    'release.proxy_problems({"Image": "sha256:old", "HostConfig": {"ReadonlyRootfs": False, "CapDrop": None, "SecurityOpt": None, "Memory": 0, "MemorySwap": 0, "PidsLimit": 0, "Tmpfs": None}, "Config": {"Entrypoint": None, "User": ""}}, "sha256:new", "256m", 256, "128m")',
+  ),
+  [
+    "image",
+    "read-only root",
+    "capabilities",
+    "new privileges",
+    "memory limit",
+    "process limit",
+    "tmpfs",
+    "entrypoint",
+    "root user",
+  ],
+);
+
 const rendered = async (peer: string | null, drainSeconds = 30) =>
   String(
     await evaluate(
@@ -120,8 +185,17 @@ const empty = String(
 assert.match(empty, /return 503;/);
 assert.doesNotMatch(empty, /proxy_pass/);
 assert.match(empty, /set_real_ip_from 10\.55\.55\.128;/);
+assert.match(trusted, /error_log stderr error;/);
+assert.match(trusted, /pid \/tmp\/nginx\.pid;/);
+assert.match(trusted, /client_body_temp_path \/tmp\/client_body;/);
+assert.match(trusted, /access_log off;/);
+assert.doesNotMatch(trusted, /error_log \/dev\/null/);
 
 const docker = async (...args: string[]) => (await run("docker", args)).stdout.trim();
+const harden = async (memory: string, pids: number, tmp: string) =>
+  (await evaluate(
+    `release.container_hardening(${JSON.stringify(memory)}, ${pids}, ${JSON.stringify(tmp)})`,
+  )) as string[];
 
 const image = String(await evaluate("release.NGINX"));
 const name = `merit-forward-${randomBytes(3).toString("hex")}`;
@@ -146,8 +220,15 @@ await mkdir(join(directory, "echo"), { recursive: true });
 await writeFile(
   join(directory, "echo/nginx.conf"),
   `worker_processes 1;
+error_log stderr error;
+pid /tmp/nginx.pid;
 events {}
 http {
+  client_body_temp_path /tmp/client_body;
+  proxy_temp_path /tmp/proxy_temp;
+  fastcgi_temp_path /tmp/fastcgi_temp;
+  uwsgi_temp_path /tmp/uwsgi_temp;
+  scgi_temp_path /tmp/scgi_temp;
   server {
     listen 8080;
     default_type text/plain;
@@ -195,6 +276,7 @@ try {
   );
   await writeFile(join(directory, "proxy/trusted.conf"), await rendered(gateway, 2));
   await writeFile(join(directory, "proxy/ignored.conf"), await rendered(null));
+  const echoHardening = await harden("128m", 64, "32m");
   await docker(
     "run",
     "-d",
@@ -204,15 +286,21 @@ try {
     network,
     "--network-alias",
     "echo",
+    ...echoHardening,
+    "--entrypoint",
+    "nginx",
     "-v",
     `${directory}/echo/nginx.conf:/etc/nginx/nginx.conf:ro`,
     "-v",
     `${directory}/echo/stream:/srv/stream:ro`,
     image,
+    "-g",
+    "daemon off;",
   );
 
   const startProxy = async (config: string) => {
     await run("docker", ["rm", "-f", `${name}-proxy`]).catch(() => undefined);
+    const proxyHardening = await harden("128m", 64, "32m");
     await docker(
       "run",
       "-d",
@@ -224,9 +312,16 @@ try {
       proxyIp,
       "-p",
       `127.0.0.1:${port}:8080`,
+      ...proxyHardening,
+      "--entrypoint",
+      "nginx",
       "-v",
-      `${directory}/proxy/${config}:/etc/nginx/nginx.conf:ro`,
+      `${directory}/proxy/${config}:/run/merit-config/nginx.conf:ro`,
       image,
+      "-c",
+      "/run/merit-config/nginx.conf",
+      "-g",
+      "daemon off;",
     );
     // A missing header is rejected before the upstream exists, so readiness is a
     // forwarded client that reached the echo server.
@@ -248,6 +343,13 @@ try {
   };
 
   await startProxy("trusted.conf");
+  await writeFile(join(directory, "proxy-inspect.json"), await docker("inspect", `${name}-proxy`));
+  assert.deepEqual(
+    await evaluate(
+      `release.proxy_problems(json.load(open(${JSON.stringify(join(directory, "proxy-inspect.json"))}))[0], release.resolve_image(release.NGINX), "128m", 64, "32m")`,
+    ),
+    [],
+  );
   const first = await request("203.0.113.10");
   const second = await request("203.0.113.11");
   const spoofed = await request("198.51.100.9, 203.0.113.10");
@@ -328,6 +430,31 @@ try {
   assert.deepEqual(other, forged);
   assert.deepEqual(plain, forged);
   assert.notEqual(forged.body, "203.0.113.10");
+
+  const contextTag = `${name}-context`;
+  await writeFile(
+    join(directory, "context.Dockerfile"),
+    `FROM ${image}\nCOPY app /check/app\nCOPY capabilities /check/capabilities\nCOPY foundation /check/foundation\nCOPY interfaces /check/interfaces\n`,
+  );
+  await docker("build", "-f", join(directory, "context.Dockerfile"), "-t", contextTag, root);
+  try {
+    const listed = await docker(
+      "run",
+      "--rm",
+      "--entrypoint",
+      "/bin/sh",
+      contextTag,
+      "-c",
+      [
+        "test -f /check/app/scripts/serve.ts",
+        "test -f /check/app/runtime/start",
+        "find /check \\( -name seed.ts -o -name clean-demos.ts -o -name with-worker.ts -o -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.integration.ts' -o -name '*.integration.tsx' -o -path '*/tests/*' -o -path '*/fixtures/*' \\) -print",
+      ].join(" && "),
+    );
+    assert.equal(listed, "");
+  } finally {
+    await run("docker", ["image", "rm", contextTag]).catch(() => undefined);
+  }
 } finally {
   await remove();
 }

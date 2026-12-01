@@ -24,3 +24,14 @@
 **/*.key
 **/test-results
 **/playwright-report
+**/tests
+**/tests/**
+**/*.test.ts
+**/*.test.tsx
+**/*.integration.ts
+**/*.integration.tsx
+**/fixtures
+**/fixtures/**
+app/scripts/seed.ts
+app/scripts/clean-demos.ts
+app/scripts/with-worker.ts
