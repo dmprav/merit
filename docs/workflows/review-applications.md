@@ -121,16 +121,21 @@ Runs happen only on request through the web or the `run_ai_review` MCP tool,
 and only when all of these hold. Otherwise the application page explains why and the
 tool returns `not_available` with the reason:
 
-| Reason                  | Meaning                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------ |
-| `round_ended`           | The funding round has ended.                                                         |
-| `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace. |
-| `provider_unconfigured` | The server has no model provider.                                                    |
-| `withdrawn`             | Withdrawn applications are not reviewed.                                             |
-| `demo`                  | A public demo shows a prepared example for each application and runs no new review.  |
+| Reason                  | Meaning                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `round_ended`           | The funding round has ended.                                                                   |
+| `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace.           |
+| `provider_unconfigured` | The server has no model provider.                                                              |
+| `withdrawn`             | Withdrawn applications are not reviewed.                                                       |
+| `demo`                  | A public demo shows a prepared example for each application and runs no new review.            |
+| `rate_limited`          | The workspace has reached its Merit AI limit. Nothing was sent. A later request can run again. |
+| `too_large`             | The application is too long to review in one pass. Nothing was sent.                           |
 
 The page shows outstanding runs after a reload. Managers can cancel a queued or running review,
-or leave the page and return to its result. A run takes up to about two minutes. If the provider fails, times out, or returns
+or leave the page and return to its result. A run takes up to about two minutes. The workspace
+shares one Merit AI budget with the assistant: 2 calls in flight, 60 in the last hour, and 300
+in the last 24 hours. An application whose review input is longer than 400,000 characters is
+refused whole. If the provider fails, times out, or returns
 output that does not validate, **nothing is saved** and the manager can try again.
 Permission and availability, including round end, are checked again before sending and before saving. The saved review
 records the application and criteria versions selected when the run was accepted, the

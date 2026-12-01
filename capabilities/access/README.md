@@ -18,7 +18,9 @@ access. These are fixed TypeScript definitions, not user-configurable policies.
 
 The [member-access decision](src/domain/index.ts) also handles the proposed access
 change: it protects ownership and explains forbidden self-removal or demotion.
-Organizations owns the resulting membership writes and invitation revocation.
+`edit_member` lets administrators edit ordinary members and their own grant role;
+only the owner edits the owner or another administrator. Organizations owns the
+resulting membership writes and invitation revocation.
 
 ## Use current facts
 

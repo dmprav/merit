@@ -96,7 +96,10 @@ export const reviewRunAddress = async (db: Database, work: AiReviewRunWork) =>
     )
   ).rows[0];
 
-export const readPinnedRunBasis = async (tx: Transaction, run: StoredRun) => {
+export const readPinnedRunBasis = async (
+  tx: Transaction,
+  run: Pick<StoredRun, "caseId" | "applicationVersion" | "roundId" | "criteriaVersion">,
+) => {
   const material = await readMaterialVersionRecord(tx, run.caseId, run.applicationVersion);
   const versions = await readCriteriaByVersionsMap(tx, [
     { roundId: run.roundId, version: run.criteriaVersion },

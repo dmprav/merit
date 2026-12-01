@@ -92,6 +92,43 @@ it("shows a read-only directory to program managers", () => {
   expect(screen.queryByRole("heading", { name: /Invitations/ })).not.toBeInTheDocument();
 });
 
+it("hides the owner and peer administrators from an administrator's access actions", () => {
+  show({
+    ...initial,
+    subject: { ...initial.subject, userId: "admin", administration: "administrator" },
+    members: [
+      ...initial.members,
+      {
+        membershipId: "00000000-0000-4000-a000-000000000003",
+        userId: "peer",
+        organizationId: "alder",
+        name: "Peer Admin",
+        email: "peer@example.test",
+        administration: "administrator",
+        role: "program_manager",
+        active: true,
+        version: 1,
+      },
+      {
+        membershipId: "00000000-0000-4000-a000-000000000004",
+        userId: "member",
+        organizationId: "alder",
+        name: "Casey Member",
+        email: "casey@example.test",
+        administration: "none",
+        role: "program_manager",
+        active: true,
+        version: 1,
+      },
+    ],
+  });
+
+  expect(screen.queryByRole("button", { name: "Actions for Dana Reed" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Actions for Peer Admin" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Actions for Morgan Lee" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Actions for Casey Member" })).toBeVisible();
+});
+
 it("protects the owner from removal", async () => {
   const user = userEvent.setup();
   show();

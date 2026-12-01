@@ -140,10 +140,17 @@ const fixture = async () => {
   const model = vi.fn<TurnDependencies["model"]>(async () => answer("Done."));
   const persistAttempt = vi.fn(async () => {});
   const create = vi.fn<TurnDependencies["catalog"]>(() => catalog);
+  const admission: TurnDependencies["admission"] = {
+    busy: async () => false,
+    refusal: async () => null,
+    admit: async () => ({ ok: true, id: "admission" }),
+    finish: async () => {},
+  };
   const turns = createAssistantTurns({
     store,
     model,
     catalog: create,
+    admission,
     prepareAttempt: async (_db, organizationId, attemptId, conversationId, turnNumber) =>
       observeProviderAttempt(
         {

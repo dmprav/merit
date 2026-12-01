@@ -575,12 +575,20 @@ CREATE TABLE "ai_review_citations" (
 	"ordinal" integer NOT NULL,
 	"source" text NOT NULL,
 	"quote" text NOT NULL,
+	"part" text,
 	CONSTRAINT "ai_review_citations_organization_id_ai_review_id_section_ordinal_item_ordinal_ordinal_pk" PRIMARY KEY("organization_id","ai_review_id","section_ordinal","item_ordinal","ordinal"),
 	CONSTRAINT "ai_review_citations_kind_check" CHECK ("ai_review_citations"."kind" IN ('claim')),
 	CONSTRAINT "ai_review_citations_ordinal_check" CHECK ("ai_review_citations"."ordinal" >= 0),
 	CONSTRAINT "ai_review_citations_source_check" CHECK (length(btrim("ai_review_citations"."source")) > 0),
 	CONSTRAINT "ai_review_citations_quote_check" CHECK (length(btrim("ai_review_citations"."quote")) > 0),
-	CONSTRAINT "ai_review_citations_quote_length_check" CHECK (length("ai_review_citations"."quote") <= 500)
+	CONSTRAINT "ai_review_citations_quote_length_check" CHECK (length("ai_review_citations"."quote") <= 500),
+	CONSTRAINT "ai_review_citations_part_check" CHECK ((
+        "ai_review_citations"."source" in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
+        and "ai_review_citations"."part" is null
+      ) or (
+        "ai_review_citations"."source" not in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
+        and ("ai_review_citations"."part" is null or "ai_review_citations"."part" in ('question', 'response'))
+      ))
 );
 --> statement-breakpoint
 CREATE TABLE "ai_review_items" (
@@ -1460,6 +1468,90 @@ CREATE TRIGGER ai_review_items_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai
 CREATE TRIGGER ai_review_citations_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_citations FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
 CREATE TRIGGER ai_review_questions_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_questions FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
 --> statement-breakpoint
+CREATE TABLE "provider_admissions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"kind" text NOT NULL,
+	"started_at" timestamp with time zone NOT NULL,
+	"finished_at" timestamp with time zone,
+	CONSTRAINT "provider_admissions_kind_check" CHECK ("provider_admissions"."kind" IN ('assistant_step', 'ai_review')),
+	CONSTRAINT "provider_admissions_finished_check" CHECK ("provider_admissions"."finished_at" IS NULL OR "provider_admissions"."finished_at" >= "provider_admissions"."started_at"),
+	CONSTRAINT "provider_admissions_owner_key" UNIQUE("organization_id","id")
+);
+--> statement-breakpoint
+ALTER TABLE "provider_admissions" ADD CONSTRAINT "provider_admissions_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "provider_admissions" ADD CONSTRAINT "provider_admissions_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "provider_admissions_started_idx" ON "provider_admissions" USING btree ("organization_id","started_at");--> statement-breakpoint
+CREATE INDEX "provider_admissions_open_idx" ON "provider_admissions" USING btree ("organization_id") WHERE "provider_admissions"."finished_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "provider_admissions_user_idx" ON "provider_admissions" USING btree ("user_id");
+--> statement-breakpoint
+-- Any current member of the workspace can admit a call, including a reviewer using the assistant.
+ALTER TABLE provider_admissions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY member_read ON provider_admissions FOR SELECT USING (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
+  AND EXISTS (
+    SELECT 1 FROM memberships m
+    WHERE m.organization_id = provider_admissions.organization_id
+      AND m.user_id = (SELECT merit_scope()->>'userId')
+  )
+);
+CREATE POLICY member_write ON provider_admissions FOR ALL USING (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
+  AND EXISTS (
+    SELECT 1 FROM memberships m
+    WHERE m.organization_id = provider_admissions.organization_id
+      AND m.user_id = (SELECT merit_scope()->>'userId')
+  )
+);
+--> statement-breakpoint
+-- Row security hides another workspace's conversations, so one person could otherwise start a
+-- running turn in each workspace. The count sees every workspace.
+CREATE FUNCTION merit_user_running_assistant_conversations(user_id text)
+RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT count(*)::integer FROM public.assistant_conversations c
+  WHERE c.user_id = merit_user_running_assistant_conversations.user_id
+    AND c.status = 'running'
+$$;
+REVOKE ALL ON FUNCTION merit_user_running_assistant_conversations(text) FROM PUBLIC;
+--> statement-breakpoint
+-- The runtime role may insert a call and finish it, not delete the log. Pruning a day-old row
+-- is the one delete, and it runs as the table owner.
+CREATE FUNCTION merit_prune_provider_admissions(organization_id text)
+RETURNS void
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $$
+  DELETE FROM public.provider_admissions
+  WHERE organization_id = merit_prune_provider_admissions.organization_id
+    AND started_at < statement_timestamp() - interval '24 hours'
+$$;
+REVOKE ALL ON FUNCTION merit_prune_provider_admissions(text) FROM PUBLIC;
+--> statement-breakpoint
+CREATE TABLE "ai_review_run_leases" (
+	"organization_id" text NOT NULL,
+	"run_id" uuid NOT NULL,
+	"case_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"claimed_at" timestamp with time zone NOT NULL,
+	"admission_id" uuid NOT NULL,
+	CONSTRAINT "ai_review_run_leases_organization_id_run_id_pk" PRIMARY KEY("organization_id","run_id")
+);
+--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_admission_id_provider_admissions_organization_id_id_fk" FOREIGN KEY ("organization_id","admission_id") REFERENCES "public"."provider_admissions"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_case_idx" ON "ai_review_run_leases" USING btree ("organization_id","case_id");--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_user_idx" ON "ai_review_run_leases" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_admission_idx" ON "ai_review_run_leases" USING btree ("organization_id","admission_id");
+--> statement-breakpoint
+-- AI reviews and a run's lease belong to program-manager work in one workspace (the work_on_grants
+-- policy). Neither discovery nor an assignment scope reaches them, and a reviewer member's
+-- connection can never read one.
+
 ALTER TABLE ai_review_runs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY manager_run ON ai_review_runs USING (
   (SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids())
@@ -1537,7 +1629,7 @@ DECLARE
   predicate text;
 BEGIN
   FOREACH relation IN ARRAY ARRAY['ai_reviews', 'ai_review_sections', 'ai_review_items',
-    'ai_review_citations', 'ai_review_questions']
+    'ai_review_citations', 'ai_review_questions', 'ai_review_run_leases']
   LOOP
     predicate := format('(SELECT merit_scope()->>''kind'') = ''workspace''
       AND organization_id IN (SELECT merit_workspace_ids())
@@ -1571,7 +1663,7 @@ CREATE TABLE "ai_provider_attempts" (
 	"returned_model" text,
 	CONSTRAINT "ai_provider_attempts_feature_check" CHECK ("ai_provider_attempts"."feature" IN ('assistant', 'ai_review')),
 	CONSTRAINT "ai_provider_attempts_provider_check" CHECK ("ai_provider_attempts"."provider" IN ('openai')),
-	CONSTRAINT "ai_provider_attempts_outcome_check" CHECK ("ai_provider_attempts"."outcome" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'not_sent')),
+	CONSTRAINT "ai_provider_attempts_outcome_check" CHECK ("ai_provider_attempts"."outcome" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'amount_exceeds_request', 'not_sent')),
 	CONSTRAINT "ai_provider_attempts_origin_check" CHECK (("ai_provider_attempts"."feature" = 'assistant' AND "ai_provider_attempts"."conversation_id" IS NOT NULL AND "ai_provider_attempts"."turn_number" IS NOT NULL AND "ai_provider_attempts"."turn_number" > 0 AND "ai_provider_attempts"."run_id" IS NULL)
         OR ("ai_provider_attempts"."feature" = 'ai_review' AND "ai_provider_attempts"."run_id" IS NOT NULL AND "ai_provider_attempts"."conversation_id" IS NULL AND "ai_provider_attempts"."turn_number" IS NULL)),
 	CONSTRAINT "ai_provider_attempts_settlement_check" CHECK (("ai_provider_attempts"."outcome" IS NULL AND "ai_provider_attempts"."completed_at" IS NULL AND "ai_provider_attempts"."elapsed_ms" IS NULL

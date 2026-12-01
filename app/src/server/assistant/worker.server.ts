@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import { reportError } from "@merit/telemetry/errors";
 
-import { change, type Access, type Stored } from "./access.server";
+import {
+  change,
+  type Access,
+  type AdmissionScope,
+  type LockedUpdate,
+  type Stored,
+} from "./access.server";
 import { deliverNext, settleStopped, unsettledDelivery } from "./delivery.server";
 import {
   applyDecision,
@@ -91,6 +97,53 @@ const accountForReply = async (
   return decision;
 };
 
+const budgetMessage = "This workspace has reached its Merit AI limit. Ask again later.";
+
+const holdModelSlot = async (
+  access: Access,
+  id: string,
+  held: { admissionId?: string; attempt?: ProviderAttempt },
+  state: ConversationState,
+  prepare: Parameters<LockedUpdate>[2],
+  scope: AdmissionScope | undefined,
+) => {
+  if (state.steps >= 24) {
+    state.error =
+      "This turn reached its investigation limit. Ask a follow-up question to continue.";
+    return change(state, "failed");
+  }
+  if (!scope) {
+    return null;
+  }
+  const admitted = await access.admission.admit(scope.tx, {
+    organizationId: scope.organizationId,
+    userId: scope.userId,
+    kind: "assistant_step",
+  });
+  if (!admitted.ok) {
+    if (admitted.reason === "in_flight") {
+      return null;
+    }
+    state.error = budgetMessage;
+    return change(state, "failed");
+  }
+  held.admissionId = admitted.id;
+  held.attempt = await prepare(id);
+  state.steps++;
+  state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
+  return change(state, "running");
+};
+
+const releaseAdmission = (access: Access, admissionId: string | undefined) =>
+  admissionId
+    ? access.locked("latest", async (_state, _catalog, _prepare, _current, scope) => {
+        if (scope) {
+          await access.admission.finish(scope.tx, admissionId);
+        }
+        return null;
+      })
+    : undefined;
+
 const runModel = async (
   access: Access,
   row: Stored,
@@ -98,22 +151,15 @@ const runModel = async (
   cancellation?: AbortSignal,
 ) => {
   const id = randomUUID();
-  let attempt: ProviderAttempt | undefined;
+  const held: { admissionId?: string; attempt?: ProviderAttempt } = {};
   let request: ReturnType<typeof watchModelRequest> | undefined;
   let reply: ReturnType<typeof accountForReply> | undefined;
-  const claimed = await access.locked(row, async (state, _catalog, prepare) => {
-    if (state.steps >= 24) {
-      state.error =
-        "This turn reached its investigation limit. Ask a follow-up question to continue.";
-      return change(state, "failed");
-    }
-    attempt = await prepare(id);
-    state.steps++;
-    state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
-    return change(state, "running");
-  });
+  const claimed = await access.locked(row, (state, _catalog, prepare, _current, scope) =>
+    holdModelSlot(access, id, held, state, prepare, scope),
+  );
   if (claimed?.status !== "running") {
-    return false;
+    // A refused budget writes the failure. Waiting for an in-flight slot writes nothing.
+    return claimed?.status === "failed";
   }
   try {
     // Recheck the live claim and consent under the lock after committing the accounting row.
@@ -130,9 +176,9 @@ const runModel = async (
             ? "Summarize the saved outcomes and independent results."
             : undefined),
         signal,
-        attempt,
+        held.attempt,
       );
-      reply = accountForReply(response, attempt, authority, cancellation);
+      reply = accountForReply(response, held.attempt, authority, cancellation);
       void reply.catch(() => undefined);
       if (state.modelAttempt) {
         state.modelAttempt.sent = state.messages.length;
@@ -160,13 +206,14 @@ const runModel = async (
     if (reply) {
       await reply.catch(() => undefined);
     } else {
-      await attempt?.finish("not_sent");
+      await held.attempt?.finish("not_sent");
       await settleAttempt(access, id, (current) => {
         delete current.modelAttempt;
         current.steps--;
         return change(current, "running");
       });
     }
+    await releaseAdmission(access, held.admissionId);
     request?.close();
   }
 };

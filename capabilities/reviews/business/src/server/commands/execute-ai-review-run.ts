@@ -1,9 +1,16 @@
 import { lockApplicationCase } from "@merit/applications/locks";
 import { decodeProvenanceColumns, type Actor } from "@merit/auth";
 import type { DatabaseRunner } from "@merit/db";
+import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 
 import type { AiReviewRunWork } from "../../api/commands/ai-reviews";
+import type { AiReviewer } from "../../domain/ai-review";
+import {
+  claimAiReviewRun,
+  releaseAiReviewLease,
+  reviewLeaseRemainingMs,
+} from "../persistence/ai-review-leases";
 import {
   lockRun,
   readPinnedRunBasis,
@@ -33,6 +40,19 @@ const claimRun = async (
       if (!run) {
         return;
       }
+      const claimed = await claimAiReviewRun(tx, {
+        organizationId: work.organizationId,
+        caseId: run.caseId,
+        runId: run.runId,
+        userId: run.userId,
+      });
+      if (claimed.status === "in_progress") {
+        return;
+      }
+      if (claimed.status !== "claimed") {
+        await transitionRun(tx, work, ["running"], "failed");
+        return;
+      }
       const actor: Actor = {
         userId: run.userId,
         provenance: decodeProvenanceColumns(run.provenanceInterface, run.provenanceClientId),
@@ -46,6 +66,7 @@ const claimRun = async (
           (await runAvailability(tx, access, true)) !== "available" ||
           deps.reviewer.signal?.aborted
         ) {
+          await releaseAiReviewLease(tx, work.organizationId, run.runId, claimed.admissionId);
           await transitionRun(tx, work, ["running"], "failed");
           return;
         }
@@ -57,9 +78,18 @@ const claimRun = async (
           requestedModel: run.model,
         });
       }
-      return { actor, request, attempt };
+      return { actor, request, attempt, admissionId: claimed.admissionId };
     }),
   );
+};
+
+/** Bound the call by the lease as the database measured it, not by this process's clock. */
+const leaseBoundedReviewer = (reviewer: AiReviewer, remainingMs: number) => {
+  const lease = new AbortController();
+  const timer = setTimeout(() => lease.abort(), remainingMs);
+  timer.unref();
+  const signal = reviewer.signal ? AbortSignal.any([reviewer.signal, lease.signal]) : lease.signal;
+  return { reviewer: { ...reviewer, signal }, stop: () => clearTimeout(timer) };
 };
 
 /** Starting the request shares a lock with revocation. Return the promise inside the handoff
@@ -71,6 +101,9 @@ const sendClaimedRun = async (
   reviewer: AiReviewDependencies["reviewer"],
 ) => {
   let response: ReturnType<typeof askProvider> | undefined;
+
+  let stopLease = () => {};
+
   try {
     const sent = await database((db) =>
       writeWorkspace(db, claim.actor.userId, claim.request.workspaceSlug, async (tx) => {
@@ -92,22 +125,36 @@ const sendClaimedRun = async (
           return;
         }
         const basis = await readPinnedRunBasis(tx, run);
-        if (!basis || reviewer.signal?.aborted) {
+        const remaining = await reviewLeaseRemainingMs(tx, work.organizationId, work.runId);
+        if (
+          !basis ||
+          reviewer.signal?.aborted ||
+          remaining === undefined ||
+          remaining < providerAdmissionLimits.providerTimeoutMs ||
+          JSON.stringify(basis.input).length > providerAdmissionLimits.reviewInputCharacters
+        ) {
           await transitionRun(tx, work, ["running"], "failed");
           return;
         }
-        response = askProvider(reviewer, basis, claim.attempt);
+        const bounded = leaseBoundedReviewer(reviewer, remaining);
+        stopLease = bounded.stop;
+        response = askProvider(bounded.reviewer, basis, claim.attempt);
         void response.catch(() => undefined);
-        return { basis, reviewer, response };
+        return { basis, reviewer: bounded.reviewer, response };
       }),
     );
     return sent && { basis: sent.basis, reviewer: sent.reviewer, output: await sent.response };
   } finally {
-    // The handoff transaction itself can fail after dispatch. Drain the response independently.
-    if (response) {
-      await response;
-    } else {
-      await claim.attempt?.finish("not_sent");
+    // Keep the lease deadline until the provider answers, including when the handoff transaction
+    // fails after the request has already started.
+    try {
+      if (response) {
+        await response;
+      } else {
+        await claim.attempt?.finish("not_sent");
+      }
+    } finally {
+      stopLease();
     }
   }
 };
@@ -121,49 +168,61 @@ export const executeAiReviewRun = async (
   if (!claim) {
     return;
   }
-  const sent = await sendClaimedRun(database, work, claim, deps.reviewer);
-  if (!sent) {
-    return;
+
+  const release = () =>
+    database((db) =>
+      writeWorkspace(db, claim.actor.userId, claim.request.workspaceSlug, (tx) =>
+        releaseAiReviewLease(tx, work.organizationId, work.runId, claim.admissionId),
+      ),
+    );
+
+  try {
+    const sent = await sendClaimedRun(database, work, claim, deps.reviewer);
+    if (!sent) {
+      return;
+    }
+    const { actor, request } = claim;
+    const { basis, reviewer, output } = sent;
+    await database((db) =>
+      writeObservedWorkspace(db, actor, request, deps.onSaved, async (tx, changed) => {
+        const access = await lockApplicationCase(tx, actor.userId, request);
+        if (!access || access.organizationId !== work.organizationId) {
+          return;
+        }
+        const run = await lockRun(tx, work);
+        if (run?.state !== "running") {
+          return;
+        }
+        if (
+          !output ||
+          reviewer.signal?.aborted ||
+          (await runAvailability(tx, access, true)) !== "available"
+        ) {
+          await transitionRun(
+            tx,
+            work,
+            ["running"],
+            reviewer.signal?.aborted ? "unconfirmed" : "failed",
+          );
+          return;
+        }
+        const saved = await saveRun(tx, { actor, request }, { access, reviewer }, basis, output);
+        if (!saved || "stopped" in saved) {
+          await transitionRun(tx, work, ["running"], saved ? "unconfirmed" : "failed");
+          return;
+        }
+        await transitionRun(tx, work, ["running"], "saved");
+        if (saved.created) {
+          changed(work.organizationId, access.organizationKind, {
+            applicationId: request.publicId,
+            prior: saved.prior,
+          });
+        }
+      }),
+    );
+  } finally {
+    await release();
   }
-  const { actor, request } = claim;
-  const { basis, reviewer, output } = sent;
-  await database((db) =>
-    writeObservedWorkspace(db, actor, request, deps.onSaved, async (tx, changed) => {
-      const access = await lockApplicationCase(tx, actor.userId, request);
-      if (!access || access.organizationId !== work.organizationId) {
-        return;
-      }
-      const run = await lockRun(tx, work);
-      if (run?.state !== "running") {
-        return;
-      }
-      if (
-        !output ||
-        reviewer.signal?.aborted ||
-        (await runAvailability(tx, access, true)) !== "available"
-      ) {
-        await transitionRun(
-          tx,
-          work,
-          ["running"],
-          reviewer.signal?.aborted ? "unconfirmed" : "failed",
-        );
-        return;
-      }
-      const saved = await saveRun(tx, { actor, request }, { access, reviewer }, basis, output);
-      if (!saved || "stopped" in saved) {
-        await transitionRun(tx, work, ["running"], saved ? "unconfirmed" : "failed");
-        return;
-      }
-      await transitionRun(tx, work, ["running"], "saved");
-      if (saved.created) {
-        changed(work.organizationId, access.organizationKind, {
-          applicationId: request.publicId,
-          prior: saved.prior,
-        });
-      }
-    }),
-  );
 };
 
 /** Called only after the executing activity has failed or expired. A stale worker that later

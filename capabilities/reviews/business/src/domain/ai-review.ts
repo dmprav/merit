@@ -374,6 +374,8 @@ export const aiReviewAvailabilitySchema = z.enum([
   "provider_unconfigured",
   "withdrawn",
   "demo",
+  "rate_limited",
+  "too_large",
 ]);
 
 export type AiReviewAvailability = z.infer<typeof aiReviewAvailabilitySchema>;

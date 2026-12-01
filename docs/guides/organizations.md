@@ -79,7 +79,8 @@ operator’s original provisioning invitation.
 To check administration without grant access, invite Dana as an administrator
 with **No grant-work access**. Acceptance should open Team and omit grant navigation.
 An administrator can explicitly grant themselves program-manager access through
-**Edit access**. Removing membership preserves work and displays the current
+**Edit access**, and cannot change the owner's or another administrator's grant
+role. Removing membership preserves work and displays the current
 handover limitation; see [Manage a team](../workflows/manage-team.md).
 
 ## Check real Clerk authentication locally

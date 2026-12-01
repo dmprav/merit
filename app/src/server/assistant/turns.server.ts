@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Actor } from "@merit/auth";
 
 import {
+  AssistantRateLimited,
   AssistantTurnConflict,
   change,
   conversationAccess,
@@ -26,7 +27,11 @@ import {
 } from "./state";
 import { advanceTurn, runTurn } from "./worker.server";
 
-export { AssistantTurnConflict, type AssistantRuntimeCatalog } from "./access.server";
+export {
+  AssistantRateLimited,
+  AssistantTurnConflict,
+  type AssistantRuntimeCatalog,
+} from "./access.server";
 
 type Address = [actor: Actor, workspace: string, id: string];
 
@@ -87,11 +92,11 @@ const commands = (deps: TurnDependencies, args: Address) => {
     if (!row) {
       return null;
     }
-    const result = await access.locked("latest", (state, tools, prepare, current) => {
+    const result = await access.locked("latest", (state, tools, prepare, current, scope) => {
       if (current.revision !== row.revision) {
         return conflict();
       }
-      return operation(state, tools, prepare, current);
+      return operation(state, tools, prepare, current, scope);
     });
     return result ? view(result) : null;
   };
@@ -218,9 +223,17 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
       id: string,
       input: { message: string; page?: string },
     ) =>
-      commands(deps, [actor, workspace, id]).update((state, _tools, _prepare, row) => {
+      commands(deps, [actor, workspace, id]).update(async (state, _tools, _prepare, row, scope) => {
         if (pending(row.status) || !input.message.trim()) {
           return conflict();
+        }
+        const { admission } = conversationAccess(deps, actor, workspace, id);
+        if (!scope || (await admission.busy(scope.tx, scope.userId))) {
+          throw new AssistantRateLimited("conversation");
+        }
+        const refusal = await admission.refusal(scope.tx, scope.organizationId);
+        if (refusal === "hourly" || refusal === "daily") {
+          throw new AssistantRateLimited("budget");
         }
         state.steps = 0;
         state.bodyReads = 0;
