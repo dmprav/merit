@@ -60,7 +60,12 @@ const savedAiReview = {
     {
       criterionId: null,
       title: "Whole application",
-      claims: [{ text: "Venue.", citations: [{ source: "title", quote: "Meals", label: null }] }],
+      claims: [
+        {
+          text: "Venue.",
+          citations: [{ source: "title", part: null, quote: "Meals", label: null }],
+        },
+      ],
       gaps: [],
       strengths: [],
       weaknesses: [],

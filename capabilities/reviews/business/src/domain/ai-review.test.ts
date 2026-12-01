@@ -50,7 +50,13 @@ const section = (criterionId: string | null, claim = "venue") => ({
   claims: [
     {
       text: `About the ${claim}`,
-      citations: [{ source: questionId, quote: "The replacement venue has not yet been booked" }],
+      citations: [
+        {
+          source: questionId,
+          part: "response",
+          quote: "The replacement venue has not yet been booked",
+        },
+      ],
     },
   ],
   gaps: [],
@@ -110,12 +116,16 @@ it("accepts verbatim quotes after collapsing whitespace and ignoring case", () =
           {
             text: "The venue is open",
             citations: [
-              { source: questionId, quote: "NO LONGER   available.\n the replacement venue" },
-              { source: "title", quote: "workshop saturdays" },
-              { source: "applicant", quote: "Repair Collective" },
-              { source: "requested", quote: "22000.00 EUR" },
-              { source: "projectPeriod", quote: "april–september 2027" },
-              { source: "submittedOn", quote: "2027-03-02" },
+              {
+                source: questionId,
+                part: "response",
+                quote: "NO LONGER   available.\n the replacement venue",
+              },
+              { source: "title", part: null, quote: "workshop saturdays" },
+              { source: "applicant", part: null, quote: "Saturday Repair Collective" },
+              { source: "requested", part: null, quote: "22000.00 EUR" },
+              { source: "projectPeriod", part: null, quote: "april–september 2027" },
+              { source: "submittedOn", part: null, quote: "2027-03-02" },
             ],
           },
         ],
@@ -131,10 +141,18 @@ it("accepts verbatim quotes after collapsing whitespace and ignoring case", () =
 });
 
 it.each([
-  ["a paraphrase", { source: questionId, quote: "The venue is not booked" }],
-  ["the wrong field", { source: "title", quote: "The replacement venue" }],
-  ["an unknown question", { source: second, quote: "The replacement venue" }],
-  ["the question wording", { source: questionId, quote: "Revised venue" }],
+  ["a paraphrase", { source: questionId, part: "response", quote: "The venue is not booked" }],
+  [
+    "a fabricated answer quote",
+    { source: questionId, part: "response", quote: "private fabricated citation" },
+  ],
+  ["the wrong field", { source: "title", part: null, quote: "The replacement venue" }],
+  ["an unknown question", { source: second, part: "response", quote: "The replacement venue" }],
+  ["a one-character excerpt", { source: questionId, part: "response", quote: "T" }],
+  [
+    "the question text cited as the answer",
+    { source: questionId, part: "response", quote: "Revised venue and funding request" },
+  ],
 ])("rejects the whole review for an unverifiable citation: %s", (_name, citation) => {
   const reply = {
     ...output,
@@ -162,7 +180,10 @@ it.each([
   const reply = {
     ...output,
     criteria: [
-      { ...section(first), claims: [{ text: "Claim", citations: [{ source, quote }] }] },
+      {
+        ...section(first),
+        claims: [{ text: "Claim", citations: [{ source, part: null, quote }] }],
+      },
       section(second),
     ],
   };
@@ -172,6 +193,48 @@ it.each([
   });
 });
 
+it("accepts a quote of the question only when the citation says so", () => {
+  const reply = {
+    ...output,
+    criteria: [
+      {
+        ...section(first),
+        claims: [
+          {
+            text: "The question asks about the venue",
+            citations: [
+              {
+                source: questionId,
+                part: "question",
+                quote: "Revised venue and funding request",
+              },
+            ],
+          },
+        ],
+      },
+      section(second),
+    ],
+  };
+  expect(verifyAiReviewOutput(input, reply)).toMatchObject({ ok: true });
+});
+
+it("rejects a proposed amount above the amount the application requested", () => {
+  expect(
+    verifyAiReviewOutput(input, {
+      ...output,
+      position: "Fund",
+      amount: { minorUnits: "2200001", currency: "EUR" },
+    }),
+  ).toEqual({ ok: false, error: "amount_exceeds_request" });
+  expect(
+    verifyAiReviewOutput(input, {
+      ...output,
+      position: "Fund",
+      amount: { minorUnits: "2200000", currency: "EUR" },
+    }),
+  ).toMatchObject({ ok: true });
+});
+
 it("cannot cite a requested amount the application does not state", () => {
   const unstated = aiReviewInput({ ...material, requested: null }, criteria);
   const reply = {
@@ -179,7 +242,7 @@ it("cannot cite a requested amount the application does not state", () => {
     criteria: [
       {
         ...section(first),
-        claims: [{ text: "Claim", citations: [{ source: "requested", quote: "EUR" }] }],
+        claims: [{ text: "Claim", citations: [{ source: "requested", part: null, quote: "EUR" }] }],
       },
       section(second),
     ],
@@ -285,7 +348,7 @@ it.each([
           claims: [
             {
               text: `Venue${nul}`,
-              citations: [{ source: questionId, quote: "The replacement venue" }],
+              citations: [{ source: questionId, part: "response", quote: "The replacement venue" }],
             },
           ],
         },
@@ -302,7 +365,9 @@ it.each([
           claims: [
             {
               text: "Venue",
-              citations: [{ source: questionId, quote: `The replacement venue${nul}` }],
+              citations: [
+                { source: questionId, part: "response", quote: `The replacement venue${nul}` },
+              ],
             },
           ],
         },
@@ -335,7 +400,9 @@ it("bounds list items, claims, citations and quotes", () => {
   expect(overlong({ claims: [{ text: "Claim", citations: [] }] })).toBe(false);
   expect(
     overlong({
-      claims: [{ text: "Claim", citations: [{ source: "title", quote: "q".repeat(501) }] }],
+      claims: [
+        { text: "Claim", citations: [{ source: "title", part: null, quote: "q".repeat(501) }] },
+      ],
     }),
   ).toBe(false);
   expect(overlong({ gaps: Array.from({ length: 20 }, () => "Gap") })).toBe(true);
@@ -344,7 +411,11 @@ it("bounds list items, claims, citations and quotes", () => {
 describe("whole-review caps", () => {
   const claimWith = (citations: number) => ({
     text: "Claim",
-    citations: Array.from({ length: citations }, () => ({ source: "title", quote: "Workshop" })),
+    citations: Array.from({ length: citations }, () => ({
+      source: "title",
+      part: null,
+      quote: "Workshop",
+    })),
   });
 
   const sections = (change: object, count = 1) =>
@@ -460,7 +531,12 @@ it("ages an AI review with the same freshness policy as an assessment", () => {
         title: "Community connection",
         claims: section(first).claims.map((claim) => ({
           ...claim,
-          citations: claim.citations.map((citation) => ({ ...citation, label: "Venue" })),
+          citations: claim.citations.map((citation) => ({
+            source: citation.source,
+            quote: citation.quote,
+            part: "response",
+            label: "Venue",
+          })),
         })),
       },
     ],

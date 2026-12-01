@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { AssistantCatalog } from "@merit/mcp/assistant";
 
 import { change, type AssistantRuntimeCatalog } from "./access.server";
+import { pushGroups, recoverablePreview } from "./approval.server";
 import { observationTool, readObservation } from "./observation.server";
 import type { AssistantDecision } from "./openai.server";
+import { noteRead, readGate, readLimitReceipt, readPreview } from "./scope.server";
 import {
   newAction,
   recordAnswer,
@@ -57,7 +59,34 @@ const prepareCall = async (
     return;
   }
   if (!tool.write) {
+    const gate = readGate(state, call.name, call.input);
+    if (gate === "limit") {
+      recordReceipt(state, call.name, call.input, readLimitReceipt(), call.id);
+      return;
+    }
+    if (gate === "approve") {
+      const preview = readPreview(call.name, call.input);
+      actions.push(newAction(preview, call.id));
+      recordReceipt(
+        state,
+        call.name,
+        call.input,
+        {
+          result: {
+            status: "ok",
+            phase: "preview",
+            approvalRequired: true,
+            effects: preview.effects,
+          },
+          dependencies: [],
+          citations: [],
+        },
+        call.id,
+      );
+      return;
+    }
     const receipt = await catalog.read(call.name, call.input);
+    noteRead(state, call.name, call.input, receipt.result);
     recordReceipt(state, call.name, call.input, receipt, call.id);
     return;
   }
@@ -129,7 +158,7 @@ export const prepareDeferred = async (
     state.deferred = state.deferred.filter((item) => item.id !== call.id);
   }
   if (actions.length) {
-    state.groups.push({ id: randomUUID(), actions });
+    pushGroups(state, actions);
   }
   return change(state, progress(state));
 };
@@ -188,7 +217,7 @@ const prepareBatch = async (
     }
   }
   if (actions.length) {
-    state.groups.push({ id: randomUUID(), actions });
+    pushGroups(state, actions);
   }
   return change(state, progress(state));
 };
@@ -287,9 +316,23 @@ export const applyReceipt = async (
     action.status = "succeeded";
   } else {
     action.status = "failed";
-    action.retry = receipt.retry ?? action.preview;
+    action.retry = recoverablePreview(name, receipt.retry ?? action.preview);
   }
   return disposition(state, group);
+};
+
+const approvedRead = async (
+  state: ConversationState,
+  catalog: AssistantRuntimeCatalog,
+  name: string,
+  input: Record<string, unknown>,
+) => {
+  if (readGate(state, name, input) === "limit") {
+    return readLimitReceipt();
+  }
+  const read = await catalog.read(name, input);
+  noteRead(state, name, input, read.result);
+  return read;
 };
 
 export const executeNext = async (state: ConversationState, catalog: AssistantRuntimeCatalog) => {
@@ -297,7 +340,13 @@ export const executeNext = async (state: ConversationState, catalog: AssistantRu
   if (!next || next.action.status !== "approved") {
     throw new Error("No approved assistant action.");
   }
-  const receipt = await catalog.execute(next.action.preview);
+  const { name, input } = next.action.preview;
+  const tools = await catalog.list();
+  const tool = tools.find((item) => item.name === name);
+  const receipt =
+    tool && !tool.write
+      ? await approvedRead(state, catalog, name, input)
+      : await catalog.execute(next.action.preview);
   return applyReceipt(state, catalog, next.group, next.action, receipt);
 };
 
@@ -315,7 +364,7 @@ export const failNext = (state: ConversationState) => {
     citations: [],
   });
   if (!action.delivery) {
-    action.retry = action.preview;
+    action.retry = recoverablePreview(action.preview.name, action.preview);
   }
   return disposition(state, group);
 };

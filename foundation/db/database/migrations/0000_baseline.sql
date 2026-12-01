@@ -575,12 +575,20 @@ CREATE TABLE "ai_review_citations" (
 	"ordinal" integer NOT NULL,
 	"source" text NOT NULL,
 	"quote" text NOT NULL,
+	"part" text,
 	CONSTRAINT "ai_review_citations_organization_id_ai_review_id_section_ordinal_item_ordinal_ordinal_pk" PRIMARY KEY("organization_id","ai_review_id","section_ordinal","item_ordinal","ordinal"),
 	CONSTRAINT "ai_review_citations_kind_check" CHECK ("ai_review_citations"."kind" IN ('claim')),
 	CONSTRAINT "ai_review_citations_ordinal_check" CHECK ("ai_review_citations"."ordinal" >= 0),
 	CONSTRAINT "ai_review_citations_source_check" CHECK (length(btrim("ai_review_citations"."source")) > 0),
 	CONSTRAINT "ai_review_citations_quote_check" CHECK (length(btrim("ai_review_citations"."quote")) > 0),
-	CONSTRAINT "ai_review_citations_quote_length_check" CHECK (length("ai_review_citations"."quote") <= 500)
+	CONSTRAINT "ai_review_citations_quote_length_check" CHECK (length("ai_review_citations"."quote") <= 500),
+	CONSTRAINT "ai_review_citations_part_check" CHECK ((
+        "ai_review_citations"."source" in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
+        and "ai_review_citations"."part" is null
+      ) or (
+        "ai_review_citations"."source" not in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
+        and ("ai_review_citations"."part" is null or "ai_review_citations"."part" in ('question', 'response'))
+      ))
 );
 --> statement-breakpoint
 CREATE TABLE "ai_review_items" (
@@ -1655,7 +1663,7 @@ CREATE TABLE "ai_provider_attempts" (
 	"returned_model" text,
 	CONSTRAINT "ai_provider_attempts_feature_check" CHECK ("ai_provider_attempts"."feature" IN ('assistant', 'ai_review')),
 	CONSTRAINT "ai_provider_attempts_provider_check" CHECK ("ai_provider_attempts"."provider" IN ('openai')),
-	CONSTRAINT "ai_provider_attempts_outcome_check" CHECK ("ai_provider_attempts"."outcome" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'not_sent')),
+	CONSTRAINT "ai_provider_attempts_outcome_check" CHECK ("ai_provider_attempts"."outcome" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'amount_exceeds_request', 'not_sent')),
 	CONSTRAINT "ai_provider_attempts_origin_check" CHECK (("ai_provider_attempts"."feature" = 'assistant' AND "ai_provider_attempts"."conversation_id" IS NOT NULL AND "ai_provider_attempts"."turn_number" IS NOT NULL AND "ai_provider_attempts"."turn_number" > 0 AND "ai_provider_attempts"."run_id" IS NULL)
         OR ("ai_provider_attempts"."feature" = 'ai_review' AND "ai_provider_attempts"."run_id" IS NOT NULL AND "ai_provider_attempts"."conversation_id" IS NULL AND "ai_provider_attempts"."turn_number" IS NULL)),
 	CONSTRAINT "ai_provider_attempts_settlement_check" CHECK (("ai_provider_attempts"."outcome" IS NULL AND "ai_provider_attempts"."completed_at" IS NULL AND "ai_provider_attempts"."elapsed_ms" IS NULL

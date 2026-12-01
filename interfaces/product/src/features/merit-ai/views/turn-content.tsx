@@ -58,8 +58,9 @@ const decisionOf = (part: Extract<MeritAiPart, { type: "tool-call" }>): Proposal
   return part.approval.approved ? "approved" : "declined";
 };
 
+/** Position stays put while a streamed paragraph grows. Keying the text would replace the element. */
 const Paragraphs = ({ text }: { text: string }) =>
-  text.split("\n\n").map((paragraph) => <p key={paragraph}>{paragraph}</p>);
+  text.split("\n\n").map((paragraph, index) => <p key={index}>{paragraph}</p>);
 
 const PartView = ({ part, actions }: { part: MeritAiPart; actions: TurnActions }) => {
   switch (part.type) {

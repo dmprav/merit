@@ -2775,7 +2775,7 @@
         },
         "ai_provider_attempts_outcome_check": {
           "name": "ai_provider_attempts_outcome_check",
-          "value": "\"ai_provider_attempts\".\"outcome\" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'not_sent')"
+          "value": "\"ai_provider_attempts\".\"outcome\" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'amount_exceeds_request', 'not_sent')"
         },
         "ai_provider_attempts_origin_check": {
           "name": "ai_provider_attempts_origin_check",
@@ -3952,6 +3952,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "part": {
+          "name": "part",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -4046,6 +4052,10 @@
         "ai_review_citations_quote_length_check": {
           "name": "ai_review_citations_quote_length_check",
           "value": "length(\"ai_review_citations\".\"quote\") <= 500"
+        },
+        "ai_review_citations_part_check": {
+          "name": "ai_review_citations_part_check",
+          "value": "(\n        \"ai_review_citations\".\"source\" in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')\n        and \"ai_review_citations\".\"part\" is null\n      ) or (\n        \"ai_review_citations\".\"source\" not in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')\n        and (\"ai_review_citations\".\"part\" is null or \"ai_review_citations\".\"part\" in ('question', 'response'))\n      )"
         }
       },
       "isRLSEnabled": false
