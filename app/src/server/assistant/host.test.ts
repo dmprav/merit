@@ -14,7 +14,7 @@ const host = (apiKey: string) => {
       invitationOrigin: "https://merit.test",
       startReviewerMessage: async () => true,
       startOrganizationInvitation: async () => true,
-      cancelConversation: async () => {},
+      notifyConversationStopped: async () => {},
       wakeConversation,
     },
     { apiKey, model: "scripted" },

@@ -528,8 +528,7 @@ it("discards a model response arriving after Stop, and aborts the request when t
   const running = ctx.turns.advance(...address, cancellation.signal);
   await started;
   await ctx.turns.stop(...address);
-  // Stop runs in the web process, which holds no model request. The conversation's workflow
-  // cancels the worker's activity instead, and its cancellation signal aborts the request.
+  // Activity cancellation also reaches the request before its next durable claim check.
   expect(ctx.model.mock.calls[0]?.[3]?.aborted).toBe(false);
   cancellation.abort();
   expect(ctx.model.mock.calls[0]?.[3]?.aborted).toBe(true);

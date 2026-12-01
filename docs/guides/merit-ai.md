@@ -25,14 +25,17 @@ wake lost between commit and Temporal is recovered on the next reconciliation sw
 hourly by default and wakes every running conversation. The worker reads `OPENAI_API_KEY` and
 `MERIT_AI_MODEL` like the server; with no model configured nothing runs. A worker that stops
 mid-turn leaves the turn running in PostgreSQL, and another worker resumes it once the stopped
-step's lease expires. Closing a request or browser tab never stops a turn; `stop` does. `stop`,
-`delete`, and withdrawn workspace consent also signal the conversation's workflow, which cancels
-the step in flight: the turn activity heartbeats several times per heartbeat timeout, receives the cancellation
-with the next heartbeat, and aborts the model request, so a stopped turn stops spending tokens
-and frees its slot within about ten seconds instead of at the provider timeout.
-During a model request the worker also checks the owner's active attempt and workspace consent
-every three seconds. Permission loss aborts the request even when nobody reopens the chat.
+step's lease expires. Closing a request or browser tab never stops a turn; `stop` does.
+During a model request the worker checks its exact attempt, the owner's permissions and
+workspace consent every three seconds. Stop, deletion, consent withdrawal or permission loss
+invalidates that claim and aborts the request even when nobody reopens the chat.
+Stop, deletion and consent withdrawal also wake an existing workflow to read the committed state.
+A delayed wake leaves a later turn's authorized request running.
 A check that fails or takes longer than one interval also aborts the request.
+
+When upgrading separate worker and web deployments, finish rolling out workers that check the
+active attempt before deploying web servers that send wake signals for Stop. The updated workers
+also accept the previous web server's `cancelTurn` notification.
 
 An approved reviewer invitation uses the same `reviewer-message:<id>` workflow as the manager's
 own invitation. The conversation action stays `delivering`, and each step only asks where the

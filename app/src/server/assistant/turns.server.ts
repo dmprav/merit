@@ -190,8 +190,6 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
       const row = await conversationAccess(deps, actor, workspace, id).read();
       return row ? savedEvidence(conversationState.parse(row.state), key) : null;
     },
-    // The model request runs in the worker. Delete cannot abort it from here: the host signals
-    // the conversation's workflow, which cancels the step.
     remove: (...args: Address) => conversationAccess(deps, ...args).remove(stopCurrent),
     run: (...args: Address) => runTurn(executionAccess(...args), deps.model),
     /** One step; `cancellation` is the worker activity's signal, which aborts the model request. */

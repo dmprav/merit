@@ -58,7 +58,7 @@ const {
   stopReviewWork,
   startOrganizationInvitation,
   wakeAssistantConversation,
-  cancelAssistantTurn,
+  notifyAssistantConversationStopped,
 } = createBackgroundWork({
   taskQueue: queues.taskQueue,
   turnTaskQueue: queues.turnTaskQueue,
@@ -86,7 +86,7 @@ const assistant = createAssistantHost(
     stopReviewWork,
     startOrganizationInvitation,
     wakeConversation: wakeAssistantConversation,
-    cancelConversation: cancelAssistantTurn,
+    notifyConversationStopped: notifyAssistantConversationStopped,
     invitationOrigin: origin,
     aiReviewProvider,
   },
