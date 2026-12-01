@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import {
   recordReceipt,
   type Action,
@@ -115,7 +113,7 @@ export const deliverNext = async (access: Access, row: Stored) => {
       (await record(access, existing.id, await ask(access, next.action.delivery))) === "recorded"
     );
   }
-  const id = randomUUID();
+  const id = crypto.randomUUID();
   const claimed = await access.locked(row, (state) => {
     const pending = nextAction(state);
     if (!pending?.action.delivery || pending.action.status !== "delivering") {

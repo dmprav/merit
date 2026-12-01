@@ -29,20 +29,22 @@ const deliveryTicket = z.object({
 
 export type DeliveryTicket = z.infer<typeof deliveryTicket>;
 
+export const actionStatuses = [
+  "waiting",
+  "approved",
+  "delivering",
+  "reviewing",
+  "succeeded",
+  "failed",
+  "stale",
+  "declined",
+  "stopped",
+] as const;
+
 const action = z.object({
   id: z.string(),
   preview: assistantPreviewSchema,
-  status: z.enum([
-    "waiting",
-    "approved",
-    "delivering",
-    "reviewing",
-    "succeeded",
-    "failed",
-    "stale",
-    "declined",
-    "stopped",
-  ]),
+  status: z.enum(actionStatuses),
   result: fields.optional(),
   retry: assistantPreviewSchema.optional(),
   delivery: deliveryTicket.optional(),

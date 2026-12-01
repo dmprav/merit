@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import { reportError } from "@merit/telemetry/errors";
 
@@ -144,7 +142,7 @@ const runModel = async (
   model: AssistantModel,
   cancellation?: AbortSignal,
 ) => {
-  const id = randomUUID();
+  const id = crypto.randomUUID();
   const held: { admissionId?: string; attempt?: ProviderAttempt } = {};
   let request: ReturnType<typeof watchModelRequest> | undefined;
   let reply: ReturnType<typeof accountForReply> | undefined;

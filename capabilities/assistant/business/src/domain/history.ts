@@ -1,6 +1,7 @@
 import type { Message } from "./state";
 
 const encoder = new TextEncoder();
+
 const encodedSize = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
 
 const compact = (item: Extract<Message, { role: "tool" }>, observation: number) => ({

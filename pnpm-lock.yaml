@@ -556,6 +556,12 @@ importers:
       '@merit/applications':
         specifier: workspace:*
         version: link:../capabilities/applications/business
+      '@merit/assistant':
+        specifier: workspace:*
+        version: link:../capabilities/assistant/business
+      '@merit/assistant-ai':
+        specifier: workspace:*
+        version: link:../capabilities/assistant/ai
       '@merit/audit':
         specifier: workspace:*
         version: link:../capabilities/audit/business
@@ -925,6 +931,71 @@ importers:
         specifier: 'catalog:'
         version: 1.5.1(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(@vitest/browser-playwright@5.1.0)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.64.1)(terser@5.51.4)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
 
+  capabilities/assistant/ai:
+    dependencies:
+      '@merit/assistant':
+        specifier: workspace:*
+        version: link:../business
+      '@merit/auth':
+        specifier: workspace:*
+        version: link:../../../foundation/auth
+      '@merit/crypto':
+        specifier: workspace:*
+        version: link:../../../foundation/crypto
+      '@merit/grantmaking-ai':
+        specifier: workspace:*
+        version: link:../../grantmaking/ai
+      '@merit/organizations-ai':
+        specifier: workspace:*
+        version: link:../../organizations/ai
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@merit/reviews':
+        specifier: workspace:*
+        version: link:../../reviews/business
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.5.1(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(@vitest/browser-playwright@5.1.0)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.64.1)(terser@5.51.4)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
+
+  capabilities/assistant/business:
+    dependencies:
+      '@merit/auth':
+        specifier: workspace:*
+        version: link:../../../foundation/auth
+      '@merit/db':
+        specifier: workspace:*
+        version: link:../../../foundation/db
+      '@merit/organizations':
+        specifier: workspace:*
+        version: link:../../organizations/business
+      '@merit/telemetry':
+        specifier: workspace:*
+        version: link:../../../foundation/telemetry
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.5.1(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(@vitest/browser-playwright@5.1.0)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.64.1)(terser@5.51.4)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
+
   capabilities/audit/business:
     dependencies:
       '@merit/auth':
@@ -1258,15 +1329,51 @@ importers:
       '@merit/ai':
         specifier: workspace:*
         version: link:../../../foundation/ai
+      '@merit/applications':
+        specifier: workspace:*
+        version: link:../../applications/business
+      '@merit/applications-ai':
+        specifier: workspace:*
+        version: link:../../applications/ai
       '@merit/auth':
         specifier: workspace:*
         version: link:../../../foundation/auth
+      '@merit/contacts-ai':
+        specifier: workspace:*
+        version: link:../../contacts/ai
+      '@merit/decisions':
+        specifier: workspace:*
+        version: link:../../decisions/business
+      '@merit/decisions-ai':
+        specifier: workspace:*
+        version: link:../../decisions/ai
       '@merit/grantmaking':
         specifier: workspace:*
         version: link:../business
       '@merit/money':
         specifier: workspace:*
         version: link:../../../foundation/money
+      '@merit/organizations-ai':
+        specifier: workspace:*
+        version: link:../../organizations/ai
+      '@merit/recommendations':
+        specifier: workspace:*
+        version: link:../../recommendations/business
+      '@merit/recommendations-ai':
+        specifier: workspace:*
+        version: link:../../recommendations/ai
+      '@merit/reviews':
+        specifier: workspace:*
+        version: link:../../reviews/business
+      '@merit/reviews-ai':
+        specifier: workspace:*
+        version: link:../../reviews/ai
+      '@merit/rounds':
+        specifier: workspace:*
+        version: link:../../rounds/business
+      '@merit/rounds-ai':
+        specifier: workspace:*
+        version: link:../../rounds/ai
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -2853,48 +2960,18 @@ importers:
       '@merit/ai':
         specifier: workspace:*
         version: link:../../foundation/ai
-      '@merit/applications':
-        specifier: workspace:*
-        version: link:../../capabilities/applications/business
-      '@merit/applications-ai':
-        specifier: workspace:*
-        version: link:../../capabilities/applications/ai
       '@merit/auth':
         specifier: workspace:*
         version: link:../../foundation/auth
-      '@merit/contacts-ai':
-        specifier: workspace:*
-        version: link:../../capabilities/contacts/ai
-      '@merit/decisions':
-        specifier: workspace:*
-        version: link:../../capabilities/decisions/business
-      '@merit/decisions-ai':
-        specifier: workspace:*
-        version: link:../../capabilities/decisions/ai
       '@merit/grantmaking-ai':
         specifier: workspace:*
         version: link:../../capabilities/grantmaking/ai
       '@merit/organizations-ai':
         specifier: workspace:*
         version: link:../../capabilities/organizations/ai
-      '@merit/recommendations':
-        specifier: workspace:*
-        version: link:../../capabilities/recommendations/business
-      '@merit/recommendations-ai':
-        specifier: workspace:*
-        version: link:../../capabilities/recommendations/ai
-      '@merit/reviews':
-        specifier: workspace:*
-        version: link:../../capabilities/reviews/business
       '@merit/reviews-ai':
         specifier: workspace:*
         version: link:../../capabilities/reviews/ai
-      '@merit/rounds':
-        specifier: workspace:*
-        version: link:../../capabilities/rounds/business
-      '@merit/rounds-ai':
-        specifier: workspace:*
-        version: link:../../capabilities/rounds/ai
       '@modelcontextprotocol/server':
         specifier: 'catalog:'
         version: 2.4.0
@@ -2905,6 +2982,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@merit/rounds':
+        specifier: workspace:*
+        version: link:../../capabilities/rounds/business
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4

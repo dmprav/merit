@@ -80,14 +80,9 @@ commands and queries cannot call it. Demo seeds and removal callbacks execute
 inside the lifecycle transaction so capability content and workspace records
 commit or roll back together.
 
-`@merit/organizations/server/assistant` owns administrator opt-in and storage
-for a member’s private conversations. The assistant runtime owns the contents
-of each checkpoint and checks the permissions needed to disclose those contents.
-Storage rechecks workspace membership, its original identity, and conversation
-ownership. A locked callback rechecks consent and commits the checkpoint with
-the business operation. A competing or stale revision cannot execute that
-callback. The worker discovers conversation addresses for active turns, stopped reviews,
-and unsettled deliveries through a bounded database function. A delivery can
-still need a receipt after a later turn completes. The worker opens each
-conversation under its owner’s current scope.
-Workspace deletion cascades to conversations and consent.
+Organizations owns the workspace's Merit AI opt-in and provider admission budget.
+The [Assistant capability](../../assistant/business/README.md) uses the consent
+and membership integration under the workspace lock. Withdrawing consent stops
+running conversations and cancels outstanding review runs in the administrator's
+transaction. The host receives their identifiers so it can wake the affected
+workers after commit.

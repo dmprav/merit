@@ -40,7 +40,9 @@ it("retains a recent delivery beyond the history window, skips an oversized mess
     entries: state.messages,
     shortened: false,
   });
-  for (let i = 0; i < 130; i++) state.messages.push({ role: "user", text: String(i) });
+  for (let i = 0; i < 130; i++) {
+    state.messages.push({ role: "user", text: String(i) });
+  }
   state.messages.push({ role: "assistant", text: "a".repeat(160 * 1024), citations: [] });
   const history = selectModelHistory(state.messages, (item) => [item]);
   expect(history.shortened).toBe(true);

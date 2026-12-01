@@ -22,7 +22,8 @@ import {
 } from "@merit/db/schema";
 import { organizations } from "@merit/organizations/schema";
 
-import type { Action, ConversationState } from "../../domain/state";
+import { actionStatuses, type Action, type ConversationState } from "../../domain/state";
+import { workspaceDependencyKinds } from "../../domain/tools";
 
 const assistantStatuses = [
   "idle",
@@ -93,7 +94,7 @@ const conversationId = () =>
     .notNull()
     .references(() => assistantConversations.id, { onDelete: "cascade" });
 
-const dependencyKinds = ["membership", "grants", "reviewer", "team", "assignment"] as const;
+const dependencyKinds = [...workspaceDependencyKinds, "assignment"] as const;
 
 export const assistantDependencies = pgTable(
   "assistant_dependencies",
@@ -119,18 +120,6 @@ export const assistantDependencies = pgTable(
       .where(sql`${table.assignmentId} IS NOT NULL`),
   ],
 );
-
-const actionStatuses = [
-  "waiting",
-  "approved",
-  "delivering",
-  "reviewing",
-  "succeeded",
-  "failed",
-  "stale",
-  "declined",
-  "stopped",
-] as const satisfies readonly Action["status"][];
 
 export const assistantActions = pgTable(
   "assistant_actions",

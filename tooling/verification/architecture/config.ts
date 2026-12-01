@@ -51,7 +51,7 @@ const businessRoles: Record<string, [pattern: string, allowed: string]> = {
     "{domain,command-persistence,query-persistence,shared-persistence}",
   ],
   reading: ["server/read.ts", "{domain,queries,query-persistence,shared-persistence}"],
-  assistant: ["server/assistant.ts", "{domain,command-persistence,shared-persistence}"],
+  "ai-consent": ["server/ai-consent.ts", "{domain,command-persistence,shared-persistence}"],
   delivery: ["server/delivery.ts", "{api,commands}"],
   demo: ["server/demo.ts", "{domain,examples,command-persistence,shared-persistence}"],
   examples: ["examples/**", "{domain,api,examples}"],
@@ -86,6 +86,7 @@ const capabilityGroups = [
   ["applications"],
   ["reviews", "recommendations", "decisions"],
   ["grantmaking"],
+  ["assistant"],
 ];
 
 const directionRules = capabilityGroups.flatMap((group, index) =>
@@ -228,12 +229,33 @@ const serverImports: DependenciesPolicy[] = [
     business("organizations", "command-persistence"),
   ),
   permitServer(
-    { file: { path: "app/src/server/assistant/{host,access}.server.ts" } },
-    "@merit/organizations/server/assistant",
-    business("organizations", "assistant"),
+    { file: { path: "app/src/server/assistant/host.server.ts" } },
+    "@merit/assistant/server",
+    business("assistant", "assembly"),
   ),
   permitServer(
-    { file: { path: "app/src/server/assistant/{access,turns}.server.ts" } },
+    { file: { path: "app/src/worker/assistant-activities.ts" } },
+    "@merit/assistant/server",
+    business("assistant", "assembly"),
+    "type",
+  ),
+  permitServer(
+    { file: { path: "app/src/server/assistant/host.server.ts" } },
+    "@merit/assistant/server/store",
+    business("assistant", "command-persistence"),
+  ),
+  permitServer(
+    business("assistant", "{command-persistence,shared-persistence}"),
+    "@merit/organizations/server/ai-consent",
+    business("organizations", "ai-consent"),
+  ),
+  permitServer(
+    business("assistant", "command-persistence"),
+    "@merit/organizations/transactions",
+    business("organizations", "shared-persistence"),
+  ),
+  permitServer(
+    business("assistant", "{commands,command-persistence}"),
     "@merit/organizations/provider-admission",
     business("organizations", "shared-persistence"),
   ),

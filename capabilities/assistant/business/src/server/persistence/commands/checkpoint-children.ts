@@ -10,6 +10,26 @@ const batchSize = 500;
 
 type ChildState = Pick<ConversationState, "groups" | "dependencies">;
 
+const writeDependencies = async (
+  tx: Transaction,
+  conversationId: string,
+  dependencies: ConversationState["dependencies"],
+  previous: ConversationState["dependencies"] | undefined,
+) => {
+  if (previous && JSON.stringify(previous) === JSON.stringify(dependencies)) {
+    return;
+  }
+  if (previous?.length) {
+    await tx
+      .delete(assistantDependencies)
+      .where(eq(assistantDependencies.conversationId, conversationId));
+  }
+  const rows = dependencies.map((dep, position) => ({ ...dep, position, conversationId }));
+  for (let offset = 0; offset < rows.length; offset += batchSize) {
+    await tx.insert(assistantDependencies).values(rows.slice(offset, offset + batchSize));
+  }
+};
+
 export const writeCheckpointChildren = async (
   tx: Transaction,
   conversationId: string,
@@ -17,17 +37,7 @@ export const writeCheckpointChildren = async (
   previous?: ChildState,
   materializeStop = false,
 ) => {
-  if (!previous || JSON.stringify(previous.dependencies) !== JSON.stringify(state.dependencies)) {
-    if (previous?.dependencies.length) {
-      await tx
-        .delete(assistantDependencies)
-        .where(eq(assistantDependencies.conversationId, conversationId));
-    }
-    const deps = state.dependencies.map((dep, position) => ({ ...dep, position, conversationId }));
-    for (let offset = 0; offset < deps.length; offset += batchSize) {
-      await tx.insert(assistantDependencies).values(deps.slice(offset, offset + batchSize));
-    }
-  }
+  await writeDependencies(tx, conversationId, state.dependencies, previous?.dependencies);
 
   for (
     let groupPosition = 0;

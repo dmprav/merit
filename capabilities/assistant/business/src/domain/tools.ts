@@ -2,8 +2,10 @@ import { z } from "zod";
 
 export const recordSchema = z.record(z.string(), z.unknown());
 
+export const workspaceDependencyKinds = ["membership", "grants", "reviewer", "team"] as const;
+
 export const assistantDependencySchema = z.union([
-  z.strictObject({ kind: z.enum(["membership", "grants", "team", "reviewer"]) }),
+  z.strictObject({ kind: z.enum(workspaceDependencyKinds) }),
   z.strictObject({
     kind: z.literal("assignment"),
     assignmentId: z.uuid(),

@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type { Actor } from "@merit/auth";
 
 import { seedIds } from "../../domain/scope";
@@ -118,7 +116,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
         if (row.status === "stopped") {
           // Stop ended assistant work: only resend the email. A fresh attempt lets the stopped
           // conversation record this send's outcome without resuming the action.
-          leaveUnconfirmed(action, { id: randomUUID() });
+          leaveUnconfirmed(action, { id: crypto.randomUUID() });
           return change(state, "stopped");
         }
         action.status = "delivering";
@@ -137,7 +135,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
       }
       // Supersede this retry opportunity so an earlier action cannot be retried twice.
       delete action.retry;
-      state.groups.push({ id: randomUUID(), actions: [newAction(fresh.preview)] });
+      state.groups.push({ id: crypto.randomUUID(), actions: [newAction(fresh.preview)] });
       return change(state, "awaiting_approval");
     });
 

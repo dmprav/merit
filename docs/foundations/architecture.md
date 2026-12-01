@@ -195,6 +195,12 @@ through capability web packages. The app supplies the public access-request
 transport through router context. The architecture guide lists the
 [enforced dependency directions](../guides/architecture-checks.md#what-the-checks-protect).
 
+[Assistant](../../capabilities/assistant/business/README.md) owns private conversations,
+approval of named actions, evidence and recovery. Organizations owns workspace
+consent and provider admission. Reviews owns the AI review run and its saved
+judgment. The application supplies the actor-bound tool catalog, provider
+transport and workflow notifications to the conversation operations.
+
 Within a business package, domain rules evaluate explicit inputs. Authorized
 operations supply current facts and own transactions. Persistence keeps queries,
 locks, and writes private. Browser-safe contracts let web and MCP callers use

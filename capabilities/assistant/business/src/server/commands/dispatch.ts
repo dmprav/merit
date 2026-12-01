@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type { AssistantDecision } from "../../api/model";
 import { pushGroups, recoverablePreview } from "../../domain/approval";
 import { observationTool, readObservation } from "../../domain/observation";
@@ -172,7 +170,7 @@ const prepareBatch = async (
     return change(state, "running");
   }
   const tools = state.partialFailure ? [] : await catalog.list();
-  const ids = calls.map(() => randomUUID());
+  const ids = calls.map(() => crypto.randomUUID());
   const actions: Action[] = [];
   for (const [index, call] of calls.entries()) {
     const id = ids[index];
@@ -276,7 +274,7 @@ const replaceStaleAction = async (
   recordReceipt(state, name, input, fresh);
   if (fresh.preview) {
     const replacement = newAction(fresh.preview);
-    state.groups.push({ id: randomUUID(), actions: [replacement] });
+    state.groups.push({ id: crypto.randomUUID(), actions: [replacement] });
     for (const pending of state.deferred) {
       pending.after = pending.after.map((id) => (id === action.id ? replacement.id : id));
     }
