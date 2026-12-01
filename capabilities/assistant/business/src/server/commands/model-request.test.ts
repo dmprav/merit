@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { watchModelRequest } from "./model-request.server";
+import { watchModelRequest } from "./model-request";
 
 it("aborts if a database check stalls without starting overlapping checks", async () => {
   vi.useFakeTimers();

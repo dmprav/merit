@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
-
-import { isBodyRead } from "./scope.server";
+import { isBodyRead } from "./scope";
 import type { Action, ConversationState } from "./state";
 
 /**
@@ -33,7 +31,6 @@ const readBatchCap = 32;
 
 /** One tool name per group, in the order the tools were first requested, capped by blast radius. */
 export const groupActions = (actions: Action[]): Action[][] => {
-  const order: string[] = [];
   const buckets = new Map<string, Action[]>();
   for (const action of actions) {
     const name = action.preview.name;
@@ -41,13 +38,11 @@ export const groupActions = (actions: Action[]): Action[][] => {
     if (bucket) {
       bucket.push(action);
     } else {
-      order.push(name);
       buckets.set(name, [action]);
     }
   }
   const groups: Action[][] = [];
-  for (const name of order) {
-    const bucket = buckets.get(name) ?? [];
+  for (const [name, bucket] of buckets) {
     const cap = soloApprovalTools.has(name) ? 1 : isBodyRead(name) ? readBatchCap : writeBatchCap;
     for (let index = 0; index < bucket.length; index += cap) {
       groups.push(bucket.slice(index, index + cap));
@@ -58,6 +53,6 @@ export const groupActions = (actions: Action[]): Action[][] => {
 
 export const pushGroups = (state: ConversationState, actions: Action[]) => {
   for (const grouped of groupActions(actions)) {
-    state.groups.push({ id: randomUUID(), actions: grouped });
+    state.groups.push({ id: crypto.randomUUID(), actions: grouped });
   }
 };

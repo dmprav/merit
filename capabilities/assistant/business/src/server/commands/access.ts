@@ -1,6 +1,5 @@
 import type { Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
-import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "@merit/mcp/assistant";
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import {
   admitProviderCall,
@@ -8,16 +7,16 @@ import {
   finishProviderCall,
   providerAdmissionRefusal,
 } from "@merit/organizations/provider-admission";
-import type { createAssistantStore } from "@merit/organizations/server/assistant";
 
-import type { AssistantModel } from "./openai.server";
+import type { AssistantModel } from "../../api/model";
 import {
-  conversationState,
   publicState,
   recordReceipt,
   type ConversationState,
   type DeliveryTicket,
-} from "./state";
+} from "../../domain/state";
+import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "../../domain/tools";
+import type { createAssistantStore } from "../persistence/commands/store";
 
 export type AssistantRuntimeCatalog = Omit<AssistantCatalog, "execute"> & {
   execute: (
@@ -111,7 +110,7 @@ export class AssistantTurnConflict extends Error {
 
 export const view = ({ state, ...row }: Stored) => ({
   ...row,
-  ...publicState(conversationState.parse(state)),
+  ...publicState(state),
 });
 
 export const change = (state: ConversationState, status: Stored["status"]) => ({ state, status });
@@ -212,7 +211,7 @@ export const conversationAccess = (
     if (!row || row.status === "unavailable") {
       return null;
     }
-    const state = conversationState.parse(row.state);
+    const state = row.state;
     if (await catalog().permits(state.dependencies)) {
       return row;
     }
@@ -226,7 +225,7 @@ export const conversationAccess = (
   ) => {
     const notifications: Array<() => Promise<unknown>> = [];
     const result = await write(async (db, current, organizationId) => {
-      const state = conversationState.parse(current.state);
+      const state = current.state;
       const tools = transactionalCatalog(db, (tx) =>
         catalog(tx, (notify) => notifications.push(notify)),
       );
@@ -266,7 +265,7 @@ export const conversationAccess = (
 
   const read = async () => {
     const row = await readAuthorized();
-    if (row?.status !== "stopped" || !hasReviewingAction(conversationState.parse(row.state))) {
+    if (row?.status !== "stopped" || !hasReviewingAction(row.state)) {
       return row;
     }
     return locked("latest", observeStoppedReviews, "stop");

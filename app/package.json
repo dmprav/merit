@@ -9,6 +9,8 @@
     "@merit/admin": "workspace:*",
     "@merit/analytics": "workspace:*",
     "@merit/applications": "workspace:*",
+    "@merit/assistant": "workspace:*",
+    "@merit/assistant-ai": "workspace:*",
     "@merit/audit": "workspace:*",
     "@merit/auth": "workspace:*",
     "@merit/contacts": "workspace:*",

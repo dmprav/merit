@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import { change, type Access, type AssistantRuntimeCatalog, type Stored } from "./access.server";
-import { disposition, nextAction } from "./dispatch.server";
 import {
-  conversationState,
   recordReceipt,
   type Action,
   type ConversationState,
   type DeliveryTicket,
-} from "./state";
+} from "../../domain/state";
+import { change, type Access, type AssistantRuntimeCatalog, type Stored } from "./access";
+import { disposition, nextAction } from "./dispatch";
 
 type DeliveryOutcome = Awaited<ReturnType<AssistantRuntimeCatalog["deliver"]>>;
 
@@ -96,7 +95,7 @@ const record = async (
  * final. This is all a stopped conversation does, so Stop never leaves the email unaccounted for.
  */
 export const settleStopped = async (access: Access, row: Stored) => {
-  const action = unsettledDelivery(conversationState.parse(row.state));
+  const action = unsettledDelivery(row.state);
   if (!action?.delivery || !action.deliveryAttempt) {
     return "unchanged";
   }
@@ -109,7 +108,7 @@ export const settleStopped = async (access: Access, row: Stored) => {
  * conversation waits for its next wake with the action still delivering. A final status is recorded once.
  */
 export const deliverNext = async (access: Access, row: Stored) => {
-  const next = nextAction(conversationState.parse(row.state));
+  const next = nextAction(row.state);
   const existing = next?.action.deliveryAttempt;
   if (existing && next.action.delivery) {
     return (

@@ -1,4 +1,4 @@
-import type { AssistantPreview } from "@merit/mcp/assistant";
+import type { AssistantPreview } from "./tools";
 
 /**
  * Record-body reads. A list or search of the workspace stays automatic. One of these runs only
@@ -64,12 +64,9 @@ export const seedIds = (message: string, page?: string) => {
   uuidPattern.lastIndex = 0;
   const prose = message.replace(uuidPattern, " ");
   for (const match of prose.matchAll(
-    /(?:^|[^0-9a-hjkmnp-tv-z])([0-9a-hjkmnp-tv-z]{12})(?![0-9a-hjkmnp-tv-z])/gi,
+    /(?<![0-9a-hjkmnp-tv-z])[0-9a-hjkmnp-tv-z]{12}(?![0-9a-hjkmnp-tv-z])/gi,
   )) {
-    const found = match[1];
-    if (found) {
-      add(found);
-    }
+    add(match[0]);
   }
   if (page) {
     for (const segment of page.split(/[/?#]/)) {

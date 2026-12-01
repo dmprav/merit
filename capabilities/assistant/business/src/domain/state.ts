@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { z } from "zod";
 
 import {
@@ -7,7 +5,7 @@ import {
   assistantDependencySchema,
   assistantPreviewSchema,
   type AssistantReceipt,
-} from "@merit/mcp/assistant";
+} from "./tools";
 
 const fields = z.record(z.string(), z.unknown());
 const source = assistantCitationSchema.extend({ key: z.string() });
@@ -98,7 +96,10 @@ export const initialState = (): ConversationState => ({
   steps: 0,
 });
 
-export const newAction = (preview: Action["preview"], id: string = randomUUID()): Action => ({
+export const newAction = (
+  preview: Action["preview"],
+  id: string = crypto.randomUUID(),
+): Action => ({
   id,
   preview,
   status: "waiting",
@@ -198,3 +199,30 @@ export const publicState = (state: ConversationState) => ({
     .map(({ name, result, citations }) => ({ name, status: result.status, citations })),
   error: state.error,
 });
+
+/**
+ * Leave a committed delivery stopped and unconfirmed. Its ticket and attempt stay, so the stopped
+ * conversation records whether the email was sent once it settles.
+ */
+export const leaveUnconfirmed = (
+  action: Action,
+  attempt: NonNullable<Action["deliveryAttempt"]>,
+) => {
+  action.deliveryAttempt = attempt;
+  action.result = { ...action.result, delivery: "unconfirmed" };
+  action.status = "stopped";
+};
+
+export const stopActions = (state: ConversationState) => {
+  delete state.modelAttempt;
+  state.deferred = [];
+  for (const action of state.groups.flatMap((item) => item.actions)) {
+    if (action.status === "delivering" && action.delivery) {
+      // The message is committed and still sends.
+      leaveUnconfirmed(action, action.deliveryAttempt ?? { id: action.id });
+    }
+    if (["approved", "waiting", "delivering"].includes(action.status)) {
+      action.status = "stopped";
+    }
+  }
+};

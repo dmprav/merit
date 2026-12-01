@@ -2,6 +2,16 @@ import { randomUUID } from "node:crypto";
 
 import type { Actor } from "@merit/auth";
 
+import { seedIds } from "../../domain/scope";
+import {
+  initialState,
+  leaveUnconfirmed,
+  stopActions,
+  newAction,
+  recordReceipt,
+  savedEvidence,
+  type ConversationState,
+} from "../../domain/state";
 import {
   AssistantRateLimited,
   AssistantTurnConflict,
@@ -14,24 +24,14 @@ import {
   type Stored,
   type LockedUpdate,
   type TurnDependencies,
-} from "./access.server";
-import { seedIds } from "./scope.server";
-import {
-  conversationState,
-  initialState,
-  newAction,
-  recordReceipt,
-  savedEvidence,
-  type Action,
-  type ConversationState,
-} from "./state";
-import { advanceTurn, runTurn } from "./worker.server";
+} from "./access";
+import { advanceTurn, runTurn } from "./worker";
 
 export {
   AssistantRateLimited,
   AssistantTurnConflict,
   type AssistantRuntimeCatalog,
-} from "./access.server";
+} from "./access";
 
 type Address = [actor: Actor, workspace: string, id: string];
 
@@ -144,31 +144,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
   return { update, decide, retry };
 };
 
-/**
- * Leave a committed delivery stopped and unconfirmed. Its ticket and attempt stay, so the stopped
- * conversation records whether the email was sent once it settles.
- */
-const leaveUnconfirmed = (action: Action, attempt: NonNullable<Action["deliveryAttempt"]>) => {
-  action.deliveryAttempt = attempt;
-  action.result = { ...action.result, delivery: "unconfirmed" };
-  action.status = "stopped";
-};
-
-const stopActions = (state: ConversationState) => {
-  state.deferred = [];
-  for (const action of state.groups.flatMap((item) => item.actions)) {
-    if (action.status === "delivering" && action.delivery) {
-      // The message is committed and still sends.
-      leaveUnconfirmed(action, action.deliveryAttempt ?? { id: randomUUID() });
-    }
-    if (["approved", "waiting", "delivering"].includes(action.status)) {
-      action.status = "stopped";
-    }
-  }
-};
-
 const stopOutstandingActions = async (state: ConversationState, tools: AssistantRuntimeCatalog) => {
-  delete state.modelAttempt;
   await settleReviewActions(state, tools, true);
   stopActions(state);
   return change(state, "stopped");
@@ -210,7 +186,7 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
     open,
     evidence: async (actor: Actor, workspace: string, id: string, key: string) => {
       const row = await conversationAccess(deps, actor, workspace, id).read();
-      return row ? savedEvidence(conversationState.parse(row.state), key) : null;
+      return row ? savedEvidence(row.state, key) : null;
     },
     remove: (...args: Address) => conversationAccess(deps, ...args).remove(stopCurrent),
     run: (...args: Address) => runTurn(executionAccess(...args), deps.model),

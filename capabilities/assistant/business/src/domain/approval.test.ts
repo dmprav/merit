@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
-import { groupActions, soloApprovalTools, writeBatchCap } from "./approval.server";
-import { newAction } from "./state";
+import { groupActions, soloApprovalTools, writeBatchCap } from "./approval";
+import { newAction, initialState, stopActions } from "./state";
 
 const action = (name: string) =>
   newAction({
@@ -31,4 +31,20 @@ it("caps an ordinary batch and keeps each delete alone", () => {
   expect(groupActions(invites).map((group) => group.length)).toEqual([writeBatchCap, 1]);
   const deletes = [action("delete_application"), action("delete_application")];
   expect(groupActions(deletes)).toHaveLength(2);
+});
+
+it("keeps a committed delivery observable under the same identity across consent-stop reads", () => {
+  const invitation = action("invite_reviewer");
+  invitation.delivery = { assignmentId: "A", kind: "invitation", messageId: "M" };
+  invitation.status = "delivering";
+  const state = initialState();
+  state.groups.push({ id: "group", actions: [invitation] });
+  stopActions(state);
+  expect(invitation).toMatchObject({
+    status: "stopped",
+    deliveryAttempt: { id: invitation.id },
+    result: { delivery: "unconfirmed" },
+  });
+  stopActions(state);
+  expect(invitation.deliveryAttempt?.id).toBe(invitation.id);
 });

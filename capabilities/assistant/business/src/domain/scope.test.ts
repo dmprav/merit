@@ -1,6 +1,14 @@
 import { expect, it } from "vite-plus/test";
 
-import { bodyReadLimit, noteRead, readGate, seedIds, type ReadScope } from "./scope.server";
+import {
+  bodyReadLimit,
+  noteRead,
+  readGate,
+  readPreview,
+  readLimitReceipt,
+  seedIds,
+  type ReadScope,
+} from "./scope";
 
 const empty = (): ReadScope => ({ scope: [], bodyReads: 0 });
 
@@ -48,4 +56,32 @@ it("stops automatic record reads at the turn cap", () => {
   state.bodyReads = bodyReadLimit;
   expect(readGate(state, "get_application", { applicationId: "k7m2p9x4n6rt" })).toBe("limit");
   expect(readGate(state, "search_workspace", { query: "harbour" })).toBe("allow");
+});
+
+it("recognizes complete record ids in prose and keeps invalid addresses out of scope", () => {
+  expect(seedIds("Compare k7m2p9x4n6rt and (h7m2p9x4n6rt).")).toEqual([
+    "k7m2p9x4n6rt",
+    "h7m2p9x4n6rt",
+  ]);
+  const state = empty();
+  expect(readGate(state, "get_application", {})).toBe("allow");
+  for (const result of [null, 1, {}, { status: "forbidden" }]) {
+    noteRead(state, "get_application", {}, result);
+  }
+  expect(state).toEqual(empty());
+  noteRead(
+    state,
+    "get_application",
+    {},
+    {
+      status: "ok",
+      contactId: "invalid",
+      child: { child: { child: { child: { applicationId: "k7m2p9x4n6rt" } } } },
+    },
+  );
+  expect(state).toEqual({ scope: [], bodyReads: 1 });
+  expect(readPreview("search_workspace", {}).targets).toEqual([
+    { kind: "record", id: "search_workspace", label: "search_workspace", version: "current" },
+  ]);
+  expect(readLimitReceipt().result.status).toBe("read_limit");
 });

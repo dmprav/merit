@@ -3,14 +3,11 @@ import { randomUUID } from "node:crypto";
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import { reportError } from "@merit/telemetry/errors";
 
-import {
-  change,
-  type Access,
-  type AdmissionScope,
-  type LockedUpdate,
-  type Stored,
-} from "./access.server";
-import { deliverNext, settleStopped, unsettledDelivery } from "./delivery.server";
+import type { AssistantDecision, AssistantModel } from "../../api/model";
+import { observationTool } from "../../domain/observation";
+import type { ConversationState } from "../../domain/state";
+import { change, type Access, type AdmissionScope, type LockedUpdate, type Stored } from "./access";
+import { deliverNext, settleStopped, unsettledDelivery } from "./delivery";
 import {
   applyDecision,
   applyReceipt,
@@ -18,11 +15,8 @@ import {
   failNext,
   nextAction,
   prepareDeferred,
-} from "./dispatch.server";
-import { watchModelRequest } from "./model-request.server";
-import { observationTool } from "./observation.server";
-import type { AssistantDecision, AssistantModel } from "./openai.server";
-import { conversationState, type ConversationState } from "./state";
+} from "./dispatch";
+import { watchModelRequest } from "./model-request";
 
 /**
  * Record how a model request ended while its attempt is still the live one. The row read when the
@@ -224,7 +218,7 @@ const step = async (
   model: AssistantModel,
   cancellation?: AbortSignal,
 ) => {
-  const state = conversationState.parse(row.state);
+  const state = row.state;
   if (state.modelAttempt && state.modelAttempt.until > Date.now()) {
     return false;
   }
@@ -281,7 +275,7 @@ export const advanceTurn = async (
   // A delivery Stop left unconfirmed settles whatever the conversation does next: a new turn,
   // an approval or a finished answer must not strand it. Asking only reads the message and
   // records its outcome on that action; it never resumes the action or changes the status.
-  const unsettled = Boolean(unsettledDelivery(conversationState.parse(row.state)));
+  const unsettled = Boolean(unsettledDelivery(row.state));
   const settlement = unsettled ? await settleStopped(access, row) : "unchanged";
   if (settlement === "recorded") {
     return "progressed";

@@ -1,19 +1,18 @@
 import { randomUUID } from "node:crypto";
 
-import type { AssistantCatalog } from "@merit/mcp/assistant";
-
-import { change, type AssistantRuntimeCatalog } from "./access.server";
-import { pushGroups, recoverablePreview } from "./approval.server";
-import { observationTool, readObservation } from "./observation.server";
-import type { AssistantDecision } from "./openai.server";
-import { noteRead, readGate, readLimitReceipt, readPreview } from "./scope.server";
+import type { AssistantDecision } from "../../api/model";
+import { pushGroups, recoverablePreview } from "../../domain/approval";
+import { observationTool, readObservation } from "../../domain/observation";
+import { noteRead, readGate, readLimitReceipt, readPreview } from "../../domain/scope";
 import {
   newAction,
   recordAnswer,
   recordReceipt,
   type Action,
   type ConversationState,
-} from "./state";
+} from "../../domain/state";
+import type { AssistantCatalog } from "../../domain/tools";
+import { change, type AssistantRuntimeCatalog } from "./access";
 
 const progress = (state: ConversationState) => {
   const actions = state.groups.flatMap((group) => group.actions);

@@ -1,8 +1,7 @@
 import { z } from "zod";
 
-import type { AssistantReceipt } from "@merit/mcp/assistant";
-
 import type { Message } from "./state";
+import type { AssistantReceipt } from "./tools";
 
 const address = z.strictObject({
   observation: z.union([z.number().int().nonnegative(), z.string().regex(/^E[1-9]\d*$/)]),
