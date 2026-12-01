@@ -134,6 +134,16 @@ it("blocks destructive git commands unless explicitly overridden", () => {
       "git reset --\\\nhard",
       "git checkout feat/safe -- README.md && git push --force origin",
       "git switch definitely-missing || git push --force origin",
+      "if true; then git reset --hard; fi",
+      "for f in a; do git reset --hard; done",
+      "! git reset --hard",
+      "time git reset --hard",
+      "env FOO=1 git reset --hard",
+      "command git reset --hard",
+      "/usr/bin/git reset --hard",
+      "git reset --h",
+      "git clean --for -d",
+      "git push --mirr origin",
     ]) {
       const blocked = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: repo });
       expect(blocked.status, command).toBe(2);
@@ -172,6 +182,8 @@ it("blocks destructive git commands unless explicitly overridden", () => {
 
     for (const command of [
       "git status",
+      "git reset --soft HEAD~1",
+      "echo then git reset --hard",
       "git push origin main",
       "git push --force-with-lease origin feat/safe",
       "git push origin +HEAD:feat/safe",

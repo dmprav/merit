@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 
 const GLOBAL_VALUE_FLAGS = new Set([
   "-C",
@@ -12,6 +12,15 @@ const GLOBAL_VALUE_FLAGS = new Set([
   "--exec-path",
   "--config-env",
 ]);
+
+/** Shell keywords that may precede a command in the same segment. */
+const SHELL_KEYWORDS = new Set(["if", "then", "do", "else", "elif", "while", "until", "!", "time"]);
+
+/** Wrapper commands that run the following command; their own flags are skipped. */
+const WRAPPERS = new Set(["env", "command", "exec", "nohup"]);
+
+/** `env` flags that consume the next token as a value. */
+const ENV_VALUE_FLAGS = new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]);
 
 const PUSH_VALUE_FLAGS = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
 
@@ -261,12 +270,25 @@ const checkoutKey = (cwd) => {
   }
 };
 
+/**
+ * Whether `token` is `full` or a long-option abbreviation of at least `minLength` characters,
+ * which git's option parser resolves to `full` when no other option shares the prefix.
+ * @param {string} token
+ * @param {string} full
+ * @param {number} minLength
+ */
+const isOption = (token, full, minLength) => {
+  const name = token.split("=")[0] ?? "";
+  return name.length >= minLength && full.startsWith(name) && name.startsWith("--");
+};
+
 /** @param {string[]} tokens */
 const hasCleanForceAndDir = (tokens) => {
   let hasForce = false;
   let hasDir = false;
   for (const token of tokens) {
-    if (token === "--force") {
+    // `git clean` has a single `--f*` option, so `--f` already resolves to `--force`.
+    if (isOption(token, "--force", 3)) {
       hasForce = true;
     } else if (/^-[A-Za-z]+$/.test(token)) {
       if (token.includes("f")) {
@@ -282,10 +304,13 @@ const hasCleanForceAndDir = (tokens) => {
 
 /** @param {string} token */
 const isForceFlag = (token) =>
+  // `git push` also has --follow-tags, --force-with-lease, and --force-if-includes, so git rejects
+  // every abbreviation of --force itself as ambiguous; only the exact spelling or the unique
+  // longer prefixes below resolve.
   token === "--force" ||
   /^-[A-Za-z]*f[A-Za-z]*$/.test(token) ||
-  token.startsWith("--force-with-lease") ||
-  token.startsWith("--force-if-includes");
+  isOption(token, "--force-with-lease", 9) ||
+  isOption(token, "--force-if-includes", 9);
 
 /**
  * Extract positional arguments to `git push` (skipping flags and option values).
@@ -406,13 +431,20 @@ const targetsMain = (refspecs, branchName) => {
  */
 const parseGitInvocation = (tokens, cwd) => {
   let index = 0;
-  while (
-    index < tokens.length &&
-    (tokens[index] === "{" || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[index] ?? ""))
-  ) {
-    index += 1;
+  while (index < tokens.length) {
+    const token = tokens[index] ?? "";
+    if (token === "{" || SHELL_KEYWORDS.has(token) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      index += 1;
+    } else if (WRAPPERS.has(token)) {
+      index += 1;
+      while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
+        index += ENV_VALUE_FLAGS.has(tokens[index] ?? "") && token === "env" ? 2 : 1;
+      }
+    } else {
+      break;
+    }
   }
-  if (tokens[index] !== "git") {
+  if (basename(tokens[index] ?? "") !== "git") {
     return null;
   }
   index += 1;
@@ -468,14 +500,14 @@ const checkSegment = (tokens, cwd, mayBeOnMain) => {
   if (switchedBranch === "main") {
     mayBeOnMain.add(repoKey);
   }
-  if (subcommand === "reset" && subArgs.includes("--hard")) {
+  if (subcommand === "reset" && subArgs.some((arg) => isOption(arg, "--hard", 3))) {
     return "git reset --hard";
   }
   if (subcommand === "clean" && hasCleanForceAndDir(subArgs)) {
     return "git clean -fd";
   }
   if (subcommand === "push") {
-    if (subArgs.includes("--mirror")) {
+    if (subArgs.some((arg) => isOption(arg, "--mirror", 3))) {
       return "git push --force to main";
     }
     const hasForceFlag = subArgs.some(isForceFlag);
