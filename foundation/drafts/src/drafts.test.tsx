@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { deferred } from "../tests/deferred";
 import { database } from "./database";
-import { useDrafts, clearDrafts, retainDraftScopes } from "./index";
+import { useDrafts, clearDrafts, retainDraftScopes, useRetainDraftPrincipal } from "./index";
 import { sessions } from "./sessions";
 import { clearStoredDrafts } from "./storage";
 import * as storage from "./storage";
@@ -376,6 +376,64 @@ it("drops a retention that a newer principal has superseded", async () => {
   expect(await database.drafts.where("scope").equals("earlier-account").count()).toBe(0);
   current.unmount();
   previous.unmount();
+});
+
+it("retains again when the shell returns to an account", async () => {
+  const home = mount("home-account");
+  const other = mount("other-account");
+  for (const view of [home, other]) {
+    await ready(view);
+    act(() => view.result.current.update(() => ({ record: draft })));
+    await saved(view);
+  }
+  const adoption = renderHook(({ userId }: { userId: string }) => useRetainDraftPrincipal(userId), {
+    initialProps: { userId: "home-account" },
+  });
+  await waitFor(async () => {
+    expect(await database.drafts.where("scope").equals("other-account").count()).toBe(0);
+  });
+  other.unmount();
+  const returned = mount("other-account");
+  await ready(returned);
+  act(() => returned.result.current.update(() => ({ record: draft })));
+  await saved(returned);
+
+  const release = deferred<void>();
+  const invalidate = sessions.invalidateWhere.bind(sessions);
+  const waited = vi.spyOn(sessions, "invalidateWhere").mockImplementation(async (match) => {
+    await release.promise;
+    return invalidate(match);
+  });
+  adoption.rerender({ userId: "other-account" });
+  adoption.rerender({ userId: "home-account" });
+  release.resolve();
+
+  await waitFor(async () => {
+    expect(await database.drafts.where("scope").equals("other-account").count()).toBe(0);
+  });
+  expect(await database.drafts.where("scope").equals("home-account").count()).toBe(1);
+  waited.mockRestore();
+  adoption.unmount();
+  home.unmount();
+  returned.unmount();
+});
+
+it("does not erase the database when a superseded retention's cleanup fails", async () => {
+  const kept = mount("later-account");
+  await ready(kept);
+  act(() => kept.result.current.update(() => ({ record: draft })));
+  await saved(kept);
+  let current = true;
+  const blocked = vi.spyOn(database, "transaction").mockImplementation(() => {
+    current = false;
+    throw new Error("Blocked");
+  });
+
+  expect(await retainDraftScopes("earlier-account", () => current)).toBe(false);
+
+  blocked.mockRestore();
+  expect(await database.drafts.where("scope").equals("later-account").count()).toBe(1);
+  kept.unmount();
 });
 
 it("clears an open editor when another context removes its scope", async () => {

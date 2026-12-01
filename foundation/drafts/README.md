@@ -96,7 +96,8 @@ Await `clearDrafts(scope)` when replacing a demo; omit the scope for sign-out or
 an account change. Call `retainDraftScopes(userId)` when a shell first learns the
 signed-in or guest principal, including a cold load. It keeps that account and its
 `userId:demo:*` scopes and deletes every other scope. A retention that a newer
-principal has replaced does not delete that principal's drafts. `useRetainDraftPrincipal(userId)`
+principal has replaced does not delete that principal's drafts, including when
+its cleanup fails. Returning to an account runs that cleanup again. `useRetainDraftPrincipal(userId)`
 is the shell hook for that adoption. Cleanup immediately invalidates mounted stores,
 waits for queued operations, and clears stored records transactionally. Scope epochs
 reject writes from old editors in other tabs. Every scoped editor watches its scope

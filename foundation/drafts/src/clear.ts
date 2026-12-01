@@ -4,13 +4,20 @@ import { deleteDraftDatabase } from "./database";
 import { sessions } from "./sessions";
 import { clearStoredDrafts, retainStoredDrafts, scopeBelongsToPrincipal } from "./storage";
 
-const commitCleanup = async (operation: () => Promise<void>) => {
+const commitCleanup = async (
+  operation: () => Promise<void>,
+  stillCurrent: () => boolean = () => true,
+) => {
   try {
     await operation();
     return true;
   } catch {
     // A blocked transaction can leave another account's writing on disk. Deleting the
-    // database removes every local draft, including the current account.
+    // database removes every local draft, including the current account. A retention
+    // that lost its principal must not take that path.
+    if (!stillCurrent()) {
+      return false;
+    }
     try {
       await deleteDraftDatabase();
       return true;
@@ -41,7 +48,7 @@ export const retainDraftScopes = async (
   if (!stillCurrent()) {
     return false;
   }
-  return commitCleanup(() => retainStoredDrafts(userId));
+  return commitCleanup(() => retainStoredDrafts(userId), stillCurrent);
 };
 
 /** Drop other accounts' drafts once the signed-in or guest principal is known. */
@@ -59,6 +66,7 @@ export const useRetainDraftPrincipal = (userId: string | undefined) => {
     });
     return () => {
       active = false;
+      retained.current = undefined;
     };
   }, [userId]);
 };
