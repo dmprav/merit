@@ -22,7 +22,7 @@ workflow, `assistant-conversation:<id>`. Each worker process has four slots shar
 conversation turns and AI review execution. A
 `start`, `approve`, `decline`, `retry`, or `watch` of a running conversation wakes that workflow. A
 wake lost between commit and Temporal is recovered on the next reconciliation sweep, which runs
-hourly by default and wakes every running conversation. The worker reads `OPENAI_API_KEY` and
+hourly by default and wakes running conversations and authorized chats with outstanding receipts. The worker reads `OPENAI_API_KEY` and
 `MERIT_AI_MODEL` like the server; with no model configured nothing runs. A worker that stops
 mid-turn leaves the turn running in PostgreSQL, and another worker resumes it once the stopped
 step's lease expires. Closing a request or browser tab never stops a turn; `stop` does.
@@ -33,7 +33,12 @@ Stop, deletion and consent withdrawal also wake an existing workflow to read the
 A delayed wake leaves a later turn's authorized request running.
 A check that fails or takes longer than one interval also aborts the request.
 
-When upgrading separate worker and web deployments, finish rolling out workers that check the
+The consent columns and reconciliation functions belong to the current prototype schema baseline.
+For a database initialized with an earlier baseline, preserve any data you need and follow
+[local database recovery](development.md#local-database-recovery). Use matching database, web
+and worker versions when switching baselines or rolling back.
+
+Within a compatible database version, finish rolling out workers that check the
 active attempt before deploying web servers that send wake signals for Stop. The updated workers
 also accept the previous web server's `cancelTurn` notification.
 

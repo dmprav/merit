@@ -344,9 +344,7 @@ it("records withdrawn consent as a stop and does not resume that turn", async ({
   );
 });
 
-it("settles the latest locked attempt once and rolls back a delete if stopping fails", async ({
-  store,
-}) => {
+it("settles the latest locked conversation once across concurrent workers", async ({ store }) => {
   await store.setConsent(admin, "birch", true);
   const chat = await store.create(admin, "birch", {
     status: "running",
@@ -366,16 +364,20 @@ it("settles the latest locked attempt once and rolls back a delete if stopping f
   const results = await Promise.all([settle(), settle()]);
   expect(results.map((row) => row?.revision)).toEqual([1, 1]);
   expect(settlements).toBe(1);
+});
 
+it("preserves the running conversation when stopping it for deletion fails", async ({ store }) => {
+  await store.setConsent(admin, "birch", true);
+  const chat = await store.create(admin, "birch", {
+    status: "running",
+    state: { attempt: "live" },
+  });
   await expect(
     store.remove(admin, "birch", chat.id, async () => {
       throw new Error("Could not stop the review.");
     }),
   ).rejects.toThrow("Could not stop the review.");
-  expect(await store.read(admin, "birch", chat.id)).toMatchObject({
-    status: "completed",
-    revision: 1,
-  });
+  expect(await store.read(admin, "birch", chat.id)).toEqual(chat);
 });
 
 it("commits one competing worker, rolls back failed commands, and fences stale or deleted work", async ({
