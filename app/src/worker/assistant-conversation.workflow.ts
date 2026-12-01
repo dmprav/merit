@@ -11,6 +11,7 @@ import {
 import type {
   AssistantConversationInput,
   AssistantTiming,
+  AssistantWork,
 } from "../server/assistant/conversation-work.ts";
 import type { AssistantActivities } from "./assistant-activities.ts";
 
@@ -29,7 +30,7 @@ type StepResult =
   | "failed";
 
 // A workflow cannot import server code at run time, so the name repeats `assistantWakeSignal`.
-const wake = defineSignal("wake");
+const wake = defineSignal<[traceparent?: string]>("wake");
 const cancelTurn = defineSignal("cancelTurn");
 
 /**
@@ -54,16 +55,20 @@ export const assistantConversation = async (input: AssistantConversationInput) =
     heartbeatTimeout: timing.heartbeatTimeoutMs,
     retry: { maximumAttempts: 1 },
   });
-  const conversation = {
+  const conversation: AssistantWork = {
     userId: input.userId,
     workspaceSlug: input.workspaceSlug,
     conversationId: input.conversationId,
+    ...(input.traceparent ? { traceparent: input.traceparent } : {}),
   };
   const state: { woken: boolean; cancelled: boolean; step?: CancellationScope } = {
     woken: false,
     cancelled: false,
   };
-  setHandler(wake, () => {
+  setHandler(wake, (traceparent) => {
+    if (traceparent) {
+      conversation.traceparent = traceparent;
+    }
     state.woken = true;
   });
   // Stop, delete and withdrawn consent cancel the step in flight, so its model request ends
@@ -113,5 +118,5 @@ export const assistantConversation = async (input: AssistantConversationInput) =
     await condition(() => state.woken, idle);
     idle = Math.min(idle * 2, timing.idleMaxMs);
   }
-  return continueAsNew<typeof assistantConversation>(input);
+  return continueAsNew<typeof assistantConversation>({ ...input, ...conversation });
 };

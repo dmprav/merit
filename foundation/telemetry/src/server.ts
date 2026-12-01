@@ -11,14 +11,28 @@ import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { BatchSpanProcessor, TracerProvider, type SpanProcessor } from "@opentelemetry/sdk-trace";
 
+import { aiTraceIdGenerator } from "./generation.ts";
 import { withSpan } from "./index.ts";
 import { FetchOtlpTraceExporter, parseOtlpHeaders, resolveTracesUrl } from "./otlp-exporter.ts";
+import { postHogApplicationSpan } from "./posthog-span.ts";
 import { describeHttpRoute } from "./route-label.ts";
-import { createTraceSampler, resolveTraceFilter } from "./sampler.ts";
+import {
+  createTraceSampler,
+  postHogSampler,
+  resolveTraceFilter,
+  type TraceDestination,
+} from "./sampler.ts";
+
+export const postHogTraceDestination = (host: string, token?: string) => {
+  const projectToken = token?.trim();
+  const origin = /^(https:\/\/(?:eu|us)\.i\.posthog\.com)\/*$/u.exec(host.trim())?.[1];
+  return origin && projectToken ? { host: origin, projectToken } : undefined;
+};
 
 export type ServerTelemetryConfig = {
   endpoint?: string;
   headers?: string;
+  postHog?: ReturnType<typeof postHogTraceDestination>;
   serviceName?: string;
   traceFilter?: string;
 };
@@ -48,52 +62,99 @@ export const shutdownServerTelemetry = async (): Promise<void> => {
   await previous.shutdown();
 };
 
-const createConfigKey = (
+// A failed final batch from an old destination must not reject the request that rotated or disabled it.
+const drainOnReconfiguration = () => shutdownServerTelemetry().catch(() => undefined);
+
+const batchProcessor = (
   url: string,
-  serviceName: string,
-  filter: string,
-  headersRaw?: string,
-): string => `${url}|${serviceName}|${filter}|${headersRaw ?? ""}`;
+  headers: Record<string, string>,
+  fetchFn: typeof fetch | undefined,
+  destination?: TraceDestination,
+): SpanProcessor => {
+  const batch = new BatchSpanProcessor({
+    exporter: new FetchOtlpTraceExporter({ url, headers, fetchFn }),
+  });
+  if (!destination) {
+    return batch;
+  }
+  return {
+    onStart: () => {},
+    onEnd(span) {
+      if (span.spanContext().traceState?.get("merit")?.split("-").includes(destination)) {
+        batch.onEnd(destination === "posthog" ? postHogApplicationSpan(span) : span);
+      }
+    },
+    forceFlush: () => batch.forceFlush(),
+    shutdown: () => batch.shutdown(),
+  };
+};
+
+type TelemetryOptions = { spanProcessor?: SpanProcessor; fetchFn?: typeof fetch };
+
+const createSpanProcessors = (
+  config: ServerTelemetryConfig,
+  tracesUrl: string | null,
+  options?: TelemetryOptions,
+) => {
+  const postHog = config.postHog;
+  const processors: SpanProcessor[] = [];
+  if (tracesUrl) {
+    processors.push(
+      options?.spanProcessor ??
+        batchProcessor(
+          tracesUrl,
+          parseOtlpHeaders(config.headers),
+          options?.fetchFn,
+          postHog ? "collector" : undefined,
+        ),
+    );
+  }
+  if (postHog) {
+    const headers = { authorization: `Bearer ${postHog.projectToken.trim()}` };
+    processors.push(
+      batchProcessor(`${postHog.host}/i/v0/ai/otel`, headers, options?.fetchFn, "generation"),
+      batchProcessor(`${postHog.host}/i/v1/traces`, headers, options?.fetchFn, "posthog"),
+    );
+  }
+  return processors;
+};
 
 export const ensureServerTelemetry = async (
   config: ServerTelemetryConfig,
-  options?: { spanProcessor?: SpanProcessor; fetchFn?: typeof fetch },
+  options?: TelemetryOptions,
 ): Promise<ServerTelemetryHandle | null> => {
   const tracesUrl = resolveTracesUrl(config.endpoint);
-  if (!tracesUrl) {
-    await shutdownServerTelemetry();
+  const postHog = config.postHog;
+  if (!tracesUrl && !postHog) {
+    await drainOnReconfiguration();
     return null;
   }
-
   const serviceName = config.serviceName?.trim() || "merit";
   const filter = resolveTraceFilter(config.traceFilter);
-  const configKey = createConfigKey(tracesUrl, serviceName, filter, config.headers);
-
+  const configKey = JSON.stringify([
+    tracesUrl,
+    serviceName,
+    filter,
+    config.headers,
+    postHog?.host,
+    postHog?.projectToken,
+  ]);
   const activeTelemetry = registry[providerKey];
   if (activeTelemetry?.configKey === configKey && !options?.spanProcessor && !options?.fetchFn) {
     return activeTelemetry;
   }
 
   // Install the new provider before yielding so concurrent requests share its batch.
-  const draining = shutdownServerTelemetry();
-
-  const processor =
-    options?.spanProcessor ??
-    new BatchSpanProcessor({
-      exporter: new FetchOtlpTraceExporter({
-        url: tracesUrl,
-        headers: parseOtlpHeaders(config.headers),
-        fetchFn: options?.fetchFn,
-      }),
-    });
-
+  const draining = drainOnReconfiguration();
+  const collectorSampler = createTraceSampler(filter);
   const provider = new TracerProvider({
     resource: resourceFromAttributes({
       "service.name": serviceName,
       "process.runtime.name": "nodejs",
     }),
-    sampler: createTraceSampler(filter),
-    spanProcessors: [processor],
+    idGenerator: aiTraceIdGenerator,
+    sampler: postHog ? postHogSampler(tracesUrl ? collectorSampler : undefined) : collectorSampler,
+    spanProcessors: createSpanProcessors(config, tracesUrl, options),
   });
 
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
@@ -122,7 +183,19 @@ export const traceServerRequest = async (
   }
 
   const url = new URL(request.url);
-  const method = request.method.toUpperCase();
+  const method = [
+    "GET",
+    "HEAD",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE",
+    "OPTIONS",
+    "CONNECT",
+    "TRACE",
+  ].includes(request.method.toUpperCase())
+    ? request.method.toUpperCase()
+    : "_OTHER";
   const { route, surface } = describeHttpRoute(url.pathname);
   const parentContext = propagation.extract(
     ROOT_CONTEXT,
@@ -151,4 +224,22 @@ export const traceServerRequest = async (
       },
     ),
   );
+};
+
+export { startGeneration } from "./generation.ts";
+
+/** Only the W3C IDs and flags travel in Temporal payloads; request headers and baggage stay local. */
+export const captureTraceparent = (): string | undefined => {
+  const carrier: Record<string, string> = {};
+  propagation.inject(context.active(), carrier);
+  return carrier.traceparent;
+};
+
+export const withActivityTrace = <T>(
+  name: string,
+  traceparent: string | undefined,
+  fn: () => Promise<T>,
+) => {
+  const parent = traceparent ? propagation.extract(ROOT_CONTEXT, { traceparent }) : ROOT_CONTEXT;
+  return context.with(parent, () => withSpan(`activity.${name}`, fn));
 };

@@ -4,6 +4,7 @@ export type AssistantWork = {
   userId: string;
   workspaceSlug: string;
   conversationId: string;
+  traceparent?: string;
 };
 
 /** How the conversation workflow paces itself. Tests inject shorter values. */

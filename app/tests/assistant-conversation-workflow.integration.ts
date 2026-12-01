@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { assert, expect, vi } from "vite-plus/test";
+import { assert, expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { materialVersionSchema } from "@merit/applications/domain";
@@ -19,6 +19,12 @@ import { saveApplicationReview, type ReviewerMessageWork } from "@merit/reviews/
 import { createReviewService } from "@merit/reviews/server";
 import { inlineReviewerDelivery } from "@merit/reviews/testing";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
+import { currentTraceId } from "@merit/telemetry";
+import {
+  ensureServerTelemetry,
+  shutdownServerTelemetry,
+  traceServerRequest,
+} from "@merit/telemetry/server";
 import { singleKey } from "@merit/workflows/encryption";
 import {
   readTestTemporalConfig,
@@ -410,14 +416,34 @@ it(
   { timeout: 30_000 },
   async ({ scenario: s, rounds }) => {
     const secret = "Which applications mention SECRET-TOKEN-4711?";
+    const tracing = { postHog: { host: "https://eu.i.posthog.com", projectToken: "ph_test" } };
+    await ensureServerTelemetry(tracing, {
+      fetchFn: async () => new Response(null, { status: 202 }),
+    });
+    onTestFinished(shutdownServerTelemetry);
+    const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+    const seen: (string | undefined)[] = [];
     s.fetchModel
-      .mockResolvedValueOnce(roundCall(rounds.pageInput.publicId))
+      .mockImplementationOnce(async () => {
+        seen.push(currentTraceId());
+        return roundCall(rounds.pageInput.publicId);
+      })
       .mockImplementationOnce(cited("Nothing needs attention."));
     const id = await s.create();
 
-    await s.begin(id, secret);
+    await traceServerRequest(
+      new Request("https://merit.test/api/assistant/workspace", {
+        headers: { traceparent: `00-${traceId}-00f067aa0ba902b7-01`, baggage: secret },
+      }),
+      tracing,
+      async () => {
+        await s.begin(id, secret);
+        return new Response();
+      },
+    );
 
     const done = await s.settled(id);
+    expect(seen).toEqual([traceId]);
     expect(done.status).toBe("completed");
     expect(done.messages.at(-1)?.text).toContain("Nothing needs attention.");
     expect(s.fetchModel).toHaveBeenCalledTimes(2);

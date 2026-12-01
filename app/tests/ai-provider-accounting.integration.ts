@@ -7,13 +7,16 @@ import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { createReviewService, executeAiReviewRun } from "@merit/reviews/server";
 import { aiReviewTest as it, questionId } from "@merit/reviews/testing/ai-review";
 import { setErrorReporter } from "@merit/telemetry/errors";
+import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
 
 import {
   prepareOpenAiAttempt,
   setAiProviderObserver,
 } from "../src/server/ai-provider-attempt.server";
 import { createOpenAiReviewer } from "../src/server/ai-reviewer.server";
+import { observeAiGeneration } from "../src/server/ai-tracing.server";
 import { createAssistantRuntime } from "../src/server/assistant/host.server";
+import { readTracingConfig } from "../src/server/tracing-config.server";
 
 const config = { apiKey: "test-only-private-key", model: "test-model" };
 const usage = {
@@ -54,7 +57,70 @@ const deferred = <T>() => {
   return { promise, resolve };
 };
 
-afterEach(() => {
+const rejectedTraceExport = async () => {
+  const batches: string[] = [];
+  const sent = deferred<void>();
+  const telemetry = await ensureServerTelemetry(
+    readTracingConfig({ MERIT_POSTHOG_TRACING: "1", VITE_POSTHOG_KEY: "ph_project" }, "worker"),
+    {
+      fetchFn: async (url, init) => {
+        expect(url).toBe("https://eu.i.posthog.com/i/v0/ai/otel");
+        batches.push(await new Request(url, init).text());
+        sent.resolve();
+        return new Response(null, { status: 503 });
+      },
+    },
+  );
+  return async (runId: string) => {
+    // The timer may have exported during the DB work; flush any batch that is still queued.
+    await telemetry!.forceFlush().catch(() => undefined);
+    await sent.promise;
+    expect(batches).toHaveLength(1);
+    const payload = JSON.parse(batches[0]!) as {
+      resourceSpans: {
+        scopeSpans: {
+          spans: {
+            name: string;
+            status: { code: number };
+            attributes: {
+              key: string;
+              value: { intValue?: string | number; stringValue?: string };
+            }[];
+          }[];
+        }[];
+      }[];
+    };
+    const spans = payload.resourceSpans.flatMap((r) =>
+      r.scopeSpans.flatMap((scope) => scope.spans),
+    );
+    expect(spans).toHaveLength(1);
+    const span = spans[0]!;
+    expect(span.name).toBe("gen_ai.chat");
+    expect(span.status.code).toBe(1);
+    const attributes = Object.fromEntries(
+      span.attributes.map(({ key, value }) => [
+        key,
+        value.intValue === undefined ? value.stringValue : Number(value.intValue),
+      ]),
+    );
+    expect(attributes).toMatchObject({
+      "gen_ai.operation.name": "chat",
+      "gen_ai.provider.name": "openai",
+      "gen_ai.request.model": "test-model",
+      "gen_ai.response.model": "returned-model",
+      "gen_ai.usage.input_tokens": 3200,
+      "gen_ai.usage.output_tokens": 800,
+      "gen_ai.usage.cache_read.input_tokens": 200,
+      "http.response.status_code": 200,
+      "merit.ai.outcome": "unverifiable_citation",
+    });
+    expect(batches[0]).not.toMatch(/private|req_test|Repair workshops|participant numbers|alder/iu);
+    expect(batches[0]).not.toContain(runId);
+  };
+};
+
+afterEach(async () => {
+  await shutdownServerTelemetry();
   vi.unstubAllGlobals();
   setAiProviderObserver(null);
   setErrorReporter(null);
@@ -73,7 +139,14 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
   const report = vi.fn();
   const finished = vi.fn();
   setErrorReporter(report);
-  setAiProviderObserver(() => finished);
+  const verifyExport = await rejectedTraceExport();
+  setAiProviderObserver((start) => {
+    const end = observeAiGeneration(start);
+    return (event) => {
+      end(event);
+      finished(event);
+    };
+  });
   const fetch = vi.fn(async () => {
     // An independent owner connection sees the intent before the provider receives the request.
     const { rows } = await database.client.query(
@@ -117,6 +190,7 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
 
   await execute();
   await execute();
+  await verifyExport(runId);
   expect(fetch).toHaveBeenCalledOnce();
   expect(await rows()).toBe(0);
   expect(await service.getAiReviewRun(actor, { ...address, runId })).toMatchObject({

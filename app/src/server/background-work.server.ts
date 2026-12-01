@@ -10,6 +10,7 @@ import {
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
 import { reportError } from "@merit/telemetry/errors";
+import { captureTraceparent } from "@merit/telemetry/server";
 import {
   createWorkflowStarter,
   type StartOutcome,
@@ -32,6 +33,8 @@ const reportFailedStart = (operation: string) =>
     surface: "server",
     operation,
   });
+
+const tracedWork = <T>(work: T) => ({ ...work, traceparent: captureTraceparent() });
 
 export type BackgroundWorkOptions = {
   /** Read on each start, so missing Temporal settings surface as a reported start failure. */
@@ -85,7 +88,7 @@ export const createBackgroundWork = ({
       (await starter.start({
         workflowType: "aiReviewRun",
         workflowId: reviewWorkflowId(work),
-        args: [{ work, turnTaskQueue } satisfies AiReviewRunInput],
+        args: [{ work: tracedWork(work), turnTaskQueue } satisfies AiReviewRunInput],
         operation: "aiReviewRun.start",
         closed: "restart",
       })) !== "failed",
@@ -115,21 +118,28 @@ export const createBackgroundWork = ({
      * workflow when it has none (signal-with-start, so a start never races a finishing run).
      * Requests and reconciliation both use it; the answer is false only when Temporal failed.
      */
-    wakeAssistantConversation: async (work: AssistantWork): Promise<boolean> =>
-      (await starter.start({
-        workflowType: "assistantConversation",
-        workflowId: assistantConversationWorkflowId(work.conversationId),
-        args: [
-          {
-            ...work,
-            turnTaskQueue,
-            ...(assistantTiming ? { timing: assistantTiming } : {}),
-          } satisfies AssistantConversationInput,
-        ],
-        operation: "assistantConversation.wake",
-        closed: "restart",
-        signal: { name: assistantWakeSignal },
-      })) !== "failed",
+    wakeAssistantConversation: async (work: AssistantWork): Promise<boolean> => {
+      const traced = tracedWork(work);
+      return (
+        (await starter.start({
+          workflowType: "assistantConversation",
+          workflowId: assistantConversationWorkflowId(work.conversationId),
+          args: [
+            {
+              ...traced,
+              turnTaskQueue,
+              ...(assistantTiming ? { timing: assistantTiming } : {}),
+            } satisfies AssistantConversationInput,
+          ],
+          operation: "assistantConversation.wake",
+          closed: "restart",
+          signal: {
+            name: assistantWakeSignal,
+            args: traced.traceparent ? [traced.traceparent] : [],
+          },
+        })) !== "failed"
+      );
+    },
     /**
      * Cancels the step a conversation's workflow runs, so a stopped or deleted conversation or
      * withdrawn consent aborts the model request the worker holds. A plain signal: it never
