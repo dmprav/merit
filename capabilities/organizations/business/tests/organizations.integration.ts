@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { assert, describe, expect } from "vite-plus/test";
+import { assert, describe, expect, vi } from "vite-plus/test";
 
+import { sha256Hex } from "@merit/crypto";
 import { withDatabase } from "@merit/db";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
 
@@ -14,7 +15,7 @@ const it = invitationTest.extend(
   async ({ database, runtimeUrl, mail }) => {
     await database.client.query(
       "INSERT INTO app_users(id, clerk_user_id, name) SELECT value, value, value FROM unnest($1::text[]) value",
-      [["another-recipient", "colleague", "operator", "recipient", "wrong"]],
+      [["another-recipient", "colleague", "operator", "recipient", "visitor", "wrong"]],
     );
 
     const service = (emails = ["recipient@example.test"], name?: string | null) =>
@@ -185,6 +186,147 @@ describe("organization provisioning", () => {
     await create();
 
     expect(await service().list({ userId: "recipient" })).toEqual({ status: "forbidden" });
+  });
+
+  it("keeps demo workspaces out of operator provisioning", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
+    const demoId = randomUUID();
+    await database.client.query(
+      `INSERT INTO organizations (id, name, slug, kind, demo_expires_at, demo_seed_version)
+       VALUES ($1, 'Alder Foundation', $2, 'demo', now() + interval '7 days', 1)`,
+      [demoId, `demo-${demoId}`],
+    );
+    const { organizationId } = await create();
+
+    const listed = await service().list({ userId: "operator" });
+    expect(listed.status).toBe("ok");
+    assert(listed.status === "ok");
+    expect(listed.value).toMatchObject([
+      {
+        id: organizationId,
+        hasOwner: false,
+        invitation: { email: "recipient@example.test" },
+      },
+    ]);
+
+    const operator = { userId: "operator" };
+    expect(await service().read(operator, { organizationId: demoId })).toEqual({
+      status: "not_found",
+    });
+    expect(
+      await service().rename(operator, { organizationId: demoId, name: "Renamed demo" }),
+    ).toEqual({ status: "not_found" });
+    expect(await service().revoke(operator, { organizationId: demoId })).toEqual({
+      status: "not_found",
+    });
+    expect(
+      await service().invite(operator, { organizationId: demoId, email: "owner@example.test" }),
+    ).toEqual({ status: "not_found" });
+    expect(
+      (
+        await database.client.query<{ name: string }>(
+          "SELECT name FROM organizations WHERE id = $1",
+          [demoId],
+        )
+      ).rows,
+    ).toEqual([{ name: "Alder Foundation" }]);
+    expect(await service().rename(operator, { organizationId, name: "Renamed" })).toMatchObject({
+      status: "ok",
+    });
+    expect(await service().revoke(operator, { organizationId })).toMatchObject({ status: "ok" });
+    const afterRevoke = await service().list(operator);
+    expect(afterRevoke.status).toBe("ok");
+    assert(afterRevoke.status === "ok");
+    expect(afterRevoke.value).toEqual([
+      expect.objectContaining({ id: organizationId, hasOwner: false, invitation: null }),
+    ]);
+  });
+
+  it("treats a demo id as an unavailable address when provisioning", async ({
+    database,
+    provisioning: { service },
+  }) => {
+    const demoId = randomUUID();
+    await database.client.query(
+      `INSERT INTO organizations (id, name, slug, kind, demo_expires_at, demo_seed_version)
+       VALUES ($1, 'Alder Foundation', $2, 'demo', now() + interval '7 days', 1)`,
+      [demoId, `demo-${demoId}`],
+    );
+
+    const result = await service().create(
+      { userId: "operator" },
+      {
+        requestId: demoId,
+        name: "Other Foundation",
+        slug: "other-foundation",
+        email: "recipient@example.test",
+      },
+    );
+
+    expect(result).toEqual({ status: "address_taken" });
+    expect(
+      (
+        await database.client.query<{ name: string; kind: string }>(
+          "SELECT name, kind FROM organizations WHERE id = $1",
+          [demoId],
+        )
+      ).rows,
+    ).toEqual([{ name: "Alder Foundation", kind: "demo" }]);
+  });
+
+  it("rejects a demo inserted through provisioning and still allows demo bootstrap", async ({
+    database,
+  }) => {
+    const provisionId = randomUUID();
+    await database.client.query("BEGIN");
+    try {
+      await database.client.query("SELECT set_config('merit.scope', $1, true)", [
+        JSON.stringify({ kind: "provision", organizationId: provisionId }),
+      ]);
+      await expect(
+        database.client.query(
+          `INSERT INTO organizations (id, name, slug, kind, demo_expires_at, demo_seed_version)
+           VALUES ($1, 'Sneaked demo', $2, 'demo', now() + interval '7 days', 1)`,
+          [provisionId, `demo-${provisionId}`],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+    } finally {
+      await database.client.query("ROLLBACK");
+    }
+
+    const demoId = randomUUID();
+    await database.client.query("BEGIN");
+    try {
+      await database.client.query("SELECT set_config('merit.scope', $1, true)", [
+        JSON.stringify({ kind: "demo", userId: "visitor", newId: demoId }),
+      ]);
+      await database.client.query(
+        `INSERT INTO organizations (id, name, slug, kind, demo_expires_at, demo_seed_version)
+         VALUES ($1, 'Alder Foundation', $2, 'demo', now() + interval '7 days', 1)`,
+        [demoId, `demo-${demoId}`],
+      );
+    } finally {
+      await database.client.query("ROLLBACK");
+    }
+
+    const standardId = randomUUID();
+    await database.client.query("BEGIN");
+    try {
+      await database.client.query("SELECT set_config('merit.scope', $1, true)", [
+        JSON.stringify({ kind: "demo", userId: "visitor", newId: standardId }),
+      ]);
+      await expect(
+        database.client.query(
+          `INSERT INTO organizations (id, name, slug, kind)
+           VALUES ($1, 'Sneaked standard', $2, 'standard')`,
+          [standardId, `standard-${standardId}`],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+    } finally {
+      await database.client.query("ROLLBACK");
+    }
   });
 
   it("rejects a taken workspace address without changing its organization or invitation", async ({
@@ -576,6 +718,84 @@ describe("organization provisioning", () => {
     expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
   });
 
+  it("returns expired if the token is live at validation but expired at the membership write", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
+    const { token } = await create();
+    const expiry = new Date(Date.now() - 1000);
+    await database.client.query(
+      "UPDATE organization_invitations SET expires_at = $1, created_at = $1::timestamptz - interval '7 days'",
+      [expiry],
+    );
+    // Pin application validation just before expiry. PostgreSQL uses its own statement clock.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(expiry.getTime() - 1);
+      expect(await service().accept({ userId: "recipient" }, { token })).toEqual({
+        status: "expired",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await database.client.query("SELECT user_id FROM memberships")).rows).toEqual([]);
+    expect(
+      (await database.client.query("SELECT accepted_at FROM organization_invitations")).rows,
+    ).toEqual([{ accepted_at: null }]);
+  });
+
+  it("records delivery after the token expires and does not accept it", async ({
+    database,
+    runtimeUrl,
+    provisioning: { create },
+  }) => {
+    const { token } = await create();
+    const hash = await sha256Hex(token);
+    await database.client.query(
+      "UPDATE organization_invitations SET expires_at = now() - interval '1 second'",
+    );
+    const scope = JSON.stringify({ kind: "invitation", tokenHash: hash });
+    const delivery = await withDatabase(runtimeUrl, (db) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('merit.scope', ${scope}, true)`);
+        return tx.execute(
+          sql`update organization_invitations set delivery = 'failed' where token_hash = ${hash}`,
+        );
+      }),
+    );
+    expect(delivery.rowCount).toBe(1);
+
+    const accepted = await withDatabase(runtimeUrl, (db) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('merit.scope', ${scope}, true)`);
+        return tx.execute(
+          sql`update organization_invitations set accepted_at = now(), accepted_by = 'recipient' where token_hash = ${hash}`,
+        );
+      }),
+    ).then(
+      (result) => result.rowCount,
+      () => 0,
+    );
+
+    expect(accepted).toBe(0);
+    const filtered = await withDatabase(runtimeUrl, (db) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('merit.scope', ${scope}, true)`);
+        return tx.execute(
+          sql`update organization_invitations set accepted_at = now(), accepted_by = 'recipient' where token_hash = ${hash} and expires_at > statement_timestamp()`,
+        );
+      }),
+    );
+    expect(filtered.rowCount).toBe(0);
+    expect(
+      (
+        await database.client.query<{ delivery: string; accepted_at: Date | null }>(
+          "SELECT delivery, accepted_at FROM organization_invitations",
+        )
+      ).rows,
+    ).toEqual([{ delivery: "failed", accepted_at: null }]);
+  });
+
   it("replaces an expired invitation with a link the recipient can accept", async ({
     database,
     mail,
@@ -791,11 +1011,9 @@ describe("organization provisioning", () => {
               `GRANT INSERT ON app_users, memberships, organizations, organization_invitations, audit_events TO ${role}`,
             ),
           );
-          await tx.execute(sql.raw(`GRANT UPDATE (id, name) ON app_users TO ${role}`));
+          await tx.execute(sql.raw(`GRANT UPDATE (name) ON app_users TO ${role}`));
           await tx.execute(
-            sql.raw(
-              `GRANT UPDATE (user_id, role, administration, version) ON memberships TO ${role}`,
-            ),
+            sql.raw(`GRANT UPDATE (role, administration, version) ON memberships TO ${role}`),
           );
           await tx.execute(sql.raw(`GRANT UPDATE (name) ON organizations TO ${role}`));
           await tx.execute(sql.raw(`GRANT DELETE ON memberships TO ${role}`));
@@ -804,6 +1022,7 @@ describe("organization provisioning", () => {
               `GRANT UPDATE (revoked_at, accepted_at, accepted_by, delivery) ON organization_invitations TO ${role}`,
             ),
           );
+          // The inline stand-in runs the worker send activity, which releases the envelope.
           await tx.execute(
             sql.raw(
               `GRANT EXECUTE ON FUNCTION merit_acknowledge_invitation_dispatch(text, text) TO ${role}`,

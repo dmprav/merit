@@ -28,7 +28,12 @@ const command = z.discriminatedUnion("action", [
     message: z.string().trim().min(1).max(16000),
     page: z.string().max(1024).optional(),
   }),
-  z.strictObject({ action: z.literal("approve"), id, previewId: token }),
+  z.strictObject({
+    action: z.literal("approve"),
+    id,
+    previewId: token,
+    actionIds: z.array(token).min(1).max(32),
+  }),
   z.strictObject({ action: z.literal("decline"), id, previewId: token }),
   z.strictObject({ action: z.literal("retry"), id, previewId: token, actionId: token }),
 ]);

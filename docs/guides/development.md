@@ -189,7 +189,9 @@ ordinary development, stop the server and run `vp run dev`.
 The default Compose setup uses an owner connection for migration and seeding and
 a restricted login for the running server. For another local database, set
 `DATABASE_URL` separately for those commands using the corresponding credentials
-in the [deployment guide](deployment.md#check-runtime-privileges). The [reset command](#local-database-recovery) ignores
+in the [deployment guide](deployment.md#check-runtime-privileges). Set
+`WORKER_DATABASE_URL` to that database’s restricted worker login when starting
+the local worker or running the application with background work. The [reset command](#local-database-recovery) ignores
 remote URLs and resets only the local Compose database.
 
 Clerk keys, if present, are ignored for web identity in this mode. Protected MCP
@@ -372,10 +374,12 @@ initialized with an earlier revision of the baseline need
 the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
 triggers. Keep the search extensions and indexes, workspace row-security policies
-and helpers, the reviewer delivery, retry, and pending-message functions, the
-invitation outbox functions and cleanup trigger, the assistant conversation
-functions and access triggers, the AI review run discovery functions and
-cancellation triggers, and the provider-attempt settlement function and policy
+and helpers, the assignment and reviewer-draft policies, the per-kind onboarding
+policies, the organization-kind trigger that limits provisioning and demo
+bootstrap to their own kind, the reviewer delivery, retry, and pending-message
+functions, the invitation outbox functions and cleanup trigger, the assistant
+conversation functions and access triggers, the AI review run discovery functions
+and cancellation triggers, and the provider-attempt settlement function and policy
 with their restricted privileges. Also carry forward the application PDF deletion
 trigger and `merit_discard_staged_pdf` from `0001_application_pdf_objects.sql`.
 Once deployed, keep applied migrations unchanged and add a migration for each change.

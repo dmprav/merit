@@ -25,6 +25,14 @@ export const prepareWrite = async (
     if (!preview.targets.length) {
       throw new PreviewProblem("unavailable");
     }
+    if (preview.effects.length === 0) {
+      const labels = preview.targets.map((target) => target.label);
+      const outcome =
+        name === "record_committee_decision" && typeof preview.input.outcome === "string"
+          ? ` (${preview.input.outcome})`
+          : "";
+      preview.effects.push(`${name.replaceAll("_", " ")}${outcome}: ${labels.join(", ")}`);
+    }
     return { ...receipt("ok"), dependencies, preview };
   } catch (error) {
     if (!(error instanceof PreviewProblem)) {

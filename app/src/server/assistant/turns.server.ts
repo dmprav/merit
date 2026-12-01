@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Actor } from "@merit/auth";
 
 import {
+  AssistantRateLimited,
   AssistantTurnConflict,
   change,
   conversationAccess,
@@ -14,6 +15,7 @@ import {
   type LockedUpdate,
   type TurnDependencies,
 } from "./access.server";
+import { seedIds } from "./scope.server";
 import {
   conversationState,
   initialState,
@@ -25,7 +27,11 @@ import {
 } from "./state";
 import { advanceTurn, runTurn } from "./worker.server";
 
-export { AssistantTurnConflict, type AssistantRuntimeCatalog } from "./access.server";
+export {
+  AssistantRateLimited,
+  AssistantTurnConflict,
+  type AssistantRuntimeCatalog,
+} from "./access.server";
 
 type Address = [actor: Actor, workspace: string, id: string];
 
@@ -36,6 +42,48 @@ const conflict = () => {
   throw new AssistantTurnConflict();
 };
 
+/** Approve the named waiting actions, or decline every waiting action in the group. */
+const decideGroup = (
+  state: ConversationState,
+  row: Stored,
+  previewId: string,
+  actionIds: readonly string[],
+  approved: boolean,
+) => {
+  const group = state.groups.find((item) => item.id === previewId);
+  const waiting = group?.actions.filter((item) => item.status === "waiting") ?? [];
+  const chosen = new Set(approved ? actionIds : waiting.map((item) => item.id));
+  if (
+    row.status !== "awaiting_approval" ||
+    waiting.length === 0 ||
+    chosen.size === 0 ||
+    (approved && chosen.size !== actionIds.length) ||
+    ![...chosen].every((id) => waiting.some((item) => item.id === id))
+  ) {
+    return conflict();
+  }
+  for (const item of waiting) {
+    if (approved && chosen.has(item.id)) {
+      item.status = "approved";
+      continue;
+    }
+    item.status = "declined";
+    state.partialFailure = true;
+    recordReceipt(state, item.preview.name, item.preview.input, {
+      result: { status: "declined" },
+      dependencies: [],
+      citations: [],
+    });
+  }
+  const stillPending = state.groups.some((item) =>
+    item.actions.some((action) => action.status === "waiting"),
+  );
+  if (!approved && stillPending) {
+    return change(state, "awaiting_approval");
+  }
+  return change(state, approved || state.deferred.length ? "running" : "completed");
+};
+
 const commands = (deps: TurnDependencies, args: Address) => {
   const access = conversationAccess(deps, ...args);
 
@@ -44,45 +92,19 @@ const commands = (deps: TurnDependencies, args: Address) => {
     if (!row) {
       return null;
     }
-    const result = await access.locked("latest", (state, tools, prepare, current) => {
+    const result = await access.locked("latest", (state, tools, prepare, current, scope) => {
       if (current.revision !== row.revision) {
         return conflict();
       }
-      return operation(state, tools, prepare, current);
+      return operation(state, tools, prepare, current, scope);
     });
     return result ? view(result) : null;
   };
 
-  const decide = (previewId: string, approved: boolean) =>
-    update((state, _tools, _prepare, row) => {
-      const group = state.groups.find((item) => item.id === previewId);
-      if (
-        row.status !== "awaiting_approval" ||
-        !group?.actions.some((item) => item.status === "waiting")
-      ) {
-        return conflict();
-      }
-      for (const item of group.actions) {
-        if (item.status === "waiting") {
-          item.status = approved ? "approved" : "declined";
-          if (!approved) {
-            state.partialFailure = true;
-            recordReceipt(state, item.preview.name, item.preview.input, {
-              result: { status: "declined" },
-              dependencies: [],
-              citations: [],
-            });
-          }
-        }
-      }
-      const stillPending = state.groups.some((item) =>
-        item.actions.some((action) => action.status === "waiting"),
-      );
-      if (!approved && stillPending) {
-        return change(state, "awaiting_approval");
-      }
-      return change(state, approved || state.deferred.length ? "running" : "completed");
-    });
+  const decide = (previewId: string, actionIds: readonly string[], approved: boolean) =>
+    update((state, _tools, _prepare, row) =>
+      decideGroup(state, row, previewId, actionIds, approved),
+    );
 
   const retry = (previewId: string, actionId: string) =>
     update(async (state, tools, _prepare, row) => {
@@ -201,22 +223,40 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
       id: string,
       input: { message: string; page?: string },
     ) =>
-      commands(deps, [actor, workspace, id]).update((state, _tools, _prepare, row) => {
+      commands(deps, [actor, workspace, id]).update(async (state, _tools, _prepare, row, scope) => {
         if (pending(row.status) || !input.message.trim()) {
           return conflict();
         }
+        const { admission } = conversationAccess(deps, actor, workspace, id);
+        if (!scope || (await admission.busy(scope.tx, scope.userId))) {
+          throw new AssistantRateLimited("conversation");
+        }
+        const refusal = await admission.refusal(scope.tx, scope.organizationId);
+        if (refusal === "hourly" || refusal === "daily") {
+          throw new AssistantRateLimited("budget");
+        }
         state.steps = 0;
+        state.bodyReads = 0;
         state.partialFailure = false;
         state.deferred = [];
         delete state.error;
         delete state.modelAttempt;
+        for (const id of seedIds(input.message, input.page)) {
+          if (!state.scope.includes(id)) {
+            state.scope.push(id);
+          }
+        }
         state.messages.push({ role: "user", text: input.message, page: input.page });
         return change(state, "running");
       }),
-    approve: (actor: Actor, workspace: string, id: string, { previewId }: { previewId: string }) =>
-      commands(deps, [actor, workspace, id]).decide(previewId, true),
+    approve: (
+      actor: Actor,
+      workspace: string,
+      id: string,
+      { previewId, actionIds }: { previewId: string; actionIds: readonly string[] },
+    ) => commands(deps, [actor, workspace, id]).decide(previewId, actionIds, true),
     decline: (actor: Actor, workspace: string, id: string, { previewId }: { previewId: string }) =>
-      commands(deps, [actor, workspace, id]).decide(previewId, false),
+      commands(deps, [actor, workspace, id]).decide(previewId, [], false),
     retry: (
       actor: Actor,
       workspace: string,

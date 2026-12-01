@@ -64,6 +64,10 @@ transaction. Sample rows have no key and enqueue nothing.
 `vp run @merit/app#demo:cleanup` deletes those objects and then the queue rows.
 It also deletes objects under `files/` that are at least a day old and are not
 referenced by `application_pdfs`. That age leaves an in-flight upload alone.
-The command needs the operator database credential and the file-storage settings.
+Run it only with the maintenance credential of the PostgreSQL primary that owns
+this bucket, together with that bucket's file-storage settings. The command stops
+when row security would hide attachment rows. A restored, copied, or staging
+database does not account for every object in the live bucket, so leave cleanup
+pointed at the primary.
 Do not delete a key that is still in `application_pdfs`, including a staged upload
 a manager can still save from a local draft.

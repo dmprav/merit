@@ -110,11 +110,19 @@ const fixture = async () => {
   };
   const catalog = {
     list: async () =>
-      ["find", "inspect", "invite", "run_ai_review", "get_reviewer_assignment"].map((name) => ({
+      [
+        "find",
+        "inspect",
+        "invite",
+        "run_ai_review",
+        "get_reviewer_assignment",
+        "get_application",
+        "delete_application",
+      ].map((name) => ({
         name,
         description: name,
         inputSchema: {},
-        write: name === "invite" || name === "run_ai_review",
+        write: name === "invite" || name === "run_ai_review" || name === "delete_application",
       })),
     permits: vi.fn<ReturnType<TurnDependencies["catalog"]>["permits"]>(async () => true),
     read: vi.fn<ReturnType<TurnDependencies["catalog"]>["read"]>(async () => ok),
@@ -132,10 +140,17 @@ const fixture = async () => {
   const model = vi.fn<TurnDependencies["model"]>(async () => answer("Done."));
   const persistAttempt = vi.fn(async () => {});
   const create = vi.fn<TurnDependencies["catalog"]>(() => catalog);
+  const admission: TurnDependencies["admission"] = {
+    busy: async () => false,
+    refusal: async () => null,
+    admit: async () => ({ ok: true, id: "admission" }),
+    finish: async () => {},
+  };
   const turns = createAssistantTurns({
     store,
     model,
     catalog: create,
+    admission,
     prepareAttempt: async (_db, organizationId, attemptId, conversationId, turnNumber) =>
       observeProviderAttempt(
         {
@@ -165,6 +180,13 @@ const fixture = async () => {
     run: () => turns.run(...address),
     open: () => turns.open(...address),
   };
+};
+
+const approve = async (ctx: Awaited<ReturnType<typeof fixture>>, previewId: string) => {
+  const group = (await ctx.open())?.groups.find((item) => item.id === previewId);
+  const actionIds =
+    group?.actions.filter((item) => item.status === "waiting").map((item) => item.id) ?? [];
+  return ctx.turns.approve(...address, { previewId, actionIds });
 };
 
 it.each(["stop", "remove"] as const)(
@@ -217,7 +239,7 @@ it.each(["changed", "deleted", "unavailable", "revoked", "consent withdrawn"] as
       }
       return lock(...args);
     });
-    const decided = ctx.turns.approve(...address, { previewId: group.id });
+    const decided = approve(ctx, group.id);
     if (race === "changed") {
       await expect(decided).rejects.toBeInstanceOf(AssistantTurnConflict);
     } else {
@@ -286,7 +308,7 @@ it("continues independent invitations and retries only a failed email after reop
     ["Email third"],
   ]);
   expect(ctx.catalog.execute).not.toHaveBeenCalled();
-  await ctx.turns.approve(...address, { previewId: preview.id });
+  await approve(ctx, preview.id);
   await ctx.run();
   const result = (await ctx.open())?.groups[0];
   expect(result?.actions.map((action) => action.status)).toEqual([
@@ -316,9 +338,7 @@ it("rejects an unknown preview without approving any action", async () => {
   await ctx.run();
   const pending = await ctx.open();
   expect(pending?.status).toBe("awaiting_approval");
-  await expect(ctx.turns.approve(...address, { previewId: "old" })).rejects.toThrow(
-    AssistantTurnConflict,
-  );
+  await expect(approve(ctx, "old")).rejects.toThrow(AssistantTurnConflict);
   expect(await ctx.open()).toEqual(pending);
   expect(ctx.catalog.execute).not.toHaveBeenCalled();
 });
@@ -337,7 +357,7 @@ it("requires a fresh approval after a revision changes", async () => {
       targets: [{ kind: "reviewer", id: "reviewer", label: "Changed", version: "r2" }],
     },
   }));
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   expect(await ctx.open()).toMatchObject({
     status: "awaiting_approval",
@@ -346,9 +366,7 @@ it("requires a fresh approval after a revision changes", async () => {
       { actions: [{ status: "waiting", preview: { targets: [{ version: "r2" }] } }] },
     ],
   });
-  await expect(ctx.turns.approve(...address, { previewId: group.id })).rejects.toThrow(
-    AssistantTurnConflict,
-  );
+  await expect(approve(ctx, group.id)).rejects.toThrow(AssistantTurnConflict);
 });
 
 it("withholds the entire chat and pending approval after access to an uncited result is lost", async () => {
@@ -362,7 +380,7 @@ it("withholds the entire chat and pending approval after access to an uncited re
   ctx.catalog.permits.mockImplementation(
     async (deps) => !deps.some((dep) => dep.kind === "grants"),
   );
-  expect(await ctx.turns.approve(...address, { previewId: group.id })).toBeNull();
+  expect(await approve(ctx, group.id)).toBeNull();
   expect(await ctx.turns.list(actor, "workspace")).toEqual([]);
   ctx.catalog.permits.mockResolvedValue(true);
   expect(await ctx.open()).toBeNull();
@@ -563,7 +581,7 @@ it("defers dependent calls and halts them when the prerequisite fails", async ()
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
   expect(group.actions.map((action) => action.preview.input.to)).toEqual(["one", "independent"]);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   expect((await ctx.open())?.groups[0]?.actions.map((action) => action.status)).toEqual([
     "failed",
@@ -595,7 +613,7 @@ it("prevents an approved action from executing after provider consent is withdra
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   vi.mocked(ctx.store.getConsent).mockResolvedValue(false);
   await ctx.run();
   expect(ctx.catalog.execute).not.toHaveBeenCalled();
@@ -607,7 +625,7 @@ it("prevents an approved action from executing after its conversation is deleted
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.turns.remove(...address);
   await ctx.run();
   expect(await ctx.open()).toBeNull();
@@ -648,7 +666,7 @@ it("previews follow-on work after its own prerequisite succeeds despite an unrel
   await ctx.run();
   const first = (await ctx.open())?.groups[0];
   assert.isDefined(first);
-  await ctx.turns.approve(...address, { previewId: first.id });
+  await approve(ctx, first.id);
   await ctx.run();
   const chat = await ctx.open();
   expect(chat?.status).toBe("awaiting_approval");
@@ -657,7 +675,7 @@ it("previews follow-on work after its own prerequisite succeeds despite an unrel
   expect(second.actions.map((item) => item.preview.input.to)).toEqual(["after A"]);
   expect(chat?.progress.some((item) => item.status === "blocked")).toBe(true);
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(2);
-  await ctx.turns.approve(...address, { previewId: second.id });
+  await approve(ctx, second.id);
   await ctx.run();
   expect((await ctx.open())?.status).toBe("completed");
   expect(ctx.catalog.execute.mock.calls.map(([item]) => item.input.to)).toEqual([
@@ -694,7 +712,7 @@ it.each(["failed", "declined"] as const)(
     await ctx.run();
     const group = (await ctx.open())?.groups[0];
     assert.isDefined(group);
-    await ctx.turns.approve(...address, { previewId: group.id });
+    await approve(ctx, group.id);
     await ctx.run();
     if (outcome === "declined") {
       const replacement = (await ctx.open())?.groups[1];
@@ -760,7 +778,7 @@ it("discards an unavailable delivery ticket and requires approval for a new invi
   await ctx.run();
   const original = (await ctx.open())?.groups[0];
   assert.isDefined(original);
-  await ctx.turns.approve(...address, { previewId: original.id });
+  await approve(ctx, original.id);
   await ctx.run();
   const failed = (await ctx.open())?.groups[0]?.actions[0];
   assert.isDefined(failed);
@@ -782,7 +800,7 @@ it("discards an unavailable delivery ticket and requires approval for a new invi
   expect(fresh.id).not.toBe(original.id);
   expect(fresh.actions[0]?.status).toBe("waiting");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
-  await ctx.turns.approve(...address, { previewId: fresh.id });
+  await approve(ctx, fresh.id);
   await ctx.run();
   expect((await ctx.open())?.groups[1]?.actions[0]).toMatchObject({
     status: "succeeded",
@@ -809,7 +827,7 @@ it("keeps an invitation delivering while its message is pending and records the 
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
 
   // Each step only asks where the message stands; none waits for it or records an outcome.
   expect(await ctx.turns.advance(...address)).toBe("progressed");
@@ -835,7 +853,7 @@ it("records a delivery that settles after Stop, and does nothing else for the st
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   expect((await ctx.open())?.groups[0]?.actions.map((item) => item.status)).toEqual([
     "delivering",
@@ -869,7 +887,7 @@ it("settles a delivery Stop left unconfirmed after a new turn starts, without re
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   await ctx.turns.stop(...address);
   await ctx.turns.start(...address, { message: "Anything else?" });
@@ -894,7 +912,7 @@ it("keeps settling an unconfirmed delivery after the new turn completes", async 
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   await ctx.turns.stop(...address);
   await ctx.turns.start(...address, { message: "Anything else?" });
@@ -921,7 +939,7 @@ it("advances the new turn from the saved chat when settling a stopped delivery o
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   await ctx.turns.stop(...address);
   await ctx.turns.start(...address, { message: "Anything else?" });
@@ -943,7 +961,7 @@ it("records a failed delivery after Stop so the invitation can be retried from t
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   await ctx.turns.stop(...address);
   expect(await ctx.turns.advance(...address)).toBe("progressed");
@@ -966,7 +984,7 @@ const stoppedWithFailedInvitation = async (retried: "sent" | "pending" | "failed
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   await ctx.turns.stop(...address);
   await ctx.turns.advance(...address);
@@ -1054,7 +1072,7 @@ it("records a failed delivery when its message cannot be read repeatedly, withou
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   for (let attempt = 0; attempt < 9; attempt++) {
     expect(await ctx.turns.advance(...address)).toBe("waiting");
@@ -1078,7 +1096,7 @@ it("counts only consecutive read errors toward giving up on a delivery", async (
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   for (let attempt = 0; attempt < 9; attempt++) {
     expect(await ctx.turns.advance(...address)).toBe("waiting");
@@ -1123,7 +1141,7 @@ it("does not write the chat while a delivery is still pending", async () => {
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  await approve(ctx, group.id);
   await ctx.run();
   const before = await ctx.open();
   expect(before?.revision).toBeTypeOf("number");
@@ -1264,8 +1282,8 @@ const acceptedReview = async () => {
   ctx.model.mockResolvedValueOnce(calls("run_ai_review", "application"));
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
-  assert(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
+  assert.isDefined(group);
+  await approve(ctx, group.id);
   ctx.catalog.execute.mockResolvedValueOnce({
     ...ok,
     result: { status: "ok", run: { runId: acceptedRunId, state: "queued" } },
@@ -1361,4 +1379,88 @@ it("observes a review cancelled from another interface as stopped without offeri
     result: { status: "cancelled" },
   });
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+});
+
+it("approves only the named actions and declines the rest of the group", async () => {
+  const ctx = await fixture();
+  ctx.model.mockResolvedValueOnce(calls("invite", "first", "second"));
+  await ctx.run();
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  const [kept, dropped] = group.actions;
+  assert.isDefined(kept);
+  assert.isDefined(dropped);
+  await ctx.turns.approve(...address, { previewId: group.id, actionIds: [kept.id] });
+  await ctx.run();
+  const saved = (await ctx.open())?.groups[0];
+  expect(saved?.actions.map((action) => action.status)).toEqual(["succeeded", "declined"]);
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a delete out of the group that invites a reviewer", async () => {
+  const ctx = await fixture();
+  ctx.model.mockResolvedValueOnce({
+    kind: "calls",
+    calls: [
+      { name: "invite", input: { to: "ada" } },
+      { name: "delete_application", input: { applicationId: "app" } },
+    ],
+  });
+  await ctx.run();
+  const groups = (await ctx.open())?.groups ?? [];
+  expect(groups.map((group) => group.actions.map((action) => action.preview.name))).toEqual([
+    ["invite"],
+    ["delete_application"],
+  ]);
+  const invite = groups[0];
+  assert.isDefined(invite);
+  await approve(ctx, invite.id);
+  await ctx.run();
+  const saved = await ctx.open();
+  expect(saved?.groups[0]?.actions[0]?.status).toBe("succeeded");
+  expect(saved?.groups[1]?.actions[0]?.status).toBe("waiting");
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+});
+
+it("holds a record read the person did not name until they approve that action", async () => {
+  const ctx = await fixture();
+  const applicationId = "abcdefgh1234";
+  ctx.model.mockResolvedValueOnce({
+    kind: "calls",
+    calls: [{ name: "get_application", input: { applicationId } }],
+  });
+  await ctx.run();
+  expect(ctx.catalog.read).not.toHaveBeenCalled();
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  expect(group.actions[0]?.preview.effects[0]).toContain(applicationId);
+  ctx.model.mockResolvedValueOnce(answer("Done."));
+  await approve(ctx, group.id);
+  await ctx.run();
+  expect(ctx.catalog.read).toHaveBeenCalledWith("get_application", { applicationId });
+  expect((await ctx.open())?.status).toBe("completed");
+});
+
+it("does not offer retry when an approved record read fails", async () => {
+  const ctx = await fixture();
+  const applicationId = "abcdefgh1234";
+  ctx.model.mockResolvedValueOnce({
+    kind: "calls",
+    calls: [{ name: "get_application", input: { applicationId } }],
+  });
+  await ctx.run();
+  ctx.catalog.read.mockResolvedValueOnce({
+    result: { status: "unavailable" },
+    dependencies: [],
+    citations: [],
+  });
+  ctx.model.mockResolvedValueOnce(answer("Done."));
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  await approve(ctx, group.id);
+  await ctx.run();
+  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
+    status: "failed",
+    canRetry: false,
+  });
 });

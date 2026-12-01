@@ -152,6 +152,7 @@ export const reviewerMessages = pgTable(
     assignmentId: uuid("assignment_id")
       .notNull()
       .references(() => reviewAssignments.id, { onDelete: "cascade" }),
+    deliveryManagerUserId: text("delivery_manager_user_id").references(() => appUsers.id),
     kind: text({ enum: ["invitation", "submission"] }).notNull(),
     recipient: text().notNull(),
     status: text({ enum: ["pending", "sent", "failed"] })
@@ -161,6 +162,7 @@ export const reviewerMessages = pgTable(
   },
   (t) => [
     index("reviewer_messages_assignment").on(t.assignmentId),
+    index("reviewer_messages_delivery_manager").on(t.deliveryManagerUserId, t.assignmentId),
     index("reviewer_messages_pending")
       .on(t.id)
       .where(sql`${t.status} = 'pending'`),

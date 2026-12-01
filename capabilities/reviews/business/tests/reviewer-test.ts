@@ -122,10 +122,10 @@ export const reviewerTest = applicationTest
       });
     };
 
-    const submit = async () => {
+    const submit = async (reviewer = service) => {
       const page = await read();
       assert(page.draft);
-      return service.submit(sam, {
+      return reviewer.submit(sam, {
         assignmentId,
         commandId: randomUUID(),
         expectedDraftRevision: page.draft.revision,
@@ -135,6 +135,7 @@ export const reviewerTest = applicationTest
     return {
       service,
       assignmentId,
+      contactId: created.contact.id,
       address,
       invitation,
       messages,

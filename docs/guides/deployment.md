@@ -13,10 +13,11 @@ dependencies installed, run these commands from the repository root:
 ```sh
 docker compose up -d --wait
 docker build -t merit:local .
+python3 -B tooling/deploy/test_release_origin.py
 vpx app/tests/overlapping-deploy.ts merit:local
 ```
 
-The rehearsal creates an isolated PostgreSQL database and restricted login, uses
+The rehearsal creates an isolated PostgreSQL database and distinct web and worker logins, uses
 unique Temporal queues and a Schedule, and captures invitation email in Mailpit. Only the email-capture release uses the
 local worker setting.
 It derives two images with different public files from the supplied release.
@@ -27,7 +28,7 @@ holds a 32 MiB response open across the switch, and checks that an old client
 asset still loads. An invitation saved before dispatch must arrive once and its
 link must work. During rollback, a second download holds the old generation past
 the drain deadline. The restored release stays live through a failed redeploy
-and executes a workflow. The command removes its containers, test images, database, login,
+and executes a workflow. The command removes its containers, test images, database, logins,
 Schedule, and release state on exit.
 
 ## Run overlapping releases on one host
@@ -35,7 +36,9 @@ Schedule, and release state on exit.
 Build an image for the host's architecture and keep a tag or digest for each
 release. Supply public client settings such as `VITE_CLERK_PUBLISHABLE_KEY` at
 build time with Docker build arguments. Keep database credentials, Temporal and
-provider secrets in a mode-0600 Docker env file outside the build context.
+provider secrets in two mode-0600 Docker env files outside the build context.
+Put `DATABASE_URL` in the web file and `WORKER_DATABASE_URL` in the worker file.
+Give each process the other settings it consumes.
 Use the same `APP_ORIGIN`, payload key, invitation key, namespace, and task queues in both slots.
 
 Apply any schema changes with the migration credential before switching. The
@@ -51,10 +54,10 @@ export MERIT_DEPLOY_NETWORK=merit-services
 export MERIT_DEPLOY_PROXY_IP=10.81.0.2
 export MERIT_DEPLOY_STATE=/var/lib/merit/release
 export MERIT_DEPLOY_PORT=8080
-tooling/deploy/release.py merit:release-a /etc/merit/runtime.env
-tooling/deploy/release.py merit:release-b /etc/merit/runtime.env
+tooling/deploy/release.py merit:release-a /etc/merit/web.env /etc/merit/worker.env
+tooling/deploy/release.py merit:release-b /etc/merit/web.env /etc/merit/worker.env
 # Roll back using the retained image and its compatible configuration.
-tooling/deploy/release.py merit:release-a /etc/merit/runtime.env
+tooling/deploy/release.py merit:release-a /etc/merit/web.env /etc/merit/worker.env
 ```
 
 If the database and Temporal run on a second Docker network, set
@@ -100,6 +103,14 @@ headers stay ignored. Verify HTTPS headers, streaming, and separate client
 allowances at the TLS boundary. This rehearsal exercises deploys while the
 single host and its dependencies stay available. It does not place a TLS proxy
 in front of the listener.
+
+nginx accepts only the host in `APP_ORIGIN`. Any other `Host` gets 421 and is
+not proxied, and the upstream `Host` is that public host. The application
+checks the same host and discards `X-Forwarded-Host`, `Forwarded`, and forwarded
+scheme headers before authentication, so a Clerk handshake redirect uses the
+configured origin. The release driver reads that origin using the candidate
+image and the same Docker env file as the web container. Pass the public host
+through the TLS proxy.
 
 The release nginx buffers incoming requests and enforces the same 26 MiB
 body ceiling as the Node listener. Budget up to 26 MiB per concurrent upload
@@ -179,7 +190,8 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   same two deploys. A list writes `v2:<keyId>:<base64>`. An unprefixed envelope opens with
   key id `1`.
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
-  with the same environment as the web server, without `MERIT_LOCAL_WORKER`. It needs outbound
+  with its own environment file, the shared Temporal settings, and
+  `WORKER_DATABASE_URL` set to the worker login described below. Keep `MERIT_LOCAL_WORKER` unset. It needs outbound
   access to Temporal and, once capabilities register workflows, to the database and other
   services their activities use. Stop it with `SIGTERM` so it finishes work in flight.
 - **Recovery interval.** Invitation requests hand off to Temporal immediately after commit.
@@ -233,23 +245,36 @@ every role.
 
 ### Check runtime privileges
 
-Use a dedicated login with `NOSUPERUSER` and `NOBYPASSRLS`. The migration
-credential owns the tables and policy functions. Keep the runtime outside the
-owner role and grant it database `CONNECT`. Apply the
-[runtime grants](../../foundation/db/database/runtime-grants.sql) after migration
-using the actual runtime role name, for example:
+Use dedicated logins with `NOSUPERUSER` and `NOBYPASSRLS`. The migration
+credential owns the tables and policy functions. Keep the web and worker outside the
+owner role and grant them database `CONNECT`. `merit_app` is a `NOLOGIN` group that
+holds the shared table grants. `merit_web` is the web server's `DATABASE_URL`.
+`merit_worker` is the worker's `WORKER_DATABASE_URL`; it is the only login that can
+execute the cross-tenant reconciliation functions. Apply the
+[runtime grants](../../foundation/db/database/runtime-grants.sql) and
+[worker grants](../../foundation/db/database/worker-grants.sql) after migration:
 
 ```sh
-psql "$MIGRATION_DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -v runtime_role=merit_runtime -f foundation/db/database/runtime-grants.sql
+psql "$MIGRATION_DATABASE_URL" <<'SQL'
+CREATE ROLE merit_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE merit_web LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE merit_worker LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;
+GRANT merit_app TO merit_web, merit_worker;
+SQL
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_app -f foundation/db/database/runtime-grants.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f foundation/db/database/worker-grants.sql
 ```
 
-Apply these grants before starting the worker. It needs permission to insert
-provider-attempt claim fields and execute `merit_settle_ai_provider_attempt` to
-record the outcome.
+Re-applying the runtime grant file revokes `UPDATE` on `app_users.id` and
+`memberships.user_id`, and revokes the worker functions, from that role. The web
+process reads `DATABASE_URL` only. `WORKER_DATABASE_URL` is the worker
+container's login. Apply both grant files before starting the worker. Its grant
+file includes `merit_settle_ai_provider_attempt`, which records a provider
+attempt after the worker holds its receipt.
 
 New application pool connections verify that row security applies to every public
 table except the global identity, access-request and rate-limit tables. The local
-Compose migration provisions the separate `merit_runtime` login automatically.
+Compose migration provisions `merit_web` and `merit_worker` automatically.
 The [access contract](../../capabilities/access/README.md#isolate-a-workspace-operation)
 explains transaction scope, action checks and the isolation tests.
 
@@ -285,10 +310,11 @@ owns deletion of disposable demo history.
 Contacts require profile reads and writes. The [contact and review integration tests](../../capabilities/grantmaking/business/tests/reviews.integration.ts)
 exercise those operations with restricted runtime grants.
 
-PostgreSQL row locks also require `UPDATE` privileges on the locked round, case,
-organization, user, and membership rows. Retain the listed identifier-column
-privileges when using narrower update grants. A lock does not itself change those
-identifiers, but the grants are actual update privileges, not lock-only permissions.
+PostgreSQL row locks also require `UPDATE` privilege on at least one column of the
+locked round, case, organization, user, and membership rows. The runtime grant uses
+a column the application already updates (`name` on users, `version` on memberships)
+so a lock does not also grant `UPDATE` on `app_users.id` or `memberships.user_id`.
+Those identifier grants would be real update privileges, not lock-only permissions.
 The [recommendation tests](../../capabilities/recommendations/business/tests/recommendations.integration.ts)
 verify these locks and append-only recommendation writes. The
 [round preparation tests](../../capabilities/rounds/business/tests/round-preparation.integration.ts)
@@ -322,8 +348,10 @@ Keep application responses private and uncached. Cookie possession establishes
 identity, while membership and expiry checks
 continue to protect every operation.
 
-Run `vp run @merit/app#demo:cleanup` regularly with an operator `DATABASE_URL` and the
-file-storage settings. It removes expired demo content in bounded transactions and then expired guest
+Run `vp run @merit/app#demo:cleanup` regularly with the maintenance `DATABASE_URL` of the
+primary that owns the configured bucket, and with that bucket's file-storage settings.
+A restored or copied database pointed at the live bucket can delete objects it no
+longer references. It removes expired demo content in bounded transactions and then expired guest
 identities with no remaining membership. It then deletes objects queued in
 `pending_file_deletions` for every workspace, and objects under `files/` that are
 at least a day old and no longer referenced. Use a dedicated maintenance credential with row-security bypass and the required

@@ -153,6 +153,10 @@ the saved review. Closing a watch detaches its reader and leaves the run observa
 A provider failure or an unconfirmed provider outcome requires a new decision to
 send material. Retrying that work requires a fresh preview and run ID.
 
+Assistant model steps and AI reviews share one workspace budget: 2 calls in flight,
+60 admitted in the last hour, and 300 in the last 24 hours. A person may have one
+running assistant conversation across every workspace.
+
 ## Use the endpoint
 
 Send a JSON object to `POST /api/assistant/{workspaceSlug}` with the
@@ -168,25 +172,39 @@ const response = await fetch("/api/assistant/alder", {
 const conversation = await response.json();
 ```
 
-| Action               | Additional fields                | Result                                                                           |
-| -------------------- | -------------------------------- | -------------------------------------------------------------------------------- |
-| `settings`           |                                  | Configured provider, model, and workspace consent                                |
-| `set_consent`        | `enabled`                        | Updated settings                                                                 |
-| `create`, `list`     |                                  | New private conversation or the owner's accessible conversations                 |
-| `start`              | `id`, `message`, optional `page` | Accepted turn. The optional page is a path inside the same workspace.            |
-| `open`, `watch`      | `id`                             | Current snapshot or a stream of committed snapshots                              |
-| `evidence`           | `id`, `key`                      | Saved source observations for a citation such as `E1`, subject to current access |
-| `approve`, `decline` | `id`, `previewId`                | Decision about the exact preview group                                           |
-| `retry`              | `id`, `previewId`, `actionId`    | Retry one eligible failed action                                                 |
-| `stop`, `delete`     | `id`                             | Stop further work or delete the conversation                                     |
+| Action           | Additional fields                | Result                                                                            |
+| ---------------- | -------------------------------- | --------------------------------------------------------------------------------- |
+| `settings`       |                                  | Configured provider, model, and workspace consent                                 |
+| `set_consent`    | `enabled`                        | Updated settings                                                                  |
+| `create`, `list` |                                  | New private conversation, or summaries: id, status, revision, updated time, title |
+| `start`          | `id`, `message`, optional `page` | Accepted turn. The optional page is a path inside the same workspace.             |
+| `open`, `watch`  | `id`                             | Current snapshot or a stream of committed snapshots                               |
+| `evidence`       | `id`, `key`                      | Saved source observations for a citation such as `E1`, subject to current access  |
+| `approve`        | `id`, `previewId`, `actionIds`   | Approve those waiting actions and decline the others in the group                 |
+| `decline`        | `id`, `previewId`                | Decline every waiting action in the preview group                                 |
+| `retry`          | `id`, `previewId`, `actionId`    | Retry one eligible failed action                                                  |
+| `stop`, `delete` | `id`                             | Stop further work or delete the conversation                                      |
 
-Use the server-issued group ID for `previewId`. Show each action's targets,
-proposed changes, and external effects before asking for approval. Display the
-progress and individual outcomes from the returned snapshot. A conflict calls
-for reopening the conversation so the person can review the current proposal.
+Use the server-issued group ID for `previewId` and send the action ids the person
+accepted as `actionIds`. A group holds actions of one tool. A delete, committee
+decision, withdrawal, reinstatement, revision publish or discard, submitted
+assessment, or AI review is always its own group. Other writes of one tool share
+a group of at most eight. Show each action's targets, proposed changes, and
+external effects before asking for approval. Display the progress and individual
+outcomes from the returned snapshot. A conflict calls for reopening the
+conversation so the person can review the current proposal.
 
-`watch` responds with `text/event-stream`. Each `conversation` event carries a
-snapshot and its revision. An `unavailable` event ends observation when a fresh
-snapshot cannot be returned. Closing the stream detaches the reader. Reopen the
-conversation to see progress or results later. A `stop` request ends further
-assistant work. Already committed grant changes retain their ordinary history.
+Reading a record the person did not name — and that is not a singular link on a
+record already read in the conversation, such as that application's round or
+contact — is previewed the same way. Its contents are sent to the provider only
+after the person approves that action. Lists and search stay available without
+that confirmation. A turn reads at most 32 such records.
+
+`watch` responds with `text/event-stream`. The first event is a full snapshot. After
+that the stream reads only that conversation's revision and status, and sends another
+full snapshot when the revision changes. An `unavailable` event ends observation when
+a fresh snapshot cannot be returned. Ten minutes after the stream starts it sends
+`reconnect` with empty data and closes, even if the conversation is still running.
+Closing the stream detaches the reader. Reopen the conversation to see progress or
+results later. A `stop` request ends further assistant work. Already committed grant
+changes retain their ordinary history.

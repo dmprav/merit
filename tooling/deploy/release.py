@@ -76,9 +76,52 @@ class DrainTimeout(RuntimeError):
     """Traffic switched successfully but the previous workers have not exited."""
 
 
-def render_nginx(template, slot, upstream, peer, drain_seconds=30):
+def public_endpoint(image, env_file):
+    """Read the public authority with the candidate image and its actual Docker env."""
+    probe = """
+        import { readAppOrigin } from './src/server/runtime-config.server.ts';
+        const url = new URL(readAppOrigin());
+        if (url.protocol !== 'https:') throw new Error('APP_ORIGIN must use HTTPS.');
+        console.log(JSON.stringify([url.hostname, url.host]));
+    """
+    hostname, host = json.loads(docker(
+        "run", "--rm", "--network", "none", "--env-file", str(env_file),
+        "--entrypoint", "node", image, "--import", "tsx", "--input-type=module", "-e", probe,
+    ))
+    # nginx removes the DNS root dot when selecting a virtual server; the HTTP
+    # authority forwarded to the application must retain it.
+    name = hostname.removesuffix(".")
+    if not name.startswith("["):
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        if len(name) > 253 or not re.fullmatch(rf"{label}(?:\.{label})*", name):
+            raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return name, host
+
+
+def nginx_token(value, port_allowed):
+    name = r"(?:[a-z0-9.-]+|\[[0-9a-f:]+\])"
+    pattern = rf"{name}(?::[0-9]{{1,5}})?" if port_allowed else name
+    if not re.fullmatch(pattern, value):
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return value
+
+
+def accepted_hosts(public_host):
+    """Match the public host, and its explicit HTTPS port when that port is the default."""
+    if public_host.startswith("["):
+        explicit_port = not public_host.endswith("]")
+    else:
+        explicit_port = ":" in public_host
+    names = [public_host] if explicit_port else [public_host, f"{public_host}:443"]
+    entries = "\n".join(f"        {name} 1;" for name in names)
+    return "map $http_host $merit_public_host {\n        default 0;\n" f"{entries}\n" "    }"
+
+
+def render_nginx(template, slot, upstream, peer, server_name, public_host, drain_seconds=30):
     if slot not in (*SLOTS, "empty"):
         raise ValueError("Unrecognized nginx slot")
+    server_name = nginx_token(server_name, port_allowed=False)
+    public_host = nginx_token(public_host, port_allowed=True)
     proxy = "return 503;" if slot == "empty" else (
         f"set $backend {upstream};\n            proxy_pass http://$backend;"
     )
@@ -105,8 +148,23 @@ def render_nginx(template, slot, upstream, peer, drain_seconds=30):
         .replace("@drain_seconds@", str(drain_seconds))
         .replace("@forwarded_peer@", forwarded)
         .replace("@real_ip@", real_ip)
+        .replace("@server_name@", server_name)
+        .replace("@public_host@", public_host)
+        .replace("@accepted_hosts@", accepted_hosts(public_host))
     )
-    if any(token in rendered for token in ("@slot@", "@proxy@", "@forwarded_peer@", "@real_ip@")):
+    if any(
+        token in rendered
+        for token in (
+            "@slot@",
+            "@proxy@",
+            "@forwarded_peer@",
+            "@real_ip@",
+            "@server_name@",
+            "@public_host@",
+            "@accepted_hosts@",
+            "@drain_seconds@",
+        )
+    ):
         raise RuntimeError("nginx template placeholder was not filled")
     return rendered
 
@@ -115,7 +173,16 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
 
 
-def deploy(image, env_file):
+def validate_env_file(path, forbidden_key):
+    # Docker accepts both NAME=value and a bare NAME imported from the invoking environment.
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if line.lstrip().partition("=")[0] == forbidden_key:
+            raise ValueError(f"{path} must not contain {forbidden_key}")
+
+
+def deploy(image, web_env_file, worker_env_file):
+    validate_env_file(web_env_file, "WORKER_DATABASE_URL")
+    validate_env_file(worker_env_file, "DATABASE_URL")
     name = os.getenv("MERIT_DEPLOY_NAME", "merit")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,48}", name):
         raise ValueError("MERIT_DEPLOY_NAME must be a short lowercase Docker name")
@@ -129,8 +196,8 @@ def deploy(image, env_file):
         os.getenv("MERIT_DEPLOY_TRUST_FORWARDED_IP", ""),
         os.getenv("MERIT_DEPLOY_FORWARDED_PEER", ""),
     )
-    if not (1 <= port <= 65535 and timeout > 0 and drain_seconds > 0 and env_file.is_file()):
-        raise ValueError("Check the loopback port, readiness and drain timeouts, and runtime env file")
+    if not (1 <= port <= 65535 and timeout > 0 and drain_seconds > 0):
+        raise ValueError("Check the loopback port, readiness and drain timeouts")
     state = Path(os.getenv("MERIT_DEPLOY_STATE", Path.home() / ".local/state" / name)).resolve()
     os.umask(0o022)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -157,7 +224,17 @@ def deploy(image, env_file):
                 docker("rm", container)
 
     def write_config(path, slot):
-        path.write_text(render_nginx(template, slot, f"{name}-{slot}-web:3000", peer, drain_seconds))
+        path.write_text(
+            render_nginx(
+                template,
+                slot,
+                f"{name}-{slot}-web:3000",
+                peer,
+                server_name,
+                public_host,
+                drain_seconds,
+            )
+        )
 
     def live_slot():
         deadline = time.monotonic() + timeout
@@ -172,7 +249,18 @@ def deploy(image, env_file):
     def verify_serving(slot):
         if slot == "empty":
             return
-        docker("exec", proxy, "wget", "-qO", "/dev/null", "-T", "3", "http://127.0.0.1:8080/_ready")
+        docker(
+            "exec",
+            proxy,
+            "wget",
+            "-qO",
+            "/dev/null",
+            "-T",
+            "3",
+            "--header",
+            f"Host: {public_host}",
+            "http://127.0.0.1:8080/_ready",
+        )
         for role in ("web", "worker"):
             container = f"{name}-{slot}-{role}"
             status = inspect(container)["State"]
@@ -259,6 +347,7 @@ def deploy(image, env_file):
         peer = choose_forwarded_peer(trust_forwarded, forwarded_override, pools, proxy_ip)
         # Resolve the tag once so both processes use identical bytes.
         image_id = docker("image", "inspect", "--format", "{{.Id}}", image)
+        server_name, public_host = public_endpoint(image_id, env_file)
         config.mkdir(exist_ok=True)
         client.mkdir(exist_ok=True)
         active_config = config / "nginx.conf"
@@ -307,7 +396,7 @@ def deploy(image, env_file):
             reload_and_drain(active)
             stop_slot(candidate)
         try:
-            for role, container in (("web", web), ("worker", worker)):
+            for role, container, env_file in (("web", web, web_env_file), ("worker", worker, worker_env_file)):
                 env = ["-e", f"TRUSTED_PROXY_IP={proxy_ip}"] if role == "web" else []
                 networks = ["--network", services]
                 if role == "web" and services != network:
@@ -346,9 +435,10 @@ def deploy(image, env_file):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", help="locally built or pulled release image")
-    parser.add_argument("env_file", type=Path, help="Docker-format runtime environment")
+    parser.add_argument("web_env_file", type=Path, help="Docker-format web environment")
+    parser.add_argument("worker_env_file", type=Path, help="Docker-format worker environment")
     args = parser.parse_args()
     try:
-        deploy(args.image, args.env_file)
+        deploy(args.image, args.web_env_file, args.worker_env_file)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

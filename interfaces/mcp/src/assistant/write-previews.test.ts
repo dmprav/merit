@@ -299,6 +299,7 @@ it.each(Object.entries(writes))(
     expect(result.status).toBe("ok");
     assert(preview);
     expect(preview.targets.map(({ label: _label, ...identity }) => identity)).toEqual(targets);
+    expect(preview.effects.length).toBeGreaterThan(0);
     const bound = { ...input, workspaceSlug, ...addedRevisions };
     expect(preview.input).toEqual(bound);
     for (const [key, value] of Object.entries(bound)) {

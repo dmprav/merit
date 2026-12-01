@@ -86,6 +86,8 @@ When a limit is reached, Merit skips that email entirely. The manager can read
 every submitted version in the application. A queued email that fails is retried
 automatically for about fifteen minutes; if it still fails, a manager can retry it from the
 assignment. Merit stops retrying an invitation that was withdrawn, accepted, or has expired.
+A resend or manual notification retry runs under the program manager who requested it.
+Each delivery attempt checks that manager’s current workspace authority.
 
 ## Handle conflicts and access changes
 

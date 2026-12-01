@@ -18,6 +18,7 @@
     "./server/workflow": "./src/server/organization-invitation.workflow.ts",
     "./server/testing": "./src/server/testing.ts",
     "./server/demo": "./src/server/demo.ts",
+    "./provider-admission": "./src/server/persistence/provider-admission.ts",
     "./domain/provider-attempt": "./src/domain/provider-attempt.ts",
     "./server/provider-attempts": "./src/server/persistence/commands/provider-attempts.ts"
   },

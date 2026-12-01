@@ -18,9 +18,10 @@ continue working.
 
 ## Find work needing attention
 
-The organizations list shows each workspace's initial owner status and
-invitation recipient. Email sending failures and unconfirmed sending remain
-visible separately from acceptance, with sending problems leading the row's status.
+The organizations list shows each standard workspace's initial owner status and
+invitation recipient. Demo workspaces are not listed, read, or changed here.
+Email sending failures and unconfirmed sending remain visible separately from
+acceptance, with sending problems leading the row's status.
 Pending invitations show their expiry. The selected sort order survives navigation
 within administration.
 

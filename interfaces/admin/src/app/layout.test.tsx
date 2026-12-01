@@ -6,10 +6,11 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vite-plus/test";
 
+import { readDraftStorage, seedDraftStorage } from "@merit/drafts/testing";
 import type { Workspace } from "@merit/organizations/api";
 import { createQueryClient } from "@merit/query";
 
@@ -121,6 +122,30 @@ const renderPage = async (
     ? screen.findByRole("main")
     : screen.findByRole("navigation", { name: "Breadcrumb" });
 };
+
+it("drops another account's local drafts for a signed-in visitor who cannot administer", async () => {
+  await seedDraftStorage("other-person", "contacts", { note: { text: "secret" } });
+  await seedDraftStorage("operator-test", "contacts", { note: { text: "mine" } });
+
+  await renderPage("/admin/organizations", "ok", "ok", false);
+
+  await waitFor(async () => {
+    expect(await readDraftStorage("other-person", "contacts")).toEqual({});
+  });
+  expect(await readDraftStorage("operator-test", "contacts")).toEqual({ note: { text: "mine" } });
+});
+
+it("drops another account's local drafts when the operator session is known", async () => {
+  await seedDraftStorage("other-person", "contacts", { note: { text: "secret" } });
+  await seedDraftStorage("operator-test", "contacts", { note: { text: "mine" } });
+
+  await renderPage("/admin/organizations");
+
+  await waitFor(async () => {
+    expect(await readDraftStorage("other-person", "contacts")).toEqual({});
+  });
+  expect(await readDraftStorage("operator-test", "contacts")).toEqual({ note: { text: "mine" } });
+});
 
 it.each([
   ["/admin/organizations", "Organizations"],

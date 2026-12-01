@@ -160,7 +160,13 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
           claims: [
             {
               text: "private claim",
-              citations: [{ source: questionId, quote: "private fabricated citation" }],
+              citations: [
+                {
+                  source: questionId,
+                  part: "response",
+                  quote: "private fabricated citation",
+                },
+              ],
             },
           ],
           gaps: [],

@@ -44,7 +44,13 @@ export const validReply = ({ input }: AiReviewerRequest) => ({
       claims: [
         {
           text: "The workshops use a free venue.",
-          citations: [{ source: questionId, quote: "Repair workshops with a free venue" }],
+          citations: [
+            {
+              source: questionId,
+              part: "response",
+              quote: "Repair workshops with a free venue",
+            },
+          ],
         },
       ],
       gaps: ["No participant numbers."],
