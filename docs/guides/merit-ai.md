@@ -127,8 +127,12 @@ provider schema state both caps.
 The assistant offers `run_ai_review` as a write. Its preview names the application
 and criteria versions, the provider and model, the effect "Sends this application's current
 material and the round's criteria to the provider", and "Saves a new AI review".
-Results of `read_ai_reviews` are cited with the evidence kind `ai_review`, never
-as application material. Reviewer members do not receive either tool.
+Each saved review has an `ai_review` citation. A separate `observation`
+citation pins the list, current application version and freshness returned by
+`read_ai_reviews`, including an empty list. Reviewer members do not receive either tool.
+
+An approved write records the conversation owner as actor and Merit AI as the
+executing interface. Workspace activity and record history show “via Merit AI”.
 
 ### Observe an approved review
 

@@ -97,7 +97,7 @@ entries. Optional `roundId` (the round and
 its applications, including their review requests, reviewer responses, assessments,
 recommendations, and committee decisions) and `personId` filters
 narrow the list, as on the web. Take person IDs from the returned `people`. Each entry carries the
-recorded person's name, web or MCP-client provenance, a stored action name, and the
+recorded person's name, web, assistant or MCP-client provenance, a stored action name, and the
 record's current title and browser link, or a null record that no longer exists.
 Only current program managers can read it. The
 [workflow](../workflows/review-and-decide.md#catch-up-on-shared-changes) lists what

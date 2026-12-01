@@ -163,6 +163,9 @@ const stopTurn = async (deps: TurnDependencies, args: Address) => {
 };
 
 export const createAssistantTurns = (deps: TurnDependencies) => {
+  const executionAccess = ({ userId }: Actor, workspace: string, id: string) =>
+    conversationAccess(deps, { userId, provenance: { interface: "assistant" } }, workspace, id);
+
   const open = async (...args: Address) => {
     const row = await conversationAccess(deps, ...args).read();
     return row ? view(row) : null;
@@ -190,10 +193,10 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
     // The model request runs in the worker. Delete cannot abort it from here: the host signals
     // the conversation's workflow, which cancels the step.
     remove: (...args: Address) => conversationAccess(deps, ...args).remove(stopCurrent),
-    run: (...args: Address) => runTurn(conversationAccess(deps, ...args), deps.model),
+    run: (...args: Address) => runTurn(executionAccess(...args), deps.model),
     /** One step; `cancellation` is the worker activity's signal, which aborts the model request. */
     advance: (actor: Actor, workspace: string, id: string, cancellation?: AbortSignal) =>
-      advanceTurn(conversationAccess(deps, actor, workspace, id), deps.model, cancellation),
+      advanceTurn(executionAccess(actor, workspace, id), deps.model, cancellation),
     start: (
       actor: Actor,
       workspace: string,

@@ -674,7 +674,14 @@ it(
       { kind: "ai_review", version: "1" },
     ]);
     expect(review).toHaveBeenCalledOnce();
-    expect(await savedRows()).toEqual([{ provenance_interface: "web" }]);
+    expect(await savedRows()).toEqual([{ provenance_interface: "assistant" }]);
+    expect(
+      (
+        await database.client.query(
+          "select actor_user_id, provenance from audit_events where target_type = 'ai_review'",
+        )
+      ).rows,
+    ).toEqual([{ actor_user_id: actor.userId, provenance: { interface: "assistant" } }]);
   },
 );
 

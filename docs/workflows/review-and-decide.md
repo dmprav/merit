@@ -86,7 +86,7 @@ record. Only current program managers can read it, through web and through MCP w
 the grant read scope. Other members are sent to Members & access.
 
 Each entry shows when in the viewer’s local time, who (the name recorded at the
-time, or "Unknown person", with the web or MCP-client provenance), what changed,
+time, or "Unknown person", with the web, assistant or MCP-client provenance), what changed,
 and the record's current title with a link to its default page. A record that has
 since been deleted shows the name recorded with the entry, without a link, or "No
 longer available" when no name was recorded. Actions this page does not recognize
