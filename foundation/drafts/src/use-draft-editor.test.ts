@@ -129,6 +129,40 @@ it("drops the seed once its session ends, so later drafts are judged against the
   expect(view.result.current.canResume).toBe(true);
 });
 
+it("keeps a draft returned to the seed while closing, since the seed ended on divergence", async () => {
+  let finishClose!: () => void;
+  const onDraftChange = vi.fn();
+
+  const v = (text: string): Draft => ({ text });
+
+  const view = renderHook(
+    (props: { initialDraft: Draft; draft?: Draft }) =>
+      useDraftEditor<Draft, string, never>({
+        ...props,
+        onDraftChange,
+        onClose: () => new Promise<void>((resolve) => (finishClose = resolve)),
+        onSave: () => null,
+      }),
+    { initialProps: { initialDraft: v("v1") } as { initialDraft: Draft; draft?: Draft } },
+  );
+  act(() => view.result.current.open());
+  view.rerender({ initialDraft: v("v2"), draft: v("v1") });
+
+  let closing!: Promise<void>;
+  act(() => {
+    closing = view.result.current.close();
+  });
+  // A peer edits the draft and returns it to the seed while onClose is pending.
+  view.rerender({ initialDraft: v("v2"), draft: v("peer") });
+  view.rerender({ initialDraft: v("v2"), draft: v("v1") });
+  await act(async () => {
+    finishClose();
+    await closing;
+  });
+
+  expect(onDraftChange).not.toHaveBeenCalledWith(undefined, true);
+});
+
 it("does not clear writing entered after the editor reopened while closing", async () => {
   let finishClose!: () => void;
 

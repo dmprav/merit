@@ -32,6 +32,8 @@ export const useDraftEditor = <Draft, Input, Failure>({
   const latestDraft = useRef(draft);
   // The draft seeded on open; undefined when none was seeded this session (e.g. recovered from storage).
   const [seeded, setSeeded] = useState<{ draft: Draft } | undefined>(undefined);
+  // The seed as of the last commit, so a close resuming after onClose sees a seed ended since.
+  const latestSeed = useRef(seeded);
   const untouchedDraft = seeded ? seeded.draft : initialDraft;
 
   useLayoutEffect(() => {
@@ -51,6 +53,7 @@ export const useDraftEditor = <Draft, Input, Failure>({
         onDraftChange(initialDraft, true);
       }
     }
+    latestSeed.current = seed;
     if (seed !== seeded) {
       setSeeded(seed);
     }
@@ -63,10 +66,11 @@ export const useDraftEditor = <Draft, Input, Failure>({
     // A draft written after the editor reopened while onClose was pending is not this close's to clear.
     const current = latestDraft.current;
     const unchanged = sameDraftValue(current, closing);
+    const seed = latestSeed.current;
     if (ready && unchanged) {
       if (discard) {
         onDraftChange(undefined);
-      } else if (sameDraftValue(current, untouchedDraft)) {
+      } else if (sameDraftValue(current, seed ? seed.draft : initialDraft)) {
         onDraftChange(undefined, true);
       }
     }
