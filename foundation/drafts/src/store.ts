@@ -23,6 +23,8 @@ export class DraftStore<T> {
     failures: new Map(),
     incompatible: new Set(),
   };
+  /** Discards that never reached storage, so the stored copy still holds the old writing. */
+  private failedClears = new Map<string, DraftWrite>();
   // Preserve explicit field edits across retries, including a return to the starting value.
   private failedEdits = new Map<string, { previous: unknown; editedFields: Set<string> }>();
   // Only an explicitly seeded value is known to be reproducible from the saved record.
@@ -278,6 +280,7 @@ export class DraftStore<T> {
       failures.delete(change.key);
       this.failedRemovals.delete(change.key);
       this.failedEdits.delete(change.key);
+      this.failedClears.delete(change.key);
       if (change.value === undefined) {
         incompatible.delete(change.key);
       }
@@ -302,6 +305,10 @@ export class DraftStore<T> {
       const writable = changes.filter(
         ({ key, value }) => !this.recovery.incompatible.has(key) || value === undefined,
       );
+      await this.retryFailedClears(this.persistence, writable);
+      if (this.isCleared()) {
+        return;
+      }
       const result = await this.persistence.write(
         this.recovery.epoch,
         writable.map((change) => this.writeWithToken(change)),
@@ -319,8 +326,52 @@ export class DraftStore<T> {
     }
   }
 
+  // A later write for the key must not land on the stored copy the person discarded, so
+  // the discard goes first with its original baseline. Storage then judges the write
+  // that follows exactly as it judges one after any other discard, including when another
+  // tab replaced or closed the record in the meantime. A discard that is itself the next
+  // write is substituted for the queued one in writeWithToken instead.
+  private async retryFailedClears(persistence: DraftPersistence<T>, changes: DraftWrite[]) {
+    const clears: DraftWrite[] = [];
+    for (const { key, value } of changes) {
+      const failedClear = value === undefined ? undefined : this.failedClears.get(key);
+      if (failedClear) {
+        clears.push({ ...failedClear, token: this.recovery.tokens.get(key) });
+      }
+    }
+    if (!clears.length) {
+      return;
+    }
+    const edits = new Map(clears.map(({ key }) => [key, this.failedEdits.get(key)]));
+    const result = await persistence.write(this.recovery.epoch, clears);
+    if (this.isCleared()) {
+      return;
+    }
+    this.acceptWrite(clears, result);
+    if (result.status !== "saved") {
+      return;
+    }
+    for (const { key } of clears) {
+      const pending = edits.get(key);
+      if (pending) {
+        // Edits typed after the discard have not been written yet. Whether the discard
+        // committed or storage skipped it because another tab changed the record, they keep
+        // their delta and the baseline the editor reopened on until a write that includes
+        // them succeeds. The discarded copy's baseline belongs to the discard alone.
+        this.failedEdits.set(key, pending);
+      }
+    }
+  }
+
   private writeWithToken(change: DraftWrite): DraftWrite {
     const token = this.recovery.tokens.get(change.key);
+    const failedClear = change.value === undefined ? this.failedClears.get(change.key) : undefined;
+    if (failedClear) {
+      // Same discard that retryFailedClears sends ahead of a later write.
+      // A clean close that failed stays clean only if this discard is one too; an explicit
+      // discard must still end the lifetime.
+      return { ...failedClear, cleanClose: failedClear.cleanClose && change.cleanClose, token };
+    }
     if (!this.failedEdits.has(change.key)) {
       return { ...change, token };
     }
@@ -349,7 +400,22 @@ export class DraftStore<T> {
   private retainFailedWrites(changes: DraftWrite[]) {
     for (const change of changes) {
       const { key } = change;
-      if ("previous" in change) {
+      if (change.value === undefined) {
+        // A discard that never reached storage must not leave its field baseline queued:
+        // merging a later edit into the stored copy would bring the discarded writing back.
+        // Keep the baseline the stored copy was last known to hold so the retry can clear it.
+        const queued = this.failedClears.get(key);
+        const pending = this.failedEdits.has(key) ? this.accumulateEdits(change) : undefined;
+        this.failedClears.set(
+          key,
+          queued
+            ? { ...queued, cleanClose: queued.cleanClose && change.cleanClose }
+            : pending
+              ? { ...change, previous: pending.previous }
+              : change,
+        );
+        this.failedEdits.delete(key);
+      } else if ("previous" in change) {
         this.failedEdits.set(key, this.accumulateEdits(change));
       }
       this.recovery.failures.set(key, "unavailable");
@@ -428,6 +494,7 @@ export class DraftStore<T> {
       } else {
         this.failedEdits.delete(key);
         this.failedRemovals.delete(key);
+        this.failedClears.delete(key);
         this.publish({ ...this.snapshot.drafts, [key]: latest.drafts[key] });
       }
       return;
