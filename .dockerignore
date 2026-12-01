@@ -28,6 +28,8 @@
 **/tests/**
 **/*.test.ts
 **/*.test.tsx
+**/*.spec.ts
+**/*.spec.tsx
 **/*.integration.ts
 **/*.integration.tsx
 **/fixtures

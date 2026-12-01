@@ -148,8 +148,12 @@ def proxy_problems(info, nginx_id, memory, pids, tmp_size):
         problems.append("tmpfs")
     if config.get("Entrypoint") != ["nginx"]:
         problems.append("entrypoint")
-    if (config.get("User") or "") in ("", "0", "root"):
+    # "0:0" and "root:root" are still root. An empty user is the image default, which is root.
+    if (config.get("User") or "0").split(":", 1)[0] in ("", "0", "root"):
         problems.append("root user")
+    # --init makes docker-init PID 1, so a later HUP never reaches nginx.
+    if host.get("Init"):
+        problems.append("init")
     return problems
 
 
@@ -169,7 +173,8 @@ def project_env(text, role):
         if not ENV_NAME.fullmatch(key):
             raise ValueError(f"Invalid runtime env name: {key}")
         if key in allowed:
-            kept.append(stripped)
+            # Docker's env-file parser rejects a leading "export".
+            kept.append(body)
         else:
             dropped.add(key)
     body = "\n".join(kept)

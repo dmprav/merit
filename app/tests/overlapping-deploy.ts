@@ -225,6 +225,8 @@ assert.equal(
 );
 assert.equal(await docker("inspect", "-f", "{{.HostConfig.CapDrop}}", `${name}-proxy`), "[ALL]");
 assert.equal(await docker("inspect", "-f", "{{.Config.User}}", `${name}-proxy`), "101");
+await assert.rejects(readFile(join(directory, "state/web.env")));
+await assert.rejects(readFile(join(directory, "state/worker.env")));
 // Docker returns from restart as soon as the process starts. Wait for nginx to listen
 // before measuring uninterrupted service through the subsequent release switches.
 const proxyDeadline = Date.now() + 15_000;

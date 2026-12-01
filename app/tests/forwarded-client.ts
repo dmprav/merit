@@ -106,7 +106,8 @@ const projected = async (role: string) =>
   ];
 const webEnv = await projected("web");
 assert.match(webEnv[0], /APP_ORIGIN=https:\/\/merit\.example/);
-assert.match(webEnv[0], /export DATABASE_URL=postgres:\/\/merit/);
+assert.match(webEnv[0], /^DATABASE_URL=postgres:\/\/merit$/m);
+assert.doesNotMatch(webEnv[0], /^export /m);
 assert.match(webEnv[0], /CLERK_SECRET_KEY="clerk secret"/);
 assert.match(webEnv[0], /OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer token/);
 assert.doesNotMatch(webEnv[0], /RESEND_API_KEY|NOT_A_REAL_SETTING/);
@@ -151,6 +152,26 @@ assert.deepEqual(
     "entrypoint",
     "root user",
   ],
+);
+const hardenedProxy = (user: string, init: string) =>
+  `{"Image": "sha256:new", "HostConfig": {"ReadonlyRootfs": True, "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges:true"], "Memory": ${256 * 1024 * 1024}, "MemorySwap": ${256 * 1024 * 1024}, "PidsLimit": 256, "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=128m"}, "Init": ${init}}, "Config": {"Entrypoint": ["nginx"], "User": ${JSON.stringify(user)}}}`;
+assert.deepEqual(
+  await evaluate(
+    `release.proxy_problems(${hardenedProxy("0:0", "True")}, "sha256:new", "256m", 256, "128m")`,
+  ),
+  ["root user", "init"],
+);
+assert.deepEqual(
+  await evaluate(
+    `release.proxy_problems(${hardenedProxy("root:root", "False")}, "sha256:new", "256m", 256, "128m")`,
+  ),
+  ["root user"],
+);
+assert.deepEqual(
+  await evaluate(
+    `release.proxy_problems(${hardenedProxy("0:101", "False")}, "sha256:new", "256m", 256, "128m")`,
+  ),
+  ["root user"],
 );
 
 const rendered = async (peer: string | null, drainSeconds = 30) =>
@@ -217,6 +238,21 @@ const port = await new Promise<number>((resolvePort, reject) => {
 
 await mkdir(join(directory, "proxy"), { recursive: true });
 await mkdir(join(directory, "echo"), { recursive: true });
+await writeFile(join(directory, "projected.env"), webEnv[0], { mode: 0o600 });
+assert.equal(
+  await docker(
+    "run",
+    "--rm",
+    "--env-file",
+    join(directory, "projected.env"),
+    "--entrypoint",
+    "/bin/sh",
+    image,
+    "-c",
+    'printf %s "$DATABASE_URL"',
+  ),
+  "postgres://merit",
+);
 await writeFile(
   join(directory, "echo/nginx.conf"),
   `worker_processes 1;
@@ -434,7 +470,7 @@ try {
   const contextTag = `${name}-context`;
   await writeFile(
     join(directory, "context.Dockerfile"),
-    `FROM ${image}\nCOPY app /check/app\nCOPY capabilities /check/capabilities\nCOPY foundation /check/foundation\nCOPY interfaces /check/interfaces\n`,
+    `FROM ${image}\nCOPY app /check/app\nCOPY capabilities /check/capabilities\nCOPY foundation /check/foundation\nCOPY interfaces /check/interfaces\nCOPY tooling /check/tooling\n`,
   );
   await docker("build", "-f", join(directory, "context.Dockerfile"), "-t", contextTag, root);
   try {
@@ -448,7 +484,7 @@ try {
       [
         "test -f /check/app/scripts/serve.ts",
         "test -f /check/app/runtime/start",
-        "find /check \\( -name seed.ts -o -name clean-demos.ts -o -name with-worker.ts -o -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.integration.ts' -o -name '*.integration.tsx' -o -path '*/tests/*' -o -path '*/fixtures/*' \\) -print",
+        "find /check \\( -name seed.ts -o -name clean-demos.ts -o -name with-worker.ts -o -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' -o -name '*.spec.tsx' -o -name '*.integration.ts' -o -name '*.integration.tsx' -o -path '*/tests/*' -o -path '*/fixtures/*' \\) -print",
       ].join(" && "),
     );
     assert.equal(listed, "");
