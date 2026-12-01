@@ -15,7 +15,7 @@ import {
 
 import { administrationLevels, membershipRoles } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
-import { nonNegativeCheck } from "@merit/db/schema";
+import { enumCheck, nonNegativeCheck } from "@merit/db/schema";
 
 export const organizations = pgTable(
   "organizations",
@@ -57,10 +57,7 @@ export const memberships = pgTable(
     uniqueIndex("memberships_owner_key")
       .on(table.organizationId)
       .where(sql`${table.administration} = 'owner'`),
-    check(
-      "memberships_administration_check",
-      sql`${table.administration} IN ('none', 'administrator', 'owner')`,
-    ),
+    enumCheck("memberships_administration_check", table.administration, administrationLevels),
     primaryKey({ name: "memberships_pkey", columns: [table.organizationId, table.userId] }),
     foreignKey({
       name: "memberships_organization_id_fkey",
@@ -73,10 +70,7 @@ export const memberships = pgTable(
       foreignColumns: [appUsers.id],
     }),
     index("memberships_user_id_idx").on(table.userId),
-    check(
-      "memberships_role_check",
-      sql`${table.role} IN ('member', 'program_manager', 'reviewer', 'committee_reader')`,
-    ),
+    enumCheck("memberships_role_check", table.role, membershipRoles),
     nonNegativeCheck("memberships_version_check", table.version),
   ],
 );

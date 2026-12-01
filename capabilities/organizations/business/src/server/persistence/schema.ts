@@ -3,8 +3,11 @@ import { pgTable, text, timestamp, index, uniqueIndex, check } from "drizzle-orm
 
 import { administrationLevels, teamRoles } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
+import { enumCheck } from "@merit/db/schema";
 
 import { organizations } from "./membership-schema";
+
+const invitationDeliveries = ["pending", "sent", "failed"] as const;
 
 export const invitations = pgTable(
   "organization_invitations",
@@ -29,9 +32,7 @@ export const invitations = pgTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
     acceptedBy: text("accepted_by").references(() => appUsers.id),
-    delivery: text({ enum: ["pending", "sent", "failed"] })
-      .notNull()
-      .default("pending"),
+    delivery: text({ enum: invitationDeliveries }).notNull().default("pending"),
   },
   (table) => [
     index("organization_invitations_dispatch_idx")
@@ -50,9 +51,6 @@ export const invitations = pgTable(
       "organization_invitations_access_check",
       sql`(${table.purpose} = 'provisioning' AND ${table.administration} = 'owner' AND ${table.role} = 'program_manager') OR (${table.purpose} = 'team' AND ${table.administration} IN ('none', 'administrator') AND ${table.role} IN ('member', 'program_manager', 'reviewer'))`,
     ),
-    check(
-      "organization_invitations_delivery_check",
-      sql`${table.delivery} IN ('pending', 'sent', 'failed')`,
-    ),
+    enumCheck("organization_invitations_delivery_check", table.delivery, invitationDeliveries),
   ],
 );

@@ -15,6 +15,7 @@ import { appUsers } from "@merit/auth/schema";
 import {
   enumCheck,
   moneyMinorUnits,
+  nonBlankCheck,
   positiveCheck,
   provenanceCheck,
   recordedAt,
@@ -60,7 +61,7 @@ export const recommendationVersions = pgTable(
       "recommendation_allocation_check",
       sql`${t.allocationMinorUnits} >= 0 AND ${t.allocationCurrency} = 'EUR' AND ((${t.position} = 'Defer' AND ${t.allocationMinorUnits} = 0) OR (${t.position} IN ('Fund', 'Fund with a condition') AND ${t.allocationMinorUnits} > 0))`,
     ),
-    check("recommendation_reasoning_check", sql`length(btrim(${t.reasoning})) > 0`),
+    nonBlankCheck("recommendation_reasoning_check", t.reasoning),
     check(
       "recommendation_recorded_check",
       sql`(${t.recordedDate} IS NULL) = (${t.applicationVersion} IS NULL)`,

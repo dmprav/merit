@@ -15,6 +15,7 @@ import { appUsers } from "@merit/auth/schema";
 import {
   enumCheck,
   moneyMinorUnits,
+  nonBlankCheck,
   positiveCheck,
   provenanceCheck,
   recordedAt,
@@ -66,8 +67,8 @@ export const committeeDecisionVersions = pgTable(
       "committee_decision_conditions_check",
       sql`(${t.outcome} = 'Fund with conditions') = (${t.conditions} IS NOT NULL AND length(btrim(${t.conditions})) > 0)`,
     ),
-    check("committee_decision_reason_check", sql`length(btrim(${t.reason})) > 0`),
-    check("committee_decision_decided_by_check", sql`length(btrim(${t.decidedBy})) > 0`),
+    nonBlankCheck("committee_decision_reason_check", t.reason),
+    nonBlankCheck("committee_decision_decided_by_check", t.decidedBy),
     check(
       "committee_decision_explanation_check",
       sql`(${t.revision} = 1) = (${t.changeExplanation} IS NULL) AND (${t.changeExplanation} IS NULL OR length(btrim(${t.changeExplanation})) > 0)`,
