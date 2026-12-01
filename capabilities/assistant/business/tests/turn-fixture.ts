@@ -139,7 +139,7 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
     busy: async () => false,
     refusal: async () => null,
     admit: async () => ({ ok: true, id: "admission" }),
-    finish: async () => {},
+    finish: vi.fn(async () => {}),
   };
   const turns = createAssistantTurns({
     store,
@@ -160,6 +160,7 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
     locks,
     model,
     store,
+    admission,
     run: () => turns.run(...address),
     open: () => turns.open(...address),
   };
