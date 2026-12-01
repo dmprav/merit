@@ -17,13 +17,17 @@ const settings = z.object({
 
 const lengthMismatch = "Stored file length does not match its metadata.";
 
+const xmlEntities: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+// One pass, so an encoded ampersand is not decoded again as another entity.
 const decodeXml = (value: string) =>
-  value
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'");
+  value.replaceAll(/&(?<name>amp|lt|gt|quot|apos);/gu, (_, name: string) => xmlEntities[name] ?? _);
 
 /** Reads one ListObjectsV2 page. Keys are decoded; a truncated page without a token ends the list. */
 export const readObjectList = (xml: string) => {
