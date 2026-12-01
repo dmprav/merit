@@ -1,6 +1,7 @@
 import type { Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "@merit/mcp/assistant";
+import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import type { createAssistantStore } from "@merit/organizations/server/assistant";
 
 import { endModelRequest } from "./model-request.server";
@@ -71,6 +72,13 @@ export type TurnDependencies = {
     afterCommit?: (notify: () => Promise<unknown>) => void,
   ) => AssistantRuntimeCatalog;
   model: AssistantModel;
+  prepareAttempt?: (
+    tx: Transaction,
+    organizationId: string,
+    attemptId: string,
+    conversationId: string,
+    turnNumber: number,
+  ) => Promise<ProviderAttempt>;
 };
 
 export class AssistantTurnConflict extends Error {
@@ -115,6 +123,12 @@ const observeStoppedReviews = async (state: ConversationState, tools: AssistantR
   return change(state, "stopped");
 };
 
+type LockedUpdate = (
+  state: ConversationState,
+  tools: AssistantRuntimeCatalog,
+  prepareAttempt: (attemptId: string) => Promise<ProviderAttempt | undefined>,
+) => Promise<ReturnType<typeof change>> | ReturnType<typeof change>;
+
 export const conversationAccess = (
   deps: TurnDependencies,
   actor: Actor,
@@ -141,21 +155,14 @@ export const conversationAccess = (
     return null;
   };
 
-  const locked = async (
-    row: Stored,
-    update: (
-      state: ConversationState,
-      tools: AssistantRuntimeCatalog,
-    ) => Promise<ReturnType<typeof change>> | ReturnType<typeof change>,
-    intent?: "stop",
-  ) => {
+  const locked = async (row: Stored, update: LockedUpdate, intent?: "stop") => {
     const notifications: Array<() => Promise<unknown>> = [];
     const result = await store.runLocked(
       actor,
       workspace,
       id,
       row.revision,
-      async (db, current) => {
+      async (db, current, organizationId) => {
         const state = conversationState.parse(current.state);
         const tools = transactionalCatalog(db, (tx) =>
           catalog(tx, (notify) => notifications.push(notify)),
@@ -163,7 +170,15 @@ export const conversationAccess = (
         if (current.status === "unavailable" || !(await tools.permits(state.dependencies))) {
           return change(state, "unavailable");
         }
-        return update(state, tools);
+        return update(state, tools, async (attemptId) =>
+          deps.prepareAttempt?.(
+            db,
+            organizationId,
+            attemptId,
+            id,
+            state.messages.filter((m) => m.role === "user").length,
+          ),
+        );
       },
       intent,
     );

@@ -54,4 +54,5 @@ export const readConversations = async (tx: Transaction, owner: AssistantOwner, 
 export type CheckpointOperation = (
   tx: Transaction,
   conversation: StoredConversation,
+  organizationId: string,
 ) => Promise<AssistantCheckpoint>;

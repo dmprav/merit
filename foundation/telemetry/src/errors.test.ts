@@ -72,7 +72,7 @@ describe("reportError and setErrorReporter", () => {
     reportError(new TypeError("private"), {
       surface: "server",
       operation: "server.fetch",
-      tags: { method: "private", provider: "private" },
+      tags: { method: "private", provider: "private", providerOutcome: "private raw output" },
     });
     expect(reporter).toHaveBeenLastCalledWith({
       surface: "server",
@@ -82,13 +82,13 @@ describe("reportError and setErrorReporter", () => {
     reportError(new SyntaxError("private reply"), {
       surface: "server",
       operation: "aiReview.request",
-      tags: { provider: "OpenAI" },
+      tags: { provider: "OpenAI", providerOutcome: "unverifiable_citation" },
     });
     expect(reporter).toHaveBeenLastCalledWith({
       surface: "server",
       operation: "aiReview.request",
       errorType: "SyntaxError",
-      tags: { provider: "OpenAI" },
+      tags: { provider: "OpenAI", providerOutcome: "unverifiable_citation" },
     });
   });
 

@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { AiReviewer } from "@merit/reviews/domain";
-import { reportError } from "@merit/telemetry/errors";
 
 import { openAiProvider, requestChatCompletion } from "./openai-request.server";
 
@@ -25,36 +24,30 @@ export const createOpenAiReviewer = (config: {
     ? {
         provider: openAiProvider,
         model: config.model,
-        review: async ({ instructions, input, outputSchema, signal }) => {
-          try {
-            const reply = await requestChatCompletion(
-              config,
-              {
-                max_completion_tokens: 16384,
-                response_format: {
-                  type: "json_schema",
-                  json_schema: { name: "ai_review", strict: true, schema: outputSchema },
-                },
-                messages: [
-                  { role: "system", content: instructions },
-                  { role: "user", content: JSON.stringify(input) },
-                ],
+        review: async ({ instructions, input, outputSchema, signal, attempt }) => {
+          const reply = await requestChatCompletion(
+            config,
+            {
+              max_completion_tokens: 16384,
+              response_format: {
+                type: "json_schema",
+                json_schema: { name: "ai_review", strict: true, schema: outputSchema },
               },
-              signal,
-            );
+              messages: [
+                { role: "system", content: instructions },
+                { role: "user", content: JSON.stringify(input) },
+              ],
+            },
+            signal,
+            attempt,
+          );
+          try {
             const [choice] = completion.parse(reply).choices;
             // The caller verifies the content; a truncated or refused reply never parses here.
             const parsed: unknown = JSON.parse(choice?.message.content ?? "");
             return parsed;
           } catch (error) {
-            // A stopped run is the manager's doing, not a provider failure.
-            if (!signal?.aborted) {
-              reportError(error, {
-                surface: "server",
-                operation: "aiReview.request",
-                tags: { provider: openAiProvider },
-              });
-            }
+            await attempt?.finish("invalid_response");
             throw error;
           }
         },

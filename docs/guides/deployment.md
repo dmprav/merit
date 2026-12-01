@@ -240,8 +240,12 @@ owner role and grant it database `CONNECT`. Apply the
 using the actual runtime role name, for example:
 
 ```sh
-psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_runtime -f foundation/db/database/runtime-grants.sql
+psql "$MIGRATION_DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -v runtime_role=merit_runtime -f foundation/db/database/runtime-grants.sql
 ```
+
+Apply these grants before starting the worker. It needs permission to insert
+provider-attempt claim fields and execute `merit_settle_ai_provider_attempt` to
+record the outcome.
 
 New application pool connections verify that row security applies to every public
 table except the global identity, access-request and rate-limit tables. The local

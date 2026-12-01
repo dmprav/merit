@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 
+import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
+import { reportError } from "@merit/telemetry/errors";
+
 import { change, type Access, type Stored } from "./access.server";
 import { deliverNext, settleStopped, unsettledDelivery } from "./delivery.server";
 import {
@@ -45,6 +48,27 @@ const settleAttempt = async (
   }
 };
 
+const settleDecision = async (
+  access: Access,
+  id: string,
+  decision: Awaited<ReturnType<AssistantModel>>,
+) => {
+  let rejectedCitation = false;
+  const settled = await settleAttempt(access, id, async (current, catalog) => {
+    const updated = await applyDecision(current, catalog, decision);
+    rejectedCitation = decision.kind !== "calls" && updated.status === "running";
+    return updated;
+  });
+  if (settled && rejectedCitation) {
+    reportError(new Error(), {
+      surface: "server",
+      operation: "assistant.verifyAnswer",
+      tags: { provider: "OpenAI", providerOutcome: "unverifiable_citation" },
+    });
+  }
+  return settled;
+};
+
 const runModel = async (
   access: Access,
   row: Stored,
@@ -52,40 +76,58 @@ const runModel = async (
   cancellation?: AbortSignal,
 ) => {
   const id = randomUUID();
-  const work: { reply?: ReturnType<AssistantModel> } = {};
+  let attempt: ProviderAttempt | undefined;
+  let reply: ReturnType<AssistantModel> | undefined;
+  const claimed = await access.locked(row, async (state, _catalog, prepare) => {
+    if (state.steps >= 24) {
+      state.error =
+        "This turn reached its investigation limit. Ask a follow-up question to continue.";
+      return change(state, "failed");
+    }
+    attempt = await prepare(id);
+    state.steps++;
+    state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
+    return change(state, "running");
+  });
+  if (claimed?.status !== "running") {
+    return false;
+  }
   try {
-    const claimed = await access.locked(row, async (state, catalog) => {
-      if (state.steps >= 24) {
-        state.error =
-          "This turn reached its investigation limit. Ask a follow-up question to continue.";
-        return change(state, "failed");
-      }
+    // Recheck the live claim and consent under the lock after committing the accounting row.
+    await settleAttempt(access, id, async (state, catalog) => {
       const tools = state.partialFailure ? [] : await catalog.list();
-      state.steps++;
-      state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
       const request = beginModelRequest(row.id, id);
-      // Authorize and dispatch under the same lock, then release it during inference.
-      work.reply = model(
+      reply = model(
         state.messages,
         [...tools, observationTool],
         state.error ??
           (state.partialFailure
             ? "Summarize the saved outcomes and independent results."
             : undefined),
-        // Ends with this process's own supersession or the worker activity's cancellation.
         cancellation ? AbortSignal.any([request, cancellation]) : request,
+        attempt,
+      ).then(
+        async (decision) => {
+          await attempt?.finish("succeeded");
+          return decision;
+        },
+        async (error: unknown) => {
+          await attempt?.finish("invalid_response");
+          throw error;
+        },
       );
-      void work.reply.catch(() => undefined);
+      void reply.catch(() => undefined);
+      if (state.modelAttempt) {
+        state.modelAttempt.sent = state.messages.length;
+      }
       return change(state, "running");
     });
-    if (!claimed || !work.reply) {
+    if (!reply) {
       return false;
     }
     try {
-      const decision = await work.reply;
-      return await settleAttempt(access, id, (current, catalog) =>
-        applyDecision(current, catalog, decision),
-      );
+      const decision = await reply;
+      return await settleDecision(access, id, decision);
     } catch {
       await settleAttempt(access, id, (current) => {
         delete current.modelAttempt;
@@ -95,6 +137,17 @@ const runModel = async (
       return false;
     }
   } finally {
+    // Even a failed dispatch transaction may have sent a request. Let its accounting finish.
+    if (reply) {
+      await reply.catch(() => undefined);
+    } else {
+      await attempt?.finish("not_sent");
+      await settleAttempt(access, id, (current) => {
+        delete current.modelAttempt;
+        current.steps--;
+        return change(current, "running");
+      });
+    }
     endModelRequest(row.id, id);
   }
 };
