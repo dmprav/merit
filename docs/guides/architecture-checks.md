@@ -150,6 +150,7 @@ store in the assignment-access integration suite.
 | Grantmaking demo seeding              | Grant-work and contact demo seeding through `@merit/*/server/demo`, excluding `organizations/server/demo`.          |
 | Audit recording and history           | Write-owning commands record through `@merit/audit/server/record`; queries read through `@merit/audit/server/read`. |
 | Assistant host and access             | Organization consent and conversation storage through `@merit/organizations/server/assistant`.                      |
+| Assistant turns and reviews           | Workspace provider admission through `@merit/organizations/provider-admission`.                                     |
 | Assistant host                        | Post-commit reviewer message delivery and retry through `@merit/reviews/server/delivery`.                           |
 | Background work and worker activities | Reviewer message reconciliation and activities through `@merit/reviews/server`.                                     |
 

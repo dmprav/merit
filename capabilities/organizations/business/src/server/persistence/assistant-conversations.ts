@@ -52,6 +52,19 @@ export const readConversations = async (tx: Transaction, owner: AssistantOwner, 
   return rows.map((row) => storedConversation(row, owner.slug));
 };
 
+/** Revision and status for a watch poll. The checkpoint stays on `readConversations`. */
+export const readConversationHead = async (tx: Transaction, owner: AssistantOwner, id: string) => {
+  const member = await readAssistantOwner(tx, owner);
+  if (!member) {
+    return null;
+  }
+  const [row] = await tx
+    .select({ revision: conversations.revision, status: conversations.status })
+    .from(conversations)
+    .where(and(ownedConversation(owner.userId, member), eq(conversations.id, id)));
+  return row ?? null;
+};
+
 /** Chat invalidation and consent changes commit before a worker can observe them here. */
 export const hasCurrentModelAttempt = async (
   tx: Transaction,

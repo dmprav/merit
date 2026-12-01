@@ -233,6 +233,16 @@ const serverImports: DependenciesPolicy[] = [
     business("organizations", "assistant"),
   ),
   permitServer(
+    { file: { path: "app/src/server/assistant/{access,turns}.server.ts" } },
+    "@merit/organizations/provider-admission",
+    business("organizations", "shared-persistence"),
+  ),
+  permitServer(
+    business("reviews", "shared-persistence"),
+    "@merit/organizations/provider-admission",
+    business("organizations", "shared-persistence"),
+  ),
+  permitServer(
     { file: { path: "app/src/server/assistant/host.server.ts" } },
     "@merit/reviews/server/delivery",
     business("reviews", "delivery"),
