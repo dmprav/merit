@@ -1,14 +1,13 @@
 import { expect, vi } from "vite-plus/test";
 
+import { conversationState, initialState } from "@merit/assistant/domain";
+import { createAssistantTurns } from "@merit/assistant/server";
+import { createAssistantStore } from "@merit/assistant/server/store";
 import { withDatabase } from "@merit/db";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
-import { createAssistantStore } from "@merit/organizations/server/assistant";
 import { workspaceTest } from "@merit/organizations/testing/workspace";
 
-import { change } from "../src/server/assistant/access.server";
 import { createAssistantHost } from "../src/server/assistant/host.server";
-import { conversationState, initialState } from "../src/server/assistant/state";
-import { createAssistantTurns } from "../src/server/assistant/turns.server";
 
 const owner = { userId: "birch-manager" };
 const workspace = "birch";
@@ -43,7 +42,7 @@ const fill = (
     [count, age, finished],
   );
 
-const idle = () => change(initialState(), "idle");
+const idle = () => ({ state: initialState(), status: "idle" as const });
 
 const reset = (database: { client: { query: (text: string) => Promise<unknown> } }) =>
   database.client.query(

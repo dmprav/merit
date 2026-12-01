@@ -353,5 +353,3 @@ export const createGrantmakingTools = (
   ...createContentTools(actor, grantmaking),
   ...createHistoryTools(actor, grantmaking),
 ];
-
-export type { GrantmakingOperations } from "./operations";

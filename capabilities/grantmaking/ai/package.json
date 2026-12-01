@@ -5,13 +5,27 @@
   "license": "UNLICENSED",
   "type": "module",
   "exports": {
-    ".": "./src/tools.ts"
+    ".": "./src/tools.ts",
+    "./workspace": "./src/workspace.ts",
+    "./testing/workspace": "./src/testing/workspace.ts"
   },
   "dependencies": {
     "@merit/ai": "workspace:*",
+    "@merit/applications": "workspace:*",
+    "@merit/applications-ai": "workspace:*",
     "@merit/auth": "workspace:*",
+    "@merit/contacts-ai": "workspace:*",
+    "@merit/decisions": "workspace:*",
+    "@merit/decisions-ai": "workspace:*",
     "@merit/grantmaking": "workspace:*",
     "@merit/money": "workspace:*",
+    "@merit/organizations-ai": "workspace:*",
+    "@merit/recommendations": "workspace:*",
+    "@merit/recommendations-ai": "workspace:*",
+    "@merit/reviews": "workspace:*",
+    "@merit/reviews-ai": "workspace:*",
+    "@merit/rounds": "workspace:*",
+    "@merit/rounds-ai": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -16,7 +16,7 @@ An organization administrator must opt in before Merit sends workspace material
 to the configured provider. Merit supplies the provider account. Start with one
 model integration. Provider and model selection remain open.
 
-Support the full [existing AI tool catalog](../../interfaces/mcp/src/app/tools.ts)
+Support the full [workspace AI tool catalog](../../capabilities/grantmaking/ai/src/workspace.ts)
 by reusing the capability-owned tools with the current actor. Business
 capabilities enforce permissions, revisions, and committed changes. The assistant
 backend owns the turn, tool execution, evidence references, approval, and recovery.

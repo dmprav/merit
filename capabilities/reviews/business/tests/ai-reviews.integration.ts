@@ -8,7 +8,7 @@ import { createFundingApplication, editFundingApplication } from "@merit/applica
 import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
 import type { Database, DatabaseRunner } from "@merit/db";
-import { createAssistantStore } from "@merit/organizations/server/assistant";
+import { setWorkspaceAiConsent } from "@merit/organizations/server/ai-consent";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
 import {
@@ -956,7 +956,7 @@ it("withholds the pinned material when consent is revoked after claim and before
   const request = { ...address, runId: work.runId };
   const { reviewer, calls } = stub();
   const service = createReviewService({ database: runtime, reviewer });
-  const store = createAssistantStore(runtime);
+
   await database.client.query(
     "UPDATE memberships SET administration='administrator' WHERE user_id='dana'",
   );
@@ -966,7 +966,7 @@ it("withholds the pinned material when consent is revoked after claim and before
     const result = await runtime(operation);
     const observed = await service.getAiReviewRun(actor, request);
     if (observed.status === "ok" && observed.run.state === "running") {
-      await store.setConsent(actor, workspaceSlug, false);
+      await setWorkspaceAiConsent(runtime, actor, workspaceSlug, false);
     }
     return result;
   };
@@ -1270,7 +1270,7 @@ it("serializes acceptance with workspace revocation and never revives the queued
   const { address, runtime, rows } = await aiReviewSetup();
   const { reviewer, calls } = stub();
   const service = createReviewService({ database: runtime, reviewer });
-  const store = createAssistantStore(runtime);
+
   const runId = randomUUID();
   const work = { organizationId: "alder", runId };
   const request = { ...address, runId };
@@ -1282,7 +1282,7 @@ it("serializes acceptance with workspace revocation and never revives the queued
     address.publicId,
   ]);
   const accepted = service.startAiReviewRun(actor, request);
-  let revoke: ReturnType<typeof store.setConsent> | undefined;
+  let revoke: ReturnType<typeof setWorkspaceAiConsent> | undefined;
   try {
     const blockedBehind = async (pid: number) => {
       await holder.query("SELECT pg_stat_clear_snapshot()");
@@ -1299,7 +1299,7 @@ it("serializes acceptance with workspace revocation and never revives the queued
     } = await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
     assert(backend);
     const acceptingPid = await vi.waitFor(() => blockedBehind(backend.pid), { timeout: 3000 });
-    revoke = store.setConsent(actor, workspaceSlug, false);
+    revoke = setWorkspaceAiConsent(runtime, actor, workspaceSlug, false);
     await vi.waitFor(() => blockedBehind(acceptingPid), { timeout: 3000 });
   } finally {
     await holder.query("ROLLBACK");
@@ -1307,7 +1307,7 @@ it("serializes acceptance with workspace revocation and never revives the queued
   }
   expect(await accepted).toEqual({ status: "ok", run: { runId, state: "queued" } });
   expect(await revoke).toMatchObject({ endingReviews: [work] });
-  await store.setConsent(actor, workspaceSlug, true);
+  await setWorkspaceAiConsent(runtime, actor, workspaceSlug, true);
   await executeAiReviewRun(runtime, work, { reviewer });
   expect(await service.getAiReviewRun(actor, request)).toEqual({
     status: "ok",
@@ -1345,14 +1345,13 @@ it.for(["cancel", "withdraw consent", "remove manager role"] as const)(
         });
         expect(stopReviewWork).toHaveBeenCalledWith(work);
       } else if (action === "withdraw consent") {
-        const store = createAssistantStore(runtime);
         await database.client.query(
           "UPDATE memberships SET administration='administrator' WHERE user_id='dana'",
         );
-        expect(await store.setConsent(actor, workspaceSlug, false)).toMatchObject({
+        expect(await setWorkspaceAiConsent(runtime, actor, workspaceSlug, false)).toMatchObject({
           endingReviews: [work],
         });
-        await store.setConsent(actor, workspaceSlug, true);
+        await setWorkspaceAiConsent(runtime, actor, workspaceSlug, true);
       } else {
         await database.client.query("UPDATE memberships SET role='reviewer' WHERE user_id='dana'");
         expect(await service.getAiReviewRun(actor, request)).toEqual({ status: "not_found" });
