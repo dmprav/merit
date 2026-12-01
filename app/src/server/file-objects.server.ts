@@ -29,7 +29,7 @@ const xmlEntities: Record<string, string> = {
 const decodeXml = (value: string) =>
   value.replaceAll(/&(?<name>amp|lt|gt|quot|apos);/gu, (_, name: string) => xmlEntities[name] ?? _);
 
-/** Reads one ListObjectsV2 page. Keys are decoded; a truncated page without a token ends the list. */
+/** Reads one ListObjectsV2 page. A truncated page without a continuation token is incomplete. */
 export const readObjectList = (xml: string) => {
   const objects = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/gu)].flatMap((match) => {
     const block = match[1] ?? "";
@@ -41,10 +41,14 @@ export const readObjectList = (xml: string) => {
     }
     return [{ key: decodeXml(key), modifiedAt }];
   });
+  const truncated = /<IsTruncated>true<\/IsTruncated>/u.test(xml);
   const token = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/u)?.[1];
+  if (truncated && !token) {
+    throw new Error("Object list page is truncated without a continuation token.");
+  }
   return {
     objects,
-    token: /<IsTruncated>true<\/IsTruncated>/u.test(xml) && token ? decodeXml(token) : null,
+    token: truncated && token ? decodeXml(token) : null,
   };
 };
 

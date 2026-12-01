@@ -93,6 +93,9 @@ it("reads a truncated object list and keeps keys that contain escaped characters
     objects: [],
     token: null,
   });
+  expect(() =>
+    readObjectList("<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>"),
+  ).toThrow("continuation token");
 });
 
 it("rejects an early end of stream even when the length header matches", async () => {
