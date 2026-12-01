@@ -17,6 +17,33 @@ const settings = z.object({
 
 const lengthMismatch = "Stored file length does not match its metadata.";
 
+const decodeXml = (value: string) =>
+  value
+    .replaceAll("&amp;", "&")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'");
+
+/** Reads one ListObjectsV2 page. Keys are decoded; a truncated page without a token ends the list. */
+export const readObjectList = (xml: string) => {
+  const objects = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/gu)].flatMap((match) => {
+    const block = match[1] ?? "";
+    const key = block.match(/<Key>([^<]*)<\/Key>/u)?.[1];
+    const modified = block.match(/<LastModified>([^<]*)<\/LastModified>/u)?.[1];
+    const modifiedAt = modified ? new Date(modified) : null;
+    if (!key || !modifiedAt || Number.isNaN(modifiedAt.getTime())) {
+      return [];
+    }
+    return [{ key: decodeXml(key), modifiedAt }];
+  });
+  const token = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/u)?.[1];
+  return {
+    objects,
+    token: /<IsTruncated>true<\/IsTruncated>/u.test(xml) && token ? decodeXml(token) : null,
+  };
+};
+
 const readFileBody = async (response: Response, byteLength: number) => {
   const bytes = new Uint8Array(byteLength);
   let offset = 0;
@@ -45,47 +72,74 @@ const readFileBody = async (response: Response, byteLength: number) => {
   return bytes;
 };
 
-export const createFileObjects = (env: NodeJS.ProcessEnv): FileObjects => {
-  const request = async (key: string, init: RequestInit) => {
+const signedRequest = async (
+  env: NodeJS.ProcessEnv,
+  pathname: string,
+  init: RequestInit,
+  accept: (status: number) => boolean = (status) => status >= 200 && status < 300,
+  search?: string,
+) => {
+  const config = settings.safeParse(env);
+  if (!config.success) {
+    throw new Error("Private file storage is not configured.");
+  }
+  const {
+    FILE_STORAGE_ENDPOINT,
+    FILE_STORAGE_REGION,
+    FILE_STORAGE_BUCKET,
+    FILE_STORAGE_ACCESS_KEY_ID,
+    FILE_STORAGE_SECRET_ACCESS_KEY,
+  } = config.data;
+  const base = new URL(FILE_STORAGE_ENDPOINT);
+  if (base.protocol !== "https:" && !isLoopbackHostname(base.hostname)) {
+    throw new Error("Private file storage requires HTTPS outside localhost.");
+  }
+  const client = new AwsClient({
+    service: "s3",
+    region: FILE_STORAGE_REGION,
+    accessKeyId: FILE_STORAGE_ACCESS_KEY_ID,
+    secretAccessKey: FILE_STORAGE_SECRET_ACCESS_KEY,
+    retries: 0,
+  });
+  const path = base.pathname.replace(/\/$/u, "");
+  base.pathname = pathname
+    ? `${path}/${FILE_STORAGE_BUCKET}/${pathname}`
+    : `${path}/${FILE_STORAGE_BUCKET}`;
+  if (search) {
+    base.search = search;
+  }
+  const response = await client.fetch(base, {
+    ...init,
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!accept(response.status)) {
+    await response.body?.cancel();
+    throw new Error(`Private file storage ${init.method} failed (HTTP ${response.status}).`);
+  }
+  return response;
+};
+
+export const createFileObjects = (
+  env: NodeJS.ProcessEnv,
+): FileObjects & {
+  list(prefix: string): AsyncIterable<{ key: string; modifiedAt: Date }>;
+} => {
+  const request = (
+    pathname: string,
+    init: RequestInit,
+    accept?: (status: number) => boolean,
+    search?: string,
+  ) => signedRequest(env, pathname, init, accept, search);
+
+  const objectRequest = (key: string, init: RequestInit, accept?: (status: number) => boolean) => {
     fileObjectKey.parse(key);
-    const config = settings.safeParse(env);
-    if (!config.success) {
-      throw new Error("Private file storage is not configured.");
-    }
-    const {
-      FILE_STORAGE_ENDPOINT,
-      FILE_STORAGE_REGION,
-      FILE_STORAGE_BUCKET,
-      FILE_STORAGE_ACCESS_KEY_ID,
-      FILE_STORAGE_SECRET_ACCESS_KEY,
-    } = config.data;
-    const base = new URL(FILE_STORAGE_ENDPOINT);
-    if (base.protocol !== "https:" && !isLoopbackHostname(base.hostname)) {
-      throw new Error("Private file storage requires HTTPS outside localhost.");
-    }
-    const client = new AwsClient({
-      service: "s3",
-      region: FILE_STORAGE_REGION,
-      accessKeyId: FILE_STORAGE_ACCESS_KEY_ID,
-      secretAccessKey: FILE_STORAGE_SECRET_ACCESS_KEY,
-      retries: 0,
-    });
-    base.pathname = `${base.pathname.replace(/\/$/u, "")}/${FILE_STORAGE_BUCKET}/${key}`;
-    const response = await client.fetch(base, {
-      ...init,
-      redirect: "error",
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`Private file storage ${init.method} failed (HTTP ${response.status}).`);
-    }
-    return response;
+    return request(key, init, accept);
   };
 
   return {
     async put(key, bytes, sha256) {
-      await request(key, {
+      await objectRequest(key, {
         method: "PUT",
         headers: {
           "Content-Type": "application/octet-stream",
@@ -95,9 +149,30 @@ export const createFileObjects = (env: NodeJS.ProcessEnv): FileObjects => {
         body: bytes,
       });
     },
+    async delete(key) {
+      const response = await objectRequest(
+        key,
+        { method: "DELETE" },
+        (status) => (status >= 200 && status < 300) || status === 404,
+      );
+      await response.body?.cancel();
+    },
+    async *list(prefix) {
+      let token: string | null = null;
+      do {
+        const query = new URLSearchParams({ "list-type": "2", prefix, "max-keys": "1000" });
+        if (token) {
+          query.set("continuation-token", token);
+        }
+        const response = await request("", { method: "GET" }, undefined, query.toString());
+        const page = readObjectList(await response.text());
+        yield* page.objects;
+        token = page.token;
+      } while (token);
+    },
     async get(key, byteLength) {
       fileByteLength.parse(byteLength);
-      const response = await request(key, {
+      const response = await objectRequest(key, {
         method: "GET",
         headers: { "Accept-Encoding": "identity" },
       });

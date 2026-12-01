@@ -732,7 +732,8 @@ reset retries, expiry, rollback, and cleanup. Identity tests cover account mappi
 and hashed guest sessions. No Clerk credentials are needed for these checks.
 
 Run `vp run @merit/app#demo:cleanup` to remove expired demo content and unused
-expired guest identities. It uses `DATABASE_URL` (the local database by default).
+expired guest identities, then delete queued and unreferenced application files.
+It uses `DATABASE_URL` (the local database by default) and the file-storage settings.
 The command only removes expired demo workspaces; standard workspaces and signed-in
 users remain. Use an operator database credential for this command, not the web
 runtime credential, because deletion includes the disposable demo's audit history.

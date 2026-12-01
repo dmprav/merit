@@ -69,7 +69,7 @@ it("enables row security on every workspace table for the runtime role", async (
   const unprotected = await withDatabase(runtimeUrl, (runtime) =>
     runtime.execute(sql`
       select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
-      and relname not in ('access_requests','access_request_limits','demo_entry_limits','app_users','guest_sessions')
+      and relname not in ('access_requests','access_request_limits','demo_entry_limits','app_users','guest_sessions','pending_file_deletions')
       and not row_security_active(oid)`),
   );
 

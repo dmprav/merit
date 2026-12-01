@@ -1,3 +1,5 @@
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
+
 import type { Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 import { writeWorkspace } from "@merit/organizations/transactions";
@@ -5,7 +7,12 @@ import { lockPreparationRoundAccess } from "@merit/rounds/locks";
 import type { FileReference } from "@merit/storage";
 
 import { canEditIntakeContent } from "../../domain/intake";
-import { applicationPdfSchema } from "../../domain/pdf";
+import {
+  applicationPdfSchema,
+  pdfLimits,
+  type ApplicationPdf,
+  type PdfSample,
+} from "../../domain/pdf";
 import { findLockedIntakeApplication } from "../persistence/commands/intake";
 import { lockApplicationCase } from "../persistence/commands/locks";
 import { findCasePdfReference } from "../persistence/projections";
@@ -54,31 +61,103 @@ export const applicationPdfUploadAccess = (db: Database, actor: Actor, target: T
     async (tx) => (await uploadTarget(tx, actor, target))?.kind ?? null,
   );
 
+export type StagedApplicationPdf =
+  | { filename: string; reference: FileReference }
+  | { filename: string; sample: PdfSample; byteLength: number };
+
+export type ApplicationPdfRegistration =
+  | { status: "saved"; pdf: ApplicationPdf }
+  | { status: "capped" }
+  | { status: "unavailable" };
+
+const countRows = async (tx: Transaction, where: SQL | undefined) => {
+  const [row] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(applicationPdfs)
+    .where(where);
+  return Number(row?.count ?? 0);
+};
+
+const sameTarget = (caseId: string | null) =>
+  caseId === null ? isNull(applicationPdfs.caseId) : eq(applicationPdfs.caseId, caseId);
+
 export const registerApplicationPdf = (
   db: Database,
   actor: Actor,
   target: Target,
-  file: { filename: string; reference: FileReference; sample: boolean },
-) =>
+  file: StagedApplicationPdf,
+): Promise<ApplicationPdfRegistration> =>
   writeWorkspace(db, actor.userId, target.workspaceSlug, async (tx) => {
     const scope = await uploadTarget(tx, actor, target);
-    if (!scope || (scope.kind === "demo" && !file.sample)) {
-      return null;
+    const sample = "sample" in file ? file.sample : null;
+    // Demo workspaces can stage only bundled samples. Standard workspaces stage real files.
+    if (!scope || (scope.kind === "demo") !== (sample !== null)) {
+      return { status: "unavailable" };
+    }
+    const stagedFor = and(
+      eq(applicationPdfs.organizationId, scope.organizationId),
+      eq(applicationPdfs.roundId, scope.roundId),
+      sameTarget(scope.caseId),
+      eq(applicationPdfs.uploaderId, actor.userId),
+      isNull(applicationPdfs.attachedAt),
+    );
+    if (sample) {
+      const [existing] = await tx
+        .select({
+          id: applicationPdfs.id,
+          filename: applicationPdfs.filename,
+          byteLength: applicationPdfs.byteLength,
+        })
+        .from(applicationPdfs)
+        .where(and(stagedFor, eq(applicationPdfs.sample, sample)))
+        .limit(1);
+      if (existing) {
+        return { status: "saved", pdf: applicationPdfSchema.parse(existing) };
+      }
+    }
+    const workspaceCount = await countRows(
+      tx,
+      and(
+        eq(applicationPdfs.organizationId, scope.organizationId),
+        isNull(applicationPdfs.attachedAt),
+      ),
+    );
+    const targetCount = await countRows(tx, stagedFor);
+    if (
+      workspaceCount >= pdfLimits.stagedPerWorkspace ||
+      targetCount >= pdfLimits.stagedPerTarget
+    ) {
+      return { status: "capped" };
     }
     const pdf = applicationPdfSchema.parse({
       id: crypto.randomUUID(),
       filename: file.filename,
-      byteLength: file.reference.byteLength,
+      byteLength: "reference" in file ? file.reference.byteLength : file.byteLength,
     });
     await tx.insert(applicationPdfs).values({
       ...pdf,
-      ...file.reference,
       organizationId: scope.organizationId,
       roundId: scope.roundId,
       caseId: scope.caseId,
       uploaderId: actor.userId,
+      ...("reference" in file
+        ? { objectKey: file.reference.objectKey, sha256: file.reference.sha256 }
+        : { sample }),
     });
-    return pdf;
+    return { status: "saved", pdf };
+  });
+
+/** Removes one unattached file this person staged. The deletion trigger records an object key. */
+export const discardStagedApplicationPdf = (
+  db: Database,
+  actor: Actor,
+  target: { workspaceSlug: string; id: string },
+) =>
+  writeWorkspace(db, actor.userId, target.workspaceSlug, async (tx) => {
+    const discarded = await tx.execute<{ discarded: boolean }>(
+      sql`select merit_discard_staged_pdf(${target.id}::uuid) as discarded`,
+    );
+    return discarded.rows[0]?.discarded === true;
   });
 
 export const readManagerApplicationPdf = (

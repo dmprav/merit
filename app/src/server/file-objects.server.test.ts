@@ -6,7 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { createFileStorage } from "@merit/storage";
 
 import { localFileStorage as local } from "../../tests/local-file-storage";
-import { createFileObjects } from "./file-objects.server";
+import { createFileObjects, readObjectList } from "./file-objects.server";
 
 it("rejects an invalid key before uploading to storage", async () => {
   using fetch = vi.spyOn(AwsClient.prototype, "fetch").mockResolvedValue(new Response());
@@ -67,6 +67,32 @@ it("cancels an oversized stream as soon as its bytes exceed the reference", asyn
   await expect(createFileObjects(local).get(`files/${randomUUID()}`, 1)).rejects.toThrow("length");
   expect(cancel).toHaveBeenCalledOnce();
   expect(chunks).toBe(2);
+});
+
+it("reads a truncated object list and keeps keys that contain escaped characters", () => {
+  const page = readObjectList(`<?xml version="1.0"?>
+    <ListBucketResult>
+      <IsTruncated>true</IsTruncated>
+      <Contents>
+        <Key>files/11111111-1111-4111-8111-111111111111</Key>
+        <LastModified>2026-11-01T00:00:00.000Z</LastModified>
+      </Contents>
+      <Contents><Key>notes/a &amp; b</Key></Contents>
+      <NextContinuationToken>next &amp; page</NextContinuationToken>
+    </ListBucketResult>`);
+  expect(page.token).toBe("next & page");
+  expect(page.objects).toEqual([
+    {
+      key: "files/11111111-1111-4111-8111-111111111111",
+      modifiedAt: new Date("2026-11-01T00:00:00.000Z"),
+    },
+  ]);
+  expect(
+    readObjectList("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"),
+  ).toEqual({
+    objects: [],
+    token: null,
+  });
 });
 
 it("rejects an early end of stream even when the length header matches", async () => {

@@ -37,3 +37,5 @@ GRANT EXECUTE ON FUNCTION public.merit_workspace_active_ai_review_runs() TO :"ru
 GRANT INSERT (organization_id, attempt_id, feature, conversation_id, turn_number, run_id, requested_model)
   ON ai_provider_attempts TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_settle_ai_provider_attempt(text,uuid,text,integer,integer,text,integer,integer,integer,integer,text) TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_enqueue_file_deletion() TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_discard_staged_pdf(uuid) TO :"runtime_role";
