@@ -1,10 +1,12 @@
 import { eq, sql } from "drizzle-orm";
 import { expect } from "vite-plus/test";
 
+import { removeDemoAudit } from "@merit/audit/server/demo";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
 
 import type { ProviderAttemptIdentity } from "../src/domain/provider-attempt";
 import { createAssistantStore } from "../src/server/assistant";
+import { removeExpiredDemos } from "../src/server/demo";
 import {
   prepareProviderAttempt,
   settleProviderAttempt,
@@ -93,16 +95,22 @@ it("retains the first outcome when settlement is repeated", async ({ db, runtime
   expect(await db.select().from(aiProviderAttempts)).toMatchObject([result]);
 });
 
-it("removes the receipt on workspace deletion even when a late settlement arrives", async ({
+it("removes the receipt on expired workspace cleanup even when a late settlement arrives", async ({
   db,
   runtime,
   identity,
 }) => {
   await prepare(runtime, identity);
   await settleProviderAttempt(runtime, identity, result);
-  await createAssistantStore(runtime).remove(admin, "birch", identity.conversationId);
-  await db.delete(memberships).where(eq(memberships.organizationId, "birch"));
-  await db.delete(organizations).where(eq(organizations.id, "birch"));
+  await db
+    .update(organizations)
+    .set({ kind: "demo", demoSeedVersion: 1, demoExpiresAt: new Date(0) })
+    .where(eq(organizations.id, identity.organizationId));
+  expect(
+    await removeExpiredDemos(db, async (tx, id) => {
+      await removeDemoAudit(tx, id);
+    }),
+  ).toBe(1);
   await settleProviderAttempt(runtime, identity, result);
   expect(await db.select().from(aiProviderAttempts)).toEqual([]);
 });
