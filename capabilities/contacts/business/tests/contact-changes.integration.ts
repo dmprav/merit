@@ -126,6 +126,42 @@ it("rejects a stale restore without changing the archived contact", async ({ db 
   expect(await read()).toEqual(archived);
 });
 
+it.for(["archive", "restore"] as const)(
+  "reports an unknown contact as not found when asked to %s it",
+  async (action, { db }) => {
+    const { change } = await setup(db);
+
+    expect(
+      await change({
+        workspaceSlug,
+        contactId: randomUUID(),
+        action,
+        expectedContactRevision: 0,
+      }),
+    ).toEqual({ status: "not_found" });
+  },
+);
+
+it("refuses a creation id another workspace already uses without changing that contact", async ({
+  db,
+}) => {
+  const { address, read } = await setup(db);
+  const saved = await read();
+  const birch = { userId: "birch-manager" };
+  const birchAddress = { workspaceSlug: "birch", contactId: address.contactId };
+
+  expect(
+    await changeWorkspaceContact(
+      db,
+      birch,
+      { ...birchAddress, action: "create", details: { ...details, name: "Rae" } },
+      grantWork,
+    ),
+  ).toEqual({ status: "conflict" });
+  expect(await getContactDetails(db, birch, birchAddress)).toEqual({ status: "not_found" });
+  expect(await read()).toEqual(saved);
+});
+
 it("keeps an archived contact archived through a profile update and restores the updated details", async ({
   db,
 }) => {
