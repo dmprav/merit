@@ -225,6 +225,11 @@ it("leaves a reclaimed pending notice pending when the original attempt fails", 
     await activities.failReviewerMessage({ ...work, deliveryToken: reclaimed.delivery_token }),
   ).toBe("failed");
   expect((await notice()).status).toBe("failed");
+  await database.client.query("UPDATE reviewer_messages SET status = 'pending' WHERE id = $1", [
+    failed.id,
+  ]);
+  expect(await activities.failReviewerMessage(work)).toBe("failed");
+  expect((await notice()).delivery_token).toBe(reclaimed.delivery_token);
 });
 
 it("refuses new invitations without a qualifying workspace membership and sends no email", async ({

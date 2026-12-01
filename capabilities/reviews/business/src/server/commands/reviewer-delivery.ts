@@ -27,8 +27,11 @@ export type ReviewerDelivery = {
  */
 export type ReviewerMessageWork = ReviewerDelivery & { userId: string };
 
-/** The delivery token read before an attempt. A later failure may record only that attempt. */
-export type ReviewerMessageAttempt = ReviewerMessageWork & { deliveryToken: string };
+/**
+ * The delivery token read before an attempt. A later failure may record only that attempt.
+ * Histories started before that read omit it, and their failure still uses the current token.
+ */
+export type ReviewerMessageAttempt = ReviewerMessageWork & { deliveryToken?: string };
 
 /** Durations in milliseconds. Tests inject short ones through the workflow input. */
 export type ReviewerMessageTiming = {
@@ -296,11 +299,13 @@ const failReviewerMessage = async (
     return "sent";
   }
   // The token belongs to the attempt that failed. A reclaim leaves the replacement pending.
-  if (message.deliveryToken !== work.deliveryToken) {
+  // A run recorded before that token was captured fails the token that is current now.
+  if (work.deliveryToken !== undefined && message.deliveryToken !== work.deliveryToken) {
     return "stopped";
   }
+  const deliveryToken = work.deliveryToken ?? message.deliveryToken;
   await dependencies.database((db) =>
-    finishReviewerMessage(db, message.id, work.deliveryToken, "failed"),
+    finishReviewerMessage(db, message.id, deliveryToken, "failed"),
   );
   return "failed";
 };

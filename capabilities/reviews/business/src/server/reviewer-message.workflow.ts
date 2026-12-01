@@ -1,4 +1,4 @@
-import { isCancellation, proxyActivities } from "@temporalio/workflow";
+import { isCancellation, patched, proxyActivities } from "@temporalio/workflow";
 
 import type {
   ReviewerMessageActivities,
@@ -39,11 +39,14 @@ export const reviewerMessage = async ({ timing, ...work }: ReviewerMessageInput)
     });
   // A manager can retry a failed message while this run is still open, which puts it back to
   // `pending`. The run then delivers it again, so the retry is never lost to the closing window.
+  // Runs started before the attempt token recorded send first. Replay them that way until they
+  // close; both releases share this history through the rollback window.
+  const bindsAttemptToken = patched("reviewer-message-attempt-token");
   for (;;) {
     // Capture the token before the attempt. A reclaim during the retries rotates it, and the
     // failure below then leaves that replacement pending instead of recording the old attempt.
-    const deliveryToken = await reviewerDeliveryToken(work);
-    if (!deliveryToken) {
+    const deliveryToken = bindsAttemptToken ? await reviewerDeliveryToken(work) : undefined;
+    if (deliveryToken === null) {
       return "stopped";
     }
     let outcome;
@@ -53,7 +56,9 @@ export const reviewerMessage = async ({ timing, ...work }: ReviewerMessageInput)
       if (isCancellation(error)) {
         throw error;
       }
-      outcome = await failReviewerMessage({ ...work, deliveryToken });
+      outcome = await failReviewerMessage(
+        deliveryToken === undefined ? work : { ...work, deliveryToken },
+      );
     }
     if (outcome !== "failed" || !(await reviewerMessageRetried(work))) {
       return outcome;
