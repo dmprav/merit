@@ -1,9 +1,68 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 
-import type { ApplicationPdf } from "../../../domain/pdf";
+import type { ApplicationPdf, PdfSample } from "../../../domain/pdf";
 import { applicationPdfs } from "../schema";
+
+type StagedPdfScope = {
+  organizationId: string;
+  roundId?: string;
+  caseId?: string | null;
+  uploaderId?: string;
+  sample?: PdfSample;
+};
+
+const stagedPdfWhere = (scope: StagedPdfScope) =>
+  and(
+    eq(applicationPdfs.organizationId, scope.organizationId),
+    isNull(applicationPdfs.attachedAt),
+    scope.roundId ? eq(applicationPdfs.roundId, scope.roundId) : undefined,
+    scope.caseId === undefined
+      ? undefined
+      : scope.caseId === null
+        ? isNull(applicationPdfs.caseId)
+        : eq(applicationPdfs.caseId, scope.caseId),
+    scope.uploaderId ? eq(applicationPdfs.uploaderId, scope.uploaderId) : undefined,
+    scope.sample ? eq(applicationPdfs.sample, scope.sample) : undefined,
+  );
+
+/** Unattached files matching the scope. The caller holds the workspace lock. */
+export const countStagedApplicationPdfs = async (tx: Transaction, scope: StagedPdfScope) => {
+  const [row] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(applicationPdfs)
+    .where(stagedPdfWhere(scope));
+  return Number(row?.count ?? 0);
+};
+
+/** The unattached copy of one bundled sample for this person and target. */
+export const findStagedSamplePdf = async (
+  tx: Transaction,
+  scope: StagedPdfScope & { sample: PdfSample },
+) => {
+  const [row] = await tx
+    .select({
+      id: applicationPdfs.id,
+      filename: applicationPdfs.filename,
+      byteLength: applicationPdfs.byteLength,
+    })
+    .from(applicationPdfs)
+    .where(stagedPdfWhere(scope))
+    .limit(1);
+  return row ?? null;
+};
+
+export const insertApplicationPdf = (tx: Transaction, row: typeof applicationPdfs.$inferInsert) =>
+  tx.insert(applicationPdfs).values(row);
+
+/** Removes one unattached file staged by the current actor. The trigger records any object key. */
+export const discardOwnedStagedPdf = async (tx: Transaction, id: string) => {
+  const discarded = await tx.execute<{ discarded: boolean }>(
+    sql`select merit_discard_staged_pdf(${id}::uuid) as discarded`,
+  );
+  return discarded.rows[0]?.discarded === true;
+};
 
 type PdfScope = { organizationId: string; roundId: string; userId: string; caseId: string | null };
 
