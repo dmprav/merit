@@ -143,6 +143,7 @@ it("blocks destructive git commands unless explicitly overridden", () => {
       "exec -ca name git reset --hard",
       "env -S 'git reset \"--hard\"'",
       "env -S '-u UNUSED git reset --hard'",
+      "env -S 'git\\_reset\\_--hard'",
       `env -C "${branchRepo}" -C . git push --force origin HEAD`,
       "env FOO=1 git reset --hard",
       "command git reset --hard",

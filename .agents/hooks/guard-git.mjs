@@ -488,12 +488,10 @@ const parseGitInvocation = (segment, cwd) => {
       while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
         const { flag = "", value = "", next } = readWrapperOption(tokens, index, valueFlags);
         if (token === "env" && ENV_SPLIT_FLAGS.has(flag)) {
-          // `env -S` unquotes its string into arguments, which may include more `env` options.
-          tokens = [
-            ...tokens.slice(0, index),
-            ...tokenizeSegments(value).flat(),
-            ...tokens.slice(next),
-          ];
+          // `env -S` unquotes its string into arguments, which may include more `env` options;
+          // `\_` separates arguments like a space.
+          const words = tokenizeSegments(value.replaceAll("\\_", " ")).flat();
+          tokens = [...tokens.slice(0, index), ...words, ...tokens.slice(next)];
           continue;
         }
         if (token === "env" && ENV_CHDIR_FLAGS.has(flag)) {
