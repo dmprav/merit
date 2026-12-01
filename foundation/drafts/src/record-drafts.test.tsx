@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -29,4 +29,17 @@ it("identifies the missing workflow provider", () => {
   expect(() => renderHook(() => records.useRecordDrafts())).toThrow(
     "The notes drafts provider is required",
   );
+});
+
+it("does not hold the page open for a pristine removal", async () => {
+  const store = renderHook(() => records.useDraftStore("pristine-scope"));
+  await waitFor(() => expect(store.result.current.ready).toBe(true));
+  act(() => store.result.current.value.setDraft("a", { text: "Seed" }, true));
+  await waitFor(() => expect(store.result.current.status).toBe("saved"));
+
+  act(() => store.result.current.value.setDraft("a", undefined, true));
+  const leaving = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(leaving);
+
+  expect(leaving.defaultPrevented).toBe(false);
 });

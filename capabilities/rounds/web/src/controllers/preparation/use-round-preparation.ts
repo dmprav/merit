@@ -250,7 +250,7 @@ export const useRoundPreparation = ({
     const section = editing;
     const draft = section ? draftFor(section) : undefined;
     if (section && draft && !hasPreparationDraft(draft)) {
-      setEdit(key(section), undefined, true);
+      setEdit(key(section), (latest) => (sameDraftValue(latest, draft) ? undefined : latest), true);
     }
     setEditing(null);
     if (section && restoreFocus) {
