@@ -55,7 +55,10 @@ it("rolls back the catalog write and saves its business rejection on the approve
   await turns.advance(...address);
   const group = (await turns.open(...address))?.groups[0];
   assert.isDefined(group);
-  await turns.approve(...address, { previewId: group.id });
+  await turns.approve(...address, {
+    previewId: group.id,
+    actionIds: group.actions.map((action) => action.id),
+  });
   await turns.advance(...address);
 
   const saved = await turns.open(...address);

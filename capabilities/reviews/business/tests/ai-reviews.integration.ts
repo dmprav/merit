@@ -106,7 +106,12 @@ it("saves a verified run with its basis, provenance, audit event and analytics o
     {
       text: "The workshops use a free venue.",
       citations: [
-        { source: questionId, quote: "Repair workshops with a free venue", label: "Plan" },
+        {
+          source: questionId,
+          part: "response",
+          quote: "Repair workshops with a free venue",
+          label: "Plan",
+        },
       ],
     },
   ]);
@@ -142,7 +147,7 @@ const wholeApplicationReply = (request: AiReviewerRequest) => ({
       claims: [
         {
           text: "The project is named.",
-          citations: [{ source: "title", quote: "Workshop Saturdays" }],
+          citations: [{ source: "title", part: null, quote: "Workshop Saturdays" }],
         },
       ],
       gaps: ["No criteria."],
@@ -173,7 +178,10 @@ it("reviews an application with no submitted answers and reports the gaps", asyn
     criteria: request.input.criteria.map(({ id }) => ({
       criterionId: id,
       claims: [
-        { text: "The project is named.", citations: [{ source: "title", quote: "Workshop" }] },
+        {
+          text: "The project is named.",
+          citations: [{ source: "title", part: null, quote: "Workshop Saturdays" }],
+        },
       ],
       gaps: ["The application has no answers."],
       strengths: [],
@@ -240,7 +248,10 @@ it.for([
         criteria: reply.criteria.map((section) => ({
           ...section,
           claims: [
-            { text: "Invented", citations: [{ source: questionId, quote: "A grand hall" }] },
+            {
+              text: "Invented",
+              citations: [{ source: questionId, part: "response", quote: "A grand hall" }],
+            },
           ],
         })),
       };
@@ -1012,7 +1023,7 @@ it("reserves the run identity for the first application even before its provider
     requestId: randomUUID(),
     title: "Another project",
     applicant: "Another Collective",
-    requested: "1000",
+    requested: "18000",
     answers: [{ questionId, question: "Plan", response: "Repair workshops with a free venue." }],
   });
   assert(other.status === "ok");
@@ -1486,6 +1497,7 @@ it(
       text: "Claim",
       citations: Array.from({ length: citationsPerReview / sections }, () => ({
         source: questionId,
+        part: "response" as const,
         quote,
       })),
     };

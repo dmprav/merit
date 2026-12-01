@@ -249,8 +249,9 @@ freshness. All four tools require program-manager access. Refused starts return
 `not_found` for an inaccessible application.
 
 A review has `claims` with `citations` (a `source` of `title`, `applicant`,
-`requested`, `projectPeriod`, `submittedOn` or a submission question ID, and a
-verbatim `quote`), `gaps`,
+`requested`, `projectPeriod`, `submittedOn` or a submission question ID, a `part`
+of `question`, `response` or null, and a verbatim `quote` that is the whole field
+or at least 20 characters of it), `gaps`,
 `strengths`, `weaknesses` and `concerns` for each criterion; `questions` for the
 applicant; `reasoning`; and a `position` and `amount` as in an assessment. Treat
 it as Merit AI's interpretation, never as application material or an

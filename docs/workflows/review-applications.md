@@ -112,7 +112,10 @@ criteria. It never receives assessments, recommendations, staff summaries or
 manager notes, contacts, or other applications. Attached PDFs are not sent: the
 model reads the entered fields only, so it neither reads nor cites a PDF, and its filenames
 are not sent either. Each of those fields can be cited,
-and every quotation must appear in the field it cites; a review with an unverifiable citation is rejected.
+and every quotation must appear in the field it cites. A quote is the whole field
+or at least 20 characters of it, and an answer citation says whether it quotes the
+question or the response. The proposed amount cannot exceed the requested amount.
+A review with an unverifiable citation is rejected.
 
 Runs happen only on request through the web or the `run_ai_review` MCP tool,
 and only when all of these hold. Otherwise the application page explains why and the
