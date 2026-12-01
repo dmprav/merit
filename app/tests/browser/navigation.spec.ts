@@ -305,6 +305,8 @@ test(
     await expect(page.getByRole("table", { name: "Members", exact: true })).toBeVisible();
     await expect(page.getByRole("main")).toBeFocused();
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    // The drawer's focus scope has unmounted; it must not have restored its trigger.
+    await expect(page.getByRole("main")).toBeFocused();
 
     await context.addCookies([
       { name: "merit-local-person", value: "operator", url: workspaceOrigin },
