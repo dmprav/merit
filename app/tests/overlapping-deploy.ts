@@ -3,9 +3,12 @@ import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { request as httpRequest, type IncomingMessage } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -38,9 +41,7 @@ const hostDatabase = await database.createRuntimeConnection();
 const containerDatabase = new URL(hostDatabase);
 containerDatabase.host = "postgres:5432";
 
-const composeId = (service: string) => docker("compose", "ps", "-q", service);
-
-const postgres = await composeId("postgres");
+const postgres = await docker("compose", "ps", "-q", "postgres");
 const servicesNetwork = await docker(
   "inspect",
   "-f",
@@ -61,14 +62,13 @@ await docker(
   network,
 );
 cleanup.defer(() => docker("network", "rm", network).then(() => {}));
-const mailImage = await docker("inspect", "-f", "{{.Config.Image}}", await composeId("mailpit"));
+const mailImage = await docker("compose", "config", "--images", "mailpit");
 const socket = createServer().listen(0, "127.0.0.1");
 await once(socket, "listening");
 const address = socket.address();
 assert(address && typeof address === "object");
 const port = address.port;
 await new Promise<void>((done) => socket.close(() => done()));
-const origin = `http://127.0.0.1:${port}`;
 const common = {
   APP_ORIGIN: appOrigin,
   DATABASE_URL: containerDatabase.href,
@@ -176,8 +176,96 @@ cleanup.defer(async () => {
 const captured = async (path: string) =>
   docker("exec", mail, "wget", "-qO-", `http://127.0.0.1:8025${path}`);
 
+const publicHost = new URL(appOrigin).host;
+
+// Node's fetch replaces Host with the URL host. The release listener accepts
+// only APP_ORIGIN, so the rehearsal has to name that host itself.
+const exchange = (
+  path: string,
+  init: {
+    method?: string;
+    body?: Buffer | ReadableStream<Uint8Array>;
+    signal?: AbortSignal;
+  } = {},
+) =>
+  new Promise<{
+    status: number;
+    bodyUsed: boolean;
+    body: { cancel: () => Promise<void> };
+    text: () => Promise<string>;
+    arrayBuffer: () => Promise<Uint8Array>;
+  }>((resolve, reject) => {
+    let settled = false;
+
+    const fail = (error: Error) => {
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    };
+
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port,
+        path,
+        method: init.method ?? "GET",
+        headers: { host: publicHost },
+        signal: init.signal,
+      },
+      (incoming) => {
+        settled = true;
+        let bodyUsed = false;
+
+        const drain = async (incomingBody: IncomingMessage) => {
+          if (bodyUsed) {
+            throw new Error("The response body was already consumed.");
+          }
+          bodyUsed = true;
+          const chunks: Uint8Array[] = [];
+          for await (const chunk of incomingBody) {
+            if (typeof chunk === "string") {
+              chunks.push(Buffer.from(chunk));
+            } else if (chunk instanceof Uint8Array) {
+              chunks.push(chunk);
+            } else {
+              throw new Error("Unexpected response chunk.");
+            }
+          }
+          return Buffer.concat(chunks);
+        };
+
+        resolve({
+          status: incoming.statusCode ?? 0,
+          get bodyUsed() {
+            return bodyUsed;
+          },
+          body: {
+            cancel: async () => {
+              bodyUsed = true;
+              incoming.destroy();
+            },
+          },
+          text: async () => (await drain(incoming)).toString("utf8"),
+          arrayBuffer: async () => new Uint8Array(await drain(incoming)),
+        });
+      },
+    );
+    req.on("error", fail);
+    const payload = init.body;
+    if (!payload) {
+      req.end();
+    } else if (Buffer.isBuffer(payload)) {
+      req.end(payload);
+    } else {
+      Readable.fromWeb(payload as WebReadableStream)
+        .on("error", fail)
+        .pipe(req);
+    }
+  });
+
 const read = async (path: string) => {
-  const response = await fetch(origin + path, { signal: AbortSignal.timeout(5000) });
+  const response = await exchange(path, { signal: AbortSignal.timeout(5000) });
   assert.equal(response.status, 200, path);
   return response.text();
 };
@@ -228,12 +316,11 @@ const body = Buffer.alloc(requestLimit + 1);
 for (const bytes of [requestLimit, requestLimit + 1]) {
   for (const payload of [body.subarray(0, bytes), new Blob([body.subarray(0, bytes)]).stream()]) {
     const options = {
-      method: "POST",
+      method: "POST" as const,
       body: payload,
-      duplex: "half",
       signal: AbortSignal.timeout(15_000),
     };
-    const response = await fetch(origin + "/_ready", options);
+    const response = await exchange("/_ready", options);
     assert.equal(response.status, bytes <= requestLimit ? 204 : 413);
     await response.arrayBuffer();
   }
@@ -293,7 +380,7 @@ assert.deepEqual(
   [{ delivery: "pending" }],
 );
 // Leave an old-slot response under backpressure while new connections switch slots.
-const transfer = await fetch(origin + "/transfer.bin", { signal: AbortSignal.timeout(150_000) });
+const transfer = await exchange("/transfer.bin", { signal: AbortSignal.timeout(150_000) });
 assert.equal(transfer.status, 200);
 
 const finishTransfer = async () => {
@@ -374,7 +461,7 @@ const accepted = invitation("accept", token);
 assert.equal(accepted.status, 0, accepted.stderr);
 await docker("rm", "-f", mail);
 // Green's longer shutdown budget keeps this response open beyond the new driver's deadline.
-const held = await fetch(origin + "/transfer.bin", { signal: AbortSignal.timeout(150_000) });
+const held = await exchange("/transfer.bin", { signal: AbortSignal.timeout(150_000) });
 try {
   assert.equal(held.status, 200);
   await assert.rejects(

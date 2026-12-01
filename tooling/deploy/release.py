@@ -76,9 +76,52 @@ class DrainTimeout(RuntimeError):
     """Traffic switched successfully but the previous workers have not exited."""
 
 
-def render_nginx(template, slot, upstream, peer, drain_seconds=30):
+def public_endpoint(image, env_file):
+    """Read the public authority with the candidate image and its actual Docker env."""
+    probe = """
+        import { readAppOrigin } from './src/server/runtime-config.server.ts';
+        const url = new URL(readAppOrigin());
+        if (url.protocol !== 'https:') throw new Error('APP_ORIGIN must use HTTPS.');
+        console.log(JSON.stringify([url.hostname, url.host]));
+    """
+    hostname, host = json.loads(docker(
+        "run", "--rm", "--network", "none", "--env-file", str(env_file),
+        "--entrypoint", "node", image, "--import", "tsx", "--input-type=module", "-e", probe,
+    ))
+    # nginx removes the DNS root dot when selecting a virtual server; the HTTP
+    # authority forwarded to the application must retain it.
+    name = hostname.removesuffix(".")
+    if not name.startswith("["):
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        if len(name) > 253 or not re.fullmatch(rf"{label}(?:\.{label})*", name):
+            raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return name, host
+
+
+def nginx_token(value, port_allowed):
+    name = r"(?:[a-z0-9.-]+|\[[0-9a-f:]+\])"
+    pattern = rf"{name}(?::[0-9]{{1,5}})?" if port_allowed else name
+    if not re.fullmatch(pattern, value):
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return value
+
+
+def accepted_hosts(public_host):
+    """Match the public host, and its explicit HTTPS port when that port is the default."""
+    if public_host.startswith("["):
+        explicit_port = not public_host.endswith("]")
+    else:
+        explicit_port = ":" in public_host
+    names = [public_host] if explicit_port else [public_host, f"{public_host}:443"]
+    entries = "\n".join(f"        {name} 1;" for name in names)
+    return "map $http_host $merit_public_host {\n        default 0;\n" f"{entries}\n" "    }"
+
+
+def render_nginx(template, slot, upstream, peer, server_name, public_host, drain_seconds=30):
     if slot not in (*SLOTS, "empty"):
         raise ValueError("Unrecognized nginx slot")
+    server_name = nginx_token(server_name, port_allowed=False)
+    public_host = nginx_token(public_host, port_allowed=True)
     proxy = "return 503;" if slot == "empty" else (
         f"set $backend {upstream};\n            proxy_pass http://$backend;"
     )
@@ -105,8 +148,23 @@ def render_nginx(template, slot, upstream, peer, drain_seconds=30):
         .replace("@drain_seconds@", str(drain_seconds))
         .replace("@forwarded_peer@", forwarded)
         .replace("@real_ip@", real_ip)
+        .replace("@server_name@", server_name)
+        .replace("@public_host@", public_host)
+        .replace("@accepted_hosts@", accepted_hosts(public_host))
     )
-    if any(token in rendered for token in ("@slot@", "@proxy@", "@forwarded_peer@", "@real_ip@")):
+    if any(
+        token in rendered
+        for token in (
+            "@slot@",
+            "@proxy@",
+            "@forwarded_peer@",
+            "@real_ip@",
+            "@server_name@",
+            "@public_host@",
+            "@accepted_hosts@",
+            "@drain_seconds@",
+        )
+    ):
         raise RuntimeError("nginx template placeholder was not filled")
     return rendered
 
@@ -157,7 +215,17 @@ def deploy(image, env_file):
                 docker("rm", container)
 
     def write_config(path, slot):
-        path.write_text(render_nginx(template, slot, f"{name}-{slot}-web:3000", peer, drain_seconds))
+        path.write_text(
+            render_nginx(
+                template,
+                slot,
+                f"{name}-{slot}-web:3000",
+                peer,
+                server_name,
+                public_host,
+                drain_seconds,
+            )
+        )
 
     def live_slot():
         deadline = time.monotonic() + timeout
@@ -172,7 +240,18 @@ def deploy(image, env_file):
     def verify_serving(slot):
         if slot == "empty":
             return
-        docker("exec", proxy, "wget", "-qO", "/dev/null", "-T", "3", "http://127.0.0.1:8080/_ready")
+        docker(
+            "exec",
+            proxy,
+            "wget",
+            "-qO",
+            "/dev/null",
+            "-T",
+            "3",
+            "--header",
+            f"Host: {public_host}",
+            "http://127.0.0.1:8080/_ready",
+        )
         for role in ("web", "worker"):
             container = f"{name}-{slot}-{role}"
             status = inspect(container)["State"]
@@ -259,6 +338,7 @@ def deploy(image, env_file):
         peer = choose_forwarded_peer(trust_forwarded, forwarded_override, pools, proxy_ip)
         # Resolve the tag once so both processes use identical bytes.
         image_id = docker("image", "inspect", "--format", "{{.Id}}", image)
+        server_name, public_host = public_endpoint(image_id, env_file)
         config.mkdir(exist_ok=True)
         client.mkdir(exist_ok=True)
         active_config = config / "nginx.conf"
