@@ -239,8 +239,16 @@ export const useRoundPreparation = ({
 
   const updateDraft = (draft: PreparationDraft) => setEdit(key(draft.section), draft);
 
-  const clearDraft = (section: PreparationSection, submitted: PreparationDraft | undefined) =>
-    setEdit(key(section), (latest) => (sameDraftValue(latest, submitted) ? undefined : latest));
+  const clearDraft = (
+    section: PreparationSection,
+    submitted: PreparationDraft | undefined,
+    pristine?: boolean,
+  ) =>
+    setEdit(
+      key(section),
+      (latest) => (sameDraftValue(latest, submitted) ? undefined : latest),
+      pristine,
+    );
 
   const close = ({ restoreFocus = true }: { restoreFocus?: boolean } = {}) => {
     if (busyRef.current) {
@@ -250,7 +258,7 @@ export const useRoundPreparation = ({
     const section = editing;
     const draft = section ? draftFor(section) : undefined;
     if (section && draft && !hasPreparationDraft(draft)) {
-      setEdit(key(section), (latest) => (sameDraftValue(latest, draft) ? undefined : latest), true);
+      clearDraft(section, draft, true);
     }
     setEditing(null);
     if (section && restoreFocus) {

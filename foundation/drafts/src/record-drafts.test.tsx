@@ -31,7 +31,7 @@ it("identifies the missing workflow provider", () => {
   );
 });
 
-it("does not hold the page open for a pristine removal", async () => {
+it("forwards pristine so removing an untouched draft does not hold the page open", async () => {
   const store = renderHook(() => records.useDraftStore("pristine-scope"));
   await waitFor(() => expect(store.result.current.ready).toBe(true));
   act(() => store.result.current.value.setDraft("a", { text: "Seed" }, true));

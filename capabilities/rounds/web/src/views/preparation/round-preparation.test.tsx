@@ -163,6 +163,7 @@ it("shows the latest saved purpose after an untouched editor was closed and the 
   const user = userEvent.setup();
   const first = renderPreparation({ scope });
   await user.click(screen.getByRole("button", { name: "Edit purpose" }));
+  await screen.findByRole("textbox", { name: "Purpose" });
   await user.click(screen.getByRole("button", { name: "Close" }));
   await waitFor(async () =>
     expect(await readDraftStorage(scope, "rounds")).not.toHaveProperty(
