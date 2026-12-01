@@ -3,6 +3,7 @@ import { afterAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import type * as Services from "../src/server/services.server";
 
 const { clients, connectGate, handlerFetch, handleMcpMock } = vi.hoisted(() => {
+  vi.stubEnv("APP_ORIGIN", "https://merit.example");
   vi.stubEnv("CLERK_ISSUER", "https://clerk.merit.example");
 
   type ClientRecord = {

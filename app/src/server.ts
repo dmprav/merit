@@ -28,6 +28,7 @@ import { applySecurityHeaders, createDocumentPolicy } from "./server/http-header
 import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
 import { openAiProvider } from "./server/openai-request.server";
+import { acceptPublicHost } from "./server/request-host.server";
 import { readAppOrigin, readCspReportUri, readDatabaseUrl } from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
 import { readTracingConfig } from "./server/tracing-config.server";
@@ -105,9 +106,13 @@ const peerAddress = (request: Request) =>
 
 export default createServerEntry({
   async fetch(request, options) {
+    const accepted = acceptPublicHost(request);
+    if (accepted instanceof Response) {
+      return applySecurityHeaders(accepted, undefined, documentPolicy);
+    }
     const nonce = publicHttps ? randomBytes(16).toString("base64") : undefined;
-    const response = await traceServerRequest(request, readTracingConfig(env), async () => {
-      const url = new URL(request.url);
+    const response = await traceServerRequest(accepted, readTracingConfig(env), async () => {
+      const url = new URL(accepted.url);
       try {
         if (url.pathname === "/.well-known/oauth-protected-resource/mcp/workspace") {
           return mcpResourceMetadata(clerkConfig);
@@ -115,7 +120,7 @@ export default createServerEntry({
         const dependencies = {
           analytics,
           aiReviewProvider,
-          networkAddress: import.meta.env.DEV ? "local" : peerAddress(request),
+          networkAddress: import.meta.env.DEV ? "local" : peerAddress(accepted),
           startReviewerMessage,
           startOrganizationInvitation,
           startReviewWork,
@@ -124,12 +129,12 @@ export default createServerEntry({
         // An MCP response stream can open before its tool runs. Each operation releases
         // its own pool checkout, including operations submitted after the headers are sent.
         if (url.pathname === "/mcp/workspace") {
-          return await handleMcp(request, clerkConfig, { ...dependencies, database });
+          return await handleMcp(accepted, clerkConfig, { ...dependencies, database });
         }
         const requestDatabase = createRequestDatabase(database);
         try {
           return await handleWebRequest(
-            request,
+            accepted,
             options,
             { ...dependencies, database: requestDatabase.run },
             nonce,
@@ -141,7 +146,7 @@ export default createServerEntry({
         reportError(error, {
           surface: "server",
           operation: "server.fetch",
-          tags: { route: url.pathname, method: request.method },
+          tags: { route: url.pathname, method: accepted.method },
         });
         throw error;
       }
