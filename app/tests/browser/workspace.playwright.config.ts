@@ -6,14 +6,15 @@ import { defineConfig } from "@playwright/test";
 
 import { browserConfig } from "@merit/test-support/browser/config";
 
+import { browserSpecFiles, demoSpecFiles } from "../../../tooling/verification/app-test-files";
 import { localFileStorage } from "../local-file-storage.ts";
 import { workspaceOrigin, workspacePort } from "./ports.ts";
 
 const host = fileURLToPath(new URL("../..", import.meta.url));
 
 export default defineConfig(browserConfig, {
-  testMatch: "**/*.spec.ts",
-  testIgnore: "**/*.demo.spec.ts",
+  testMatch: browserSpecFiles,
+  testIgnore: demoSpecFiles,
   outputDir: join(tmpdir(), `merit-workspace-browser-results-${workspacePort}`),
   timeout: 60_000,
   // Each test resets the isolated database used by the shared host.

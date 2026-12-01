@@ -52,7 +52,7 @@ describe("ci-changes", () => {
     for (const eventName of ["push", "workflow_dispatch"]) {
       const result = classifyChangedFiles({
         eventName,
-        changedFiles: ["docs/README.md"],
+        changedFiles: ["app/tests/example.integration.ts"],
         workspacePackages,
       });
       expect(result.full_run).toBe(true);
@@ -61,6 +61,72 @@ describe("ci-changes", () => {
       expect(result.run_storybook).toBe(true);
       expect(result.run_tooling).toBe(true);
       expect(result.package_filters).toEqual(["@merit/*", "!@merit/storybook"]);
+    }
+  });
+
+  test.each([
+    [["capabilities/rounds/business/tests/example.integration.ts"], ["integration"]],
+    [["app/tests/browser/feature/a.demo.spec.ts"], ["browser-demo"]],
+    [["app/tests/browser/feature/a.spec.ts"], ["browser-workspace"]],
+    [
+      ["foundation/db/tests/nested/a.integration.ts", "app/tests/browser/a.demo.spec.ts"],
+      ["browser-demo", "integration"],
+    ],
+  ])("selects just the owning suites for %j", (files, suites) => {
+    expect(
+      classifyChangedFiles({
+        eventName: "pull_request",
+        changedFiles: [...files, "verifications/506.md"],
+        workspacePackages,
+      }),
+    ).toMatchObject({
+      test_only_suites: suites,
+      run_app: false,
+      run_tooling: false,
+      run_storybook: false,
+      run_package_tests: false,
+      docs_only: false,
+      renovate_only: false,
+      full_run: false,
+    });
+  });
+
+  test.each([
+    "app/tests/browser/ports.ts",
+    "app/src/server.ts",
+    "app/tests/elsewhere.spec.ts",
+    "app/src/uncollected.integration.ts",
+    "app/tests/browser/playwright.config.ts",
+    "app/tests/browser/component.test.ts",
+  ])("uses package checks when a test changes alongside %s", (path) => {
+    const result = classifyChangedFiles({
+      eventName: "pull_request",
+      changedFiles: ["app/tests/browser/a.spec.ts", path],
+      workspacePackages,
+    });
+    expect(result).toMatchObject({ run_app: true, run_package_tests: true, test_only_suites: [] });
+  });
+
+  test("selects the old and new suite of a renamed spec and the suite of a deleted test", () => {
+    const old = "app/tests/browser/a.demo.spec.ts";
+    const moved = "app/tests/browser/a.spec.ts";
+    const removed = "app/tests/removed.integration.ts";
+    const { dir, range } = scratchDiff(
+      { [moved]: "same" },
+      {
+        base: { [old]: "same", [removed]: "deleted" },
+        remove: [old, removed],
+      },
+    );
+    try {
+      isolateGitEnv();
+      const changedFiles = diffFiles(dir, range);
+      expect(
+        classifyChangedFiles({ eventName: "pull_request", changedFiles, workspacePackages })
+          .test_only_suites,
+      ).toEqual(["browser-demo", "browser-workspace", "integration"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -214,15 +280,18 @@ describe("ci-changes", () => {
     },
   );
 
-  test("imports only Node built-ins and the changed-files reader, because the changes job runs before dependencies install", () => {
-    const source = readFileSync(new URL("./ci-changes.ts", import.meta.url), "utf8");
+  test("imports only built-ins and dependency-free helpers before dependencies install", () => {
+    const helpers = ["./app-test-files.ts", "./verification-record.ts"];
+    const source = ["./ci-changes.ts", ...helpers]
+      .map((file) => readFileSync(new URL(file, import.meta.url), "utf8"))
+      .join("\n");
     const specifiers = [...source.matchAll(/^import [^;]*? from "([^"]+)";$/gms)].map(
       ([, specifier]) => specifier,
     );
     expect(specifiers.length).toBeGreaterThan(0);
     expect(
       specifiers.filter(
-        (specifier) => !specifier?.startsWith("node:") && specifier !== "./verification-record.ts",
+        (specifier) => !specifier?.startsWith("node:") && !helpers.includes(specifier ?? ""),
       ),
     ).toEqual([]);
   });

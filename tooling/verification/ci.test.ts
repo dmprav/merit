@@ -265,6 +265,15 @@ const needsOf = (workflow: string, job: string) =>
 const jobConditionOf = (workflow: string, job: string) =>
   jobBlock(workflow, job).match(/^ {4}if: (.+)$/m)?.[1] ?? "";
 
+test("each app suite runs for affected app packages or when selected by the test-only rule", async () => {
+  const workflow = await readWorkflow();
+  for (const job of ["integration", "browser-demo", "browser-workspace"]) {
+    expect(jobConditionOf(workflow, job)).toBe(
+      `needs.changes.outputs.run_app == 'true' || contains(fromJSON(needs.changes.outputs.test_only_suites), '${job}')`,
+    );
+  }
+});
+
 test("CI uploads package Vitest reports from each workspace package without walking node_modules", async () => {
   const uploadPaths = uploadPathsIn(await readWorkflow());
   const workspace = await readFile(`${REPO_ROOT}/pnpm-workspace.yaml`, "utf8");

@@ -27,6 +27,7 @@ jobs:
       renovate_only: ${{ steps.filter.outputs.renovate_only }}
       full_run: ${{ steps.filter.outputs.full_run }}
       run_app: ${{ steps.filter.outputs.run_app }}
+      test_only_suites: ${{ steps.filter.outputs.test_only_suites }}
       run_storybook: ${{ steps.filter.outputs.run_storybook }}
       run_tooling: ${{ steps.filter.outputs.run_tooling }}
       run_package_tests: ${{ steps.filter.outputs.run_package_tests }}
@@ -357,7 +358,7 @@ jobs:
 
   integration:
     needs: [changes, build]
-    if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
+    if: needs.changes.outputs.run_app == 'true' || contains(fromJSON(needs.changes.outputs.test_only_suites), 'integration')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -533,7 +534,7 @@ jobs:
 
   browser-demo:
     needs: [changes, build, static-checks]
-    if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
+    if: needs.changes.outputs.run_app == 'true' || contains(fromJSON(needs.changes.outputs.test_only_suites), 'browser-demo')
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
     services:
@@ -601,7 +602,7 @@ jobs:
 
   browser-workspace:
     needs: [changes, build, static-checks]
-    if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
+    if: needs.changes.outputs.run_app == 'true' || contains(fromJSON(needs.changes.outputs.test_only_suites), 'browser-workspace')
     # Compose on the runner starts the Temporal dev server with its arguments, which service
     # containers cannot take; the tests still run inside the pinned Playwright image.
     runs-on: ubuntu-24.04

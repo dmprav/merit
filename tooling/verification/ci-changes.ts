@@ -1,7 +1,8 @@
 import { appendFileSync, existsSync, globSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { browserSpecFiles, demoSpecFiles, integrationTestFiles } from "./app-test-files.ts";
 import { readChangedFiles, touchedPaths } from "./verification-record.ts";
 
 export type WorkspacePackage = {
@@ -17,6 +18,7 @@ export type ChangeClassification = {
   renovate_only: boolean;
   full_run: boolean;
   run_app: boolean;
+  test_only_suites: AppTestSuite[];
   run_storybook: boolean;
   run_tooling: boolean;
   run_package_tests: boolean;
@@ -61,7 +63,9 @@ const isDocFile = (file: string) =>
   DOC_FILE_PATTERN.test(file) || README_OR_ROOT_MD_PATTERN.test(file) || isRecordFile(file);
 
 const isRootOrInfraFile = (file: string) =>
-  ROOT_OR_INFRA_PATTERN.test(file) || GITHUB_INFRA_PATTERN.test(file);
+  ROOT_OR_INFRA_PATTERN.test(file) ||
+  GITHUB_INFRA_PATTERN.test(file) ||
+  file === "tooling/verification/app-test-files.ts";
 
 type PackageManifest = {
   name?: unknown;
@@ -159,10 +163,26 @@ const isToolingFile = (file: string) =>
   file === ".coderabbit.yaml" ||
   file.endsWith("/vite.config.ts");
 
-/** Which checks a change needs: none beyond the light ones, every check, or the affected areas. */
+type AppTestSuite = "integration" | "browser-demo" | "browser-workspace";
+
+const owningTestSuite = (file: string): AppTestSuite | undefined => {
+  const appPath = posix.relative("app", file);
+  if (integrationTestFiles.some((pattern) => posix.matchesGlob(appPath, pattern))) {
+    return "integration";
+  }
+  if (posix.matchesGlob(file, `app/tests/browser/${demoSpecFiles}`)) {
+    return "browser-demo";
+  }
+  if (posix.matchesGlob(file, `app/tests/browser/${browserSpecFiles}`)) {
+    return "browser-workspace";
+  }
+  return undefined;
+};
+
 type ChangeScope =
   | { mode: "skip"; reason: "docs_only" | "renovate_only" }
   | { mode: "full" }
+  | { mode: "test_only"; suites: AppTestSuite[] }
   | {
       mode: "affected";
       runApp: boolean;
@@ -206,6 +226,10 @@ const pullRequestScope = (files: string[], workspacePackages: WorkspacePackage[]
   if (files.length === 0 || files.some(isRootOrInfraFile)) {
     return { mode: "full" };
   }
+  const suites = files.filter((file) => !isRecordFile(file)).map(owningTestSuite);
+  if (suites.every((suite) => suite !== undefined)) {
+    return { mode: "test_only", suites: [...new Set(suites)].sort() };
+  }
   return affectedScope(files, workspacePackages);
 };
 
@@ -236,7 +260,7 @@ const planChangedChecks = ({
   };
 };
 
-/** Spells a plan as the step outputs `.github/workflows/verify.yml` reads, keys and values unchanged. */
+/** Spells a plan as the step outputs `.github/workflows/verify.yml` reads. */
 const toWorkflowOutputs = ({
   renovate,
   dependenciesChanged,
@@ -251,6 +275,7 @@ const toWorkflowOutputs = ({
     renovate_only: scope.mode === "skip" && scope.reason === "renovate_only",
     full_run: full,
     run_app: full || affected?.runApp === true,
+    test_only_suites: scope.mode === "test_only" ? scope.suites : [],
     run_storybook: full || affected?.runStorybook === true,
     run_tooling: full || affected?.runTooling === true,
     run_package_tests: packageFilters.length > 0,
@@ -314,6 +339,12 @@ const runCli = () => {
   process.stdout.write(`${lines.join("\n")}\n`);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join("\n")}\n`);
+  }
+  if (process.env.GITHUB_STEP_SUMMARY && result.test_only_suites.length > 0) {
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `Selected ${result.test_only_suites.join(", ")} because all changes outside the verification record are tests owned by those suites.\n`,
+    );
   }
 };
 

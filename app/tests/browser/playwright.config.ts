@@ -4,10 +4,11 @@ import { defineConfig } from "@playwright/test";
 
 import { browserConfig } from "@merit/test-support/browser/config";
 
+import { demoSpecFiles } from "../../../tooling/verification/app-test-files";
 import { appOrigin, appPort } from "./ports.ts";
 
 export default defineConfig(browserConfig, {
-  testMatch: "**/*.demo.spec.ts",
+  testMatch: demoSpecFiles,
   use: { baseURL: appOrigin },
   webServer: {
     command: `../node_modules/.bin/vp dev --port ${appPort}`,

@@ -682,7 +682,11 @@ diffs against the PR base commit to choose the checks:
 - Pull requests touching root/workflow configuration, pushes to `main`, and manual
   dispatch runs execute every `ready` stage with fresh task results
   (`--no-cache`).
-- Package-scoped pull requests always run `build`, `static-checks`, and
+- A PR changing only database integration tests, demo browser specs, or workspace
+  browser specs runs each suite it touches, plus build, static, and security checks.
+  The `changes` job lists the selected suites in its summary. Verification records
+  can accompany the tests. A shared helper or source edit uses the package rules below.
+- Other package-scoped pull requests run `build`, `static-checks`, and
   `security-checks`, and use the workspace dependency graph to run `package-tests`,
   `storybook-vitest`, `integration`, `tooling-self-tests`, and the `browser-*`
   suites only for affected dependents.

@@ -1,15 +1,11 @@
 import { defineConfig } from "vite-plus";
 
+import { integrationTestFiles } from "../tooling/verification/app-test-files";
+
 export default defineConfig({
   test: {
     allowOnly: false,
-    include: [
-      "tests/**/*.integration.ts",
-      "../capabilities/*/business/tests/**/*.integration.ts",
-      "../capabilities/access/tests/**/*.integration.ts",
-      "../foundation/*/tests/**/*.integration.ts",
-      "../tooling/testing/database/**/*.integration.ts",
-    ],
+    include: integrationTestFiles,
     testTimeout: 10000,
     hookTimeout: 15000,
   },
