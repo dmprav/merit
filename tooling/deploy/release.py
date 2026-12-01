@@ -128,6 +128,32 @@ def public_endpoint(origin):
     return name, f"{name}:{port}"
 
 
+def application_hostname(host):
+    """Return the ASCII hostname the application derives from APP_ORIGIN.
+
+    Python's IDNA codec maps ß to ss. The application's URL parser keeps it, so
+    a non-ASCII name is resolved with that parser. An ASCII name stays here.
+    """
+    if host.isascii():
+        return host.lower()
+    completed = subprocess.run(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            "process.stdout.write(new URL('https://' + process.argv[1]).hostname)",
+            host,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    name = completed.stdout
+    if completed.returncode != 0 or name == "" or not name.isascii():
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return name
+
+
 def nginx_host(host):
     """Return the nginx server name for a parsed hostname.
 
@@ -140,10 +166,7 @@ def nginx_host(host):
         address = None
     if address is not None:
         return f"[{address.compressed}]"
-    try:
-        name = host.encode("idna").decode("ascii")
-    except UnicodeError as error:
-        raise ValueError("APP_ORIGIN must be the public HTTPS origin.") from error
+    name = application_hostname(host)
     # nginx stores the server name in a 512-byte hash bucket, which fits a DNS name.
     if len(name) > 253 or not re.fullmatch(
         r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*",

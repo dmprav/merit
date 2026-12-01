@@ -143,6 +143,10 @@ assert.deepEqual(await evaluate('release.public_endpoint("https://bücher.exampl
   "xn--bcher-kva.example",
   "xn--bcher-kva.example",
 ]);
+assert.deepEqual(await evaluate('release.public_endpoint("https://faß.example")'), [
+  "xn--fa-hia.example",
+  "xn--fa-hia.example",
+]);
 assert.deepEqual(await evaluate('release.public_endpoint("https://[2001:db8::1]")'), [
   "[2001:db8::1]",
   "[2001:db8::1]",
