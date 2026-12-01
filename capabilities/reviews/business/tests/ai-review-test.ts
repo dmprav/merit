@@ -124,7 +124,7 @@ export const aiReviewTest = reviewerTest.extend(
       });
       assert(application.status === "ok");
       await database.client.query(
-        "INSERT INTO assistant_consents (organization_id) VALUES ('alder')",
+        "INSERT INTO assistant_consents (organization_id, granted_by) VALUES ('alder', 'dana')",
       );
       await database.client.query(
         "INSERT INTO app_users (id, name, clerk_user_id) VALUES ('rita','Rita Reviewer','seed_rita')",

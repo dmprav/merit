@@ -4,6 +4,7 @@ import type { AccessAction } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
 import type { Transaction } from "@merit/db";
 
+import { organizationAuditActions } from "../../../domain/index";
 import { AssistantStoreError, hasAssistantConsent, type AssistantOwner } from "../assistant-access";
 import {
   ownedConversation,
@@ -14,6 +15,7 @@ import {
 import { assistantConsents, assistantConversations as conversations } from "../assistant-schema";
 import { memberships, organizations } from "../membership-schema";
 import { activeOrganization, membershipScope } from "../scope";
+import { recordOrganizationEvent } from "./events";
 
 // Take workspace locks first, as grant commands and team changes do. A callback that may
 // run a grant command takes the exclusive lock up front to avoid lock upgrades.
@@ -46,28 +48,42 @@ const lockAssistantOwner = async (
   return member;
 };
 
+type EndingReview = { organizationId: string; runId: string };
+
 export const changeAssistantConsent = async (
   tx: Transaction,
   owner: AssistantOwner,
   enabled: boolean,
-) => {
+): Promise<{ enabled: boolean; ending: string[]; endingReviews?: EndingReview[] }> => {
   const member = await lockAssistantOwner(tx, owner, "configure_assistant", "update");
   if (!member) {
     throw new AssistantStoreError("forbidden");
   }
+  if ((await hasAssistantConsent(tx, member.organizationId)) === enabled) {
+    return { enabled, ending: [] };
+  }
+  const scope = "merit_ai";
+  await recordOrganizationEvent(tx, {
+    organizationId: member.organizationId,
+    actor: owner,
+    action: enabled
+      ? organizationAuditActions.assistantConsentGranted
+      : organizationAuditActions.assistantConsentRevoked,
+    target: { type: "organization", id: member.organizationId, name: null },
+    details: { scope },
+  });
   if (enabled) {
     await tx
       .insert(assistantConsents)
-      .values({ organizationId: member.organizationId })
-      .onConflictDoNothing();
+      .values({ organizationId: member.organizationId, grantedBy: owner.userId, scope });
     return { enabled, ending: [] };
   }
   // The administrator's own transaction stops every running chat and learns which ones,
   // before consent is gone. Chats stay private; only their ids come back.
   const running = await tx.execute<{ id: string }>(
-    sql`select merit_workspace_running_assistant_conversations() as id`,
+    sql`select merit_stop_workspace_assistant_turns() as id`,
   );
-  const reviews = await tx.execute<{ organizationId: string; runId: string }>(
+  const reviews = await tx.execute<EndingReview>(
     sql`select * from merit_workspace_active_ai_review_runs()`,
   );
   await tx

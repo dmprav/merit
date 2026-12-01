@@ -35,7 +35,9 @@ const reply = ({ input }: AiReviewerRequest) => ({
 });
 
 const it = roundTest.extend("aiReview", async ({ db, database, rounds }, { onCleanup }) => {
-  await database.client.query("INSERT INTO assistant_consents (organization_id) VALUES ('alder')");
+  await database.client.query(
+    "INSERT INTO assistant_consents (organization_id, granted_by) VALUES ('alder', 'dana')",
+  );
   await database.client.query(
     "INSERT INTO app_users (id, name, clerk_user_id) VALUES ('sam','Sam Morgan','sam-account')",
   );

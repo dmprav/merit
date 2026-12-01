@@ -17,7 +17,9 @@ const savedReviews = z.array(
 );
 
 const consent = async (f: ReviewFixture) => {
-  await f.ctx.sql.query("insert into assistant_consents (organization_id) values ('alder')");
+  await f.ctx.sql.query(
+    "insert into assistant_consents (organization_id, granted_by) values ('alder', 'dana')",
+  );
 };
 
 /** The saved AI reviews and the application each belongs to. */

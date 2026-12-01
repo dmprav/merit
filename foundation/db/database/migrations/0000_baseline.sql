@@ -1045,7 +1045,11 @@ $$;
 REVOKE ALL ON FUNCTION public.merit_finish_reviewer_message(uuid, uuid, text) FROM PUBLIC;
 --> statement-breakpoint
 CREATE TABLE "assistant_consents" (
-	"organization_id" text PRIMARY KEY NOT NULL
+	"organization_id" text PRIMARY KEY NOT NULL,
+	"granted_by" text NOT NULL,
+	"granted_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"scope" text DEFAULT 'merit_ai' NOT NULL,
+	CONSTRAINT "assistant_consents_scope_check" CHECK ("assistant_consents"."scope" IN ('merit_ai'))
 );
 --> statement-breakpoint
 CREATE TABLE "assistant_conversations" (
@@ -1064,6 +1068,8 @@ CREATE TABLE "assistant_conversations" (
 );
 --> statement-breakpoint
 ALTER TABLE "assistant_consents" ADD CONSTRAINT "assistant_consents_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "assistant_consents" ADD CONSTRAINT "assistant_consents_granted_by_app_users_id_fk" FOREIGN KEY ("granted_by") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "assistant_consents_granted_by_idx" ON "assistant_consents" USING btree ("granted_by");--> statement-breakpoint
 ALTER TABLE "assistant_conversations" ADD CONSTRAINT "assistant_conversations_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assistant_conversations" ADD CONSTRAINT "assistant_conversations_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_citations" ADD CONSTRAINT "ai_review_citations_item_fk" FOREIGN KEY ("organization_id","ai_review_id","section_ordinal","kind","item_ordinal") REFERENCES "public"."ai_review_items"("organization_id","ai_review_id","section_ordinal","kind","ordinal") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1114,7 +1120,7 @@ CREATE POLICY private_conversation ON assistant_conversations USING (
 --> statement-breakpoint
 -- Workers discover only current addresses. Reading content, approving or dispatching
 -- work always requires opening a new transaction scoped to the owner and workspace.
-CREATE FUNCTION merit_running_assistant_conversations(batch_size integer, after_id text)
+CREATE FUNCTION merit_assistant_conversations_needing_work(batch_size integer, after_id text)
 RETURNS TABLE ("userId" text, "workspaceSlug" text, id text, revision integer)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT c.user_id, o.slug, c.id, c.revision FROM public.assistant_conversations c
@@ -1122,12 +1128,14 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   JOIN public.organizations o ON o.id = c.organization_id
   JOIN public.memberships m ON m.id = c.membership_id AND m.user_id = c.user_id AND m.organization_id = c.organization_id
   JOIN public.app_users u ON u.id = c.user_id
-  WHERE (c.status = 'running' OR (c.status = 'stopped' AND jsonb_path_exists(c.state,
-      '$.groups[*].actions[*] ? (@.status == "reviewing" || (@.status == "stopped" && exists(@.delivery) && exists(@.deliveryAttempt)))')))
+  WHERE (c.status = 'running'
+    OR (c.status = 'stopped' AND jsonb_path_exists(c.state, '$.groups[*].actions[*] ? (@.status == "reviewing")'))
+    OR (c.status <> 'unavailable' AND jsonb_path_exists(c.state,
+      '$.groups[*].actions[*] ? (@.status == "stopped" && exists(@.delivery) && exists(@.deliveryAttempt))')))
     AND c.id > after_id AND u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
   ORDER BY c.id LIMIT greatest(0, least(batch_size, 100))
 $$;
-REVOKE ALL ON FUNCTION merit_running_assistant_conversations(integer, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION merit_assistant_conversations_needing_work(integer, text) FROM PUBLIC;
 --> statement-breakpoint
 -- Invalidate at the permission transition. A later reinstatement cannot reopen old previews.
 CREATE FUNCTION merit_invalidate_member_chats() RETURNS trigger
@@ -1329,7 +1337,7 @@ GRANT EXECUTE ON FUNCTION public.merit_stop_assistant_turn(jsonb) TO CURRENT_USE
 -- is deleted, and returns only those ids so Merit can cancel their work. A member's chat is
 -- private; nothing is returned or changed for anyone who is not an administrator of this
 -- workspace, or for another workspace. Call it in the administrator's own transaction.
-CREATE FUNCTION merit_workspace_running_assistant_conversations() RETURNS SETOF text
+CREATE FUNCTION merit_stop_workspace_assistant_turns() RETURNS SETOF text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   conversation_id text;
@@ -1359,7 +1367,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION merit_workspace_running_assistant_conversations() FROM PUBLIC;
+REVOKE ALL ON FUNCTION merit_stop_workspace_assistant_turns() FROM PUBLIC;
 --> statement-breakpoint
 -- Terminal transitions, including replacement and loss of issuer access, erase the envelope
 -- in the same transaction even when no worker is running.

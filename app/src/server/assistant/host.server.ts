@@ -140,12 +140,14 @@ const settings = async (
   }
   // Withdrawn consent ends every member's running chats in the workspace. The administrator's
   // own authorized change reports which ones, so no caller can list them without authority.
-  const consent = await store.setConsent(actor, workspace, input.enabled);
-  const { enabled, ending } = consent;
-  const endingReviews = consent.enabled ? undefined : consent.endingReviews;
+  const {
+    enabled,
+    ending,
+    endingReviews = [],
+  } = await store.setConsent(actor, workspace, input.enabled);
   await Promise.all([
     ...ending.map((id) => cancel(id)),
-    ...(endingReviews ?? []).map((run) => stopReviewWork?.(run)),
+    ...endingReviews.map((run) => stopReviewWork?.(run)),
   ]);
   return assistantJson({ provider: "OpenAI", model: model || null, configured, enabled });
 };

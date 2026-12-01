@@ -78,7 +78,7 @@ export const createWorkerRuntime = (
     },
     assistant: {
       configured: assistant.configured,
-      running: assistant.store.running,
+      needingWork: assistant.store.needingWork,
       wake: background.wakeAssistantConversation,
     },
     reviewerMessages: reviewerMessageDelivery({

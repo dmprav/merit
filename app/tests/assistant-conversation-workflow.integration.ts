@@ -236,7 +236,7 @@ const it = roundTest
       },
       assistant: {
         configured: true,
-        running: driver.store.running,
+        needingWork: driver.store.needingWork,
         wake: background.wakeAssistantConversation,
       },
       invitationDispatch: {
@@ -673,7 +673,7 @@ it(
     await s.closed(id);
     expect(s.fetchModel).toHaveBeenCalledTimes(1);
     expect((await s.open(id)).status).toBe("stopped");
-    expect(await s.driver.store.running(100)).toEqual([]);
+    expect(await s.driver.store.needingWork(100)).toEqual([]);
     expect((await s.command({ action: "set_consent", enabled: true }, s.admin)).status).toBe(200);
     await s.reconcile();
     expect(s.fetchModel).toHaveBeenCalledTimes(1);
@@ -829,6 +829,36 @@ it(
     expect(s.delivered).toEqual(["sam@example.test"]);
     await s.closed(id);
     expect(s.fetchModel).toHaveBeenCalledTimes(1);
+  },
+);
+
+it(
+  "recovers a stopped invitation after a later turn completes and its workflow exits",
+  { timeout: 45_000 },
+  async ({ scenario: s }) => {
+    s.fetchModel.mockResolvedValueOnce(invitation(s)).mockImplementationOnce(cited("Done."));
+    const id = await s.create();
+    await s.begin(id, "Invite Sam.");
+    const [group] = (await s.settled(id)).groups;
+    assert(group);
+    s.mail.hold = true;
+    expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    await actionIn(s, id, "delivering");
+    expect((await s.command({ action: "stop", id })).status).toBe(200);
+    await s.begin(id, "Wrap up.");
+    expect((await s.settled(id)).status).toBe("completed");
+
+    s.advance.mockRejectedValue(new Error("The database is down."));
+    await s.closed(id);
+    await s.release();
+    s.advance.mockReset();
+    await s.reconcile();
+
+    await actionIn(s, id, "succeeded");
+    await s.closed(id);
+    expect((await s.open(id)).status).toBe("completed");
+    expect(s.delivered).toEqual(["sam@example.test"]);
+    expect(s.fetchModel).toHaveBeenCalledTimes(2);
   },
 );
 

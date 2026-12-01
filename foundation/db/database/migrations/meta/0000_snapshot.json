@@ -1986,9 +1986,45 @@
           "type": "text",
           "primaryKey": true,
           "notNull": true
+        },
+        "granted_by": {
+          "name": "granted_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "granted_at": {
+          "name": "granted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'merit_ai'"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "assistant_consents_granted_by_idx": {
+          "name": "assistant_consents_granted_by_idx",
+          "columns": [
+            {
+              "expression": "granted_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "assistant_consents_organization_id_organizations_id_fk": {
           "name": "assistant_consents_organization_id_organizations_id_fk",
@@ -1998,12 +2034,26 @@
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "assistant_consents_granted_by_app_users_id_fk": {
+          "name": "assistant_consents_granted_by_app_users_id_fk",
+          "tableFrom": "assistant_consents",
+          "tableTo": "app_users",
+          "columnsFrom": ["granted_by"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "assistant_consents_scope_check": {
+          "name": "assistant_consents_scope_check",
+          "value": "\"assistant_consents\".\"scope\" IN ('merit_ai')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.assistant_conversations": {

@@ -33,7 +33,7 @@ export const createAssistantStore = (database: DatabaseRunner) => {
     operation: (tx: Transaction, owner: AssistantOwner) => Promise<T>,
   ) =>
     database((db) =>
-      transaction(db, actor.userId, slug, (tx) => operation(tx, { userId: actor.userId, slug })),
+      transaction(db, actor.userId, slug, (tx) => operation(tx, { ...actor, slug })),
     );
 
   return {
@@ -86,7 +86,7 @@ export const createAssistantStore = (database: DatabaseRunner) => {
         }
         return deleteConversation(tx, owner, id, guard);
       }),
-    running: (limit = 50, after = "") =>
+    needingWork: (limit = 50, after = "") =>
       database(
         async (db) =>
           (
@@ -95,7 +95,7 @@ export const createAssistantStore = (database: DatabaseRunner) => {
               workspaceSlug: string;
               id: string;
               revision: number;
-            }>(sql`select * from merit_running_assistant_conversations(${limit},${after})`)
+            }>(sql`select * from merit_assistant_conversations_needing_work(${limit},${after})`)
           ).rows,
       ),
   };
