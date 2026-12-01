@@ -179,6 +179,8 @@ test(
     if (testInfo.project.use.isMobile) {
       await page.getByRole("button", { name: /Sort applications/ }).click();
       await page.getByRole("option", { name: "Application (descending)", exact: true }).click();
+      // Closing the select restores focus and scrolls the trigger into view.
+      await expect(page.getByRole("button", { name: /Sort applications/ })).toBeFocused();
     } else {
       const sort = page.getByRole("button", { name: "Application", exact: true });
       const column = page.getByRole("columnheader", { name: "Application", exact: true });

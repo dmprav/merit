@@ -22,7 +22,7 @@ const storedAction = (overrides: Partial<Action> & Pick<Action, "status">): Acti
 const admin = { userId: "birch-manager" };
 const it = workspaceTest
   .extend("runtimeUrl", { scope: "file" }, async ({ database }) =>
-    database.createRuntimeConnection(),
+    database.createRuntimeConnection("worker"),
   )
   .extend("store", async ({ runtimeUrl }) =>
     createAssistantStore((op) => withDatabase(runtimeUrl, op)),

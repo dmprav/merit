@@ -25,14 +25,20 @@ export const reviewStatuses = (
   const recorded = criteriaContent(sql`basis.criteria_round_id`, sql`basis.criteria_version`);
   const known = knownCriteria(sql`basis.criteria_round_id`, sql`basis.criteria_version`);
   return sql`(
-      select basis.id, basis.assessment_version, case
-        when basis.outstanding then 'outstanding'
-        when basis.material_version <> ${materialVersion} or (${known} and ${recorded} <> ${current}) then 'outdated'
-        when basis.material_version is null or not ${known} then 'unknown'
+      -- Materialize the facts once per entry. Otherwise each aggregate FILTER can inline
+      -- the criteria subqueries and their row-security policies into another copy of the plan.
+      with facts as materialized (
+        select basis.id, basis.assessment_version, basis.material_version, basis.outstanding,
+          ${known} as known_criteria, ${recorded} <> ${current} as criteria_differ
+        from ${currentReviewEntries(caseId)}
+      )
+      select id, assessment_version, case
+        when outstanding then 'outstanding'
+        when material_version <> ${materialVersion} or (known_criteria and criteria_differ) then 'outdated'
+        when material_version is null or not known_criteria then 'unknown'
         else 'current'
-      end as status, (${known} and ${recorded} <> ${current}) as criteria_changed,
-        ${known} as known_criteria, basis.outstanding
-      from ${currentReviewEntries(caseId)}
+      end as status, (known_criteria and criteria_differ) as criteria_changed, known_criteria, outstanding
+      from facts
     ) statuses`;
 };
 

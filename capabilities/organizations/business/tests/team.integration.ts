@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { assert, describe, expect, vi } from "vite-plus/test";
 
 import type { TeamAccess } from "@merit/access";
+import { sha256Hex } from "@merit/crypto";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
 import type { InvitationMessage } from "@merit/organizations/api";
 import {
@@ -430,13 +431,23 @@ describe("organization team", () => {
       );
 
       dispatchTest(
-        "skips a handoff already accepted by Temporal",
-        async ({ dispatch: { issue, hasEnvelope, reconcile } }) => {
+        "leaves the envelope until the worker confirms an accepted start",
+        async ({ database, dispatch: { issue, hasEnvelope, reconcile } }) => {
           const id = await issue(true);
-          expect(await hasEnvelope(id)).toBe(false);
+          expect(await hasEnvelope(id)).toBe(true);
           const { result, start } = await reconcile();
-          expect(result).toEqual({ listed: 0, handedOff: 0 });
-          expect(start).not.toHaveBeenCalled();
+          expect(result).toEqual({ listed: 1, handedOff: 1 });
+          expect(start).toHaveBeenCalledOnce();
+          const [work] = start.mock.calls[0] as unknown as [
+            { invitationId: string; token: string },
+          ];
+          expect(work.invitationId).toBe(id);
+          const stored = await database.client.query<{ token_hash: string }>(
+            "SELECT token_hash FROM organization_invitations WHERE id = $1",
+            [id],
+          );
+          expect(await sha256Hex(work.token)).toBe(stored.rows[0]?.token_hash);
+          expect(await hasEnvelope(id)).toBe(false);
         },
       );
     });

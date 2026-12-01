@@ -10,7 +10,8 @@ import {
 import {
   latestReviewerMessage,
   listPendingReviewerMessages,
-  readReviewerRecord,
+  readDeliveryRecord,
+  reviewerMessageActor,
 } from "../persistence/reviewer-records";
 
 /** The committed message a ticket names; the assistant saves one before it sends. */
@@ -21,8 +22,8 @@ export type ReviewerDelivery = {
 };
 
 /**
- * What the delivery workflow receives: identifiers only. `userId` is the member whose access
- * the activities act under; they recheck it, and everything else, on every attempt.
+ * The committed delivery identifiers and acting member at handoff. Activities resolve the
+ * current actor again, since a manager can retry a message while its first run is open.
  */
 export type ReviewerMessageWork = ReviewerDelivery & { userId: string };
 
@@ -73,19 +74,41 @@ export type ReviewerDeliveryDependencies = {
 };
 
 /** The records a delivery decision reads, under the acting member's current access. */
+const readMemberDelivery = (
+  db: Database,
+  userId: string,
+  assignmentId: string,
+  kind: ReviewerMessage["kind"],
+  workspaceSlug?: string,
+) =>
+  readScoped(db, assignmentScope(userId, assignmentId, workspaceSlug), async (tx) => {
+    const message = await latestReviewerMessage(tx, assignmentId, kind);
+    const record =
+      message &&
+      (await readDeliveryRecord(tx, assignmentId, userId, message.deliveryManagerUserId));
+    return { record, message };
+  });
+
 const readDelivery = (
   database: ReviewerDeliveryDependencies["database"],
   userId: string,
   assignmentId: string,
   kind: ReviewerMessage["kind"],
   workspaceSlug?: string,
+) => database((db) => readMemberDelivery(db, userId, assignmentId, kind, workspaceSlug));
+
+// A manual retry can change the acting manager while the same Temporal run is still open.
+// Discovery and every activity obtain the current actor from the committed message.
+const readWorkerDelivery = (
+  database: ReviewerDeliveryDependencies["database"],
+  work: ReviewerMessageWork,
 ) =>
-  database((db) =>
-    readScoped(db, assignmentScope(userId, assignmentId, workspaceSlug), async (tx) => ({
-      record: await readReviewerRecord(tx, assignmentId),
-      message: await latestReviewerMessage(tx, assignmentId, kind),
-    })),
-  );
+  database(async (db) => {
+    const userId = await reviewerMessageActor(db, work.messageId);
+    return userId
+      ? readMemberDelivery(db, userId, work.assignmentId, work.kind)
+      : { record: undefined, message: undefined };
+  });
 
 type Delivery = Awaited<ReturnType<typeof readDelivery>>;
 
@@ -207,12 +230,7 @@ const sendReviewerMessage = async (
   dependencies: ReviewerMessageActivityDependencies,
   work: ReviewerMessageWork,
 ): Promise<"sent" | "stopped"> => {
-  const current = await readDelivery(
-    dependencies.database,
-    work.userId,
-    work.assignmentId,
-    work.kind,
-  );
+  const current = await readWorkerDelivery(dependencies.database, work);
   const found = deliverable(current, work.kind);
   if (!found || found.message.id !== work.messageId) {
     return "stopped";
@@ -250,12 +268,7 @@ const failReviewerMessage = async (
   dependencies: Pick<ReviewerMessageActivityDependencies, "database">,
   work: ReviewerMessageWork,
 ): Promise<"failed" | "sent" | "stopped"> => {
-  const current = await readDelivery(
-    dependencies.database,
-    work.userId,
-    work.assignmentId,
-    work.kind,
-  );
+  const current = await readWorkerDelivery(dependencies.database, work);
   const message = current.message;
   if (!current.record || !message || message.id !== work.messageId) {
     return "stopped";
@@ -282,12 +295,7 @@ const reviewerMessageRetried = async (
   dependencies: Pick<ReviewerMessageActivityDependencies, "database">,
   work: ReviewerMessageWork,
 ): Promise<boolean> => {
-  const current = await readDelivery(
-    dependencies.database,
-    work.userId,
-    work.assignmentId,
-    work.kind,
-  );
+  const current = await readWorkerDelivery(dependencies.database, work);
   const found = deliverable(current, work.kind);
   return found?.message.id === work.messageId && found.message.status === "pending";
 };
