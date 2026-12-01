@@ -551,17 +551,24 @@ def deploy(image, web_env_file, worker_env_file):
         image_id = resolve_image(image)
         nginx_id = resolve_image(NGINX, pull=True)
         role_env = {}
-        for role in ("web", "worker"):
-            path = state / f"{role}.env"
-            path.write_text(projected[role])
-            path.chmod(0o600)
-            role_env[role] = path
 
         def discard_role_env():
             for path in role_env.values():
                 path.unlink(missing_ok=True)
 
+        def write_private(path, text):
+            # umask does not widen 0600. Register the path before writing so cleanup removes a partial file.
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.write(descriptor, text.encode())
+            finally:
+                os.close(descriptor)
+
         try:
+            for role in ("web", "worker"):
+                path = state / f"{role}.env"
+                role_env[role] = path
+                write_private(path, projected[role])
             # The origin probe uses the projected web file, so a leading export is already gone.
             server_name, public_host = public_endpoint(image_id, role_env["web"])
             config.mkdir(exist_ok=True)
@@ -592,6 +599,10 @@ def deploy(image, web_env_file, worker_env_file):
             candidate = "green" if active == "blue" else "blue"
             info = inspect(proxy)
             if not info:
+                # A saved config from the previous proxy has no writable pid or temp paths.
+                # Rewrite the confirmed slot before this process becomes the listener.
+                write_config(active_config, active)
+                confirmed.write_bytes(active_config.read_bytes())
                 docker("run", "-d", "--name", proxy, *labels, "--restart", "unless-stopped",
                        "--network", network, "--ip", proxy_ip, "-p", f"127.0.0.1:{port}:8080",
                        "-v", f"{config}:{CONFIG}:ro", "-v", f"{client}:/srv/merit:ro",

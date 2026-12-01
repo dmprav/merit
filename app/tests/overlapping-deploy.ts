@@ -85,7 +85,7 @@ const common = {
   MERIT_TURN_TASK_QUEUE: `${name}-turns`,
   MERIT_RECONCILE_SCHEDULE_ID: name,
   RESEND_API_KEY: "rehearsal-resend",
-  FILE_STORAGE_SECRET_ACCESS_KEY: "rehearsal-storage",
+  FILE_STORAGE_SECRET_ACCESS_KEY: "merit-local-storage",
 };
 const client = createWorkflowClient(
   readTestTemporalConfig({ ...common, TEMPORAL_ADDRESS: "127.0.0.1:7233" }),
@@ -321,12 +321,12 @@ assert.equal(
   proxyIp,
 );
 assert.equal(await docker("exec", `${name}-blue-web`, "printenv", "TRUSTED_PROXY_IP"), proxyIp);
-const webEnv = await docker("exec", `${name}-blue-web`, "printenv");
-const workerEnv = await docker("exec", `${name}-blue-worker`, "printenv");
-assert.match(webEnv, /^FILE_STORAGE_SECRET_ACCESS_KEY=rehearsal-storage$/m);
-assert.doesNotMatch(webEnv, /^RESEND_API_KEY=/m);
-assert.match(workerEnv, /^RESEND_API_KEY=rehearsal-resend$/m);
-assert.doesNotMatch(workerEnv, /^FILE_STORAGE_SECRET_ACCESS_KEY=/m);
+const webProcessEnv = await docker("exec", `${name}-blue-web`, "printenv");
+const workerProcessEnv = await docker("exec", `${name}-blue-worker`, "printenv");
+assert.match(webProcessEnv, /^FILE_STORAGE_SECRET_ACCESS_KEY=merit-local-storage$/m);
+assert.doesNotMatch(webProcessEnv, /^RESEND_API_KEY=/m);
+assert.match(workerProcessEnv, /^RESEND_API_KEY=rehearsal-resend$/m);
+assert.doesNotMatch(workerProcessEnv, /^FILE_STORAGE_SECRET_ACCESS_KEY=/m);
 assert.equal(
   await docker("inspect", "-f", "{{.HostConfig.ReadonlyRootfs}}", `${name}-blue-web`),
   "true",

@@ -75,8 +75,10 @@ capability dropped, no new privileges, a read-only root, and a `/tmp` tmpfs.
 The proxy is [nginxinc/nginx-unprivileged](https://hub.docker.com/r/nginxinc/nginx-unprivileged)
 1.30.6, pinned by digest, and its master is not root. A proxy created by an
 older command does not match this runtime. Remove that container once
-(`docker rm -f <name>-proxy`) and rerun; the command leaves the current listener
-in place and reports the mismatch. Web and worker memory limits default to
+(`docker rm -f <name>-proxy`) and rerun. The rerun rewrites the saved listener
+config for the confirmed slot before starting the replacement. Until that
+container is removed, the command leaves the current listener in place and
+reports the mismatch. Web and worker memory limits default to
 1536m and 1g, the proxy to 256m, and each process is limited to 256 tasks.
 `MERIT_DEPLOY_WEB_MEMORY`, `MERIT_DEPLOY_WORKER_MEMORY`, `MERIT_DEPLOY_PROXY_MEMORY`,
 and `MERIT_DEPLOY_PIDS_LIMIT` override those ceilings. The role tmpfs defaults
