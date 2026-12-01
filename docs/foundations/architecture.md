@@ -379,7 +379,9 @@ external subjects to internal Merit user IDs before business operations run.
 Anonymous browser sessions use temporary Merit users resolved from hashed random
 bearer cookies; the cookies contain no permission claims. A configured identity
 provider failure never falls back to a guest. Signing in opens the account's own
-demo rather than taking over anonymous progress.
+demo rather than taking over anonymous progress. A verified account session on a
+browser retires that browser's anonymous bearer, so a later sign-out does not
+resume the anonymous demo.
 
 Each organization is a tenant. Workspace access requires current membership, an
 active account, and an available workspace, including for direct URLs, server

@@ -14,6 +14,18 @@ const guestCookieName = "merit-demo-session";
 export const demoCookie = (request: Request) =>
   readCookie(request.headers.get("cookie"), guestCookieName);
 
+/** Replace the anonymous session cookie. Attributes match the cookie that startDemo sets. */
+export const expiredGuestCookie = (secure: boolean) =>
+  [
+    `${guestCookieName}=`,
+    "Path=/",
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+    "Max-Age=0",
+    "HttpOnly",
+    "SameSite=Lax",
+    ...(secure ? ["Secure"] : []),
+  ].join("; ");
+
 export const createDemoServices = (
   database: DatabaseRunner,
   identity: () => Promise<Identity>,

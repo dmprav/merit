@@ -64,7 +64,8 @@ Each account or anonymous browser gets one isolated demo workspace. Guided journ
 and free exploration open the same workspace; public demo links never grant access
 to another visitor's copy. Signed-in people act as themselves and can return from
 another browser. Anonymous visitors use a temporary fictional identity. Signing in
-opens the account's separate demo; anonymous progress is not transferred.
+opens the account's separate demo and retires that browser's anonymous session.
+Anonymous progress is not transferred, and signing out leaves a signed-out visitor.
 
 Demo work uses the application's ordinary operations, database records, permissions,
 and draft recovery. Visitors can prepare rounds, add and revise applications, maintain
