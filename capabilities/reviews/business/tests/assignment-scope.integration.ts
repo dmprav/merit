@@ -6,6 +6,7 @@ import { expect } from "vite-plus/test";
 import { withDatabase } from "@merit/db";
 import { actor } from "@merit/organizations/testing/workspace";
 
+import { readReviewerAssignment } from "../src/server/queries/reviewer";
 import { reviewerTest, sam } from "./reviewer-test";
 
 const scoped = async (
@@ -86,8 +87,11 @@ it("shows the reviewer that assignment's case and draft", async ({
   database,
   runtimeUrl,
   separatedRound,
+  reviewerScenario,
 }) => {
   const scope = reviewerScope(separatedRound.assignmentId);
+  expect(await rows(runtimeUrl, scope, "select assignment_id from reviewer_drafts")).toEqual([]);
+  await reviewerScenario.respond("accept");
   await database.client.query(
     `INSERT INTO reviewer_draft_observations (assignment_id, position, criterion, text)
      VALUES ($1, 0, 'Need', 'Private note')
@@ -141,33 +145,21 @@ it("hides draft content from the manager and the workspace", async ({
   ).toEqual([]);
 });
 
-it("does not change another round from the assignment scope", async ({
-  database,
+it("locks assignment parents without granting writes to them", async ({
   runtimeUrl,
   separatedRound,
 }) => {
   const scope = reviewerScope(separatedRound.assignmentId);
-  const blocked = await scoped(
-    runtimeUrl,
-    scope,
-    "update funding_rounds set title = 'Changed' where id = 'other-round'",
-  );
-  const owned = await scoped(
-    runtimeUrl,
-    scope,
-    `update funding_rounds set title = 'Locked round' where id = '${separatedRound.roundId}'`,
-  );
-
-  expect(blocked.rowCount).toBe(0);
-  expect(owned.rowCount).toBe(1);
-  const titles = await database.client.query<{ id: string; title: string }>(
-    "SELECT id, title FROM funding_rounds WHERE id IN ('other-round', $1)",
-    [separatedRound.roundId],
-  );
-  expect(Object.fromEntries(titles.rows.map((row) => [row.id, row.title]))).toEqual({
-    "other-round": "Other round",
-    [separatedRound.roundId ?? ""]: "Locked round",
-  });
+  for (const [table, column] of [
+    ["funding_rounds", "title"],
+    ["application_cases", "material_version"],
+    ["organizations", "name"],
+  ]) {
+    expect(await rows(runtimeUrl, scope, `select id from ${table} for share`)).toHaveLength(1);
+    await expect(
+      scoped(runtimeUrl, scope, `update ${table} set ${column} = ${column}`),
+    ).rejects.toMatchObject({ cause: { code: "42501" } });
+  }
 });
 
 it("hides evidence and criteria after access ends but keeps the assignment shell", async ({
@@ -233,15 +225,73 @@ it("hides evidence and criteria after access ends but keeps the assignment shell
       scope,
       `select title from material_versions where case_id = '${caseId}'`,
     ),
-  ).not.toEqual([]);
+  ).toEqual([]);
   expect((await reviewerScenario.read()).material).toBeNull();
+});
+
+it("shows only the pinned material and criteria and compares newer criteria privately", async ({
+  database,
+  runtimeUrl,
+  separatedRound: { roundId, caseId, assignmentId },
+  reviewerScenario,
+}) => {
+  await reviewerScenario.respond("accept");
+  await database.client.query(
+    "INSERT INTO material_versions (case_id, version, title, change_kind) VALUES ($1, 2, 'Revised', 'revision')",
+    [caseId],
+  );
+  await database.client.query(
+    `WITH added AS (
+       INSERT INTO criteria_versions (round_id, version) VALUES ($1, 2) RETURNING round_id, version
+     )
+     INSERT INTO criteria_version_items (round_id, version, position, criterion_id, title)
+       SELECT round_id, version, 0, $2, 'New criterion' FROM added`,
+    [roundId, randomUUID()],
+  );
+  await database.client.query("UPDATE funding_rounds SET criteria_version = 2 WHERE id = $1", [
+    roundId,
+  ]);
+
+  const scope = reviewerScope(assignmentId);
+  expect(await rows(runtimeUrl, scope, "select version from material_versions")).toEqual([
+    { version: 1 },
+  ]);
+  expect(await rows(runtimeUrl, scope, "select version from criteria_versions")).toEqual([
+    { version: 1 },
+  ]);
+  expect(
+    await withDatabase(runtimeUrl, (db) => readReviewerAssignment(db, sam, assignmentId)),
+  ).toMatchObject({ status: "ok", value: { assignment: { criteriaChanged: true } } });
+});
+
+it("ends evidence and draft access when a submitted assignment's membership is revoked", async ({
+  database,
+  runtimeUrl,
+  separatedRound: { assignmentId },
+  reviewerScenario,
+}) => {
+  await reviewerScenario.respond("accept");
+  await reviewerScenario.save();
+  await reviewerScenario.submit();
+  const scope = reviewerScope(assignmentId);
+  expect(await rows(runtimeUrl, scope, "select version from material_versions")).toEqual([
+    { version: 1 },
+  ]);
+  await database.client.query(
+    "UPDATE review_assignments SET access_revoked_at = now() WHERE id = $1",
+    [assignmentId],
+  );
+  expect(await rows(runtimeUrl, scope, "select version from material_versions")).toEqual([]);
+  expect(await rows(runtimeUrl, scope, "select assignment_id from reviewer_drafts")).toEqual([]);
 });
 
 it("hides another assignment's draft from this assignment scope", async ({
   database,
   runtimeUrl,
   separatedRound,
+  reviewerScenario,
 }) => {
+  await reviewerScenario.respond("accept");
   const sibling = randomUUID();
   const requestId = randomUUID();
   await database.client.query(

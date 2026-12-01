@@ -29,6 +29,7 @@ import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { createFundingRound, editFundingRound } from "@merit/rounds/server";
 
 import { readApplicationOverviews } from "../src/server/persistence/queries/application-overview";
+import { readRoundPageTotals } from "../src/server/persistence/queries/round-totals";
 import { roundCommitments } from "./application-work";
 import { roundTest as it } from "./round-test";
 
@@ -86,6 +87,31 @@ it("reads recommendations only for the page or the round's selected filter and s
     assert.isDefined(result);
     expect(recommendationReads(result["QUERY PLAN"][0].Plan)).toBe(expectedReads);
   }
+});
+
+it("plans each criteria content read once for all round review counts", async ({
+  database,
+  rounds,
+}) => {
+  const queries: { text: string; values: unknown[] }[] = [];
+  const measured = drizzle(database.client, {
+    logger: { logQuery: (text, values) => queries.push({ text, values }) },
+  });
+  await readRoundPageTotals(measured, "alder", {
+    id: rounds.pageInput.publicId,
+    criteriaVersion: 1,
+  });
+  const query = queries[0];
+  assert.isDefined(query);
+  const plan = await database.client.query<{ "QUERY PLAN": string }>(
+    `explain ${query.text}`,
+    query.values,
+  );
+  // Recorded and current criteria are compared once; every extra copy also expands its RLS policies.
+  const scans = plan.rows.filter((row) =>
+    row["QUERY PLAN"].includes(" on criteria_version_items "),
+  );
+  expect(scans).toHaveLength(2);
 });
 
 const overviewTest = it.extend("reviewFacts", async ({ db, rounds }) => {

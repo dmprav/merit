@@ -942,6 +942,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
               WHERE am.id = a.membership_id
                 AND am.organization_id = a.organization_id
                 AND am.user_id = scope->>'userId'
+                AND am.role IN ('reviewer', 'program_manager')
+                AND a.access_revoked_at IS NULL
                 AND (a.reviewer_user_id IS NULL OR a.reviewer_user_id = scope->>'userId')
             )
           )
@@ -990,19 +992,24 @@ RETURNS TABLE (
   case_id text,
   round_id text,
   request_id uuid,
+  material_version integer,
+  criteria_version integer,
   assignee boolean,
   evidence boolean
 )
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT a.id, a.case_id, c.round_id, a.request_id, member.assignee,
+LANGUAGE sql STABLE ROWS 1 SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT a.id, a.case_id, c.round_id, a.request_id, r.material_version, r.criteria_version, member.assignee,
     member.assignee AND a.status IN ('accepted', 'submitted')
   FROM public.review_assignments a
   JOIN public.application_cases c ON c.id = a.case_id AND c.organization_id = a.organization_id
+  JOIN public.review_requests r ON r.case_id = a.case_id AND r.id = a.request_id
   CROSS JOIN LATERAL (
     SELECT EXISTS (
       SELECT 1 FROM public.memberships m
       WHERE m.id = a.membership_id
         AND m.organization_id = a.organization_id
+        AND m.role IN ('reviewer', 'program_manager')
+        AND a.access_revoked_at IS NULL
         AND m.user_id = public.merit_scope()->>'userId'
         AND (a.reviewer_user_id IS NULL OR a.reviewer_user_id = public.merit_scope()->>'userId')
     ) AS assignee
@@ -1011,6 +1018,25 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     AND a.id = (public.merit_scope()->>'assignmentId')::uuid
     AND a.organization_id IN (SELECT public.merit_workspace_ids())
 $$;
+--> statement-breakpoint
+-- An invitation or ended assignment displays the pinned title and applicant. A reviewer
+-- can see whether the current criteria changed without receiving their unassigned text.
+CREATE FUNCTION merit_assignment_summary()
+RETURNS TABLE (assignment_id uuid, title text, applicant text, criteria_changed boolean)
+LANGUAGE sql STABLE ROWS 1 SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT ctx.assignment_id, mv.title, mv.applicant_organization,
+    CASE WHEN ctx.evidence AND ctx.criteria_version <> f.criteria_version THEN
+      ARRAY(SELECT ARRAY[i.title, coalesce(i.description, '')] FROM public.criteria_version_items i
+            WHERE i.round_id = f.id AND i.version = ctx.criteria_version ORDER BY i.position)
+      <> ARRAY(SELECT ARRAY[i.title, coalesce(i.description, '')] FROM public.criteria_version_items i
+               WHERE i.round_id = f.id AND i.version = f.criteria_version ORDER BY i.position)
+    END
+  FROM public.merit_assignment_context() ctx
+  JOIN public.material_versions mv ON mv.case_id = ctx.case_id AND mv.version = ctx.material_version
+  JOIN public.funding_rounds f ON f.id = ctx.round_id
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.merit_assignment_summary() FROM PUBLIC;
 --> statement-breakpoint
 -- Assignments whose membership the scoped user holds. Managers are not included:
 -- they create the empty draft, and they cannot read its content afterwards.
@@ -1024,6 +1050,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       OR a.id = (public.merit_scope()->>'assignmentId')::uuid
     )
     AND m.user_id = public.merit_scope()->>'userId'
+    AND m.role IN ('reviewer', 'program_manager')
+    AND a.access_revoked_at IS NULL
+    AND a.status IN ('accepted', 'submitted')
     AND (a.reviewer_user_id IS NULL OR a.reviewer_user_id = public.merit_scope()->>'userId')
     AND a.organization_id IN (SELECT public.merit_workspace_ids())
 $$;
@@ -1111,16 +1140,14 @@ CREATE POLICY reviewer_observation_insert ON reviewer_draft_observations FOR INS
   OR assignment_id IN (SELECT merit_managed_assignment_ids())
 );
 --> statement-breakpoint
--- SELECT FOR SHARE/UPDATE also has to satisfy an UPDATE policy. The reviewer locks the
--- organization, round, and case, so those rows allow UPDATE for the assignee even though
--- the command does not change them. Column grants still limit which fields can change.
+-- Row locks check UPDATE's USING clause. An actual update must also satisfy WITH CHECK.
 CREATE POLICY assignment_read ON application_cases FOR SELECT USING (
   id IN (SELECT case_id FROM merit_assignment_context())
 );
 --> statement-breakpoint
 CREATE POLICY assignment_lock ON application_cases FOR UPDATE USING (
   id IN (SELECT case_id FROM merit_assignment_context() WHERE assignee)
-);
+) WITH CHECK (false);
 --> statement-breakpoint
 CREATE POLICY assignment_read ON funding_rounds FOR SELECT USING (
   id IN (SELECT round_id FROM merit_assignment_context())
@@ -1128,7 +1155,7 @@ CREATE POLICY assignment_read ON funding_rounds FOR SELECT USING (
 --> statement-breakpoint
 CREATE POLICY assignment_lock ON funding_rounds FOR UPDATE USING (
   id IN (SELECT round_id FROM merit_assignment_context() WHERE assignee)
-);
+) WITH CHECK (false);
 --> statement-breakpoint
 CREATE POLICY assignment_read ON review_assignments FOR SELECT USING (
   id IN (SELECT assignment_id FROM merit_assignment_context())
@@ -1184,23 +1211,23 @@ CREATE POLICY assignment_insert ON assessment_version_observations FOR INSERT WI
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON material_versions FOR SELECT USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context())
+  (case_id, version) IN (SELECT case_id, material_version FROM merit_assignment_context() WHERE evidence)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON material_version_answers FOR SELECT USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE evidence)
+  (case_id, material_version) IN (SELECT case_id, material_version FROM merit_assignment_context() WHERE evidence)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON material_version_evidence FOR SELECT USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE evidence)
+  (case_id, material_version) IN (SELECT case_id, material_version FROM merit_assignment_context() WHERE evidence)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON criteria_versions FOR SELECT USING (
-  round_id IN (SELECT round_id FROM merit_assignment_context() WHERE evidence)
+  (round_id, version) IN (SELECT round_id, criteria_version FROM merit_assignment_context() WHERE evidence)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON criteria_version_items FOR SELECT USING (
-  round_id IN (SELECT round_id FROM merit_assignment_context() WHERE evidence)
+  (round_id, version) IN (SELECT round_id, criteria_version FROM merit_assignment_context() WHERE evidence)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON reviewer_messages FOR SELECT USING (
@@ -1262,11 +1289,6 @@ CREATE POLICY organization_update ON organizations FOR UPDATE USING (
     AND id IN (SELECT merit_workspace_ids())
   )
   OR (
-    (SELECT merit_scope()->>'kind') = 'assignment'
-    AND id IN (SELECT merit_workspace_ids())
-    AND EXISTS (SELECT 1 FROM merit_assignment_context() WHERE assignee)
-  )
-  OR (
     (SELECT merit_scope()->>'kind') = 'provision'
     AND id IN (SELECT merit_onboarding_ids())
   )
@@ -1275,6 +1297,10 @@ CREATE POLICY organization_update ON organizations FOR UPDATE USING (
     AND id IN (SELECT merit_onboarding_ids())
   )
 );
+CREATE POLICY assignment_lock ON organizations FOR UPDATE USING (
+  (SELECT merit_scope()->>'kind') = 'assignment' AND id IN (SELECT merit_workspace_ids())
+  AND EXISTS (SELECT 1 FROM merit_assignment_context() WHERE assignee)
+) WITH CHECK (false);
 -- Inserts check the proposed row, not the hidden one. A retried id that already
 -- belongs to a demo must pass this check and then conflict, so creation can
 -- report the address as taken instead of a row-security error.

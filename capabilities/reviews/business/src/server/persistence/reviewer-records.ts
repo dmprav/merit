@@ -63,8 +63,9 @@ const selectReviewerRows = (db: Database, reviewerId?: string) =>
       applicationVersion: reviewRequests.applicationVersion,
       criteriaVersion: reviewRequests.criteriaVersion,
       criteriaRoundId: reviewRequests.criteriaRoundPublicId,
-      title: materialVersions.title,
-      applicant: sql<string>`coalesce(${materialVersions.applicantOrganization}, '')`,
+      title: sql<string>`coalesce(${materialVersions.title}, shell.title)`,
+      assignmentCriteriaChanged: sql<boolean | null>`shell.criteria_changed`,
+      applicant: sql<string>`coalesce(${materialVersions.applicantOrganization}, shell.applicant, '')`,
       currentVersion: applicationCases.materialVersion,
       withdrawn: caseWithdrawn,
       endedAt: fundingRounds.endedAt,
@@ -90,12 +91,16 @@ const selectReviewerRows = (db: Database, reviewerId?: string) =>
         eq(reviewRequests.id, reviewAssignments.requestId),
       ),
     )
-    .innerJoin(
+    .leftJoin(
       materialVersions,
       and(
         eq(materialVersions.caseId, reviewAssignments.caseId),
         eq(materialVersions.version, reviewRequests.applicationVersion),
       ),
+    )
+    .leftJoin(
+      sql`merit_assignment_summary() shell`,
+      sql`shell.assignment_id = ${reviewAssignments.id}`,
     );
 
 type RawReviewerRow = Awaited<ReturnType<typeof selectReviewerRows>>[number];

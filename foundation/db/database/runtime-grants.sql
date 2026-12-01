@@ -11,6 +11,7 @@ REVOKE EXECUTE ON FUNCTION public.merit_pending_ai_review_runs(text, uuid, int) 
 REVOKE EXECUTE ON FUNCTION public.merit_ai_review_run_address(text, uuid) FROM :"runtime_role";
 REVOKE EXECUTE ON FUNCTION public.merit_settle_ai_provider_attempt(text, uuid, text, integer, integer, text, integer, integer, integer, integer, text) FROM :"runtime_role";
 GRANT USAGE ON SCHEMA public TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_assignment_summary() TO :"runtime_role";
 GRANT SELECT, INSERT ON app_users, guest_sessions, organizations, memberships, organization_invitations,
   access_requests, access_request_limits, demo_entry_limits, grant_navigation_pins, contacts,
   funding_rounds, round_creation_receipts, criteria_versions, criteria_version_items,
