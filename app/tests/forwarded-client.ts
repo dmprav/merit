@@ -107,12 +107,16 @@ assert.match(trusted, /real_ip_recursive on;/);
 assert.match(trusted, /proxy_set_header X-Forwarded-For \$remote_addr;/);
 assert.equal(trusted.match(/proxy_pass/g)?.length, 2);
 assert.match(trusted, /server_names_hash_bucket_size 512;/);
+assert.match(trusted, /map_hash_bucket_size 512;/);
 assert.match(trusted, /worker_shutdown_timeout 30s;/);
 assert.match(trusted, /listen 8080 default_server;/);
 assert.match(trusted, /return 421;/);
 assert.match(trusted, /server_name merit\.example;/);
 assert.match(trusted, /proxy_set_header Host merit\.example;/);
-assert.doesNotMatch(trusted, /proxy_set_header Host \$http_host|@slot@|@proxy@|@forwarded_peer@|@real_ip@/);
+assert.doesNotMatch(
+  trusted,
+  /proxy_set_header Host \$http_host|@slot@|@proxy@|@forwarded_peer@|@real_ip@/,
+);
 const ignored = await rendered(null);
 assert.doesNotMatch(
   ignored,
@@ -176,6 +180,33 @@ await rejects(
 const docker = async (...args: string[]) => (await run("docker", args)).stdout.trim();
 
 const image = String(await evaluate("release.NGINX"));
+
+const nginxConfigTest = async (host: string) => {
+  const config = String(
+    await evaluate(
+      `release.render_nginx(open("tooling/deploy/nginx.conf").read(), "blue", "127.0.0.1:9", None, ${JSON.stringify(host)}, ${JSON.stringify(host)})`,
+    ),
+  );
+  const file = join(tmpdir(), `merit-nginx-${randomBytes(3).toString("hex")}.conf`);
+  await writeFile(file, config);
+  try {
+    await run("docker", [
+      "run",
+      "--rm",
+      "-v",
+      `${file}:/etc/nginx/nginx.conf:ro`,
+      image,
+      "nginx",
+      "-t",
+    ]);
+  } finally {
+    await rm(file, { force: true });
+  }
+};
+
+await nginxConfigTest("merit.example");
+await nginxConfigTest(longest);
+
 const name = `merit-forward-${randomBytes(3).toString("hex")}`;
 const directory = join(tmpdir(), name);
 
