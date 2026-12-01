@@ -2,12 +2,16 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { assert, expect, it, vi } from "vite-plus/test";
 
+import { providerAdmissionLimits } from "@merit/organizations/domain";
+
 import { watchAssistant } from "./watch.server";
 
 vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn(async () => {}) }));
 
-const watch = (open: Parameters<typeof watchAssistant>[0]) =>
-  watchAssistant(open, new AbortController().signal);
+const watch = (
+  open: () => Promise<{ revision: number; status: string } | null>,
+  poll: () => Promise<{ revision: number; status: string } | null> = async () => null,
+) => watchAssistant({ open, poll }, new AbortController().signal);
 
 const running = { revision: 1, status: "running" };
 const settled = { revision: 3, status: "awaiting_approval" };
@@ -28,11 +32,19 @@ it("publishes each changed revision once until the conversation settles", async 
   const open = vi
     .fn()
     .mockResolvedValueOnce(running)
+    .mockResolvedValueOnce(next)
+    .mockResolvedValue(settled);
+  const poll = vi
+    .fn()
     .mockResolvedValueOnce(running)
     .mockResolvedValueOnce(next)
     .mockResolvedValue(settled);
-  expect(await (await watch(open)).text()).toBe(event(running) + event(next) + event(settled));
-  expect(open).toHaveBeenCalledTimes(4);
+  expect(await (await watch(open, poll)).text()).toBe(
+    event(running) + event(next) + event(settled),
+  );
+  // The unchanged revision is only a poll. The full snapshot is opened when it changes.
+  expect(poll).toHaveBeenCalledTimes(3);
+  expect(open).toHaveBeenCalledTimes(3);
 });
 
 it("returns not found when the conversation is initially unavailable", async () => {
@@ -45,17 +57,35 @@ it.each(["access lost", "read failed"])(
   "closes the stream with unavailable after %s",
   async (reason) => {
     const open = vi.fn().mockResolvedValueOnce(running);
+    const poll = vi.fn();
     if (reason === "access lost") {
-      open.mockResolvedValue(null);
+      poll.mockResolvedValue(null);
     } else {
-      open.mockRejectedValue(new Error("Cannot read chat"));
+      poll.mockRejectedValue(new Error("Cannot read chat"));
     }
-    expect(await (await watch(open)).text()).toBe(
+    expect(await (await watch(open, poll)).text()).toBe(
       event(running) + "event: unavailable\ndata: {}\n\n",
     );
-    expect(open).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(poll).toHaveBeenCalledTimes(1);
   },
 );
+
+it("asks the client to reconnect ten minutes after the stream opened", async () => {
+  const start = 1_000;
+  vi.spyOn(Date, "now").mockReturnValue(start);
+  vi.mocked(delay).mockImplementationOnce(async () => {
+    vi.spyOn(Date, "now").mockReturnValue(start + providerAdmissionLimits.watchLifetimeMs);
+  });
+  const open = vi.fn(async () => running);
+  const poll = vi.fn(async () => running);
+  expect(await (await watch(open, poll)).text()).toBe(
+    event(running) + "event: reconnect\ndata: {}\n\n",
+  );
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(poll).not.toHaveBeenCalled();
+  vi.mocked(Date.now).mockRestore();
+});
 
 it("cancels a reader's pending poll without opening the conversation again", async () => {
   const timers = await vi.importActual<{ setTimeout: typeof delay }>("node:timers/promises");

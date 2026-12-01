@@ -761,6 +761,7 @@ CREATE INDEX "grant_navigation_pins_assignment_idx" ON "grant_navigation_pins" U
 CREATE INDEX "access_request_limits_expiry_idx" ON "access_request_limits" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "access_requests_reviewed_by_idx" ON "access_requests" USING btree ("reviewed_by");--> statement-breakpoint
 CREATE INDEX "demo_entry_limits_expiry_idx" ON "demo_entry_limits" USING btree ("expires_at");--> statement-breakpoint
+CREATE INDEX "organizations_standard_name_idx" ON "organizations" USING btree ("name","id") WHERE "organizations"."kind" = 'standard';--> statement-breakpoint
 CREATE UNIQUE INDEX "memberships_owner_key" ON "memberships" USING btree ("organization_id") WHERE "memberships"."administration" = 'owner';--> statement-breakpoint
 CREATE INDEX "memberships_user_id_idx" ON "memberships" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "organization_invitations_dispatch_idx" ON "organization_invitations" USING btree ("id") WHERE "organization_invitations"."dispatch_ciphertext" IS NOT NULL;--> statement-breakpoint
@@ -944,10 +945,19 @@ $$;
 -- metadata before the recipient has ordinary workspace access. Demo bootstrap
 -- requires an active account. Invitation rows stay visible after expiry or
 -- revocation so the bearer can be told why the token cannot be used.
+-- Provisioning sees a new id, or an existing standard organization. A demo
+-- workspace with the same id stays hidden so creation can report the address
+-- as taken.
 CREATE FUNCTION merit_onboarding_ids() RETURNS SETOF text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH ctx AS (SELECT public.merit_scope() AS scope)
-  SELECT scope->>'organizationId' FROM ctx WHERE scope->>'kind' = 'provision'
+  SELECT scope->>'organizationId' FROM ctx
+    WHERE scope->>'kind' = 'provision'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.organizations o
+        WHERE o.id = scope->>'organizationId'
+          AND o.kind IS DISTINCT FROM 'standard'
+      )
   UNION ALL SELECT i.organization_id FROM public.organization_invitations i, ctx
     WHERE scope->>'kind' = 'invitation' AND i.token_hash = scope->>'tokenHash'
   UNION ALL SELECT scope->>'newId' FROM ctx
@@ -1250,17 +1260,21 @@ CREATE POLICY organization_update ON organizations FOR UPDATE USING (
   )
   OR (
     (SELECT merit_scope()->>'kind') = 'provision'
-    AND id = (SELECT merit_scope()->>'organizationId')
+    AND id IN (SELECT merit_onboarding_ids())
   )
   OR (
     (SELECT merit_scope()->>'kind') IN ('demo', 'invitation')
     AND id IN (SELECT merit_onboarding_ids())
   )
 );
+-- Inserts check the proposed row, not the hidden one. A retried id that already
+-- belongs to a demo must pass this check and then conflict, so creation can
+-- report the address as taken instead of a row-security error.
 CREATE POLICY organization_insert ON organizations FOR INSERT WITH CHECK (
   (
     (SELECT merit_scope()->>'kind') = 'provision'
     AND id = (SELECT merit_scope()->>'organizationId')
+    AND kind = 'standard'
   )
   OR (
     (SELECT merit_scope()->>'kind') = 'demo'
@@ -1274,7 +1288,27 @@ CREATE POLICY organization_insert ON organizations FOR INSERT WITH CHECK (
 CREATE POLICY discovery ON organizations FOR SELECT USING
   ((SELECT merit_scope()->>'kind') = 'discovery' AND id IN (SELECT merit_workspace_ids()));
 CREATE POLICY operator_directory ON organizations FOR SELECT USING
-  ((SELECT merit_scope()->>'kind') = 'organization_directory');
+  ((SELECT merit_scope()->>'kind') = 'organization_directory' AND kind = 'standard');
+--> statement-breakpoint
+-- Provisioning can create only a standard organization, and demo bootstrap only a demo.
+-- The trigger runs before the row-security check, so a mismatched kind is a check
+-- failure rather than a hidden-row error.
+CREATE FUNCTION preserve_organization_kind() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  scope_kind text := public.merit_scope()->>'kind';
+BEGIN
+  IF scope_kind = 'provision' AND NEW.kind IS DISTINCT FROM 'standard' THEN
+    RAISE EXCEPTION 'Provisioning can create only standard organizations' USING ERRCODE = '23514';
+  END IF;
+  IF scope_kind = 'demo' AND NEW.kind IS DISTINCT FROM 'demo' THEN
+    RAISE EXCEPTION 'Demo bootstrap can create only demo organizations' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER organizations_kind_matches_scope
+  BEFORE INSERT ON organizations
+  FOR EACH ROW EXECUTE FUNCTION preserve_organization_kind();
 --> statement-breakpoint
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
 CREATE POLICY membership_read ON memberships FOR SELECT USING (
@@ -1802,6 +1836,90 @@ CREATE TRIGGER ai_review_items_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai
 CREATE TRIGGER ai_review_citations_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_citations FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
 CREATE TRIGGER ai_review_questions_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_questions FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
 --> statement-breakpoint
+CREATE TABLE "provider_admissions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"kind" text NOT NULL,
+	"started_at" timestamp with time zone NOT NULL,
+	"finished_at" timestamp with time zone,
+	CONSTRAINT "provider_admissions_kind_check" CHECK ("provider_admissions"."kind" IN ('assistant_step', 'ai_review')),
+	CONSTRAINT "provider_admissions_finished_check" CHECK ("provider_admissions"."finished_at" IS NULL OR "provider_admissions"."finished_at" >= "provider_admissions"."started_at"),
+	CONSTRAINT "provider_admissions_owner_key" UNIQUE("organization_id","id")
+);
+--> statement-breakpoint
+ALTER TABLE "provider_admissions" ADD CONSTRAINT "provider_admissions_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "provider_admissions" ADD CONSTRAINT "provider_admissions_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "provider_admissions_started_idx" ON "provider_admissions" USING btree ("organization_id","started_at");--> statement-breakpoint
+CREATE INDEX "provider_admissions_open_idx" ON "provider_admissions" USING btree ("organization_id") WHERE "provider_admissions"."finished_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "provider_admissions_user_idx" ON "provider_admissions" USING btree ("user_id");
+--> statement-breakpoint
+-- Any current member of the workspace can admit a call, including a reviewer using the assistant.
+ALTER TABLE provider_admissions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY member_read ON provider_admissions FOR SELECT USING (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
+  AND EXISTS (
+    SELECT 1 FROM memberships m
+    WHERE m.organization_id = provider_admissions.organization_id
+      AND m.user_id = (SELECT merit_scope()->>'userId')
+  )
+);
+CREATE POLICY member_write ON provider_admissions FOR ALL USING (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
+  AND EXISTS (
+    SELECT 1 FROM memberships m
+    WHERE m.organization_id = provider_admissions.organization_id
+      AND m.user_id = (SELECT merit_scope()->>'userId')
+  )
+);
+--> statement-breakpoint
+-- Row security hides another workspace's conversations, so one person could otherwise start a
+-- running turn in each workspace. The count sees every workspace.
+CREATE FUNCTION merit_user_running_assistant_conversations(user_id text)
+RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT count(*)::integer FROM public.assistant_conversations c
+  WHERE c.user_id = merit_user_running_assistant_conversations.user_id
+    AND c.status = 'running'
+$$;
+REVOKE ALL ON FUNCTION merit_user_running_assistant_conversations(text) FROM PUBLIC;
+--> statement-breakpoint
+-- The runtime role may insert a call and finish it, not delete the log. Pruning a day-old row
+-- is the one delete, and it runs as the table owner.
+CREATE FUNCTION merit_prune_provider_admissions(organization_id text)
+RETURNS void
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $$
+  DELETE FROM public.provider_admissions
+  WHERE organization_id = merit_prune_provider_admissions.organization_id
+    AND started_at < statement_timestamp() - interval '24 hours'
+$$;
+REVOKE ALL ON FUNCTION merit_prune_provider_admissions(text) FROM PUBLIC;
+--> statement-breakpoint
+CREATE TABLE "ai_review_run_leases" (
+	"organization_id" text NOT NULL,
+	"run_id" uuid NOT NULL,
+	"case_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"claimed_at" timestamp with time zone NOT NULL,
+	"admission_id" uuid NOT NULL,
+	CONSTRAINT "ai_review_run_leases_organization_id_run_id_pk" PRIMARY KEY("organization_id","run_id")
+);
+--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_admission_id_provider_admissions_organization_id_id_fk" FOREIGN KEY ("organization_id","admission_id") REFERENCES "public"."provider_admissions"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_case_idx" ON "ai_review_run_leases" USING btree ("organization_id","case_id");--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_user_idx" ON "ai_review_run_leases" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_admission_idx" ON "ai_review_run_leases" USING btree ("organization_id","admission_id");
+--> statement-breakpoint
+-- AI reviews and a run's lease belong to program-manager work in one workspace (the work_on_grants
+-- policy). Neither discovery nor an assignment scope reaches them, and a reviewer member's
+-- connection can never read one.
+
 ALTER TABLE ai_review_runs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY manager_run ON ai_review_runs USING (
   (SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids())
@@ -1879,7 +1997,7 @@ DECLARE
   predicate text;
 BEGIN
   FOREACH relation IN ARRAY ARRAY['ai_reviews', 'ai_review_sections', 'ai_review_items',
-    'ai_review_citations', 'ai_review_questions']
+    'ai_review_citations', 'ai_review_questions', 'ai_review_run_leases']
   LOOP
     predicate := format('(SELECT merit_scope()->>''kind'') = ''workspace''
       AND organization_id IN (SELECT merit_workspace_ids())

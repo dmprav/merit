@@ -85,6 +85,26 @@ export const renewGuestSession = async (db: Database, token: string) => {
   return session ?? null;
 };
 
+/** A verified account on this browser ends the anonymous session. Expired tokens never regain access. */
+export const expireGuestSession = async (db: Database, token: string) => {
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    return false;
+  }
+
+  const expired = await db
+    .update(guestSessions)
+    .set({ expiresAt: new Date(0) })
+    .where(
+      and(
+        eq(guestSessions.tokenHash, await sha256Hex(token)),
+        gt(guestSessions.expiresAt, sql`statement_timestamp()`),
+      ),
+    )
+    .returning({ userId: guestSessions.userId });
+
+  return expired.length > 0;
+};
+
 /** Inactive attribution identities cannot take over an account or an active user. */
 export const ensureInactiveUser = async (db: Database, identity: { id: string; name: string }) => {
   await db

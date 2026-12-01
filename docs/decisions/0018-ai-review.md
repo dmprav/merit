@@ -48,7 +48,8 @@ minutes, so a person chooses when it happens. Nothing runs automatically on inta
 or revision. Freshness tells the manager when a saved review no longer matches the
 application, and **Run again** is available whenever a run is, under the
 [availability conditions](../workflows/review-applications.md#ask-merit-ai-for-another-perspective).
-Automatic runs, and any rate limit or quota, are follow-ups to consider after use shows whether they are needed.
+The shared workspace budget is recorded in
+[provider admission](0019-provider-admission.md).
 
 ## Why a run is durable
 

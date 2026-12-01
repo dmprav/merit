@@ -33,6 +33,11 @@ GRANT DELETE ON memberships, access_request_limits, grant_navigation_pins, fundi
   application_cases, material_drafts, material_draft_answers, reviewer_draft_observations TO :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON assistant_consents, assistant_conversations TO :"runtime_role";
 GRANT UPDATE (status, state, revision, updated_at) ON assistant_conversations TO :"runtime_role";
+GRANT SELECT, INSERT ON provider_admissions TO :"runtime_role";
+GRANT UPDATE (finished_at) ON provider_admissions TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_prune_provider_admissions(text) TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON ai_review_run_leases TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_user_running_assistant_conversations(text) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_retry_reviewer_message(uuid) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_stop_workspace_assistant_turns() TO :"runtime_role";
 GRANT SELECT, INSERT ON ai_review_runs TO :"runtime_role";

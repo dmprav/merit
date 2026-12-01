@@ -13,12 +13,13 @@ export const insertOrganization = async (
   tx: Transaction,
   input: { requestId: string; name: string; slug: string },
 ) => {
-  const rows = await tx
+  // RETURNING raises a row-security error when the conflicting row is a hidden
+  // demo. A conflict then reports zero rows, and the caller treats an invisible id as taken.
+  const result = await tx
     .insert(organizations)
     .values({ id: input.requestId, name: input.name, slug: input.slug })
-    .onConflictDoNothing()
-    .returning();
-  return rows.length > 0;
+    .onConflictDoNothing();
+  return (result.rowCount ?? 0) > 0;
 };
 
 export const readProvisioningRequest = async (tx: Transaction, id: string) => {

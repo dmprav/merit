@@ -37,8 +37,10 @@ it("shares a fresh nonce with the renderer and policy behind HTTPS termination",
   for (const response of [await fetch(), await fetch()]) {
     const nonce = /nonce="([A-Za-z0-9+/]{22}==)"/.exec(await response.text())?.[1];
     assert.isDefined(nonce, "the renderer received a fresh document nonce");
-    const policy = response.headers.get("Content-Security-Policy-Report-Only");
+    const policy = response.headers.get("Content-Security-Policy");
+    expect(response.headers.has("Content-Security-Policy-Report-Only")).toBe(false);
     expect(policy).toContain(`'nonce-${nonce}' https://clerk.merit.example`);
+    expect(policy).toContain("form-action 'self' https://clerk.merit.example");
     expect(policy).toContain("https://analytics.merit.example");
     nonces.add(nonce);
   }

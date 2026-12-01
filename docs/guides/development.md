@@ -26,8 +26,8 @@ To update Node.js, run `vp env pin node@<version> --target node-version` with a
 version satisfying `engines.node` in `package.json`. Review the resulting exact
 pin and run `vp run ready` before committing the update.
 
-Local PDF uploads and the application PDF tests require Poppler. Install it with
-`brew install poppler` on macOS or `sudo apt-get install poppler-utils util-linux`
+Local PDF uploads and the application PDF tests require Poppler and qpdf. Install them with
+`brew install poppler qpdf` on macOS or `sudo apt-get install poppler-utils qpdf util-linux`
 on Debian or Ubuntu. The inspector runs under `taskpolicy -m` on macOS and
 `prlimit` on Linux. Both platforms need the launcher available to accept uploads.
 
@@ -373,10 +373,11 @@ the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
 triggers. Keep the search extensions and indexes, workspace row-security policies
 and helpers, the assignment and reviewer-draft policies, the per-kind onboarding
-policies, the reviewer delivery, retry, and pending-message functions, the
-invitation outbox functions and cleanup trigger, the assistant conversation
-functions and access triggers, the AI review run discovery functions and
-cancellation triggers, and the provider-attempt settlement function and policy
+policies, the organization-kind trigger that limits provisioning and demo
+bootstrap to their own kind, the reviewer delivery, retry, and pending-message
+functions, the invitation outbox functions and cleanup trigger, the assistant
+conversation functions and access triggers, the AI review run discovery functions
+and cancellation triggers, and the provider-attempt settlement function and policy
 with their restricted privileges.
 Once deployed, keep applied migrations unchanged and add a migration for each change.
 `vp run @merit/db#db:check` checks migration metadata.

@@ -272,7 +272,7 @@ jobs:
           download-build: "true"
 
       - name: Install PDF inspection tools
-        run: command -v pdfinfo || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+        run: command -v pdfinfo && command -v qpdf || (sudo apt-get update && sudo apt-get install -y poppler-utils qpdf)
 
       - name: Run package unit and component tests
         env:
@@ -638,7 +638,7 @@ jobs:
           node_root="$(dirname "$node_bin")"
           docker build -t merit-workspace-browser - <<EOF
           FROM ${PLAYWRIGHT_IMAGE}
-          RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
+          RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils qpdf && rm -rf /var/lib/apt/lists/*
           EOF
           docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
             -e CI -e HOME="$RUNNER_TEMP/home" -e TMPDIR="$RUNNER_TEMP" \

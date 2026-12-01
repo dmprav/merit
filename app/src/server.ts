@@ -23,11 +23,12 @@ import { handleAssistantHttp } from "./server/assistant/http.server";
 import { createBackgroundWork } from "./server/background-work.server";
 import { createDemoServices, demoCookie } from "./server/demo.server";
 import { createFileObjects } from "./server/file-objects.server";
+import { retireGuestBearer } from "./server/guest-retirement.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./server/http-headers.server";
 import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
 import { openAiProvider } from "./server/openai-request.server";
-import { readAppOrigin, readDatabaseUrl } from "./server/runtime-config.server";
+import { readAppOrigin, readCspReportUri, readDatabaseUrl } from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
 import { readTracingConfig } from "./server/tracing-config.server";
 import { readWorkSettings } from "./worker/task-queue";
@@ -46,7 +47,12 @@ const clerkConfig = {
 };
 
 const publicHttps = new URL(origin).protocol === "https:";
-const documentPolicy = createDocumentPolicy(clerkConfig.issuer, readAnalyticsConfig());
+const cspReportUri = readCspReportUri();
+const documentPolicy = createDocumentPolicy(
+  clerkConfig.issuer,
+  readAnalyticsConfig(),
+  cspReportUri !== undefined,
+);
 
 // Created on first use, so a missing Temporal setting is a reported start failure, not a crash
 // that keeps requests from committing.
@@ -106,7 +112,6 @@ export default createServerEntry({
         if (url.pathname === "/.well-known/oauth-protected-resource/mcp/workspace") {
           return mcpResourceMetadata(clerkConfig);
         }
-
         const dependencies = {
           analytics,
           aiReviewProvider,
@@ -141,7 +146,7 @@ export default createServerEntry({
         throw error;
       }
     });
-    return applySecurityHeaders(response, nonce, documentPolicy);
+    return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
   },
 });
 
@@ -212,10 +217,18 @@ const handleWebRequest = async (
     contacts: services.contacts,
   };
 
-  return handler.fetch(request, {
-    ...options,
-    context: { ...options?.context, ...context, nonce },
-  });
+  return retireGuestBearer(
+    await handler.fetch(request, {
+      ...options,
+      context: { ...options?.context, ...context, nonce },
+    }),
+    {
+      guestToken,
+      secureCookies: publicHttps,
+      identity,
+      database: dependencies.database,
+    },
+  );
 };
 
 type LocalIdentity = Pick<

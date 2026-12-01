@@ -245,7 +245,8 @@ and run ID with `get_ai_review_run` (`workspace:read`) to check its state.
 terminal outcome. Closing the client leaves an accepted run available for later.
 `read_ai_reviews` (`workspace:read`) lists saved reviews newest first, with their
 freshness. All four tools require program-manager access. Refused starts return
-`not_available` with the reason or `not_found` for an inaccessible application.
+`not_available` with the reason, including `rate_limited` and `too_large`, or
+`not_found` for an inaccessible application.
 
 A review has `claims` with `citations` (a `source` of `title`, `applicant`,
 `requested`, `projectPeriod`, `submittedOn` or a submission question ID, and a

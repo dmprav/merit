@@ -15,7 +15,7 @@ const it = invitationTest.extend(
   async ({ database, runtimeUrl, mail }) => {
     await database.client.query(
       "INSERT INTO app_users(id, clerk_user_id, name) SELECT value, value, value FROM unnest($1::text[]) value",
-      [["another-recipient", "colleague", "operator", "recipient", "wrong"]],
+      [["another-recipient", "colleague", "operator", "recipient", "visitor", "wrong"]],
     );
 
     const service = (emails = ["recipient@example.test"], name?: string | null) =>
@@ -186,6 +186,147 @@ describe("organization provisioning", () => {
     await create();
 
     expect(await service().list({ userId: "recipient" })).toEqual({ status: "forbidden" });
+  });
+
+  it("keeps demo workspaces out of operator provisioning", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
+    const demoId = randomUUID();
+    await database.client.query(
+      `INSERT INTO organizations (id, name, slug, kind, demo_expires_at, demo_seed_version)
+       VALUES ($1, 'Alder Foundation', $2, 'demo', now() + interval '7 days', 1)`,
+      [demoId, `demo-${demoId}`],
+    );
+    const { organizationId } = await create();
+
+    const listed = await service().list({ userId: "operator" });
+    expect(listed.status).toBe("ok");
+    assert(listed.status === "ok");
+    expect(listed.value).toMatchObject([
+      {
+        id: organizationId,
+        hasOwner: false,
+        invitation: { email: "recipient@example.test" },
+      },
+    ]);
+
+    const operator = { userId: "operator" };
+    expect(await service().read(operator, { organizationId: demoId })).toEqual({
+      status: "not_found",
+    });
+    expect(
+      await service().rename(operator, { organizationId: demoId, name: "Renamed demo" }),
+    ).toEqual({ status: "not_found" });
+    expect(await service().revoke(operator, { organizationId: demoId })).toEqual({
+      status: "not_found",
+    });
+    expect(
+      await service().invite(operator, { organizationId: demoId, email: "owner@example.test" }),
+    ).toEqual({ status: "not_found" });
+    expect(
+      (
+        await database.client.query<{ name: string }>(
+          "SELECT name FROM organizations WHERE id = $1",
+          [demoId],
+        )
+      ).rows,
+    ).toEqual([{ name: "Alder Foundation" }]);
+    expect(await service().rename(operator, { organizationId, name: "Renamed" })).toMatchObject({
+      status: "ok",
+    });
+    expect(await service().revoke(operator, { organizationId })).toMatchObject({ status: "ok" });
+    const afterRevoke = await service().list(operator);
+    expect(afterRevoke.status).toBe("ok");
+    assert(afterRevoke.status === "ok");
+    expect(afterRevoke.value).toEqual([
+      expect.objectContaining({ id: organizationId, hasOwner: false, invitation: null }),
+    ]);
+  });
+
+  it("treats a demo id as an unavailable address when provisioning", async ({
+    database,
+    provisioning: { service },
+  }) => {
+    const demoId = randomUUID();
+    await database.client.query(
+      `INSERT INTO organizations (id, name, slug, kind, demo_expires_at, demo_seed_version)
+       VALUES ($1, 'Alder Foundation', $2, 'demo', now() + interval '7 days', 1)`,
+      [demoId, `demo-${demoId}`],
+    );
+
+    const result = await service().create(
+      { userId: "operator" },
+      {
+        requestId: demoId,
+        name: "Other Foundation",
+        slug: "other-foundation",
+        email: "recipient@example.test",
+      },
+    );
+
+    expect(result).toEqual({ status: "address_taken" });
+    expect(
+      (
+        await database.client.query<{ name: string; kind: string }>(
+          "SELECT name, kind FROM organizations WHERE id = $1",
+          [demoId],
+        )
+      ).rows,
+    ).toEqual([{ name: "Alder Foundation", kind: "demo" }]);
+  });
+
+  it("rejects a demo inserted through provisioning and still allows demo bootstrap", async ({
+    database,
+  }) => {
+    const provisionId = randomUUID();
+    await database.client.query("BEGIN");
+    try {
+      await database.client.query("SELECT set_config('merit.scope', $1, true)", [
+        JSON.stringify({ kind: "provision", organizationId: provisionId }),
+      ]);
+      await expect(
+        database.client.query(
+          `INSERT INTO organizations (id, name, slug, kind, demo_expires_at, demo_seed_version)
+           VALUES ($1, 'Sneaked demo', $2, 'demo', now() + interval '7 days', 1)`,
+          [provisionId, `demo-${provisionId}`],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+    } finally {
+      await database.client.query("ROLLBACK");
+    }
+
+    const demoId = randomUUID();
+    await database.client.query("BEGIN");
+    try {
+      await database.client.query("SELECT set_config('merit.scope', $1, true)", [
+        JSON.stringify({ kind: "demo", userId: "visitor", newId: demoId }),
+      ]);
+      await database.client.query(
+        `INSERT INTO organizations (id, name, slug, kind, demo_expires_at, demo_seed_version)
+         VALUES ($1, 'Alder Foundation', $2, 'demo', now() + interval '7 days', 1)`,
+        [demoId, `demo-${demoId}`],
+      );
+    } finally {
+      await database.client.query("ROLLBACK");
+    }
+
+    const standardId = randomUUID();
+    await database.client.query("BEGIN");
+    try {
+      await database.client.query("SELECT set_config('merit.scope', $1, true)", [
+        JSON.stringify({ kind: "demo", userId: "visitor", newId: standardId }),
+      ]);
+      await expect(
+        database.client.query(
+          `INSERT INTO organizations (id, name, slug, kind)
+           VALUES ($1, 'Sneaked standard', $2, 'standard')`,
+          [standardId, `standard-${standardId}`],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+    } finally {
+      await database.client.query("ROLLBACK");
+    }
   });
 
   it("rejects a taken workspace address without changing its organization or invitation", async ({
