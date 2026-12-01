@@ -482,19 +482,22 @@ const parseGitInvocation = (segment, cwd) => {
       index += 1;
     } else if (WRAPPERS.has(token)) {
       const valueFlags = WRAPPERS.get(token) ?? new Set();
+      // `env -C` applies only its last value, relative to where the wrapper starts.
+      const entryCwd = targetCwd;
       index += 1;
       while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
         const { flag = "", value = "", next } = readWrapperOption(tokens, index, valueFlags);
         if (token === "env" && ENV_SPLIT_FLAGS.has(flag)) {
+          // `env -S` unquotes its string into arguments, which may include more `env` options.
           tokens = [
             ...tokens.slice(0, index),
-            ...value.split(/\s+/).filter(Boolean),
+            ...tokenizeSegments(value).flat(),
             ...tokens.slice(next),
           ];
-          break;
+          continue;
         }
         if (token === "env" && ENV_CHDIR_FLAGS.has(flag)) {
-          targetCwd = resolve(targetCwd, value);
+          targetCwd = resolve(entryCwd, value);
         }
         index = next;
       }
