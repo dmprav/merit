@@ -1,5 +1,7 @@
 import { env as processEnvironment } from "node:process";
 
+import { isLoopbackHostname } from "@merit/http";
+
 import { readAppOrigin } from "./runtime-config.server";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -47,15 +49,34 @@ const normalizedHost = (value: string, protocol: string) => {
   return parsed.host;
 };
 
+const hostname = (host: string, protocol: string) => URL.parse(`${protocol}//${host}`)?.hostname;
+
+// Local preview sets a portless loopback origin and then listens on a chosen port.
+const matchesPublicHost = (origin: URL, host: string | undefined, requestUrl: URL) => {
+  if (host === undefined) {
+    return false;
+  }
+  const portlessLoopback =
+    origin.protocol === "http:" && origin.port === "" && isLoopbackHostname(origin.hostname);
+  if (!portlessLoopback) {
+    return host === origin.host && requestUrl.host === origin.host;
+  }
+  return (
+    requestUrl.protocol === "http:" &&
+    hostname(host, origin.protocol) === origin.hostname &&
+    hostname(requestUrl.host, origin.protocol) === origin.hostname
+  );
+};
+
 export const acceptPublicHost = (
   request: Request,
   env: Environment = processEnvironment,
 ): Request | Response => {
   const origin = new URL(readAppOrigin(request, env));
-  const urlHost = new URL(request.url).host;
+  const requestUrl = new URL(request.url);
   const header = request.headers.get("host");
-  const host = header === null ? urlHost : normalizedHost(header, origin.protocol);
-  if (host !== origin.host || urlHost !== origin.host) {
+  const host = header === null ? requestUrl.host : normalizedHost(header, origin.protocol);
+  if (!matchesPublicHost(origin, host, requestUrl)) {
     return misdirected();
   }
   for (const name of forwardedHostHeaders) {

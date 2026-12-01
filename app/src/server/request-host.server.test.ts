@@ -52,6 +52,30 @@ it("drops forwarded host and scheme headers after the public host matches", () =
   expect(request.headers.get("cloudfront-forwarded-proto")).toBeNull();
 });
 
+it("accepts the preview port on a portless loopback origin and refuses another name", () => {
+  vi.stubEnv("MERIT_LOCAL_PREVIEW", "1");
+  vi.stubEnv("APP_ORIGIN", "http://127.0.0.1");
+
+  expect(accept("http://127.0.0.1:54321/app", { host: "127.0.0.1:54321" })).toBeInstanceOf(Request);
+  const response = accept("http://127.0.0.1:54321/app", { host: "attacker.example" });
+  expect(response).toBeInstanceOf(Response);
+  if (response instanceof Response) {
+    expect(response.status).toBe(421);
+  }
+});
+
+it("keeps an explicit loopback port exact", () => {
+  vi.stubEnv("MERIT_LOCAL_PREVIEW", "1");
+  vi.stubEnv("APP_ORIGIN", "http://127.0.0.1:3000");
+
+  expect(accept("http://127.0.0.1:3000/app")).toBeInstanceOf(Request);
+  const response = accept("http://127.0.0.1:4000/app");
+  expect(response).toBeInstanceOf(Response);
+  if (response instanceof Response) {
+    expect(response.status).toBe(421);
+  }
+});
+
 it("lets a local loopback request use its own host and refuses any other", () => {
   vi.stubEnv("MERIT_LOCAL_WORKER", "1");
   vi.stubEnv("APP_ORIGIN", undefined);
