@@ -147,9 +147,14 @@ const IntakeSession = ({
 
   return (
     <StoryControlsFrame
+      label="editor"
       controls={
-        <Button isDisabled={intake.section !== null} onPress={() => intake.open(section)}>
-          Edit
+        <Button
+          variant="quiet"
+          isDisabled={intake.section !== null}
+          onPress={() => intake.open(section)}
+        >
+          Reopen editor
         </Button>
       }
     >

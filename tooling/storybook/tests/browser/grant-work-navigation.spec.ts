@@ -162,12 +162,15 @@ for (const choice of ["Save my changes over latest", "Close"]) {
       await expect(form.getByRole("textbox", { name: "Applicant", exact: true })).toHaveValue(
         "Neighbourhood Kitchen — local edit",
       );
+      const edit = page
+        .getByRole("region", { name: "Story controls" })
+        .getByRole("button", { name: "Reopen editor", exact: true });
+      await expect(edit).toBeDisabled();
       const action = form.getByRole("button", { name: choice, exact: true });
       await action.focus();
       await action.press("Enter");
       await expect(form).toHaveCount(0);
-      const edit = page.getByRole("button", { name: "Edit", exact: true });
-      await expect(edit).toBeVisible();
+      await expect(edit).toBeEnabled();
       if (choice === "Close") {
         await edit.click();
         await expect(form.getByRole("textbox", { name: "Applicant", exact: true })).toHaveValue(

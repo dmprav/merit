@@ -206,18 +206,16 @@ const ExternalReferencePreview = (props: PreviewProps) => {
   const [tab, setTab] = useState<"evidence" | "reviews">("evidence");
   return (
     <StoryControlsFrame
+      label="external navigation"
       controls={
-        <>
-          <h2>Story controls: external navigation</h2>
-          <Inline>
-            <Button variant="quiet" onPress={() => setTab("evidence")}>
-              Open submission externally
-            </Button>
-            <Button variant="quiet" onPress={() => setTab("reviews")}>
-              Open assessments externally
-            </Button>
-          </Inline>
-        </>
+        <Inline>
+          <Button variant="quiet" onPress={() => setTab("evidence")}>
+            Open submission externally
+          </Button>
+          <Button variant="quiet" onPress={() => setTab("reviews")}>
+            Open assessments externally
+          </Button>
+        </Inline>
       }
     >
       <ApplicationPreview {...props} tab={tab} onTabChange={setTab} />

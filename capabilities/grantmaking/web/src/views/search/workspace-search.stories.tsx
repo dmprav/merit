@@ -69,9 +69,10 @@ const Preview = ({ read }: { read: Read }) => {
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
         <StoryControlsFrame
+          label="search"
           controls={
-            <Button variant="secondary" onPress={() => setIsOpen(true)}>
-              Search
+            <Button variant="quiet" onPress={() => setIsOpen(true)}>
+              Open search
             </Button>
           }
         >

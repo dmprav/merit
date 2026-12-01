@@ -96,7 +96,7 @@ export const InWorkspace: Story = {
   parameters: { layout: "fullscreen" },
   decorators: [
     (Story) => (
-      <StoryControlsFrame controls={<Story />}>
+      <StoryControlsFrame label="toasts" controls={<Story />}>
         <ApplicationShell
           brand="Merit"
           contextLabel="Alder Foundation"

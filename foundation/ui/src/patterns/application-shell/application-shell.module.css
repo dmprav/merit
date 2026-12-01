@@ -802,12 +802,14 @@ button.accountTrigger,
   }
 }
 
-/* Previews place synthetic controls above and outside the product frame. */
+/*
+ * Previews place synthetic controls above and outside the product frame. The product keeps the
+ * shell's own sizing: on desktop it fills the space below the controls, and on compact screens the
+ * document grows and scrolls as it does in the product.
+ */
 .storyFrame {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
-  overflow: hidden;
 }
 
 .storyControls {
@@ -818,6 +820,19 @@ button.accountTrigger,
 
 .storyProduct {
   flex: 1;
-  min-height: 0;
-  overflow: hidden;
+  min-width: 0;
+}
+
+@media (min-width: 901px) and (min-height: 600px) {
+  .storyFrame {
+    height: 100dvh;
+  }
+
+  .storyProduct {
+    min-height: 0;
+  }
+
+  .storyProduct > :first-child {
+    height: 100%;
+  }
 }

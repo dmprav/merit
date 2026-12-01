@@ -77,7 +77,7 @@ that behavior in a component test.
 
 Keep synthetic navigation and test controls outside the product frame, in the
 `StoryControlsFrame` from `@merit/ui/application-shell`, which names that
-region Story controls above the product. Mark
+region Story controls and heads it with the control's purpose above the product. Mark
 fixtures that exercise unusual data. Match the real placement of an editor, or
 show a bounded standalone form when its surrounding screen adds little.
 
