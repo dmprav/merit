@@ -39,17 +39,22 @@ const conflict = () => {
 const commands = (deps: TurnDependencies, args: Address) => {
   const access = conversationAccess(deps, ...args);
 
-  const update = async (operation: (row: Stored) => Parameters<typeof access.locked>[1]) => {
+  const update = async (operation: LockedUpdate) => {
     const row = await access.read();
     if (!row) {
       return null;
     }
-    const result = await access.locked(row, operation(row));
+    const result = await access.locked("latest", (state, tools, prepare, current) => {
+      if (current.revision !== row.revision) {
+        return conflict();
+      }
+      return operation(state, tools, prepare, current);
+    });
     return result ? view(result) : null;
   };
 
   const decide = (previewId: string, approved: boolean) =>
-    update((row) => (state) => {
+    update((state, _tools, _prepare, row) => {
       const group = state.groups.find((item) => item.id === previewId);
       if (
         row.status !== "awaiting_approval" ||
@@ -80,7 +85,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
     });
 
   const retry = (previewId: string, actionId: string) =>
-    update((row) => async (state, tools) => {
+    update(async (state, tools, _prepare, row) => {
       const group = state.groups.find((item) => item.id === previewId);
       const action = group?.actions.find((item) => item.id === actionId);
       if (pending(row.status) || !action || action.status !== "failed") {
@@ -195,7 +200,7 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
       id: string,
       input: { message: string; page?: string },
     ) =>
-      commands(deps, [actor, workspace, id]).update((row) => (state) => {
+      commands(deps, [actor, workspace, id]).update((state, _tools, _prepare, row) => {
         if (pending(row.status) || !input.message.trim()) {
           return conflict();
         }

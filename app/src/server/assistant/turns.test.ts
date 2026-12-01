@@ -189,6 +189,44 @@ it.each(["stop", "remove"] as const)(
   },
 );
 
+it.each(["changed", "deleted", "unavailable", "revoked", "consent withdrawn"] as const)(
+  "reports an approval revision conflict only for a still-authorized conversation (%s)",
+  async (race) => {
+    const ctx = await fixture();
+    ctx.model.mockResolvedValueOnce(calls("invite", "reviewer"));
+    await ctx.run();
+    const group = (await ctx.open())?.groups[0];
+    assert.isDefined(group);
+    const lock = ctx.store.runLocked;
+    vi.spyOn(ctx.store, "runLocked").mockImplementationOnce(async (...args) => {
+      const row = await ctx.store.read(...address);
+      assert.isNotNull(row);
+      if (race === "deleted") {
+        await ctx.store.remove(...address);
+      } else {
+        await ctx.store.save(...address, row.revision, {
+          state: row.state,
+          status: race === "unavailable" ? "unavailable" : row.status,
+        });
+        if (race === "revoked") {
+          ctx.catalog.permits.mockResolvedValue(false);
+        }
+        if (race === "consent withdrawn") {
+          vi.mocked(ctx.store.getConsent).mockResolvedValue(false);
+        }
+      }
+      return lock(...args);
+    });
+    const decided = ctx.turns.approve(...address, { previewId: group.id });
+    if (race === "changed") {
+      await expect(decided).rejects.toBeInstanceOf(AssistantTurnConflict);
+    } else {
+      expect(await decided).toBeNull();
+    }
+    expect(ctx.catalog.execute).not.toHaveBeenCalled();
+  },
+);
+
 it("follows evidence across reads, repairs invalid citations and retains the versions behind the answer", async () => {
   const ctx = await fixture();
   const report = vi.fn();
