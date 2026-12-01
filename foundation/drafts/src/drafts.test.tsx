@@ -597,6 +597,40 @@ it("keeps a field edited after a failed discard when another tab changed the dra
   expect(first.result.current.drafts.member).toEqual(expected);
 });
 
+it("keeps another tab's field when the editor reopened on a newer baseline after a failed discard", async () => {
+  const first = await editedNotes();
+  const second = mountNotes();
+  await waitFor(() => expect(second.result.current.drafts.member?.value.role).toBe("reviewer"));
+
+  const reopened = { ...noteSeed, baseline: 2 };
+  await whileUnavailable(first, [
+    () => first.result.current.update(() => ({ member: undefined })),
+    () => first.result.current.update(() => ({ member: reopened })),
+    () =>
+      first.result.current.update(() => ({
+        member: { ...reopened, value: { ...reopened.value, administration: "admin" } },
+      })),
+  ]);
+
+  act(() =>
+    second.result.current.update((current) => ({
+      member: { ...current.member!, value: { ...current.member!.value, role: "lead" } },
+    })),
+  );
+  await waitFor(() => expect(second.result.current.status).toBe("saved"));
+
+  act(() =>
+    first.result.current.update(() => ({
+      member: { ...reopened, value: { ...reopened.value, administration: "admin", note: "B" } },
+    })),
+  );
+  await waitFor(() => expect(first.result.current.status).toBe("saved"));
+
+  expect(await storedMember()).toMatchObject({
+    value: { role: "lead", administration: "admin", note: "B" },
+  });
+});
+
 it("stores only the fields changed after a discard when every retry of the discard fails", async () => {
   const editor = await editedNotes();
   await whileUnavailable(editor, [

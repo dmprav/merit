@@ -351,15 +351,13 @@ export class DraftStore<T> {
     if (result.status !== "saved") {
       return;
     }
-    for (const { key, previous } of clears) {
+    for (const { key } of clears) {
       const pending = edits.get(key);
-      if (!result.tokens.has(key)) {
-        // Storage skipped the discard because another tab changed the record. The field
-        // edits typed since then still have to merge into whatever is stored now.
-        this.failedEdits.set(key, { previous, editedFields: pending?.editedFields ?? new Set() });
-      } else if (pending) {
-        // The discard committed, but edits typed after it have not been written yet. Keep
-        // their delta until a write that includes it succeeds.
+      if (pending) {
+        // Edits typed after the discard have not been written yet. Whether the discard
+        // committed or storage skipped it because another tab changed the record, they keep
+        // their delta and the baseline the editor reopened on until a write that includes
+        // them succeeds. The discarded copy's baseline belongs to the discard alone.
         this.failedEdits.set(key, pending);
       }
     }
