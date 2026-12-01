@@ -387,7 +387,8 @@ Each organization is a tenant. Workspace access requires current membership, an
 active account, and an available workspace, including for direct URLs, server
 functions, and historical reads. Expired demos deny access. Demo visitors
 have program-manager access without team administration; demo invitations are
-rejected. Operator authority alone grants no workspace membership.
+rejected. Operator authority alone grants no workspace membership. The operator
+directory and provisioning commands reach standard organizations only.
 
 Reviewer access requires both a current reviewer or program-manager membership
 and an authorized assignment. Organizations owns membership and workspace

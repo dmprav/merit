@@ -38,6 +38,10 @@ export const organizations = pgTable(
       "organizations_slug_check",
       sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(${table.slug}) <= 80 AND ${table.slug} NOT IN ('sign-in', 'organizations')`,
     ),
+    // The operator directory lists standard organizations by name. Demo rows stay out of that scan.
+    index("organizations_standard_name_idx")
+      .on(table.name, table.id)
+      .where(sql`${table.kind} = 'standard'`),
   ],
 );
 
