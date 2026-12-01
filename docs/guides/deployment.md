@@ -230,10 +230,12 @@ psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f
 ```
 
 Re-applying the runtime grant file revokes `UPDATE` on `app_users.id` and
-`memberships.user_id`, and revokes the worker functions, from that role. A login
-that received an earlier revision of the file must have this file applied again.
-The web process reads `DATABASE_URL` only. `WORKER_DATABASE_URL` is the worker
-container's login.
+`memberships.user_id`, and revokes the worker functions, from that role. Apply
+it to `merit_app` on a new database. The previous application called those
+functions from the web process and locked memberships while accepting an
+invitation, so it cannot share this schema through a rollback window. The first
+deployment uses an empty database, as described above. The web process reads
+`DATABASE_URL` only. `WORKER_DATABASE_URL` is the worker container's login.
 
 New application pool connections verify that row security applies to every public
 table except the global identity, access-request and rate-limit tables. The local

@@ -408,4 +408,18 @@ CREATE POLICY invitation_token_accept ON organization_invitations FOR UPDATE USI
 ) WITH CHECK (
   (SELECT merit_scope()->>'kind') = 'invitation'
   AND token_hash = (SELECT merit_scope()->>'tokenHash')
+  AND expires_at > statement_timestamp()
+);
+--> statement-breakpoint
+-- Permissive checks are combined across policies, so acceptance keeps its own live-token
+-- check. A finished send records its outcome after the token expires and cannot accept it.
+CREATE POLICY invitation_token_delivery ON organization_invitations FOR UPDATE USING (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND token_hash = (SELECT merit_scope()->>'tokenHash')
+  AND revoked_at IS NULL
+  AND accepted_at IS NULL
+) WITH CHECK (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND token_hash = (SELECT merit_scope()->>'tokenHash')
+  AND accepted_at IS NULL
 );

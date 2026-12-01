@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { assert, describe, expect } from "vite-plus/test";
 
+import { sha256Hex } from "@merit/crypto";
 import { withDatabase } from "@merit/db";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
 
@@ -557,6 +558,49 @@ describe("organization provisioning", () => {
       (await database.client.query<{ user_id: string }>("SELECT user_id FROM memberships")).rows,
     ).toEqual([]);
     expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
+  });
+
+  it("records delivery after the token expires and does not accept it", async ({
+    database,
+    runtimeUrl,
+    provisioning: { create },
+  }) => {
+    const { token } = await create();
+    const hash = await sha256Hex(token);
+    await database.client.query(
+      "UPDATE organization_invitations SET expires_at = now() - interval '1 second'",
+    );
+    const scope = JSON.stringify({ kind: "invitation", tokenHash: hash });
+    const delivery = await withDatabase(runtimeUrl, (db) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('merit.scope', ${scope}, true)`);
+        return tx.execute(
+          sql`update organization_invitations set delivery = 'failed' where token_hash = ${hash}`,
+        );
+      }),
+    );
+    expect(delivery.rowCount).toBe(1);
+
+    const accepted = await withDatabase(runtimeUrl, (db) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('merit.scope', ${scope}, true)`);
+        return tx.execute(
+          sql`update organization_invitations set accepted_at = now(), accepted_by = 'recipient' where token_hash = ${hash}`,
+        );
+      }),
+    ).then(
+      (result) => result.rowCount,
+      () => 0,
+    );
+
+    expect(accepted).toBe(0);
+    expect(
+      (
+        await database.client.query<{ delivery: string; accepted_at: Date | null }>(
+          "SELECT delivery, accepted_at FROM organization_invitations",
+        )
+      ).rows,
+    ).toEqual([{ delivery: "failed", accepted_at: null }]);
   });
 
   it("replaces an expired invitation with a link the recipient can accept", async ({

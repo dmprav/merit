@@ -195,7 +195,11 @@ export const acceptInvitation = (
       return fail("membership_conflict");
     }
 
-    await persistence.recordInvitationAcceptance(tx, invitation, actor, name);
+    const recorded = await persistence.recordInvitationAcceptance(tx, invitation, actor, name);
+    if (!recorded) {
+      const current = (await findInvitation(tx, hash))?.invitation;
+      fail(current ? (invitationProblem(current, emails, new Date()) ?? "expired") : "not_found");
+    }
     return { ...organization, canWorkOnGrants, canViewTeam };
   };
 

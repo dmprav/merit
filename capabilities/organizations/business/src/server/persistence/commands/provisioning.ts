@@ -115,10 +115,14 @@ export const recordInvitationAcceptance = async (
     administration: invitation.administration,
     email: invitation.email,
   });
-  await tx
+  const accepted = await tx
     .update(invitations)
     .set({ acceptedAt: new Date(), acceptedBy: userId })
     .where(eq(invitations.id, invitation.id));
+  // The live-token check is the statement clock, so it can move after the membership insert.
+  if (accepted.rowCount !== 1) {
+    return false;
+  }
   await recordOrganizationEvent(tx, {
     organizationId: invitation.organizationId,
     actor,
@@ -131,4 +135,5 @@ export const recordInvitationAcceptance = async (
       administration: invitation.administration,
     },
   });
+  return true;
 };
