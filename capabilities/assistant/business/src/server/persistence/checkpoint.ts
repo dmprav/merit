@@ -1,0 +1,118 @@
+import { eq, getTableColumns, sql } from "drizzle-orm";
+import { z } from "zod";
+
+import type { Transaction } from "@merit/db";
+
+import { conversationState, stopActions, type ConversationState } from "../../domain/state";
+import {
+  assistantActions,
+  assistantConversations,
+  assistantDependencies,
+} from "./assistant-schema";
+
+type Row = typeof assistantConversations.$inferSelect;
+
+// Only this codec knows the transcript representation. PostgreSQL owns access dependencies,
+// the current model claim, and the action facts needed to discover recoverable work.
+const checkpointHeader = z.object({ version: z.literal(1), groupIds: z.array(z.string()) });
+
+export const checkpointColumns = (state: ConversationState) => {
+  const { groups, dependencies: _dependencies, modelAttempt, ...transcript } = state;
+  return {
+    state: { ...transcript, version: 1 as const, groupIds: groups.map((group) => group.id) },
+    modelAttemptId: modelAttempt?.id ?? null,
+    modelAttemptUntil: modelAttempt?.until ?? null,
+    modelAttemptSent: modelAttempt?.sent ?? null,
+    stoppedByConsent: false,
+  };
+};
+
+export const storedConversation = (row: Row, workspaceSlug: string, state: ConversationState) => ({
+  id: row.id,
+  workspaceSlug,
+  revision: row.revision,
+  status: row.status,
+  state,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+export type StoredConversation = ReturnType<typeof storedConversation>;
+
+type Dependency = Omit<typeof assistantDependencies.$inferSelect, "conversationId" | "position">;
+
+type ActionRow = Omit<typeof assistantActions.$inferSelect, "conversationId">;
+
+const decode = (row: Row, dependencies: Dependency[], actions: ActionRow[]) => {
+  const { groupIds } = checkpointHeader.parse(row.state);
+  const groups = groupIds.map((id): { id: string; actions: unknown[] } => ({ id, actions: [] }));
+  for (const action of actions) {
+    const group = groups[action.groupPosition];
+    if (!group || action.position !== group.actions.length) {
+      throw new Error("Invalid assistant action order.");
+    }
+    group.actions.push({
+      ...action.details,
+      status: action.status,
+      delivery: action.delivery ?? undefined,
+      deliveryAttempt: action.deliveryAttempt ?? undefined,
+    });
+  }
+  const state = conversationState.parse({
+    ...row.state,
+    groups,
+    dependencies: dependencies.map(({ kind, assignmentId, evidence, active }) =>
+      kind === "assignment"
+        ? { kind, assignmentId, evidence, ...(active && { active }) }
+        : { kind },
+    ),
+    modelAttempt:
+      row.modelAttemptId === null
+        ? undefined
+        : {
+            id: row.modelAttemptId,
+            until: row.modelAttemptUntil,
+            sent: row.modelAttemptSent ?? undefined,
+          },
+  });
+  // An administrator can stop a private conversation without reading the transcript. Apply
+  // the same transition as an owner's Stop until the owner's next checkpoint materializes it.
+  if (row.stoppedByConsent) {
+    stopActions(state);
+  }
+  return state;
+};
+
+// A single statement also binds all children to the parent revision inside a borrowed
+// READ COMMITTED transaction. Child policies use the same parent RLS as the outer SELECT.
+export const checkpointSelection = {
+  ...getTableColumns(assistantConversations),
+  dependencies: sql<Dependency[]>`COALESCE((SELECT jsonb_agg(jsonb_build_object(
+    'kind', ${assistantDependencies.kind}, 'assignmentId', ${assistantDependencies.assignmentId},
+    'evidence', ${assistantDependencies.evidence}, 'active', ${assistantDependencies.active})
+    ORDER BY ${assistantDependencies.position})
+    FROM ${assistantDependencies} WHERE ${assistantDependencies.conversationId} = ${assistantConversations.id}), '[]'::jsonb)`,
+  actions: sql<ActionRow[]>`COALESCE((SELECT jsonb_agg(jsonb_build_object(
+    'groupPosition', ${assistantActions.groupPosition}, 'position', ${assistantActions.position},
+    'status', ${assistantActions.status}, 'details', ${assistantActions.details},
+    'delivery', ${assistantActions.delivery}, 'deliveryAttempt', ${assistantActions.deliveryAttempt})
+    ORDER BY ${assistantActions.groupPosition}, ${assistantActions.position})
+    FROM ${assistantActions} WHERE ${assistantActions.conversationId} = ${assistantConversations.id}), '[]'::jsonb)`,
+};
+
+export const decodeCheckpoint = (
+  row: Row & { dependencies: Dependency[]; actions: ActionRow[] },
+  slug: string,
+) => storedConversation(row, slug, decode(row, row.dependencies, row.actions));
+
+// The caller has locked the parent. Every writer takes that lock before changing the children.
+export const readCheckpoint = async (tx: Transaction, row: Row, slug: string) => {
+  const [checkpoint] = await tx
+    .select(checkpointSelection)
+    .from(assistantConversations)
+    .where(eq(assistantConversations.id, row.id));
+  if (!checkpoint) {
+    throw new Error("Missing locked conversation.");
+  }
+  return decodeCheckpoint(checkpoint, slug);
+};

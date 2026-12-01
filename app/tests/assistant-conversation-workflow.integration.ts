@@ -817,7 +817,7 @@ it(
     await s.restartWorker(async () => {
       // The abandoned model attempt holds a two-minute lease; let it lapse as time would.
       await database.client.query(
-        "update assistant_conversations set state = jsonb_set(state, '{modelAttempt,until}', '0') where id = $1",
+        "update assistant_conversations set model_attempt_until = 0 where id = $1",
         [id],
       );
     });

@@ -78,3 +78,6 @@ export const readAssistantConsent = async (db: Database, organizationId: string)
     .where(eq(assistantConsents.organizationId, organizationId));
   return !!consent;
 };
+
+export const workspaceHasAiConsent = (organizationId: SQLWrapper) =>
+  sql`EXISTS (SELECT 1 FROM ${assistantConsents} WHERE ${assistantConsents.organizationId} = ${organizationId})`;

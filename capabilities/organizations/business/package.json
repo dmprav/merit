@@ -14,7 +14,7 @@
     "./testing": "./tests/seed-workspace.ts",
     "./testing/workspace": "./tests/workspace-test.ts",
     "./api": "./src/api/index.ts",
-    "./server/assistant": "./src/server/assistant.ts",
+    "./server/ai-consent": "./src/server/ai-consent.ts",
     "./server/workflow": "./src/server/organization-invitation.workflow.ts",
     "./server/testing": "./src/server/testing.ts",
     "./server/demo": "./src/server/demo.ts",

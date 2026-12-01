@@ -1,28 +1,18 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
+import { authorizedWorkspaces, workspaceHasAiConsent } from "@merit/organizations/scope";
+import { readAssistantOwner, type AssistantOwner } from "@merit/organizations/server/ai-consent";
 
-import { readAssistantOwner, type AssistantOwner } from "./assistant-access";
-import { assistantConsents, assistantConversations as conversations } from "./assistant-schema";
-import { authorizedWorkspaces } from "./scope";
+import type { ConversationState } from "../../domain/state";
+import { assistantConversations as conversations } from "./assistant-schema";
+import { checkpointSelection, decodeCheckpoint, type StoredConversation } from "./checkpoint";
 
 type Row = typeof conversations.$inferSelect;
 
 type AssistantStatus = Row["status"];
 
-export type AssistantCheckpoint = { state: unknown; status: AssistantStatus };
-
-export const storedConversation = (row: Row, workspaceSlug: string) => ({
-  id: row.id,
-  workspaceSlug,
-  revision: row.revision,
-  status: row.status,
-  state: row.state,
-  createdAt: row.createdAt.toISOString(),
-  updatedAt: row.updatedAt.toISOString(),
-});
-
-type StoredConversation = ReturnType<typeof storedConversation>;
+export type AssistantCheckpoint = { state: ConversationState; status: AssistantStatus };
 
 export const ownedConversation = (
   userId: string,
@@ -34,25 +24,31 @@ export const ownedConversation = (
     eq(conversations.membershipId, membership.membershipId),
   );
 
-export const readConversations = async (tx: Transaction, owner: AssistantOwner, id?: string) => {
+export const readConversation = async (tx: Transaction, owner: AssistantOwner, id: string) => {
+  const member = await readAssistantOwner(tx, owner);
+  if (!member) {
+    return null;
+  }
+  const [row] = await tx
+    .select(checkpointSelection)
+    .from(conversations)
+    .where(and(ownedConversation(owner.userId, member), eq(conversations.id, id)));
+  return row ? decodeCheckpoint(row, owner.slug) : null;
+};
+
+export const listConversations = async (tx: Transaction, owner: AssistantOwner) => {
   const member = await readAssistantOwner(tx, owner);
   if (!member) {
     return [];
   }
-  const rows = await tx
-    .select()
+  return tx
+    .select({ id: conversations.id, status: conversations.status })
     .from(conversations)
-    .where(
-      and(
-        ownedConversation(owner.userId, member),
-        id === undefined ? undefined : eq(conversations.id, id),
-      ),
-    )
+    .where(ownedConversation(owner.userId, member))
     .orderBy(desc(conversations.updatedAt), desc(conversations.id));
-  return rows.map((row) => storedConversation(row, owner.slug));
 };
 
-/** Revision and status for a watch poll. The checkpoint stays on `readConversations`. */
+/** Revision and status for a watch poll. The checkpoint stays on `readConversation`. */
 export const readConversationHead = async (tx: Transaction, owner: AssistantOwner, id: string) => {
   const member = await readAssistantOwner(tx, owner);
   if (!member) {
@@ -77,14 +73,15 @@ export const hasCurrentModelAttempt = async (
     .select({ id: conversations.id })
     .from(conversations)
     .innerJoin(workspace, eq(workspace.id, conversations.organizationId))
-    .innerJoin(assistantConsents, eq(assistantConsents.organizationId, workspace.id))
+
     .where(
       and(
         eq(conversations.id, id),
         eq(conversations.userId, owner.userId),
         eq(conversations.membershipId, workspace.membershipId),
         eq(conversations.status, "running"),
-        sql`${conversations.state} #>> '{modelAttempt,id}' = ${attemptId}`,
+        eq(conversations.modelAttemptId, attemptId),
+        workspaceHasAiConsent(workspace.id),
       ),
     );
   return !!match;

@@ -1,0 +1,152 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+import { appUsers } from "@merit/auth/schema";
+import {
+  enumCheck,
+  nonNegativeCheck,
+  optimisticRevision,
+  publicId,
+  recordedAt,
+} from "@merit/db/schema";
+import { organizations } from "@merit/organizations/schema";
+
+import type { Action, ConversationState } from "../../domain/state";
+
+const assistantStatuses = [
+  "idle",
+  "running",
+  "awaiting_approval",
+  "completed",
+  "stopped",
+  "failed",
+  "unavailable",
+] as const;
+
+export const assistantConversations = pgTable(
+  "assistant_conversations",
+  {
+    id: publicId(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => appUsers.id),
+    // Historical membership identity survives removal so rejoining cannot expose this chat.
+    membershipId: uuid("membership_id").notNull(),
+    revision: optimisticRevision(),
+    status: text({ enum: assistantStatuses }).notNull(),
+    state: jsonb()
+      .$type<
+        Omit<ConversationState, "groups" | "dependencies" | "modelAttempt"> & {
+          version: 1;
+          groupIds: string[];
+        }
+      >()
+      .notNull(),
+    stoppedByConsent: boolean("stopped_by_consent").notNull().default(false),
+    modelAttemptId: text("model_attempt_id"),
+    modelAttemptUntil: bigint("model_attempt_until", { mode: "number" }),
+    modelAttemptSent: integer("model_attempt_sent"),
+    createdAt: recordedAt("created_at"),
+    updatedAt: recordedAt("updated_at"),
+  },
+  (table) => [
+    nonNegativeCheck("assistant_conversations_revision_check", table.revision),
+    nonNegativeCheck("assistant_conversations_model_sent_check", table.modelAttemptSent),
+    enumCheck("assistant_conversations_status_check", table.status, assistantStatuses),
+    check("assistant_conversations_state_check", sql`jsonb_typeof(${table.state}) = 'object'`),
+    check(
+      "assistant_conversations_claim_check",
+      sql`(${table.modelAttemptId} IS NULL) = (${table.modelAttemptUntil} IS NULL) AND (${table.modelAttemptId} IS NOT NULL OR ${table.modelAttemptSent} IS NULL)`,
+    ),
+    check(
+      "assistant_conversations_stop_check",
+      sql`NOT ${table.stoppedByConsent} OR ${table.status} IN ('stopped','unavailable')`,
+    ),
+    index("assistant_conversations_owner_idx").on(
+      table.organizationId,
+      table.userId,
+      table.updatedAt,
+    ),
+    index("assistant_conversations_user_idx").on(table.userId),
+    index("assistant_conversations_running_idx")
+      .on(table.id)
+      .where(sql`${table.status} = 'running'`),
+  ],
+);
+
+const conversationId = () =>
+  text("conversation_id")
+    .notNull()
+    .references(() => assistantConversations.id, { onDelete: "cascade" });
+
+const dependencyKinds = ["membership", "grants", "reviewer", "team", "assignment"] as const;
+
+export const assistantDependencies = pgTable(
+  "assistant_dependencies",
+  {
+    conversationId: conversationId(),
+    position: integer().notNull(),
+    kind: text({ enum: dependencyKinds }).notNull(),
+    // Historical access must survive deletion or reinstatement of the assignment.
+    assignmentId: uuid("assignment_id"),
+    evidence: boolean(),
+    active: boolean(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.position] }),
+    nonNegativeCheck("assistant_dependencies_position_check", table.position),
+    enumCheck("assistant_dependencies_kind_check", table.kind, dependencyKinds),
+    check(
+      "assistant_dependencies_assignment_check",
+      sql`(${table.kind} = 'assignment') = (${table.assignmentId} IS NOT NULL) AND (${table.kind} = 'assignment') = (${table.evidence} IS NOT NULL) AND (${table.active} IS NULL OR (${table.kind} = 'assignment' AND ${table.active}))`,
+    ),
+    index("assistant_dependencies_assignment_idx")
+      .on(table.assignmentId)
+      .where(sql`${table.assignmentId} IS NOT NULL`),
+  ],
+);
+
+const actionStatuses = [
+  "waiting",
+  "approved",
+  "delivering",
+  "reviewing",
+  "succeeded",
+  "failed",
+  "stale",
+  "declined",
+  "stopped",
+] as const satisfies readonly Action["status"][];
+
+export const assistantActions = pgTable(
+  "assistant_actions",
+  {
+    conversationId: conversationId(),
+    groupPosition: integer("group_position").notNull(),
+    position: integer().notNull(),
+    status: text({ enum: actionStatuses }).notNull(),
+    details: jsonb().$type<Omit<Action, "status" | "delivery" | "deliveryAttempt">>().notNull(),
+    delivery: jsonb().$type<NonNullable<Action["delivery"]>>(),
+    deliveryAttempt: jsonb("delivery_attempt").$type<NonNullable<Action["deliveryAttempt"]>>(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.groupPosition, table.position] }),
+    nonNegativeCheck("assistant_actions_group_position_check", table.groupPosition),
+    nonNegativeCheck("assistant_actions_position_check", table.position),
+    enumCheck("assistant_actions_status_check", table.status, actionStatuses),
+  ],
+);

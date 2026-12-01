@@ -2,30 +2,28 @@ import { sql } from "drizzle-orm";
 
 import type { Actor } from "@merit/auth";
 import type { DatabaseRunner, Transaction } from "@merit/db";
-
 import {
+  setWorkspaceAiConsent,
   hasAssistantConsent,
   readAssistantOwner,
   type AssistantOwner,
-} from "./persistence/assistant-access";
+} from "@merit/organizations/server/ai-consent";
+import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions";
+
+import { initialState } from "../../../domain/state";
 import {
   hasCurrentModelAttempt,
   readConversationHead,
-  readConversations,
+  listConversations,
+  readConversation,
   type AssistantCheckpoint,
   type CheckpointOperation,
-} from "./persistence/assistant-conversations";
-import {
-  changeAssistantConsent,
-  createConversation,
-  deleteConversation,
-  updateConversation,
-} from "./persistence/commands/assistant";
-import { readWorkspace, writeWorkspace } from "./persistence/tenant";
+} from "../assistant-conversations";
+import { createConversation, deleteConversation, updateConversation } from "./assistant";
 
-export { AssistantStoreError } from "./persistence/assistant-access";
-export { AssistantConversationBusy } from "./persistence/provider-admission";
-export type { AssistantCheckpoint } from "./persistence/assistant-conversations";
+export { AssistantStoreError } from "@merit/organizations/server/ai-consent";
+export { AssistantConversationBusy } from "@merit/organizations/provider-admission";
+export type { AssistantCheckpoint } from "../assistant-conversations";
 
 export const createAssistantStore = (database: DatabaseRunner) => {
   const scoped = <T>(
@@ -49,24 +47,17 @@ export const createAssistantStore = (database: DatabaseRunner) => {
         hasCurrentModelAttempt(tx, owner, id, attemptId),
       ),
     setConsent: (actor: Actor, slug: string, enabled: boolean) =>
-      scoped(writeWorkspace, actor, slug, (tx, owner) =>
-        changeAssistantConsent(tx, owner, enabled),
-      ),
+      setWorkspaceAiConsent(database, actor, slug, enabled),
     create: (
       actor: Actor,
       slug: string,
-      initial: AssistantCheckpoint = { status: "idle", state: {} },
+      initial: AssistantCheckpoint = { status: "idle", state: initialState() },
     ) => scoped(writeWorkspace, actor, slug, (tx, owner) => createConversation(tx, owner, initial)),
     read: (actor: Actor, slug: string, id: string) =>
-      scoped(
-        readWorkspace,
-        actor,
-        slug,
-        async (tx, owner) => (await readConversations(tx, owner, id))[0] ?? null,
-      ),
+      scoped(readWorkspace, actor, slug, (tx, owner) => readConversation(tx, owner, id)),
     head: (actor: Actor, slug: string, id: string) =>
       scoped(readWorkspace, actor, slug, (tx, owner) => readConversationHead(tx, owner, id)),
-    list: (actor: Actor, slug: string) => scoped(readWorkspace, actor, slug, readConversations),
+    list: (actor: Actor, slug: string) => scoped(readWorkspace, actor, slug, listConversations),
     save: (actor: Actor, slug: string, id: string, revision: number, change: AssistantCheckpoint) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
         updateConversation(tx, owner, id, revision, change),
