@@ -26,12 +26,17 @@ if [[ -n "$prior" ]] && [[ -n "$(git log --format=%ae "HEAD..$prior" | grep -Fvx
   exit 1
 fi
 
+# A failed publication must never leave a partial update marked ready.
+if [[ -n "$pr" && ( "$AUDIT_STATUS" == blocked || ! -s "$output/dependencies.patch" ) ]]; then
+  is_draft=$(gh pr view "$pr" --json isDraft --jq .isDraft)
+  if [[ "$is_draft" != true ]]; then
+    gh pr ready "$pr" --undo
+  fi
+fi
+
 if [[ ! -s "$output/dependencies.patch" ]]; then
   if [[ -n "$pr" ]]; then
     gh pr edit "$pr" --body-file "$body"
-    if [[ "$(gh pr view "$pr" --json isDraft --jq .isDraft)" == false ]]; then
-      gh pr ready "$pr" --undo
-    fi
   fi
   echo 'The audit found advisories but produced no dependency changes. See the audit summary.' >&2
   exit 1
@@ -106,11 +111,9 @@ else
 fi
 
 if [[ "$AUDIT_STATUS" == blocked ]]; then
-  if [[ "$(gh pr view "$pr" --json isDraft --jq .isDraft)" == false ]]; then
-    gh pr ready "$pr" --undo
-  fi
   exit 1
 fi
-if [[ "$(gh pr view "$pr" --json isDraft --jq .isDraft)" == true ]]; then
+is_draft=$(gh pr view "$pr" --json isDraft --jq .isDraft)
+if [[ "$is_draft" == true ]]; then
   gh pr ready "$pr"
 fi

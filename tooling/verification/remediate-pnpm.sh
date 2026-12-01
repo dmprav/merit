@@ -16,7 +16,8 @@ audit() {
   fi
 }
 list_findings() {
-  jq -r '.advisories[] | "- `\(.module_name)` (\(.severity), \(.github_advisory_id)). Patched range: `\(.patched_versions)`."' "$1" | LC_ALL=C sort
+  jq -r '.advisories[] | "- `\(.module_name)` (\(.severity), \(.github_advisory_id)). " +
+    (if .patched_versions then "Patched range: `\(.patched_versions)`." else "No patched release listed." end)' "$1" | LC_ALL=C sort
 }
 
 audit "$output/before.json"
@@ -42,7 +43,7 @@ audit "$output/after.json"
 vp_pin=$(pnpm config get catalog --json | jq -r '.["vite-plus"]')
 target=$(jq -r --arg pin "$vp_pin" '
   [.advisories[] | select(.module_name == "vite-plus" and any(.findings[]; .version == $pin)) | .patched_versions]
-  | if length > 0 and all(.[]; test("^>=[0-9]+\\.[0-9]+\\.[0-9]+$")) then
+  | if length > 0 and all(.[]; type == "string" and test("^>=[0-9]+\\.[0-9]+\\.[0-9]+$")) then
       map(ltrimstr(">=")) | max_by(split(".") | map(tonumber))
     else empty end' "$output/after.json")
 status=fixed

@@ -24,6 +24,14 @@ case "$*" in
     if [[ "$SCENARIO" == "registry error" ]]; then echo '{"error":"registry unavailable"}'; exit 1; fi
     if [[ "$SCENARIO" == clean || ( "$SCENARIO" == resolved && -f tried ) ]]; then
       echo '{"advisories":{},"metadata":{"vulnerabilities":{}}}'
+    elif [[ "$SCENARIO" == partial ]]; then
+      jq -n --argjson fixed "$(test -f tried && echo true || echo false)" '{
+        advisories: ({
+          vp: {module_name: "vite-plus", findings: [{version: "1.5.1"}], patched_versions: null}
+        } + (if $fixed then {} else {other: {module_name: "transitive", patched_versions: ">=1.0.1"}} end)),
+        metadata: {vulnerabilities: {high: (if $fixed then 1 else 2 end)}}
+      }'
+      exit 1
     else
       echo '{"advisories":{"1":{"module_name":"transitive","severity":"high","github_advisory_id":"GHSA-example","patched_versions":">=1.0.1"}},"metadata":{"vulnerabilities":{"high":1}}}'
       exit 1
@@ -51,6 +59,14 @@ esac
     } else {
       expect(readFileSync(statusPath, "utf8").trim()).toBe(expectedStatus);
       expect(existsSync(join(dir, "tried"))).toBe(scenario !== "clean");
+      if (scenario === "partial") {
+        const [before, remaining] = readFileSync(join(report, "report.md"), "utf8").split(
+          "Remaining pnpm audit findings:",
+        );
+        expect(before).toContain("transitive");
+        expect(remaining).toContain("vite-plus");
+        expect(remaining).not.toContain("transitive");
+      }
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
