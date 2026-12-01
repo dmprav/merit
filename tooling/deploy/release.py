@@ -14,9 +14,183 @@ import time
 from pathlib import Path
 
 
-NGINX = "nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3"
+# Stable nginxinc line. 1.30.8 has no unprivileged image; this digest is 1.30.6.
+NGINX = (
+    "nginxinc/nginx-unprivileged:1.30.6-alpine"
+    "@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03"
+)
 CONFIG = "/run/merit-config"
 SLOTS = ("blue", "green")
+NETWORK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}")
+IMAGE_REF = re.compile(r"[a-z0-9][a-z0-9_.:@/-]{0,255}")
+SIZE = re.compile(r"[1-9]\d{0,8}[kmgKMG]?")
+ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Each process receives only names it reads. A name absent from both stays out of both.
+SHARED_ENV = frozenset({
+    "APP_ORIGIN",
+    "INVITATION_TOKEN_KEY",
+    "MERIT_AI_MODEL",
+    "MERIT_POSTHOG_TRACING",
+    "MERIT_RECONCILE_SCHEDULE_ID",
+    "MERIT_TASK_QUEUE",
+    "MERIT_TURN_TASK_QUEUE",
+    "OPENAI_API_KEY",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_SERVICE_NAME",
+    "OTEL_TRACE_FILTER",
+    "TEMPORAL_ADDRESS",
+    "TEMPORAL_ALLOW_INSECURE",
+    "TEMPORAL_API_KEY",
+    "TEMPORAL_NAMESPACE",
+    "TEMPORAL_PAYLOAD_KEY",
+    "TEMPORAL_TLS_CA",
+    "TEMPORAL_TLS_CERT",
+    "TEMPORAL_TLS_KEY",
+    "VITE_POSTHOG_HOST",
+    "VITE_POSTHOG_KEY",
+})
+WEB_ENV = SHARED_ENV | frozenset({
+    "DATABASE_URL",
+    "CLERK_ISSUER",
+    "CLERK_PUBLISHABLE_KEY",
+    "CLERK_SECRET_KEY",
+    "FILE_STORAGE_ACCESS_KEY_ID",
+    "FILE_STORAGE_BUCKET",
+    "FILE_STORAGE_ENDPOINT",
+    "FILE_STORAGE_REGION",
+    "FILE_STORAGE_SECRET_ACCESS_KEY",
+    "MERIT_CSP_REPORT_URI",
+    "MERIT_OPERATOR_USER_IDS",
+})
+WORKER_ENV = SHARED_ENV | frozenset({
+    "EMAIL_FROM",
+    "MAILPIT_URL",
+    "MERIT_DEV_PORT",
+    "MERIT_LOCAL_WORKER",
+    "MERIT_RECONCILE_INTERVAL_SECONDS",
+    "RESEND_API_KEY",
+    "WORKER_DATABASE_URL",
+})
+ROLE_ENV = {"web": WEB_ENV, "worker": WORKER_ENV}
+
+
+def require_network(value, label):
+    if not NETWORK_NAME.fullmatch(value):
+        raise ValueError(f"{label} must be a Docker network name")
+    return value
+
+
+def require_image(value):
+    if not IMAGE_REF.fullmatch(value) or ".." in value:
+        raise ValueError("Image reference must be a name, tag, or digest")
+    return value
+
+
+def read_size(name, default):
+    value = os.getenv(name, default)
+    if not SIZE.fullmatch(value):
+        raise ValueError(f"{name} must be a Docker size such as 512m")
+    return value
+
+
+def size_bytes(value):
+    unit = value[-1].lower() if value[-1].isalpha() else ""
+    number = int(value[:-1] if unit else value)
+    return number * {"": 1, "k": 1024, "m": 1024 ** 2, "g": 1024 ** 3}[unit]
+
+
+def read_count(name, default, low, high):
+    raw = os.getenv(name, default)
+    if not re.fullmatch(r"[1-9]\d{0,8}", raw):
+        raise ValueError(f"{name} must be a positive integer")
+    value = int(raw)
+    if not low <= value <= high:
+        raise ValueError(f"{name} must be between {low} and {high}")
+    return value
+
+
+def require_tmp_headroom(memory, tmp):
+    if size_bytes(memory) <= size_bytes(tmp):
+        raise ValueError("Container memory limits must be larger than their /tmp tmpfs")
+
+
+def container_hardening(memory, pids, tmp_size):
+    return [
+        "--cap-drop=ALL",
+        "--security-opt", "no-new-privileges:true",
+        "--read-only",
+        "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={tmp_size}",
+        "--memory", memory,
+        "--memory-swap", memory,
+        "--pids-limit", str(pids),
+    ]
+
+
+def proxy_problems(info, nginx_id, memory, pids, tmp_size):
+    """Return the ways a running proxy differs from the runtime this release starts."""
+    host = info["HostConfig"]
+    config = info["Config"]
+    problems = []
+    if info.get("Image") != nginx_id:
+        problems.append("image")
+    if host.get("ReadonlyRootfs") is not True:
+        problems.append("read-only root")
+    if host.get("CapDrop") != ["ALL"]:
+        problems.append("capabilities")
+    if "no-new-privileges:true" not in (host.get("SecurityOpt") or []):
+        problems.append("new privileges")
+    expected = size_bytes(memory)
+    if host.get("Memory") != expected or host.get("MemorySwap") != expected:
+        problems.append("memory limit")
+    if host.get("PidsLimit") != pids:
+        problems.append("process limit")
+    if (host.get("Tmpfs") or {}).get("/tmp") != f"rw,noexec,nosuid,nodev,size={tmp_size}":
+        problems.append("tmpfs")
+    if config.get("Entrypoint") != ["nginx"]:
+        problems.append("entrypoint")
+    # "0:0" and "root:root" are still root. An empty user is the image default, which is root.
+    if (config.get("User") or "0").split(":", 1)[0] in ("", "0", "root"):
+        problems.append("root user")
+    # --init makes docker-init PID 1, so a later HUP never reaches nginx.
+    if host.get("Init"):
+        problems.append("init")
+    return problems
+
+
+def project_env(text, role):
+    """Keep one role's settings, preserving each accepted line for Docker to parse again."""
+    allowed = ROLE_ENV[role]
+    kept = []
+    dropped = set()
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        body = stripped[7:].lstrip() if stripped.startswith("export ") else stripped
+        if "=" not in body:
+            raise ValueError("Runtime env lines must be KEY=VALUE")
+        key = body.split("=", 1)[0].strip()
+        if not ENV_NAME.fullmatch(key):
+            raise ValueError(f"Invalid runtime env name: {key}")
+        if key in allowed:
+            # Docker's env-file parser rejects a leading "export".
+            kept.append(body)
+        else:
+            dropped.add(key)
+    body = "\n".join(kept)
+    return (body + "\n") if body else "", sorted(dropped)
+
+
+def resolve_image(ref, pull=False):
+    args = ("image", "inspect", "--format", "{{.Id}}", "--", ref)
+    try:
+        return docker(*args)
+    except subprocess.CalledProcessError:
+        if not pull:
+            raise
+    subprocess.check_call(["docker", "pull", ref])
+    return docker(*args)
 
 
 def parse_forwarded_trust(trust, override):
@@ -176,7 +350,10 @@ def docker(*args):
 def validate_env_file(path, forbidden_key):
     # Docker accepts both NAME=value and a bare NAME imported from the invoking environment.
     for line in path.read_text(encoding="utf-8-sig").splitlines():
-        if line.lstrip().partition("=")[0] == forbidden_key:
+        stripped = line.strip()
+        if stripped.startswith("export "):
+            stripped = stripped[7:].lstrip()
+        if stripped.partition("=")[0] == forbidden_key:
             raise ValueError(f"{path} must not contain {forbidden_key}")
 
 
@@ -186,8 +363,19 @@ def deploy(image, web_env_file, worker_env_file):
     name = os.getenv("MERIT_DEPLOY_NAME", "merit")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,48}", name):
         raise ValueError("MERIT_DEPLOY_NAME must be a short lowercase Docker name")
-    network = os.getenv("MERIT_DEPLOY_NETWORK", "merit_default")
-    services = os.getenv("MERIT_DEPLOY_SERVICES_NETWORK", network)
+    image = require_image(image)
+    network = require_network(os.getenv("MERIT_DEPLOY_NETWORK", "merit_default"), "MERIT_DEPLOY_NETWORK")
+    services = require_network(
+        os.getenv("MERIT_DEPLOY_SERVICES_NETWORK", network), "MERIT_DEPLOY_SERVICES_NETWORK"
+    )
+    web_memory = read_size("MERIT_DEPLOY_WEB_MEMORY", "1536m")
+    worker_memory = read_size("MERIT_DEPLOY_WORKER_MEMORY", "1g")
+    proxy_memory = read_size("MERIT_DEPLOY_PROXY_MEMORY", "256m")
+    tmp_size = read_size("MERIT_DEPLOY_TMP_SIZE", "64m")
+    proxy_tmp = read_size("MERIT_DEPLOY_PROXY_TMP_SIZE", "128m")
+    pids = read_count("MERIT_DEPLOY_PIDS_LIMIT", "256", 16, 4096)
+    for memory, tmp in ((web_memory, tmp_size), (worker_memory, tmp_size), (proxy_memory, proxy_tmp)):
+        require_tmp_headroom(memory, tmp)
     proxy_ip = os.getenv("MERIT_DEPLOY_PROXY_IP", "")
     port = int(os.getenv("MERIT_DEPLOY_PORT", "8080"))
     timeout = int(os.getenv("MERIT_DEPLOY_READY_SECONDS", "90"))
@@ -196,8 +384,22 @@ def deploy(image, web_env_file, worker_env_file):
         os.getenv("MERIT_DEPLOY_TRUST_FORWARDED_IP", ""),
         os.getenv("MERIT_DEPLOY_FORWARDED_PEER", ""),
     )
-    if not (1 <= port <= 65535 and timeout > 0 and drain_seconds > 0):
-        raise ValueError("Check the loopback port, readiness and drain timeouts")
+    web_env_file = web_env_file.resolve()
+    worker_env_file = worker_env_file.resolve()
+    if not (
+        1 <= port <= 65535
+        and timeout > 0
+        and drain_seconds > 0
+        and web_env_file.is_file()
+        and worker_env_file.is_file()
+    ):
+        raise ValueError("Check the loopback port, readiness and drain timeouts, and runtime env files")
+    projected = {}
+    for role, source in (("web", web_env_file), ("worker", worker_env_file)):
+        body, dropped = project_env(source.read_text(encoding="utf-8-sig"), role)
+        if dropped:
+            print(f"Leaving {role} without: {', '.join(dropped)}", file=sys.stderr, flush=True)
+        projected[role] = body
     state = Path(os.getenv("MERIT_DEPLOY_STATE", Path.home() / ".local/state" / name)).resolve()
     os.umask(0o022)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -334,7 +536,7 @@ def deploy(image, web_env_file, worker_env_file):
         if not owner:
             lock.write(name)
             lock.flush()
-        pools = json.loads(docker("network", "inspect", "--format", "{{json .IPAM.Config}}", network))
+        pools = json.loads(docker("network", "inspect", "--format", "{{json .IPAM.Config}}", "--", network))
         if not proxy_ip:
             raise ValueError("Set MERIT_DEPLOY_PROXY_IP to a reserved IPv4 address on the release network")
         address = ipaddress.IPv4Address(proxy_ip)
@@ -346,90 +548,136 @@ def deploy(image, web_env_file, worker_env_file):
         # the sole client and it records the browser address there.
         peer = choose_forwarded_peer(trust_forwarded, forwarded_override, pools, proxy_ip)
         # Resolve the tag once so both processes use identical bytes.
-        image_id = docker("image", "inspect", "--format", "{{.Id}}", image)
-        server_name, public_host = public_endpoint(image_id, env_file)
-        config.mkdir(exist_ok=True)
-        client.mkdir(exist_ok=True)
-        active_config = config / "nginx.conf"
-        confirmed = config / "confirmed.conf"
-        staged = config / "next.conf"
-        if not confirmed.exists():
-            write_config(staged, "empty")
-            staged.replace(confirmed)
+        image_id = resolve_image(image)
+        nginx_id = resolve_image(NGINX, pull=True)
+        role_env = {}
 
-        def restore_confirmed():
-            staged.write_bytes(confirmed.read_bytes())
+        def discard_role_env():
+            for path in role_env.values():
+                path.unlink(missing_ok=True)
+
+        def write_private(path, text):
+            # A created file is 0600, and an existing one is tightened. A symlink is refused.
+            descriptor = os.open(
+                path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
+            )
+            try:
+                os.fchmod(descriptor, 0o600)
+                os.write(descriptor, text.encode())
+            finally:
+                os.close(descriptor)
+
+        try:
+            for role in ("web", "worker"):
+                path = state / f"{role}.env"
+                role_env[role] = path
+                write_private(path, projected[role])
+            # The origin probe uses the projected web file, so a leading export is already gone.
+            server_name, public_host = public_endpoint(image_id, role_env["web"])
+            config.mkdir(exist_ok=True)
+            client.mkdir(exist_ok=True)
+            active_config = config / "nginx.conf"
+            confirmed = config / "confirmed.conf"
+            staged = config / "next.conf"
+            if not confirmed.exists():
+                write_config(staged, "empty")
+                staged.replace(confirmed)
+
+            def restore_confirmed():
+                staged.write_bytes(confirmed.read_bytes())
+                staged.replace(active_config)
+
+            def confirm_active():
+                staged.write_bytes(active_config.read_bytes())
+                staged.replace(confirmed)
+
+            # A crash during the switch can leave a live but unverified generation.
+            # Keep the previous pair until both the public route and new worker pass.
+            interrupted = not active_config.is_file() or active_config.read_bytes() != confirmed.read_bytes()
+            if interrupted:
+                restore_confirmed()
+            active = confirmed.read_text().splitlines()[0].removeprefix("# slot ")
+            if active not in (*SLOTS, "empty"):
+                raise RuntimeError("Unrecognized active nginx configuration")
+            candidate = "green" if active == "blue" else "blue"
+            info = inspect(proxy)
+            if not info:
+                # A saved config from the previous proxy has no writable pid or temp paths.
+                # Stage the replacement, then confirm it, before this process becomes the listener.
+                write_config(staged, active)
+                staged.replace(active_config)
+                confirm_active()
+                docker("run", "-d", "--name", proxy, *labels, "--restart", "unless-stopped",
+                       "--network", network, "--ip", proxy_ip, "-p", f"127.0.0.1:{port}:8080",
+                       "-v", f"{config}:{CONFIG}:ro", "-v", f"{client}:/srv/merit:ro",
+                       *container_hardening(proxy_memory, pids, proxy_tmp),
+                       "--entrypoint", "nginx",
+                       NGINX, "-c", f"{CONFIG}/nginx.conf", "-g", "daemon off;")
+            else:
+                endpoint = info["NetworkSettings"]["Networks"].get(network, {})
+                if (endpoint.get("IPAMConfig") or {}).get("IPv4Address") != proxy_ip:
+                    raise ValueError("Existing proxy uses a different network or static address")
+                binding = info["HostConfig"]["PortBindings"].get("8080/tcp")
+                if binding != [{"HostIp": "127.0.0.1", "HostPort": str(port)}]:
+                    raise ValueError("Existing proxy uses a different loopback port")
+                problems = proxy_problems(info, nginx_id, proxy_memory, pids, proxy_tmp)
+                if problems:
+                    raise ValueError(
+                        "Existing proxy does not match this release ("
+                        + ", ".join(problems)
+                        + "). Remove it and rerun"
+                    )
+                if not info["State"]["Running"]:
+                    docker("start", proxy)
+            web, worker = (f"{name}-{candidate}-{role}" for role in ("web", "worker"))
+            if live_slot() != active or inspect(web) or inspect(worker):
+                # Reconcile a previous interrupted invocation before reusing a slot
+                # that a surviving nginx worker could still be serving.
+                reload_and_drain(active)
+                stop_slot(candidate)
+            try:
+                for role, container in (("web", web), ("worker", worker)):
+                    env = ["-e", f"TRUSTED_PROXY_IP={proxy_ip}"] if role == "web" else []
+                    memory = web_memory if role == "web" else worker_memory
+                    networks = ["--network", services]
+                    if role == "web" and services != network:
+                        networks.extend(["--network", network])
+                    docker("run", "-d", "--init", "--name", container, *labels,
+                           "--restart", "unless-stopped", *networks,
+                           *container_hardening(memory, pids, tmp_size),
+                           "--env-file", str(role_env[role]),
+                           "-e", "PORT=3000", *env, image_id, role)
+                # Docker copied the settings into the container config at create time.
+                discard_role_env()
+                await_health((web, worker))
+                docker("exec", proxy, "wget", "-qO", "/dev/null", "-T", "5", f"http://{web}:3000/_ready")
+                retain_assets(web)
+                write_config(staged, candidate)
+                docker("exec", proxy, "nginx", "-t", "-c", f"{CONFIG}/next.conf")
+            except (Exception, KeyboardInterrupt):
+                discard_role_env()
+                stop_slot(candidate)
+                raise
             staged.replace(active_config)
-
-        def confirm_active():
-            staged.write_bytes(active_config.read_bytes())
-            staged.replace(confirmed)
-
-        # A crash during the switch can leave a live but unverified generation.
-        # Keep the previous pair until both the public route and new worker pass.
-        interrupted = not active_config.is_file() or active_config.read_bytes() != confirmed.read_bytes()
-        if interrupted:
-            restore_confirmed()
-        active = confirmed.read_text().splitlines()[0].removeprefix("# slot ")
-        if active not in (*SLOTS, "empty"):
-            raise RuntimeError("Unrecognized active nginx configuration")
-        candidate = "green" if active == "blue" else "blue"
-        info = inspect(proxy)
-        if not info:
-            docker("run", "-d", "--name", proxy, *labels, "--restart", "unless-stopped",
-                   "--network", network, "--ip", proxy_ip, "-p", f"127.0.0.1:{port}:8080",
-                   "-v", f"{config}:{CONFIG}:ro", "-v", f"{client}:/srv/merit:ro",
-                   NGINX, "nginx", "-c", f"{CONFIG}/nginx.conf", "-g", "daemon off;")
-        else:
-            endpoint = info["NetworkSettings"]["Networks"].get(network, {})
-            if (endpoint.get("IPAMConfig") or {}).get("IPv4Address") != proxy_ip:
-                raise ValueError("Existing proxy uses a different network or static address")
-            binding = info["HostConfig"]["PortBindings"].get("8080/tcp")
-            if binding != [{"HostIp": "127.0.0.1", "HostPort": str(port)}]:
-                raise ValueError("Existing proxy uses a different loopback port")
-            if not info["State"]["Running"]:
-                docker("start", proxy)
-        web, worker = (f"{name}-{candidate}-{role}" for role in ("web", "worker"))
-        if live_slot() != active or inspect(web) or inspect(worker):
-            # Reconcile a previous interrupted invocation before reusing a slot
-            # that a surviving nginx worker could still be serving.
-            reload_and_drain(active)
-            stop_slot(candidate)
-        try:
-            for role, container, env_file in (("web", web, web_env_file), ("worker", worker, worker_env_file)):
-                env = ["-e", f"TRUSTED_PROXY_IP={proxy_ip}"] if role == "web" else []
-                networks = ["--network", services]
-                if role == "web" and services != network:
-                    networks.extend(["--network", network])
-                docker("run", "-d", "--init", "--name", container, *labels,
-                       "--restart", "unless-stopped", *networks,
-                       "--env-file", str(env_file), "-e", "PORT=3000", *env, image_id, role)
-            await_health((web, worker))
-            docker("exec", proxy, "wget", "-qO", "/dev/null", "-T", "5", f"http://{web}:3000/_ready")
-            retain_assets(web)
-            write_config(staged, candidate)
-            docker("exec", proxy, "nginx", "-t", "-c", f"{CONFIG}/next.conf")
-        except (Exception, KeyboardInterrupt):
-            stop_slot(candidate)
-            raise
-        staged.replace(active_config)
-        try:
-            reload_and_drain(candidate)
-        except DrainTimeout:
-            # The route passed verification. Keep it serving on retry while the
-            # old workers and their backend finish draining.
+            try:
+                reload_and_drain(candidate)
+            except DrainTimeout:
+                # The route passed verification. Keep it serving on retry while the
+                # old workers and their backend finish draining.
+                confirm_active()
+                raise
+            except (Exception, KeyboardInterrupt):
+                print(f"Cutover failed; restoring {active}", file=sys.stderr, flush=True)
+                restore_confirmed()
+                reload_and_drain(active)
+                stop_slot(candidate)
+                raise
             confirm_active()
-            raise
-        except (Exception, KeyboardInterrupt):
-            print(f"Cutover failed; restoring {active}", file=sys.stderr, flush=True)
-            restore_confirmed()
-            reload_and_drain(active)
-            stop_slot(candidate)
-            raise
-        confirm_active()
-        if active in SLOTS:
-            stop_slot(active)
-        print(f"{candidate} is serving on 127.0.0.1:{port}", flush=True)
+            if active in SLOTS:
+                stop_slot(active)
+            print(f"{candidate} is serving on 127.0.0.1:{port}", flush=True)
+        finally:
+            discard_role_env()
 
 
 if __name__ == "__main__":

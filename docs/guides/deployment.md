@@ -38,7 +38,11 @@ release. Supply public client settings such as `VITE_CLERK_PUBLISHABLE_KEY` at
 build time with Docker build arguments. Keep database credentials, Temporal and
 provider secrets in two mode-0600 Docker env files outside the build context.
 Put `DATABASE_URL` in the web file and `WORKER_DATABASE_URL` in the worker file.
-Give each process the other settings it consumes.
+The release command copies each file down to the settings that process reads.
+The web process does not receive `RESEND_API_KEY` or `WORKER_DATABASE_URL`. The worker
+does not receive Clerk, object-storage secrets, or `DATABASE_URL`. A name the command
+does not know is omitted, and its name is printed. A web file containing
+`WORKER_DATABASE_URL`, or a worker file containing `DATABASE_URL`, is rejected.
 Use the same `APP_ORIGIN`, payload key, invitation key, namespace, and task queues in both slots.
 
 Apply any schema changes with the migration credential before switching. The
@@ -66,7 +70,21 @@ then reach those services while nginx stays on the release network.
 
 The [release command](../../tooling/deploy/release.py) starts the new web and
 worker, checks each container's readiness, and validates the nginx configuration
-before switching new requests. Retiring nginx workers use the `MERIT_DEPLOY_DRAIN_SECONDS`
+before switching new requests. The proxy, web, and worker run with every
+capability dropped, no new privileges, a read-only root, and a `/tmp` tmpfs.
+The proxy is [nginxinc/nginx-unprivileged](https://hub.docker.com/r/nginxinc/nginx-unprivileged)
+1.30.6, pinned by digest, and its master is not root. A proxy created by an
+older command does not match this runtime. Remove that container once
+(`docker rm -f <name>-proxy`) and rerun. The rerun rewrites the saved listener
+config for the confirmed slot before starting the replacement. Until that
+container is removed, the command leaves the current listener in place and
+reports the mismatch. Web and worker memory limits default to
+1536m and 1g, the proxy to 256m, and each process is limited to 256 tasks.
+`MERIT_DEPLOY_WEB_MEMORY`, `MERIT_DEPLOY_WORKER_MEMORY`, `MERIT_DEPLOY_PROXY_MEMORY`,
+and `MERIT_DEPLOY_PIDS_LIMIT` override those ceilings. The role tmpfs defaults
+to 64m (`MERIT_DEPLOY_TMP_SIZE`). The proxy tmpfs defaults to 128m
+(`MERIT_DEPLOY_PROXY_TMP_SIZE`) and must stay smaller than the proxy memory limit.
+Retiring nginx workers use the `MERIT_DEPLOY_DRAIN_SECONDS`
 from their own generation (30 seconds by default), then close remaining connections.
 A disconnected assistant watch can reopen and read the latest committed snapshot.
 The driver waits for the current deployment's `MERIT_DEPLOY_DRAIN_SECONDS` plus 15 seconds.
@@ -113,13 +131,16 @@ image and the same Docker env file as the web container. Pass the public host
 through the TLS proxy.
 
 The release nginx buffers incoming requests and enforces the same 26 MiB
-body ceiling as the Node listener. Budget up to 26 MiB per concurrent upload
-on the storage backing nginx's client-body temporary directory. Buffering can
-use that space before the application checks access and route-specific limits.
+body ceiling as the Node listener. Client bodies land on the proxy's `/tmp`
+tmpfs, so `MERIT_DEPLOY_PROXY_TMP_SIZE` is the concurrent upload budget.
+Buffering can use that space before the application checks access and route-specific limits.
 PDF uploads, assistant commands, and MCP retain their smaller limits.
 Allow large intake submissions at the TLS ingress as well.
 The assistant route allows an hour between upstream reads for quiet
 conversation watches. Other proxied routes use the nginx default of 60 seconds.
+nginx writes errors to stderr at error level and does not write an access log.
+A failed request can include its path, so an invitation URL can appear in the
+proxy container log. Treat those logs as secret.
 
 ## Build and preview
 
@@ -366,7 +387,8 @@ the Node process environment:
 | `CLERK_PUBLISHABLE_KEY` | The Clerk application's publishable key. |
 | `CLERK_ISSUER`          | Its HTTPS Frontend API URL.              |
 
-Supply `CLERK_SECRET_KEY` and `RESEND_API_KEY` through the server environment.
+Supply `CLERK_SECRET_KEY` for the web process and `RESEND_API_KEY` for the worker
+through the runtime env file.
 Use the same publishable key as `VITE_CLERK_PUBLISHABLE_KEY` when building the web
 application. Configure the deployed `/mcp/workspace` URL in Clerk using the
 [MCP authentication setup](mcp-operations.md#configure-workspace-authentication).
