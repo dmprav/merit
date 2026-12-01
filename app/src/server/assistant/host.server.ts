@@ -222,10 +222,7 @@ const dispatch = async (
             }
             return snapshot;
           },
-          poll: async () => {
-            const row = await backend.store.read(actor, workspace, input.id);
-            return row ? { revision: row.revision, status: row.status } : null;
-          },
+          poll: () => backend.store.head(actor, workspace, input.id),
         },
         signal,
       );

@@ -37,6 +37,24 @@ const readLease = (tx: Transaction, organizationId: string, runId: string) =>
     .from(aiReviewRunLeases)
     .where(runLease(organizationId, runId));
 
+/**
+ * Milliseconds of this run's lease still left, measured on the database clock. Undefined when
+ * this run has no lease.
+ */
+export const reviewLeaseRemainingMs = async (
+  tx: Transaction,
+  organizationId: string,
+  runId: string,
+) => {
+  const [lease] = await tx
+    .select({
+      remaining: sql<number>`(extract(epoch from (${aiReviewRunLeases.claimedAt} + ${leaseWindow} - statement_timestamp())) * 1000)::int`,
+    })
+    .from(aiReviewRunLeases)
+    .where(runLease(organizationId, runId));
+  return lease?.remaining;
+};
+
 /** A poll of a run that is already calling the provider, before a new call is admitted. */
 export const aiReviewRunInProgress = async (
   tx: Transaction,

@@ -95,18 +95,20 @@ it("refuses a third call in flight and releases the slot when the call finishes 
   ).toBeNull();
 });
 
-it("refuses the next call once the hourly or daily cap is reached, and drops rows older than a day", async ({
+it("refuses the next call once the hourly cap is reached", async ({ database, runtimeUrl }) => {
+  await fill(database, providerAdmissionLimits.hourly, "0 seconds", true);
+  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({ ok: false, reason: "hourly" });
+});
+
+it("refuses the next call once the daily cap is reached", async ({ database, runtimeUrl }) => {
+  await fill(database, providerAdmissionLimits.daily, "2 hours", true);
+  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({ ok: false, reason: "daily" });
+});
+
+it("drops admissions older than a day before counting the budget", async ({
   database,
   runtimeUrl,
 }) => {
-  await fill(database, providerAdmissionLimits.hourly, "0 seconds", true);
-  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({ ok: false, reason: "hourly" });
-
-  await database.client.query("delete from provider_admissions where organization_id = 'alder'");
-  await fill(database, providerAdmissionLimits.daily, "2 hours", true);
-  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({ ok: false, reason: "daily" });
-
-  await database.client.query("delete from provider_admissions where organization_id = 'alder'");
   await fill(database, providerAdmissionLimits.hourly, "25 hours", true);
   const admitted = await admit(runtimeUrl, actor.userId, "alder");
   expect(admitted.ok).toBe(true);

@@ -459,4 +459,8 @@ it("lists a person's conversations without another workspace's rows", async ({ s
   const listed = await store.list(admin, "birch");
   expect(listed.map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
   expect(listed.every((row) => row.status === "idle")).toBe(true);
+  expect(await store.head(admin, "birch", first.id)).toEqual({
+    revision: first.revision,
+    status: "idle",
+  });
 });

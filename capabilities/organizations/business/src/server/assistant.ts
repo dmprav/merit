@@ -10,6 +10,7 @@ import {
 } from "./persistence/assistant-access";
 import {
   hasCurrentModelAttempt,
+  readConversationHead,
   readConversations,
   type AssistantCheckpoint,
   type CheckpointOperation,
@@ -63,6 +64,8 @@ export const createAssistantStore = (database: DatabaseRunner) => {
         slug,
         async (tx, owner) => (await readConversations(tx, owner, id))[0] ?? null,
       ),
+    head: (actor: Actor, slug: string, id: string) =>
+      scoped(readWorkspace, actor, slug, (tx, owner) => readConversationHead(tx, owner, id)),
     list: (actor: Actor, slug: string) => scoped(readWorkspace, actor, slug, readConversations),
     save: (actor: Actor, slug: string, id: string, revision: number, change: AssistantCheckpoint) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>

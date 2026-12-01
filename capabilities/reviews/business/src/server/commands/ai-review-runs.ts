@@ -33,15 +33,16 @@ const reviewBudget = async (
   organizationId: string,
   run: Parameters<typeof readPinnedRunBasis>[1],
 ) => {
-  if (await providerAdmissionRefusal(tx, organizationId)) {
-    return "rate_limited" as const;
-  }
   const review = await readPinnedRunBasis(tx, run);
   if (
     review &&
     JSON.stringify(review.input).length > providerAdmissionLimits.reviewInputCharacters
   ) {
     return "too_large" as const;
+  }
+  // The size check takes no admission lock. An oversized review waits on nothing but its case.
+  if (await providerAdmissionRefusal(tx, organizationId)) {
+    return "rate_limited" as const;
   }
   return null;
 };

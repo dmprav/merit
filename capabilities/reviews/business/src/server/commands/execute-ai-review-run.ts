@@ -5,7 +5,12 @@ import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 
 import type { AiReviewRunWork } from "../../api/commands/ai-reviews";
-import { claimAiReviewRun, releaseAiReviewLease } from "../persistence/ai-review-leases";
+import type { AiReviewer } from "../../domain/ai-review";
+import {
+  claimAiReviewRun,
+  releaseAiReviewLease,
+  reviewLeaseRemainingMs,
+} from "../persistence/ai-review-leases";
 import {
   lockRun,
   readPinnedRunBasis,
@@ -78,6 +83,15 @@ const claimRun = async (
   );
 };
 
+/** Bound the call by the lease as the database measured it, not by this process's clock. */
+const leaseBoundedReviewer = (reviewer: AiReviewer, remainingMs: number) => {
+  const lease = new AbortController();
+  const timer = setTimeout(() => lease.abort(), remainingMs);
+  timer.unref();
+  const signal = reviewer.signal ? AbortSignal.any([reviewer.signal, lease.signal]) : lease.signal;
+  return { reviewer: { ...reviewer, signal }, stop: () => clearTimeout(timer) };
+};
+
 /** Starting the request shares a lock with revocation. Return the promise inside the handoff
  * so that the transaction commits before the worker waits for the provider's response. */
 const sendClaimedRun = async (
@@ -87,6 +101,9 @@ const sendClaimedRun = async (
   reviewer: AiReviewDependencies["reviewer"],
 ) => {
   let response: ReturnType<typeof askProvider> | undefined;
+
+  let stopLease = () => {};
+
   try {
     const sent = await database((db) =>
       writeWorkspace(db, claim.actor.userId, claim.request.workspaceSlug, async (tx) => {
@@ -108,21 +125,27 @@ const sendClaimedRun = async (
           return;
         }
         const basis = await readPinnedRunBasis(tx, run);
+        const remaining = await reviewLeaseRemainingMs(tx, work.organizationId, work.runId);
         if (
           !basis ||
           reviewer.signal?.aborted ||
+          remaining === undefined ||
+          remaining < providerAdmissionLimits.providerTimeoutMs ||
           JSON.stringify(basis.input).length > providerAdmissionLimits.reviewInputCharacters
         ) {
           await transitionRun(tx, work, ["running"], "failed");
           return;
         }
-        response = askProvider(reviewer, basis, claim.attempt);
+        const bounded = leaseBoundedReviewer(reviewer, remaining);
+        stopLease = bounded.stop;
+        response = askProvider(bounded.reviewer, basis, claim.attempt);
         void response.catch(() => undefined);
-        return { basis, reviewer, response };
+        return { basis, reviewer: bounded.reviewer, response };
       }),
     );
     return sent && { basis: sent.basis, reviewer: sent.reviewer, output: await sent.response };
   } finally {
+    stopLease();
     // The handoff transaction itself can fail after dispatch. Drain the response independently.
     if (response) {
       await response;
