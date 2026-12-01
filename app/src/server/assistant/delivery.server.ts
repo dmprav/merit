@@ -12,11 +12,11 @@ import {
 type DeliveryOutcome = Awaited<ReturnType<AssistantRuntimeCatalog["deliver"]>>;
 
 const deliveryOutcome = (
+  state: ConversationState,
   row: Stored,
   attemptId: string,
   status: Exclude<DeliveryOutcome, "pending">,
 ) => {
-  const state = conversationState.parse(row.state);
   const group = state.groups.find((item) =>
     item.actions.some((action) => action.deliveryAttempt?.id === attemptId),
   );
@@ -46,22 +46,13 @@ const recordDelivery = async (
   attemptId: string,
   status: Exclude<DeliveryOutcome, "pending">,
 ) => {
-  for (;;) {
-    const row = await access.read();
-    if (!row) {
-      return false;
-    }
-    const outcome = deliveryOutcome(row, attemptId, status);
-    if (!outcome) {
-      return false;
-    }
-    if (await access.locked(row, () => outcome)) {
-      return true;
-    }
-    if (!(await access.consent())) {
-      return false;
-    }
-  }
+  let recorded = false;
+  const result = await access.locked("latest", (state, _tools, _prepare, row) => {
+    const outcome = deliveryOutcome(state, row, attemptId, status);
+    recorded = Boolean(outcome);
+    return outcome;
+  });
+  return Boolean(result && recorded);
 };
 
 /** Consecutive failed reads of a message before the delivery is recorded as failed. */

@@ -6,10 +6,12 @@ import {
   AssistantTurnConflict,
   change,
   conversationAccess,
+  observeStoppedReviews,
   settleReviewActions,
   view,
   type AssistantRuntimeCatalog,
   type Stored,
+  type LockedUpdate,
   type TurnDependencies,
 } from "./access.server";
 import {
@@ -145,19 +147,14 @@ const stopOutstandingActions = async (state: ConversationState, tools: Assistant
   return change(state, "stopped");
 };
 
+const stopCurrent: LockedUpdate = (state, tools, prepare, current) =>
+  pending(current.status)
+    ? stopOutstandingActions(state, tools)
+    : observeStoppedReviews(state, tools, prepare, current);
+
 const stopTurn = async (deps: TurnDependencies, args: Address) => {
-  const access = conversationAccess(deps, ...args);
-  // A competing worker can finish one step while Stop obtains the chat lock.
-  for (;;) {
-    const row = await access.read();
-    if (!row || !pending(row.status)) {
-      return row ? view(row) : null;
-    }
-    const stopped = await access.locked(row, stopOutstandingActions, "stop");
-    if (stopped) {
-      return view(stopped);
-    }
-  }
+  const stopped = await conversationAccess(deps, ...args).locked("latest", stopCurrent, "stop");
+  return stopped ? view(stopped) : null;
 };
 
 export const createAssistantTurns = (deps: TurnDependencies) => {
@@ -187,22 +184,7 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
     },
     // The model request runs in the worker. Delete cannot abort it from here: the host signals
     // the conversation's workflow, which cancels the step.
-    remove: async (...args: Address) => {
-      // A new turn can start between Stop and Delete. In that case stop the new work too.
-      for (;;) {
-        const stopped = await stopTurn(deps, args);
-        const row = stopped ?? (await deps.store.read(...args));
-        if (!row) {
-          return false;
-        }
-        if (await deps.store.remove(...args, row.revision)) {
-          return true;
-        }
-        if ((await deps.store.read(...args))?.revision === row.revision) {
-          return false;
-        }
-      }
-    },
+    remove: (...args: Address) => conversationAccess(deps, ...args).remove(stopCurrent),
     run: (...args: Address) => runTurn(conversationAccess(deps, ...args), deps.model),
     /** One step; `cancellation` is the worker activity's signal, which aborts the model request. */
     advance: (actor: Actor, workspace: string, id: string, cancellation?: AbortSignal) =>

@@ -106,7 +106,7 @@ export const updateConversation = async (
   tx: Transaction,
   owner: AssistantOwner,
   id: string,
-  revision: number,
+  revision: number | "latest",
   change: AssistantCheckpoint | CheckpointOperation,
   intent?: "stop",
 ) => {
@@ -128,7 +128,7 @@ export const updateConversation = async (
   const address = and(
     ownedConversation(owner.userId, member),
     eq(conversations.id, id),
-    eq(conversations.revision, revision),
+    revision === "latest" ? undefined : eq(conversations.revision, revision),
   );
   const [current] = await tx.select().from(conversations).where(address).for("update");
   if (!current || current.status === "unavailable") {
@@ -138,6 +138,9 @@ export const updateConversation = async (
     typeof change === "function"
       ? await change(tx, storedConversation(current, owner.slug), current.organizationId)
       : change;
+  if (!checkpoint) {
+    return storedConversation(current, owner.slug);
+  }
   // Stopping can reconcile a committed review even after consent has been withdrawn.
   if (intent === "stop" && checkpoint.status !== "stopped" && checkpoint.status !== "unavailable") {
     throw new Error("A stop must end the conversation's work.");
@@ -150,7 +153,7 @@ export const updateConversation = async (
       revision: sql`${conversations.revision} + 1`,
       updatedAt: sql`clock_timestamp()`,
     })
-    .where(address)
+    .where(and(address, eq(conversations.revision, current.revision)))
     .returning();
   if (!row) {
     // A confirmed grant command can itself revoke the chat's access.

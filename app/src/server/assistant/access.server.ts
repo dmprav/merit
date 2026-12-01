@@ -127,16 +127,23 @@ export const settleReviewActions = async (
   }
 };
 
-const observeStoppedReviews = async (state: ConversationState, tools: AssistantRuntimeCatalog) => {
-  await settleReviewActions(state, tools, false);
-  return change(state, "stopped");
-};
+const hasReviewingAction = (state: ConversationState) =>
+  state.groups.some((group) => group.actions.some((action) => action.status === "reviewing"));
 
-type LockedUpdate = (
+export type LockedUpdate = (
   state: ConversationState,
   tools: AssistantRuntimeCatalog,
   prepareAttempt: (attemptId: string) => Promise<ProviderAttempt | undefined>,
-) => Promise<ReturnType<typeof change>> | ReturnType<typeof change>;
+  current: Stored,
+) => Promise<ReturnType<typeof change> | null> | ReturnType<typeof change> | null;
+
+export const observeStoppedReviews: LockedUpdate = async (state, tools, _prepare, current) => {
+  if (current.status !== "stopped" || !hasReviewingAction(state)) {
+    return null;
+  }
+  await settleReviewActions(state, tools, false);
+  return change(state, "stopped");
+};
 
 export const conversationAccess = (
   deps: TurnDependencies,
@@ -162,22 +169,23 @@ export const conversationAccess = (
     return null;
   };
 
-  const locked = async (row: Stored, update: LockedUpdate, intent?: "stop") => {
+  const commit = async <T>(
+    update: LockedUpdate,
+    write: (operation: Parameters<Store["runLocked"]>[4]) => Promise<T>,
+  ) => {
     const notifications: Array<() => Promise<unknown>> = [];
-    const result = await store.runLocked(
-      actor,
-      workspace,
-      id,
-      row.revision,
-      async (db, current, organizationId) => {
-        const state = conversationState.parse(current.state);
-        const tools = transactionalCatalog(db, (tx) =>
-          catalog(tx, (notify) => notifications.push(notify)),
-        );
-        if (current.status === "unavailable" || !(await tools.permits(state.dependencies))) {
-          return change(state, "unavailable");
-        }
-        return update(state, tools, async (attemptId) =>
+    const result = await write(async (db, current, organizationId) => {
+      const state = conversationState.parse(current.state);
+      const tools = transactionalCatalog(db, (tx) =>
+        catalog(tx, (notify) => notifications.push(notify)),
+      );
+      if (current.status === "unavailable" || !(await tools.permits(state.dependencies))) {
+        return change(state, "unavailable");
+      }
+      return update(
+        state,
+        tools,
+        async (attemptId) =>
           deps.prepareAttempt?.(
             db,
             organizationId,
@@ -185,40 +193,38 @@ export const conversationAccess = (
             id,
             state.messages.filter((m) => m.role === "user").length,
           ),
-        );
-      },
-      intent,
-    );
+        current,
+      );
+    });
     if (result) {
       await Promise.all(notifications.map((notify) => notify()));
     }
+    return result;
+  };
+
+  const locked = async (row: Stored | "latest", update: LockedUpdate, intent?: "stop") => {
+    const revision = row === "latest" ? row : row.revision;
+    const result = await commit(update, (operation) =>
+      store.runLocked(actor, workspace, id, revision, operation, intent),
+    );
     return result?.status === "unavailable" ? null : result;
   };
 
+  const remove = (stop: LockedUpdate) =>
+    commit(stop, (operation) => store.remove(actor, workspace, id, operation));
+
   const read = async () => {
-    for (;;) {
-      const row = await readAuthorized();
-      if (row?.status !== "stopped") {
-        return row;
-      }
-      const state = conversationState.parse(row.state);
-      if (
-        !state.groups.some((group) => group.actions.some((action) => action.status === "reviewing"))
-      ) {
-        return row;
-      }
-      // Consent withdrawal stops private chats and runs together. Only the chat's owner can
-      // attach the terminal receipt. Another reader may have done so since this read.
-      const settled = await locked(row, observeStoppedReviews, "stop");
-      if (settled) {
-        return settled;
-      }
+    const row = await readAuthorized();
+    if (row?.status !== "stopped" || !hasReviewingAction(conversationState.parse(row.state))) {
+      return row;
     }
+    return locked("latest", observeStoppedReviews, "stop");
   };
 
   return {
     read,
     locked,
+    remove,
     catalog,
     hasCurrentModelAttempt: (attemptId: string) =>
       store.hasCurrentModelAttempt(actor, workspace, id, attemptId),

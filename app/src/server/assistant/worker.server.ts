@@ -21,8 +21,8 @@ import { conversationState, type ConversationState } from "./state";
 /**
  * Record how a model request ended while its attempt is still the live one. The row read when the
  * request started is stale once anything else saves the conversation (an old stopped action
- * settling, an unrelated write), so read it again under each lost revision race instead of
- * dropping the reply. Stop and a new turn clear the attempt, so a request that is no longer the
+ * settling, an unrelated write), so match the live attempt under the row lock before
+ * saving the reply. Stop and a new turn clear the attempt, so a request that is no longer the
  * live one records nothing.
  */
 const settleAttempt = async (
@@ -30,22 +30,15 @@ const settleAttempt = async (
   attempt: string,
   update: Parameters<Access["locked"]>[1],
 ) => {
-  for (;;) {
-    const row = await access.read();
-    if (
-      !row ||
-      row.status !== "running" ||
-      conversationState.parse(row.state).modelAttempt?.id !== attempt
-    ) {
-      return false;
+  let matched = false;
+  const result = await access.locked("latest", (state, tools, prepare, current) => {
+    if (current.status !== "running" || state.modelAttempt?.id !== attempt) {
+      return null;
     }
-    if (await access.locked(row, update)) {
-      return true;
-    }
-    if (!(await access.consent())) {
-      return false;
-    }
-  }
+    matched = true;
+    return update(state, tools, prepare, current);
+  });
+  return Boolean(result && matched);
 };
 
 const settleDecision = async (

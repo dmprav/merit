@@ -81,4 +81,4 @@ export type CheckpointOperation = (
   tx: Transaction,
   conversation: StoredConversation,
   organizationId: string,
-) => Promise<AssistantCheckpoint>;
+) => Promise<AssistantCheckpoint | null>;

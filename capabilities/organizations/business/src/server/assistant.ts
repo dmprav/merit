@@ -71,17 +71,21 @@ export const createAssistantStore = (database: DatabaseRunner) => {
       actor: Actor,
       slug: string,
       id: string,
-      revision: number,
+      revision: number | "latest",
       change: CheckpointOperation,
       intent?: "stop",
     ) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
         updateConversation(tx, owner, id, revision, change, intent),
       ),
-    remove: (actor: Actor, slug: string, id: string, revision?: number) =>
-      scoped(writeWorkspace, actor, slug, (tx, owner) =>
-        deleteConversation(tx, owner, id, revision),
-      ),
+    remove: (actor: Actor, slug: string, id: string, guard?: number | CheckpointOperation) =>
+      scoped(writeWorkspace, actor, slug, async (tx, owner) => {
+        if (typeof guard === "function") {
+          await updateConversation(tx, owner, id, "latest", guard, "stop");
+          return deleteConversation(tx, owner, id);
+        }
+        return deleteConversation(tx, owner, id, guard);
+      }),
     running: (limit = 50, after = "") =>
       database(
         async (db) =>

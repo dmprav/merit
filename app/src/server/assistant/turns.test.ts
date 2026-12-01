@@ -37,6 +37,7 @@ const fixture = async () => {
   let row: Stored | null = null;
   // How many conversation locks are open: a slow tool must run while this is zero.
   const locks = { open: 0 };
+  let previousLock = Promise.resolve();
   const tx = {
     transaction: async <T>(work: (tx: Transaction) => Promise<T>) => work({} as Transaction),
   } as Transaction;
@@ -60,7 +61,13 @@ const fixture = async () => {
     },
     list: async () => (row ? [structuredClone(row)] : []),
     read: async () => structuredClone(row),
-    remove: async () => {
+    remove: async (user, slug, id, beforeDelete) => {
+      if (!row || (typeof beforeDelete === "number" && row.revision !== beforeDelete)) {
+        return false;
+      }
+      if (typeof beforeDelete === "function") {
+        await store.runLocked(user, slug, id, "latest", beforeDelete, "stop");
+      }
       row = null;
       return true;
     },
@@ -71,21 +78,33 @@ const fixture = async () => {
       row = { ...row, ...structuredClone(checkpoint), revision: revision + 1 };
       return structuredClone(row);
     },
-    runLocked: async (user, slug, id, revision, operation) => {
-      if (!row || row.revision !== revision || !(await store.getConsent(user, slug))) {
-        return null;
-      }
+    runLocked: async (user, slug, id, revision, operation, intent) => {
+      const previous = previousLock;
+
+      let release = () => {};
+
+      previousLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await previous;
       locks.open++;
       try {
-        return await store.save(
-          user,
-          slug,
-          id,
-          revision,
-          await operation(tx, structuredClone(row), "workspace"),
-        );
+        if (
+          !row ||
+          row.status === "unavailable" ||
+          (revision !== "latest" && row.revision !== revision) ||
+          (intent !== "stop" && !(await store.getConsent(user, slug)))
+        ) {
+          return null;
+        }
+        const current = structuredClone(row);
+        const checkpoint = await operation(tx, current, "workspace");
+        return checkpoint
+          ? await store.save(user, slug, id, current.revision, checkpoint)
+          : current;
       } finally {
         locks.open--;
+        release();
       }
     },
   };
@@ -147,6 +166,28 @@ const fixture = async () => {
     open: () => turns.open(...address),
   };
 };
+
+it.each(["stop", "remove"] as const)(
+  "finishes %s while another writer advances every read revision",
+  async (command) => {
+    const ctx = await fixture();
+    const read = ctx.store.read;
+    let races = 0;
+    vi.spyOn(ctx.store, "read").mockImplementation(async (...args) => {
+      const row = await read(...args);
+      if (row && races < 6) {
+        races++;
+        await ctx.store.save(...args, row.revision, { status: row.status, state: row.state });
+      }
+      return row;
+    });
+    const result = await ctx.turns[command](...address);
+    expect(result).toEqual(
+      command === "stop" ? expect.objectContaining({ status: "stopped" }) : true,
+    );
+    expect(races).toBeLessThan(6);
+  },
+);
 
 it("follows evidence across reads, repairs invalid citations and retains the versions behind the answer", async () => {
   const ctx = await fixture();
