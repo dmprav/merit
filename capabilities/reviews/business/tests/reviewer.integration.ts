@@ -118,6 +118,61 @@ it.for(["resend", "retry_notification"] as const)(
   },
 );
 
+it("reclaims a pending notification whose retrying manager lost authority", async ({
+  database,
+  runtimeUrl,
+  restricted,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.save();
+  s.setDeliveryFailure(true);
+  await s.submit();
+
+  const notice = async () =>
+    (
+      await database.client.query<{ id: string; delivery_token: string; status: string }>(
+        "SELECT id, delivery_token, status FROM reviewer_messages WHERE assignment_id=$1 AND kind='submission'",
+        [s.assignmentId],
+      )
+    ).rows[0]!;
+
+  const failed = await notice();
+  expect(failed.status).toBe("failed");
+  await database.client.query(
+    "INSERT INTO memberships (organization_id, user_id, role) VALUES ('alder','other','program_manager')",
+  );
+  const paused = createReviewerService({
+    database: (operation) => withDatabase(runtimeUrl, operation),
+    start: async () => false,
+  });
+  const retry = {
+    ...s.address,
+    assignmentId: s.assignmentId,
+    commandId: randomUUID(),
+    expectedRevision: (await s.read()).assignment.revision,
+    action: "retry_notification" as const,
+    note: "",
+  };
+  expect(await paused.manage({ userId: "other" }, retry)).toMatchObject({
+    status: "ok",
+    value: { notification: "pending" },
+  });
+  const pending = await notice();
+  await paused.manage(actor, { ...retry, commandId: randomUUID() });
+  expect(await notice()).toEqual(pending);
+  await database.client.query(
+    "UPDATE memberships SET role='member' WHERE organization_id='alder' AND user_id='other'",
+  );
+  expect(await restricted.manage(actor, { ...retry, commandId: randomUUID() })).toMatchObject({
+    status: "ok",
+    value: { notification: "sent" },
+  });
+  const sent = await notice();
+  expect(sent.id).toBe(failed.id);
+  expect(sent.delivery_token).not.toBe(pending.delivery_token);
+});
+
 it("refuses new invitations without a qualifying workspace membership and sends no email", async ({
   db,
   database,

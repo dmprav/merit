@@ -1666,15 +1666,17 @@ REVOKE ALL ON FUNCTION merit_pending_reviewer_messages(integer, uuid) FROM PUBLI
 --> statement-breakpoint
 -- A retry puts a failed message back to pending with a fresh delivery token, for a manager's
 -- notice retry and for the assistant's retry of its own invitation. The message keeps its ID.
--- Only the newest message of its kind in a workspace the current member can access is revived,
--- and an invitation also needs its assignment still invited and unexpired.
+-- A current manager can also reclaim a pending submission that lost its acting member.
+-- Only the newest message is revived. An invitation must still be invited and unexpired.
 CREATE FUNCTION merit_retry_reviewer_message(message_id uuid) RETURNS boolean
 LANGUAGE sql VOLATILE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH reset AS (
     UPDATE public.reviewer_messages m
       SET status = 'pending', delivery_token = gen_random_uuid(),
           delivery_manager_user_id = public.merit_scope()->>'userId'
-      WHERE m.id = message_id AND m.status = 'failed'
+      WHERE m.id = message_id
+        AND (m.status = 'failed' OR (m.status = 'pending' AND m.kind = 'submission'
+          AND public.merit_reviewer_message_actor(m.id) IS NULL))
         AND (public.merit_scope()->>'kind') = 'workspace'
         AND NOT EXISTS (
           SELECT 1 FROM public.reviewer_messages newer

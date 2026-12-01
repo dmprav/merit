@@ -43,7 +43,7 @@ import {
   recordReviewerReceipt,
   queueReviewerInvitation,
   queueSubmissionMessage,
-  resetFailedSubmissionMessage,
+  retrySubmissionMessage,
   updateReviewerAssignment,
   writeReviewerDraft,
   updateParticipatingRequest,
@@ -593,7 +593,7 @@ const applyManagerAction = async (
       return { status: "limited" } as const;
     }
   } else if (request.action === "retry_notification") {
-    await resetFailedSubmissionMessage(tx, assignment.id);
+    await retrySubmissionMessage(tx, assignment.id);
   } else {
     return changeReviewerParticipation(
       tx,
