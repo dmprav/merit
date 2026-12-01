@@ -2,6 +2,12 @@ import type { Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
 import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "@merit/mcp/assistant";
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
+import {
+  admitProviderCall,
+  assistantConversationBusy,
+  finishProviderCall,
+  providerAdmissionRefusal,
+} from "@merit/organizations/provider-admission";
 import type { createAssistantStore } from "@merit/organizations/server/assistant";
 
 import type { AssistantModel } from "./openai.server";
@@ -88,6 +94,13 @@ export type TurnDependencies = {
     conversationId: string,
     turnNumber: number,
   ) => Promise<ProviderAttempt>;
+  /** Real admissions when omitted. Tests supply a port that does not touch a database. */
+  admission?: {
+    busy: typeof assistantConversationBusy;
+    refusal: typeof providerAdmissionRefusal;
+    admit: typeof admitProviderCall;
+    finish: typeof finishProviderCall;
+  };
 };
 
 export class AssistantTurnConflict extends Error {
@@ -130,11 +143,31 @@ export const settleReviewActions = async (
 const hasReviewingAction = (state: ConversationState) =>
   state.groups.some((group) => group.actions.some((action) => action.status === "reviewing"));
 
+export type AdmissionScope = {
+  tx: Transaction;
+  organizationId: string;
+  userId: string;
+};
+
+/** A turn was refused before a provider call: the workspace budget, or a conversation already running. */
+export class AssistantRateLimited extends Error {
+  readonly reason: "budget" | "conversation";
+  constructor(reason: "budget" | "conversation") {
+    super(
+      reason === "budget"
+        ? "This workspace has reached its Merit AI limit."
+        : "A conversation is already running.",
+    );
+    this.reason = reason;
+  }
+}
+
 export type LockedUpdate = (
   state: ConversationState,
   tools: AssistantRuntimeCatalog,
   prepareAttempt: (attemptId: string) => Promise<ProviderAttempt | undefined>,
   current: Stored,
+  scope?: AdmissionScope,
 ) => Promise<ReturnType<typeof change> | null> | ReturnType<typeof change> | null;
 
 export const observeStoppedReviews: LockedUpdate = async (state, tools, _prepare, current) => {
@@ -143,6 +176,24 @@ export const observeStoppedReviews: LockedUpdate = async (state, tools, _prepare
   }
   await settleReviewActions(state, tools, false);
   return change(state, "stopped");
+};
+
+const preparedAttempt =
+  (
+    deps: TurnDependencies,
+    db: Transaction,
+    organizationId: string,
+    conversationId: string,
+    turns: number,
+  ) =>
+  async (attemptId: string) =>
+    deps.prepareAttempt?.(db, organizationId, attemptId, conversationId, turns);
+
+const workspaceAdmission = {
+  busy: assistantConversationBusy,
+  refusal: providerAdmissionRefusal,
+  admit: admitProviderCall,
+  finish: finishProviderCall,
 };
 
 export const conversationAccess = (
@@ -185,15 +236,15 @@ export const conversationAccess = (
       return update(
         state,
         tools,
-        async (attemptId) =>
-          deps.prepareAttempt?.(
-            db,
-            organizationId,
-            attemptId,
-            id,
-            state.messages.filter((m) => m.role === "user").length,
-          ),
+        preparedAttempt(
+          deps,
+          db,
+          organizationId,
+          id,
+          state.messages.filter((message) => message.role === "user").length,
+        ),
         current,
+        { tx: db, organizationId, userId: actor.userId },
       );
     });
     if (result) {
@@ -226,6 +277,7 @@ export const conversationAccess = (
     locked,
     remove,
     catalog,
+    admission: deps.admission ?? workspaceAdmission,
     hasCurrentModelAttempt: (attemptId: string) =>
       store.hasCurrentModelAttempt(actor, workspace, id, attemptId),
     consent: () => store.getConsent(actor, workspace),

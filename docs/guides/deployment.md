@@ -390,26 +390,41 @@ the deployed server's runtime credentials.
 
 The server applies MIME sniffing protection, a default referrer policy, and
 browser restrictions for camera, microphone, and geolocation. Invitation and
-reviewer links keep their stricter `no-referrer` policy. The enforced Content
-Security Policy (CSP) disallows framing, plugins, and document base URLs.
+reviewer links keep their stricter `no-referrer` policy.
+
+HTTPS HTML carries an enforced nonce-based Content Security Policy. Scripts may
+come from the document, the configured Clerk issuer, and Cloudflare challenges.
+Connections may go to the app, Clerk, and the configured analytics host. Frames
+may load the app, Clerk protection, and Cloudflare challenges. Images may load
+from the app, `data:` URLs, and Clerk. Styles may be inline. Workers may use
+same-origin and blob URLs. Forms may submit to the app and, when Clerk is
+configured, its issuer. The policy disallows framing the HTML document, plugins,
+and document base URLs.
+
+The server generates a fresh nonce for TanStack's scripts and for one classic
+script that sets Zod's `jitless` mode before any module runs. Zod's browser JIT
+compiles parsers with `new Function`, which this policy blocks. Browser schema
+validation uses Zod's interpreter. The server process keeps the JIT.
+
+Set `MERIT_CSP_REPORT_URI` to an https URL to deliver reports. The HTML response
+then includes `Reporting-Endpoints: merit-csp="…"` and `report-to merit-csp`.
+Reports can include page URLs. Leave the variable unset to keep violations in
+the browser developer tools only.
+
+An inline PDF response sends its own Content Security Policy: no default
+source, scripts, connections, or form submissions, and framing only by the app.
+A downloaded PDF response disallows framing. Chromium's built-in viewer does
+not apply those script, connection, and form directives to PDF content. Upload
+inspection is what keeps active content out. qpdf rejects JavaScript, including
+a 3D instantiation script, automatic actions, launches, form submissions, rich
+media, embedded files (including a file specification outside the EmbeddedFiles
+name tree), and XFA.
 
 When the public origin uses HTTPS, the application sends one year of HSTS.
 Configure the TLS ingress to serve HSTS on all HTTPS responses, including
 static assets, redirects, and errors that bypass the application. Preserve the
 application's route-specific headers and serve each nonce-bearing HTML response
 without shared caching.
-
-HTTPS HTML also carries a report-only CSP. The server generates a fresh nonce
-for TanStack's hydration scripts and includes the configured Clerk and analytics
-origins in the relevant directives. Before enforcing this policy, inspect
-browser CSP violations while loading a public page, completing Clerk sign-in,
-navigating a workspace, and delivering a staging PostHog event. Chromium reports
-string evaluation in the client schema bundle under this policy. Verify schema
-validation and its CSP-compatible fallback before enforcement. Use the browser
-developer tools or configure the `merit-csp` Reporting API group at ingress to
-send reports to an approved destination. Reports can include sensitive page URLs.
-Once those checks pass on the deployed origin, promote the verified candidate
-to the enforced header while retaining the per-response nonce.
 
 ## Configure tracing and synthetic checks
 

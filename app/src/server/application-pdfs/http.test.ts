@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -86,6 +86,13 @@ it("rejects incorrect file contents and enforces the size limit without Content-
   expect((await send(roundUpload, { ...upload, body: "%PDF-1.7\n1 0 obj\n%%EOF\n" })).status).toBe(
     415,
   );
+  expect(storage.writeFile).not.toHaveBeenCalled();
+});
+
+it("rejects a structurally active PDF before storing it", async () => {
+  const { storage, send } = transport();
+  const bytes = await readFile(new URL("./fixtures/javascript-object-stream.pdf", import.meta.url));
+  expect((await send(roundUpload, { ...upload, body: bytes })).status).toBe(415);
   expect(storage.writeFile).not.toHaveBeenCalled();
 });
 

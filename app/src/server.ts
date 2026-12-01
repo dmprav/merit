@@ -28,7 +28,7 @@ import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
 import { openAiProvider } from "./server/openai-request.server";
 import { acceptPublicHost } from "./server/request-host.server";
-import { readAppOrigin, readDatabaseUrl } from "./server/runtime-config.server";
+import { readAppOrigin, readCspReportUri, readDatabaseUrl } from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
 import { readTracingConfig } from "./server/tracing-config.server";
 import { readWorkSettings } from "./worker/task-queue";
@@ -47,7 +47,12 @@ const clerkConfig = {
 };
 
 const publicHttps = new URL(origin).protocol === "https:";
-const documentPolicy = createDocumentPolicy(clerkConfig.issuer, readAnalyticsConfig());
+const cspReportUri = readCspReportUri();
+const documentPolicy = createDocumentPolicy(
+  clerkConfig.issuer,
+  readAnalyticsConfig(),
+  cspReportUri !== undefined,
+);
 
 // Created on first use, so a missing Temporal setting is a reported start failure, not a crash
 // that keeps requests from committing.
@@ -111,7 +116,6 @@ export default createServerEntry({
         if (url.pathname === "/.well-known/oauth-protected-resource/mcp/workspace") {
           return mcpResourceMetadata(clerkConfig);
         }
-
         const dependencies = {
           analytics,
           aiReviewProvider,
@@ -146,7 +150,7 @@ export default createServerEntry({
         throw error;
       }
     });
-    return applySecurityHeaders(response, nonce, documentPolicy);
+    return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
   },
 });
 

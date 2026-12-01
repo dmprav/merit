@@ -1050,6 +1050,32 @@ it("reserves the run identity for the first application even before its provider
   expect(saved.rows).toEqual([]);
 });
 
+it("does not send a review when its lease has less than the provider timeout left", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { runtime, run } = await aiReviewSetup();
+  let aged = false;
+
+  const runner: DatabaseRunner = async (operation) => {
+    const result = await runtime(operation);
+    if (!aged) {
+      const updated = await database.client.query(
+        `update ai_review_run_leases
+         set claimed_at = statement_timestamp() - interval '61 seconds'
+         where organization_id = 'alder'`,
+      );
+      aged = (updated.rowCount ?? 0) > 0;
+    }
+    return result;
+  };
+
+  const provider = stub(validReply);
+  const result = await run(provider.reviewer, { runner });
+  expect(provider.calls).toEqual([]);
+  expect(result).toEqual({ status: "failed" });
+});
+
 it("reports a failed run when nothing was saved under its identity", async ({ aiReviewSetup }) => {
   const { run, rows } = await aiReviewSetup();
 
@@ -1136,8 +1162,9 @@ it.for([
     const result = await run({ ...reviewer, signal: stopped.signal }, { onSaved });
 
     expect(result).toEqual({ status: "unconfirmed" });
-    // The provider request carried the run's signal, so a stop could end it.
-    expect(calls[0]?.signal).toBe(stopped.signal);
+    // The provider request follows the run's signal, including the lease deadline composed with it.
+    expect(stopped.signal.aborted).toBe(true);
+    expect(calls[0]?.signal?.aborted).toBe(true);
     expect(await rows()).toBe(0);
     expect(onSaved).not.toHaveBeenCalled();
   },

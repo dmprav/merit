@@ -2,6 +2,7 @@ import { evaluateMemberAccess, type OrganizationSubject } from "@merit/access";
 import type { Provenance } from "@merit/auth";
 
 export * from "./audit-actions";
+export { providerAdmissionLimits } from "./provider-admission";
 
 export type WorkspaceChange = {
   workspaceId: string;
