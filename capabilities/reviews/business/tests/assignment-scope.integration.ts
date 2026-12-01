@@ -4,9 +4,9 @@ import { expect } from "vite-plus/test";
 import { withDatabase } from "@merit/db";
 import { actor } from "@merit/organizations/testing/workspace";
 
-import { reviewerTest as it, sam } from "./reviewer-test";
+import { reviewerTest, sam } from "./reviewer-test";
 
-const scopedRows = async (
+const scoped = async (
   runtimeUrl: string,
   scope: { kind: string; userId: string; assignmentId?: string; slug?: string },
   statement: string,
@@ -14,111 +14,156 @@ const scopedRows = async (
   withDatabase(runtimeUrl, (db) =>
     db.transaction(async (tx) => {
       await tx.execute(sql`select set_config('merit.scope', ${JSON.stringify(scope)}, true)`);
-      return (await tx.execute(sql.raw(statement))).rows;
+      return tx.execute(sql.raw(statement));
     }),
   );
 
-it("keeps an assignment scope on that reviewer and hides drafts from the manager", async ({
-  database,
-  runtimeUrl,
-  reviewerScenario: s,
-}) => {
+const rows = async (
+  runtimeUrl: string,
+  scope: { kind: string; userId: string; assignmentId?: string; slug?: string },
+  statement: string,
+) => (await scoped(runtimeUrl, scope, statement)).rows;
+
+const it = reviewerTest.extend("separatedRound", async ({ database, reviewerScenario: s }) => {
   await database.client.query(
     `INSERT INTO memberships (organization_id, user_id, email, role)
-     VALUES ('alder', 'other', 'other@example.test', 'program_manager')`,
+     VALUES ('alder', 'other', 'other@example.test', 'program_manager')
+     ON CONFLICT ON CONSTRAINT memberships_pkey DO NOTHING`,
   );
-  await database.client.query("BEGIN");
-  try {
-    await database.client.query(
-      `INSERT INTO funding_rounds (id, organization_id, manager_name, title, purpose, snapshot_date, decision_status)
-       VALUES ('other-round', 'alder', 'Dana Reed', 'Other round', 'Separate work', '2026-01-01', 'Open')`,
-    );
-    await database.client.query(
-      "INSERT INTO criteria_versions (round_id, version) VALUES ('other-round', 1)",
-    );
-    await database.client.query("COMMIT");
-  } catch (error) {
-    await database.client.query("ROLLBACK");
-    throw error;
+  const existing = await database.client.query(
+    "SELECT 1 FROM funding_rounds WHERE id = 'other-round'",
+  );
+  if (existing.rowCount === 0) {
+    await database.client.query("BEGIN");
+    try {
+      await database.client.query(
+        `INSERT INTO funding_rounds (id, organization_id, manager_name, title, purpose, snapshot_date, decision_status)
+         VALUES ('other-round', 'alder', 'Dana Reed', 'Other round', 'Separate work', '2026-01-01', 'Open')`,
+      );
+      await database.client.query(
+        "INSERT INTO criteria_versions (round_id, version) VALUES ('other-round', 1)",
+      );
+      await database.client.query("COMMIT");
+    } catch (error) {
+      await database.client.query("ROLLBACK");
+      throw error;
+    }
   }
-  const assignment = {
-    kind: "assignment" as const,
-    userId: sam.userId,
-    assignmentId: s.assignmentId,
-  };
   const [owned] = (
-    await database.client.query<{ case_id: string }>(
-      "SELECT case_id FROM review_assignments WHERE id = $1",
+    await database.client.query<{ case_id: string; round_id: string }>(
+      `SELECT a.case_id, c.round_id
+       FROM review_assignments a
+       JOIN application_cases c ON c.id = a.case_id
+       WHERE a.id = $1`,
       [s.assignmentId],
     )
   ).rows;
+  return { assignmentId: s.assignmentId, caseId: owned?.case_id, roundId: owned?.round_id };
+});
 
+const reviewerScope = (assignmentId: string) => ({
+  kind: "assignment" as const,
+  userId: sam.userId,
+  assignmentId,
+});
+
+it("hides the organization from another member's assignment scope", async ({
+  runtimeUrl,
+  separatedRound,
+}) => {
   expect(
-    await scopedRows(
+    await rows(
       runtimeUrl,
-      { kind: "assignment", userId: "other", assignmentId: s.assignmentId },
+      { kind: "assignment", userId: "other", assignmentId: separatedRound.assignmentId },
       "select id from application_cases",
     ),
   ).toEqual([]);
+});
 
-  expect(
-    (await scopedRows(runtimeUrl, assignment, "select id from application_cases")).map(
-      (row) => row.id,
-    ),
-  ).toEqual([owned?.case_id]);
-  expect(
-    (await scopedRows(runtimeUrl, assignment, "select id from funding_rounds")).map(
-      (row) => row.id,
-    ),
-  ).not.toContain("other-round");
-  expect(await scopedRows(runtimeUrl, assignment, "select id from contacts")).toEqual([]);
-  expect(
-    await scopedRows(runtimeUrl, assignment, "select assignment_id from reviewer_drafts"),
-  ).toHaveLength(1);
+it("shows the reviewer that assignment's case and draft", async ({
+  database,
+  runtimeUrl,
+  separatedRound,
+}) => {
+  const scope = reviewerScope(separatedRound.assignmentId);
   await database.client.query(
     `INSERT INTO reviewer_draft_observations (assignment_id, position, criterion, text)
-     VALUES ($1, 0, 'Need', 'Private note')`,
-    [s.assignmentId],
+     VALUES ($1, 0, 'Need', 'Private note')
+     ON CONFLICT ON CONSTRAINT reviewer_draft_observations_assignment_id_position_pk DO NOTHING`,
+    [separatedRound.assignmentId],
   );
-  expect(
-    await scopedRows(
-      runtimeUrl,
-      assignment,
-      "select assignment_id from reviewer_draft_observations",
-    ),
-  ).toEqual([{ assignment_id: s.assignmentId }]);
 
+  expect(
+    (await rows(runtimeUrl, scope, "select id from application_cases")).map((row) => row.id),
+  ).toEqual([separatedRound.caseId]);
+  expect(
+    (await rows(runtimeUrl, scope, "select id from funding_rounds")).map((row) => row.id),
+  ).not.toContain("other-round");
+  expect(await rows(runtimeUrl, scope, "select id from contacts")).toEqual([]);
+  expect(await rows(runtimeUrl, scope, "select assignment_id from reviewer_drafts")).toEqual([
+    { assignment_id: separatedRound.assignmentId },
+  ]);
+  expect(
+    await rows(runtimeUrl, scope, "select assignment_id from reviewer_draft_observations"),
+  ).toEqual([{ assignment_id: separatedRound.assignmentId }]);
+});
+
+it("hides draft content from the manager and the workspace", async ({
+  database,
+  runtimeUrl,
+  separatedRound,
+}) => {
+  await database.client.query(
+    `INSERT INTO reviewer_draft_observations (assignment_id, position, criterion, text)
+     VALUES ($1, 0, 'Need', 'Private note')
+     ON CONFLICT ON CONSTRAINT reviewer_draft_observations_assignment_id_position_pk DO NOTHING`,
+    [separatedRound.assignmentId],
+  );
   const manager = {
     kind: "assignment" as const,
     userId: actor.userId,
-    assignmentId: s.assignmentId,
+    assignmentId: separatedRound.assignmentId,
   };
-  expect(await scopedRows(runtimeUrl, manager, "select id from application_cases")).toHaveLength(1);
-  expect(
-    await scopedRows(runtimeUrl, manager, "select assignment_id from reviewer_drafts"),
-  ).toEqual([]);
-  expect(
-    await scopedRows(runtimeUrl, manager, "select assignment_id from reviewer_draft_observations"),
-  ).toEqual([]);
   const workspace = { kind: "workspace" as const, userId: actor.userId, slug: "alder" };
-  expect(
-    await scopedRows(runtimeUrl, workspace, "select assignment_id from reviewer_drafts"),
-  ).toEqual([]);
-  expect(
-    await scopedRows(
-      runtimeUrl,
-      workspace,
-      "select assignment_id from reviewer_draft_observations",
-    ),
-  ).toEqual([]);
 
-  await scopedRows(
+  expect(await rows(runtimeUrl, manager, "select id from application_cases")).toHaveLength(1);
+  expect(await rows(runtimeUrl, manager, "select assignment_id from reviewer_drafts")).toEqual([]);
+  expect(
+    await rows(runtimeUrl, manager, "select assignment_id from reviewer_draft_observations"),
+  ).toEqual([]);
+  expect(await rows(runtimeUrl, workspace, "select assignment_id from reviewer_drafts")).toEqual(
+    [],
+  );
+  expect(
+    await rows(runtimeUrl, workspace, "select assignment_id from reviewer_draft_observations"),
+  ).toEqual([]);
+});
+
+it("does not change another round from the assignment scope", async ({
+  database,
+  runtimeUrl,
+  separatedRound,
+}) => {
+  const scope = reviewerScope(separatedRound.assignmentId);
+  const blocked = await scoped(
     runtimeUrl,
-    assignment,
+    scope,
     "update funding_rounds set title = 'Changed' where id = 'other-round'",
   );
-  const unchanged = await database.client.query<{ title: string }>(
-    "SELECT title FROM funding_rounds WHERE id = 'other-round'",
+  const owned = await scoped(
+    runtimeUrl,
+    scope,
+    `update funding_rounds set title = 'Locked round' where id = '${separatedRound.roundId}'`,
   );
-  expect(unchanged.rows).toEqual([{ title: "Other round" }]);
+
+  expect(blocked.rowCount).toBe(0);
+  expect(owned.rowCount).toBe(1);
+  const titles = await database.client.query<{ id: string; title: string }>(
+    "SELECT id, title FROM funding_rounds WHERE id IN ('other-round', $1)",
+    [separatedRound.roundId],
+  );
+  expect(Object.fromEntries(titles.rows.map((row) => [row.id, row.title]))).toEqual({
+    "other-round": "Other round",
+    [separatedRound.roundId ?? ""]: "Locked round",
+  });
 });

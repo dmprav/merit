@@ -53,6 +53,10 @@ try {
     await client.query(`GRANT merit_app TO merit_web, merit_worker`);
     await grantRuntimePrivileges(client, "merit_app");
     await grantWorkerPrivileges(client, "merit_worker");
+    const previous = await client.query("SELECT 1 FROM pg_roles WHERE rolname = 'merit_runtime'");
+    if (previous.rowCount) {
+      await grantRuntimePrivileges(client, "merit_runtime");
+    }
   }
   console.log("Database migrations applied.");
 } finally {

@@ -173,11 +173,9 @@ export const acceptInvitation = (
       return fail("disabled");
     }
 
-    // The organization lock serializes the first acceptance. A retry only confirms
-    // the membership, and the update policy no longer matches a completed token.
-    const membership = invitation.acceptedAt
-      ? await persistence.findMembership(tx, organization.id, user.id)
-      : await persistence.lockMembership(tx, organization.id, user.id);
+    // The organization lock serializes the first acceptance. The membership read
+    // confirms a retry and reports a conflict when this user already belongs.
+    const membership = await persistence.findMembership(tx, organization.id, user.id);
     const access = membership ?? invitation;
     const canWorkOnGrants = permits(
       { ...access, userId: user.id, active: user.active },

@@ -1,4 +1,12 @@
 -- Run with psql -v runtime_role=... against the migrated database.
+-- Re-applying the file removes privileges an earlier revision granted this role.
+REVOKE UPDATE (id) ON app_users FROM :"runtime_role";
+REVOKE UPDATE (user_id) ON memberships FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.merit_finish_reviewer_message(uuid, uuid, text) FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.merit_running_assistant_conversations(integer, text) FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.merit_pending_reviewer_messages(integer, uuid) FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.merit_pending_invitation_dispatches(integer, text) FROM :"runtime_role";
+REVOKE EXECUTE ON FUNCTION public.merit_acknowledge_invitation_dispatch(text, text) FROM :"runtime_role";
 GRANT USAGE ON SCHEMA public TO :"runtime_role";
 GRANT SELECT, INSERT ON app_users, guest_sessions, organizations, memberships, organization_invitations,
   access_requests, access_request_limits, demo_entry_limits, grant_navigation_pins, contacts,

@@ -119,6 +119,69 @@ it("grants cross-tenant reconciliation only to the worker login", async ({ login
   });
 });
 
+it("revokes identifier updates and worker functions when the grant file is reapplied", async ({
+  database,
+}) => {
+  const role = `stale_${randomUUID().replaceAll("-", "")}`;
+  const quoted = quote(role);
+  await database.client.query(`CREATE ROLE ${quoted} NOLOGIN`);
+  try {
+    await database.client.query(`GRANT UPDATE (id, name) ON app_users TO ${quoted}`);
+    await database.client.query(
+      `GRANT UPDATE (user_id, role, administration, version) ON memberships TO ${quoted}`,
+    );
+    await database.client.query(
+      `GRANT EXECUTE ON FUNCTION
+        merit_finish_reviewer_message(uuid, uuid, text),
+        merit_running_assistant_conversations(integer, text),
+        merit_pending_reviewer_messages(integer, uuid),
+        merit_pending_invitation_dispatches(integer, text),
+        merit_acknowledge_invitation_dispatch(text, text)
+      TO ${quoted}`,
+    );
+    await grantRuntimePrivileges(database.client, role);
+    const privileges = await database.client.query<{
+      user_id: boolean;
+      name: boolean;
+      membership_user: boolean;
+      version: boolean;
+      pending: boolean;
+      finish: boolean;
+      running: boolean;
+      messages: boolean;
+      acknowledge: boolean;
+    }>(
+      `select
+        has_column_privilege($1, 'app_users', 'id', 'UPDATE') as user_id,
+        has_column_privilege($1, 'app_users', 'name', 'UPDATE') as name,
+        has_column_privilege($1, 'memberships', 'user_id', 'UPDATE') as membership_user,
+        has_column_privilege($1, 'memberships', 'version', 'UPDATE') as version,
+        has_function_privilege($1, 'merit_pending_invitation_dispatches(integer, text)', 'EXECUTE') as pending,
+        has_function_privilege($1, 'merit_finish_reviewer_message(uuid, uuid, text)', 'EXECUTE') as finish,
+        has_function_privilege($1, 'merit_running_assistant_conversations(integer, text)', 'EXECUTE') as running,
+        has_function_privilege($1, 'merit_pending_reviewer_messages(integer, uuid)', 'EXECUTE') as messages,
+        has_function_privilege($1, 'merit_acknowledge_invitation_dispatch(text, text)', 'EXECUTE') as acknowledge`,
+      [role],
+    );
+    expect(privileges.rows).toEqual([
+      {
+        user_id: false,
+        name: true,
+        membership_user: false,
+        version: true,
+        pending: false,
+        finish: false,
+        running: false,
+        messages: false,
+        acknowledge: false,
+      },
+    ]);
+  } finally {
+    await database.client.query(`DROP OWNED BY ${quoted}`);
+    await database.client.query(`DROP ROLE IF EXISTS ${quoted}`);
+  }
+});
+
 it("does not grant updates of user or membership identifiers", async ({ logins }) => {
   const privileges = await withDatabase(logins.web, (db) =>
     db.execute<{

@@ -32,6 +32,7 @@ export const config: SecretLintCoreConfig = {
               allows: [
                 // Public credentials for the loopback-only Compose database.
                 exact("postgres://merit:merit@127.0.0.1:55432/merit"),
+                exact("postgres://merit_runtime:merit@127.0.0.1:55432/merit"),
                 exact("postgres://merit_web:merit@127.0.0.1:55432/merit"),
                 exact("postgres://merit_worker:merit@127.0.0.1:55432/merit"),
                 // Remote-target fixture for the reset-db guard tests; the host cannot resolve.

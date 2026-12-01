@@ -86,16 +86,7 @@ export const lockUser = async (tx: Transaction, actor: string) => {
   return user;
 };
 
-export const lockMembership = async (tx: Transaction, organizationId: string, userId: string) => {
-  const [membership] = await tx
-    .select()
-    .from(memberships)
-    .where(and(eq(memberships.organizationId, organizationId), eq(memberships.userId, userId)))
-    .for("update");
-  return membership;
-};
-
-/** A completed invitation reads the membership. Its update policy covers a live token only. */
+/** Acceptance reads the membership. A live token cannot update membership rows. */
 export const findMembership = async (tx: Transaction, organizationId: string, userId: string) => {
   const [membership] = await tx
     .select()

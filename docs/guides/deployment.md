@@ -229,6 +229,12 @@ psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_app -f f
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f foundation/db/database/worker-grants.sql
 ```
 
+Re-applying the runtime grant file revokes `UPDATE` on `app_users.id` and
+`memberships.user_id`, and revokes the worker functions, from that role. A login
+that received an earlier revision of the file must have this file applied again.
+The web process reads `DATABASE_URL` only. `WORKER_DATABASE_URL` is the worker
+container's login.
+
 New application pool connections verify that row security applies to every public
 table except the global identity, access-request and rate-limit tables. The local
 Compose migration provisions `merit_web` and `merit_worker` automatically.

@@ -349,16 +349,12 @@ CREATE POLICY membership_read ON memberships FOR SELECT USING (
   OR organization_id IN (SELECT merit_onboarding_ids())
 );
 --> statement-breakpoint
+-- Acceptance inserts the invitee's membership. It does not update one, so a live
+-- token has no membership update policy. The read policy still shows an existing
+-- membership, which is how acceptance reports a conflict.
 CREATE POLICY membership_update ON memberships FOR UPDATE USING (
-  (
-    (SELECT merit_scope()->>'kind') = 'workspace'
-    AND organization_id IN (SELECT merit_workspace_ids())
-  )
-  OR (
-    (SELECT merit_scope()->>'kind') = 'invitation'
-    AND organization_id IN (SELECT merit_onboarding_ids())
-    AND merit_live_invitation(organization_id)
-  )
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
 );
 --> statement-breakpoint
 CREATE POLICY membership_delete ON memberships FOR DELETE USING (
