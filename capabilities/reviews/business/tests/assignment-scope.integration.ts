@@ -75,6 +75,18 @@ it("keeps an assignment scope on that reviewer and hides drafts from the manager
   expect(
     await scopedRows(runtimeUrl, assignment, "select assignment_id from reviewer_drafts"),
   ).toHaveLength(1);
+  await database.client.query(
+    `INSERT INTO reviewer_draft_observations (assignment_id, position, criterion, text)
+     VALUES ($1, 0, 'Need', 'Private note')`,
+    [s.assignmentId],
+  );
+  expect(
+    await scopedRows(
+      runtimeUrl,
+      assignment,
+      "select assignment_id from reviewer_draft_observations",
+    ),
+  ).toEqual([{ assignment_id: s.assignmentId }]);
 
   const manager = {
     kind: "assignment" as const,
@@ -86,10 +98,17 @@ it("keeps an assignment scope on that reviewer and hides drafts from the manager
     await scopedRows(runtimeUrl, manager, "select assignment_id from reviewer_drafts"),
   ).toEqual([]);
   expect(
+    await scopedRows(runtimeUrl, manager, "select assignment_id from reviewer_draft_observations"),
+  ).toEqual([]);
+  const workspace = { kind: "workspace" as const, userId: actor.userId, slug: "alder" };
+  expect(
+    await scopedRows(runtimeUrl, workspace, "select assignment_id from reviewer_drafts"),
+  ).toEqual([]);
+  expect(
     await scopedRows(
       runtimeUrl,
-      { kind: "workspace", userId: actor.userId, slug: "alder" },
-      "select assignment_id from reviewer_drafts",
+      workspace,
+      "select assignment_id from reviewer_draft_observations",
     ),
   ).toEqual([]);
 

@@ -31,7 +31,9 @@ none. When Temporal is unavailable, requests still commit and their work starts
 once it returns. Organization invitations save their verification hash and an
 AES-GCM-encrypted copy of the token in the issuing transaction. The web server and
 worker use the existing payload key and bind the ciphertext to the invitation ID.
-An acknowledged start releases the database copy. Reconciliation retries an
+The worker releases the database copy when its send activity starts, and
+reconciliation releases it after confirming the same workflow. The request that
+starts the workflow cannot erase the envelope. Reconciliation retries an
 unconfirmed start under the same workflow ID and discards expired handoffs.
 Delivery, acceptance and revocation clear the envelope in their own transactions.
 

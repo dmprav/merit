@@ -205,11 +205,11 @@ CREATE POLICY assignment_update ON review_assignments FOR UPDATE USING (
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON review_requests FOR SELECT USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context())
+  id IN (SELECT request_id FROM merit_assignment_context())
 );
 --> statement-breakpoint
 CREATE POLICY assignment_update ON review_requests FOR UPDATE USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE assignee)
+  id IN (SELECT request_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON review_states FOR SELECT USING (
@@ -225,27 +225,28 @@ CREATE POLICY assignment_update ON review_states FOR UPDATE USING (
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON assessments FOR SELECT USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context())
+  id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_insert ON assessments FOR INSERT WITH CHECK (
-  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE assignee)
+  id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  AND request_id IN (SELECT request_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON assessment_versions FOR SELECT USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context())
+  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_insert ON assessment_versions FOR INSERT WITH CHECK (
-  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE assignee)
+  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON assessment_version_observations FOR SELECT USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context())
+  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_insert ON assessment_version_observations FOR INSERT WITH CHECK (
-  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE assignee)
+  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON material_versions FOR SELECT USING (

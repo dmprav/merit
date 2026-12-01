@@ -429,13 +429,14 @@ describe("organization team", () => {
       );
 
       dispatchTest(
-        "skips a handoff already accepted by Temporal",
+        "leaves the envelope until the worker confirms an accepted start",
         async ({ dispatch: { issue, hasEnvelope, reconcile } }) => {
           const id = await issue(true);
-          expect(await hasEnvelope(id)).toBe(false);
+          expect(await hasEnvelope(id)).toBe(true);
           const { result, start } = await reconcile();
-          expect(result).toEqual({ listed: 0, handedOff: 0 });
-          expect(start).not.toHaveBeenCalled();
+          expect(result).toEqual({ listed: 1, handedOff: 1 });
+          expect(start).toHaveBeenCalledOnce();
+          expect(await hasEnvelope(id)).toBe(false);
         },
       );
     });

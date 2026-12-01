@@ -785,6 +785,7 @@ describe("organization provisioning", () => {
               `GRANT UPDATE (revoked_at, accepted_at, accepted_by, delivery) ON organization_invitations TO ${role}`,
             ),
           );
+          // The inline stand-in runs the worker send activity, which releases the envelope.
           await tx.execute(
             sql.raw(
               `GRANT EXECUTE ON FUNCTION merit_acknowledge_invitation_dispatch(text, text) TO ${role}`,

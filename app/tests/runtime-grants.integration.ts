@@ -74,6 +74,49 @@ it("grants cross-tenant reconciliation only to the worker login", async ({ login
     db.execute(sql`select * from merit_pending_invitation_dispatches(1, '')`),
   );
   expect(pending.rows).toEqual([]);
+
+  const privileges = async (connection: string) =>
+    (
+      await withDatabase(connection, (db) =>
+        db.execute<{
+          pending: boolean;
+          finish: boolean;
+          running: boolean;
+          messages: boolean;
+          acknowledge: boolean;
+          retry: boolean;
+          workspace_running: boolean;
+        }>(sql`
+          select
+            has_function_privilege(current_user, 'merit_pending_invitation_dispatches(integer, text)', 'EXECUTE') as pending,
+            has_function_privilege(current_user, 'merit_finish_reviewer_message(uuid, uuid, text)', 'EXECUTE') as finish,
+            has_function_privilege(current_user, 'merit_running_assistant_conversations(integer, text)', 'EXECUTE') as running,
+            has_function_privilege(current_user, 'merit_pending_reviewer_messages(integer, uuid)', 'EXECUTE') as messages,
+            has_function_privilege(current_user, 'merit_acknowledge_invitation_dispatch(text, text)', 'EXECUTE') as acknowledge,
+            has_function_privilege(current_user, 'merit_retry_reviewer_message(uuid)', 'EXECUTE') as retry,
+            has_function_privilege(current_user, 'merit_workspace_running_assistant_conversations()', 'EXECUTE') as workspace_running
+        `),
+      )
+    ).rows[0];
+
+  expect(await privileges(logins.web)).toEqual({
+    pending: false,
+    finish: false,
+    running: false,
+    messages: false,
+    acknowledge: false,
+    retry: true,
+    workspace_running: true,
+  });
+  expect(await privileges(logins.worker)).toEqual({
+    pending: true,
+    finish: true,
+    running: true,
+    messages: true,
+    acknowledge: true,
+    retry: true,
+    workspace_running: true,
+  });
 });
 
 it("does not grant updates of user or membership identifiers", async ({ logins }) => {

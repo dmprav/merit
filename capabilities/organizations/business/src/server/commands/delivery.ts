@@ -96,13 +96,10 @@ export const deliverInvitation = async (
   if (!started) {
     return "pending";
   }
-  // The invitation is committed and the workflow delivers it: a failing read must not fail the request.
+  // The worker send activity releases the sealed token. This request only reads the
+  // stored delivery status, and a failing read must not fail the request.
   try {
-    const acknowledged = dependencies.database((db) =>
-      acknowledgeInvitationDispatch(db, work.invitationId, invitation.record.tokenHash),
-    );
     const outcome = await waitForOutcome(async () => {
-      await acknowledged;
       const row = await readCurrent(dependencies.database, work);
       if (!row || !awaitingEmail(row)) {
         return "unavailable" as const;
@@ -125,6 +122,12 @@ const sendOrganizationInvitation = async (
   dependencies: InvitationActivityDependencies,
   work: InvitationWork,
 ): Promise<"sent" | "stopped"> => {
+  // The workflow already holds the token. Release the database copy before sending,
+  // while delivery is still pending and the discard trigger has not run.
+  const scope = await scopeOf(work);
+  await dependencies.database((db) =>
+    acknowledgeInvitationDispatch(db, work.invitationId, scope.tokenHash),
+  );
   const row = await readCurrent(dependencies.database, work);
   if (!row || !awaitingEmail(row)) {
     return "stopped";
