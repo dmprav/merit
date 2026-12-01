@@ -110,7 +110,8 @@ def public_endpoint(origin):
     ):
         raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
     name = host.lower()
-    if not re.fullmatch(
+    # nginx stores the server name in a 512-byte hash bucket, which fits a DNS name.
+    if len(name) > 253 or not re.fullmatch(
         r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*",
         name,
     ):

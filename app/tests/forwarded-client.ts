@@ -106,6 +106,7 @@ assert.match(trusted, /real_ip_header X-Forwarded-For;/);
 assert.match(trusted, /real_ip_recursive on;/);
 assert.match(trusted, /proxy_set_header X-Forwarded-For \$remote_addr;/);
 assert.equal(trusted.match(/proxy_pass/g)?.length, 2);
+assert.match(trusted, /server_names_hash_bucket_size 512;/);
 assert.match(trusted, /listen 8080 default_server;/);
 assert.match(trusted, /return 421;/);
 assert.match(trusted, /server_name merit\.example;/);
@@ -142,6 +143,17 @@ assert.equal(
 await rejects('release.public_endpoint("http://merit.example")', /APP_ORIGIN/);
 await rejects('release.public_endpoint("https://merit.example/app")', /APP_ORIGIN/);
 await rejects('release.public_endpoint("https://user:pass@merit.example")', /APP_ORIGIN/);
+assert.deepEqual(
+  await evaluate(`release.public_endpoint("https://${"a".repeat(63)}.example.org")`),
+  [`${"a".repeat(63)}.example.org`, `${"a".repeat(63)}.example.org`],
+);
+const longest = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
+assert.equal(longest.length, 253);
+assert.deepEqual(await evaluate(`release.public_endpoint("https://${longest}")`), [
+  longest,
+  longest,
+]);
+await rejects(`release.public_endpoint("https://${longest}e")`, /APP_ORIGIN/);
 await rejects(
   'release.render_nginx("server_name @server_name@;", "blue", "echo:8080", None, "merit.example\\n", "merit.example")',
   /APP_ORIGIN/,
@@ -212,6 +224,7 @@ const request = (forwardedFor?: string, host = publicHost, path = "/") =>
         headers: {
           host,
           ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}),
+          "x-forwarded-host": "attacker.example",
         },
         signal: AbortSignal.timeout(5000),
       },
