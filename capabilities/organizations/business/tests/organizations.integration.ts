@@ -796,6 +796,37 @@ describe("organization provisioning", () => {
     ).toEqual([{ delivery: "failed", accepted_at: null }]);
   });
 
+  it("locks the organization during invitation acceptance and cannot change it", async ({
+    database,
+    runtimeUrl,
+    provisioning: { create },
+  }) => {
+    const { token } = await create();
+    const hash = await sha256Hex(token);
+    const organizationId = (
+      await database.client.query<{ organization_id: string }>(
+        "SELECT organization_id FROM organization_invitations WHERE token_hash = $1",
+        [hash],
+      )
+    ).rows[0]?.organization_id;
+    const scope = JSON.stringify({ kind: "invitation", tokenHash: hash });
+    const locked = await withDatabase(runtimeUrl, (db) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('merit.scope', ${scope}, true)`);
+        return tx.execute(sql`select id from organizations for update`);
+      }),
+    );
+    expect(locked.rows).toEqual([{ id: organizationId }]);
+    await expect(
+      withDatabase(runtimeUrl, (db) =>
+        db.transaction(async (tx) => {
+          await tx.execute(sql`select set_config('merit.scope', ${scope}, true)`);
+          return tx.execute(sql`update organizations set name = name`);
+        }),
+      ),
+    ).rejects.toMatchObject({ cause: { code: "42501" } });
+  });
+
   it("replaces an expired invitation with a link the recipient can accept", async ({
     database,
     mail,

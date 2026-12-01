@@ -32,7 +32,7 @@ export const reviewerMessage = async ({ timing, ...work }: ReviewerMessageInput)
       maximumInterval: wanted.maximumIntervalMs,
     },
   });
-  const { failReviewerMessage, reviewerMessageRetried } =
+  const { failReviewerMessage, reviewerMessageRetried, reviewerDeliveryToken } =
     proxyActivities<ReviewerMessageActivities>({
       startToCloseTimeout: "10 seconds",
       retry: { initialInterval: "1 second", maximumInterval: "30 seconds", maximumAttempts: 8 },
@@ -40,6 +40,12 @@ export const reviewerMessage = async ({ timing, ...work }: ReviewerMessageInput)
   // A manager can retry a failed message while this run is still open, which puts it back to
   // `pending`. The run then delivers it again, so the retry is never lost to the closing window.
   for (;;) {
+    // Capture the token before the attempt. A reclaim during the retries rotates it, and the
+    // failure below then leaves that replacement pending instead of recording the old attempt.
+    const deliveryToken = await reviewerDeliveryToken(work);
+    if (!deliveryToken) {
+      return "stopped";
+    }
     let outcome;
     try {
       outcome = await sendReviewerMessage(work);
@@ -47,7 +53,7 @@ export const reviewerMessage = async ({ timing, ...work }: ReviewerMessageInput)
       if (isCancellation(error)) {
         throw error;
       }
-      outcome = await failReviewerMessage(work);
+      outcome = await failReviewerMessage({ ...work, deliveryToken });
     }
     if (outcome !== "failed" || !(await reviewerMessageRetried(work))) {
       return outcome;

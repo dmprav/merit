@@ -114,17 +114,20 @@ it("shows the reviewer that assignment's case and draft", async ({
   ).toEqual([{ assignment_id: separatedRound.assignmentId }]);
 });
 
-it("hides draft content from the manager and the workspace", async ({
+it("hides an accepted reviewer's draft from the manager and the workspace", async ({
   database,
   runtimeUrl,
   separatedRound,
+  reviewerScenario,
 }) => {
+  expect(await reviewerScenario.respond("accept")).toMatchObject({ status: "ok" });
   await database.client.query(
     `INSERT INTO reviewer_draft_observations (assignment_id, position, criterion, text)
      VALUES ($1, 0, 'Need', 'Private note')
      ON CONFLICT ON CONSTRAINT reviewer_draft_observations_assignment_id_position_pk DO NOTHING`,
     [separatedRound.assignmentId],
   );
+  const reviewer = reviewerScope(separatedRound.assignmentId);
   const manager = {
     kind: "assignment" as const,
     userId: actor.userId,
@@ -132,6 +135,12 @@ it("hides draft content from the manager and the workspace", async ({
   };
   const workspace = { kind: "workspace" as const, userId: actor.userId, slug: "alder" };
 
+  expect(await rows(runtimeUrl, reviewer, "select assignment_id from reviewer_drafts")).toEqual([
+    { assignment_id: separatedRound.assignmentId },
+  ]);
+  expect(
+    await rows(runtimeUrl, reviewer, "select assignment_id from reviewer_draft_observations"),
+  ).toEqual([{ assignment_id: separatedRound.assignmentId }]);
   expect(await rows(runtimeUrl, manager, "select id from application_cases")).toHaveLength(1);
   expect(await rows(runtimeUrl, manager, "select assignment_id from reviewer_drafts")).toEqual([]);
   expect(
@@ -264,15 +273,22 @@ it("shows only the pinned material and criteria and compares newer criteria priv
   ).toMatchObject({ status: "ok", value: { assignment: { criteriaChanged: true } } });
 });
 
-it("ends evidence and draft access when a submitted assignment's membership is revoked", async ({
+it("ends evidence and draft access when a submitted assignment is revoked", async ({
   database,
   runtimeUrl,
   separatedRound: { assignmentId },
   reviewerScenario,
 }) => {
-  await reviewerScenario.respond("accept");
-  await reviewerScenario.save();
-  await reviewerScenario.submit();
+  expect(await reviewerScenario.respond("accept")).toMatchObject({ status: "ok" });
+  expect(await reviewerScenario.save()).toMatchObject({ status: "ok" });
+  expect(await reviewerScenario.submit()).toMatchObject({ status: "ok" });
+  expect(
+    (
+      await database.client.query("SELECT status FROM review_assignments WHERE id = $1", [
+        assignmentId,
+      ])
+    ).rows,
+  ).toEqual([{ status: "submitted" }]);
   const scope = reviewerScope(assignmentId);
   expect(await rows(runtimeUrl, scope, "select version from material_versions")).toEqual([
     { version: 1 },
@@ -283,6 +299,75 @@ it("ends evidence and draft access when a submitted assignment's membership is r
   );
   expect(await rows(runtimeUrl, scope, "select version from material_versions")).toEqual([]);
   expect(await rows(runtimeUrl, scope, "select assignment_id from reviewer_drafts")).toEqual([]);
+});
+
+it("does not read another case that reuses this request or assessment id", async ({
+  database,
+  runtimeUrl,
+  separatedRound: { assignmentId, caseId },
+  reviewerScenario,
+}) => {
+  expect(await reviewerScenario.respond("accept")).toMatchObject({ status: "ok" });
+  await database.client.query("BEGIN");
+  try {
+    await database.client.query(
+      `INSERT INTO application_cases (id, organization_id, round_id, position, material_version, intake_status)
+       VALUES ('other-case', 'alder', 'other-round', 0, 1, 'ready')`,
+    );
+    await database.client.query(
+      `INSERT INTO material_versions (case_id, version, title, change_kind)
+       VALUES ('other-case', 1, 'Other application', 'initial')`,
+    );
+    await database.client.query("COMMIT");
+  } catch (error) {
+    await database.client.query("ROLLBACK");
+    throw error;
+  }
+  await database.client.query(
+    `INSERT INTO review_requests (
+       organization_id, case_id, id, contact_id, reviewer, material_version,
+       criteria_round_id, criteria_version, status, position
+     )
+     SELECT organization_id, 'other-case', id, contact_id, reviewer, 1,
+       criteria_round_id, criteria_version, 'cancelled', position
+     FROM review_requests WHERE case_id = $1`,
+    [caseId],
+  );
+  await database.client.query(
+    `INSERT INTO assessments (organization_id, case_id, id, contact_id, reviewer, position)
+     SELECT organization_id, 'other-case', $2, contact_id, reviewer, 0
+     FROM review_requests WHERE case_id = $1`,
+    [caseId, assignmentId],
+  );
+  await database.client.query("BEGIN");
+  try {
+    await database.client.query(
+      `INSERT INTO assessment_versions (
+         organization_id, case_id, assessment_id, version, reasoning, note
+       ) VALUES ('alder', 'other-case', $1, 1, 'Private judgment', '')`,
+      [assignmentId],
+    );
+    await database.client.query(
+      `INSERT INTO assessment_version_observations (
+         case_id, assessment_id, version, position, criterion, text
+       ) VALUES ('other-case', $1, 1, 0, 'Need', 'Private observation')`,
+      [assignmentId],
+    );
+    await database.client.query("COMMIT");
+  } catch (error) {
+    await database.client.query("ROLLBACK");
+    throw error;
+  }
+
+  const scope = reviewerScope(assignmentId);
+  expect(await rows(runtimeUrl, scope, "select case_id from review_requests")).toEqual([
+    { case_id: caseId },
+  ]);
+  expect(await rows(runtimeUrl, scope, "select case_id from assessments")).toEqual([]);
+  expect(await rows(runtimeUrl, scope, "select case_id from assessment_versions")).toEqual([]);
+  expect(
+    await rows(runtimeUrl, scope, "select case_id from assessment_version_observations"),
+  ).toEqual([]);
 });
 
 it("hides another assignment's draft from this assignment scope", async ({
