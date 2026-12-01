@@ -109,6 +109,9 @@ const creationError = (
   if ("error" in result && result.error === "request_total_too_large") {
     return "intake.requestTotalTooLarge";
   }
+  if ("error" in result && result.error === "round_ended") {
+    return "creation.roundEnded";
+  }
   if ("error" in result && result.error === "round_deleted") {
     return "preparation.alreadyDeleted";
   }

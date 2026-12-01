@@ -7,18 +7,26 @@ export const en = {
   tryAgain: "Try again",
   running: "Running AI review…",
   runningStatus: "Running the AI review. This takes up to about two minutes.",
+  queuedStatus: "The AI review is queued. You can return to this application to see the result.",
+  otherRuns_one: "One other review is in progress.",
+  otherRuns_other: "{{count}} other reviews are in progress.",
+  cancel: "Cancel review",
+  cancelled: "AI review cancelled.",
+  retrySubmission: "Retry this submission",
+  interrupted:
+    "Merit lost contact with the provider before it could save this review. You can start a new review.",
   sends:
     "Sends this application's current material and the round's criteria to {{provider}} ({{model}}). Takes up to about two minutes.",
   availability: {
     consent_required:
       "An organization owner or administrator must turn on Merit AI for this workspace before Merit can send application material to the AI provider.",
+    round_ended: "This funding round has ended.",
     provider_unconfigured: "Merit AI isn't set up on this server.",
     withdrawn: "Withdrawn applications can't be reviewed.",
     demo: "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",
   },
   failed: "The AI review couldn't be completed. Nothing was saved.",
-  unconfirmed:
-    "Merit couldn't confirm the AI review. If it completes, it will appear here once the page reloads.",
+  unconfirmed: "Merit couldn't confirm the AI review. Refresh to check its status.",
   accessLost: "This application is no longer available to you.",
   saved: "AI review saved",
   refresh: "Refresh",

@@ -15,10 +15,7 @@ import {
 } from "../../testing/fixtures";
 import { DecisionEditor } from "./decision-editor";
 
-type PreviewProps = Pick<
-  ComponentProps<typeof DecisionEditor>,
-  "draft" | "conflict" | "onKeepDraft" | "onLoadLatest"
-> & {
+type PreviewProps = Pick<ComponentProps<typeof DecisionEditor>, "draft" | "conflict"> & {
   history?: "none" | "first" | "amended";
   withBudget?: boolean;
   onSave: (value: { outcome: string; reason: string }) => DecisionFailure | null;
@@ -164,9 +161,7 @@ export const NoBudget: Story = {
 export const ConflictRecovery: Story = {
   args: {
     history: "amended",
-    conflict: "record_changed",
-    onKeepDraft: fn(),
-    onLoadLatest: fn(),
+    conflict: { kind: "record_changed", revision: "2" },
     draft: {
       outcome: "Fund",
       amount: "24000.00",
@@ -179,10 +174,32 @@ export const ConflictRecovery: Story = {
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: /Resume editing decision for/ }));
-    await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Decision changed while you were editing",
-    );
-    await expect(canvas.getByRole("button", { name: "Save decision" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Record amended decision" })).toBeEnabled();
     await expect(canvas.getByLabelText(/Reason/)).toHaveValue("My unsaved reason.");
+  },
+};
+
+export const WithdrawnDraft: Story = {
+  args: {
+    history: "amended",
+    draft: {
+      outcome: "Defer",
+      amount: "",
+      conditions: "",
+      reason: "Our unfinished reason.",
+      decidedBy: "Funding committee",
+      decisionDate: firstDecision.decisionDate,
+      changeExplanation: "Await the application update.",
+    },
+    onSave: fn<PreviewProps["onSave"]>(() => ({
+      status: "invalid",
+      error: "application_withdrawn",
+    })),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /Resume editing decision for/ }));
+    await userEvent.click(canvas.getByRole("button", { name: "Save decision" }));
+    await expect(await canvas.findByRole("button", { name: "Copy draft" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Discard draft" })).toBeEnabled();
   },
 };

@@ -24,7 +24,7 @@ export const createOpenAiReviewer = (config: {
     ? {
         provider: openAiProvider,
         model: config.model,
-        review: async ({ instructions, input, outputSchema, signal }) => {
+        review: async ({ instructions, input, outputSchema, signal, attempt }) => {
           const reply = await requestChatCompletion(
             config,
             {
@@ -42,11 +42,17 @@ export const createOpenAiReviewer = (config: {
               ],
             },
             signal,
+            attempt,
           );
-          const [choice] = completion.parse(reply).choices;
-          // The caller verifies the content; a truncated or refused reply never parses here.
-          const parsed: unknown = JSON.parse(choice?.message.content ?? "");
-          return parsed;
+          try {
+            const [choice] = completion.parse(reply).choices;
+            // The caller verifies the content; a truncated or refused reply never parses here.
+            const parsed: unknown = JSON.parse(choice?.message.content ?? "");
+            return parsed;
+          } catch (error) {
+            await attempt?.finish("invalid_response");
+            throw error;
+          }
         },
       }
     : undefined;

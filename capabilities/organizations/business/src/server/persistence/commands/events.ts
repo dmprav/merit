@@ -18,6 +18,11 @@ type Event<Action, Target, Details> = {
 
 type OrganizationEvent =
   | Event<
+      Actions["assistantConsentGranted"] | Actions["assistantConsentRevoked"],
+      "organization",
+      { scope: "merit_ai" }
+    >
+  | Event<
       Actions["organizationCreated"],
       "organization",
       { name: string; slug: string; invitationId: string }

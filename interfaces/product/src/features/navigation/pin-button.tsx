@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { sameNavigationTarget, type NavigationTarget } from "@merit/grantmaking/api";
@@ -14,6 +14,21 @@ export const PinButton = ({ target, title }: { target: NavigationTarget; title: 
   const { t } = useTranslation("web");
   const state = useContext(NavigationPinsContext);
   const [error, setError] = useState(false);
+  const interaction = useRef(0);
+  const { kind, id } = target;
+  // Clear an earlier record's error before the new record first renders.
+  const [shown, setShown] = useState({ kind, id });
+  if (shown.kind !== kind || shown.id !== id) {
+    setShown({ kind, id });
+    setError(false);
+  }
+  // Leaving the record or unmounting drops a save still pending for it.
+  useEffect(
+    () => () => {
+      interaction.current += 1;
+    },
+    [kind, id],
+  );
   if (!state) {
     return null;
   }
@@ -30,7 +45,12 @@ export const PinButton = ({ target, title }: { target: NavigationTarget; title: 
             isDisabled={state.loading || state.unavailable || state.busy}
             onPress={async () => {
               setError(false);
-              setError(!(await state.change({ action: pinned ? "unpin" : "pin", target })));
+              const version = ++interaction.current;
+              const saved = await state.change({ action: pinned ? "unpin" : "pin", target });
+              if (version !== interaction.current) {
+                return;
+              }
+              setError(!saved);
             }}
           >
             <Icon name={pinned ? "pinned" : "pin"} />

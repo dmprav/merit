@@ -17,6 +17,7 @@ export const reviewerErrorSchema = z.object({
   error: z.enum(reviewerProblems).optional(),
 });
 const reviewerSummarySchema = z.object({
+  endedAt: z.iso.datetime().nullable().optional(),
   id: z.uuid(),
   requestId: z.uuid(),
   revision: z.number().int().nonnegative(),
@@ -63,7 +64,7 @@ export const reviewerPageSchema = z.object({
     .nullable(),
   assessment: reviewStateSchema.shape.assessments.element.nullable(),
   work: reviewerWorkSchema.describe(
-    "Whether save_reviewer_draft and submit_reviewer_assessment can succeed now. When available is false, reason says why: action_unavailable until the assignment is accepted or while access is paused or ended; application_withdrawn while the application is withdrawn, which also refuses every respond_to_review action. Writes check again when they commit.",
+    "Whether save_reviewer_draft and submit_reviewer_assessment can succeed now. When available is false, reason says why: action_unavailable until the assignment is accepted or while access is paused or ended; round_ended after the funding round has permanently ended; application_withdrawn while the application is withdrawn, which also refuses every respond_to_review action. Writes check again when they commit.",
   ),
 });
 export const reviewerRevisionSchema = z.object({

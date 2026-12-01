@@ -13,33 +13,70 @@ import { ButtonBase } from "../../components/button/button-base";
 import { IconBase } from "../../components/icon/icon-base";
 import { LoadingIconBase } from "../../components/icon/loading-icon-base";
 import { VisuallyHidden } from "../../components/visually-hidden/visually-hidden";
+import { useToastWhile } from "../toast/toast";
 import styles from "./inline-name.module.css";
+
+type SaveFailure = string | { status: "conflict" } | null;
 
 type InlineNameProps = {
   value: string;
   label: string;
   errorMessage: string;
-  onSave: (value: string) => Promise<string | null>;
+  onSave: (value: string) => Promise<SaveFailure>;
+  /** A revision-guarded rename requires an explicit second gesture once its original save conflicts. */
+  conflictRecovery?: { revision: number; label: string; message: string };
   isDisabled?: boolean;
   isPreparing?: boolean;
 };
 
 /**
- * A heading-sized editor that takes exactly the box of the name it replaces. Enter or leaving the
- * field saves; Escape reverts. An unchanged or empty name reverts without saving.
+ * A heading-sized editor for renaming a record in place, such as a funding round's title. Use it
+ * for a short name; use DateChoice for a calendar date and PropertyButton for other single
+ * properties. At rest it is a quiet button showing `value` with a pencil cue; its accessible name
+ * is the value and `label` describes the action, such as "Rename round". Editing shows a text field
+ * of at most 200 characters that takes exactly the box of the name it replaces, with the same font,
+ * line height and text position, so nothing around it moves. A long name wraps in both modes and is
+ * never truncated. There are no Save or Cancel buttons: this single-field rename is the one
+ * exception to explicit save and close controls. Enter or leaving the field saves; Escape reverts.
+ * Enter and Escape keep or return focus to the name, while leaving the field leaves focus where the
+ * person put it. An unchanged or empty name reverts without saving. A trailing slot shows the
+ * pencil, a spinner while the save is pending (the field stays focused but read-only) or while the
+ * editor prepares, and a failure glyph when the save fails. Supply `onSave(value)` returning a
+ * promise of null on success or an error message; a thrown error shows `errorMessage`. The error is
+ * an alert caption below the field that overlays the content instead of pushing it down; the draft
+ * and focus stay for another try. Set isPreparing while a draft is restored, and isDisabled when
+ * renaming is unavailable. Place it as a PageHeader `title` so it takes heading size.
  */
 export const InlineName = ({
   value,
   label,
   errorMessage,
+  conflictRecovery,
   onSave,
   isDisabled = false,
   isPreparing = false,
 }: InlineNameProps) => {
-  const { t } = useTranslation("common");
   const errorId = useId();
-  const { editing, draft, setDraft, pending, error, trigger, field, onKeyDown, onBlur, open } =
-    useNameEditing({ value, onSave, errorMessage, isPreparing, isDisabled });
+  const {
+    editing,
+    draft,
+    setDraft,
+    pending,
+    error,
+    recovering,
+    retry,
+    trigger,
+    field,
+    onKeyDown,
+    onBlur,
+    open,
+  } = useNameEditing({ value, onSave, errorMessage, isPreparing, isDisabled });
+
+  const recovery = recovering ? conflictRecovery : undefined;
+  useToastWhile(
+    recovery ? { tone: "warning", message: recovery.message } : null,
+    recovery?.revision,
+  );
 
   if (!editing) {
     return (
@@ -86,7 +123,29 @@ export const InlineName = ({
         onBlur={() => onBlur()}
       />
       <NameSlot busy={busy} failed={Boolean(error)} />
-      {isPreparing && (
+      {recovery && (
+        <ButtonBase className={styles.recovery} isDisabled={busy} onPress={retry}>
+          {recovery.label}
+        </ButtonBase>
+      )}
+      <NameFeedback preparing={isPreparing} error={error} errorId={errorId} />
+    </span>
+  );
+};
+
+const NameFeedback = ({
+  preparing,
+  error,
+  errorId,
+}: {
+  preparing: boolean;
+  error: string | null;
+  errorId: string;
+}) => {
+  const { t } = useTranslation("common");
+  return (
+    <>
+      {preparing && (
         <span role="status">
           <VisuallyHidden>{t("editorPreparing")}</VisuallyHidden>
         </span>
@@ -96,8 +155,16 @@ export const InlineName = ({
           {error}
         </span>
       )}
-    </span>
+    </>
   );
+};
+
+const persistName = async (name: string, save: InlineNameProps["onSave"], errorMessage: string) => {
+  try {
+    return await save(name);
+  } catch {
+    return errorMessage;
+  }
 };
 
 const useNameEditing = ({
@@ -111,6 +178,7 @@ const useNameEditing = ({
   const [draft, setDraft] = useState(value);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
   const saveAtOpen = useRef(onSave);
   // The name when editing opened: an untouched draft reverts even if the record changes meanwhile.
   const openedValue = useRef(value);
@@ -136,6 +204,7 @@ const useNameEditing = ({
   const close = (restore: boolean) => {
     requestTriggerFocus(restore);
     setEditing(false);
+    setRecovering(false);
     setError(null);
   };
 
@@ -151,7 +220,7 @@ const useNameEditing = ({
       return;
     }
     const next = draft.trim();
-    if (!next || next === openedValue.current) {
+    if (!next || (!recovering && next === openedValue.current)) {
       close(restore);
       return;
     }
@@ -159,21 +228,20 @@ const useNameEditing = ({
     saving.current = true;
     setPending(true);
 
-    let failure: string | null;
-    try {
-      failure = await saveAtOpen.current(next);
-    } catch {
-      failure = errorMessage;
-    }
+    const failure = await persistName(next, recovering ? onSave : saveAtOpen.current, errorMessage);
     // Blur can arrive after Enter saves but before React removes the field.
     saving.current = !failure;
     setPending(false);
-    setError(failure);
+    if (typeof failure === "object" && failure) {
+      setRecovering(true);
+    }
+    setError(typeof failure === "string" ? failure : null);
     // A failure keeps the editor open with its draft; focus stays wherever the person has it.
     if (!failure) {
       // A save that resolves after the person moved on must not pull focus back.
       const active = document.activeElement;
-      close(restore && (!active || active === document.body || active === field.current));
+      const inEditor = field.current?.parentElement?.contains(active);
+      close(restore && (!active || active === document.body || Boolean(inEditor)));
     }
   };
 
@@ -187,7 +255,7 @@ const useNameEditing = ({
       save: () => void save(true),
     });
 
-  const onBlur = () => void save(false);
+  const onBlur = () => !recovering && void save(false);
 
   return {
     editing,
@@ -195,6 +263,8 @@ const useNameEditing = ({
     setDraft,
     pending,
     error,
+    recovering,
+    retry: () => void save(true),
     trigger,
     field,
     onKeyDown,

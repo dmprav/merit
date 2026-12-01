@@ -1,8 +1,9 @@
+import type { Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 
 import { authorizedWorkspaces } from "./scope";
 
-export type AssistantOwner = { userId: string; slug: string };
+export type AssistantOwner = Actor & { slug: string };
 
 export class AssistantStoreError extends Error {
   readonly code: "forbidden" | "consent_required";

@@ -24,6 +24,7 @@ import type { ReviewData } from "@merit/reviews-web/contracts";
 import type { AiReviewData } from "@merit/reviews-web/contracts/ai-review";
 import { ReviewWork, ReviewOverview, type ReviewWorkspace } from "@merit/reviews-web/work";
 import { ActionMenu } from "@merit/ui/action-menu";
+import { Badge } from "@merit/ui/badge";
 import { Button } from "@merit/ui/button";
 import { Icon } from "@merit/ui/icon";
 import { PageHeader } from "@merit/ui/page-header";
@@ -57,6 +58,7 @@ type ApplicationViewProps = {
   /** The committee's decision versions, newest first, shown above the recommendation. */
   decisionVersions?: readonly DecisionVersion[];
   decisionAction?: ReactNode;
+  recoveryActions?: { recommendation?: ReactNode; decision?: ReactNode };
   /** Names the open editor in the work pane; the recommendation unless another is open. */
   editorTitle?: string;
   /** Labels the jump to the open editor; the recommendation's unless another is open. */
@@ -85,7 +87,8 @@ export const ApplicationView = (props: ApplicationViewProps) => {
     <ReviewWork
       application={application}
       round={round}
-      data={locked ? null : reviewData}
+      data={locked && !round.endedAt ? null : reviewData}
+      readOnly={Boolean(round.endedAt)}
       disabled={Boolean(editor)}
       availableApplicationVersions={
         intake?.data.state.materialVersions ??
@@ -131,6 +134,7 @@ const ApplicationWorkspace = (
   return (
     <ApplicationIntake
       application={application}
+      readOnly={props.readOnly}
       session={
         intake && {
           ...intake,
@@ -195,12 +199,13 @@ const ApplicationLayout = (props: ApplicationLayoutProps) => {
   );
 };
 
-const ApplicationHeader = ({ application, content, navigation }: ApplicationLayoutProps) => {
+const ApplicationHeader = ({ application, content, navigation, round }: ApplicationLayoutProps) => {
   const { t } = useTranslation(["fundingRounds", "reviews"]);
   return (
     <PageHeader
       density="compact"
       title={content.title}
+      status={round.endedAt && <Badge>{t("closure.ended")}</Badge>}
       description={application.submission?.organization}
       actions={
         <>
@@ -335,21 +340,35 @@ const workTitle = (
   review: ReviewWorkspace,
 ) => active && (editing ? editorTitle : review.editorTitle);
 
-const ApplicationWorkPane = ({
-  editor,
-  editorCloseAction,
-  application,
-  round,
-  content,
+const overviewActions = ({
   locked,
-  recommendationAction,
-  decisionVersions,
+  recoveryActions,
   decisionAction,
-  editorTitle,
-  review,
-  aiReview,
-  state,
+  recommendationAction,
 }: ApplicationLayoutProps) => {
+  if (locked) {
+    return {
+      recommendationAction: recoveryActions?.recommendation,
+      decisionAction: recoveryActions?.decision,
+    };
+  }
+  return { decisionAction, recommendationAction };
+};
+
+const ApplicationWorkPane = (props: ApplicationLayoutProps) => {
+  const {
+    editor,
+    editorCloseAction,
+    application,
+    round,
+    content,
+    locked,
+    decisionVersions,
+    editorTitle,
+    review,
+    aiReview,
+    state,
+  } = props;
   const { t } = useTranslation(["fundingRounds", "reviews"]);
   const { changeReference } = state;
   const active = Boolean(editor) || review.active;
@@ -374,9 +393,8 @@ const ApplicationWorkPane = ({
           onInspectVersion={state.inspectHistory}
           overview={content.overview}
           readOnly={locked}
-          recommendationAction={recommendationAction}
+          {...overviewActions(props)}
           decisionVersions={decisionVersions}
-          decisionAction={decisionAction}
           actions={review.actions}
           aiReview={aiReview}
           onShowAll={() => {
@@ -435,7 +453,6 @@ type WorkOverviewProps = Omit<ComponentProps<typeof ReviewOverview>, "applicatio
 const ApplicationJudgments = ({
   application,
   manager,
-  readOnly,
   recommendationAction,
   decisionVersions,
   decisionAction,
@@ -445,7 +462,6 @@ const ApplicationJudgments = ({
   WorkOverviewProps,
   | "application"
   | "manager"
-  | "readOnly"
   | "recommendationAction"
   | "decisionVersions"
   | "decisionAction"
@@ -453,16 +469,13 @@ const ApplicationJudgments = ({
 > & { preparing: boolean }) => (
   <>
     {decisionVersions && (
-      <ApplicationDecisionSummary
-        versions={decisionVersions}
-        action={!readOnly && decisionAction}
-      />
+      <ApplicationDecisionSummary versions={decisionVersions} action={decisionAction} />
     )}
     {!preparing && (
       <ApplicationRecommendationSummary
         application={application}
         manager={manager}
-        action={!readOnly && recommendationAction}
+        action={recommendationAction}
         onInspectVersion={onInspectVersion}
       />
     )}
@@ -491,7 +504,6 @@ const ApplicationWorkOverview = ({
       <ApplicationJudgments
         {...judgments}
         application={application}
-        readOnly={readOnly}
         recommendationAction={recommendationAction}
         preparing={preparing}
       />
@@ -505,7 +517,7 @@ const ApplicationWorkOverview = ({
       {aiReview && (
         <AiReviewOverview work={aiReview} onSelect={onSelectAiReview} readOnly={readOnly} />
       )}
-      {preparing && !readOnly && recommendationAction}
+      {preparing && recommendationAction}
     </PanelSections>
   );
 };

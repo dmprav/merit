@@ -85,6 +85,49 @@ it("closes after navigation and places focus in the work", async () => {
   await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
 });
 
+const shellAt = (locationKey: string) => (
+  <ApplicationShell
+    brand={<a href="/">merit</a>}
+    contextLabel="Alder Foundation"
+    identity={
+      <ApplicationContext name="Alder Foundation" label="Switch workspace">
+        <a href="#birch">
+          <ApplicationContextOption name="Birch Foundation" />
+        </a>
+      </ApplicationContext>
+    }
+    navigation={<a href="#main">Funding rounds</a>}
+    navigationLabel="Main navigation"
+    skipLabel="Skip to content"
+    openNavigationLabel="Open navigation"
+    closeNavigationLabel="Close navigation"
+    locationKey={locationKey}
+  >
+    <main id="main" tabIndex={-1}>
+      <h1>Grant work</h1>
+    </main>
+  </ApplicationShell>
+);
+
+it.each([
+  ["the navigation drawer", true, "Open navigation", "Main navigation"],
+  ["the workspace switcher", false, "Alder Foundation: Switch workspace", "Switch workspace"],
+])(
+  "closes %s when the location changes without a link click",
+  async (_, isCompact, opener, name) => {
+    compact = isCompact;
+    const user = userEvent.setup();
+    const { rerender } = render(shellAt("/a"));
+    await user.click(screen.getByRole("button", { name: opener }));
+    expect(screen.getByRole("dialog", { name })).toBeVisible();
+
+    rerender(shellAt("/b"));
+
+    expect(screen.queryByRole("dialog", { name })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+  },
+);
+
 const SearchAction = ({ onSearch }: { onSearch: () => void }) => {
   const closeNavigation = useCloseNavigation();
   return (

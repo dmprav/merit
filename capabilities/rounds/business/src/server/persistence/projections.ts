@@ -158,6 +158,7 @@ export const assembleRoundRecord = (
   budget: toMoneyData(round.budgetMinorUnits, round.currency),
   meetingDate: round.meetingDate,
   snapshotDate: round.snapshotDate,
+  endedAt: round.endedAt?.toISOString() ?? null,
   decisionStatus: round.decisionStatus,
   criteria: history.find((entry) => entry.version === round.criteriaVersion)?.criteria,
   criteriaVersion: round.criteriaVersion,
@@ -182,7 +183,7 @@ export const readRoundRecord = async (db: Database, organizationId: string, roun
 
 const responsible = alias(memberships, "responsible");
 const person = alias(appUsers, "person");
-export const managerNeedsReassignment = sql<boolean>`NOT EXISTS (
+export const managerNeedsReassignment = sql<boolean>`${fundingRounds.endedAt} IS NULL AND NOT EXISTS (
   SELECT 1 FROM ${memberships} AS responsible
   JOIN ${appUsers} AS person ON ${person.id} = ${responsible.userId}
   WHERE ${responsible.userId} = ${fundingRounds.managerUserId}

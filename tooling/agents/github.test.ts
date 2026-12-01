@@ -143,7 +143,7 @@ const respondLikeGitHub = (args: readonly string[]): unknown => {
   if (endpoint.includes("/pulls/221/files?")) {
     return [
       [
-        { filename: "docs/a.md" },
+        { filename: "docs/a.md", additions: 3, deletions: 1 },
         { filename: "docs/new-name.md", previous_filename: "docs/old-name.md" },
       ],
     ];
@@ -310,6 +310,10 @@ describe("GitHub REST client", () => {
       "docs/new-name.md",
       "docs/old-name.md",
     ]);
+    expect(client.listPullFileChanges(221)).toEqual([
+      { path: "docs/a.md", additions: 3, deletions: 1 },
+      { path: "docs/new-name.md", additions: 0, deletions: 0 },
+    ]);
     expect(client.listReviews(221)).toEqual([
       {
         body: "Please change this.",
@@ -418,7 +422,10 @@ describe("GitHub REST client", () => {
     const pageOf = (count: number, from: number) =>
       Array.from({ length: count }, (_, index) => ({ filename: `docs/f${from + index}.md` }));
 
-    const listing = (count: number) =>
+    const listing = (
+      count: number,
+      list: "listPullFiles" | "listPullFileChanges" = "listPullFiles",
+    ) =>
       createGitHubRestClient({
         repoRoot: "/repo",
         repo,
@@ -427,11 +434,12 @@ describe("GitHub REST client", () => {
             pageOf(Math.min(100, count - page * 100), page * 100),
           ),
         ).exec,
-      }).listPullFiles(221);
+      })[list](221);
 
     expect(MAX_LISTED_PULL_FILES).toBe(3000);
     expect(listing(MAX_LISTED_PULL_FILES - 1)).toHaveLength(MAX_LISTED_PULL_FILES - 1);
     expect(listing(MAX_LISTED_PULL_FILES)).toBeNull();
+    expect(listing(MAX_LISTED_PULL_FILES, "listPullFileChanges")).toBeNull();
   });
 
   test("lists every open pull request, labeled or not", () => {

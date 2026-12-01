@@ -69,6 +69,63 @@ it("serializes overlapping edits with the preceding write's token while keeping 
   expect(store.getSnapshot()).toMatchObject({ status: "saved", drafts: { record: "Latest edit" } });
 });
 
+it("warns for writing after a failed restoration but keeps a pristine opening quiet", async () => {
+  const storage = persistence();
+  storage.restore.mockRejectedValue(new Error("Unavailable"));
+  const store = new DraftStore(storage);
+  store.start();
+  await store.whenIdle();
+
+  store.update(() => ({ record: "Saved value" }), true);
+  await store.whenIdle();
+  expect(store.getSnapshot()).toMatchObject({ status: "unavailable", storageUnavailable: false });
+
+  store.update(() => ({ record: "My edit" }));
+  await store.whenIdle();
+  expect(store.getSnapshot().storageUnavailable).toBe(true);
+
+  store.update(() => ({ record: undefined }));
+  await store.whenIdle();
+  // Restoring submitted writing after a failed save starts with no local record, like a seed.
+  store.update(() => ({ record: "My edit" }));
+  await store.whenIdle();
+  expect(store.getSnapshot().storageUnavailable).toBe(true);
+});
+
+it.each(["local", "peer"] as const)(
+  "protects a return to the opening value after a persisted %s edit",
+  async (source) => {
+    const storage = persistence();
+    const store = new DraftStore(storage);
+    store.start();
+    await store.whenIdle();
+    store.update(() => ({ record: "Opening value" }), true);
+    expect(store.shouldWarnBeforeUnload()).toBe(false);
+    await store.whenIdle();
+
+    if (source === "local") {
+      store.update(() => ({ record: "Persisted edit" }));
+      await store.whenIdle();
+    } else {
+      store.observe({ ...recovered(), drafts: { record: "Persisted edit" } });
+    }
+    storage.write.mockRejectedValueOnce(new Error("Unavailable"));
+    store.update(() => ({ record: "Opening value" }));
+    expect(store.shouldWarnBeforeUnload()).toBe(true);
+    await store.whenIdle();
+    expect(store.getSnapshot().storageUnavailable).toBe(true);
+    expect(store.shouldWarnBeforeUnload()).toBe(true);
+
+    store.update((current) => current);
+    await store.whenIdle();
+    expect(store.getSnapshot()).toMatchObject({
+      status: "saved",
+      drafts: { record: "Opening value" },
+    });
+    expect(store.shouldWarnBeforeUnload()).toBe(false);
+  },
+);
+
 it("retains a failed write and retries unchanged input against its original token", async () => {
   const storage = persistence();
   storage.restore.mockResolvedValue({
@@ -114,6 +171,31 @@ it("uses the adopted draft as the baseline for the next edit after a failed writ
   store.update(() => ({ record: "Next edit" }));
   await store.whenIdle();
   expect(storage.write.mock.lastCall?.[1][0]?.previous).toBe("Adopted");
+});
+
+it("protects failed writing while the post-write storage read is pending", async () => {
+  const storage = persistence();
+  storage.write.mockRejectedValueOnce(new Error("Unavailable"));
+  const reading = deferred<void>();
+  const refresh = deferred<DraftRecovery<string>>();
+  const store = new DraftStore({
+    ...storage,
+    readCurrent: () => {
+      reading.resolve();
+      return refresh.promise;
+    },
+  });
+  store.start();
+  await store.whenIdle();
+  store.update(() => ({ record: "Keep this writing" }));
+  await reading.promise;
+
+  expect(store.shouldWarnBeforeUnload()).toBe(true);
+  expect(store.getSnapshot().storageUnavailable).toBe(true);
+  refresh.resolve(recovered());
+  await store.whenIdle();
+  expect(store.getSnapshot().drafts.record).toBe("Keep this writing");
+  expect(store.shouldWarnBeforeUnload()).toBe(true);
 });
 
 it("keeps a newer live observation when the post-write read returns an older draft", async () => {

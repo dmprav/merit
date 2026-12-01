@@ -66,6 +66,18 @@ describe("organization creation", () => {
     expect(screen.getByRole("textbox", { name: "Workspace address" })).toHaveValue("");
   });
 
+  it("leaves the create label after every field is cleared and the dialog closes", async () => {
+    const user = userEvent.setup();
+    render(organizationList, { wrapper: Wrapper });
+    await user.click(screen.getByRole("button", { name: "Create organization" }));
+    await user.type(screen.getByRole("textbox", { name: "Organization name" }), "Alder");
+    await user.clear(screen.getByRole("textbox", { name: "Organization name" }));
+    await user.clear(screen.getByRole("textbox", { name: "Workspace address" }));
+    await user.click(within(screen.getByRole("form")).getByRole("button", { name: "Close" }));
+
+    expect(await screen.findByRole("button", { name: "Create organization" })).toBeVisible();
+  });
+
   it("prevents dismissal and duplicate submission while creating, then permits retry after failure", async () => {
     const user = userEvent.setup();
     let complete!: (value: Awaited<ReturnType<typeof createOrganization>>) => void;

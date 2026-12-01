@@ -23,7 +23,7 @@ export const recordReviewRequestEvent = (
     owner: { caseId: string; title: string; roundId: string };
     replacesId?: string | null;
     /** Why a manager did not close the request, when something else did. */
-    cause?: "application_withdrawn";
+    cause?: "application_withdrawn" | "round_ended";
   },
 ) =>
   recordReviewAuditEvent(tx, {

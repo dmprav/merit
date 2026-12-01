@@ -5,6 +5,8 @@ import {
   readStateHead,
   readStateLinks,
   winningChain,
+  normalizeSkippedLine,
+  SKIPPED_LINE_PREFIX,
 } from "./state-comments.ts";
 import { SCOUT_STATE_ISSUE_NUMBER, SCOUT_STATE_ISSUE_TITLE } from "./state-marker.ts";
 import { parseScoutState, parseScoutStateRuns, type RunCursor, type ScoutState } from "./state.ts";
@@ -170,7 +172,11 @@ const supersede = (ports: StatePorts, commentId: number) => {
  */
 export const updateScoutState = <T>(
   ports: WritePorts,
-  { verb, compute }: { verb: string; compute: (state: ScoutState) => StateChange<T> },
+  {
+    verb,
+    compute,
+    skipped = [],
+  }: { verb: string; compute: (state: ScoutState) => StateChange<T>; skipped?: readonly string[] },
 ): T => {
   for (let attempt = 1; attempt <= MAX_STATE_WRITE_ATTEMPTS; attempt += 1) {
     const { head, state, legacyCorrupt } = readState(ports);
@@ -190,7 +196,12 @@ export const updateScoutState = <T>(
         seq: (head?.seq ?? 0) + 1,
         parent,
         state: { ...state, ...cursors },
-        summary: `Scout state: ${verb} ${Object.keys(cursors).toSorted().join(", ")}.`,
+        summary: [
+          `Scout state: ${verb} ${Object.keys(cursors).toSorted().join(", ")}.`,
+          ...skipped
+            .map(normalizeSkippedLine)
+            .flatMap((line) => (line ? [`${SKIPPED_LINE_PREFIX}${line}`] : [])),
+        ].join("\n"),
       }),
     );
     const links = readStateLinks(comments);

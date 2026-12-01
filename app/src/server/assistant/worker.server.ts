@@ -1,27 +1,28 @@
 import { randomUUID } from "node:crypto";
 
-import { isSlowTool } from "@merit/mcp/assistant";
+import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
+import { reportError } from "@merit/telemetry/errors";
 
 import { change, type Access, type Stored } from "./access.server";
 import { deliverNext, settleStopped, unsettledDelivery } from "./delivery.server";
 import {
   applyDecision,
+  applyReceipt,
   executeNext,
   failNext,
   nextAction,
   prepareDeferred,
 } from "./dispatch.server";
-import { executeSlow, settleStoppedClaim, stoppedClaim } from "./execution.server";
-import { beginModelRequest, endModelRequest } from "./model-request.server";
+import { watchModelRequest } from "./model-request.server";
 import { observationTool } from "./observation.server";
-import type { AssistantModel } from "./openai.server";
-import { conversationState } from "./state";
+import type { AssistantDecision, AssistantModel } from "./openai.server";
+import { conversationState, type ConversationState } from "./state";
 
 /**
  * Record how a model request ended while its attempt is still the live one. The row read when the
  * request started is stale once anything else saves the conversation (an old stopped action
- * settling, an unrelated write), so read it again under each lost revision race instead of
- * dropping the reply. Stop and a new turn clear the attempt, so a request that is no longer the
+ * settling, an unrelated write), so match the live attempt under the row lock before
+ * saving the reply. Stop and a new turn clear the attempt, so a request that is no longer the
  * live one records nothing.
  */
 const settleAttempt = async (
@@ -29,22 +30,65 @@ const settleAttempt = async (
   attempt: string,
   update: Parameters<Access["locked"]>[1],
 ) => {
-  for (;;) {
-    const row = await access.read();
-    if (
-      !row ||
-      row.status !== "running" ||
-      conversationState.parse(row.state).modelAttempt?.id !== attempt
-    ) {
-      return false;
+  let matched = false;
+  const result = await access.locked("latest", (state, tools, prepare, current) => {
+    if (current.status !== "running" || state.modelAttempt?.id !== attempt) {
+      return null;
     }
-    if (await access.locked(row, update)) {
-      return true;
-    }
-    if (!(await access.consent())) {
-      return false;
-    }
+    matched = true;
+    return update(state, tools, prepare, current);
+  });
+  return Boolean(result && matched);
+};
+
+const settleDecision = async (
+  access: Access,
+  id: string,
+  decision: Awaited<ReturnType<AssistantModel>>,
+) => {
+  let rejectedCitation = false;
+  const settled = await settleAttempt(access, id, async (current, catalog) => {
+    const updated = await applyDecision(current, catalog, decision);
+    rejectedCitation = decision.kind !== "calls" && updated.status === "running";
+    return updated;
+  });
+  if (settled && rejectedCitation) {
+    reportError(new Error(), {
+      surface: "server",
+      operation: "assistant.verifyAnswer",
+      tags: { provider: "OpenAI", providerOutcome: "unverifiable_citation" },
+    });
   }
+  return settled;
+};
+
+const failModelAttempt = (state: ConversationState) => {
+  delete state.modelAttempt;
+  state.error = "The assistant could not complete this step. Ask again to continue.";
+  return change(state, "failed");
+};
+
+const accountForReply = async (
+  reply: ReturnType<AssistantModel>,
+  attempt: ProviderAttempt | undefined,
+  authority: AbortSignal,
+  cancellation?: AbortSignal,
+) => {
+  let decision: AssistantDecision;
+  try {
+    decision = await reply;
+  } catch (error) {
+    const interrupted = cancellation?.aborted && !authority.aborted;
+    await attempt?.finish(interrupted ? "cancelled" : "invalid_response");
+    if (interrupted) {
+      return null;
+    }
+    throw error;
+  }
+  await attempt?.finish("succeeded");
+  // A worker can retire after the answer arrives. The locked save still checks ownership.
+  authority.throwIfAborted();
+  return decision;
 };
 
 const runModel = async (
@@ -54,50 +98,76 @@ const runModel = async (
   cancellation?: AbortSignal,
 ) => {
   const id = randomUUID();
-  const work: { reply?: ReturnType<AssistantModel> } = {};
+  let attempt: ProviderAttempt | undefined;
+  let request: ReturnType<typeof watchModelRequest> | undefined;
+  let reply: ReturnType<typeof accountForReply> | undefined;
+  const claimed = await access.locked(row, async (state, _catalog, prepare) => {
+    if (state.steps >= 24) {
+      state.error =
+        "This turn reached its investigation limit. Ask a follow-up question to continue.";
+      return change(state, "failed");
+    }
+    attempt = await prepare(id);
+    state.steps++;
+    state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
+    return change(state, "running");
+  });
+  if (claimed?.status !== "running") {
+    return false;
+  }
   try {
-    const claimed = await access.locked(row, async (state, catalog) => {
-      if (state.steps >= 24) {
-        state.error =
-          "This turn reached its investigation limit. Ask a follow-up question to continue.";
-        return change(state, "failed");
-      }
+    // Recheck the live claim and consent under the lock after committing the accounting row.
+    await settleAttempt(access, id, async (state, catalog) => {
       const tools = state.partialFailure ? [] : await catalog.list();
-      state.steps++;
-      state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
-      const request = beginModelRequest(row.id, id);
-      // Authorize and dispatch under the same lock, then release it during inference.
-      work.reply = model(
+      cancellation?.throwIfAborted();
+      request = watchModelRequest(() => access.hasCurrentModelAttempt(id), cancellation);
+      const { signal, authority } = request;
+      const response = model(
         state.messages,
         [...tools, observationTool],
         state.error ??
           (state.partialFailure
             ? "Summarize the saved outcomes and independent results."
             : undefined),
-        // Ends with this process's own supersession or the worker activity's cancellation.
-        cancellation ? AbortSignal.any([request, cancellation]) : request,
+        signal,
+        attempt,
       );
-      void work.reply.catch(() => undefined);
+      reply = accountForReply(response, attempt, authority, cancellation);
+      void reply.catch(() => undefined);
+      if (state.modelAttempt) {
+        state.modelAttempt.sent = state.messages.length;
+      }
       return change(state, "running");
     });
-    if (!claimed || !work.reply) {
+    if (!reply) {
       return false;
     }
     try {
-      const decision = await work.reply;
-      return await settleAttempt(access, id, (current, catalog) =>
-        applyDecision(current, catalog, decision),
-      );
+      const decision = await reply;
+      if (!decision) {
+        return await settleAttempt(access, id, (current) => {
+          delete current.modelAttempt;
+          return change(current, "running");
+        });
+      }
+      return await settleDecision(access, id, decision);
     } catch {
-      await settleAttempt(access, id, (current) => {
-        delete current.modelAttempt;
-        current.error = "The assistant could not complete this step. Ask again to continue.";
-        return change(current, "failed");
-      });
+      await settleAttempt(access, id, failModelAttempt);
       return false;
     }
   } finally {
-    endModelRequest(row.id, id);
+    // Even a failed dispatch transaction may have sent a request. Let its accounting finish.
+    if (reply) {
+      await reply.catch(() => undefined);
+    } else {
+      await attempt?.finish("not_sent");
+      await settleAttempt(access, id, (current) => {
+        delete current.modelAttempt;
+        current.steps--;
+        return change(current, "running");
+      });
+    }
+    request?.close();
   }
 };
 
@@ -121,8 +191,20 @@ const step = async (
   if (next.action.status === "delivering") {
     return deliverNext(access, row);
   }
-  if (next.action.status === "approved" && isSlowTool(next.action.preview.name)) {
-    return executeSlow(access, row, cancellation);
+  if (next.action.status === "reviewing") {
+    const receipt = await access.catalog().reviewOutcome(next.action.preview);
+    if (!receipt || receipt.result.status === "pending") {
+      return false;
+    }
+    return Boolean(
+      await access.locked(row, (current, tools) => {
+        const found = nextAction(current);
+        if (!found) {
+          return change(current, row.status);
+        }
+        return applyReceipt(current, tools, found.group, found.action, receipt);
+      }),
+    );
   }
   try {
     return Boolean(await access.locked(row, executeNext));
@@ -164,16 +246,10 @@ export const advanceTurn = async (
       return "finished";
     }
   }
-  // A stopped action whose worker died holds its claim until it lapses; then a review that
-  // committed before the worker died is recorded, and nothing is run again.
-  const orphaned = stoppedClaim(conversationState.parse(row.state));
-  if (orphaned && (await settleStoppedClaim(access, row))) {
-    return "progressed";
-  }
   if (row.status !== "running") {
     // Stop ends all work except recording how an email already sent settles. No model call, no
     // new action: the step only asks where the message stands.
-    return unsettled || orphaned ? "waiting" : "finished";
+    return unsettled ? "waiting" : "finished";
   }
   return (await step(access, row, model, cancellation)) ? "progressed" : "waiting";
 };

@@ -70,6 +70,23 @@ describe("funding rounds list", () => {
     expect(screen.getByText("Preparing").closest("[data-appearance]")).toBeNull();
   });
 
+  it("starts with ongoing rounds and keeps ended rounds accessible", async () => {
+    const user = userEvent.setup();
+    renderRounds([
+      makeSummary(),
+      makeSummary({
+        title: "Autumn grants",
+        publicId: "m7n2p9x4k6rt",
+        endedAt: "2026-11-30T10:00:00.000Z",
+      }),
+    ]);
+    expect(screen.getByRole("link", { name: "Spring grants" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Autumn grants" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Ended/ }));
+    expect(screen.getByRole("link", { name: "Autumn grants" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Spring grants" })).not.toBeInTheDocument();
+  });
+
   it("identifies a current manager by trimmed name and initials without a warning", () => {
     renderRounds([makeSummary({ title: "Active manager round", manager: "  Dana Reed  " })]);
 

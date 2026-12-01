@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
+import { publication } from "../app/publication";
 import type { AssistantToolName } from "../app/tools";
 import { activeAssignment } from "./authority";
 import {
@@ -157,11 +158,7 @@ export const describeResult = (
 
   // Current financial totals, relationships, search matches and basis comparisons
   // may advance independently of the displayed owner's revision.
-  if (
-    result.status === "ok" &&
-    !result.fingerprint &&
-    (name.startsWith("list_") || name.startsWith("get_") || name === "search_workspace")
-  ) {
+  if (result.status === "ok" && !result.fingerprint && publication[name].annotations.readOnlyHint) {
     const id =
       input.assignmentId ??
       input.applicationId ??

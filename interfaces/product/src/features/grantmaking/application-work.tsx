@@ -23,9 +23,10 @@ export const ApplicationWork = ({
 }: ApplicationWorkProps) => {
   const navigate = useNavigate();
   const { t } = useTranslation("committeeDecisions");
+  const ended = Boolean(data.round.endedAt);
   return (
     <ApplicationDecision
-      key={`${data.key}/${Boolean(data.intake)}/decision`}
+      key={`${data.key}/${Boolean(data.intake)}/${ended}/decision`}
       applicationKey={data.key}
       application={data.application}
       round={data.round}
@@ -41,6 +42,7 @@ export const ApplicationWork = ({
         >
           {(recommendation) => (
             <ApplicationView
+              readOnly={ended}
               round={data.round}
               application={data.application}
               intake={
@@ -58,6 +60,10 @@ export const ApplicationWork = ({
               recommendationAction={recommendation.action}
               decisionVersions={data.decision.versions}
               decisionAction={decision.action}
+              recoveryActions={{
+                decision: decision.recoveryAction,
+                recommendation: recommendation.recoveryAction,
+              }}
               editor={decision.editor ?? recommendation.editor}
               editorTitle={decision.editor ? t("section.title") : undefined}
               editorJumpLabel={decision.editor ? t("editor.jumpTo") : undefined}

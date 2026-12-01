@@ -1,19 +1,29 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
+import { sameDraftValue } from "@merit/drafts";
 import { decodeMoney, toDecimal, type MoneyData } from "@merit/money";
 import {
   saveReviewerDraftSchema,
   type ReviewerPage,
-  type ReviewerService,
+  type ReviewerSummary,
 } from "@merit/reviews/api";
-import { assessmentAmountEntrySchema, reviewerSubmissionProblems } from "@merit/reviews/domain";
+import {
+  assessmentAmountEntrySchema,
+  isInvitationExpired,
+  reviewerSubmissionProblems,
+} from "@merit/reviews/domain";
 
 import type { ReviewerData } from "../../contracts/reviewer";
 
 type Draft = NonNullable<ReviewerPage["draft"]>["content"];
 
-const same = (a: Draft | undefined, b: Draft | undefined) =>
-  JSON.stringify(a) === JSON.stringify(b);
+type ApplyAssignment = (current: ReviewerPage) => void;
+
+type SaveCommand = Parameters<ReviewerData["save"]>[0];
+
+type SubmitCommand = Parameters<ReviewerData["submit"]>[0];
+
+type ResponseCommand = Parameters<ReviewerData["respond"]>[0];
 
 const matchesSubmittedAmount = (text: string | null, amount: MoneyData | null) => {
   const parsed = assessmentAmountEntrySchema.safeParse(text);
@@ -30,7 +40,7 @@ const differsFromSubmitted = (page: ReviewerPage, content: Draft | undefined) =>
       content.reasoning !== submitted.reasoning ||
       content.position !== submitted.position ||
       !matchesSubmittedAmount(content.amount, submitted.amount) ||
-      JSON.stringify(content.observations) !== JSON.stringify(submitted.observations)),
+      !sameDraftValue(content.observations, submitted.observations)),
   );
 };
 
@@ -94,10 +104,18 @@ export type ReviewerErrorKey =
   | "saveConflict"
   | "stale"
   | "expired"
+  | "roundEnded"
   | "applicationWithdrawn"
   | "draftInvalid"
   | "submissionInvalid"
-  | "submissionSaved";
+  | "submissionSaved"
+  | "participationSavedRefreshError";
+
+const participationUnavailable = (assignment: ReviewerSummary, error: ReviewerErrorKey | null) =>
+  Boolean(assignment.endedAt) ||
+  error === "roundEnded" ||
+  error === "accessLost" ||
+  error === "applicationWithdrawn";
 
 /**
  * Client session a preview resumes. The loaded assignment does not include an in-progress
@@ -110,18 +128,113 @@ export type ReviewerSession = {
   amending?: boolean;
   /** Unsaved local draft. The assignment draft remains the last saved copy. */
   draft?: Draft;
-  /** The other device's assignment, shown beside the local draft. */
+  /** The other device's assignment at which autosave paused. */
   conflict?: ReviewerPage | null;
 };
 
-const initialReviewerState = (page: ReviewerPage, session: ReviewerSession = {}) => ({
-  busy: session.busy ?? false,
-  error: session.error ?? null,
-  draft: session.draft ?? page.draft?.content,
-  saved: page.draft?.content,
-  revision: page.draft?.revision ?? 0,
-  conflict: session.conflict ?? null,
-});
+const readFailure = (
+  status: string,
+  previous: ReviewerErrorKey | null,
+  fallback: ReviewerErrorKey,
+): ReviewerErrorKey => {
+  if (status === "signed_out" || status === "not_found" || status === "forbidden") {
+    return "accessLost";
+  }
+  switch (previous) {
+    case "accessLost":
+    case "roundEnded":
+    case "applicationWithdrawn":
+    case "participationSavedRefreshError":
+      return previous;
+    default:
+      return fallback;
+  }
+};
+
+/** Commands exclude other writes and supersede any older assignment read. */
+const useAssignment = (initial: ReviewerPage, data: ReviewerData, session?: ReviewerSession) => {
+  const [page, setPage] = useState(session?.conflict ?? initial);
+  const [conflictState, setConflictState] = useState<"none" | "loading" | "reviewing">(
+    session?.conflict ? "reviewing" : "none",
+  );
+  const [error, setError] = useState<ReviewerErrorKey | null>(session?.error ?? null);
+  const [busy, setBusy] = useState(session?.busy ?? false);
+  const [needsAssignmentRead, setNeedsAssignmentRead] = useState(false);
+  const working = useRef(false);
+  const sequence = useRef(0);
+
+  const invalidateRead = () => ++sequence.current;
+
+  const read = async (
+    onCurrent: ApplyAssignment,
+    fallback: ReviewerErrorKey = "unavailable",
+    feedback: ReviewerErrorKey | null = null,
+  ) => {
+    const id = invalidateRead();
+    const result = await data.read().catch(() => ({ status: "unavailable" as const }));
+    if (id !== sequence.current) {
+      return;
+    }
+    if (result.status !== "ok") {
+      setError((previous) => readFailure(result.status, previous, fallback));
+      return;
+    }
+    setPage(result.value);
+    setConflictState((previous) => (previous === "none" ? "none" : "reviewing"));
+    setNeedsAssignmentRead(false);
+    setError(feedback);
+    onCurrent(result.value);
+  };
+
+  const command = async <T>(operation: () => Promise<T>) => {
+    if (working.current) {
+      return null;
+    }
+    invalidateRead();
+    working.current = true;
+    setBusy(true);
+    setError(null);
+    const result = await operation().catch(() => {
+      setError("unavailable");
+      return null;
+    });
+    working.current = false;
+    setBusy(false);
+    return result;
+  };
+
+  const readAfterResponse = (confirmed: ReviewerSummary | null, onCurrent: ApplyAssignment) => {
+    setNeedsAssignmentRead(true);
+    if (confirmed) {
+      setPage(pageAfterResponse(page, confirmed));
+    }
+    return read(
+      onCurrent,
+      confirmed ? "participationSavedRefreshError" : "unavailable",
+      confirmed ? null : "stale",
+    );
+  };
+
+  return {
+    page,
+    readAfterResponse,
+    error,
+    setError,
+    busy,
+    working,
+    command,
+    read,
+    conflict: conflictState === "reviewing" ? page : null,
+    autosavePaused: conflictState !== "none",
+    readConflict: (onCurrent: ApplyAssignment) => {
+      setConflictState("loading");
+      return read(onCurrent);
+    },
+    clearConflict: () => setConflictState("none"),
+    invalidateRead,
+    needsAssignmentRead,
+  };
+};
 
 // oxlint-disable-next-line max-lines-per-function -- These actions share one draft, retry receipts, and submission lifecycle.
 export const useReviewer = (
@@ -130,90 +243,29 @@ export const useReviewer = (
   onDirtyChange?: (dirty: boolean) => void,
   session?: ReviewerSession,
 ) => {
-  const start = initialReviewerState(initial, session);
-  const [page, setPage] = useState(initial);
-  const [busy, setBusy] = useState(start.busy);
-  const working = useRef(false);
-  const [error, setError] = useState<ReviewerErrorKey | null>(start.error);
-  const pendingSubmission = useRef<Parameters<ReviewerService["submit"]>[1] | null>(null);
-  const submissionConfirmed = useRef(false);
-  const pendingResponse = useRef<Parameters<ReviewerService["respond"]>[1] | null>(null);
-  const [submissionPending, setSubmissionPending] = useState(false);
-  // Reviews decides whether writes can succeed; each save and submission is checked again.
-  const canWrite = page.work.available;
+  const assignment = useAssignment(initial, data, session);
+  const { page, error, busy, setError, working, needsAssignmentRead, conflict, autosavePaused } =
+    assignment;
+  const [saved, setSaved] = useState(initial.draft);
+  const [draft, setDraft] = useState(session?.draft ?? saved?.content);
+  const latestDraft = useRef(draft);
+  const dirty = !sameDraftValue(draft, saved?.content);
+  const { canWrite, allowsResponse } = participationActions(page, error);
 
-  const [draft, setDraft] = useState(start.draft);
-  const latestDraft = useRef(start.draft);
+  const canRespond = (action: ResponseCommand["action"]) =>
+    allowsResponse(action) && !(canWrite && autosavePaused && dirty);
+
+  const pendingSave = useRef<SaveCommand | null>(null);
+  const pendingResponse = useRef<ResponseCommand | null>(null);
+  const [receipt, setReceipt] = useState<SubmitCommand | "confirmed" | null>(null);
+  const [submittedVersion, setSubmittedVersion] = useState(0);
+  const submissionPending = receipt !== null;
 
   const update = (value: Draft | undefined) => {
-    setError((current) => (current === "draftInvalid" ? null : current));
     latestDraft.current = value;
     setDraft(value);
+    setError((current) => (current === "draftInvalid" ? null : current));
   };
-
-  const [saved, setSaved] = useState(start.saved);
-  const [revision, setRevision] = useState(start.revision);
-  const [conflict, setConflict] = useState<ReviewerPage | null>(start.conflict);
-  const pendingSave = useRef<SaveCommand | null>(null);
-  const dirty = !same(draft, saved);
-  const loadConflict = useCallback(async () => {
-    const current = await data.read();
-    if (current.status === "ok") {
-      setConflict(current.value);
-      setPage(current.value);
-    }
-    setError("saveConflict");
-  }, [data, setPage, setError, setConflict]);
-
-  const save = useCallback(async () => {
-    if (!draft || !canWrite || working.current || conflict) {
-      return null;
-    }
-    if (!dirty && !pendingSave.current) {
-      return { revision, content: draft };
-    }
-    working.current = true;
-    setBusy(true);
-    setError(null);
-    const input = pendingSave.current ?? {
-      assignmentId: page.assignment.id,
-      commandId: crypto.randomUUID(),
-      expectedDraftRevision: revision,
-      draft,
-    };
-    let savedResult: { revision: number; content: Draft } | null = null;
-    try {
-      const result = await persistDraft(data, input, pendingSave);
-      if (result.status === "ok") {
-        setRevision(result.value.revision);
-        setSaved(input.draft);
-        savedResult = { revision: result.value.revision, content: input.draft };
-      } else if (result.status === "conflict") {
-        await loadConflict();
-      } else {
-        setError(saveError(result, input.draft, latestDraft.current));
-      }
-    } catch {
-      setError("unavailable");
-    }
-    working.current = false;
-    setBusy(false);
-    return savedResult;
-  }, [
-    draft,
-    canWrite,
-    conflict,
-    dirty,
-    revision,
-    page.assignment.id,
-    data,
-    loadConflict,
-    setRevision,
-    setSaved,
-    working,
-    setBusy,
-    setError,
-  ]);
 
   const { setAmending, check, ...submission } = useSubmissionWork(
     page,
@@ -223,187 +275,234 @@ export const useReviewer = (
     session,
   );
 
-  useDraftSafety(dirty, submissionPending, onDirtyChange);
-
-  useAutosave(canAutosave({ dirty, busy, error, canWrite, conflict, submissionPending }), save);
-
-  const applyResponse = async (
-    action: Parameters<ReviewerService["respond"]>[1]["action"],
-    note: string,
-  ) => {
-    const input = pendingResponse.current ?? {
-      assignmentId: page.assignment.id,
-      commandId: crypto.randomUUID(),
-      expectedRevision: page.assignment.revision,
-      action,
-      note,
-    };
-    pendingResponse.current = input;
-    const result = await data.respond(input);
-    if (result.status !== "ok") {
-      if (result.status !== "unavailable") {
-        pendingResponse.current = null;
-      }
-      setError(responseError(result));
+  // Keep edits made during a read on their original saved revision.
+  const adoptDraft = (current: ReviewerPage) => {
+    if (latestDraft.current !== draft) {
       return false;
     }
-    const current = await data.read();
-    if (current.status !== "ok") {
-      setError("unavailable");
-      return false;
-    }
-    pendingResponse.current = null;
-    setPage(current.value);
-    update(current.value.draft?.content);
-    setSaved(current.value.draft?.content);
-    setRevision(current.value.draft?.revision ?? 0);
+    update(current.draft?.content);
+    setSaved(current.draft);
     return true;
   };
 
-  const respond = async (
-    action: Parameters<ReviewerService["respond"]>[1]["action"],
-    note: string,
-  ) => {
+  const reviewConflict = (current: ReviewerPage) => {
+    if (current.assessment && current.work.available) {
+      setAmending(true);
+    }
+  };
+
+  const readSubmission = () =>
+    assignment.read((current) => {
+      setSubmittedVersion(current.assessment?.versions.length ?? 0);
+      setReceipt(null);
+      setAmending(false);
+      adoptDraft(current);
+    }, "submissionSaved");
+
+  const refresh = async () => {
     if (working.current) {
+      return;
+    }
+    if (receipt === "confirmed") {
+      await readSubmission();
+      return;
+    }
+
+    const read = autosavePaused ? assignment.readConflict : assignment.read;
+    await read((current) => {
+      pendingResponse.current = null;
+      if (autosavePaused) {
+        reviewConflict(current);
+      } else if (!dirty) {
+        adoptDraft(current);
+      }
+    });
+  };
+
+  const alreadySaved = (reviewedRevision?: number) =>
+    !dirty && !pendingSave.current && reviewedRevision === undefined;
+
+  const persist = async (reviewedRevision?: number) => {
+    if (!draft) {
+      return null;
+    }
+    if (alreadySaved(reviewedRevision)) {
+      return saved;
+    }
+    const input = draftSaveCommand(
+      pendingSave.current,
+      page.assignment.id,
+      draft,
+      saved?.revision ?? 0,
+      reviewedRevision,
+    );
+    if (!saveReviewerDraftSchema.safeParse(input).success) {
+      setError("draftInvalid");
+      return null;
+    }
+    pendingSave.current = input;
+    const result = await data.save(input);
+    if (result.status !== "unavailable") {
+      pendingSave.current = null;
+    }
+    if (result.status === "conflict") {
+      await assignment.readConflict(reviewConflict);
+      return null;
+    }
+    if (result.status !== "ok") {
+      if (result.status === "invalid" && result.error === "invalid_input") {
+        setError(sameDraftValue(input.draft, latestDraft.current) ? "draftInvalid" : null);
+      } else {
+        setError(commandError(result));
+      }
+      return null;
+    }
+    const savedDraft = { revision: result.value.revision, content: input.draft };
+    setSaved(savedDraft);
+    assignment.clearConflict();
+    return savedDraft;
+  };
+
+  const writable = canWrite && !needsAssignmentRead;
+
+  const save = async (reviewedRevision?: number) => {
+    if (
+      !draft ||
+      !writable ||
+      working.current ||
+      (autosavePaused && reviewedRevision === undefined)
+    ) {
+      return null;
+    }
+    if (alreadySaved(reviewedRevision)) {
+      return saved;
+    }
+    return assignment.command(() => persist(reviewedRevision));
+  };
+
+  const saveCurrentDraft = async () => {
+    const snapshot = await persist();
+    return snapshot && sameDraftValue(snapshot.content, latestDraft.current) ? snapshot : null;
+  };
+
+  useDraftSafety(dirty || submissionPending, onDirtyChange);
+  useAutosave(
+    dirty && writable && !busy && !error && !autosavePaused && !submissionPending,
+    draft,
+    save,
+  );
+
+  const respond = async (action: ResponseCommand["action"], note: string) => {
+    if (needsAssignmentRead) {
+      await refresh();
       return false;
     }
-    if (!canRetryResponse(pendingResponse.current, action, note)) {
+    if (!canRespond(action) || working.current) {
+      return false;
+    }
+    const pending = pendingResponse.current;
+    if (pending && (pending.action !== action || pending.note !== note)) {
       setError("stale");
       return false;
     }
-    if (dirty && canWrite) {
-      const savedDraft = await save();
-      if (!savedDraft || !same(savedDraft.content, latestDraft.current)) {
+    const committed = await assignment.command(async () => {
+      if (dirty && canWrite && !(await saveCurrentDraft())) {
         return false;
       }
-    }
-    working.current = true;
-    setBusy(true);
-    setError(null);
-    let succeeded = false;
-    try {
-      succeeded = await applyResponse(action, note);
-    } catch {
-      setError("unavailable");
-    }
-    working.current = false;
-    setBusy(false);
-    return succeeded;
-  };
-
-  const submissionFailure = async (failure: Failure) => {
-    const { status } = failure;
-    if (status !== "unavailable") {
-      pendingSubmission.current = null;
-      setSubmissionPending(false);
-    }
-    setError(submitError(failure));
-    if (status === "conflict") {
-      const current = await data.read();
-      if (current.status === "ok") {
-        setConflict(current.value);
-        setPage(current.value);
+      const input = pending ?? {
+        assignmentId: page.assignment.id,
+        commandId: crypto.randomUUID(),
+        expectedRevision: page.assignment.revision,
+        action,
+        note,
+      };
+      pendingResponse.current = input;
+      const result = await data.respond(input);
+      if (result.status !== "unavailable") {
+        pendingResponse.current = null;
       }
-    }
-  };
-
-  const reloadSubmission = async () => {
-    const current = await data.read();
-    if (current.status === "ok") {
-      pendingSubmission.current = null;
-      submissionConfirmed.current = false;
-      setSubmissionPending(false);
-      setAmending(false);
-      setPage(current.value);
-      update(current.value.draft?.content);
-      setSaved(current.value.draft?.content);
-      setRevision(current.value.draft?.revision ?? 0);
-    } else {
-      setError("submissionSaved");
-    }
+      if (result.status !== "ok" && result.status !== "conflict") {
+        setError(commandError(result, "respond"));
+        return false;
+      }
+      const confirmed = result.status === "ok";
+      await assignment.readAfterResponse(confirmed ? result.value : null, (current) => {
+        if (!autosavePaused && (!dirty || canWrite)) {
+          adoptDraft(current);
+        }
+      });
+      return confirmed;
+    });
+    return committed === true;
   };
 
   const submitReview = async () => {
-    if (working.current || conflict) {
+    if (needsAssignmentRead || receipt === "confirmed") {
+      await refresh();
       return;
     }
-    let input = pendingSubmission.current;
-    if (!input) {
-      const savedDraft = await save();
-      if (!savedDraft || !same(savedDraft.content, latestDraft.current)) {
-        return;
-      }
-      input = {
-        assignmentId: page.assignment.id,
-        commandId: crypto.randomUUID(),
-        expectedDraftRevision: savedDraft.revision,
-      };
+    if (!canWrite || autosavePaused) {
+      return;
     }
-    working.current = true;
-    setBusy(true);
-    setError(null);
-    pendingSubmission.current = input;
-    setSubmissionPending(true);
-    try {
-      const result = submissionConfirmed.current
-        ? { status: "ok" as const }
-        : await data.submit(input);
-      if (result.status !== "ok") {
-        await submissionFailure(result);
+    await assignment.command(async () => {
+      let input = receipt;
+      if (!input) {
+        const snapshot = await saveCurrentDraft();
+        if (!snapshot) {
+          return;
+        }
+        input = {
+          assignmentId: page.assignment.id,
+          commandId: crypto.randomUUID(),
+          expectedDraftRevision: snapshot.revision,
+        };
+        setReceipt(input);
+      }
+      const result = await data.submit(input);
+      if (result.status === "ok") {
+        setReceipt("confirmed");
+        await readSubmission();
+      } else if (result.status === "conflict") {
+        setReceipt(null);
+        setError("saveConflict");
+        await assignment.readConflict(reviewConflict);
       } else {
-        submissionConfirmed.current = true;
-        await reloadSubmission();
+        if (result.status !== "unavailable") {
+          setReceipt(null);
+        }
+        setError(commandError(result, "submit"));
       }
-    } catch {
-      setError(submissionConfirmed.current ? "submissionSaved" : "unavailable");
-    }
-    working.current = false;
-    setBusy(false);
+    });
   };
 
-  const reconcile = (useSaved: boolean) => {
-    if (!conflict?.draft) {
+  const restoreSavedDraft = async () => {
+    if (working.current || needsAssignmentRead || !canWrite || !conflict?.draft) {
       return;
     }
-    if (useSaved) {
-      update(conflict.draft.content);
-    }
-    setSaved(conflict.draft.content);
-    setRevision(conflict.draft.revision);
-    pendingSave.current = null;
-    setConflict(null);
-    setError(null);
+    await assignment.read((current) => {
+      if (
+        current.draft &&
+        current.work.available &&
+        !current.assignment.endedAt &&
+        adoptDraft(current)
+      ) {
+        pendingSave.current = null;
+        assignment.clearConflict();
+      }
+    });
   };
 
-  const refresh = async () => {
-    try {
-      const result = await data.read();
-      if (result.status !== "ok") {
-        setError("accessLost");
-        return;
-      }
-      pendingResponse.current = null;
-      setPage(result.value);
-      if (!dirty || submissionConfirmed.current) {
-        update(result.value.draft?.content);
-        setSaved(result.value.draft?.content);
-        setRevision(result.value.draft?.revision ?? 0);
-      }
-      if (submissionConfirmed.current) {
-        pendingSubmission.current = null;
-        submissionConfirmed.current = false;
-        setSubmissionPending(false);
-        setAmending(false);
-      }
-      setError(null);
-    } catch {
-      setError("unavailable");
+  const discardRetainedDraft = () => {
+    if (!canWrite && !working.current) {
+      assignment.invalidateRead();
+      update(saved?.content);
+      assignment.clearConflict();
+      pendingSave.current = null;
     }
   };
 
-  /** Checks the draft locally first so each problem appears beside its field. */
   const submit = async () => {
-    if (!check()) {
+    if (!submissionPending && !check()) {
       return "invalid" as const;
     }
     await submitReview();
@@ -419,54 +518,106 @@ export const useReviewer = (
     conflict,
     canWrite,
     submissionPending,
+    submittedVersion,
     update,
     save,
     refresh,
+    canRespond,
     respond,
     submit,
-    reconcile,
+    autosavePaused,
+    restoreSavedDraft,
+    discardRetainedDraft,
+    needsAssignmentRead,
+    saveMyDraft: () => conflict?.draft && save(conflict.draft.revision),
     ...submission,
   };
 };
 
-type Failure = { status: string; error?: string };
+/** A confirmed participation change can revoke access before the follow-up read succeeds. */
+const pageAfterResponse = (page: ReviewerPage, assignment: ReviewerSummary): ReviewerPage =>
+  assignment.status === "declined" ||
+  assignment.status === "conflict" ||
+  assignment.status === "cancelled"
+    ? {
+        assignment,
+        material: null,
+        criteria: null,
+        assessment: null,
+        draft: null,
+        work: { available: false, reason: "action_unavailable" },
+      }
+    : { ...page, assignment };
 
-const responseError = ({ status, error }: Failure) => {
-  if (error === "application_withdrawn") {
-    return "applicationWithdrawn";
+const participationActions = (page: ReviewerPage, error: ReviewerErrorKey | null) => {
+  const participationClosed = participationUnavailable(page.assignment, error);
+  const canWrite = page.work.available && !participationClosed;
+
+  const allowsResponse = (action: ResponseCommand["action"]) => {
+    const { assignment } = page;
+    if (
+      participationClosed ||
+      error === "expired" ||
+      (!page.work.available && page.work.reason === "application_withdrawn") ||
+      isInvitationExpired(assignment)
+    ) {
+      return false;
+    }
+    const invited = assignment.status === "invited";
+    if (action === "accept") {
+      return invited;
+    }
+    if (action === "decline") {
+      return (
+        !assignment.hasSubmitted && (invited || (canWrite && assignment.status === "accepted"))
+      );
+    }
+    return invited || (canWrite && ["accepted", "submitted"].includes(assignment.status));
+  };
+
+  return { canWrite, allowsResponse };
+};
+
+const commandError = (
+  result: Exclude<Awaited<ReturnType<ReviewerData["submit"]>>, { status: "ok" }>,
+  operation: "save" | "submit" | "respond" = "save",
+): ReviewerErrorKey => {
+  if (result.status === "invalid") {
+    switch (result.error) {
+      case "round_ended":
+        return "roundEnded";
+      case "application_withdrawn":
+        return "applicationWithdrawn";
+      default:
+        if (result.error === "action_unavailable" && operation === "respond") {
+          return "stale";
+        }
+        return operation === "submit" ? "submissionInvalid" : "unavailable";
+    }
   }
-  if (status === "conflict" || error === "action_unavailable") {
-    return "stale";
-  }
-  if (status === "not_found" || status === "signed_out") {
+  if (result.status === "signed_out" || result.status === "not_found") {
     return "accessLost";
   }
-  return status === "expired" ? "expired" : "unavailable";
+  return operation === "respond" && result.status === "expired" ? "expired" : "unavailable";
 };
 
-const submitError = ({ status, error }: Failure) => {
-  if (error === "application_withdrawn") {
-    return "applicationWithdrawn";
-  }
-  if (status === "invalid") {
-    return "submissionInvalid";
-  }
-  if (status === "conflict") {
-    return "saveConflict";
-  }
-  return status === "not_found" || status === "signed_out" ? "accessLost" : "unavailable";
+const useAutosave = (enabled: boolean, draft: Draft | undefined, save: () => Promise<unknown>) => {
+  const autosave = useEffectEvent(() => void save());
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    const timer = setTimeout(autosave, 700);
+    return () => clearTimeout(timer);
+  }, [enabled, draft]);
 };
 
-const useDraftSafety = (
-  dirty: boolean,
-  submissionPending: boolean,
-  onDirtyChange?: (dirty: boolean) => void,
-) => {
+const useDraftSafety = (warn: boolean, onDirtyChange?: (dirty: boolean) => void) => {
   useEffect(() => {
-    onDirtyChange?.(dirty || submissionPending);
-  }, [dirty, submissionPending, onDirtyChange]);
+    onDirtyChange?.(warn);
+  }, [warn, onDirtyChange]);
   useEffect(() => {
-    if (!dirty && !submissionPending) {
+    if (!warn) {
       return;
     }
 
@@ -476,68 +627,27 @@ const useDraftSafety = (
 
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [dirty, submissionPending]);
+  }, [warn]);
 };
 
-const useAutosave = (enabled: boolean, save: () => Promise<unknown>) => {
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      void save();
-    }, 700);
-    return () => clearTimeout(timer);
-  }, [enabled, save]);
+const draftSaveCommand = (
+  pending: SaveCommand | null,
+  assignmentId: string,
+  draft: Draft,
+  revision: number,
+  reviewedRevision?: number,
+): SaveCommand => {
+  if (
+    pending &&
+    (reviewedRevision === undefined ||
+      (pending.expectedDraftRevision === reviewedRevision && sameDraftValue(pending.draft, draft)))
+  ) {
+    return pending;
+  }
+  return {
+    assignmentId,
+    commandId: crypto.randomUUID(),
+    expectedDraftRevision: reviewedRevision ?? revision,
+    draft,
+  };
 };
-
-const canAutosave = (state: {
-  dirty: boolean;
-  busy: boolean;
-  error: string | null;
-  canWrite: boolean;
-  conflict: ReviewerPage | null;
-  submissionPending: boolean;
-}) =>
-  state.dirty &&
-  !state.busy &&
-  !state.error &&
-  state.canWrite &&
-  !state.conflict &&
-  !state.submissionPending;
-
-type SaveCommand = Parameters<ReviewerService["saveDraft"]>[1];
-
-const persistDraft = async (
-  data: ReviewerData,
-  input: SaveCommand,
-  pending: RefObject<SaveCommand | null>,
-) => {
-  if (!saveReviewerDraftSchema.safeParse(input).success) {
-    return { status: "invalid", error: "invalid_input" } as const;
-  }
-  pending.current = input;
-  const result = await data.save(input);
-  if (result.status !== "unavailable") {
-    pending.current = null;
-  }
-  return result;
-};
-
-const saveError = (result: Failure, attempted: Draft, latest: Draft | undefined) => {
-  if (result.error === "invalid_input") {
-    return same(attempted, latest) ? "draftInvalid" : null;
-  }
-  if (result.error === "application_withdrawn") {
-    return "applicationWithdrawn";
-  }
-  return result.status === "not_found" || result.status === "signed_out"
-    ? "accessLost"
-    : "unavailable";
-};
-
-const canRetryResponse = (
-  pending: Parameters<ReviewerService["respond"]>[1] | null,
-  action: string,
-  note: string,
-) => !pending || (pending.action === action && pending.note === note);

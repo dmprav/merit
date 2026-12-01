@@ -38,6 +38,7 @@ import TriangleAlert from "lucide-react/icons/triangle-alert";
 import Users from "lucide-react/icons/users";
 import X from "lucide-react/icons/x";
 
+import { glyphAppearance } from "./icon-appearance.ts";
 import styles from "./icon.module.css";
 
 const icons = {
@@ -85,11 +86,14 @@ const icons = {
   filter: ListFilter,
 } as const;
 
+/** Every name an Icon accepts. Names say what the glyph draws, never a Merit concept. */
 export type IconName = keyof typeof icons;
 
 /**
  * The one icon for each tone, wherever a tone shows a glyph: Badge, Notice, Toast, and the
- * toggletip. Each tone keeps its own shape so meaning never rests on color alone.
+ * toggletip. Each tone keeps its own shape so meaning never rests on color alone. Info and neutral
+ * use the info glyph, success its check, warning attention (a triangle) and danger failure (a
+ * circle with a cross).
  */
 export const toneIcons = {
   info: "info",
@@ -110,14 +114,13 @@ export const iconNames: readonly IconName[] = Object.keys(icons).filter(
  */
 export const IconBase = ({ name, className }: { name: IconName; className?: string }) => {
   const Glyph = icons[name];
+  const { strokeWidth, solid } = glyphAppearance(name);
 
   return (
     <Glyph
       aria-hidden="true"
-      strokeWidth={name === "pinned" ? 1.25 : 1.75}
-      // Solid glyphs mark a state by shape as well as tone: a pinned item, and the square that stops
-      // work in progress. Everything else is drawn in outline.
-      fill={name === "pinned" || name === "stop" ? "currentColor" : "none"}
+      strokeWidth={strokeWidth}
+      fill={solid ? "currentColor" : "none"}
       className={`${styles.icon} ${className ?? ""}`}
     />
   );

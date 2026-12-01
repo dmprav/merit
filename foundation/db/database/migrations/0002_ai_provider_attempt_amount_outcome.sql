@@ -1,0 +1,2 @@
+ALTER TABLE "ai_provider_attempts" DROP CONSTRAINT "ai_provider_attempts_outcome_check";--> statement-breakpoint
+ALTER TABLE "ai_provider_attempts" ADD CONSTRAINT "ai_provider_attempts_outcome_check" CHECK ("ai_provider_attempts"."outcome" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'amount_exceeds_request', 'not_sent'));

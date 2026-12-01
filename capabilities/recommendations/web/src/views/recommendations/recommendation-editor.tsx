@@ -1,10 +1,10 @@
-import { type ReactNode, type Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  ConflictBanner,
   Form,
   FormActions,
+  RetainedDraftNotice,
   FormMoneyField,
   FormSelect,
   FormTextField,
@@ -29,6 +29,7 @@ import { Icon } from "@merit/ui/icon";
 import { Stack } from "@merit/ui/layout";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
+import { useToastWhile } from "@merit/ui/toast";
 import { Tooltip } from "@merit/ui/tooltip";
 
 import type {
@@ -46,11 +47,24 @@ import { RecommendationSummary } from "./recommendation-summary";
 
 const zeroAllocation = fromMinorUnits(0n);
 const actionLabels = {
+  recover: { tooltip: "editor.recover", accessible: "editor.recoverFor", text: "editor.recover" },
   resume: { tooltip: "editor.resume", accessible: "editor.resumeFor", text: "editor.resume" },
   defer: { tooltip: "intake.defer", accessible: "intake.deferFor", text: "intake.defer" },
   edit: { tooltip: "editor.edit", accessible: "editor.openFor", text: "editor.title" },
   add: { tooltip: "editor.add", accessible: "editor.addFor", text: "editor.add" },
 } as const;
+
+type ReadOnlyReason = "validation.roundEnded" | "editor.withdrawn";
+
+const readOnlyReason = (
+  application: RecommendationApplication,
+  round: RecommendationRound,
+): ReadOnlyReason | null => {
+  if (round.endedAt) {
+    return "validation.roundEnded";
+  }
+  return canChangeRecommendation(application) ? null : "editor.withdrawn";
+};
 
 type RecommendationEditorProps = {
   application: RecommendationApplication;
@@ -63,13 +77,12 @@ type RecommendationEditorProps = {
     summary: ReactNode;
     editor: ReactNode;
     action: ReactNode;
+    recoveryAction: ReactNode;
     closeAction: ReactNode;
   }) => ReactNode;
   draft?: RecommendationDraft;
   conflict?: RecommendationConflict | null;
-  onDraftChange: (draft: RecommendationDraft | undefined, cleanClose?: boolean) => void;
-  onKeepDraft?: () => void;
-  onLoadLatest?: (latest: RecommendationDraft) => void;
+  onDraftChange: (draft: RecommendationDraft | undefined, pristine?: boolean) => void;
   onSave: SaveRecommendation;
 };
 
@@ -83,14 +96,12 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
     draft,
     conflict = null,
     onDraftChange,
-    onKeepDraft,
-    onLoadLatest,
     onSave,
     onClose,
     children,
   } = props;
   const { t } = useTranslation("fundingRecommendations");
-  const withdrawn = !canChangeRecommendation(application);
+  const unavailable = readOnlyReason(application, round);
   const { editButton, markRestoreFocus } = useEditorFocusRestore();
   const editor = useRecommendationEditor({
     application,
@@ -107,7 +118,8 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
   const action = (
     <RecommendationAction
       application={application}
-      disabled={disabled || withdrawn}
+      disabled={disabled || (!!unavailable && !editor.canResume)}
+      recovering={!!unavailable && editor.canResume}
       showActionLabel={showActionLabel}
       canResume={editor.canResume}
       isOpen={editor.isOpen}
@@ -132,15 +144,13 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
   );
   const writingProps = {
     isOpen: editor.isOpen,
-    withdrawn,
+    unavailable,
     ready,
     draft: editor.draft,
     conflict,
     application,
     round,
     onDraftChange,
-    onKeepDraft,
-    onLoadLatest: onLoadLatest ? () => onLoadLatest(editor.initialDraft) : undefined,
     onSave: editor.save,
     close: editor.close,
   };
@@ -150,6 +160,7 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
       summary,
       action,
       closeAction,
+      recoveryAction: !!unavailable && editor.canResume ? action : null,
       editor: renderRecommendationWriting({ ...writingProps, closeAction: null }),
     });
   }
@@ -164,15 +175,14 @@ export const RecommendationEditor = (props: RecommendationEditorProps) => {
 
 const renderRecommendationWriting = ({
   isOpen,
-  withdrawn,
   ...props
 }: Omit<RecommendationFormProps, "initialDraft"> & {
   isOpen: boolean;
-  withdrawn: boolean;
+  unavailable: ReadOnlyReason | null;
   ready: boolean;
   draft?: RecommendationDraft;
   closeAction: ReactNode;
-}): ReactNode => (isOpen && !withdrawn ? <RecommendationWriting {...props} /> : null);
+}): ReactNode => (isOpen ? <RecommendationWriting {...props} /> : null);
 
 const RecommendationSummaryContent = ({
   recommendation,
@@ -214,15 +224,20 @@ const RecommendationSection = ({
 
 const RecommendationWriting = ({
   ready,
+  unavailable,
   draft,
   closeAction,
   ...props
 }: Omit<RecommendationFormProps, "initialDraft"> & {
   ready: boolean;
+  unavailable: ReadOnlyReason | null;
   draft?: RecommendationDraft;
   closeAction: ReactNode;
 }) => {
   const { t } = useTranslation("fundingRecommendations");
+  const [denied, setDenied] = useState<
+    ReadOnlyReason | "editor.accessLost" | "editor.signedOut" | null
+  >(null);
   if (!ready || !draft) {
     return (
       <DialogContent label={t("editor.openFor", { title: props.application.title })}>
@@ -231,7 +246,65 @@ const RecommendationWriting = ({
       </DialogContent>
     );
   }
-  return <RecommendationForm {...props} initialDraft={draft} />;
+  const reason = unavailable ?? denied;
+  if (reason) {
+    const text = [
+      [t("editor.position"), draft.position],
+      [t("editor.amount"), draft.amount],
+      [t("editor.reasoning"), draft.reasoning],
+    ]
+      .map(([label, value]) => label + "\n" + value)
+      .join("\n\n");
+    return (
+      <DialogContent role="group" label={t("editor.retained")}>
+        <RetainedDraftNotice
+          autoFocus
+          title={t("editor.retained")}
+          message={t(reason)}
+          textToCopy={text}
+          onDiscard={() => void props.close(true)}
+        />
+        {closeAction}
+      </DialogContent>
+    );
+  }
+
+  const save: SaveRecommendation = async (value) => {
+    const failure = await props.onSave(value);
+    if (failure?.status === "invalid" && failure.error === "round_ended") {
+      setDenied("validation.roundEnded");
+    } else if (failure?.status === "invalid" && failure.error === "application_withdrawn") {
+      setDenied("editor.withdrawn");
+    } else if (
+      failure?.status === "not_found" ||
+      (failure?.status === "invalid" && failure.error === "application_not_found")
+    ) {
+      setDenied("editor.accessLost");
+    } else if (failure?.status === "signed_out") {
+      setDenied("editor.signedOut");
+    }
+    return failure;
+  };
+
+  return <RecommendationForm {...props} initialDraft={draft} onSave={save} />;
+};
+
+const recommendationActionLabels = (
+  recovering: boolean,
+  canResume: boolean,
+  preparingDeferral: boolean,
+  hasRecommendation: boolean,
+) => {
+  if (recovering) {
+    return actionLabels.recover;
+  }
+  if (canResume) {
+    return actionLabels.resume;
+  }
+  if (preparingDeferral) {
+    return actionLabels.defer;
+  }
+  return hasRecommendation ? actionLabels.edit : actionLabels.add;
 };
 
 const RecommendationAction = ({
@@ -239,11 +312,13 @@ const RecommendationAction = ({
   disabled,
   showActionLabel,
   canResume,
+  recovering,
   isOpen,
   ref,
   onOpen,
 }: Pick<RecommendationEditorProps, "application" | "disabled" | "showActionLabel"> & {
   canResume: boolean;
+  recovering: boolean;
   isOpen: boolean;
   ref: Ref<HTMLButtonElement>;
   onOpen: () => void;
@@ -251,17 +326,12 @@ const RecommendationAction = ({
   const { t } = useTranslation("fundingRecommendations");
   const { title, managerRecommendation: recommendation } = application;
   const preparingDeferral = !recommendation && application.intakeStatus === "in_preparation";
-  let action: keyof typeof actionLabels;
-  if (canResume) {
-    action = "resume";
-  } else if (preparingDeferral) {
-    action = "defer";
-  } else if (recommendation) {
-    action = "edit";
-  } else {
-    action = "add";
-  }
-  const labels = actionLabels[action];
+  const labels = recommendationActionLabels(
+    recovering,
+    canResume,
+    preparingDeferral,
+    Boolean(recommendation),
+  );
   const showLabel = preparingDeferral || showActionLabel;
 
   return (
@@ -290,62 +360,16 @@ type RecommendationFormProps = {
   initialDraft: RecommendationDraft;
   conflict?: RecommendationConflict | null;
   onDraftChange: (draft: RecommendationDraft) => void;
-  onKeepDraft?: () => void;
-  onLoadLatest?: () => void;
+
   onSave: SaveRecommendation;
   close: (discard?: boolean) => Promise<void>;
 };
 
-const RecommendationConflictNotice = ({
-  conflict,
-  application,
-  round,
-  isDisabled,
-  onKeepDraft,
-  onLoadLatest,
-}: {
-  conflict: "basis_changed" | "record_changed";
-  application: RecommendationEditorProps["application"];
-  round: RecommendationEditorProps["round"];
-  isDisabled: boolean;
-  onKeepDraft?: () => void;
-  onLoadLatest?: () => void;
-}) => {
-  const { t } = useTranslation(["fundingRecommendations"]);
-  const saved = application.managerRecommendation;
-  const keepLabel =
-    conflict === "basis_changed"
-      ? t("editor.reaffirmDraft", { version: application.version })
-      : t("editor.keepDraft");
-
-  return (
-    <ConflictBanner
-      title={
-        conflict === "basis_changed"
-          ? t("editor.basisConflictTitle", { version: application.version })
-          : t("editor.recordConflictTitle")
-      }
-      message={
-        conflict === "basis_changed"
-          ? t("editor.basisConflictMessage")
-          : t("editor.recordConflictMessage")
-      }
-      keepMine={onKeepDraft ? { label: keepLabel, onPress: onKeepDraft } : undefined}
-      useSaved={onLoadLatest ? { label: t("editor.loadSaved"), onPress: onLoadLatest } : undefined}
-      isDisabled={isDisabled}
-      latest={
-        saved
-          ? {
-              toggleLabel: t("editor.viewLatest"),
-              hideLabel: t("editor.hideLatest"),
-              heading: t("editor.latestSaved"),
-              children: <RecommendationSummary recommendation={saved} manager={round.manager} />,
-            }
-          : undefined
-      }
-    />
-  );
-};
+const conflictLabels = {
+  record_changed: { message: "editor.recordChanged", submit: "editor.replaceSaved" },
+  basis_changed: { message: "editor.basisChanged", submit: "editor.saveForVersion" },
+  refresh_required: { message: "editor.refreshRequired", submit: "editor.retryRefresh" },
+} as const;
 
 const RecommendationForm = ({
   application,
@@ -353,8 +377,6 @@ const RecommendationForm = ({
   initialDraft,
   conflict = null,
   onDraftChange,
-  onKeepDraft,
-  onLoadLatest,
   onSave,
   close,
 }: RecommendationFormProps) => {
@@ -362,16 +384,21 @@ const RecommendationForm = ({
   const { title } = application;
   const formSchema = recommendationFormSchema(t);
 
-  const { form, submission } = useForm({
+  const labels = conflict && conflictLabels[conflict.kind];
+  useToastWhile(
+    labels
+      ? { tone: "warning", message: t(labels.message, { version: application.version }) }
+      : null,
+    conflict && conflict.kind + ":" + conflict.revision,
+  );
+
+  const { form, submission: saving } = useForm({
     defaultValues: initialDraft,
     syncValues: true,
     schema: useTranslatedSchema(formSchema),
     onChange: onDraftChange,
     submitErrorMessage: t("editor.saveError"),
     onSubmit: async (value) => {
-      if (conflict) {
-        return recommendationSaveError(t, { status: "conflict" });
-      }
       // Form validation does not apply schema transformations to submitted values.
       const failure = await onSave(formSchema.parse(value));
       if (!failure) {
@@ -380,6 +407,11 @@ const RecommendationForm = ({
       return recommendationSaveError(t, failure);
     },
   });
+
+  const reading = conflict?.kind === "refresh_required";
+  const submission = reading
+    ? { submit: conflict.retry, isSubmitting: conflict.refreshing, error: null }
+    : saving;
 
   return (
     <Form
@@ -393,23 +425,12 @@ const RecommendationForm = ({
           onCancel={() => void close()}
           cancelLabel={t("preparation.close")}
           discard={{ label: t("preparation.discard"), onPress: () => void close(true) }}
-          submitLabel={t("editor.save")}
-          submittingLabel={t("editor.saving")}
-          isSubmitDisabled={Boolean(conflict)}
+          submitLabel={t(labels?.submit ?? "editor.save", { version: application.version })}
+          submittingLabel={t(reading ? "editor.loadingLatest" : "editor.saving")}
         />
       }
     >
       <Stack gap={5}>
-        {conflict && (
-          <RecommendationConflictNotice
-            conflict={conflict}
-            application={application}
-            round={round}
-            isDisabled={submission.isSubmitting}
-            onKeepDraft={onKeepDraft}
-            onLoadLatest={onLoadLatest}
-          />
-        )}
         {application.intakeStatus === "in_preparation" && <p>{t("intake.fundingNotReady")}</p>}
         <AllocationFields form={form} />
         <form.Field name="reasoning">

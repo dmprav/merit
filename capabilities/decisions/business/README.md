@@ -16,7 +16,7 @@ so a save serializes against other commitments and against a budget change. It t
 the current decision, appends the next version to `committee_decision_versions`, and calls
 `recordAuditEvent` from [Audit](../../audit/business/README.md) in the same transaction.
 Versions are never updated or deleted; the head revision is the current decision, and the
-recorder (user, name at the time, web or MCP client) is stored beside it, apart from the
+recorder (user, name at the time, and web, Merit AI, or verified MCP client) is stored beside it, apart from the
 free-text deciding body.
 
 `/api` holds the browser-safe request, the service interface, and the public JSON encoding

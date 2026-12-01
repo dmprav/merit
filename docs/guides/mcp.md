@@ -38,7 +38,7 @@ monetary formats. Text and structured results carry the same validated data.
 
 | OAuth grant        | Allows, subject to current Merit permissions                                                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace:read`   | Workspace discovery, rounds, applications, manager assignment views, contacts, and workspace members                                               |
+| `workspace:read`   | Workspace discovery, rounds, applications, AI reviews, manager assignment views, contacts, and workspace members                                   |
 | `grants:write`     | Round preparation, intake, reviews, AI reviews, reviewer invitations and assignment management, recommendations, committee decisions, and contacts |
 | `reviews:read`     | Your reviewer assignments, assigned evidence, private drafts, and submissions                                                                      |
 | `reviews:write`    | Accept/decline assignments, report conflicts, save private drafts, submit and amend your assessments                                               |
@@ -97,7 +97,7 @@ entries. Optional `roundId` (the round and
 its applications, including their review requests, reviewer responses, assessments,
 recommendations, and committee decisions) and `personId` filters
 narrow the list, as on the web. Take person IDs from the returned `people`. Each entry carries the
-recorded person's name, web or MCP-client provenance, a stored action name, and the
+recorded person's name, web, assistant or MCP-client provenance, a stored action name, and the
 record's current title and browser link, or a null record that no longer exists.
 Only current program managers can read it. The
 [workflow](../workflows/review-and-decide.md#catch-up-on-shared-changes) lists what
@@ -128,6 +128,14 @@ required source identifier return `invalid_range`. No content is silently trunca
 
 `get_contact` returns the current profile. `list_contact_applications` shows
 applicant and reviewer associations, including historical review use.
+Filter `list_funding_rounds` by `lifecycle` (`in_progress` or `ended`), or omit the filter for all rounds.
+Use `get_funding_round_closure` to see the final totals, unresolved applications,
+and outstanding reviews. For a current conditional award, `confirm_decision_conditions`
+records fulfillment against its `expectedDecisionRevision`. Pass the reviewed
+summary’s token as `expectedToken` to `end_funding_round`. A conflict requires
+reading the summary again. [Ending a round](../workflows/record-decisions.md#end-a-funding-round)
+permanently closes outstanding requests and freezes the round.
+
 Use `list_team_members` to find eligible people when choosing a round manager or
 inviting a reviewer. A round manager must be an active program manager. The
 save operation checks eligibility again.
@@ -140,7 +148,7 @@ save operation checks eligibility again.
 | Record intake     | `create_application`, `edit_application`, `select_application_contact`, `mark_application_ready`, `withdraw_application`, `reinstate_application`, `delete_application` |
 | Revise intake     | `start_application_revision`, `save_application_revision`, `publish_application_revision`, `discard_application_revision`                                               |
 | Review            | `request_review`, `cancel_review_request`, `record_assessment`, `correct_assessment`                                                                                    |
-| AI review         | `run_ai_review`                                                                                                                                                         |
+| AI review         | `run_ai_review`, `cancel_ai_review_run`                                                                                                                                 |
 | Recommend         | `save_recommendation`                                                                                                                                                   |
 | Maintain contacts | `create_contact`, `update_contact`, `archive_contact`, `restore_contact`                                                                                                |
 
@@ -211,33 +219,33 @@ public publication is not implemented in either interface.
 
 ## Ask for and read AI reviews
 
-`run_ai_review` (`grants:write`) asks the configured model provider to review one
-application against its round's criteria and saves the result.
-`read_ai_reviews` (`workspace:read`) returns every saved run, newest first, with
-its freshness. Both are for program managers: a reviewer member's call returns
-`not_found`. `read_ai_reviews` takes no revision preconditions. A run saves against
-the application and criteria versions it read when it started. A client that showed
-a person those versions before asking for the run can send `expectedApplicationVersion`
-and `expectedCriteriaVersion`: if either has changed, the run sends nothing to the
-provider and returns `conflict`. Omit them to review whatever is current.
+`run_ai_review` (`grants:write`) accepts a review of one application. Generate a
+UUID for `runId` before sending the request. Send the same UUID to recover a lost
+response. Concurrent submissions with that ID share one run. Supply a fresh UUID
+when the person wants another review. An ID already used for another application
+returns `not_found`.
 
-Calling `run_ai_review` sends the application's current material and the round's
-criteria to the provider, so confirm that the person intends it. It can take up
-to about two minutes. Each run has an identity. Send `runId`, a UUID you generate,
-to name the run; the server generates one when you omit it. Repeating a run with
-the same `runId`, after a lost response for example, returns the review it already
-saved without asking the provider again, even if consent has since been turned off.
-A `runId` used for another application returns `not_found`. Reuse a `runId` only to
-retry that run: a new run, which saves another review, needs a new one. Do not send
-the same `runId` twice at once: both requests can reach the provider before either
-saves, so only one review is kept but the material may be sent twice. The result
-is the saved review in `aiReview`, or:
+Confirm the person wants to send application material and criteria to the configured
+provider. Supply `expectedApplicationVersion` and `expectedCriteriaVersion` if they
+approved particular versions. A mismatch returns `conflict`. Acceptance pins the
+versions in the run. A later edit can make its saved review outdated.
 
-| Result                              | Meaning                                                                                                                                                                                                          |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_available` with `availability` | `consent_required`, `provider_unconfigured`, `withdrawn` or `demo`. Nothing was sent when the first check refused; a refusal at save time came after the provider had the material, and no new review was saved. |
-| `failed`                            | The provider, its output or a citation could not be trusted. Nothing was saved. Retrying runs it again.                                                                                                          |
-| `not_found`                         | The application does not exist for you, or you do not work on grants in the workspace.                                                                                                                           |
+A successful request returns `{ status: "ok", run }`. Use the workspace, application,
+and run ID with `get_ai_review_run` (`workspace:read`) to check its state.
+
+| Run state           | Meaning                                                                           |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `queued`, `running` | Accepted, awaiting the worker or provider. Read again later.                      |
+| `saved`             | The immutable review is available in `run.review`.                                |
+| `failed`            | The run ended without a review.                                                   |
+| `unconfirmed`       | The worker lost the provider outcome. Ask the person before starting another run. |
+| `cancelled`         | Cancellation won before a review was saved.                                       |
+
+`cancel_ai_review_run` (`grants:write`) cancels an outstanding run or returns its
+terminal outcome. Closing the client leaves an accepted run available for later.
+`read_ai_reviews` (`workspace:read`) lists saved reviews newest first, with their
+freshness. All four tools require program-manager access. Refused starts return
+`not_available` with the reason or `not_found` for an inaccessible application.
 
 A review has `claims` with `citations` (a `source` of `title`, `applicant`,
 `requested`, `projectPeriod`, `submittedOn` or a submission question ID, a `part`
@@ -247,7 +255,7 @@ or at least 20 characters of it), `gaps`,
 applicant; `reasoning`; and a `position` and `amount` as in an assessment. Treat
 it as Merit AI's interpretation, never as application material or an
 assessment. See the [workflow](../workflows/review-applications.md#ask-merit-ai-for-another-perspective).
-The [Merit AI assistant](merit-ai.md) offers the same tools and previews a run
+The [Merit AI assistant](merit-ai.md) previews a run
 before sending anything.
 
 ## Participate in and manage reviews
@@ -262,7 +270,8 @@ to evidence. Other people's drafts are never available to managers.
 
 The read's `work` says whether a save, submission, or amendment can succeed now. When
 `work.available` is false, `work.reason` is `action_unavailable` before acceptance or
-while access is paused or ended, and `application_withdrawn` while the application is
+while assignment access is paused or ended, `round_ended` after permanent round closure,
+and `application_withdrawn` while the application is
 withdrawn, which also refuses every `respond_to_review` action. Writes check again when
 they commit.
 

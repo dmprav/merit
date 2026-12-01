@@ -36,6 +36,7 @@ const setup = ({
 } = {}) => {
   const save = vi.fn<DecisionData["save"]>();
   const setDraft = vi.fn();
+  const refresh = vi.fn().mockResolvedValue(undefined);
 
   // Applying draft changes lets a test assert the draft, conflict, and baseline that result.
   const Provider = ({ children }: { children: ReactNode }) => {
@@ -76,10 +77,13 @@ const setup = ({
     );
   };
 
-  const hook = renderHook(() => useDecision("application", { revision, versions: [], save }), {
-    wrapper: Provider,
-  });
-  return { ...hook, save, setDraft };
+  const hook = renderHook(
+    () => useDecision("application", { revision, versions: [], save, refresh }),
+    {
+      wrapper: Provider,
+    },
+  );
+  return { ...hook, save, setDraft, refresh };
 };
 
 it.each<DecisionFailure>([
@@ -136,39 +140,30 @@ it("saves without a retained draft against the current revision", async () => {
 
 it("reports a conflict when the saved decision moved past the draft's baseline", () => {
   const { result } = setup({ revision: 3 });
-  expect(result.current.conflict).toBe("record_changed");
+  expect(result.current.conflict?.kind).toBe("record_changed");
 });
 
-it("lets a person reaffirm the draft against the latest decision", async () => {
-  const { result, save } = setup({ revision: 3 });
-  save.mockResolvedValue({ status: "ok", recorded: true });
-  expect(result.current.conflict).toBe("record_changed");
-
-  act(() => result.current.keepDraft());
-
-  expect(result.current.conflict).toBeNull();
-  expect(result.current.draft).toEqual(draft);
-  await act(async () => result.current.save(decision));
+it("guards the explicit amendment with the displayed revision and only reads after another race", async () => {
+  const { result, save, setDraft, refresh } = setup({ revision: 3 });
+  save.mockResolvedValue({ status: "conflict" });
+  refresh.mockRejectedValueOnce(new Error("Offline"));
+  expect(result.current.conflict?.kind).toBe("record_changed");
+  await act(async () =>
+    expect(await result.current.save(decision)).toEqual({ status: "conflict" }),
+  );
   expect(save).toHaveBeenCalledExactlyOnceWith(decision, { expectedRevision: 3 });
-});
-
-it("replaces the draft with the displayed decision and its current revision", async () => {
-  const { result, save } = setup({ revision: 3 });
-  save.mockResolvedValue({ status: "ok", recorded: true });
-
-  const latest = { ...draft, amount: "275" };
-  act(() => result.current.loadLatest(latest));
-
-  expect(result.current.draft).toEqual(latest);
-  expect(result.current.conflict).toBeNull();
-  await act(async () => result.current.save(decision));
-  expect(save).toHaveBeenCalledExactlyOnceWith(decision, { expectedRevision: 3 });
-});
-
-it("does nothing to keep a draft that no longer exists", () => {
-  const { result, setDraft } = setup({ drafts: {} });
-  act(() => result.current.keepDraft());
   expect(setDraft).not.toHaveBeenCalled();
+  expect(result.current.conflict?.kind).toBe("refresh_required");
+  await act(async () => {
+    const blocked = result.current.conflict;
+    if (blocked?.kind !== "refresh_required") {
+      throw new Error("Expected read-only recovery");
+    }
+    await blocked.retry();
+  });
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(result.current.draft).toEqual(draft);
 });
 
 it("updates the draft against the current revision", () => {
@@ -186,11 +181,9 @@ it("requires reaffirmation when current decision fields came from different revi
   const { result, save } = setup({
     drafts: { application: { value: draft, baseline, mixedBasis: true } },
   });
-  expect(result.current.conflict).toBe("record_changed");
-  await act(async () =>
-    expect(await result.current.save(decision)).toEqual({ status: "conflict" }),
-  );
+  expect(result.current.conflict?.kind).toBe("record_changed");
   expect(save).not.toHaveBeenCalled();
-  act(() => result.current.keepDraft());
-  expect(result.current.conflict).toBeNull();
+  save.mockResolvedValue({ status: "ok", recorded: true });
+  await act(async () => expect(await result.current.save(decision)).toBeNull());
+  expect(save).toHaveBeenCalledExactlyOnceWith(decision, baseline);
 });

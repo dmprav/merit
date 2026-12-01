@@ -44,6 +44,18 @@ const setup = () => {
     status: "ok",
     round: { roundId, title: "Round", preparationRevision: 1 },
   });
+  vi.mocked(ops.grantmaking.readRoundClosure).mockResolvedValue({
+    status: "ok",
+    summary: {
+      token: "a".repeat(64),
+      funded: 1,
+      declined: 0,
+      committed: { currency: "EUR", minorUnits: "4000" },
+      outstandingReviews: 2,
+      unresolved: [],
+      endedAt: null,
+    },
+  });
   vi.mocked(ops.grantmaking.readApplication, partial).mockResolvedValue({
     status: "ok",
     application: {
@@ -53,6 +65,14 @@ const setup = () => {
       reviewRevision: 3,
       recommendationRevision: 4,
       decisionRevision: 5,
+      decision: {
+        revision: 5,
+        decision: {
+          outcome: "Fund with conditions",
+          conditions: "Signed venue agreement",
+          amount: { minorUnits: "4000", currency: "EUR" },
+        },
+      },
       applicationVersion: 8,
       criteriaVersion: 9,
     },
@@ -146,6 +166,10 @@ const writes = {
   edit_funding_round: example({ roundId, change: { section: "details", title } }, [round], {
     expectedPreparationRevision: 1,
   }),
+  end_funding_round: example({ roundId, expectedToken: "a".repeat(64) }, [round]),
+  confirm_decision_conditions: example({ applicationId, expectedDecisionRevision: 5 }, [
+    record("application", applicationId, "5"),
+  ]),
   delete_funding_round: example({ roundId, expectedPreparationRevision: 1 }, [round]),
   create_application: example({ roundId, requestId, title }, [round, proposed("application")]),
   edit_application: example(
@@ -248,6 +272,14 @@ const writes = {
     [record("application", applicationId, "5")],
   ),
 };
+
+it("shows the terms on the exact conditional award the manager is confirming", async () => {
+  const { preview } = await setup().preview("confirm_decision_conditions", {
+    applicationId,
+    expectedDecisionRevision: 5,
+  });
+  expect(preview?.changes).toEqual({ conditionsMet: "Signed venue agreement", amount });
+});
 
 it("exercises every write advertised by the workspace assistant", async () => {
   const tools = await setup().list();

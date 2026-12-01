@@ -40,9 +40,18 @@ type DateFieldProps = Pick<
   };
 
 /**
- * Edits a YYYY-MM-DD string, preserving empty, incomplete, and invalid drafts.
- * The caller validates before committing; calendar selections emit valid dates.
- * Pass isDisabled while saving, including for the portaled calendar.
+ * A field for a calendar date without a time or time zone: people type YYYY-MM-DD or open its
+ * calendar and choose a day. The controlled `value` is a string; an empty string means no date, and
+ * incomplete and invalid drafts stay editable so a form can preserve them. The caller validates
+ * before committing, with calendarDateInputSchema from @merit/dates; calendar selections always
+ * emit valid dates. Supply `label` and `onChange`; add description, errorMessage, isInvalid,
+ * isRequired, isReadOnly or isDisabled as needed. Pass isDisabled while saving, including for the
+ * portaled calendar. For an invalid value, explain the format and range: "Enter a valid date in
+ * YYYY-MM-DD format, within 10 years of the current year." The input and calendar button share one
+ * field boundary, and labels, errors and required indicators follow the text field presentation.
+ * Selecting a date calls onChange and closes the popup; Escape or a click outside closes it without
+ * changing the input, and either way focus returns to the trigger. In forms use FormDateField from
+ * @merit/forms; for quick single-property edits use DateChoice.
  */
 export const DateField = ({
   label,

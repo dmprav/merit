@@ -13,6 +13,7 @@ export type IntakeSaveError =
   | IntakeChangeError
   | "invalid_application"
   | "contact_unavailable"
+  | "round_ended"
   | "request_total_too_large"
   | "allocation_total_too_large";
 

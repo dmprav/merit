@@ -3,6 +3,7 @@ import { z } from "zod";
 import { decodeApplicationMaterial, materialVersionSchema } from "@merit/applications/domain";
 import { provenanceSchema } from "@merit/auth";
 import { moneyDataSchema, toDecimal } from "@merit/money";
+import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import {
@@ -345,6 +346,7 @@ export const aiReviewOutputJsonSchema = {
 } as const;
 
 export type AiReviewerRequest = {
+  attempt?: ProviderAttempt;
   instructions: string;
   input: AiReviewInput;
   outputSchema: typeof aiReviewOutputJsonSchema;
@@ -367,6 +369,7 @@ export type AiReviewer = {
 /** Why an AI review cannot be run now. */
 export const aiReviewAvailabilitySchema = z.enum([
   "available",
+  "round_ended",
   "consent_required",
   "provider_unconfigured",
   "withdrawn",
@@ -379,9 +382,13 @@ export type AiReviewAvailability = z.infer<typeof aiReviewAvailabilitySchema>;
 export const aiReviewAvailability = (facts: {
   workspaceKind: "standard" | "demo";
   withdrawn: boolean;
+  roundEnded?: boolean;
   providerConfigured: boolean;
   consent: boolean;
 }): AiReviewAvailability => {
+  if (facts.roundEnded) {
+    return "round_ended";
+  }
   if (facts.workspaceKind === "demo") {
     return "demo";
   }
@@ -474,3 +481,6 @@ export const aiReviewPrior = (
   current: ReviewBasis,
 ): "none" | AiReviewEntry["freshness"] =>
   latest ? reviewFreshness(compareReviewBasis(latest, current)) : "none";
+
+/** Only these identifiers travel in the Temporal input. */
+export type AiReviewRunWork = { organizationId: string; runId: string };

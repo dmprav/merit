@@ -110,9 +110,13 @@ const aiReviewProvider = { provider: "OpenAI", model: "gpt-5.1" };
 /** Page data for an application with no AI review, ready to run one. */
 export const aiReviewDataFixture = (overrides: Partial<AiReviewData> = {}): AiReviewData => ({
   reviews: [],
+  activeRuns: [],
+  latestReviewOutcome: null,
   availability: "available",
   provider: aiReviewProvider,
-  run: async () => ({ status: "failed" }),
+  run: async (runId) => ({ status: "ok", run: { runId, state: "failed" } }),
+  read: async () => ({ status: "not_found" }),
+  cancel: async (runId) => ({ status: "ok", run: { runId, state: "cancelled" } }),
   refresh: async () => {},
   ...overrides,
 });

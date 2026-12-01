@@ -40,6 +40,9 @@ export interface RoundsService {
     actor: Actor,
     input: DeleteRoundRequest,
   ) => Promise<
-    { status: "ok" } | NotFound | Conflict | Invalid<"invalid_round" | "round_not_empty">
+    | { status: "ok" }
+    | NotFound
+    | Conflict
+    | Invalid<"invalid_round" | "round_not_empty" | "round_ended">
   >;
 }

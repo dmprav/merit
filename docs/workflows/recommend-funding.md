@@ -64,9 +64,12 @@ recommendation. Discarding the shared draft closes it across tabs.
 
 A workspace save checks current manager access and the recommendation revision and
 application version on which the draft was started. If either has changed, the
-manager retains their draft and can inspect the latest saved information. They
-must choose whether to reaffirm their judgment against the current basis or
-discard their draft and load the latest.
+editor keeps the draft and shows a notification. **Replace saved recommendation**
+saves the whole draft against the displayed revision. When application material
+changed, **Save for application vN** records the recommendation against that version.
+Another intervening change requires a fresh explicit save. If the latest record
+could not be loaded, **Retry loading latest** repeats the read. On a readable withdrawn
+application, a manager can recover unfinished local writing to copy or discard it.
 
 A manager can ask an MCP client to use a reviewer’s proposal only if the
 assessment still uses current evidence. To request this check, the client sends
@@ -79,7 +82,7 @@ assessment before deciding whether to proceed.
 A save that changes the recommendation's content, author, or application basis records the actor,
 timestamp, and before/after recommendation together, along with a compact workspace
 audit event referencing the saved recommendation revision. A save that changes none
-of these keeps the current revision and records nothing. Its actor name and web or MCP provenance are captured
+of these keeps the current revision and records nothing. Its actor name and web, assistant or MCP provenance are captured
 at the time of the save. Both records commit together; a history or audit failure
 leaves the recommendation unchanged. Managers read these events in
 [Activity](review-and-decide.md#catch-up-on-shared-changes).

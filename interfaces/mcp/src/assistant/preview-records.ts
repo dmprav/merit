@@ -24,7 +24,7 @@ export const bindRevision = (
   ctx: PreviewContext,
   input: Record<string, unknown>,
   key: string,
-  actual: number,
+  actual: number | string,
 ) => {
   if (!ctx.refresh && input[key] !== undefined && input[key] !== actual) {
     throw new PreviewProblem("conflict");

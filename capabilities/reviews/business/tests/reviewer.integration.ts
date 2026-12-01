@@ -51,11 +51,17 @@ it("refuses new invitations without a qualifying workspace membership and sends 
     }),
   ).toMatchObject({ status: "ok" });
 
-  for (const membership of ["absent", "member"]) {
+  for (const membership of ["absent", "member", "disabled"]) {
     if (membership === "member") {
       await database.client.query(
         "INSERT INTO memberships (organization_id, user_id, email, role) VALUES ('alder', 'other', 'other@example.test', 'member')",
       );
+    }
+    if (membership === "disabled") {
+      await database.client.query(
+        "UPDATE memberships SET role = 'reviewer' WHERE organization_id = 'alder' AND user_id = 'other'",
+      );
+      await database.client.query("UPDATE app_users SET active = false WHERE id = 'other'");
     }
     const commandId = randomUUID();
     expect(
@@ -811,6 +817,43 @@ it("ends staff review access when their membership is removed and requires expli
   expect((await s.read()).draft).toEqual(page.draft);
 });
 
+// Disabled accounts cannot access assignments, so reinstating one would report the request
+// outstanding while nobody can ever work on it.
+it("refuses to reinstate an accepted assignment for a reviewer whose account is disabled", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.manage("cancel");
+  await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
+
+  expect(await s.manage("reinstate")).toEqual({
+    status: "invalid",
+    error: "workspace_membership_required",
+  });
+  expect(await s.service.forApplication(actor, s.address)).toMatchObject({
+    status: "ok",
+    value: [{ id: s.assignmentId, status: "cancelled" }],
+  });
+});
+
+it("refuses to reinstate an unbound assignment for an invited reviewer whose account is disabled", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.manage("cancel");
+  await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
+
+  expect(await s.manage("reinstate")).toEqual({
+    status: "invalid",
+    error: "workspace_membership_required",
+  });
+  expect(await s.service.forApplication(actor, s.address)).toMatchObject({
+    status: "ok",
+    value: [{ id: s.assignmentId, status: "cancelled" }],
+  });
+});
+
 it("rejects changing a submitted assessment's author", async ({
   database,
   reviewerScenario: s,
@@ -1162,3 +1205,23 @@ it.for(["first invitation", "retry"] as const)(
     expect(persisted.rows).toEqual([{ request_id: invitation.requestId, status: "pending" }]);
   },
 );
+
+it("keeps submitted assessments readable and rejects reviewer and manager changes after the round ends", async ({
+  database,
+  rounds,
+  reviewerScenario: s,
+}) => {
+  expect(await s.respond("accept")).toMatchObject({ status: "ok" });
+  expect(await s.save()).toMatchObject({ status: "ok" });
+  expect(await s.submit()).toMatchObject({ status: "ok" });
+  const before = await s.read();
+  await database.client.query("UPDATE funding_rounds SET ended_at = now() WHERE id = $1", [
+    rounds.pageInput.publicId,
+  ]);
+  expect((await s.read()).assessment).toEqual(before.assessment);
+  const ended = { status: "invalid", error: "round_ended" };
+  expect(await s.respond("report_conflict", "Late conflict")).toEqual(ended);
+  expect(await s.save("A late amendment", "Late basis")).toEqual(ended);
+  expect(await s.submit()).toEqual(ended);
+  expect(await s.manage("cancel")).toEqual(ended);
+});

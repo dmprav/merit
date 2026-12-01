@@ -180,7 +180,7 @@ export const docs = {
         saved:
           "<control>Save</control> preserves preparation for colleagues and future visits. <control>Close</control> keeps unsaved writing through navigation and browser restarts on the same device; use the section’s <control>Continue editing</control> action to resume. <control>Discard changes</control> removes local unsaved edits. Signing out or changing accounts clears draft recovery.",
         conflict:
-          "If someone changes the record, compare your draft with <control>Latest saved values</control>. <control>Use saved values</control> replaces your draft; <control>Keep my changes</control> retains your edits and uses current values for fields you did not edit. Review the result before saving. Submitted sections are reconciled as one ordered list.",
+          "Edits to different fields can save together. If someone changes the same field, your draft stays open. You can save your changes over the latest revision, keep editing, or close the form. Saving preserves the latest values in fields you left untouched.",
         refresh:
           "If a change saved but the view could not refresh, use <control>Refresh application</control> to load it. A refresh failure does not mean the save failed.",
       },

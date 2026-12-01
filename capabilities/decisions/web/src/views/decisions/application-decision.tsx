@@ -27,8 +27,10 @@ export const ApplicationDecision = ({
   children,
 }: ApplicationDecisionProps) => {
   const { t } = useTranslation("committeeDecisions");
-  const { draft, conflict, saved, unchanged, save, updateDraft, keepDraft, loadLatest, ready } =
-    useDecision(applicationKey, data);
+  const { draft, conflict, saved, unchanged, save, updateDraft, ready } = useDecision(
+    applicationKey,
+    data,
+  );
   useEventToast(saved, { tone: "success", message: t("editor.saved") });
   useEventToast(unchanged, { tone: "neutral", message: t("editor.unchanged") });
 
@@ -42,8 +44,6 @@ export const ApplicationDecision = ({
       draft={draft}
       conflict={conflict}
       onDraftChange={updateDraft}
-      onKeepDraft={keepDraft}
-      onLoadLatest={loadLatest}
       onSave={save}
       onClose={onClose}
     >

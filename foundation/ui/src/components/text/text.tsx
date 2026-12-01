@@ -9,7 +9,8 @@ import styles from "./text.module.css";
  * list that has nothing to show yet. emphasis lifts a figure or name within a line, and attention
  * marks a figure that needs a decision, such as an amount over budget; state its meaning in words
  * too. Headings, labels, attribution, and status belong to SectionHeader, DescriptionList,
- * Attribution, Notice, and their peers.
+ * Attribution, Notice, and their peers. `as` picks the element, span by default. Supply `children`
+ * and an optional `id`.
  */
 export const Text = ({
   as = "span",

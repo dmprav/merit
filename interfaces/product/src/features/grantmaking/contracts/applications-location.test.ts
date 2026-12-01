@@ -1,6 +1,10 @@
 import { expect, it } from "vite-plus/test";
 
-import { applicationsSearch, workspaceApplicationsLocation } from "./applications-location";
+import {
+  applicationsListSorting,
+  applicationsSearch,
+  workspaceApplicationsLocation,
+} from "./applications-location";
 
 it("keeps the round and sorting while dropping search text, criteria, and detail parameters", () => {
   const search = applicationsSearch({
@@ -42,4 +46,16 @@ it("omits the default ascending direction", () => {
     sort: "applicant",
     direction: undefined,
   });
+});
+
+it.each([
+  { search: {}, sorting: null },
+  { search: { direction: "descending" as const }, sorting: null },
+  { search: { sort: "round" as const }, sorting: { columnId: "round", direction: "ascending" } },
+  {
+    search: { sort: "intake" as const, direction: "descending" as const },
+    sorting: { columnId: "intake", direction: "descending" },
+  },
+])("reads the list sorting from $search", ({ search, sorting }) => {
+  expect(applicationsListSorting(search)).toStrictEqual(sorting);
 });

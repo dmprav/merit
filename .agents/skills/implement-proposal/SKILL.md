@@ -64,7 +64,7 @@ a dirty worktree or an unrelated branch.
 Start the [feature-builder](../../../.claude/agents/feature-builder.md) subagent
 with **only**:
 
-- the failing test's path and the command that runs it, when the issue has an evidence
+- the failing tests' paths and the command that runs it, when the issue has an evidence
   commit (the builder must see it fail, then pass),
 - the issue's brief (the **Implementer brief**, or a maintainer issue's body, plus
   any trusted maintainer steering overrides from step 1.4, its `paths` scope when it
@@ -94,6 +94,12 @@ When the builder finishes, verify before review:
   `paths` (plus the verification record added in step 5).
 - Every command in the brief's **Verification** passes (including full package
   test commands so coverage thresholds execute).
+- **Tests earn their place.** Default to one regression test per root cause at the
+  owning layer, preferably a new case in an existing test or table. Revert the
+  production change, run the added tests, delete any that still pass, then restore
+  the fix; record this revert check in `verifications/<pr-number>.md`. A tests-only
+  change names, per added test, the surviving mutation it kills. A `code-reduction`
+  issue must remove more code than it adds (tests count) and never add production lines.
 - For UI changes, run `vp run ui:verify` with `--story` or `--route` selecting
   both the changed UI and its named precedent (not only the unfiltered default
   curated sweep; see [drive-merit](../drive-merit/SKILL.md)), then inspect
@@ -107,6 +113,10 @@ Start a fresh, read-only
 **only** the brief (plus any trusted maintainer steering overrides from step
 1.4), `origin/main`, and (for UI) its own `vp run ui:verify --out <dir>`
 screenshot directory. Do not pass the builder's report, reasoning, or screenshots.
+
+The reviewer flags any added test that passes without the fix, duplicates existing
+coverage, or exceeds what the root cause needs; fix each such finding by deleting or
+folding the test.
 
 Triage every finding:
 

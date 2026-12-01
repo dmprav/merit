@@ -86,6 +86,7 @@ const Layout = () => {
         </Link>
       }
       contextLabel={t("administration")}
+      locationKey={pathname}
       openNavigationLabel={t("common:openNavigation")}
       closeNavigationLabel={t("common:closeNavigation")}
       identity={

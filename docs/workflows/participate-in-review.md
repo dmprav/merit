@@ -64,8 +64,8 @@ assignments in My work without changing persona; operators keep Administration.
 
 Drafts autosave on the server and can be resumed on another device. Save status
 shows when writing has not reached the server. Managers cannot read draft content.
-If two devices edit the same revision, preserve both versions and require the
-reviewer to choose which text to continue with. Unconfirmed saves retain the same
+If two devices edit the same revision, autosave pauses. **Save my draft** saves
+the local writing against the latest revision. **Use saved draft** loads the server copy. Unconfirmed saves retain the same
 command identity when retried; navigation warns about unsaved changes.
 
 Submission requires an overall funding position and reasoning. **Fund** and
@@ -110,7 +110,8 @@ commits, so a form left open is refused too.
 Disabled accounts cannot access assignments. Removing membership or losing the
 reviewer/program-manager role ends assignments too. After qualifying membership
 is restored, a program manager must explicitly **Reinstate assignment** to resume
-access; rejoining alone does not restore it.
+access; rejoining alone does not restore it. Reinstating is refused while the reviewer's
+account is disabled or their membership does not allow assessing grants.
 Revocation and submission serialize so a write cannot commit under revoked authority.
 Private drafts remain with the application, with no time-based deletion policy.
 

@@ -285,24 +285,15 @@ test("create, prepare, reconcile and delete an empty funding round", async ({
     await competing.getByRole("button", { name: "Save changes", exact: true }).click();
 
     await expect(
-      competing.getByRole("alert").filter({ hasText: "This round changed while you were editing" }),
-    ).toBeVisible();
-    await expect(
-      competing.getByRole("button", { name: "Save changes", exact: true }),
-    ).toBeDisabled();
-    await competing.getByRole("button", { name: "View latest", exact: true }).click();
-    await expect(competing.getByRole("region", { name: "Latest saved values" })).toBeVisible();
-    await expect(
-      competing
-        .getByRole("form")
-        .getByText("Updated purpose from the first manager.", { exact: true }),
+      competing.getByRole("alertdialog", { name: /This round changed while you were editing/ }),
     ).toBeVisible();
     await expect(competing.getByRole("textbox", { name: "Purpose" })).toHaveValue(
       "A competing purpose draft.",
     );
 
-    await competing.getByRole("button", { name: "Keep my changes", exact: true }).click();
-    await competing.getByRole("button", { name: "Save changes", exact: true }).click();
+    await competing
+      .getByRole("button", { name: "Save my changes over latest", exact: true })
+      .click();
 
     await expect(competing.getByRole("form", { name: "Edit purpose" })).not.toBeVisible();
     await expect(
@@ -337,4 +328,36 @@ test("create, prepare, reconcile and delete an empty funding round", async ({
   await page.goto(roundUrl);
 
   await expect(page.getByRole("heading", { name: "Round not available" })).toBeVisible();
+});
+
+test("ending a round permanently moves it to the ended list", async ({ page }) => {
+  const title = "Completed local grants";
+  await page.goto("/app/alder/rounds");
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.getByRole("button", { name: "Create funding round", exact: true }).click();
+  const create = page.getByRole("dialog", { name: "Create funding round" });
+  await create.getByRole("textbox", { name: "Round name" }).fill(title);
+  await create.getByRole("button", { name: "Create funding round", exact: true }).click();
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+
+  const end = page.getByRole("button", { name: "End round", exact: true });
+  await end.click();
+  const confirmation = page.getByRole("dialog", { name: "End round" });
+  await confirmation.getByRole("button", { name: "End round permanently" }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(end).toHaveCount(0);
+
+  await page.goto("/app/alder/rounds");
+  await expect(page.getByRole("main")).toBeFocused();
+  const link = page.getByRole("link", { name: title, exact: true });
+  await expect(page.getByRole("tab", { name: /In progress/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(link).toHaveCount(0);
+  await page.getByRole("tab", { name: /Ended/ }).click();
+  await link.click();
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit purpose" })).toHaveCount(0);
+  await expect(end).toHaveCount(0);
 });

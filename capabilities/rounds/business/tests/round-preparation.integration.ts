@@ -5,6 +5,7 @@ import { assert, describe, expect } from "vite-plus/test";
 
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
 import type { RoundChange } from "@merit/rounds/domain";
+import { readManagerCandidates } from "@merit/rounds/readers";
 import { createFundingRound, editFundingRound, deleteFundingRound } from "@merit/rounds/server";
 
 import { noRoundApplications, noRoundCommitments, readPersistedRound } from "./persisted-round";
@@ -384,6 +385,27 @@ describe("funding-round preparation", () => {
     ).toEqual([{ action: "round.created" }, { action: "round.budget_changed" }]);
   });
 
+  it("lists only the active program managers of the workspace as manager candidates", async ({
+    db,
+    database,
+  }) => {
+    await database.client.query(`
+      INSERT INTO app_users (id, clerk_user_id, name, active) VALUES
+        ('alder-second', 'seed_alder_second', 'Alder second manager', true),
+        ('alder-member', 'seed_alder_member', 'Alder member', true),
+        ('alder-disabled', 'seed_alder_disabled', 'Alder disabled manager', false)`);
+    await database.client.query(`
+      INSERT INTO memberships (organization_id, user_id, role, administration, email) VALUES
+        ('alder', 'alder-second', 'program_manager', 'none', 'second@example.test'),
+        ('alder', 'alder-member', 'member', 'none', 'member@example.test'),
+        ('alder', 'alder-disabled', 'program_manager', 'none', 'disabled@example.test')`);
+
+    expect((await readManagerCandidates(db, workspaceSlug)).map(({ userId }) => userId)).toEqual([
+      "alder-second",
+      "dana",
+    ]);
+  });
+
   it("rejects responsibility for a manager from another workspace without changing the round", async ({
     db,
   }) => {
@@ -432,6 +454,29 @@ describe("funding-round preparation", () => {
       expect((await database.client.query("SELECT action FROM audit_events")).rows).toEqual([]);
     },
   );
+
+  it("keeps a creation request id scoped to its workspace", async ({ db }) => {
+    const requestId = randomUUID();
+    const alder = await createFundingRound(db, actor, { workspaceSlug, requestId, title: "Round" });
+    const birch = await createFundingRound(
+      db,
+      { userId: "birch-manager" },
+      { workspaceSlug: "birch", requestId, title: "Round" },
+    );
+    assert(alder.status === "ok" && birch.status === "ok");
+    expect(birch.publicId).not.toBe(alder.publicId);
+
+    expect(
+      await createFundingRound(db, actor, { workspaceSlug, requestId, title: "Round" }),
+    ).toEqual(alder);
+    expect(
+      await createFundingRound(
+        db,
+        { userId: "birch-manager" },
+        { workspaceSlug: "birch", requestId, title: "Round" },
+      ),
+    ).toEqual(birch);
+  });
 
   it("returns the original round when a creation request is retried with changed details", async ({
     db,

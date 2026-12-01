@@ -92,10 +92,9 @@ content to reset navigation. The shared reading-navigation hook restores focus a
 the physical pane's reading position even when its owner lives above the pane.
 
 The [review controller](../../controllers/reviews/use-review.ts) decides which
-review changes conflict with a draft, and supplies the current assessment values
-and keep/load actions to the shared conflict banner. Keeping a draft reaffirms it
-against the current versions without saving yet, while discarding loads the
-latest server values. Render the feedback slot outside switchable references so a
+review changes conflict with a draft. A toast tells the manager the review changed.
+**Save my assessment** submits the edited assessment against the current version.
+Render the feedback slot outside switchable references so a
 saved-but-not-refreshed warning and Retry remain available after the editor
 closes, regardless of which material the person is reading. Retry refreshes the
 saved state without repeating the write.

@@ -29,12 +29,14 @@ export const Sources: Story = {
   render: () => (
     <Stack>
       <ActionProvenance value={{ interface: "web" }} />
+      <ActionProvenance value={{ interface: "assistant" }} />
       <ActionProvenance value={{ interface: "mcp", clientId: "grant-review-assistant" }} />
       <ActionProvenance value={null} />
     </Stack>
   ),
   play: async ({ canvas }) => {
     await expect(canvas.getByText("via MCP client grant-review-assistant")).toBeVisible();
+    await expect(canvas.getByText("via Merit AI")).toBeVisible();
     await expect(canvas.queryByText("via Merit web")).toBeNull();
     await expect(canvas.queryByText("Interface not recorded")).toBeNull();
   },

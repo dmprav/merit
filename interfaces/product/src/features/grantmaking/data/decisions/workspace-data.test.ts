@@ -48,6 +48,8 @@ const pageWith = (state: DecisionStateData) => ({
   status: "ok" as const,
   ...encodeApplicationDetail({ round, application }),
   recommendationVersion: 0,
+  activeAiReviewRuns: [],
+  latestReviewOutcome: null,
   aiReviews: [],
   aiReviewAvailability: "available" as const,
   aiReviewProvider: null,

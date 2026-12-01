@@ -95,12 +95,12 @@ test.describe("inline name", () => {
     });
   }
 
-  test("a long failure message stays inside a narrow screen and ignores pointers", async ({
+  test("a title conflict on a narrow screen preserves the entry and offers an explicit save", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, "features-applications-manage-intake--rename-conflict");
-    const alert = page.getByRole("alert").filter({ hasText: "Your edits are preserved" });
+    const alert = page.getByRole("alertdialog", { name: /This application changed/ });
     await expect(alert).toBeVisible();
 
     const box = await rect(alert);
@@ -111,7 +111,7 @@ test.describe("inline name", () => {
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       ),
     ).toBe(true);
-    await expect(alert).toHaveCSS("pointer-events", "none");
+    await expect(page.getByRole("button", { name: "Save my changes over latest" })).toBeEnabled();
   });
 });
 

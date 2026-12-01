@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 
+import { singleKey } from "@merit/workflows/encryption";
+
 import { createOrganizationService } from "./index";
 
 it("discovers operator navigation using the same current policy as administration operations", async () => {
@@ -9,7 +11,7 @@ it("discovers operator navigation using the same current policy as administratio
     throw new Error("Navigation must not read tenant data");
   });
   const service = createOrganizationService({
-    invitationKey: () => new Uint8Array(32),
+    invitationKey: () => singleKey(new Uint8Array(32)),
     revokeReviewAccess: async () => {},
     database,
     isOperator: async () => authorized,

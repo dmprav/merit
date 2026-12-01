@@ -505,14 +505,12 @@ export const ConcurrentChanges: Story = {
   play: async (context) => {
     const dialog = await saveCorrection(context);
     await waitFor(async () =>
-      expect(await dialog.findByRole("button", { name: "Keep my draft" })).toBeVisible(),
+      expect(await dialog.findByRole("button", { name: "Save my assessment" })).toBeVisible(),
     );
     await expect(dialog.getByRole("textbox", { name: "Assessment text" })).toHaveValue(
       "The revised venue costs are supported by a written quote.",
     );
-    await expect(dialog.getByRole("button", { name: "Save assessment" })).toBeDisabled();
-    await context.userEvent.click(dialog.getByRole("button", { name: "View latest" }));
-    await expect(dialog.getByRole("region", { name: "Latest saved work" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save my assessment" })).toBeEnabled();
   },
 };
 export const SavedButRefreshFailed: Story = {

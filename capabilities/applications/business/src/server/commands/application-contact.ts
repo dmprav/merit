@@ -24,6 +24,9 @@ export const selectApplicationContact = async (
       return { status: "not_found" } as const;
     }
 
+    if (access.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
+    }
     if (access.withdrawn) {
       return { status: "invalid", error: "application_withdrawn" } as const;
     }

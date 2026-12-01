@@ -89,8 +89,8 @@ const assembleRequest = (
     closedBy: closedBy
       ? {
           ...closedBy,
-          ...(row.closedCause === "application_withdrawn"
-            ? { cause: "application_withdrawn" as const }
+          ...(row.closedCause === "application_withdrawn" || row.closedCause === "round_ended"
+            ? { cause: row.closedCause }
             : {}),
         }
       : null,
@@ -326,3 +326,5 @@ export const readAssessmentRecord = async (
 export { reviewOverview } from "./overview";
 export { readReviewSummaryPage, reviewAssignmentMatch } from "./summary-entries";
 export { readAiReviewRecords } from "./ai-reviews";
+
+export { readCaseReviewRuns } from "./ai-review-runs";

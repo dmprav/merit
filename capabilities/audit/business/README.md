@@ -16,7 +16,7 @@ actor's name when the caller does not supply one. It does not authorize commands
 or start another transaction.
 
 The envelope contains the workspace, action, actor identity and recorded name,
-web or verified MCP provenance, target type and ID, target revision, recorded target
+the originating interface (web, Merit AI, or a verified MCP client), target type and ID, target revision, recorded target
 name, historical round/application/assignment context, time, and payload format
 version. Context IDs and names are historical facts and have no live-record foreign
 keys. Deleting or renaming a subject does not erase or rewrite them. Unknown seed
@@ -31,7 +31,7 @@ explicit reader strategy; never reinterpret old facts using new live state.
 
 | Owner           | Events                                                                                                                                                                                                                                                                                             |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Organizations   | `organization.created`, `organization.renamed`; `team_invitation.issued`, `.replaced`, `.revoked`, `.accepted`; `membership.access_changed`, `.removed`                                                                                                                                            |
+| Organizations   | `assistant_consent.granted`, `.revoked`; `organization.created`, `organization.renamed`; `team_invitation.issued`, `.replaced`, `.revoked`, `.accepted`; `membership.access_changed`, `.removed`                                                                                                   |
 | Applications    | `application.created`, `.material_changed`, `.marked_ready`, `.summary_changed`, `.contact_changed`, `.revision_recorded`, `.correction_recorded`, `.deleted`, `.withdraw`, `.reinstate`; `application_working_revision.started`, `.updated`, `.discarded`                                         |
 | Rounds          | `round.created`, `.details_changed`, `.budget_changed`, `.criteria_changed`, `.manager_changed`, `.deleted`                                                                                                                                                                                        |
 | Reviews         | `review_request.created`, `.cancelled`; `review_assignment.invited`, `.invitation_renewed`, `.accepted`, `.declined`, `.withdrawn`, `.conflict_reported`, `.conflict_cleared`, `.access_ended`, `.reinstated`; `assessment.recorded`, `.corrected`, `.submitted`, `.amended`; `ai_review.recorded` |

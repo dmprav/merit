@@ -512,13 +512,13 @@ test.each([
   {
     path: "capabilities/reviews/web/src/controllers/reviewer/use-reviewer.ts",
     name: "useReviewer",
-    count: 20,
+    count: 15,
     exitCode: 0,
   },
   {
     path: "capabilities/reviews/web/src/controllers/reviewer/use-reviewer.ts",
     name: "useReviewer",
-    count: 21,
+    count: 16,
     exitCode: 1,
   },
   {
@@ -534,7 +534,7 @@ test.each([
     exitCode: 1,
   },
 ])(
-  "bounds the configured exception to $path / $name / $count",
+  "enforces the standard cognitive limit for $path / $name / $count",
   ({ path, name, count, exitCode }) => {
     const result = checkFallow({ [path]: nestedBranches(name, count) }, "health");
     expect(result.exitCode, JSON.stringify(result.report.findings)).toBe(exitCode);

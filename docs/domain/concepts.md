@@ -26,6 +26,8 @@ organizational home for work through another organization. **Matching funding**
 depends on other contributions.
 ([Candid glossary](https://candid.org/resources/glossary-nonprofit-terms/))
 
+An ended funding round is the permanent record of a completed decision cycle. Its applications, awards, and reviews remain readable.
+
 A funding opportunity describes the route to support; a round organizes a bounded
 cycle of work. A funder may also organize received applications for committee
 review without operating their original application process.
@@ -123,7 +125,9 @@ concerns for each criterion, questions for the applicant, and an overall funding
 position with a proposed amount. It is its own record, never an assessment by a
 reviewer, a review request or a recommendation, and it never counts in review
 status or budget totals. It has a review basis and freshness like an assessment.
-See the [decision](../decisions/0018-ai-review.md).
+An **AI review run** records a manager’s request for a review of particular material
+and criteria versions. The run can be observed and cancelled. A successful run
+produces one immutable review. See the [decision](../decisions/0018-ai-review.md).
 
 A **recommendation** proposes an action; a **decision** records the authorized
 choice. At [Wellcome](https://wellcome.org/research-funding/guidance/how-wellcome-makes-funding-decisions/how-wellcome-assesses-funding-applications),

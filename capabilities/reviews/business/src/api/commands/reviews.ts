@@ -8,7 +8,7 @@ import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { reviewChangeSchema, type ReviewChangeError } from "../../domain/reviews";
 import { reviewRevisionSchema } from "../../domain/versions";
 
-export type ReviewSaveError = ReviewChangeError | "invalid_review";
+export type ReviewSaveError = ReviewChangeError | "invalid_review" | "round_ended";
 
 const workspace = z.strictObject({ workspaceSlug: workspaceSlugSchema });
 export const saveReviewRequestSchema = workspace.extend({

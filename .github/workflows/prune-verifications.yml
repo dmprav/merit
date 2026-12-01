@@ -73,8 +73,7 @@ jobs:
           count="${#files[@]}"
           first="${files[0]}"
           last="${files[$((count - 1))]}"
-          # GitHub suppresses `pull_request` workflows for `GITHUB_TOKEN`-created PRs; note the manual trigger in the PR body.
-          body=$(printf '## Why\n\nRemove %d verification record(s) already read by the `records` scout run and at least 7 days old.\n\n## What changed\n\n- Deleted %d verification record(s) (`%s` through `%s`).\n\n> Note: Because this PR was opened with `GITHUB_TOKEN`, close and reopen it (or push a commit) to trigger the required `verify` check.\n' "$count" "$count" "$first" "$last")
+          body=$(printf '## Why\n\nRemove %d verification record(s) already read by the `records` scout run and at least 7 days old.\n\n## What changed\n\n- Deleted %d verification record(s) (`%s` through `%s`).\n\n> If GitHub asks for approval, select **Approve workflows to run** to start the required `verify` check.\n' "$count" "$count" "$first" "$last")
 
           existing_pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
           if [ -n "$existing_pr" ]; then

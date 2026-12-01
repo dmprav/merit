@@ -11,10 +11,15 @@ import {
 } from "@merit/applications/server/integrations";
 import { createContactService } from "@merit/contacts/server";
 import type { Database, DatabaseRunner } from "@merit/db";
-import { createDecisionsService } from "@merit/decisions/server";
+import { confirmDecisionConditions, createDecisionsService } from "@merit/decisions/server";
 import { applicationDecisionWork, roundCommitments } from "@merit/decisions/server/integrations";
 import { renderReviewerEmail } from "@merit/emails/reviewer";
-import { createGrantmakingService, createNavigationService } from "@merit/grantmaking/server";
+import type { RoundClosureService } from "@merit/grantmaking/api";
+import {
+  readClosureFacts,
+  createGrantmakingService,
+  createNavigationService,
+} from "@merit/grantmaking/server";
 import type { InvitationMessage } from "@merit/organizations/api";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import { createOrganizationService, type InvitationWork } from "@merit/organizations/server";
@@ -26,18 +31,21 @@ import type { AiReviewer } from "@merit/reviews/domain";
 import { createReviewService, readReviewerApplicationPdf } from "@merit/reviews/server";
 import {
   createReviewerService,
+  type AiReviewRunWork,
   type ReviewerDelivery,
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
 import {
+  closeOutstandingCaseReviews,
   applicationReviewWork,
   contactReviewWork,
   isCurrentAssessment,
   revokeMembershipReviews,
 } from "@merit/reviews/server/integrations";
-import { createRoundsService } from "@merit/rounds/server";
+import { endRound, createRoundsService } from "@merit/rounds/server";
 import { instrumentService } from "@merit/telemetry";
 import { reportError } from "@merit/telemetry/errors";
+import type { Keyring } from "@merit/workflows/encryption";
 import type { OutcomeWait } from "@merit/workflows/outcome";
 
 import type { EmailSender } from "./email-delivery.server";
@@ -46,7 +54,7 @@ import { sendInvitationEmail } from "./invitation-email.server";
 import { readInvitationKey } from "./runtime-config.server";
 
 type Dependencies = {
-  invitationKey?: () => Uint8Array;
+  invitationKey?: () => Keyring;
   database: <T>(operation: (db: Database) => Promise<T>) => Promise<T>;
   analytics?: ServerAnalytics;
   identity: OrganizationIdentity;
@@ -62,7 +70,9 @@ type Dependencies = {
   deliveryWait?: OutcomeWait;
   deferReviewerDelivery?: (delivery: ReviewerDelivery) => void;
   /** Absent when no model provider is configured on this server. */
-  aiReviewer?: AiReviewer;
+  aiReviewProvider?: Pick<AiReviewer, "provider" | "model">;
+  startReviewWork?: (work: AiReviewRunWork) => Promise<unknown>;
+  stopReviewWork?: (work: AiReviewRunWork) => Promise<unknown>;
 };
 
 /** What the delivery activities, which run in the worker, need to send an email. */
@@ -108,12 +118,22 @@ type Observe = (event: GrantOutcome["event"]) => WorkspaceChangeObserver | undef
 const createGrantWorkServices = (
   database: Dependencies["database"],
   observe: Observe,
-  aiReviewer: AiReviewer | undefined,
+  aiReviewProvider: Dependencies["aiReviewProvider"],
 ) => ({
-  grantmaking: instrumentService(
-    "grantmaking",
-    createGrantmakingService({ database, aiReviewProvider: aiReviewer }),
-  ),
+  grantmaking: instrumentService("grantmaking", {
+    ...createGrantmakingService({ database, aiReviewProvider }),
+    endRound: ((actor, input) =>
+      database((db) =>
+        endRound(db, actor, input, {
+          readFacts: readClosureFacts,
+          closeReviews: closeOutstandingCaseReviews,
+        }),
+      )) satisfies RoundClosureService["endRound"],
+    confirmDecisionConditions: ((actor, input) =>
+      database((db) =>
+        confirmDecisionConditions(db, actor, input),
+      )) satisfies RoundClosureService["confirmDecisionConditions"],
+  }),
   rounds: instrumentService(
     "rounds",
     createRoundsService({
@@ -172,15 +192,24 @@ const reportReviewerOutcomeError = reportOutcomeError("reviewer-message.outcome"
 
 /** Manager review commands, AI reviews and reviewer participation share one review capability. */
 const createReviewServices = (
-  { database, startReviewerMessage, deliveryWait, deferReviewerDelivery, aiReviewer }: Dependencies,
+  {
+    database,
+    startReviewerMessage,
+    deliveryWait,
+    deferReviewerDelivery,
+    aiReviewProvider,
+    startReviewWork,
+    stopReviewWork,
+  }: Dependencies,
   observe: Observe,
 ) => ({
   reviews: instrumentService(
     "reviews",
     createReviewService({
       database,
-      reviewer: aiReviewer,
-      onAiReviewSaved: observe("ai_review_saved"),
+      reviewer: aiReviewProvider,
+      startReviewWork,
+      stopReviewWork,
     }),
   ),
   reviewer: instrumentService(
@@ -205,13 +234,13 @@ export const createApplicationServices = (dependencies: Dependencies) => {
     networkAddress,
     startOrganizationInvitation,
     deliveryWait,
-    aiReviewer,
+    aiReviewProvider,
   } = dependencies;
 
   const observe: Observe = (event) =>
     analytics && ((workspace) => analytics.captureGrantOutcome({ event, ...workspace }));
 
-  const grantWork = createGrantWorkServices(database, observe, aiReviewer);
+  const grantWork = createGrantWorkServices(database, observe, aiReviewProvider);
 
   const navigation = instrumentService("navigation", createNavigationService({ database }));
   const contacts = instrumentService(

@@ -27,3 +27,12 @@ export const recordDecisionRequestSchema = z.strictObject({
 });
 
 export type RecordDecisionRequest = z.infer<typeof recordDecisionRequestSchema>;
+
+export const confirmDecisionConditionsInput = recordDecisionRequestSchema
+  .pick({
+    publicId: true,
+    workspaceSlug: true,
+  })
+  .extend({ expectedRevision: z.number().int().positive() });
+
+export type ConfirmDecisionConditionsRequest = z.infer<typeof confirmDecisionConditionsInput>;

@@ -1,12 +1,13 @@
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Keyring } from "@merit/workflows/encryption";
 import type { OutcomeWait } from "@merit/workflows/outcome";
 
 /** The delivery workflow receives the token through the encrypted payload codec. */
 export type InvitationWork = { invitationId: string; token: string };
 
 export type Dependencies = {
-  invitationKey: () => Uint8Array;
+  invitationKey: () => Keyring;
   revokeReviewAccess: (
     tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
     input: {

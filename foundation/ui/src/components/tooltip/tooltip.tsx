@@ -74,7 +74,19 @@ const TooltipOverlayGuard = () => {
 /**
  * Answer a brief, optional question about a control that keeps its own clear label. The child must
  * be a focusable React Aria control, or a link with `customTrigger`; `content` is plain text. Keep
- * requirements, consequences, and recovery visible beside the task instead.
+ * requirements, consequences, and recovery visible beside the task instead. Use tooltips sparingly,
+ * mainly to name ambiguous icon actions; clear text labels usually need none. Use field
+ * descriptions for input guidance, Disclosure for occasional supporting material, and
+ * StatusIndicator for a qualification beside a status value. `children` must be a focusable React
+ * Aria control with its own accessible name, such as Button; for a native link or a ref-forwarding
+ * router link, set `customTrigger`. `content` is plain text only, so the tooltip cannot become an
+ * inaccessible container for links or buttons; prefer a short phrase or sentence, and longer text
+ * wraps within a bounded width. `placement` defaults to top; pick the side that leaves nearby work
+ * visible, and it flips at the viewport edge. `isDisabled` turns it off. Tooltips open on keyboard
+ * focus immediately and after a hover delay, close after a short delay or with Escape, and do not
+ * appear on touch, so keep the task usable without them. Do not attach the only explanation of an
+ * unavailable action to a disabled button, which cannot receive focus. It uses the shared popover
+ * surface, 6px from the trigger, fading in and out.
  */
 export const Tooltip = ({
   children,
