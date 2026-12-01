@@ -4,7 +4,7 @@ import { aiReviewEntrySchema } from "@merit/reviews/domain";
 
 import { testOperations } from "../../tests/operations";
 import { publication } from "../app/publication";
-import { createAssistantCatalog, isSlowTool, type AssistantOperations } from "./catalog";
+import { createAssistantCatalog, type AssistantOperations } from "./catalog";
 import { describeResult } from "./evidence";
 
 const actor = { userId: "manager" };
@@ -41,7 +41,7 @@ it("advertises every workspace tool with the provider's input schema and filters
   const tools = await catalog.list();
   expect(tools.map((tool) => tool.name).sort()).toEqual(
     Object.keys(publication)
-      .filter((name) => name !== "start_demo")
+      .filter((name) => !["start_demo", "get_ai_review_run", "cancel_ai_review_run"].includes(name))
       .sort(),
   );
   expect(tools.find((tool) => tool.name === "invite_reviewer")).toMatchObject({
@@ -563,7 +563,10 @@ const aiReviewSetup = () => {
       },
     }),
   );
-  vi.mocked(ops.reviews.runAiReview).mockResolvedValue({ status: "ok", review: aiReview });
+  vi.mocked(ops.reviews.startAiReviewRun).mockResolvedValue({
+    status: "ok",
+    run: { runId: crypto.randomUUID(), state: "queued" },
+  });
   vi.mocked(ops.reviews.readAiReviews).mockResolvedValue({
     status: "ok",
     applicationVersion: 3,
@@ -605,7 +608,7 @@ it("previews an AI review run with its application and criteria versions and its
     expectedApplicationVersion: 3,
     expectedCriteriaVersion: 1,
   });
-  expect(ops.reviews.runAiReview).not.toHaveBeenCalled();
+  expect(ops.reviews.startAiReviewRun).not.toHaveBeenCalled();
 });
 
 it("generates a run identity for the approved action, keeps it for a stored retry and never takes the model's", async () => {
@@ -616,6 +619,8 @@ it("generates a run identity for the approved action, keeps it for a stored retr
 
   expect(runId).toMatch(/^[0-9a-f-]{36}$/);
   const listed = (await catalog.list()).find((tool) => tool.name === "run_ai_review");
+  expect(listed?.description).toContain("approves the preview");
+  expect(listed?.description).not.toMatch(/runId|get_ai_review_run/);
   expect(listed?.inputSchema.properties).toHaveProperty("applicationId");
   expect(listed?.inputSchema.properties).not.toHaveProperty("runId");
   // Previewing the same input again, as a retry does, keeps the identity.
@@ -635,14 +640,15 @@ it("executes an approved AI review run with its identity and the versions it sho
 
   const executed = await catalog.execute(preview);
 
-  expect(ops.reviews.runAiReview).toHaveBeenCalledExactlyOnceWith(actor, {
+  expect(ops.reviews.startAiReviewRun).toHaveBeenCalledExactlyOnceWith(actor, {
     workspaceSlug,
     publicId: applicationId,
     runId: preview.input.runId,
     expectedApplicationVersion: 3,
     expectedCriteriaVersion: 1,
   });
-  expect(executed.citations).toContainEqual(aiReviewCitation);
+  expect(executed.result).toMatchObject({ status: "ok", run: { state: "queued" } });
+  expect(executed.citations).not.toContainEqual(aiReviewCitation);
 });
 
 it.each([
@@ -668,48 +674,75 @@ it.each([
   expect(executed.retry?.targets[0]?.version).toBe(
     `application version ${now.applicationVersion}, criteria version ${now.criteriaVersion}`,
   );
-  expect(ops.reviews.runAiReview).not.toHaveBeenCalled();
+  expect(ops.reviews.startAiReviewRun).not.toHaveBeenCalled();
 });
 
 it("reports an approved AI review run stale when the run itself finds the versions moved on", async () => {
   const { ops, catalog } = aiReviewSetup();
   const { preview } = await catalog.preview("run_ai_review", { applicationId });
   assert(preview);
-  vi.mocked(ops.reviews.runAiReview).mockResolvedValue({ status: "conflict" });
+  vi.mocked(ops.reviews.startAiReviewRun).mockResolvedValue({ status: "conflict" });
 
   expect((await catalog.execute(preview)).result.status).toBe("stale");
 });
 
-it("cites read AI reviews as AI reviews, never as application material", async () => {
-  const { catalog } = aiReviewSetup();
+it("cites each saved AI review and the current state observed when reading reviews", async () => {
+  const { catalog, ops } = aiReviewSetup();
 
-  const read = await catalog.read("read_ai_reviews", { applicationId });
+  const read = () => catalog.read("read_ai_reviews", { applicationId });
 
-  expect(read.citations).toEqual([aiReviewCitation]);
-  expect(read.citations.some(({ kind }) => kind === "material")).toBe(false);
+  const first = await read();
+  const observation = first.citations.find((item) => item.kind === "observation");
+  assert(observation);
+  expect(observation.recordId).toBe(applicationId);
+  expect(first.citations).toEqual([observation, aiReviewCitation]);
+
+  vi.mocked(ops.reviews.readAiReviews).mockResolvedValueOnce({
+    status: "ok",
+    applicationVersion: 3,
+    reviews: [{ ...aiReview, freshness: "outdated" }],
+  });
+  const [changed, ...records] = (await read()).citations;
+  expect(records).toEqual([aiReviewCitation]);
+  expect(changed).toEqual({ ...observation, version: changed?.version });
+  expect(changed?.version).not.toBe(observation.version);
+
+  vi.mocked(ops.reviews.readAiReviews).mockResolvedValueOnce({
+    status: "ok",
+    applicationVersion: 4,
+    reviews: [],
+  });
+  expect((await read()).citations).toEqual([
+    expect.objectContaining({ kind: "observation", recordId: applicationId }),
+  ]);
 });
 
 it("finds the review an approved AI review run already saved without running it again", async () => {
   const { ops, catalog } = aiReviewSetup();
   const { preview } = await catalog.preview("run_ai_review", { applicationId });
   assert(preview);
-  vi.mocked(ops.reviews.readAiReviewRun).mockResolvedValueOnce({ status: "ok", review: aiReview });
+  vi.mocked(ops.reviews.getAiReviewRun).mockResolvedValueOnce({
+    status: "ok",
+    run: { runId: String(preview.input.runId), state: "saved", review: aiReview },
+  });
 
-  const recovered = await catalog.recover(preview);
+  const recovered = await catalog.reviewOutcome(preview);
 
-  expect(ops.reviews.readAiReviewRun).toHaveBeenCalledExactlyOnceWith(actor, {
+  expect(ops.reviews.getAiReviewRun).toHaveBeenCalledExactlyOnceWith(actor, {
     workspaceSlug,
     publicId: applicationId,
     runId: preview.input.runId,
   });
   expect(recovered?.result).toMatchObject({ status: "ok", applicationId });
   expect(recovered?.citations).toContainEqual(aiReviewCitation);
-  expect(ops.reviews.runAiReview).not.toHaveBeenCalled();
-  // A run that saved nothing, and any other tool, recover nothing.
-  vi.mocked(ops.reviews.readAiReviewRun).mockResolvedValueOnce({ status: "not_found" });
-  expect(await catalog.recover(preview)).toBeUndefined();
-  expect(await catalog.recover({ ...preview, name: "request_review" })).toBeUndefined();
-  expect(await catalog.recover({ ...preview, input: { applicationId } })).toBeUndefined();
+  expect(ops.reviews.startAiReviewRun).not.toHaveBeenCalled();
+  // Losing access to a run confirms neither its outcome nor cancellation.
+  vi.mocked(ops.reviews.getAiReviewRun).mockResolvedValueOnce({ status: "not_found" });
+  expect(await catalog.reviewOutcome(preview)).toBeUndefined();
+  vi.mocked(ops.reviews.cancelAiReviewRun).mockResolvedValueOnce({ status: "not_found" });
+  expect(await catalog.reviewOutcome(preview, true)).toBeUndefined();
+  expect(await catalog.reviewOutcome({ ...preview, name: "request_review" })).toBeUndefined();
+  expect(await catalog.reviewOutcome({ ...preview, input: { applicationId } })).toBeUndefined();
 });
 
 it("refuses an AI review run when the provider is not configured", async () => {
@@ -739,9 +772,5 @@ it("withholds both AI review tools from a reviewer and refuses them without call
     "forbidden",
   );
   expect(ops.reviews.readAiReviews).not.toHaveBeenCalled();
-  expect(ops.reviews.runAiReview).not.toHaveBeenCalled();
-});
-
-it("declares only the AI review run as a slow external call", () => {
-  expect(Object.keys(publication).filter(isSlowTool)).toEqual(["run_ai_review"]);
+  expect(ops.reviews.startAiReviewRun).not.toHaveBeenCalled();
 });

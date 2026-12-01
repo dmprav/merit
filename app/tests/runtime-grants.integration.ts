@@ -85,16 +85,16 @@ it("grants cross-tenant reconciliation only to the worker login", async ({ login
           messages: boolean;
           acknowledge: boolean;
           retry: boolean;
-          workspace_running: boolean;
+          stop_turns: boolean;
         }>(sql`
           select
             has_function_privilege(current_user, 'merit_pending_invitation_dispatches(integer, text)', 'EXECUTE') as pending,
             has_function_privilege(current_user, 'merit_finish_reviewer_message(uuid, uuid, text)', 'EXECUTE') as finish,
-            has_function_privilege(current_user, 'merit_running_assistant_conversations(integer, text)', 'EXECUTE') as running,
+            has_function_privilege(current_user, 'merit_assistant_conversations_needing_work(integer, text)', 'EXECUTE') as running,
             has_function_privilege(current_user, 'merit_pending_reviewer_messages(integer, uuid)', 'EXECUTE') as messages,
             has_function_privilege(current_user, 'merit_acknowledge_invitation_dispatch(text, text)', 'EXECUTE') as acknowledge,
             has_function_privilege(current_user, 'merit_retry_reviewer_message(uuid)', 'EXECUTE') as retry,
-            has_function_privilege(current_user, 'merit_workspace_running_assistant_conversations()', 'EXECUTE') as workspace_running
+            has_function_privilege(current_user, 'merit_stop_workspace_assistant_turns()', 'EXECUTE') as stop_turns
         `),
       )
     ).rows[0];
@@ -106,7 +106,7 @@ it("grants cross-tenant reconciliation only to the worker login", async ({ login
     messages: false,
     acknowledge: false,
     retry: true,
-    workspace_running: true,
+    stop_turns: true,
   });
   expect(await privileges(logins.worker)).toEqual({
     pending: true,
@@ -115,7 +115,7 @@ it("grants cross-tenant reconciliation only to the worker login", async ({ login
     messages: true,
     acknowledge: true,
     retry: true,
-    workspace_running: true,
+    stop_turns: true,
   });
 });
 
@@ -133,7 +133,7 @@ it("revokes identifier updates and worker functions when the grant file is reapp
     await database.client.query(
       `GRANT EXECUTE ON FUNCTION
         merit_finish_reviewer_message(uuid, uuid, text),
-        merit_running_assistant_conversations(integer, text),
+        merit_assistant_conversations_needing_work(integer, text),
         merit_pending_reviewer_messages(integer, uuid),
         merit_pending_invitation_dispatches(integer, text),
         merit_acknowledge_invitation_dispatch(text, text)
@@ -158,7 +158,7 @@ it("revokes identifier updates and worker functions when the grant file is reapp
         has_column_privilege($1, 'memberships', 'version', 'UPDATE') as version,
         has_function_privilege($1, 'merit_pending_invitation_dispatches(integer, text)', 'EXECUTE') as pending,
         has_function_privilege($1, 'merit_finish_reviewer_message(uuid, uuid, text)', 'EXECUTE') as finish,
-        has_function_privilege($1, 'merit_running_assistant_conversations(integer, text)', 'EXECUTE') as running,
+        has_function_privilege($1, 'merit_assistant_conversations_needing_work(integer, text)', 'EXECUTE') as running,
         has_function_privilege($1, 'merit_pending_reviewer_messages(integer, uuid)', 'EXECUTE') as messages,
         has_function_privilege($1, 'merit_acknowledge_invitation_dispatch(text, text)', 'EXECUTE') as acknowledge`,
       [role],

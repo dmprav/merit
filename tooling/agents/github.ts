@@ -323,6 +323,8 @@ const restPullReviewSchema = z.object({
 const restPullFileSchema = z.object({
   filename: z.string(),
   previous_filename: z.string().optional(),
+  additions: z.number().int().default(0),
+  deletions: z.number().int().default(0),
 });
 
 const restCommitSchema = z.object({
@@ -575,6 +577,21 @@ const restIssueOperations = (context: RestContext) => ({
   },
 });
 
+/** What a pull request changes in one file. */
+export type PullFileChange = { path: string; additions: number; deletions: number };
+
+/** The files of a pull request, or null when the list reaches `MAX_LISTED_PULL_FILES` and is truncated. */
+const readPullFiles = (
+  { endpoint, paginate }: Pick<RestContext, "endpoint" | "paginate">,
+  prNumber: number,
+) => {
+  const files = paginate(
+    endpoint(`pulls/${prNumber}/files?per_page=${REST_PAGE_SIZE}`),
+    z.array(restPullFileSchema),
+  ).flat();
+  return files.length >= MAX_LISTED_PULL_FILES ? null : files;
+};
+
 const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext) => ({
   getPull: (number: number): RestPull =>
     toRestPull(restPullSchema.parse(api([endpoint(`pulls/${number}`)]))),
@@ -641,17 +658,18 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
    * Lists the paths a pull request changes, including the old path of each renamed file, or null
    * when it reaches `MAX_LISTED_PULL_FILES`: GitHub then leaves files out, so the paths are unknown.
    */
-  listPullFiles: (prNumber: number): string[] | null => {
-    const files = paginate(
-      endpoint(`pulls/${prNumber}/files?per_page=${REST_PAGE_SIZE}`),
-      z.array(restPullFileSchema),
-    ).flat();
-    return files.length >= MAX_LISTED_PULL_FILES
-      ? null
-      : files.flatMap((file) =>
-          file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
-        );
-  },
+  listPullFiles: (prNumber: number): string[] | null =>
+    readPullFiles({ endpoint, paginate }, prNumber)?.flatMap((file) =>
+      file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
+    ) ?? null,
+
+  /** Lists each file a pull request changes with its added and removed lines; null as `listPullFiles`. */
+  listPullFileChanges: (prNumber: number): PullFileChange[] | null =>
+    readPullFiles({ endpoint, paginate }, prNumber)?.map((file) => ({
+      path: file.filename,
+      additions: file.additions,
+      deletions: file.deletions,
+    })) ?? null,
 });
 
 const restCheckOperations = ({ endpoint, api, paginate }: RestContext) => ({

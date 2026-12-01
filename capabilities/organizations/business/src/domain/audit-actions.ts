@@ -1,6 +1,8 @@
 /** Audit action names Organizations records. Stored events keep their names, so a value
  * never changes once released. */
 export const organizationAuditActions = {
+  assistantConsentGranted: "assistant_consent.granted",
+  assistantConsentRevoked: "assistant_consent.revoked",
   organizationCreated: "organization.created",
   organizationRenamed: "organization.renamed",
   invitationIssued: "team_invitation.issued",

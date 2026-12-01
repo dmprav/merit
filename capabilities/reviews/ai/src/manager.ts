@@ -17,3 +17,5 @@ export const createManagerTools = (
   ...createAiReviewTools(actor, reviews),
   ...createManagerAssignmentTools(actor, reviewer),
 ];
+
+export { createAiReviewRunTools } from "./ai-reviews";

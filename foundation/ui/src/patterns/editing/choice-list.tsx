@@ -15,6 +15,15 @@ import styles from "./choice-list.module.css";
  * A searchable single choice for pickers: the search sits in the picker's own header, separated
  * from results by a divider, and each result uses the shared list row with a trailing check.
  * Commands such as adding a missing choice follow the results as in Select, with a leading icon.
+ * Present it inside a PickerPopover (or PopoverDialog) opened from a PropertyButton with
+ * action="choose"; the popover keeps an accessible name without repeating the field label as a
+ * heading. Supply `items` as `{ id, label, description?, isDisabled? }`: descriptions show beneath
+ * the label in muted text, search matches label and description, and `isDisabled` marks an
+ * individual item unavailable. Supply `label` (names the list), `searchLabel` (names the search and
+ * shows as its placeholder) and `emptyLabel` (shown when nothing matches). Supply `selectedKey` for
+ * the current value. Selection calls `onChoose(id)` and commits through the owning workflow, which
+ * closes the picker. Set isDisabled while a choice is saving. The search takes focus on open. Use
+ * DateChoice for dates and CollectionFilter for filtering a collection.
  */
 export const ChoiceList = ({
   label,

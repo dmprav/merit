@@ -2,7 +2,7 @@
 export const taskQueue = "merit";
 
 /**
- * The queue of Merit AI turn activities. The worker polls it with its own concurrency limit, so
+ * The queue of Merit AI turns and review execution. The worker polls it with its own concurrency limit, so
  * model calls never take the slots that email delivery needs.
  */
 export const assistantTurnTaskQueue = "merit-assistant-turns";
@@ -10,7 +10,7 @@ export const assistantTurnTaskQueue = "merit-assistant-turns";
 /** The Schedule that starts reconciliation. */
 export const reconcileScheduleId = "merit-reconcile";
 
-/** The most Merit AI turns one worker process runs at once. */
+/** The most assistant turns and AI reviews one worker process runs at once, combined. */
 export const assistantTurnConcurrency = 4;
 
 type Environment = Readonly<Record<string, string | undefined>>;

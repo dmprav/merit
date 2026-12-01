@@ -33,6 +33,7 @@ import {
 
 import { presentRoundHistoryEntry, roundHistoryToolEntrySchema } from "./history";
 import type { GrantmakingOperations } from "./operations";
+import { createRoundClosureTools } from "./round-closure";
 
 const historyResult = z.object({
   status: z.literal("ok"),
@@ -250,7 +251,7 @@ const createRoundReadingTools = (
     {
       errorSchema: readingErrorSchema,
       description:
-        "Read one page of round summaries in stable roundId order. When nextPage is present, call list_funding_rounds with its arguments before reporting a complete list or count. For a request to show every round, list each returned title individually so the user can identify each record. A null nextPage marks the final page. This is a live listing. Restart to see records inserted before the cursor.",
+        "Read one page of round summaries in stable roundId order. Set lifecycle to in_progress or ended to filter rounds; omit it for all rounds. When nextPage is present, call list_funding_rounds with its arguments before reporting a complete list or count. For a request to show every round, list each returned title individually so the user can identify each record. A null nextPage marks the final page. This is a live listing. Restart to see records inserted before the cursor.",
       inputSchema: roundListInput,
       outputSchema: roundListPageSchema.omit({ nextCursor: true }).extend({
         nextPage: roundListInput.required({ after: true }).nullable(),
@@ -290,7 +291,7 @@ const createActivityTool = (actor: Actor, grantmaking: GrantmakingOperations, or
     {
       errorSchema: readingErrorSchema,
       description:
-        "List who changed shared grant work across a workspace, newest first. Use list_funding_round_history for the ordered history of one round; it includes the actual budget changes. Covers round changes (creation, details, budget, criteria, manager, deletion), application changes (creation, content, summary, contact, readiness, revisions, corrections, deletion, shared working revisions), review requests and reviewer responses, assessments (recorded, corrected, submitted, amended), saved recommendations, and recorded committee decisions (an amended decision shows its explanation as the reason). Contact profiles, private reviewer drafts, and email delivery are outside this feed. Each entry gives the recorded person's name (null when none was recorded), the web or MCP-client provenance, the stored action name, and the record's current title and url, or a null record when it no longer exists. Optional roundId (the round and its applications, including their review requests, reviewer responses, assessments, recommendations, and committee decisions) and personId (a person from `people`) filters narrow the list; `people` lists everyone with recorded activity and is returned with the first page only (empty when `after` is given). Pass nextPage to this tool until null. Current program managers only.",
+        "List who changed shared grant work across a workspace, newest first. Use list_funding_round_history for the ordered history of one round; it includes the actual budget changes. Covers round changes (creation, details, budget, criteria, manager, deletion, ending), application changes (creation, content, summary, contact, readiness, revisions, corrections, deletion, shared working revisions), review requests and reviewer responses, assessments (recorded, corrected, submitted, amended), saved recommendations, and recorded committee decisions (an amended decision shows its explanation as the reason). Contact profiles, private reviewer drafts, and email delivery are outside this feed. Each entry gives the recorded person's name (null when none was recorded), the web or MCP-client provenance, the stored action name, and the record's current title and url, or a null record when it no longer exists. Optional roundId (the round and its applications, including their review requests, reviewer responses, assessments, recommendations, and committee decisions) and personId (a person from `people`) filters narrow the list; `people` lists everyone with recorded activity and is returned with the first page only (empty when `after` is given). Pass nextPage to this tool until null. Current program managers only.",
       inputSchema: workspaceActivityInput,
       outputSchema: z.object({
         status: z.literal("ok"),
@@ -344,6 +345,7 @@ export const createGrantmakingTools = (
   grantmaking: GrantmakingOperations,
   origin: string,
 ) => [
+  ...createRoundClosureTools(actor, grantmaking),
   ...createRoundReadingTools(actor, grantmaking, origin),
   ...createApplicationReadingTools(actor, grantmaking, origin),
   createActivityTool(actor, grantmaking, origin),

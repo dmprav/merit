@@ -24,6 +24,8 @@ import {
   takeIssues,
   takePr,
 } from "./queue.ts";
+import { formatStateComment, SKIPPED_LINE_PREFIX } from "./scout/state-comments.ts";
+import { SCOUT_STATE_ISSUE_NUMBER } from "./scout/state-marker.ts";
 
 const NOW = Date.UTC(2026, 10, 28, 12, 0, 0);
 const HOUR = 60 * 60 * 1000;
@@ -551,7 +553,10 @@ const fakeRepository = (
         .filter((entry) => entry.state === "closed" && entry.labels.includes(label))
         .map(asRest);
     },
-    listIssueComments: (number) => [...find(number).comments],
+    listIssueComments: (number) =>
+      number === SCOUT_STATE_ISSUE_NUMBER
+        ? [...(store.find((entry) => entry.number === number)?.comments ?? [])]
+        : [...find(number).comments],
     getPull: (number) => {
       const data = pull(number);
       const entry = find(number);
@@ -585,6 +590,7 @@ const fakeRepository = (
         .filter((entry) => entry.state === "open" && entry.isPullRequest)
         .map((entry) => client.getPull?.(entry.number) as ReturnType<GitHubRestClient["getPull"]>),
     listPullFiles: (number) => pull(number).files,
+    listPullFileChanges: () => [],
     listReviews: (number) =>
       pull(number).reviews.map((review) => ({
         authorAssociation: "OWNER",
@@ -2513,6 +2519,9 @@ describe("updateDesk", () => {
         value: "50% (1 of 2 merged agent:skim, untouched)",
         result: "not enough data",
       },
+      { id: "net-production", value: "0 (3 merged)", result: "tracked" },
+      { id: "test-ratio", value: "0 test lines, no production lines added", result: "tracked" },
+      { id: "skipped-findings", value: "0", result: "tracked" },
     ]);
     expect(report.body).toContain("Pilot started");
     expect(report.body).toContain("day 4 of 7.");
@@ -2593,6 +2602,8 @@ describe("updateDesk", () => {
       agentPr(121, { labels: [AGENT_LABELS.pr, AGENT_LABELS.needsHuman] }),
       { number: 30, title: "Design it", labels: [AGENT_LABELS.design] },
       mergedPr(101, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
+      mergedPr(102, { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim] }),
+      { number: 2, title: "Fixed by 102", state: "closed" },
       agentPr(122),
       {
         number: 40,
@@ -2620,8 +2631,17 @@ describe("updateDesk", () => {
         }
         return client.listIssueComments(number);
       },
-      listReviews: () => {
-        throw new Error("reviews are gone");
+      listReviews: (number) => {
+        if (number === 101) {
+          throw new Error("reviews are gone");
+        }
+        return client.listReviews(number);
+      },
+      listPullFileChanges: (number) => {
+        if (number === 102) {
+          throw new Error("files are gone");
+        }
+        return client.listPullFileChanges(number);
       },
     });
 
@@ -2641,10 +2661,38 @@ describe("updateDesk", () => {
     expect(report.body).toContain("- #101 (could not read: reviews are gone)");
     expect(report.body).toContain("- #122 (could not read: pull is gone)");
     expect(report.body).toContain("- #40 (could not read: rejection comments are gone)");
+    // A failed file listing only drops the PR's line counts; its touches still count.
     expect(report.unreadablePrs).toEqual([
       { number: 101, title: "PR 101", error: "reviews are gone" },
     ]);
-    expect(report.body).toContain("no merged agent:skim PRs yet");
+    expect(report.body).not.toContain("#102 (could not read");
+  });
+
+  test("counts skipped findings only on the winning chain within the pilot window", () => {
+    const link = (hours: number, parent: number | null, summary: string, extra = {}) =>
+      commentAgo(
+        hours,
+        formatStateComment({ seq: 1, parent, state: {}, summary: `State.\n${summary}` }),
+        extra,
+      );
+
+    const skipped = (text: string) => `${SKIPPED_LINE_PREFIX}${text}`;
+
+    const before = link(24 * 10, null, skipped("before the pilot"));
+    const inWindow = link(24 * 2, before.id, skipped("in window"));
+    const raced = link(24 * 2, before.id, skipped("lost the race"));
+    const child = link(24, inWindow.id, `${skipped("child one")}\n${skipped("child two")}`);
+    const outsider = link(24, child.id, skipped("spoofed"), { authorAssociation: "NONE" });
+    const { report } = run([
+      desk(5, marker(STARTED)),
+      {
+        number: SCOUT_STATE_ISSUE_NUMBER,
+        title: "Scout state",
+        comments: [before, inWindow, raced, child, outsider],
+      },
+    ]);
+
+    expect(measure(report, "skipped-findings")?.value).toBe("3");
   });
 
   test("fails when the desk itself cannot be listed or written", () => {

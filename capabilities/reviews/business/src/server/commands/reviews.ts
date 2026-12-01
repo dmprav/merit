@@ -115,6 +115,9 @@ export const saveApplicationReview = async (
     if (retry) {
       return retry;
     }
+    if (access.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
+    }
     if (access.withdrawn) {
       return { status: "invalid", error: "application_withdrawn" } as const;
     }

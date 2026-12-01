@@ -3,8 +3,9 @@ import { describeHttpRoute } from "./route-label.ts";
 export type ErrorSurface = "server" | "web" | "mcp" | "auth" | "email" | "demo" | "admin";
 
 type DiagnosticTags = {
-  provider?: "Mailpit" | "Resend";
+  provider?: "Mailpit" | "Resend" | "OpenAI";
   status?: number;
+  providerOutcome?: string;
   route?: string;
   method?: string;
 };
@@ -36,6 +37,15 @@ const errorTypes = new Set([
   "EvalError",
   "AggregateError",
 ]);
+const providerFailures = new Set([
+  "http_error",
+  "network_error",
+  "timeout",
+  "invalid_response",
+  "invalid_output",
+  "criteria_mismatch",
+  "unverifiable_citation",
+]);
 const httpMethods = new Set([
   "GET",
   "HEAD",
@@ -50,8 +60,11 @@ const httpMethods = new Set([
 
 const pickTags = (tags: NonNullable<ErrorReportContext["tags"]>): DiagnosticTags => {
   const allowed: DiagnosticTags = {};
-  if (tags.provider === "Mailpit" || tags.provider === "Resend") {
+  if (tags.provider === "Mailpit" || tags.provider === "Resend" || tags.provider === "OpenAI") {
     allowed.provider = tags.provider;
+  }
+  if (typeof tags.providerOutcome === "string" && providerFailures.has(tags.providerOutcome)) {
+    allowed.providerOutcome = tags.providerOutcome;
   }
   if (typeof tags.status === "number") {
     allowed.status = tags.status;

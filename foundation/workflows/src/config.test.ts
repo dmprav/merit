@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { readTemporalConfig, readPayloadKey } from "./config.ts";
+import { readInvitationKeyring, readPayloadKeyring, readTemporalConfig } from "./config.ts";
+import { singleKey } from "./keyring.ts";
 
 const productionKey = Buffer.alloc(32, 7).toString("base64");
 const deployed = { TEMPORAL_ADDRESS: "temporal.example:7233", TEMPORAL_PAYLOAD_KEY: productionKey };
@@ -15,7 +16,8 @@ describe("local defaults", () => {
       apiKey: undefined,
       tls: false,
     });
-    expect(config.payloadKey.byteLength).toBe(32);
+    expect(config.payloadKeyring.activeId).toBe("1");
+    expect(config.payloadKeyring.keys.get("1")?.byteLength).toBe(32);
   });
 
   it("treats blank settings, as left in an environment file, as unset", () => {
@@ -43,7 +45,9 @@ describe("local defaults", () => {
     );
 
     expect(config).toMatchObject({ address: "temporal.example:7233", namespace: "merit.abc12" });
-    expect(Buffer.from(config.payloadKey).toString("base64")).toBe(productionKey);
+    expect(
+      Buffer.from(config.payloadKeyring.keys.get("1") ?? new Uint8Array()).toString("base64"),
+    ).toBe(productionKey);
   });
 });
 
@@ -344,12 +348,92 @@ describe("validation", () => {
   });
 });
 
-it("requires a valid key for sealing work independently of Temporal connection settings", () => {
-  expect(readPayloadKey(productionKey, { local: false })).toEqual(
-    new Uint8Array(Buffer.from(productionKey, "base64")),
-  );
-  expect(() => readPayloadKey(productionKey + " ", { local: false })).toThrow(
-    "TEMPORAL_PAYLOAD_KEY",
-  );
-  expect(() => readPayloadKey("bad!", { local: false })).toThrow("Invalid TEMPORAL_PAYLOAD_KEY");
+describe("keyring", () => {
+  const older = Buffer.alloc(32, 4).toString("base64");
+  const newer = Buffer.alloc(32, 5).toString("base64");
+
+  const bytes = (encoded: string) => new Uint8Array(Buffer.from(encoded, "base64"));
+
+  it("treats a bare key as id 1 and an explicit id as that id", () => {
+    const bare = readPayloadKeyring(productionKey, { local: false });
+
+    expect(bare.keys.get("1")).toEqual(bytes(productionKey));
+    expect(bare.legacyWire).toBe(true);
+    expect(readPayloadKeyring(`2:${newer}`, { local: false }).activeId).toBe("2");
+    expect(readPayloadKeyring(`2:${newer}`, { local: false }).legacyWire).toBeUndefined();
+    expect(readPayloadKeyring(`1:${productionKey}`, { local: false }).keys.get("1")).toEqual(
+      bytes(productionKey),
+    );
+    expect(readPayloadKeyring(`1:${productionKey}`, { local: false }).legacyWire).toBeUndefined();
+  });
+
+  it("writes with the first id and keeps every later id", () => {
+    const ring = readTemporalConfig(
+      { ...deployed, TEMPORAL_PAYLOAD_KEY: `2:${newer},1:${older}` },
+      { local: false },
+    ).payloadKeyring;
+
+    expect(ring.activeId).toBe("2");
+    expect(ring.legacyWire).toBeUndefined();
+    expect(ring.keys.get("2")).toEqual(new Uint8Array(32).fill(5));
+    expect(ring.keys.get("1")).toEqual(new Uint8Array(32).fill(4));
+  });
+
+  it("reads the invitation key without Temporal settings and without the payload key", () => {
+    const ring = readInvitationKeyring(productionKey, { local: false });
+
+    expect(ring.activeId).toBe("1");
+    expect(ring.legacyWire).toBe(true);
+    expect(ring.keys.get("1")).toEqual(bytes(productionKey));
+    expect(() => readInvitationKeyring(undefined, { local: false })).toThrow(
+      "INVITATION_TOKEN_KEY is required.",
+    );
+    expect(() => readInvitationKeyring("   ", { local: false })).toThrow(
+      "INVITATION_TOKEN_KEY is required.",
+    );
+    expect(readInvitationKeyring(undefined, { local: true }).keys.get("1")).not.toEqual(
+      readPayloadKeyring(undefined, { local: true }).keys.get("1"),
+    );
+  });
+
+  it("rejects malformed rings without echoing the secret", () => {
+    const secret = `2:${newer},1:${older}`;
+    expect(() => readPayloadKeyring(productionKey + " ", { local: false })).toThrow(
+      /^Invalid TEMPORAL_PAYLOAD_KEY\.$/u,
+    );
+    expect(() => readPayloadKeyring("bad!", { local: false })).toThrow(
+      "Invalid TEMPORAL_PAYLOAD_KEY",
+    );
+    expect(() =>
+      readPayloadKeyring(`2:${Buffer.alloc(16).toString("base64")}`, { local: false }),
+    ).toThrow("32 bytes");
+    expect(() => readPayloadKeyring(`bad id:${newer}`, { local: false })).toThrow(
+      /^Invalid TEMPORAL_PAYLOAD_KEY\.$/u,
+    );
+    expect(() => readPayloadKeyring(`:${newer}`, { local: false })).toThrow(
+      /^Invalid TEMPORAL_PAYLOAD_KEY\.$/u,
+    );
+    expect(() => readPayloadKeyring(`${newer},${older}`, { local: false })).toThrow(
+      /^Invalid TEMPORAL_PAYLOAD_KEY\.$/u,
+    );
+    expect(() => readPayloadKeyring(`2:${newer},2:${older}`, { local: false })).toThrow(
+      /^Invalid TEMPORAL_PAYLOAD_KEY\.$/u,
+    );
+    expect(() => readPayloadKeyring(`2:${newer},`, { local: false })).toThrow(
+      /^Invalid TEMPORAL_PAYLOAD_KEY\.$/u,
+    );
+    expect(() =>
+      readPayloadKeyring(Array.from({ length: 9 }, () => `k:${newer}`).join(","), {
+        local: false,
+      }),
+    ).toThrow(/^Invalid TEMPORAL_PAYLOAD_KEY\.$/u);
+    expect(() => readPayloadKeyring(`2:${"A".repeat(5000)}`, { local: false })).toThrow(
+      /^Invalid TEMPORAL_PAYLOAD_KEY\.$/u,
+    );
+    expect(() => readPayloadKeyring(secret + " trailing", { local: false })).toThrow(
+      /^Invalid TEMPORAL_PAYLOAD_KEY\.$/u,
+    );
+    expect(() => singleKey(new Uint8Array(16))).toThrow("32 bytes");
+    expect(() => singleKey(new Uint8Array(32), "bad id")).toThrow("Invalid encryption key id.");
+  });
 });

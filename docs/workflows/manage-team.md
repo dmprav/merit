@@ -20,19 +20,22 @@ active memberships or its demo has expired. Members who can access the workspace
 receive a permission denial if their role does not allow the requested team action.
 
 Membership has two independent attributes: organization responsibility and grant-work
-role. The owner controls administrator appointments; administrators manage ordinary
-membership and invitations. Program managers can read and edit current grant work.
-Ownership and administration do not themselves grant access to grant information.
-An administrator can explicitly grant program-manager access to anyone, including
-themselves. This is trusted access administration, not a confidentiality boundary
-against administrators granting themselves access.
+role. The owner controls administrator appointments and the grant role of the owner
+and of every administrator. Administrators manage ordinary membership and
+invitations, and may change their own grant role. Program managers can read and
+edit current grant work. Ownership and administration do not themselves grant
+access to grant information. An administrator can explicitly grant program-manager
+access to an ordinary member or to themselves. This is trusted access
+administration, not a confidentiality boundary against administrators granting
+themselves access.
 
 Every organization has one owner after initial onboarding. The first recipient
 explicitly accepts both ownership and program-manager access. The owner cannot be
-removed or demoted through Team. Ownership transfer and self-service departure or
-self-demotion are not available; contact the Merit operator for ownership changes
-or recovery. Administrators cannot remove fellow administrators or change their
-administrative responsibility; the owner can.
+removed or demoted through Team, and an administrator cannot change the owner's
+grant role. Ownership transfer and self-service departure or self-demotion are
+not available; contact the Merit operator for ownership changes or recovery.
+Administrators cannot remove fellow administrators, change their administrative
+responsibility, or change their grant role; the owner can.
 
 Members other than reviewers can see names, emails, and responsibilities in **Workspace settings → Members & access**. Reviewers see this directory only when they independently hold organization administration. Administrators
 also manage invitations, with expired invitations and sending problems visible as
@@ -73,13 +76,16 @@ Concurrent requests share these limits across servers.
 Invitation and access forms follow the shared
 [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx). **Resume invitation** and
 **Resume editing access** reopen unfinished work. Repeating the same invitation
-submission cannot create another invitation. Resumed access edits
-retain the original membership version and reviewed invitation list; changed access
-or consequences require discarding the draft and reviewing current details.
+submission cannot create another invitation. A resumed access draft remembers the
+membership version and invitations the administrator reviewed. If either has changed,
+the administrator can review the current details and confirm the retained edits.
+If the person leaves and rejoins, editing their new membership starts with its current access.
 
 ## Change access and remove members
 
 **Edit access** changes administrative responsibility and grant access separately.
+An administrator edits ordinary members and their own grant access. Only the owner
+edits the owner or another administrator.
 A committee reader keeps that role unless the administrator chooses another; Team
 cannot grant committee readership to anyone else. Keeping a draft after their role
 changed elsewhere keeps its other changes with the member's current role.
@@ -87,7 +93,7 @@ The interface offers only permitted actions; server operations recheck current
 membership and authority. If the same membership already has the requested access,
 Merit confirms that outcome without recording a second change. A replacement
 membership, different access, or changed revocation consequences require the
-administrator to review current details before trying again. Successful changes
+administrator to review current details before trying again. The dialog refreshes in place. Access edits stay available, and **Confirm access change** applies them against the membership and invitation set shown. A removal or revocation requires a fresh confirmation from the administrator. Successful changes
 refresh the directory; a failed refresh preserves the confirmed outcome and offers
 a way to recover.
 
@@ -101,7 +107,9 @@ memberships in other organizations.
 Access ends on subsequent requests, including protected MCP reads. Removing a
 reviewer or program-manager membership, or changing its grant-work role to an
 ineligible role, also ends its review assignments. After qualifying membership is
-restored, a program manager must explicitly **Reinstate assignment** to resume it. Historical
+restored, a program manager must explicitly **Reinstate assignment** to resume work in an
+in-progress round. In an ended round, loss of access is permanent. The assignment’s
+recorded status, submitted assessment, and participation history remain available to managers. Historical
 recommendations and their author records remain. Funding rounds identify their
 responsible manager and show a need for reassignment when that person loses grant
 access. Another current program manager can take responsibility from the round.

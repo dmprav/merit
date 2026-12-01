@@ -17,7 +17,10 @@ type FormDateFieldProps = Omit<
   | "showCalendar"
 > & { field: StringField };
 
-/** Inherits Form’s pending state, including an open calendar. */
+/**
+ * An ISO date text field with a calendar popup; the calendar is always available. Inherits Form’s
+ * pending state, including an open calendar.
+ */
 export const FormDateField = ({ field, isDisabled, ...props }: FormDateFieldProps) => {
   const { value, meta } = field.state;
   const fieldProps = useFieldProps(meta, isDisabled);

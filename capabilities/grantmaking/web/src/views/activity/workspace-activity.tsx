@@ -55,6 +55,8 @@ const actionLabelKeys = {
   "round.budget_changed": "activity.actions.roundBudget",
   "round.criteria_changed": "activity.actions.roundCriteria",
   "round.manager_changed": "activity.actions.roundManager",
+  "round.ended": "activity.actions.roundEnded",
+  "decision.conditions_confirmed": "activity.actions.conditionsConfirmed",
   "round.deleted": "activity.actions.roundDelete",
   "assessment.recorded": "activity.actions.assessmentRecorded",
   "assessment.submitted": "activity.actions.assessmentSubmitted",

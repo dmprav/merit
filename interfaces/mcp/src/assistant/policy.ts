@@ -16,11 +16,13 @@ import {
 } from "./preview-reviews";
 import {
   application,
+  confirmConditions,
   contact,
   newContact,
   proposed,
   round,
   workingRevision,
+  roundClosure,
 } from "./preview-targets";
 
 type Access = Exclude<AssistantDependency["kind"], "assignment">;
@@ -47,6 +49,7 @@ const changeRound = write("grants", round(true));
 export const assistantPolicy = {
   archive_contact: changeContactStatus,
   cancel_review_request: write("grants", application("reviewRevision", cancelReviewPreview)),
+  confirm_decision_conditions: write("grants", confirmConditions),
   correct_assessment: write("grants", application("reviewRevision", correctAssessmentPreview)),
   create_application: write("grants", round(false), proposed("application")),
   create_contact: write("grants", newContact),
@@ -56,10 +59,12 @@ export const assistantPolicy = {
   discard_application_revision: changeWorkingRevision,
   edit_application: write("grants", intake, contact("change.contactId")),
   edit_funding_round: changeRound,
+  end_funding_round: write("grants", round(false), roundClosure),
   get_application: grants,
   get_application_content: grants,
   get_contact: grants,
   get_funding_round: grants,
+  get_funding_round_closure: grants,
   get_funding_round_content: grants,
   get_reviewer_assignment: read("reviewer"),
   invite_reviewer: write("grants", application("context", invitationPreview)),

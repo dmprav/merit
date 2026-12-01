@@ -280,15 +280,17 @@ test("trailing actions in section headers end on the content's edge", async ({ p
   expect(glyph.end).toBeCloseTo((await edges(notes)).right, 0);
 });
 
-test("conflict recovery actions start on the banner's text edge", async ({ page }) => {
-  await open(page, "patterns-conflict-recovery--save-conflict");
-  const banner = page.getByRole("alert");
-  const message = await textEdges(banner.getByText("Review the latest saved wording"));
-  const action = await textEdges(
-    banner.getByRole("button", { name: "Save my changes over latest" }),
-  );
-
-  expect(action.start).toBeCloseTo(message.start, 0);
+test("retained draft actions keep the writing visible until the author discards it", async ({
+  page,
+}) => {
+  await open(page, "patterns-conflict-recovery--retained-draft");
+  const draft = page.getByRole("region", { name: "Unsaved assessment" });
+  await expect(
+    draft.getByText("Strong community leadership and a practical local delivery plan."),
+  ).toBeVisible();
+  await expect(draft.getByRole("button", { name: "Copy draft" })).toBeEnabled();
+  await draft.getByRole("button", { name: "Discard draft" }).click();
+  await expect(page.getByRole("status")).toHaveText("Retained draft discarded.");
 });
 
 test("message box chips start where the input text starts", async ({ page }) => {

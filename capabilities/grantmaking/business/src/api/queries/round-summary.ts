@@ -10,6 +10,7 @@ const summaryFields = {
   workspaceSlug: z.string().min(1),
   publicId: publicIdSchema,
   title: z.string(),
+  endedAt: fundingRoundSchema.shape.endedAt,
   decisionStatus: z.string(),
   manager: fundingRoundSchema.shape.manager,
   managerNeedsReassignment: z.boolean(),

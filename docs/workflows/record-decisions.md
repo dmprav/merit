@@ -30,11 +30,11 @@ Amounts are in EUR with at most two decimal places. Excess precision is rejected
 the field and never rounded ([money decision](../decisions/0008-money.md)).
 
 Merit records who saved the version separately from Decided by: the signed-in person's
-name at the time, whether the web or an MCP client saved it, the time, and the
+name at the time, whether Merit web, Merit AI or an MCP client saved it, the time, and the
 application's recorded material version. Authorship supplied by a client cannot replace
 it.
 
-Every outcome can change, including a final one. A correction and a later meeting's
+While the round is in progress, every outcome can change, including a final one. A correction and a later meeting's
 decision after a deferral are both new versions with an explanation. Saving without
 changing the outcome, amount, conditions, reason, Decided by, or date records nothing, asks
 for no explanation, and closes the editor with **No changes to record**.
@@ -89,13 +89,34 @@ that starts from the current decision or, for the first one, from the manager re
 position and amount (Fund with a condition becomes Fund with conditions). The editor shows
 the recommendation for comparison and previews the committed and available funding, or the
 excess, before saving. It asks for a change explanation only when a saved decision is being changed. A
-withdrawn application shows its decision without an edit action.
+withdrawn application shows its decision. A manager with an unfinished local decision can
+recover the draft to copy or discard it.
 
 A draft is kept in this browser like a recommendation draft. If the decision changed while it
-was open, the person can reaffirm the draft against the latest version or discard it and load
-the latest. The round's application list adds a **Decision** column beside the recommendation,
+was open, a notification explains the change. **Record amended decision** submits the
+retained writing against the displayed revision with the usual amendment validation. If that
+revision changes again, the editor keeps the draft and asks again. **Retry loading latest**
+retries a failed read before another amendment can be recorded. The round's application list adds a **Decision** column beside the recommendation,
 and its budget summary adds Committed and Available beside Proposed, with the same note on
 withdrawn applications.
+
+## End a funding round
+
+A program manager chooses **End round** from the round overview. The summary shows
+the number of funded and declined applications, the amount committed, and the
+applications that still need a decision. Withdrawn applications are excluded.
+A missing decision or a deferral must be resolved through the existing decision
+editor. For a conditional award, a manager can confirm that all conditions on
+the current decision were met. Amending the decision requires checking the new
+version’s conditions. The original decision and its history remain readable.
+
+The manager reviews the final totals and how many outstanding review requests
+will close. A round can end with no awards or with budget remaining. Confirming
+permanently freezes the round, its applications, and their reviews and decisions.
+Outstanding requests close in the same transaction, and Activity records who
+ended the round and when. If the summary has changed, the manager reviews it again.
+The Funding rounds list opens on **In progress**. Choose **Ended** to find and read
+the completed rounds.
 
 ## In MCP
 
@@ -112,7 +133,7 @@ Each new version writes a `decision.recorded` (first) or `decision.amended` audi
 the decision revision and the round and application, in the same transaction; a failure to
 record it leaves the decision unsaved. [Activity](review-and-decide.md#catch-up-on-shared-changes)
 shows **Decision recorded** and **Decision amended** with the explanation beside the entry.
-Each saved version also emits the `committee_decision_recorded` outcome, by web or MCP surface
+Each saved version also emits the `committee_decision_recorded` outcome, by web, assistant or MCP surface
 and workspace kind.
 
 Committee packs, voting, approval routing, committee readers, award terms, and payments are

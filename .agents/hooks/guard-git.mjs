@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 
 const GLOBAL_VALUE_FLAGS = new Set([
   "-C",
@@ -12,6 +12,58 @@ const GLOBAL_VALUE_FLAGS = new Set([
   "--exec-path",
   "--config-env",
 ]);
+
+/** Shell keywords that may precede a command in the same segment. */
+const SHELL_KEYWORDS = new Set(["if", "then", "do", "else", "elif", "while", "until", "!"]);
+
+/**
+ * Wrapper commands that run the following command, each mapped to its flags that consume the
+ * next token as a value; their other flags are skipped on their own.
+ * @type {Map<string, Set<string>>}
+ */
+const WRAPPERS = new Map([
+  ["env", new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"])],
+  ["exec", new Set(["-a"])],
+  ["command", new Set()],
+  ["nohup", new Set()],
+  ["time", new Set(["-f", "--format", "-o", "--output"])],
+]);
+
+/** `env` options that run the command in another directory, or split a string into the command. */
+const ENV_CHDIR_FLAGS = new Set(["-C", "--chdir"]);
+const ENV_SPLIT_FLAGS = new Set(["-S", "--split-string"]);
+
+/**
+ * Read the wrapper option at `tokens[index]`. A long option takes its value after `=` or from the
+ * next token; in a short cluster such as `-ca`, the first value-taking letter takes the rest of the
+ * cluster or, when it ends the cluster, the next token.
+ * @param {string[]} tokens
+ * @param {number} index
+ * @param {Set<string>} valueFlags
+ * @returns {{ flag?: string; value?: string; next: number }}
+ */
+const readWrapperOption = (tokens, index, valueFlags) => {
+  const token = tokens[index] ?? "";
+  if (token.startsWith("--")) {
+    const equals = token.indexOf("=");
+    if (equals !== -1) {
+      return { flag: token.slice(0, equals), value: token.slice(equals + 1), next: index + 1 };
+    }
+    return valueFlags.has(token)
+      ? { flag: token, value: tokens[index + 1] ?? "", next: index + 2 }
+      : { next: index + 1 };
+  }
+  for (let letter = 1; letter < token.length; letter += 1) {
+    const flag = `-${token[letter]}`;
+    if (valueFlags.has(flag)) {
+      const inline = token.slice(letter + 1);
+      return inline
+        ? { flag, value: inline, next: index + 1 }
+        : { flag, value: tokens[index + 1] ?? "", next: index + 2 };
+    }
+  }
+  return { next: index + 1 };
+};
 
 const PUSH_VALUE_FLAGS = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
 
@@ -261,12 +313,25 @@ const checkoutKey = (cwd) => {
   }
 };
 
+/**
+ * Whether `token` is `full` or a long-option abbreviation of at least `minLength` characters,
+ * which git's option parser resolves to `full` when no other option shares the prefix.
+ * @param {string} token
+ * @param {string} full
+ * @param {number} minLength
+ */
+const isOption = (token, full, minLength) => {
+  const name = token.split("=")[0] ?? "";
+  return name.length >= minLength && full.startsWith(name) && name.startsWith("--");
+};
+
 /** @param {string[]} tokens */
 const hasCleanForceAndDir = (tokens) => {
   let hasForce = false;
   let hasDir = false;
   for (const token of tokens) {
-    if (token === "--force") {
+    // `git clean` has a single `--f*` option, so `--f` already resolves to `--force`.
+    if (isOption(token, "--force", 3)) {
       hasForce = true;
     } else if (/^-[A-Za-z]+$/.test(token)) {
       if (token.includes("f")) {
@@ -282,10 +347,13 @@ const hasCleanForceAndDir = (tokens) => {
 
 /** @param {string} token */
 const isForceFlag = (token) =>
+  // `git push` also has --follow-tags, --force-with-lease, and --force-if-includes, so git rejects
+  // every abbreviation of --force itself as ambiguous; only the exact spelling or the unique
+  // longer prefixes below resolve.
   token === "--force" ||
   /^-[A-Za-z]*f[A-Za-z]*$/.test(token) ||
-  token.startsWith("--force-with-lease") ||
-  token.startsWith("--force-if-includes");
+  isOption(token, "--force-with-lease", 9) ||
+  isOption(token, "--force-if-includes", 9);
 
 /**
  * Extract positional arguments to `git push` (skipping flags and option values).
@@ -400,23 +468,47 @@ const targetsMain = (refspecs, branchName) => {
  * Parse global git options before the subcommand so `-C <dir>`, `--git-dir=...`, etc.
  * do not hide the subcommand or use the wrong checkout for branch lookup.
  *
- * @param {string[]} tokens
+ * @param {string[]} segment
  * @param {string} cwd
  * @returns {{ subcommand: string; subArgs: string[]; targetCwd: string } | null}
  */
-const parseGitInvocation = (tokens, cwd) => {
+const parseGitInvocation = (segment, cwd) => {
+  let tokens = segment;
+  let targetCwd = cwd;
   let index = 0;
-  while (
-    index < tokens.length &&
-    (tokens[index] === "{" || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[index] ?? ""))
-  ) {
-    index += 1;
+  while (index < tokens.length) {
+    const token = tokens[index] ?? "";
+    if (token === "{" || SHELL_KEYWORDS.has(token) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      index += 1;
+    } else if (WRAPPERS.has(token)) {
+      const valueFlags = WRAPPERS.get(token) ?? new Set();
+      // `env -C` applies only its last value, relative to where the wrapper starts.
+      const entryCwd = targetCwd;
+      index += 1;
+      while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
+        const { flag = "", value = "", next } = readWrapperOption(tokens, index, valueFlags);
+        if (token === "env" && ENV_SPLIT_FLAGS.has(flag)) {
+          // `env -S` unquotes its string into arguments, which may include more `env` options;
+          // `\_` separates arguments like a space; `\\` stays a literal backslash, read first.
+          const words = tokenizeSegments(
+            value.replace(/\\\\|\\_/g, (escape) => (escape === "\\_" ? " " : escape)),
+          ).flat();
+          tokens = [...tokens.slice(0, index), ...words, ...tokens.slice(next)];
+          continue;
+        }
+        if (token === "env" && ENV_CHDIR_FLAGS.has(flag)) {
+          targetCwd = resolve(entryCwd, value);
+        }
+        index = next;
+      }
+    } else {
+      break;
+    }
   }
-  if (tokens[index] !== "git") {
+  if (basename(tokens[index] ?? "") !== "git") {
     return null;
   }
   index += 1;
-  let targetCwd = cwd;
 
   while (index < tokens.length) {
     const token = tokens[index] ?? "";
@@ -468,14 +560,14 @@ const checkSegment = (tokens, cwd, mayBeOnMain) => {
   if (switchedBranch === "main") {
     mayBeOnMain.add(repoKey);
   }
-  if (subcommand === "reset" && subArgs.includes("--hard")) {
+  if (subcommand === "reset" && subArgs.some((arg) => isOption(arg, "--hard", 3))) {
     return "git reset --hard";
   }
   if (subcommand === "clean" && hasCleanForceAndDir(subArgs)) {
     return "git clean -fd";
   }
   if (subcommand === "push") {
-    if (subArgs.includes("--mirror")) {
+    if (subArgs.some((arg) => isOption(arg, "--mirror", 3))) {
       return "git push --force to main";
     }
     const hasForceFlag = subArgs.some(isForceFlag);

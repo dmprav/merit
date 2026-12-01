@@ -1,11 +1,13 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
+import { readDraftStorage } from "@merit/drafts/testing";
 import { fromMinorUnits } from "@merit/money";
 
-import type { DecisionDraft } from "../../contracts/decisions";
+import type { DecisionData, DecisionDraft } from "../../contracts/decisions";
+import { DraftContext, useDecisionDraftStore } from "../../controllers/decisions/decision-drafts";
 import {
   decisionApplication,
   decisionRound,
@@ -14,6 +16,7 @@ import {
   twoVersions,
 } from "../../testing/fixtures";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
+import { ApplicationDecision } from "./application-decision";
 import { DecisionEditor } from "./decision-editor";
 
 const budgetFigures = (preview: HTMLElement) => {
@@ -33,15 +36,7 @@ const Editable = ({
   Partial<
     Pick<
       ComponentProps<typeof DecisionEditor>,
-      | "application"
-      | "round"
-      | "versions"
-      | "draft"
-      | "conflict"
-      | "onKeepDraft"
-      | "onLoadLatest"
-      | "disabled"
-      | "children"
+      "application" | "round" | "versions" | "draft" | "conflict" | "disabled" | "children"
     >
   >) => {
   const [draft, setDraft] = useState<DecisionDraft | undefined>(initialDraft);
@@ -54,13 +49,6 @@ const Editable = ({
       {...props}
       draft={draft}
       onDraftChange={setDraft}
-      onLoadLatest={
-        props.onLoadLatest &&
-        ((latest) => {
-          props.onLoadLatest?.(latest);
-          setDraft(latest);
-        })
-      }
       onSave={onSave}
     />
   );
@@ -443,11 +431,7 @@ it("presents a typed failure, retains the draft, and retries it", async () => {
 });
 
 it.each([
-  [{ status: "conflict" as const }, /This decision has changed/],
-  [{ status: "not_found" as const }, /no longer have access/],
-  [{ status: "signed_out" as const }, /Sign in again/],
   [{ status: "unavailable" as const }, /couldn’t save the decision/],
-  [{ status: "invalid" as const, error: "application_withdrawn" as const }, /is withdrawn/],
   [
     { status: "invalid" as const, error: "application_not_ready" as const },
     /Mark the application ready/,
@@ -475,10 +459,40 @@ it.each([
   expect(screen.getByRole("form")).toBeVisible();
 });
 
-it("offers to reaffirm or discard a draft after the decision changed, and blocks saving until then", async () => {
+it.each([
+  [{ status: "not_found" as const }, /no longer have access/],
+  [{ status: "signed_out" as const }, /Sign in again/],
+  [{ status: "invalid" as const, error: "application_withdrawn" as const }, /is withdrawn/],
+])(
+  "keeps the local decision copy available after a terminal save response %o",
+  async (failure, message) => {
+    const user = userEvent.setup();
+    const save = vi.fn(async () => failure);
+    render(<Editable versions={oneVersion} onSave={save} />, {
+      wrapper: GrantmakingMessagesProvider,
+    });
+    await user.click(screen.getByRole("button", { name: /Change decision for/ }));
+    await fill(user, {
+      Reason: "Locally edited reason",
+      "changing this decision": "Local explanation",
+    });
+    await user.click(screen.getByRole("button", { name: "Save decision" }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    const copy = screen.getByRole("button", { name: "Copy draft" });
+    expect(screen.getByRole("region", { name: "Decision draft" })).toHaveFocus();
+    await user.click(copy);
+    const copied = await navigator.clipboard.readText();
+    expect(copied).toContain("Reason\nLocally edited reason");
+    expect(copied).toContain("Why are you changing this decision?\nLocal explanation");
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Copy draft" })).not.toBeInTheDocument();
+  },
+);
+
+it("records an amendment explicitly using the retained draft and its explanation", async () => {
   const user = userEvent.setup();
-  const onKeepDraft = vi.fn();
-  const onLoadLatest = vi.fn();
   const onSave = vi.fn<ComponentProps<typeof DecisionEditor>["onSave"]>(async () => null);
   render(
     <Editable
@@ -492,26 +506,22 @@ it("offers to reaffirm or discard a draft after the decision changed, and blocks
         decisionDate: "2026-01-18",
         changeExplanation: "Draft explanation.",
       }}
-      conflict="record_changed"
-      onKeepDraft={onKeepDraft}
-      onLoadLatest={onLoadLatest}
+      conflict={{ kind: "record_changed", revision: "2" }}
       onSave={onSave}
     />,
     { wrapper: GrantmakingMessagesProvider },
   );
   await user.click(screen.getByRole("button", { name: /Resume editing decision for/ }));
 
-  expect(screen.getByRole("alert")).toHaveTextContent("Decision changed while you were editing");
-  expect(screen.getByRole("button", { name: "Save decision" })).toBeDisabled();
   expect(screen.getByLabelText(/Reason/)).toHaveValue("My draft reason.");
-  await user.click(screen.getByRole("button", { name: "View latest" }));
-  expect(screen.getAllByText("Reduced to match the recommendation.").length).toBeGreaterThan(0);
-  await user.click(screen.getByRole("button", { name: "Reaffirm my draft" }));
-  await user.click(screen.getByRole("button", { name: "Discard & load latest" }));
-  expect(onKeepDraft).toHaveBeenCalledOnce();
-  expect(onLoadLatest).toHaveBeenCalledOnce();
-  expect(screen.getByLabelText(/Reason/)).toHaveValue(twoVersions[0]!.decision.reason);
   expect(onSave).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Record amended decision" }));
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      reason: "My draft reason.",
+      changeExplanation: "Draft explanation.",
+    }),
+  );
 });
 
 it("retains a closed draft, restores focus, and discards on request", async () => {
@@ -533,6 +543,48 @@ it("retains a closed draft, restores focus, and discards on request", async () =
   const change = screen.getByRole("button", { name: /Change decision for/ });
   expect(change).toHaveFocus();
   expect(change).not.toHaveAttribute("data-draft");
+});
+
+const Store = ({ children }: { children: ReactNode }) => (
+  <GrantmakingMessagesProvider>
+    <DraftContext value={useDecisionDraftStore("scout-account").value}>{children}</DraftContext>
+  </GrantmakingMessagesProvider>
+);
+
+const page = (data: DecisionData) => (
+  <Store>
+    <ApplicationDecision
+      applicationKey="alder/application"
+      application={decisionApplication}
+      round={decisionRound}
+      data={data}
+    />
+  </Store>
+);
+
+it("leaves no draft indicator after closing an untouched editor while the decision changed", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn<DecisionData["save"]>();
+  const refresh = vi.fn<DecisionData["refresh"]>(async () => undefined);
+  const view = render(page({ revision: 1, versions: oneVersion, save, refresh }));
+
+  await user.click(await screen.findByRole("button", { name: /Change decision for/ }));
+  await screen.findByRole("form");
+
+  // A colleague records an amended decision while the editor is open.
+  view.rerender(page({ revision: 2, versions: twoVersions, save, refresh }));
+  expect(await screen.findByRole("button", { name: "Record amended decision" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Close" }));
+
+  const action = await screen.findByRole("button", { name: /decision for/ });
+  expect(action).not.toHaveAttribute("data-draft");
+  expect(action).toHaveAccessibleName(/^Change decision for/);
+  await waitFor(async () =>
+    expect((await readDraftStorage("scout-account", "decisions"))["alder/application"]).toBe(
+      undefined,
+    ),
+  );
 });
 
 it("holds the form while a save is pending", async () => {

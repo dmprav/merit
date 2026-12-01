@@ -12,7 +12,7 @@ import { createScoutPorts } from "./scout/ports.ts";
 const DUE_USAGE = "Usage: scout.ts due";
 const CONTEXT_USAGE = "Usage: scout.ts context --run <run id>";
 const ADVANCE_USAGE =
-  "Usage: scout.ts advance --run <run id> --commit <sha> --claim <claim id> [--pr <n>]";
+  "Usage: scout.ts advance --run <run id> --commit <sha> --claim <claim id> [--pr <n>] [--skipped <what, where, why minor> ...]";
 
 const START_USAGE = "Usage: scout.ts start --run <run id> [--run <run id> ...]";
 
@@ -31,6 +31,7 @@ const parseAdvanceArgs = (args: readonly string[]): AdvanceOptions => {
       commit: { type: "string" },
       claim: { type: "string" },
       pr: { type: "string" },
+      skipped: { type: "string", multiple: true },
     },
     usage: ADVANCE_USAGE,
   });
@@ -50,6 +51,7 @@ const parseAdvanceArgs = (args: readonly string[]): AdvanceOptions => {
     commitSha: values.commit,
     claim: values.claim,
     ...(values.pr !== undefined ? { prNumber: parseWholeNumber(values.pr, "--pr") } : {}),
+    ...(values.skipped ? { skipped: values.skipped } : {}),
   };
 };
 

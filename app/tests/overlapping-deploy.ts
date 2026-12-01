@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -77,6 +77,7 @@ const common = {
   // and this address is the Docker network name, so plaintext has to be opted in.
   TEMPORAL_ALLOW_INSECURE: "1",
   TEMPORAL_PAYLOAD_KEY: randomBytes(32).toString("base64"),
+  INVITATION_TOKEN_KEY: randomBytes(32).toString("base64"),
   MERIT_TASK_QUEUE: name,
   MERIT_TURN_TASK_QUEUE: `${name}-turns`,
   MERIT_RECONCILE_SCHEDULE_ID: name,
@@ -322,7 +323,10 @@ const finishTransfer = async () => {
   }
 };
 
-const cutover = await Promise.allSettled([deploy(`${name}:b`, "capture.env"), finishTransfer()]);
+const cutover = await Promise.allSettled([
+  deploy(`${name}:b`, "capture.env", { MERIT_DEPLOY_DRAIN_SECONDS: "120" }),
+  finishTransfer(),
+]);
 for (const result of cutover) {
   if (result.status === "rejected") {
     throw result.reason instanceof Error ? result.reason : new Error(String(result.reason));
@@ -370,7 +374,36 @@ assert(token, "The captured invitation must contain a usable link");
 const accepted = invitation("accept", token);
 assert.equal(accepted.status, 0, accepted.stderr);
 await docker("rm", "-f", mail);
-await deploy(`${name}:a`, "web.env");
+// Green's longer shutdown budget keeps this response open beyond the new driver's deadline.
+const held = await fetch(origin + "/transfer.bin", { signal: AbortSignal.timeout(150_000) });
+try {
+  assert.equal(held.status, 200);
+  await assert.rejects(
+    deploy(`${name}:a`, "web.env", { MERIT_DEPLOY_DRAIN_SECONDS: "1" }),
+    /blue is serving; nginx drain expired, both releases retained/,
+  );
+  assert.equal(await read("/release.txt"), "a");
+  for (const slot of ["blue", "green"]) {
+    for (const role of ["web", "worker"]) {
+      assert.equal(
+        await docker("inspect", "-f", "{{.State.Running}}", `${name}-${slot}-${role}`),
+        "true",
+      );
+    }
+  }
+  assert.equal((await held.arrayBuffer()).byteLength, downloadBytes);
+} finally {
+  if (!held.bodyUsed) {
+    await held.body?.cancel();
+  }
+}
+const confirmed = await readFile(join(directory, "state/config/confirmed.conf"), "utf8");
+assert.match(confirmed, /^# slot blue\n/);
+// A failed subsequent candidate must leave the verified blue release serving.
+await assert.rejects(
+  deploy(`${name}:b`, "broken.env", { MERIT_DEPLOY_READY_SECONDS: "15" }),
+  /Candidate readiness failed:.*green-worker/,
+);
 assert.equal(await read("/release.txt"), "a");
 await workerHealth();
 monitoring = false;
@@ -378,5 +411,5 @@ await monitor;
 assert.deepEqual(failures, []);
 assert(requests > 0);
 console.log(
-  `Passed: rejected candidate, 32 MiB in-flight response, replacement, rollback, one accepted invitation, ${requests} successful HTTP probes.`,
+  `Passed: rejected candidate, 32 MiB in-flight responses, replacement, rollback, drain timeout recovery, one accepted invitation, ${requests} successful HTTP probes.`,
 );

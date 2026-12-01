@@ -1,10 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type ReactNode, type SetStateAction } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { makeApplication } from "@merit/applications/testing/fixtures";
 import { createQueryClient } from "@merit/query";
+import { Toasts } from "@merit/ui/toast";
 
 import type { IntakeData } from "../../contracts/intake";
 import { DraftContext } from "../../controllers/intake/drafts";
@@ -25,13 +27,52 @@ const recovered = {
   value: { summary: "Unfinished staff summary" },
 };
 
-const show = (revision = 2, draft: IntakeDraft = recovered) => {
+const RetainedDrafts = ({
+  ready,
+  initial,
+  onSet,
+  children,
+}: {
+  ready: boolean;
+  initial: Record<string, IntakeDraft>;
+  onSet: (key: string, value: SetStateAction<IntakeDraft | undefined>) => void;
+  children: ReactNode;
+}) => {
+  const [changes, setChanges] = useState<Record<string, IntakeDraft | undefined>>({});
+  const drafts = Object.fromEntries(
+    Object.entries({ ...initial, ...changes }).filter(([, value]) => value !== undefined),
+  ) as Record<string, IntakeDraft>;
+  return (
+    <DraftContext
+      value={{
+        ready,
+        drafts,
+        setDraft: (key, value) => {
+          onSet(key, value);
+          setChanges((current) => ({
+            ...current,
+            [key]: typeof value === "function" ? value(drafts[key]) : value,
+          }));
+        },
+      }}
+    >
+      {children}
+    </DraftContext>
+  );
+};
+
+const show = (
+  revision = 2,
+  draft: IntakeDraft = recovered,
+  shown: typeof application = application,
+) => {
   const data: IntakeData = {
     draftKey: "application",
     workspaceSlug: "alder",
     publicId: application.id,
     state: { revision, history: [], workingRevision: null },
     save: vi.fn().mockResolvedValue({ status: "unavailable" }),
+    selectContact: vi.fn(),
     refresh: vi.fn(),
     refreshCurrent: vi.fn(),
   };
@@ -41,15 +82,13 @@ const show = (revision = 2, draft: IntakeDraft = recovered) => {
   const page = (ready: boolean) => (
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
-        <DraftContext
-          value={{
-            ready,
-            drafts: ready ? { [`application:${draft.section}`]: draft } : {},
-            setDraft: setApplicationEdit,
-          }}
+        <RetainedDrafts
+          ready={ready}
+          initial={ready ? { [`application:${draft.section}`]: draft } : {}}
+          onSet={setApplicationEdit}
         >
           <ApplicationIntake
-            application={application}
+            application={shown}
             session={{
               activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
               data,
@@ -71,7 +110,8 @@ const show = (revision = 2, draft: IntakeDraft = recovered) => {
               </>
             )}
           </ApplicationIntake>
-        </DraftContext>
+          <Toasts />
+        </RetainedDrafts>
       </GrantmakingMessagesProvider>
     </QueryClientProvider>
   );
@@ -107,10 +147,10 @@ it("keeps the application readable while restoring and preserves an early-open e
   expect(await screen.findByRole("textbox", { name: "Applicant" })).toHaveValue(
     "Unfinished applicant",
   );
-  expect(screen.getByRole("alert")).toHaveTextContent(
+  expect(screen.getByRole("alertdialog", { name: /This application changed/ })).toHaveTextContent(
     "This application changed while you were editing",
   );
-  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save my changes over latest" })).toBeEnabled();
   expect(setApplicationEdit).not.toHaveBeenCalled();
   expect(data.save).not.toHaveBeenCalled();
 });
@@ -130,6 +170,57 @@ it("closes an intake editor during restoration without losing or reopening recov
     "Unfinished staff summary",
   );
   expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
+it("reaches the retained-draft notice from the pencil after the working revision is gone", async () => {
+  const user = userEvent.setup();
+  const ready = makeApplication({ title: "Saved application", intakeStatus: "ready" });
+  const { recover } = show(2, recoveredContent, ready);
+  recover();
+  expect(screen.getByText("Unsaved edits")).toBeVisible();
+  // Sections without a changed draft stay closed outside preparation or a working revision.
+  expect(
+    screen.queryByRole("button", { name: "Edit applicant submission" }),
+  ).not.toBeInTheDocument();
+  await user.click(
+    await screen.findByRole("button", { name: "Continue editing application details" }),
+  );
+  expect(
+    screen.getByRole("region", { name: "Working revision no longer available" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy draft" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Discard draft" }));
+  expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Continue editing application details" }),
+  ).not.toBeInTheDocument();
+  // The trigger is gone, so focus lands on the title rather than dropping to the page.
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: /Saved application/ }).querySelector("span"),
+    ).toHaveFocus(),
+  );
+});
+
+it("reaches a closed title draft from the menu after the working revision is gone", async () => {
+  const user = userEvent.setup();
+  const ready = makeApplication({ title: "Saved application", intakeStatus: "ready" });
+  const titleDraft = {
+    ...newIntakeDraft("title", intakeSnapshot(ready, null), 1),
+    value: { title: "Unfinished application title" },
+  };
+  const { recover } = show(2, titleDraft, ready);
+  recover();
+  expect(await screen.findByText("Unsaved edits")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Continue correcting application title" }));
+  expect(
+    screen.getByRole("region", { name: "Working revision no longer available" }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Discard draft" }));
+  expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "Working revision no longer available" }),
+  ).not.toBeInTheDocument();
 });
 
 it("saves recovered intake writing against its original revision once recovery is ready", async () => {
@@ -168,7 +259,7 @@ it("cancels an early title opening when recovery reveals existing unfinished con
   expect(setApplicationEdit).not.toHaveBeenCalled();
 });
 
-const restoringController = () => {
+const restoringController = (withdrawn = false) => {
   const data: IntakeData = {
     draftKey: "application",
     workspaceSlug: "alder",
@@ -184,7 +275,16 @@ const restoringController = () => {
     () =>
       useApplicationIntake({
         activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
-        application,
+        application: withdrawn
+          ? {
+              ...application,
+              withdrawal: {
+                withdrawnOn: "2026-11-14",
+                reason: "Applicant request",
+                recorder: { userId: "d", name: "Dana", recordedAt: "2026-11-14T10:00:00Z" },
+              },
+            }
+          : application,
         data,
         onDeleted: vi.fn(),
       }),
@@ -193,6 +293,7 @@ const restoringController = () => {
         <QueryClientProvider client={client}>
           <DraftContext value={{ ready: false, drafts: {}, setDraft: setApplicationEdit }}>
             {children}
+            <Toasts />
           </DraftContext>
         </QueryClientProvider>
       ),
@@ -204,7 +305,7 @@ const restoringController = () => {
 it.each(["withdraw", "reinstate"] as const)(
   "allows %s while recovery is pending without changing unseen drafts",
   async (action) => {
-    const { result, data, setApplicationEdit } = restoringController();
+    const { result, data, setApplicationEdit } = restoringController(action === "reinstate");
     act(() => result.current.setConfirmation(action));
     await act(() =>
       result.current.confirm({ reason: "Applicant request", withdrawnOn: "2026-11-14" }),

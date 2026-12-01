@@ -18,6 +18,11 @@ import { FieldLabel, FieldFeedback, type FieldPresentationProps } from "../field
 import fieldStyles from "../field.module.css";
 import styles from "./select.module.css";
 
+/**
+ * The props of Select, generic over the option id type: label, items, selectedKey,
+ * defaultSelectedKey, onSelectionChange, description, errorMessage, appearance and actions, plus
+ * the React Aria field props such as isRequired, isInvalid, isDisabled and placeholder.
+ */
 export type SelectProps<Id extends string> = Pick<
   AriaSelectProps,
   | "name"
@@ -41,13 +46,23 @@ export type SelectProps<Id extends string> = Pick<
   };
 
 /**
- * Use Select to choose a field value; the owning form or editing pattern determines when that value
- * is saved. Give unfamiliar options a short description so people can compare meanings before
- * selecting; the closed control retains just the label. Options use the shared list row: the
- * selected one shows a checkmark and keyboard focus the shared side marker. Long menus scroll with
- * related actions, each with a leading icon, in a separate footer. Use real links for destinations and ActionMenu for commands. See
- * [control selection](?path=/docs/overview--docs#choose-controls-by-outcome) for the related
- * patterns.
+ * Choose a field value from a list of options; the owning form or editing pattern determines when
+ * that value is saved. Use real links for destinations and ActionMenu for commands. Supply `label`
+ * and `items` as `{ id, label, description?, isDisabled? }`. Give unfamiliar options a short
+ * `description` so people can compare meanings before selecting; the closed control shows just the
+ * label. Use field-level `description` for guidance on the whole choice, not a repeat of the
+ * selected option's description. Control the value with `selectedKey` and `onSelectionChange`, or
+ * start from `defaultSelectedKey`; `placeholder` shows when nothing is selected. `actions`, shaped
+ * `{ id, label, icon, onAction }`, are related commands below the options, such as adding a
+ * missing choice, in a separate footer. Options use the shared list row: the selected one shows a
+ * checkmark and keyboard focus the shared side marker. Long menus scroll, and long selected values
+ * truncate in the trigger. isRequired shows a quiet "Required" label and is exposed as the
+ * trigger's description; isInvalid with `errorMessage` shows danger feedback; isDisabled blocks
+ * every option. isLabelHidden keeps the label as the accessible name when nearby text names the
+ * field; appearance="criterion" puts the label inside the trigger. The popover is the shared
+ * popover surface, fading in and out; its options are the shared popover scroller, with padding
+ * inside it so its scrollbar runs at the surface edge, and a long list is cut partway through a row
+ * so it visibly continues above the footer actions.
  */
 export const Select = <Id extends string>({
   label,

@@ -7,9 +7,11 @@ import styles from "./badge.module.css";
  * positive outcomes, warning for something needing attention, and danger for failure. Keep funding
  * judgments neutral: a recommendation to fund is not a successful system action. The visible label
  * carries the meaning without color. Use appearance=plain for a quiet status column: it adds the
- * tone's icon from the shared tone icons, or `icon` for a neutral status. Labels wrap when space
- * or enlarged text requires it. Use a button or link for an action, and Notice for an explanation
- * or recovery step.
+ * tone's icon from the shared tone icons, or `icon` for a neutral status. Labels wrap when space or
+ * enlarged text requires it. Use a button or link for an action, and Notice for an explanation or
+ * recovery step. Write labels as short states in sentence case, such as "Draft" or "Awaiting
+ * acceptance". appearance="badge", the default, draws a filled shape for a status that needs a
+ * distinct shape.
  */
 export const Badge = ({
   tone = "neutral",

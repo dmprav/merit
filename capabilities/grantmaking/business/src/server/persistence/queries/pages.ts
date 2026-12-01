@@ -10,7 +10,11 @@ import type { Database } from "@merit/db";
 import { readDecisionStatesMap, readRoundCommitments } from "@merit/decisions/scope";
 import { authorizedWorkspaces, readAssistantConsent } from "@merit/organizations/scope";
 import { readCurrentRecommendationsMap, readRoundAllocations } from "@merit/recommendations/scope";
-import { readAiReviewRecords, readReviewsByCasesMap } from "@merit/reviews/scope";
+import {
+  readAiReviewRecords,
+  readCaseReviewRuns,
+  readReviewsByCasesMap,
+} from "@merit/reviews/scope";
 import { fundingRounds } from "@merit/rounds/schema";
 import {
   assembleRoundRecord,
@@ -60,11 +64,12 @@ export const readPublicRound = async (
 
 /** The saved AI reviews of a case and whether the workspace consents to sending material out. */
 const readAiReviewState = async (db: Database, organizationId: string, caseId: string) => {
-  const [aiReviews, aiConsent] = await Promise.all([
+  const [aiReviews, aiConsent, runs] = await Promise.all([
     readAiReviewRecords(db, organizationId, caseId),
     readAssistantConsent(db, organizationId),
+    readCaseReviewRuns(db, organizationId, caseId),
   ]);
-  return { aiReviews, aiConsent };
+  return { aiReviews, aiConsent, ...runs };
 };
 
 // Only the selected case's content and sibling allocations cross the database seam.
@@ -161,6 +166,7 @@ export const listRoundSummaries = async (db: Database, userId: string, workspace
       workspaceSlug: workspace.slug,
       publicId: fundingRounds.id,
       title: fundingRounds.title,
+      endedAt: fundingRounds.endedAt,
       decisionStatus: fundingRounds.decisionStatus,
       manager: fundingRounds.managerName,
       managerNeedsReassignment,
@@ -178,6 +184,7 @@ export const listRoundSummaries = async (db: Database, userId: string, workspace
 
   return rows.map(({ budgetMinorUnits, currency, ...rest }) => ({
     ...rest,
+    endedAt: rest.endedAt?.toISOString() ?? null,
     budget: rest.publicId === null ? null : toMoneyData(budgetMinorUnits, currency ?? "EUR"),
   }));
 };

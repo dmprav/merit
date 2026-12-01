@@ -8,8 +8,8 @@ or bundling Sentry before live usage justifies it.
 
 Both the console and registered reporters receive a structured diagnostic with
 the surface, a caller-defined stable operation name, and a standard error type.
-Optional fields cover normalized routes, HTTP methods, email providers, and
-numeric status. The boundary omits original exceptions, messages, stacks, and
+Optional fields cover normalized routes, HTTP methods, email and AI providers,
+and numeric status. The boundary omits original exceptions, messages, stacks, and
 arbitrary context values before dispatch. By default the server host or browser
 console collects the diagnostic through `console.error`.
 

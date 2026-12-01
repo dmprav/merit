@@ -1,9 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { assert, describe, expect, it } from "vite-plus/test";
+import { assert, describe, expect, it, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { roundView } from "@merit/grantmaking/api";
+import type { RoundClosureSummary } from "@merit/grantmaking/api";
 import {
   makeApplication,
   makeAssessment,
@@ -13,7 +14,9 @@ import {
 } from "@merit/grantmaking/testing/fixtures";
 import { fromMinorUnits } from "@merit/money";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
+import { Toasts } from "@merit/ui/toast";
 
+import type { RoundClosureData } from "../../contracts/pages";
 import { GrantmakingMessagesProvider } from "../../messages";
 import { FundingRoundPreview as FundingRoundView } from "../../testing/application-list-preview";
 
@@ -79,6 +82,92 @@ const makeRoundWithReviewStates = () =>
   );
 
 describe("funding round overview", () => {
+  it("shows the remaining conditions and closes only after confirming the latest summary", async () => {
+    const user = userEvent.setup();
+    const summary: RoundClosureSummary = {
+      token: "first",
+      endedAt: null,
+      funded: 1,
+      committed: { minorUnits: "200000", currency: "EUR" },
+      declined: 0,
+      outstandingReviews: 2,
+      unresolved: [
+        {
+          publicId: "conditional",
+          title: "Community project",
+          reason: "conditions",
+          conditions: "Provide the permit",
+          decisionRevision: 3,
+        },
+      ],
+    };
+    const settled = { ...summary, token: "settled", unresolved: [] };
+    const read = vi
+      .fn<RoundClosureData["read"]>()
+      .mockResolvedValueOnce({ status: "ok", summary })
+      .mockResolvedValueOnce({ status: "ok", summary: settled })
+      .mockResolvedValueOnce({
+        status: "ok",
+        summary: { ...settled, token: "new", outstandingReviews: 1 },
+      });
+    const end = vi
+      .fn<RoundClosureData["end"]>()
+      .mockResolvedValueOnce({ status: "conflict" })
+      .mockResolvedValueOnce({ status: "ok" });
+    const confirmConditions = vi
+      .fn<RoundClosureData["confirmConditions"]>()
+      .mockResolvedValue({ status: "ok" });
+
+    let finishRefresh: () => void = () => {};
+
+    const refreshing = new Promise<void>((resolve) => {
+      finishRefresh = resolve;
+    });
+    const refresh = vi
+      .fn<RoundClosureData["refresh"]>()
+      .mockReturnValueOnce(refreshing)
+      .mockRejectedValueOnce(new Error("Refresh failed"));
+    render(
+      <>
+        <Toasts />
+        <FundingRoundView
+          round={makeRoundWithReviewStates()}
+          closure={{ read, end, confirmConditions, refresh }}
+          renderApplicationLink={(app) => <a href={`/applications/${app.id}`}>{app.title}</a>}
+        />
+      </>,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+    await user.click(screen.getByRole("button", { name: "End round" }));
+    expect(await screen.findByRole("link", { name: "Community project" })).toHaveAttribute(
+      "href",
+      "/applications/conditional",
+    );
+    expect(screen.getByText("Provide the permit")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "End round permanently" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirm conditions met" }));
+    expect(confirmConditions).toHaveBeenCalledWith("conditional", 3);
+    expect(
+      await screen.findByText("Ending the round will close 2 outstanding review requests."),
+    ).toBeVisible();
+    const confirm = screen.getByRole("button", { name: "End round permanently" });
+    expect(confirm).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    finishRefresh();
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await user.click(confirm);
+    expect(
+      await screen.findByText("Ending the round will close 1 outstanding review request."),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "End round permanently" }));
+    expect(end.mock.calls).toEqual([["settled"], ["new"]]);
+    expect(
+      await screen.findByText(
+        "The saved change could not be refreshed. Reload the page to see the latest round.",
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
   it("keeps round properties available beside both sections", async () => {
     const user = userEvent.setup();
     render(<FundingRoundView round={makeRoundWithReviewStates()} />, {

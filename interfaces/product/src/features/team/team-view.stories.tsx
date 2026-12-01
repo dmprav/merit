@@ -283,13 +283,23 @@ export const RestrictedAdministration: Story = {
   args: {
     initial: {
       ...teamFixture,
-      subject: { ...teamFixture.subject, administration: "administrator" },
+      subject: {
+        ...teamFixture.subject,
+        userId: "admin",
+        administration: "administrator",
+        role: "member",
+      },
       invitations: [{ ...baseInvitation, administration: "administrator" }],
     },
   },
   play: async (context) => {
-    await Invitations.play!(context);
     const { canvas } = context;
+    await expect(canvas.getByRole("table", { name: "Members" })).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: "Actions for Dana Reed" }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Actions for Morgan Lee" })).toBeVisible();
+    await Invitations.play!(context);
     await expect(
       canvas.queryByRole("button", { name: /Actions for invitation/ }),
     ).not.toBeInTheDocument();
@@ -440,7 +450,7 @@ export const StaleAccess: Story = {
     );
     await context.userEvent.click(dialog.getByRole("button", { name: "Save access" }));
 
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("refresh the team");
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Check the current details");
   },
 };
 export const RemovalConsequences: Story = {

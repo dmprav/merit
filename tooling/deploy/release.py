@@ -72,7 +72,11 @@ def choose_forwarded_peer(enabled, override, pools, proxy_ip):
     return peer
 
 
-def render_nginx(template, slot, upstream, peer):
+class DrainTimeout(RuntimeError):
+    """Traffic switched successfully but the previous workers have not exited."""
+
+
+def render_nginx(template, slot, upstream, peer, drain_seconds=30):
     if slot not in (*SLOTS, "empty"):
         raise ValueError("Unrecognized nginx slot")
     proxy = "return 503;" if slot == "empty" else (
@@ -98,6 +102,7 @@ def render_nginx(template, slot, upstream, peer):
     rendered = (
         template.replace("@slot@", slot)
         .replace("@proxy@", proxy)
+        .replace("@drain_seconds@", str(drain_seconds))
         .replace("@forwarded_peer@", forwarded)
         .replace("@real_ip@", real_ip)
     )
@@ -119,12 +124,13 @@ def deploy(image, env_file):
     proxy_ip = os.getenv("MERIT_DEPLOY_PROXY_IP", "")
     port = int(os.getenv("MERIT_DEPLOY_PORT", "8080"))
     timeout = int(os.getenv("MERIT_DEPLOY_READY_SECONDS", "90"))
+    drain_seconds = int(os.getenv("MERIT_DEPLOY_DRAIN_SECONDS", "30"))
     trust_forwarded, forwarded_override = parse_forwarded_trust(
         os.getenv("MERIT_DEPLOY_TRUST_FORWARDED_IP", ""),
         os.getenv("MERIT_DEPLOY_FORWARDED_PEER", ""),
     )
-    if not (1 <= port <= 65535 and timeout > 0 and env_file.is_file()):
-        raise ValueError("Check the loopback port, readiness timeout and runtime env file")
+    if not (1 <= port <= 65535 and timeout > 0 and drain_seconds > 0 and env_file.is_file()):
+        raise ValueError("Check the loopback port, readiness and drain timeouts, and runtime env file")
     state = Path(os.getenv("MERIT_DEPLOY_STATE", Path.home() / ".local/state" / name)).resolve()
     os.umask(0o022)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -151,7 +157,7 @@ def deploy(image, env_file):
                 docker("rm", container)
 
     def write_config(path, slot):
-        path.write_text(render_nginx(template, slot, f"{name}-{slot}-web:3000", peer))
+        path.write_text(render_nginx(template, slot, f"{name}-{slot}-web:3000", peer, drain_seconds))
 
     def live_slot():
         deadline = time.monotonic() + timeout
@@ -186,8 +192,13 @@ def deploy(image, env_file):
             time.sleep(0.25)
         print(f"Traffic switched to {slot}; draining previous requests", flush=True)
         verify_serving(slot)
+        # A stuck worker or a generation with an older shutdown policy must not block the driver.
+        drain_deadline = time.monotonic() + drain_seconds + 15
         next_check = time.monotonic() + 3
         while previous.intersection(docker(*children).split()):
+            if time.monotonic() >= drain_deadline:
+                verify_serving(slot)
+                raise DrainTimeout(f"{slot} is serving; nginx drain expired, both releases retained")
             time.sleep(0.25)
             if time.monotonic() >= next_check:
                 verify_serving(slot)
@@ -261,6 +272,10 @@ def deploy(image, env_file):
             staged.write_bytes(confirmed.read_bytes())
             staged.replace(active_config)
 
+        def confirm_active():
+            staged.write_bytes(active_config.read_bytes())
+            staged.replace(confirmed)
+
         # A crash during the switch can leave a live but unverified generation.
         # Keep the previous pair until both the public route and new worker pass.
         interrupted = not active_config.is_file() or active_config.read_bytes() != confirmed.read_bytes()
@@ -311,14 +326,18 @@ def deploy(image, env_file):
         staged.replace(active_config)
         try:
             reload_and_drain(candidate)
+        except DrainTimeout:
+            # The route passed verification. Keep it serving on retry while the
+            # old workers and their backend finish draining.
+            confirm_active()
+            raise
         except (Exception, KeyboardInterrupt):
             print(f"Cutover failed; restoring {active}", file=sys.stderr, flush=True)
             restore_confirmed()
             reload_and_drain(active)
             stop_slot(candidate)
             raise
-        staged.write_bytes(active_config.read_bytes())
-        staged.replace(confirmed)
+        confirm_active()
         if active in SLOTS:
             stop_slot(active)
         print(f"{candidate} is serving on 127.0.0.1:{port}", flush=True)

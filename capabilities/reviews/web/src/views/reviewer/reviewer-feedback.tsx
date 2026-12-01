@@ -22,7 +22,13 @@ export const ReviewerFeedback = ({
   const error = work.error;
   const status = work.page.assignment.status;
   const accessExplained = ["cancelled", "declined", "conflict"].includes(status);
-  if (!error || work.conflict || (error === "accessLost" && accessExplained)) {
+  const closureExplained =
+    work.page.material &&
+    ((error === "roundEnded" && work.page.assignment.endedAt) ||
+      (error === "applicationWithdrawn" &&
+        !work.page.work.available &&
+        work.page.work.reason === "application_withdrawn"));
+  if (!error || closureExplained || (error === "accessLost" && accessExplained)) {
     return null;
   }
   return (

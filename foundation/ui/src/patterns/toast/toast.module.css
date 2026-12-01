@@ -18,6 +18,13 @@
   outline: none;
 }
 
+/* In the desktop split view the editor footer and the centered toast share the bottom edge. */
+@media (min-width: 601px) {
+  body:has(form) .region:has(.toast[data-tone="warning"]) {
+    bottom: calc(var(--target-touch) + 2 * var(--space-4));
+  }
+}
+
 .region[data-focus-visible] {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

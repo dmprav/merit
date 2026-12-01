@@ -6,6 +6,7 @@ import { getFundingApplicationPage } from "@merit/grantmaking/server";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
 import { actor } from "@merit/organizations/testing/workspace";
 import type { AiReviewer, AiReviewerRequest } from "@merit/reviews/domain";
+import { executeAiReviewRun } from "@merit/reviews/server";
 
 import { createTransport } from "./fixtures/transport-test";
 
@@ -34,7 +35,9 @@ const reply = ({ input }: AiReviewerRequest) => ({
 });
 
 const it = roundTest.extend("aiReview", async ({ db, database, rounds }, { onCleanup }) => {
-  await database.client.query("INSERT INTO assistant_consents (organization_id) VALUES ('alder')");
+  await database.client.query(
+    "INSERT INTO assistant_consents (organization_id, granted_by) VALUES ('alder', 'dana')",
+  );
   await database.client.query(
     "INSERT INTO app_users (id, name, clerk_user_id) VALUES ('sam','Sam Morgan','sam-account')",
   );
@@ -63,21 +66,40 @@ const it = roundTest.extend("aiReview", async ({ db, database, rounds }, { onCle
       unknown
     >;
 
-  return { ...transport, review, captureGrantOutcome, application, address, invoke, db };
+  const execute = (runId: string) =>
+    executeAiReviewRun(
+      async (operation) => operation(db),
+      { organizationId: "alder", runId },
+      {
+        reviewer,
+        onSaved: (change) => {
+          captureGrantOutcome({ event: "ai_review_saved", ...change });
+        },
+      },
+    );
+
+  return { ...transport, execute, review, captureGrantOutcome, application, address, invoke, db };
 });
 
 it("runs and reads AI reviews through MCP as the delegated manager", async ({ aiReview: a }) => {
-  const ran = await a.invoke("dana", "run_ai_review");
-  assert(ran.status === "ok");
-  expect(ran).toMatchObject({
-    applicationId: a.address.applicationId,
-    aiReview: {
-      provider: "OpenAI",
-      model: "merit-test",
-      provenance: { interface: "mcp", clientId: "integration-client" },
-      runBy: { userId: "dana", name: "Dana Reed" },
-      position: "Fund with a condition",
-      freshness: "current",
+  const runId = randomUUID();
+  const accepted = await a.invoke("dana", "run_ai_review", { runId });
+  expect(accepted).toEqual({ status: "ok", run: { runId, state: "queued" } });
+  expect(a.review).not.toHaveBeenCalled();
+  await a.execute(runId);
+  const found = await a.mcpOperations.reviews.getAiReviewRun(actor, { ...a.application, runId });
+  assert(found.status === "ok" && found.run.state === "saved");
+  expect(await a.invoke("dana", "get_ai_review_run", { runId })).toMatchObject({
+    run: {
+      state: "saved",
+      review: {
+        provider: "OpenAI",
+        model: "merit-test",
+        provenance: { interface: "mcp", clientId: "integration-client" },
+        runBy: { userId: "dana", name: "Dana Reed" },
+        position: "Fund with a condition",
+        freshness: "current",
+      },
     },
   });
   expect(a.captureGrantOutcome).toHaveBeenCalledExactlyOnceWith({
@@ -90,13 +112,13 @@ it("runs and reads AI reviews through MCP as the delegated manager", async ({ ai
   });
 
   // The web surface reaches the same operation, with web provenance and its own outcome.
-  const web = await a.mcpOperations.reviews.runAiReview(actor, {
-    workspaceSlug: a.application.workspaceSlug,
-    publicId: a.application.publicId,
-    runId: randomUUID(),
-  });
-  assert(web.status === "ok");
-  expect(web.review.provenance).toEqual({ interface: "web" });
+  const webId = randomUUID();
+  const webInput = { ...a.application, runId: webId };
+  await a.mcpOperations.reviews.startAiReviewRun(actor, webInput);
+  await a.execute(webId);
+  const web = await a.mcpOperations.reviews.getAiReviewRun(actor, webInput);
+  assert(web.status === "ok" && web.run.state === "saved");
+  expect(web.run.review.provenance).toEqual({ interface: "web" });
   expect(a.captureGrantOutcome).toHaveBeenLastCalledWith(
     expect.objectContaining({
       event: "ai_review_saved",
@@ -110,8 +132,8 @@ it("runs and reads AI reviews through MCP as the delegated manager", async ({ ai
   assert(read.status === "ok");
   expect(read).toMatchObject({ applicationVersion: 1 });
   expect((read.aiReviews as { id: string }[]).map(({ id }) => id)).toEqual([
-    web.review.id,
-    (ran.aiReview as { id: string }).id,
+    web.run.review.id,
+    found.run.review.id,
   ]);
   const page = await getFundingApplicationPage(a.db, actor, a.application);
   expect(page?.aiReviews.map(({ id }) => id)).toEqual(
@@ -120,9 +142,20 @@ it("runs and reads AI reviews through MCP as the delegated manager", async ({ ai
   expect(page?.application.assessments).toEqual([]);
 });
 
-it("refuses a reviewer member both tools without calling the provider", async ({ aiReview: a }) => {
-  expect(await a.invoke("sam", "run_ai_review")).toEqual({ status: "not_found" });
+it("refuses a reviewer member the review tools without calling the provider", async ({
+  aiReview: a,
+}) => {
+  const runId = randomUUID();
+  const queued = { status: "ok", run: { runId, state: "queued" } };
+  expect(await a.invoke("dana", "run_ai_review", { runId })).toEqual(queued);
+  expect(await a.invoke("sam", "run_ai_review", { runId: randomUUID() })).toEqual({
+    status: "not_found",
+  });
+  for (const tool of ["get_ai_review_run", "cancel_ai_review_run"]) {
+    expect(await a.invoke("sam", tool, { runId })).toEqual({ status: "not_found" });
+  }
   expect(await a.invoke("sam", "read_ai_reviews")).toEqual({ status: "not_found" });
+  expect(await a.invoke("dana", "get_ai_review_run", { runId })).toEqual(queued);
   expect(a.review).not.toHaveBeenCalled();
   expect(a.captureGrantOutcome).not.toHaveBeenCalled();
 });
@@ -132,45 +165,60 @@ it("reports the availability reason and a failed run the same way as the web", a
   database,
 }) => {
   a.review.mockRejectedValueOnce(new Error("provider down"));
-  expect(await a.invoke("dana", "run_ai_review")).toEqual({ status: "failed" });
+  const runId = randomUUID();
+  await a.invoke("dana", "run_ai_review", { runId });
+  await a.execute(runId);
+  expect(await a.invoke("dana", "get_ai_review_run", { runId })).toEqual({
+    status: "ok",
+    run: { runId, state: "failed" },
+  });
   expect((await a.invoke("dana", "read_ai_reviews")).aiReviews).toEqual([]);
 
   await database.client.query("DELETE FROM assistant_consents");
-  expect(await a.invoke("dana", "run_ai_review")).toEqual({
+  expect(await a.invoke("dana", "run_ai_review", { runId: randomUUID() })).toEqual({
     status: "not_available",
     availability: "consent_required",
   });
   expect(a.captureGrantOutcome).not.toHaveBeenCalled();
 });
 
-it("returns the saved review when an MCP run repeats its runId, and saves a new one without it", async ({
+it("attaches retries to the same run before and after execution and cancels an independent run", async ({
   aiReview: a,
 }) => {
   const runId = randomUUID();
-  const first = await a.invoke("dana", "run_ai_review", { runId });
-  assert(first.status === "ok");
-  const again = await a.invoke("dana", "run_ai_review", { runId });
+
+  const start = () => a.invoke("dana", "run_ai_review", { runId });
+
+  const first = await start();
+  const again = await start();
   expect(again).toEqual(first);
+  await a.execute(runId);
+  expect(await start()).toMatchObject({ status: "ok", run: { runId, state: "saved" } });
+  const other = randomUUID();
+  await a.invoke("dana", "run_ai_review", { runId: other });
+  expect(await a.invoke("dana", "cancel_ai_review_run", { runId: other })).toEqual({
+    status: "ok",
+    run: { runId: other, state: "cancelled" },
+  });
+  await a.execute(other);
   expect(a.review).toHaveBeenCalledOnce();
   expect(a.captureGrantOutcome).toHaveBeenCalledOnce();
-
-  const other = await a.invoke("dana", "run_ai_review");
-  assert(other.status === "ok");
-  expect(other.aiReview).not.toEqual(first.aiReview);
-  expect(a.review).toHaveBeenCalledTimes(2);
-  expect(((await a.invoke("dana", "read_ai_reviews")).aiReviews as unknown[]).length).toBe(2);
 });
 
 it("sends nothing and reports a conflict when the versions the client showed are out of date", async ({
   aiReview: a,
 }) => {
-  const outdated = await a.invoke("dana", "run_ai_review", { expectedApplicationVersion: 2 });
+  const outdated = await a.invoke("dana", "run_ai_review", {
+    runId: randomUUID(),
+    expectedApplicationVersion: 2,
+  });
   expect(outdated).toEqual({ status: "conflict" });
   expect(a.review).not.toHaveBeenCalled();
   expect(a.captureGrantOutcome).not.toHaveBeenCalled();
 
   // Naming the current versions runs; naming none keeps the web's and MCP's current behavior.
   const current = await a.invoke("dana", "run_ai_review", {
+    runId: randomUUID(),
     expectedApplicationVersion: 1,
     expectedCriteriaVersion: 1,
   });

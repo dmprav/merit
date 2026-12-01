@@ -30,11 +30,10 @@ const recommendations = {
 const EditablePreview = ({
   saved = "funded",
   draft: initialDraft,
-  conflict: initialConflict,
+  conflict,
   onSave,
 }: PreviewProps) => {
   const [draft, setDraft] = useState(initialDraft);
-  const [conflict, setConflict] = useState(initialConflict);
   return (
     <RecommendationEditor
       application={{ ...application, managerRecommendation: recommendations[saved] }}
@@ -43,11 +42,6 @@ const EditablePreview = ({
       draft={draft}
       conflict={conflict}
       onDraftChange={setDraft}
-      onKeepDraft={() => setConflict(null)}
-      onLoadLatest={(latest) => {
-        setConflict(null);
-        setDraft(latest);
-      }}
       onSave={(value) => onSave(encodeRecommendation(value))}
     />
   );
@@ -134,15 +128,36 @@ export const Validation: Story = {
 
 export const ConcurrentChanges: Story = {
   args: {
-    conflict: "record_changed",
+    conflict: { kind: "record_changed", revision: "2" },
     draft: { position: "Fund", amount: "20000", reasoning: "Confirm the delivery dates." },
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
       canvas.getByRole("button", { name: /Resume editing recommendation for/ }),
     );
-    await expect(canvas.getByText("Recommendation changed while you were editing")).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "View latest" }));
-    await expect(canvas.getByText("Latest saved recommendation")).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Replace saved recommendation" }),
+    ).toBeEnabled();
+    await expect(canvas.getByRole("textbox", { name: "Reasoning" })).toHaveValue(
+      "Confirm the delivery dates.",
+    );
+  },
+};
+
+export const WithdrawnDraft: Story = {
+  args: {
+    draft: { position: "Fund", amount: "20000", reasoning: "Confirm the delivery dates." },
+    onSave: fn<PreviewProps["onSave"]>(() => ({
+      status: "invalid",
+      error: "application_withdrawn",
+    })),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Resume editing recommendation for/ }),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Save recommendation" }));
+    await expect(await canvas.findByRole("button", { name: "Copy draft" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Discard draft" })).toBeEnabled();
   },
 };

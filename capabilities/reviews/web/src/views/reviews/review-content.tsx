@@ -413,7 +413,12 @@ const ReviewReadingHeader = ({
   }
   return (
     <div className={styles.reviewHeader}>
-      <SectionHeader title={title ?? t("title")} count={count || undefined} aside={actions} />
+      <SectionHeader
+        headingRef={heading}
+        title={title ?? t("title")}
+        count={count || undefined}
+        aside={actions}
+      />
     </div>
   );
 };
@@ -661,7 +666,9 @@ const ReviewRequestHistory = ({ requests }: { requests: ReviewState["requests"] 
                       ? "received"
                       : request.closedBy?.cause === "application_withdrawn"
                         ? "closedWithdrawn"
-                        : "cancelled",
+                        : request.closedBy?.cause === "round_ended"
+                          ? "closedRoundEnded"
+                          : "cancelled",
                 )}
               </span>
             </Inline>

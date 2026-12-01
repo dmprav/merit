@@ -27,6 +27,7 @@ export const common = {
   },
   provenance: {
     web: "via Merit web",
+    assistant: "via Merit AI",
     mcp: "via MCP client {{client}}",
     unknown: "Interface not recorded",
   },

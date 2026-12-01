@@ -9,8 +9,16 @@ import inputStyles from "../input.module.css";
 import styles from "./search-field.module.css";
 
 /**
- * A scoped search with one field boundary; clearing preserves input focus. Escape belongs to its
- * container. appearance=header heads a popover list instead, without a boundary of its own.
+ * A scoped search within a collection, with its search icon, input, and clear action sharing one
+ * field boundary; the field highlights while the input has focus, and tabbing to Clear moves the
+ * highlight to the button. Supply `label`, which names the collection, such as "Search
+ * applications", and is the accessible name; there is no visible label. `placeholder` defaults to
+ * the label and can describe what matches. It is controlled: supply `value` and `onChange`. Supply
+ * `clearLabel` for the clear action, which appears only when there is text and returns focus to the
+ * input. Escape belongs to the containing panel and does not erase the query. appearance="header"
+ * heads a popover list instead, without a boundary of its own; field is the default. Place it in a
+ * collection toolbar beside the collection it filters. It also takes isDisabled, autoFocus and
+ * maxLength.
  */
 export const SearchField = ({
   label,

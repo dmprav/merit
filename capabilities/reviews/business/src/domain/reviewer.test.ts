@@ -286,6 +286,10 @@ it.each([
 );
 
 it("reports why reviewer work is unavailable, with access decided before withdrawal", () => {
+  expect(decideReviewerWork({ permitted: true, withdrawn: false, roundEnded: true })).toEqual({
+    available: false,
+    reason: "round_ended",
+  });
   expect(decideReviewerWork({ permitted: true, withdrawn: false })).toEqual({ available: true });
   expect(decideReviewerWork({ permitted: true, withdrawn: true })).toEqual({
     available: false,

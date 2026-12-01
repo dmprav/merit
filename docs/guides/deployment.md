@@ -25,8 +25,9 @@ It samples container memory while both slots are running, continuously requests
 the rendered home page, rejects an unhealthy candidate,
 holds a 32 MiB response open across the switch, and checks that an old client
 asset still loads. An invitation saved before dispatch must arrive once and its
-link must work. Finally it rolls back and executes a workflow on the restored
-worker. The command removes its containers, test images, database, login,
+link must work. During rollback, a second download holds the old generation past
+the drain deadline. The restored release stays live through a failed redeploy
+and executes a workflow. The command removes its containers, test images, database, login,
 Schedule, and release state on exit.
 
 ## Run overlapping releases on one host
@@ -35,7 +36,7 @@ Build an image for the host's architecture and keep a tag or digest for each
 release. Supply public client settings such as `VITE_CLERK_PUBLISHABLE_KEY` at
 build time with Docker build arguments. Keep database credentials, Temporal and
 provider secrets in a mode-0600 Docker env file outside the build context.
-Use the same `APP_ORIGIN`, payload key, namespace, and task queues in both slots.
+Use the same `APP_ORIGIN`, payload key, invitation key, namespace, and task queues in both slots.
 
 Apply any schema changes with the migration credential before switching. The
 old and new processes share the database and Temporal history during a deploy.
@@ -62,7 +63,15 @@ then reach those services while nginx stays on the release network.
 
 The [release command](../../tooling/deploy/release.py) starts the new web and
 worker, checks each container's readiness, and validates the nginx configuration
-before switching new requests. When the old nginx worker finishes its requests,
+before switching new requests. Retiring nginx workers use the `MERIT_DEPLOY_DRAIN_SECONDS`
+from their own generation (30 seconds by default), then close remaining connections.
+A disconnected assistant watch can reopen and read the latest committed snapshot.
+The driver waits for the current deployment's `MERIT_DEPLOY_DRAIN_SECONDS` plus 15 seconds.
+If previous workers still remain at that deadline and the candidate is healthy, the
+driver records the verified candidate as the confirmed route, exits with an error,
+and retains both slots. The next invocation keeps that release serving while
+it drains the old workers before reusing their slot.
+When the old nginx workers exit,
 the driver sends SIGTERM to the retired processes and waits for them to exit.
 The active release continues serving if candidate readiness fails. If the new
 route fails verification after the switch, the driver restores the last confirmed
@@ -148,11 +157,27 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   the new image starts. An older image does not read the certificate settings, so it cannot
   connect to a frontend that requires them. A deployment must set the address, which has
   no deployed default; the namespace defaults to `default`.
-- **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` to a base64-encoded 32-byte key
-  (`openssl rand -base64 32`) in the web server and worker environments. They must share it.
-  The development key is public, so a deployment without its own key refuses to start. Keep
-  the key in the secret store. Rotation must account for both retained workflow history and
-  pending organization-invitation handoffs encrypted with the old key.
+- **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` to the same value in the web server and
+  worker environments, and in both deploy slots. A bare base64-encoded 32-byte key
+  (`openssl rand -base64 32`) is key id `1` and writes the previous ciphertext, which a
+  process still running the previous release can read. The development key is public, so a
+  deployment without its own key refuses to start. Keep the key in the secret store.
+  History already written under a leaked key stays readable for the namespace retention
+  period. Revoke invitation tokens that history held.
+  Rotate only after every running process is this release, and do it in two deploys so the
+  slots overlap safely. First set `1:<current>,2:<new>` in both slots and restart them one
+  at a time. Writes stay on id `1`, and each slot can decrypt either id. After both slots
+  are running that list, set `2:<new>,1:<current>`. Only then do new payloads use id `2`.
+  Keep id `1` until every workflow it sealed has closed. A list writes a key id into the
+  payload and binds it with associated data. The previous release cannot read that shape,
+  so do not switch to a list while a previous image can still take work.
+- **An invitation key.** Set `INVITATION_TOKEN_KEY` in the same places. It is required
+  outside local development. On the first deploy of this release, set it to the same bare
+  key as `TEMPORAL_PAYLOAD_KEY`, and drain pending handoffs first if that deploy would
+  change the bytes. A bare key writes the previous unprefixed envelope, which the previous
+  release opens with the payload key. After that release is gone, rotate this key with the
+  same two deploys. A list writes `v2:<keyId>:<base64>`. An unprefixed envelope opens with
+  key id `1`.
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
   with the same environment as the web server, without `MERIT_LOCAL_WORKER`, and with
   `WORKER_DATABASE_URL` set to the worker login described below. It needs outbound
@@ -186,7 +211,7 @@ create memberships; the example seed task remains limited to local databases.
 
 ### Apply migrations
 
-For a new database or a compatible schema change on an existing deployment, set
+For a new database or pending schema changes on an existing deployment, set
 `DATABASE_URL` to the database's direct connection URL with the migration
 credential, then run:
 
@@ -194,14 +219,9 @@ credential, then run:
 vp run @merit/db#db:migrate
 ```
 
-`0001_narrow_access_scopes` is not a compatible change. It removes the membership
-update the previous application uses while accepting an invitation, and the
-separate worker login removes functions that application calls from the web
-process. Stop that application first. Deploy this release onto an empty
-database and apply the migrations and grants there. Switching the previous
-image back onto this schema does not restore invitation acceptance. Prototype
-databases must be recreated; they have no upgrade path to this baseline, even
-if their migration used the same filename.
+The migrations create the complete current schema. Use an empty database
+for the first deployment. Prototype databases must be recreated; they have no
+upgrade path to this baseline, even if their migration used the same filename.
 The [local reset procedure](development.md#local-database-recovery) applies only
 to disposable Compose databases.
 
@@ -235,10 +255,11 @@ psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f
 ```
 
 Re-applying the runtime grant file revokes `UPDATE` on `app_users.id` and
-`memberships.user_id`, and revokes the worker functions, from that role. Apply
-it to `merit_app` on the new database. Do not re-apply it to a login the
-previous application is still using. The web process reads `DATABASE_URL` only.
-`WORKER_DATABASE_URL` is the worker container's login.
+`memberships.user_id`, and revokes the worker functions, from that role. The web
+process reads `DATABASE_URL` only. `WORKER_DATABASE_URL` is the worker
+container's login. Apply both grant files before starting the worker. Its grant
+file includes `merit_settle_ai_provider_attempt`, which records a provider
+attempt after the worker holds its receipt.
 
 New application pool connections verify that row security applies to every public
 table except the global identity, access-request and rate-limit tables. The local
@@ -340,9 +361,10 @@ application. Configure the deployed `/mcp/workspace` URL in Clerk using the
 [MCP authentication setup](mcp-operations.md#configure-workspace-authentication).
 
 To enable browser and server product analytics, set `VITE_POSTHOG_KEY` to the
-PostHog project token during the build. The ingest host defaults to the EU. Set
-`VITE_POSTHOG_HOST` for a US or custom endpoint. A blank key disables both
-adapters. Use the staging project token for a staging build.
+PostHog project token during the build. The image carries the same public project
+token and host into the worker for events from background jobs. The ingest host
+defaults to the EU. Set `VITE_POSTHOG_HOST` for a US or custom endpoint. A blank
+key disables both adapters. Use the staging project token for a staging build.
 
 After configuring a token, save a changed recommendation in a test workspace
 through the web, then save another change through MCP. In PostHog, look for two
@@ -400,7 +422,7 @@ to the enforced header while retaining the per-response nonce.
 
 ## Configure tracing and synthetic checks
 
-Trace export is disabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is empty. To export
+To export
 OpenTelemetry spans from Node.js to Checkly (or another OTLP/HTTP collector),
 set these server environment variables:
 
@@ -416,6 +438,36 @@ rolling minute. The marker is a correlation hint anyone can send. Requests
 share the budget across routes and callers, so a busy minute can leave a check
 without a trace. Child spans follow their request's decision. The exporter
 rejects redirects.
+
+To enable PostHog traces, set `MERIT_POSTHOG_TRACING=1` and the project's
+`VITE_POSTHOG_KEY` in the runtime environment of both the web process and the
+worker. Set `VITE_POSTHOG_HOST` to `https://eu.i.posthog.com` (default) or
+`https://us.i.posthog.com` for that project. Other origins disable this export.
+The worker uses the web service name with a `-worker` suffix. Both processes
+authenticate over HTTPS with the project token as a Bearer token.
+
+Each process admits up to ten ordinary HTTP requests or worker activities in a
+rolling minute, along with their child spans, to `/i/v1/traces`. Public requests
+share the web allowance. An incoming W3C trace ID can be chosen by the caller,
+so use it to correlate timing. The workspace-scoped receipt identifies the
+provider work for accounting. Checkly's
+collector and budget are configured independently. Every assistant and review
+provider attempt goes to `/i/v0/ai/otel`. The available token counts, provider,
+model, duration, HTTP status and bounded outcome can be inspected without
+capturing prompts, completions, source text or provider request IDs. Missing
+token counts stay absent. An HTTP success with rejected citations retains
+its usage and has a separate validation outcome. Export is best effort. The
+database remains the source for authorized usage and settlement.
+
+After deploying, run a test assistant turn or review. In PostHog AI Observability,
+check Generations for `gen_ai.chat` on the worker service. Attempts in the same
+turn or review share a trace ID. Assistant turns share an opaque conversation
+session ID. In Distributed Tracing, find a sampled web request or activity by
+service name. On a generation, the `merit.app_trace_id` and `merit.app_span_id`
+properties identify the application span that dispatched the call in a sampled distributed trace. Graceful shutdown drains the remaining batches.
+[PostHog AI ingestion](https://posthog.com/docs/ai-observability/installation/opentelemetry)
+and [distributed tracing](https://posthog.com/docs/distributed-tracing/start-here)
+describe the two wire formats.
 
 Synthetic checks live in [`tooling/checkly`](../../tooling/checkly/README.md). Set
 `MERIT_BASE_URL` to your target origin and run `vp run @merit/checkly#test:synthetic` to

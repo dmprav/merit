@@ -14,7 +14,8 @@ export const usePreparationEditing = (
   const [focusRequest, setFocusRequest] = useState(0);
 
   // Focus after React commits the request together with the state change that closed the editor
-  // or ended the save, so the trigger is mounted and enabled again.
+  // or ended the save, so the trigger is mounted and enabled again. Restore only when focus was
+  // lost with the closed editor (on body); a control the person moved to meanwhile keeps focus.
   useEffect(() => {
     if (restoreTarget.current === undefined) {
       return;
@@ -22,7 +23,8 @@ export const usePreparationEditing = (
     const frame = requestAnimationFrame(() => {
       const section = restoreTarget.current;
       restoreTarget.current = undefined;
-      if (section !== undefined) {
+      const active = document.activeElement;
+      if (section !== undefined && (!active || active === document.body)) {
         (section ? editTriggers.current[section] : menuTrigger.current)?.focus();
       }
     });

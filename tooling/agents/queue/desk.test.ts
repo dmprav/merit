@@ -4,6 +4,7 @@ import { withAgentFooter } from "../../verification/agent-policy.ts";
 import {
   buildDesk,
   computeMeasures,
+  countPullLines,
   countMaintainerTouches,
   deskBodyChanged,
   formatDeskMarker,
@@ -61,9 +62,10 @@ describe("review kind", () => {
 
 describe("measures", () => {
   test("report not enough data before any pull request exists", () => {
-    expect(computeMeasures([]).map((measure) => measure.result)).toEqual(
-      Array(6).fill("not enough data"),
-    );
+    expect(computeMeasures([]).map((measure) => measure.result)).toEqual([
+      ...Array<string>(6).fill("not enough data"),
+      ...Array<string>(3).fill("tracked"),
+    ]);
   });
 
   test.each([
@@ -125,6 +127,37 @@ describe("measures", () => {
   });
 });
 
+describe("code kept measures", () => {
+  test("splits test from production lines and tracks them without a verdict", () => {
+    expect(
+      countPullLines([
+        { path: "a/src/x.ts", additions: 10, deletions: 4 },
+        { path: "a/src/x.test.ts", additions: 30, deletions: 9 },
+        { path: "a/tests/y.ts", additions: 5, deletions: 0 },
+        { path: "a/e2e/z.ts", additions: 5, deletions: 0 },
+        { path: "a/ui/x.stories.tsx", additions: 2, deletions: 0 },
+        { path: "tooling/testing/helper.ts", additions: 3, deletions: 0 },
+        { path: "a/b.fixtures.ts", additions: 4, deletions: 0 },
+        { path: "docs/guide.md", additions: 50, deletions: 20 },
+        { path: "a/tests/browser/w.integration.ts", additions: 1, deletions: 0 },
+        { path: "docs/verifications/pr-1.json", additions: 99, deletions: 0 },
+      ]),
+    ).toEqual({ productionAdded: 10, productionRemoved: 4, testAdded: 50 });
+
+    const lines = (productionAdded: number, productionRemoved: number, testAdded: number) => ({
+      lines: { productionAdded, productionRemoved, testAdded },
+    });
+
+    const measures = computeMeasures([pr(1, lines(10, 4, 20)), pr(2, lines(2, 10, 4))], 3);
+
+    expect(measures.slice(-3)).toEqual([
+      expect.objectContaining({ id: "net-production", value: "-1 (2 merged)", result: "tracked" }),
+      expect.objectContaining({ id: "test-ratio", value: "2 (24 ÷ 12)", result: "tracked" }),
+      expect.objectContaining({ id: "skipped-findings", value: "3", result: "tracked" }),
+    ]);
+  });
+});
+
 describe("auto-merge gate", () => {
   const skimPrs = (extra: Partial<PilotPr> = {}) => [
     ...Array.from({ length: 10 }, (_, index) => pr(index + 1, { kind: "skim" })),
@@ -140,6 +173,7 @@ describe("auto-merge gate", () => {
       readyRead: [],
       rejected: [],
       pilotPrs,
+      skippedFindings: 0,
     });
 
   test("passes with eleven untouched skim PRs and shows the note", () => {
@@ -178,6 +212,7 @@ describe("auto-merge gate", () => {
       readyRead: [],
       rejected: [],
       pilotPrs: [],
+      skippedFindings: 0,
     });
     const line = desk.body.split("\n").find((text) => text.startsWith("- #3 "));
 
@@ -196,6 +231,7 @@ describe("desk body", () => {
       readyRead: [{ number: 9, title: "Fix it" }],
       rejected: [{ number: 4, title: "No", detail: "Too big." }],
       pilotPrs: [pr(9, { state: "open", touches: null })],
+      skippedFindings: 0,
     });
 
     expect(desk.body).toBe(
@@ -217,6 +253,9 @@ describe("desk body", () => {
               "| Substance | 100% (1 agent:read of 1 opened) | ≥ 1 in 3 | pass |",
               "| Bad merges | no merged agent PRs yet | 0 | not enough data |",
               "| Auto-merge gate | no merged agent:skim PRs yet | ≥ 90% over ≥ 10 PRs | not enough data |",
+              "| Net production lines per merged PR | no merged agent PRs yet | none | tracked |",
+              "| Test lines added per production line added | no merged agent PRs yet | none | tracked |",
+              "| Skipped findings (minor, not filed) | 0 | none | tracked |",
             ].join("\n"),
             "Pilot started 2026-11-25; day 4 of 7.",
           ].join("\n\n"),

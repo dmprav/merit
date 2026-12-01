@@ -160,6 +160,8 @@ export const getFundingApplicationPage = async (
         round,
         workspaceSlug: row.workspaceSlug,
         recommendationVersion: row.recommendationVersion,
+        activeAiReviewRuns: row.activeAiReviewRuns,
+        latestReviewOutcome: row.latestReviewOutcome,
         aiReviews: row.aiReviews.map((record) =>
           aiReviewEntry(record, {
             applicationVersion: application.version,
@@ -168,6 +170,7 @@ export const getFundingApplicationPage = async (
           }),
         ),
         aiReviewAvailability: aiReviewAvailability({
+          roundEnded: Boolean(round.endedAt),
           workspaceKind: row.workspaceKind,
           withdrawn: application.withdrawal !== undefined,
           providerConfigured: aiReviewProvider !== null,

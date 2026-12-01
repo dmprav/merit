@@ -16,6 +16,7 @@ import { applicationView, type ApplicationRoundContext } from "./round-view";
 const contextSchema = fundingRoundSchema.pick({
   id: true,
   title: true,
+  endedAt: true,
   foundation: true,
   manager: true,
   budget: true,

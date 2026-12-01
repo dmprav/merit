@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, isNotNull, or, sql } from "drizzle-orm";
 
 import {
   applicationCases,
@@ -75,6 +75,7 @@ const withAssessmentAmounts = (
 const roundFields = {
   roundId: fundingRounds.id,
   title: fundingRounds.title,
+  endedAt: fundingRounds.endedAt,
   preparationRevision: fundingRounds.revision,
   criteriaVersion: fundingRounds.criteriaVersion,
   budgetMinorUnits: fundingRounds.budgetMinorUnits,
@@ -99,12 +100,16 @@ const applicationFields = {
   hasWorkingRevision: sql<boolean>`exists(select 1 from ${materialDrafts} where ${materialDrafts.caseId} = ${applicationCases.id})`,
 };
 
-const withRoundBudget = <T extends { budgetMinorUnits: string | null; currency: "EUR" }>({
+const withRoundBudget = <
+  T extends { budgetMinorUnits: string | null; currency: "EUR"; endedAt: Date | null },
+>({
   budgetMinorUnits,
+  endedAt,
   currency,
   ...rest
 }: T) => ({
   ...rest,
+  ...(endedAt ? { endedAt: endedAt.toISOString() } : {}),
   budget: toMoneyData(budgetMinorUnits, currency),
 });
 
@@ -130,14 +135,25 @@ export const readGrantWorkspaceAccess = async (db: Database, actor: string, slug
 export const readRoundSummaries = async (
   db: Database,
   actor: string,
-  input: { workspaceSlug: string; after?: string; limit: number },
+  input: {
+    workspaceSlug: string;
+    after?: string;
+    limit: number;
+    lifecycle?: "in_progress" | "ended";
+  },
 ) => {
   const workspace = authorizedWorkspaces(db, actor, "work_on_grants", input.workspaceSlug);
   const rows = await db
     .select(roundFields)
     .from(fundingRounds)
     .innerJoin(workspace, eq(workspace.id, fundingRounds.organizationId))
-    .where(and(input.after ? gt(fundingRounds.id, input.after) : undefined))
+    .where(
+      and(
+        input.after ? gt(fundingRounds.id, input.after) : undefined,
+        input.lifecycle === "in_progress" ? isNull(fundingRounds.endedAt) : undefined,
+        input.lifecycle === "ended" ? isNotNull(fundingRounds.endedAt) : undefined,
+      ),
+    )
     .orderBy(fundingRounds.id)
     .limit(input.limit + 1);
   return rows.map(withRoundBudget);
@@ -259,6 +275,7 @@ export const readApplicationContext = async (
     .select({
       ...applicationFields,
       criteriaVersion: fundingRounds.criteriaVersion,
+      roundEndedAt: fundingRounds.endedAt,
       roundPreparationRevision: fundingRounds.revision,
       lastIntakeRevision: applicationCases.revision,
       lastRecommendationRevision: recommendationRevision,
@@ -286,6 +303,7 @@ export const readApplicationContext = async (
   const decision = (await readDecisionStatesMap(db, [row.applicationId])).get(row.applicationId);
   return {
     ...withRequestedDisplay(withRequestedMoney(row)),
+    roundEndedAt: row.roundEndedAt?.toISOString() ?? null,
     decision: decision?.versions[0] ?? null,
   };
 };

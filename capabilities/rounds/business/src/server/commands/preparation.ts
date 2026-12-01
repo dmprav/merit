@@ -98,6 +98,9 @@ export const editFundingRound = async (
     if (!row) {
       return { status: "not_found" } as const;
     }
+    if (row.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
+    }
     if (roundEditRequiresRevision(request) && row.revision !== request.expectedRevision) {
       return { status: "conflict" } as const;
     }
@@ -151,6 +154,9 @@ export const deleteFundingRound = async (
     const row = await lockPreparationRoundAccess(tx, actor.userId, request);
     if (!row) {
       return { status: "not_found" } as const;
+    }
+    if (row.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
     }
     if (row.revision !== request.expectedRevision) {
       return { status: "conflict" } as const;

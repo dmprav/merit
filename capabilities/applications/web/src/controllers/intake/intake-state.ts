@@ -123,15 +123,11 @@ export const reconcileIntake = <D extends IntakeDraft>(
   draft: D,
   latest: IntakeSnapshot,
   revision: number,
-  source: "mine" | "saved" = "mine",
 ): D => ({
   ...draft,
   baseline: latest,
   revision,
-  value:
-    source === "saved"
-      ? structuredClone(sectionValues(draft.section, latest))
-      : { ...sectionValues(draft.section, latest), ...changedFields(draft) },
+  value: { ...sectionValues(draft.section, latest), ...changedFields(draft) },
 });
 
 export const intakeChange = (
@@ -212,6 +208,7 @@ export const intakeDraftCommand = (
   draft: IntakeDraft,
   { application, state }: CurrentIntake,
   reasonDraft?: IntakeDraft,
+  replaceRevision?: number,
 ): { status: "ok"; change: IntakeChange; revision: number } | IntakeFailure => {
   const { workingRevision: working, revision } = state;
   if (draft.section === "reason") {
@@ -224,7 +221,11 @@ export const intakeDraftCommand = (
     return { status: "invalid", error: "revision_unavailable" };
   }
   const latest = intakeSnapshot(application, working);
-  if (intakeDraftConflict({ draft, reasonDraft, latest }, state)) {
+  if (
+    replaceRevision === undefined
+      ? intakeDraftConflict({ draft, reasonDraft, latest }, state)
+      : replaceRevision !== revision
+  ) {
     return { status: "conflict" };
   }
   const current = reconcileIntake(draft, latest, revision);
@@ -280,11 +281,8 @@ export const intakeMenuActions = (
   isWithdrawn(application)
     ? []
     : [
-        ...(canStartIntakeRevision(application, working)
-          ? ["start_revision" as const]
-          : hasTitleDraft
-            ? ["title" as const]
-            : []),
+        ...(hasTitleDraft ? ["title" as const] : []),
+        ...(canStartIntakeRevision(application, working) ? ["start_revision" as const] : []),
         ...(working
           ? ["discard_revision" as const]
           : canStartIntakeRevision(application, working)

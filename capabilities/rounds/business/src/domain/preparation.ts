@@ -9,6 +9,7 @@ import { criteriaVersionSchema } from "./versions";
 /** Audit action names Rounds records, by the preparation change that records each. Stored
  * events keep their names, so a value never changes once released. */
 export const roundAuditActions = {
+  end: "round.ended",
   create: "round.created",
   details: "round.details_changed",
   budget: "round.budget_changed",

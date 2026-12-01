@@ -23,11 +23,21 @@ export type ScoutScan = {
   unreadVerifications: readonly VerificationFileEntry[] | null;
   openIssues: readonly OpenIssueSummary[];
   wontfixIssues: readonly WontfixIssueSummary[];
+  /** The `Skipped (minor)` lines of the winning chain's last links. */
+  skippedFindings: readonly string[];
 };
 
 export const buildScoutContext = (
   { id, target, cursor, scanTipSha }: ScoutRun,
-  { commits, changedFiles, telemetry, unreadVerifications, openIssues, wontfixIssues }: ScoutScan,
+  {
+    commits,
+    changedFiles,
+    telemetry,
+    unreadVerifications,
+    openIssues,
+    wontfixIssues,
+    skippedFindings,
+  }: ScoutScan,
 ) => ({
   status: "ready" as const,
   run: { id, kind: target.kind, target: describeRunTarget(target) },
@@ -41,6 +51,7 @@ export const buildScoutContext = (
   ...(unreadVerifications ? { unreadVerifications } : {}),
   openIssues,
   wontfixIssues,
+  skippedFindings,
 });
 
 export type ScoutContext = ReturnType<typeof buildScoutContext>;

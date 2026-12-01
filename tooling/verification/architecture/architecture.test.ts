@@ -139,6 +139,7 @@ const collaborationFiles = {
       "./server/demo": "./src/server/demo.ts",
       "./schema": "./src/server/persistence/membership-schema.ts",
       "./server/assistant": "./src/server/assistant.ts",
+      "./server/provider-attempts": "./src/server/persistence/commands/provider-attempts.ts",
       "./scope": "./src/server/persistence/scope.ts",
       "./locks": "./src/server/persistence/commands/locks.ts",
     },
@@ -157,6 +158,7 @@ const collaborationFiles = {
       `${organizationsRoot}/src/server/persistence/commands/locks.ts`,
       `${organizationsRoot}/src/server/assistant.ts`,
       `${organizationsRoot}/src/server/persistence/commands/assistant.ts`,
+      `${organizationsRoot}/src/server/persistence/commands/provider-attempts.ts`,
       "capabilities/access/src/persistence/scope.ts",
     ].map((path) => [path, "export const value = 1; export type Value = number;"]),
   ),
@@ -1174,6 +1176,8 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
         'export { value } from "./commands/reviewer-delivery";',
       "app/src/server/assistant/host.server.ts":
         'export { value as store } from "@merit/organizations/server/assistant"; export { value as deliver } from "@merit/reviews/server/delivery";',
+      "app/src/server/ai-provider-attempt.server.ts":
+        'export { value } from "@merit/organizations/server/provider-attempts";',
       "app/src/server/assistant/access.server.ts":
         'export type { Value } from "@merit/organizations/server/assistant";',
     });
@@ -1202,6 +1206,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     [`${contactsRoot}/src/server/queries/probe.ts`, "@merit/organizations/server/assistant"],
     [`${contactsRoot}/src/server/commands/probe.ts`, "@merit/organizations/server/assistant"],
     ["app/src/server/mcp.server.ts", "@merit/organizations/server/assistant"],
+    ["app/src/server/mcp.server.ts", "@merit/organizations/server/provider-attempts"],
     ["app/src/server/services.server.ts", "@merit/organizations/server/assistant"],
     ["app/src/server/assistant/host.server.ts", "@merit/reviews/server"],
     ["app/src/server/assistant/access.server.ts", "@merit/reviews/server/delivery"],

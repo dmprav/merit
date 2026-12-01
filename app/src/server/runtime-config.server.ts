@@ -1,7 +1,7 @@
 import { env as processEnvironment } from "node:process";
 
 import { isLoopbackHostname } from "@merit/http";
-import { readPayloadKey } from "@merit/workflows/client";
+import { readInvitationKeyring } from "@merit/workflows/client";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -75,4 +75,4 @@ export const readWorkerDatabaseUrl = (
 };
 
 export const readInvitationKey = (env: Environment = processEnvironment) =>
-  readPayloadKey(env.TEMPORAL_PAYLOAD_KEY, { local: localDefaults(env) });
+  readInvitationKeyring(env.INVITATION_TOKEN_KEY, { local: localDefaults(env) });

@@ -19,19 +19,11 @@ const read = { scope: "workspace:read", annotations: readAnnotations } as const;
 const write = { scope: "grants:write", annotations: writeAnnotations } as const;
 const create = { ...write, annotations: { ...writeAnnotations, destructiveHint: false } };
 const notify = { ...write, annotations: { ...writeAnnotations, openWorldHint: true } };
-/**
- * A write that only adds a record, sends material to an external service, and can take long. The
- * assistant must not hold a lock meanwhile.
- */
-const slow = {
-  ...create,
-  annotations: { ...create.annotations, idempotentHint: false, openWorldHint: true },
-  slow: true,
-} as const;
-
 export const publication = {
   archive_contact: write,
+  cancel_ai_review_run: write,
   cancel_review_request: write,
+  confirm_decision_conditions: write,
   correct_assessment: write,
   create_application: create,
   create_contact: create,
@@ -41,10 +33,13 @@ export const publication = {
   discard_application_revision: write,
   edit_application: write,
   edit_funding_round: write,
+  end_funding_round: write,
+  get_ai_review_run: read,
   get_application: read,
   get_application_content: read,
   get_contact: read,
   get_funding_round: read,
+  get_funding_round_closure: read,
   get_funding_round_content: read,
   get_reviewer_assignment: { ...read, scope: "reviews:read" },
   invite_reviewer: notify,
@@ -71,7 +66,7 @@ export const publication = {
   request_review: write,
   respond_to_review: { ...write, scope: "reviews:write" },
   restore_contact: write,
-  run_ai_review: slow,
+  run_ai_review: { ...create, annotations: { ...create.annotations, openWorldHint: true } },
   save_application_revision: write,
   save_recommendation: write,
   save_reviewer_draft: { ...write, scope: "reviews:write" },
@@ -84,16 +79,9 @@ export const publication = {
   withdraw_application: write,
 } satisfies Record<
   WorkspaceToolName,
-  { scope: McpScope; annotations: typeof readAnnotations | typeof writeAnnotations; slow?: true }
+  { scope: McpScope; annotations: typeof readAnnotations | typeof writeAnnotations }
 >;
 
 export const readOnlyToolNames = Object.entries(publication)
   .filter(([, policy]) => policy.annotations.readOnlyHint)
   .map(([name]) => name);
-
-/** Tools that declare a slow external call; the assistant runs an approved one without holding the conversation. */
-export const slowToolNames: ReadonlySet<string> = new Set(
-  Object.entries(publication)
-    .filter(([, policy]) => "slow" in policy)
-    .map(([name]) => name),
-);

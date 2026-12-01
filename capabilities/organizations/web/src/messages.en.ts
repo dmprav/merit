@@ -77,14 +77,9 @@ export const en = {
   discard: "Discard changes",
   resumeInvite: "Resume invitation",
   resumeAccess: "Resume editing access",
-  draftConflictTitle: "Access changed while you were editing",
-  draftConflict:
-    "Access or issued invitations changed since this draft began. Review the current access or keep your changes.",
-  keepDraft: "Keep my changes",
-  loadLatest: "Discard & load latest",
-  viewLatest: "View latest",
-  hideLatest: "Hide latest",
-  latestSavedAccess: "Current saved access",
+  draftConflict: "Access or invitations changed. Your edits are still here.",
+  confirmAccess: "Confirm access change",
+  currentAccess: "Current access: {{administration}}, {{role}}.",
   draftStorageUnavailable:
     "Draft recovery is unavailable in this browser. Keep this page open to preserve your changes.",
   resend: "Resend",
@@ -102,6 +97,7 @@ export const en = {
   memberRemoved: "Member removed. Their existing work has been preserved.",
   refresh: "Refresh",
   teamChanged: "Team details have changed. Refresh before making another change.",
+  actionUnavailable: "This action is no longer available for the current team.",
   teamChangedTitle: "Review the latest team",
   refreshFailed: "The latest team could not be loaded.",
   refreshFailedAfterSave: "Saved, but the latest team could not be loaded.",
@@ -126,8 +122,7 @@ export const en = {
     wrong_account: "Use the account with the invited email address.",
     disabled: "This account is disabled. Contact the Merit operator.",
     membership_conflict: "This person is already a member. Change their access from Members.",
-    conflict:
-      "Access or invitations changed. Close this dialog, refresh the team, and review the latest details before trying again.",
+    conflict: "Access or invitations changed. Check the current details before confirming.",
     invitation_exists:
       "There is already an outstanding invitation for this email. Resend or revoke it below.",
     owner_protected: "The owner cannot be removed or demoted here. Contact the Merit operator.",

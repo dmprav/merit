@@ -12,7 +12,7 @@ export type GrantOutcome = {
     | "funding_recommendation_saved"
     | "committee_decision_recorded"
     | "ai_review_saved";
-  surface: "web" | "mcp";
+  surface: "web" | "assistant" | "mcp";
   workspaceKind: "standard" | "demo";
   workspaceId: string;
   /** Counted per application: its key is a hash of the internal ID, never the ID itself. */

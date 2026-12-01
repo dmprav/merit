@@ -17,7 +17,7 @@ export type RecommendationApplication = Pick<
   managerRecommendation: Recommendation | null;
 };
 
-export type RecommendationRound = Pick<FundingRound, "budget" | "manager"> & {
+export type RecommendationRound = Pick<FundingRound, "budget" | "manager" | "endedAt"> & {
   totals: Pick<BudgetTotals, "proposed" | "withdrawnApplications">;
 };
 
@@ -27,6 +27,7 @@ export type RecommendationBaseline = {
 };
 
 export type RecommendationData = {
+  refresh: () => Promise<void>;
   revision: number;
   save: (
     value: Recommendation,

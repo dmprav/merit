@@ -71,7 +71,6 @@ const useTeamMutations = (
   const { refresh, refreshError } = useWorkflowRefresh(async (context) => {
     await (context === "saved" ? data.refreshAfterSave() : data.refresh());
     setStale(false);
-    setError(null);
   });
 
   const act = async (
@@ -79,7 +78,7 @@ const useTeamMutations = (
     message: string | ((value: unknown) => string),
     nextSection?: TeamSection,
   ) => {
-    if (inFlight.current) {
+    if (stale || inFlight.current) {
       return t("errors.unavailable");
     }
 
@@ -93,6 +92,7 @@ const useTeamMutations = (
         setError(result.status);
         if (["conflict", "forbidden", "not_found"].includes(result.status)) {
           setStale(true);
+          await refresh("read");
         }
         problem = t(`errors.${result.status}`);
       } else {

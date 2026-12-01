@@ -27,14 +27,14 @@ beforeEach(() => {
   }));
 });
 
-const show = () =>
+const show = (onChangeMember = vi.fn()) =>
   renderHook(
     ({ scope }) =>
       useTeamEditors({
         team: teamFixture,
         draftScope: scope,
         onInvite: vi.fn(),
-        onChangeMember: vi.fn(),
+        onChangeMember,
         onClose: vi.fn(),
       }),
     { initialProps: { scope: "account" } },
@@ -74,7 +74,7 @@ it("does not initialize a pending invitation for a different account", () => {
   expect(update).not.toHaveBeenCalled();
 });
 
-it("gates invitation conflict checks on revoking issued invitations and supports keepDraft and loadLatest", () => {
+it("checks the current invitation set only when explicitly confirming a conflicting access change", async () => {
   const member = teamFixture.members[1]!;
   let drafts: Record<string, unknown> = {
     [`${teamFixture.organization.slug}/${member.userId}`]: {
@@ -98,7 +98,8 @@ it("gates invitation conflict checks on revoking issued invitations and supports
     resolveConflict: vi.fn(),
   }));
 
-  const { result, rerender } = show();
+  const onChangeMember = vi.fn().mockResolvedValue(null);
+  const { result, rerender } = show(onChangeMember);
   expect(result.current.memberEditor(member).conflict).toBe(false);
 
   drafts = {
@@ -112,28 +113,20 @@ it("gates invitation conflict checks on revoking issued invitations and supports
   rerender({ scope: "account" });
   expect(result.current.memberEditor(member).conflict).toBe(true);
 
-  act(() => result.current.memberEditor(member).onKeepDraft());
-  rerender({ scope: "account" });
-  expect(result.current.memberEditor(member).conflict).toBe(false);
-
-  drafts = {
-    [`${teamFixture.organization.slug}/${member.userId}`]: {
-      value: { administration: "none", role: "reviewer" },
+  const editor = result.current.memberEditor(member);
+  expect(onChangeMember).not.toHaveBeenCalled();
+  await act(() => editor.onSave(editor.draft!));
+  expect(onChangeMember).toHaveBeenCalledWith(
+    expect.objectContaining({
       expectedMembershipId: member.membershipId,
-      expectedVersion: member.version - 1,
-      expectedInvitationIds: [],
-    },
-  };
-  rerender({ scope: "account" });
-  expect(result.current.memberEditor(member).conflict).toBe(true);
-
-  act(() => result.current.memberEditor(member).onLoadLatest());
-  rerender({ scope: "account" });
-  expect(result.current.memberEditor(member).conflict).toBe(false);
-  expect(result.current.memberEditor(member).draft).toEqual({
-    administration: member.administration,
-    role: member.role,
-  });
+      expectedMembershipVersion: member.version,
+      expectedInvitationIds: teamFixture.invitations
+        .filter((item) => item.invitedBy === member.userId)
+        .map((item) => item.id),
+      administration: "none",
+      role: "reviewer",
+    }),
+  );
 });
 
 it("accepts an already-applied access change only for the same membership and a past version", () => {
@@ -169,8 +162,25 @@ it("accepts an already-applied access change only for the same membership and a 
   expect(result.current.memberEditor(member).conflict).toBe(true);
   draft.expectedVersion = member.version - 1;
   draft.expectedMembershipId = "different-membership";
+  draft.value.role = "reviewer";
   rerender({ scope: "account" });
-  expect(result.current.memberEditor(member).conflict).toBe(true);
+  expect(result.current.hasMemberDraft(member)).toBe(false);
+  const editor = result.current.memberEditor(member);
+  expect(editor.draft).toBeUndefined();
+  expect(editor.conflict).toBe(false);
+  const newAccess = { administration: "none", role: "program_manager" } as const;
+  act(() => editor.onChange(newAccess));
+  let writes: Record<string, unknown> = { [key]: draft };
+  for (const [change] of update.mock.calls) {
+    writes = change(writes);
+  }
+  expect(writes[key]).toBe(draft);
+  expect(Object.values(writes)).toContainEqual(
+    expect.objectContaining({
+      expectedMembershipId: member.membershipId,
+      value: newAccess,
+    }),
+  );
 });
 
 it("retains updated member access writing while the previous access change is saving", async () => {
@@ -268,14 +278,11 @@ it("keeps a draft's other changes but not a committee readership the member no l
     },
     resolveConflict: vi.fn(),
   }));
-  const { result, rerender } = renderHook(() =>
+  const { result } = renderHook(() =>
     useTeamEditors({ team, onInvite: vi.fn(), onChangeMember: vi.fn(), onClose: vi.fn() }),
   );
   expect(result.current.memberEditor(member).conflict).toBe(true);
 
-  act(() => result.current.memberEditor(member).onKeepDraft());
-  rerender();
-  expect(result.current.memberEditor(member).conflict).toBe(false);
   expect(result.current.memberEditor(member).draft).toEqual({
     administration: "none",
     role: "reviewer",

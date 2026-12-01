@@ -25,7 +25,7 @@ export type AiReviewRequest = z.infer<typeof aiReviewRequestSchema>;
  * Callers that send the current material, as the web and MCP do, name none.
  */
 export const aiReviewRunRequestSchema = aiReviewRequestSchema.extend({
-  runId: z.uuid(),
+  runId: z.uuid().toLowerCase(),
   expectedApplicationVersion: materialVersionSchema.optional(),
   expectedCriteriaVersion: criteriaVersionSchema.optional(),
 });
@@ -44,19 +44,6 @@ export type AiReviewRunLookup = z.infer<typeof aiReviewRunLookupSchema>;
 /** The reasons a run is refused; `available` is the absence of one. */
 export type AiReviewUnavailable = Exclude<AiReviewAvailability, "available">;
 
-export const aiReviewOkSchema = z.object({ status: z.literal("ok"), review: aiReviewEntrySchema });
-
-export type AiReviewRunResult =
-  | { status: "ok"; review: z.output<typeof aiReviewEntrySchema> }
-  | { status: "not_found" }
-  | { status: "not_available"; availability: AiReviewUnavailable }
-  /** The application or its criteria changed since the caller's expected versions; nothing was sent. */
-  | { status: "conflict" }
-  /** The run was stopped before it saved; nothing was saved. */
-  | { status: "stopped" }
-  /** The provider, its output or a citation could not be trusted. Nothing was saved. */
-  | { status: "failed" };
-
 export type AiReviewReadResult =
   | {
       status: "ok";
@@ -65,7 +52,26 @@ export type AiReviewReadResult =
     }
   | { status: "not_found" };
 
-/** `not_found` also answers a run that saved nothing, so a lookup never says whether one is under way. */
-export type AiReviewRunLookupResult =
-  | { status: "ok"; review: z.output<typeof aiReviewEntrySchema> }
-  | { status: "not_found" };
+/** The identity of a submitted request is stable through every observed state. */
+export const aiReviewRunSchema = z.union([
+  z.object({
+    runId: z.uuid(),
+    state: z.enum(["queued", "running", "cancelled", "failed", "unconfirmed"]),
+  }),
+  z.object({ runId: z.uuid(), state: z.literal("saved"), review: aiReviewEntrySchema }),
+]);
+
+export type AiReviewRun = z.output<typeof aiReviewRunSchema>;
+
+export const aiReviewOperationOkSchema = z.object({
+  status: z.literal("ok"),
+  run: aiReviewRunSchema,
+});
+
+export type AiReviewOperationResult =
+  | z.output<typeof aiReviewOperationOkSchema>
+  | { status: "not_found" }
+  | { status: "conflict" }
+  | { status: "not_available"; availability: AiReviewUnavailable };
+
+export type { AiReviewRunWork } from "../../domain/ai-review";

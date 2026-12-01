@@ -30,7 +30,8 @@ visitor's isolated workspace.
   for saved progress and limits.
 - **Grant work:** program managers prepare rounds, record and revise applications,
   maintain contacts, track review requests, record assessments received elsewhere,
-  and save funding recommendations. Application records and assessments preserve history and attribution.
+  save funding recommendations, and record committee decisions. Once the funding outcomes are settled,
+  a manager can end the round and keep its applications, reviews, and decisions as a read-only record.
   [Grantmaking workflows](docs/workflows/review-and-decide.md) explain each task.
 - **Reviewer participation:** invite reviewers into a workspace, where My work
   lists their assigned applications, with private autosaved drafts, attributable
@@ -49,7 +50,7 @@ visitor's isolated workspace.
 
 Demo submissions, evidence, and AI examples are hand-authored fiction.
 Applicant-facing submission, OCR, live AI processing, reviewer discussions,
-committee briefs, publication, and funding decision recording are not implemented.
+committee briefs and publication are not implemented.
 [Future committee design](docs/workflows/committee-decisions.md) records the intended
 behavior; GitHub issues and milestones track delivery.
 
