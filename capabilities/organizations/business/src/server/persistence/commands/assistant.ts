@@ -119,6 +119,22 @@ export const createConversation = async (
   return storedConversation(row, owner.slug);
 };
 
+/** One person has one running conversation. Approval and a delivery retry take the same check. */
+const refuseSecondRunningConversation = async (
+  tx: Transaction,
+  userId: string,
+  currentStatus: string,
+  checkpoint: AssistantCheckpoint,
+) => {
+  if (
+    checkpoint.status === "running" &&
+    currentStatus !== "running" &&
+    (await assistantConversationBusy(tx, userId))
+  ) {
+    throw new AssistantConversationBusy();
+  }
+};
+
 export const updateConversation = async (
   tx: Transaction,
   owner: AssistantOwner,
@@ -159,15 +175,8 @@ export const updateConversation = async (
   if (!checkpoint) {
     return storedConversation(current, owner.slug);
   }
-  // Every transition into running takes the same one-conversation check, including approval
-  // and a delivery retry. The user lock is held until this transaction commits.
-  if (
-    checkpoint.status === "running" &&
-    current.status !== "running" &&
-    (await assistantConversationBusy(tx, owner.userId))
-  ) {
-    throw new AssistantConversationBusy();
-  }
+  // The user lock is held until this transaction commits.
+  await refuseSecondRunningConversation(tx, owner.userId, current.status, checkpoint);
   // Stopping can reconcile a committed review even after consent has been withdrawn.
   if (intent === "stop" && checkpoint.status !== "stopped" && checkpoint.status !== "unavailable") {
     throw new Error("A stop must end the conversation's work.");
