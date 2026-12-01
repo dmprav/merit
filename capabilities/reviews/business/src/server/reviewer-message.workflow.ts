@@ -4,7 +4,39 @@ import type {
   ReviewerMessageActivities,
   ReviewerMessageInput,
   ReviewerMessageTiming,
+  ReviewerMessageWork,
 } from "./commands/reviewer-delivery.ts";
+
+type DeliveryActivities = Pick<
+  ReviewerMessageActivities,
+  "failReviewerMessage" | "reviewerDeliveryToken" | "sendReviewerMessage"
+>;
+
+/** One send, including the token captured for runs that record it before the send. */
+const deliverReviewerMessageAttempt = async (
+  work: ReviewerMessageWork,
+  bindsAttemptToken: boolean,
+  activities: DeliveryActivities,
+) => {
+  // A reclaim during the retries rotates the token. The failure then leaves that replacement
+  // pending instead of recording the old attempt.
+  const deliveryToken = bindsAttemptToken
+    ? await activities.reviewerDeliveryToken(work)
+    : undefined;
+  if (deliveryToken === null) {
+    return "stopped";
+  }
+  try {
+    return await activities.sendReviewerMessage(work);
+  } catch (error) {
+    if (isCancellation(error)) {
+      throw error;
+    }
+    return activities.failReviewerMessage(
+      deliveryToken === undefined ? work : { ...work, deliveryToken },
+    );
+  }
+};
 
 const defaultTiming: ReviewerMessageTiming = {
   attemptTimeoutMs: 10_000,
@@ -42,24 +74,9 @@ export const reviewerMessage = async ({ timing, ...work }: ReviewerMessageInput)
   // Runs started before the attempt token recorded send first. Replay them that way until they
   // close; both releases share this history through the rollback window.
   const bindsAttemptToken = patched("reviewer-message-attempt-token");
+  const activities = { failReviewerMessage, reviewerDeliveryToken, sendReviewerMessage };
   for (;;) {
-    // Capture the token before the attempt. A reclaim during the retries rotates it, and the
-    // failure below then leaves that replacement pending instead of recording the old attempt.
-    const deliveryToken = bindsAttemptToken ? await reviewerDeliveryToken(work) : undefined;
-    if (deliveryToken === null) {
-      return "stopped";
-    }
-    let outcome;
-    try {
-      outcome = await sendReviewerMessage(work);
-    } catch (error) {
-      if (isCancellation(error)) {
-        throw error;
-      }
-      outcome = await failReviewerMessage(
-        deliveryToken === undefined ? work : { ...work, deliveryToken },
-      );
-    }
+    const outcome = await deliverReviewerMessageAttempt(work, bindsAttemptToken, activities);
     if (outcome !== "failed" || !(await reviewerMessageRetried(work))) {
       return outcome;
     }
