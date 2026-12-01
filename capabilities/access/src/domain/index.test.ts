@@ -209,9 +209,14 @@ describe("membership authority", () => {
     expect(evaluateMemberAccess(owner, owner, grantAccess)).toEqual({
       status: "owner_protected",
     });
-    expect(evaluateMemberAccess(owner, owner, adminAccess)).toEqual({
+    expect(
+      evaluateMemberAccess(owner, owner, {
+        administration: "administrator",
+        role: "program_manager",
+      }),
+    ).toEqual({
       status: "ok",
-      value: { administration: "owner", role: "member" },
+      value: { administration: "owner", role: "program_manager" },
     });
   });
 

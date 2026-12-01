@@ -72,10 +72,15 @@ describe("membership decisions", () => {
   );
 
   it("keeps the owner's ownership and issued invitations when they change their own grant access", () => {
-    expect(evaluateMemberChange(owner, owner, adminAccess)).toEqual({
+    expect(
+      evaluateMemberChange(owner, owner, {
+        administration: "administrator",
+        role: "program_manager",
+      }),
+    ).toEqual({
       status: "ok",
       value: {
-        access: { administration: "owner", role: "member" },
+        access: { administration: "owner", role: "program_manager" },
         revokeIssuedInvitations: false,
       },
     });
