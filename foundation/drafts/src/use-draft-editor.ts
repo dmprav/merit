@@ -7,7 +7,9 @@ type Unavailable = { status: "unavailable" };
 /**
  * Opens, closes, and saves a draft-backed editor. Opening seeds the draft with `initialDraft`
  * once the store is ready; closing an untouched draft, or discarding one, removes it so no
- * recovery indicator remains. A save that throws reports `unavailable` and keeps the draft.
+ * recovery indicator remains. "Untouched" means equal to the draft seeded on open, not to the
+ * live `initialDraft`, which can change when the saved record does. A save that throws reports
+ * `unavailable` and keeps the draft.
  */
 export const useDraftEditor = <Draft, Input, Failure>({
   initialDraft,
@@ -28,16 +30,22 @@ export const useDraftEditor = <Draft, Input, Failure>({
   const [saving, setSaving] = useState<{ draft: Draft | undefined } | null>(null);
   // The latest draft, so cleanup after an awaited close sees writing entered since.
   const latestDraft = useRef(draft);
+  // The draft seeded on open; undefined when none was seeded this session (e.g. recovered from storage).
+  const seeded = useRef<{ draft: Draft } | undefined>(undefined);
 
   useLayoutEffect(() => {
     const previous = latestDraft.current;
     latestDraft.current = draft;
+    if (!draft) {
+      seeded.current = undefined;
+    }
     if (isOpen && ready && !draft && !saving) {
       if (previous) {
         // Discard or save in another tab closed the shared draft.
         setIsOpen(false);
         void onClose();
       } else {
+        seeded.current = { draft: initialDraft };
         onDraftChange(initialDraft, true);
       }
     }
@@ -45,6 +53,7 @@ export const useDraftEditor = <Draft, Input, Failure>({
 
   const close = async (discard = false) => {
     const closing = draft;
+    const untouchedDraft = seeded.current ? seeded.current.draft : initialDraft;
     setIsOpen(false);
     await onClose();
     // A draft written after the editor reopened while onClose was pending is not this close's to clear.
@@ -53,7 +62,7 @@ export const useDraftEditor = <Draft, Input, Failure>({
     if (ready && unchanged) {
       if (discard) {
         onDraftChange(undefined);
-      } else if (sameDraftValue(current, initialDraft)) {
+      } else if (sameDraftValue(current, untouchedDraft)) {
         onDraftChange(undefined, true);
       }
     }
@@ -79,7 +88,10 @@ export const useDraftEditor = <Draft, Input, Failure>({
     isOpen,
     isSaving: Boolean(saving),
     draft: draft ?? saving?.draft,
-    canResume: Boolean(draft) && !isOpen && !sameDraftValue(draft, initialDraft),
+    canResume:
+      Boolean(draft) &&
+      !isOpen &&
+      !sameDraftValue(draft, seeded.current ? seeded.current.draft : initialDraft),
     close,
     save,
     open: () => setIsOpen(true),

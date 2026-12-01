@@ -65,6 +65,28 @@ it("drops an untouched draft on close, keeps an edited one, and drops it on disc
   expect(edited.onDraftChange).toHaveBeenCalledWith(undefined);
 });
 
+it("treats the seeded draft as untouched even when initialDraft changed while open", async () => {
+  const onDraftChange = vi.fn();
+  const seed: Draft = { text: "v1" };
+  const view = renderHook(
+    (props: { initialDraft: Draft; draft?: Draft }) =>
+      useDraftEditor<Draft, string, never>({
+        ...props,
+        onDraftChange,
+        onClose: vi.fn(),
+        onSave: () => null,
+      }),
+    { initialProps: { initialDraft: seed } as { initialDraft: Draft; draft?: Draft } },
+  );
+  act(() => view.result.current.open());
+  expect(onDraftChange).toHaveBeenCalledWith(seed, true);
+
+  view.rerender({ initialDraft: { text: "v2" }, draft: { text: "v1" } });
+  await act(() => view.result.current.close());
+  expect(onDraftChange).toHaveBeenLastCalledWith(undefined, true);
+  expect(view.result.current.canResume).toBe(false);
+});
+
 it("does not clear writing entered after the editor reopened while closing", async () => {
   let finishClose!: () => void;
 
