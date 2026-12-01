@@ -686,3 +686,22 @@ export const ApplicationStage = ({ children }: { children: ReactNode }) => (
     <div className={styles.stage}>{children}</div>
   </div>
 );
+
+/** Preview-only frame that keeps synthetic story controls above and outside the product frame. */
+export const StoryControlsFrame = ({
+  label,
+  controls,
+  children,
+}: {
+  label: string;
+  controls: ReactNode;
+  children: ReactNode;
+}) => (
+  <div className={styles.storyFrame}>
+    <section aria-label="Story controls" className={styles.storyControls}>
+      <h2>Story controls: {label}</h2>
+      {controls}
+    </section>
+    <div className={styles.storyProduct}>{children}</div>
+  </div>
+);

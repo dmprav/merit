@@ -16,6 +16,7 @@ import { newIntakeApplication, type IntakeChange } from "@merit/applications/dom
 import { GrantmakingDrafts } from "@merit/grantmaking-web/drafts";
 import { ApplicationContainedPreview } from "@merit/grantmaking-web/testing";
 import { fromMinorUnits } from "@merit/money";
+import { StoryControlsFrame } from "@merit/ui/application-shell";
 import { Button } from "@merit/ui/button";
 import { Reading } from "@merit/ui/layout";
 import { PageHeader } from "@merit/ui/page-header";
@@ -140,31 +141,40 @@ const IntakeSession = ({
 
   const editor = (
     <section>
-      {intake.section ? (
-        <IntakeForm editor={intake.editor} onClose={intake.close} />
-      ) : (
-        <Button onPress={() => intake.open(section)}>Edit</Button>
-      )}
+      {intake.section ? <IntakeForm editor={intake.editor} onClose={intake.close} /> : null}
     </section>
   );
 
   return (
-    <ApplicationContainedPreview locationKey="intake-form">
-      <ReferenceWorkspace header={<PageHeader title={application.title} density="compact" />}>
-        {section === "content" ? (
-          <>
-            <ReferencePane label={label}>{editor}</ReferencePane>
-            <WorkPane label="Application details">
-              <ApplicationDetails application={application} />
+    <StoryControlsFrame
+      label="editor"
+      controls={
+        <Button
+          variant="quiet"
+          isDisabled={intake.section !== null}
+          onPress={() => intake.open(section)}
+        >
+          Reopen editor
+        </Button>
+      }
+    >
+      <ApplicationContainedPreview locationKey="intake-form">
+        <ReferenceWorkspace header={<PageHeader title={application.title} density="compact" />}>
+          {section === "content" ? (
+            <>
+              <ReferencePane label={label}>{editor}</ReferencePane>
+              <WorkPane label="Application details">
+                <ApplicationDetails application={application} />
+              </WorkPane>
+            </>
+          ) : (
+            <WorkPane as="section" label={label}>
+              <Reading prose={false}>{editor}</Reading>
             </WorkPane>
-          </>
-        ) : (
-          <WorkPane as="section" label={label}>
-            <Reading prose={false}>{editor}</Reading>
-          </WorkPane>
-        )}
-      </ReferenceWorkspace>
-    </ApplicationContainedPreview>
+          )}
+        </ReferenceWorkspace>
+      </ApplicationContainedPreview>
+    </StoryControlsFrame>
   );
 };
 

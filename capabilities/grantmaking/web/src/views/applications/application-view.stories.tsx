@@ -18,6 +18,7 @@ import {
   outdatedAiReviewFixture,
 } from "@merit/reviews-web/testing";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
+import { StoryControlsFrame } from "@merit/ui/application-shell";
 import { Button } from "@merit/ui/button";
 import { Inline } from "@merit/ui/layout";
 
@@ -204,9 +205,9 @@ export const ReadOnly: Story = { args: { readOnly: true, tab: "reviews" } };
 const ExternalReferencePreview = (props: PreviewProps) => {
   const [tab, setTab] = useState<"evidence" | "reviews">("evidence");
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100dvh", overflow: "hidden" }}>
-      <section aria-label="Story controls" style={{ padding: "var(--space-2) var(--space-4)" }}>
-        <h2>Story controls: external navigation</h2>
+    <StoryControlsFrame
+      label="external navigation"
+      controls={
         <Inline>
           <Button variant="quiet" onPress={() => setTab("evidence")}>
             Open submission externally
@@ -215,11 +216,10 @@ const ExternalReferencePreview = (props: PreviewProps) => {
             Open assessments externally
           </Button>
         </Inline>
-      </section>
-      <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-        <ApplicationPreview {...props} tab={tab} onTabChange={setTab} />
-      </div>
-    </div>
+      }
+    >
+      <ApplicationPreview {...props} tab={tab} onTabChange={setTab} />
+    </StoryControlsFrame>
   );
 };
 
