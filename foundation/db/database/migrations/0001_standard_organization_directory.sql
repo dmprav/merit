@@ -25,6 +25,27 @@ DROP POLICY operator_directory ON organizations;
 CREATE POLICY operator_directory ON organizations FOR SELECT USING
   ((SELECT merit_scope()->>'kind') = 'organization_directory' AND kind = 'standard');
 --> statement-breakpoint
+-- Inserts check the proposed row, not the hidden one. A retried id that already
+-- belongs to a demo must pass that check and then conflict, so creation can
+-- report the address as taken instead of a row-security error. Reads and updates
+-- still use merit_onboarding_ids(), which does not return that demo.
+DROP POLICY organization_access ON organizations;
+--> statement-breakpoint
+CREATE POLICY organization_access ON organizations
+  USING (
+    (id IN (SELECT merit_workspace_ids()) AND (SELECT merit_scope()->>'kind') <> 'discovery')
+    OR id IN (SELECT merit_onboarding_ids())
+  )
+  WITH CHECK (
+    (id IN (SELECT merit_workspace_ids()) AND (SELECT merit_scope()->>'kind') <> 'discovery')
+    OR id IN (SELECT merit_onboarding_ids())
+    OR (
+      (SELECT merit_scope()->>'kind') = 'provision'
+      AND id = (SELECT merit_scope()->>'organizationId')
+      AND kind = 'standard'
+    )
+  );
+--> statement-breakpoint
 CREATE FUNCTION preserve_organization_kind() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   scope_kind text := public.merit_scope()->>'kind';
@@ -39,5 +60,5 @@ BEGIN
 END $$;
 --> statement-breakpoint
 CREATE TRIGGER organizations_kind_matches_scope
-  BEFORE INSERT OR UPDATE ON organizations
+  BEFORE INSERT ON organizations
   FOR EACH ROW EXECUTE FUNCTION preserve_organization_kind();

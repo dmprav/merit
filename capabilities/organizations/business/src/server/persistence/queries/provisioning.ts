@@ -46,6 +46,10 @@ export const listOrganizations = async (db: Database) => {
         isNull(invitations.revokedAt),
       ),
     )
+    // The directory policy also requires kind = 'standard'. Repeating it here lets
+    // the planner use organizations_standard_name_idx; the policy's other branches
+    // otherwise hide that predicate.
+    .where(eq(organizations.kind, "standard"))
     .orderBy(organizations.name, organizations.id);
 
   return rows.map((row) => ({
