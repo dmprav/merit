@@ -13,13 +13,110 @@ import { assignmentScope, writeScoped } from "@merit/organizations/transactions"
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 import {
   createReviewerService,
+  createReviewerMessageActivities,
   listPendingReviewerMessageWork,
   saveApplicationReview,
 } from "@merit/reviews/server";
 import { createInlineReviewerService } from "@merit/reviews/testing";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
-import { reviewerTest as it, sam } from "./reviewer-test";
+import { assessmentContent } from "./assessment-test";
+import { reviewerTest, sam } from "./reviewer-test";
+
+const it = reviewerTest.extend("restricted", async ({ runtimeUrl, reviewerScenario }) =>
+  createInlineReviewerService({
+    database: (operation) => withDatabase(runtimeUrl, operation),
+    send: async (message) => {
+      reviewerScenario.messages.push(message);
+    },
+    reviewerUrl: () => "https://merit.test/review",
+    managerUrl: () => "https://merit.test/manage",
+  }),
+);
+
+it("links a restricted reviewer submission to the prior assessment in case order", async ({
+  database,
+  db,
+  reviewerScenario: s,
+  restricted,
+}) => {
+  const prior = randomUUID();
+  expect(
+    await saveApplicationReview(db, actor, {
+      ...s.address,
+      expectedRevision: reviewRevisionSchema.parse(1),
+      expectedApplicationVersion: materialVersionSchema.parse(1),
+      expectedCriteriaVersion: criteriaVersionSchema.parse(1),
+      change: {
+        action: "record",
+        id: prior,
+        contactId: s.contactId,
+        previousId: null,
+        requestId: null,
+        content: assessmentContent(),
+      },
+    }),
+  ).toMatchObject({ status: "ok" });
+  await s.respond("accept");
+  await s.save();
+  expect(await s.submit(restricted)).toMatchObject({ status: "ok" });
+  expect(
+    (
+      await database.client.query("SELECT previous_id, position FROM assessments WHERE id = $1", [
+        s.assignmentId,
+      ])
+    ).rows,
+  ).toEqual([{ previous_id: prior, position: 1 }]);
+});
+
+it.for(["resend", "retry_notification"] as const)(
+  "delivers and recovers a %s by another current program manager",
+  async (action, { database, db, restricted, reviewerScenario: s }) => {
+    await database.client.query(
+      "INSERT INTO memberships (organization_id, user_id, role) VALUES ('alder', 'other', 'program_manager')",
+    );
+    await database.client.query(
+      "UPDATE reviewer_messages SET created_at = now() - interval '2 minutes' WHERE id = $1",
+      [s.invitation.commandId],
+    );
+    const submission = action === "retry_notification";
+    if (submission) {
+      await s.respond("accept");
+      await s.save();
+      s.setDeliveryFailure(true);
+      await s.submit();
+    }
+    await database.client.query(
+      "DELETE FROM memberships WHERE organization_id = 'alder' AND user_id = $1",
+      [actor.userId],
+    );
+    const { revision } = (await s.read()).assignment;
+    const result = await restricted.manage(
+      { userId: "other" },
+      {
+        ...s.address,
+        assignmentId: s.assignmentId,
+        commandId: randomUUID(),
+        expectedRevision: revision,
+        action,
+        note: "",
+      },
+    );
+    expect(result).toMatchObject({
+      status: "ok",
+      value: submission ? { notification: "sent" } : { delivery: "sent" },
+    });
+    const kind = submission ? "submission" : "invitation";
+    const message = s.messages.at(-1)!;
+    expect(message.kind).toBe(kind);
+    await database.client.query("UPDATE reviewer_messages SET status = 'pending' WHERE id = $1", [
+      message.id,
+    ]);
+    expect(await listPendingReviewerMessageWork((operation) => operation(db), 100)).toEqual([
+      { kind, assignmentId: s.assignmentId, messageId: message.id, userId: "other" },
+    ]);
+  },
+);
 
 it("refuses new invitations without a qualifying workspace membership and sends no email", async ({
   db,
@@ -379,7 +476,10 @@ it.for([
   { kind: "invitation", count: 500, age: "5 minutes", expected: 1 },
 ])(
   "saves the assessment and queues $expected notices with $count $kind emails aged $age on another assignment",
-  async ({ kind, count, age, expected }, { database, reviewerScenario: s, applications }) => {
+  async (
+    { kind, count, age, expected },
+    { database, reviewerScenario: s, applications, restricted },
+  ) => {
     await database.client.query(
       "UPDATE reviewer_messages SET created_at = now() - interval '2 minutes' WHERE id = $1",
       [s.invitation.commandId],
@@ -402,7 +502,7 @@ it.for([
 
     await s.respond("accept");
     await s.save();
-    expect(await s.submit()).toMatchObject({ status: "ok" });
+    expect(await s.submit(restricted)).toMatchObject({ status: "ok" });
     expect((await s.read()).assessment?.versions).toHaveLength(1);
     expect(s.messages.filter((message) => message.kind === "submission")).toHaveLength(expected);
     expect(
@@ -486,6 +586,7 @@ it("resets a failed message only in the workspace scope of its own workspace", a
   // Another workspace's manager, and the reviewer's assignment scope, cannot reset it.
   expect(await reset({ kind: "workspace", userId: "birch-manager", slug: "birch" })).toBe(false);
   expect(await reset(assignmentScope(sam.userId, s.assignmentId))).toBe(false);
+  expect(await reset({ kind: "workspace", userId: sam.userId, slug: "alder" })).toBe(false);
   expect(await stored()).toEqual(before);
 
   expect(await reset({ kind: "workspace", userId: actor.userId, slug: "alder" })).toBe(true);
@@ -1015,6 +1116,7 @@ it("lists unfinished reviewer messages across workspaces for reconciliation, new
 it("lists a pending message only while its actor could still deliver it", async ({
   db,
   database,
+  runtimeUrl,
   reviewerScenario: s,
 }) => {
   const listed = async () =>
@@ -1032,6 +1134,32 @@ it("lists a pending message only while its actor could still deliver it", async 
   expect(await listed()).toEqual([]);
   await database.client.query("UPDATE app_users SET active = true WHERE id = $1", [actor.userId]);
   expect(await listed()).toEqual([invitationId]);
+
+  await database.client.query(
+    "UPDATE memberships SET role='member' WHERE user_id = $1 AND organization_id = 'alder'",
+    [actor.userId],
+  );
+  expect(await listed()).toEqual([]);
+  const activities = createReviewerMessageActivities({
+    database: (operation) => withDatabase(runtimeUrl, operation),
+    send: async () => {
+      throw new Error("A demoted manager cannot send the queued invitation");
+    },
+    reviewerUrl: () => "https://merit.test/review",
+    managerUrl: () => "https://merit.test/manage",
+  });
+  expect(
+    await activities.sendReviewerMessage({
+      userId: actor.userId,
+      assignmentId: s.assignmentId,
+      kind: "invitation",
+      messageId: invitationId,
+    }),
+  ).toBe("stopped");
+  await database.client.query(
+    "UPDATE memberships SET role='program_manager' WHERE user_id = $1 AND organization_id = 'alder'",
+    [actor.userId],
+  );
 
   // The acting manager must still belong to the workspace.
   await database.client.query(
@@ -1078,6 +1206,12 @@ it("lists a pending submission notice for the manager once the reviewer cannot a
   expect(await actors()).toEqual([actor.userId]);
   await database.client.query("UPDATE app_users SET active = true WHERE id = $1", [sam.userId]);
   expect(await actors()).toEqual([sam.userId]);
+
+  await database.client.query(
+    "UPDATE memberships SET role = 'member' WHERE organization_id='alder' AND user_id=$1",
+    [sam.userId],
+  );
+  expect(await actors()).toEqual([actor.userId]);
 
   // With neither the reviewer nor the manager able to act, nobody is left to deliver it.
   await database.client.query("UPDATE app_users SET active = false WHERE id IN ($1, $2)", [

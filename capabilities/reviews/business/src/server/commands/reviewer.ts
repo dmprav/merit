@@ -32,7 +32,7 @@ import {
   type ParticipationAction,
   type ReviewerStatus,
 } from "../../domain/reviewer";
-import { prepareReviewChange } from "../../domain/reviews";
+import { prepareReviewChange, type ReviewState } from "../../domain/reviews";
 import { recordReviewAuditEvent } from "../persistence/commands/audit-events";
 import {
   type LockedReviewerAssignment,
@@ -52,8 +52,8 @@ import {
 } from "../persistence/commands/reviewer";
 import {
   readReviewState,
-  readReviewCriteria,
-  readMaterialVersions,
+  readCaseReviews,
+  reviewerAssessmentPlacement,
   recordReviewChange,
 } from "../persistence/commands/reviews";
 import {
@@ -124,6 +124,7 @@ export const inviteReviewer = async (
         organizationId: access.organizationId,
         assignmentId: id,
         commandId: id,
+        managerUserId: actor.userId,
         email,
       },
       () =>
@@ -379,24 +380,17 @@ export const submitReviewerAssessment = async (
     if (!content) {
       return { status: "invalid", error: "submission_incomplete" };
     }
-    const row = await readReviewState(tx, assignment.organizationId, assignment.caseId);
-    const round = await readReviewCriteria(tx, assignment.organizationId, record.criteriaRoundId);
-    if (!row || !round) {
-      return { status: "not_found" };
-    }
-    const contactId = row.reviews.requests.find(
-      (value) => value.id === assignment.requestId,
-    )?.contactId;
-    if (!contactId) {
+    const reviews = await readCaseReviews(tx, assignment.caseId);
+    const linkedRequest = reviews.requests.find((value) => value.id === assignment.requestId);
+    if (!linkedRequest) {
       return { status: "not_found" };
     }
     const recorder = submissionRecorder(actor, user.name ?? record.reviewer);
     const recorded = await recordOwnAssessment(
       access.locked,
       record,
-      row,
-      round,
-      contactId,
+      reviews,
+      linkedRequest,
       content,
       recorder,
       draft.content.note,
@@ -494,9 +488,8 @@ const changeReviewerParticipation = async (
 const recordOwnAssessment = async (
   locked: LockedReviewerAssignment,
   record: ReviewerRecord,
-  row: NonNullable<Awaited<ReturnType<typeof readReviewState>>>,
-  round: NonNullable<Awaited<ReturnType<typeof readReviewCriteria>>>,
-  contactId: string,
+  reviews: ReviewState,
+  request: ReviewState["requests"][number],
   content: NonNullable<ReturnType<typeof reviewerSubmission>>,
   recorder: {
     userId: string;
@@ -509,8 +502,14 @@ const recordOwnAssessment = async (
   const { tx } = locked;
   const assignment = record.assignment;
   const assessmentId = assignment.assessmentId ?? assignment.id;
+  const placement = assignment.assessmentId
+    ? undefined
+    : await reviewerAssessmentPlacement(tx, assignment.id);
+  if (!assignment.assessmentId && !placement) {
+    return { status: "not_found" } as const;
+  }
   const result = prepareReviewChange(
-    row.reviews,
+    reviews,
     assignment.assessmentId
       ? {
           action: "edit",
@@ -521,19 +520,18 @@ const recordOwnAssessment = async (
       : {
           action: "record",
           id: assignment.id,
-          contactId,
+          contactId: request.contactId,
           requestId: assignment.requestId,
-          previousId:
-            row.reviews.assessments.filter((value) => value.contactId === contactId).at(-1)?.id ??
-            null,
+          previousId: placement?.previous_id ?? null,
           content,
         },
     {
-      contact: { id: contactId, name: record.reviewer, archived: false },
-      applicationVersion: row.applicationVersion,
-      availableVersions: await readMaterialVersions(tx, assignment.caseId),
-      criteriaVersion: round.criteriaVersion,
-      criteriaHistory: round.criteriaHistory,
+      contact: { id: request.contactId, name: record.reviewer, archived: false },
+      applicationVersion: request.applicationVersion,
+      availableVersions: [request.applicationVersion],
+      criteriaVersion: request.criteriaVersion,
+      criteriaHistory: [{ version: request.criteriaVersion, criteria: request.criteria }],
+      latestAssessmentId: placement?.previous_id,
       recorder,
       authorUserId: recorder.userId,
     },
@@ -545,7 +543,12 @@ const recordOwnAssessment = async (
   }
   const version =
     result.state.assessments.find((value) => value.id === assessmentId)?.versions.length ?? 1;
-  await recordReviewChange(locked, row.reviews, result.state);
+  await recordReviewChange(
+    locked,
+    reviews,
+    result.state,
+    placement && { assessmentId, position: placement.next_position },
+  );
   await recordSubmissionEvent(tx, {
     record,
     recorder,
@@ -579,6 +582,7 @@ const applyManagerAction = async (
         assignmentId: assignment.id,
         commandId: request.commandId,
         email: assignment.email,
+        managerUserId: actor.userId,
       },
       () =>
         updateReviewerAssignment(tx, assignment.id, {

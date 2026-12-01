@@ -86,6 +86,7 @@ it("grants cross-tenant reconciliation only to the worker login", async ({ login
           finish: boolean;
           running: boolean;
           messages: boolean;
+          message_actor: boolean;
           acknowledge: boolean;
           retry: boolean;
           stop_turns: boolean;
@@ -95,6 +96,7 @@ it("grants cross-tenant reconciliation only to the worker login", async ({ login
             has_function_privilege(current_user, 'merit_finish_reviewer_message(uuid, uuid, text)', 'EXECUTE') as finish,
             has_function_privilege(current_user, 'merit_assistant_conversations_needing_work(integer, text)', 'EXECUTE') as running,
             has_function_privilege(current_user, 'merit_pending_reviewer_messages(integer, uuid)', 'EXECUTE') as messages,
+            has_function_privilege(current_user, 'merit_reviewer_message_actor(uuid)', 'EXECUTE') as message_actor,
             has_function_privilege(current_user, 'merit_acknowledge_invitation_dispatch(text, text)', 'EXECUTE') as acknowledge,
             has_function_privilege(current_user, 'merit_retry_reviewer_message(uuid)', 'EXECUTE') as retry,
             has_function_privilege(current_user, 'merit_stop_workspace_assistant_turns()', 'EXECUTE') as stop_turns
@@ -107,6 +109,7 @@ it("grants cross-tenant reconciliation only to the worker login", async ({ login
     finish: false,
     running: false,
     messages: false,
+    message_actor: false,
     acknowledge: false,
     retry: true,
     stop_turns: true,
@@ -116,6 +119,7 @@ it("grants cross-tenant reconciliation only to the worker login", async ({ login
     finish: true,
     running: true,
     messages: true,
+    message_actor: true,
     acknowledge: true,
     retry: true,
     stop_turns: true,

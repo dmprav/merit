@@ -392,6 +392,7 @@ CREATE TABLE "reviewer_messages" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"delivery_token" uuid DEFAULT gen_random_uuid() NOT NULL,
 	"assignment_id" uuid NOT NULL,
+	"delivery_manager_user_id" text,
 	"kind" text NOT NULL,
 	"recipient" text NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
@@ -724,6 +725,7 @@ ALTER TABLE "review_assignments" ADD CONSTRAINT "review_assignments_case_id_asse
 ALTER TABLE "reviewer_command_receipts" ADD CONSTRAINT "reviewer_command_receipts_assignment_id_review_assignments_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."review_assignments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reviewer_draft_observations" ADD CONSTRAINT "reviewer_draft_observations_assignment_id_reviewer_drafts_assignment_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."reviewer_drafts"("assignment_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reviewer_drafts" ADD CONSTRAINT "reviewer_drafts_assignment_id_review_assignments_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."review_assignments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reviewer_messages" ADD CONSTRAINT "reviewer_messages_delivery_manager_user_id_app_users_id_fk" FOREIGN KEY ("delivery_manager_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reviewer_messages" ADD CONSTRAINT "reviewer_messages_assignment_id_review_assignments_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."review_assignments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_version_observations" ADD CONSTRAINT "assessment_version_observations_case_id_assessment_id_version_assessment_versions_case_id_assessment_id_version_fk" FOREIGN KEY ("case_id","assessment_id","version") REFERENCES "public"."assessment_versions"("case_id","assessment_id","version") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_versions" ADD CONSTRAINT "assessment_versions_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -785,6 +787,7 @@ CREATE INDEX "review_assignments_manager_idx" ON "review_assignments" USING btre
 CREATE INDEX "review_assignments_assessment_idx" ON "review_assignments" USING btree ("case_id","assessment_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_reviewer" ON "review_assignments" USING btree ("reviewer_user_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_email" ON "review_assignments" USING btree ("email");--> statement-breakpoint
+CREATE INDEX "reviewer_messages_delivery_manager" ON "reviewer_messages" USING btree ("delivery_manager_user_id","assignment_id");--> statement-breakpoint
 CREATE INDEX "reviewer_messages_assignment" ON "reviewer_messages" USING btree ("assignment_id");--> statement-breakpoint
 CREATE INDEX "assessment_versions_case_idx" ON "assessment_versions" USING btree ("organization_id","case_id");--> statement-breakpoint
 CREATE INDEX "assessment_versions_round_idx" ON "assessment_versions" USING btree ("organization_id","criteria_round_id");--> statement-breakpoint
@@ -936,7 +939,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         SELECT a.organization_id FROM public.review_assignments a
         WHERE a.id = (scope->>'assignmentId')::uuid
           AND (
-            a.manager_user_id = scope->>'userId'
+            (a.manager_user_id = scope->>'userId' AND m.role = 'program_manager')
+            OR (m.role = 'program_manager' AND EXISTS (
+              SELECT 1 FROM public.reviewer_messages msg
+              WHERE msg.assignment_id = a.id AND msg.delivery_manager_user_id = m.user_id
+            ))
             OR EXISTS (
               SELECT 1 FROM public.memberships am
               WHERE am.id = a.membership_id
@@ -1615,28 +1622,38 @@ WHEN (OLD.active AND NOT NEW.active) EXECUTE FUNCTION merit_invalidate_disabled_
 -- only while delivery could proceed: an active acting user with a membership in a workspace that
 -- is still active, and for an invitation, an assignment still invited and unexpired. Reading,
 -- sending and recording an outcome always open a new transaction scoped to the returned user.
--- An invitation is delivered for the requesting manager. A submission notice goes to that manager
--- too, and is delivered for the submitting reviewer while the reviewer is still an active member,
--- else for the manager: the notice does not depend on the reviewer's continued access.
+-- Invitations and manual retries act for the manager who queued the delivery. Initial submission
+-- notices act for the submitting reviewer while that reviewer is still active, then for the
+-- assignment's requesting manager. The recipient stays the same on every attempt.
+CREATE FUNCTION merit_reviewer_message_actor(target_message uuid) RETURNS text
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(
+    CASE WHEN m.delivery_manager_user_id IS NULL AND m.kind = 'submission'
+               AND a.access_revoked_at IS NULL THEN reviewer.user_id END,
+    manager.user_id)
+  FROM public.reviewer_messages m
+  JOIN public.review_assignments a ON a.id = m.assignment_id
+  JOIN public.organizations o ON o.id = a.organization_id
+  LEFT JOIN (
+    public.memberships reviewer JOIN public.app_users r ON r.id = reviewer.user_id AND r.active
+  ) ON reviewer.id = a.membership_id AND reviewer.organization_id = a.organization_id
+    AND reviewer.user_id = a.reviewer_user_id AND reviewer.role IN ('reviewer', 'program_manager')
+  LEFT JOIN (
+    public.memberships manager JOIN public.app_users u ON u.id = manager.user_id AND u.active
+  ) ON manager.organization_id = a.organization_id AND manager.role = 'program_manager'
+    AND manager.user_id = coalesce(m.delivery_manager_user_id, a.manager_user_id)
+  WHERE m.id = target_message AND public.merit_workspace_active(o.kind, o.demo_expires_at)
+$$;
+REVOKE ALL ON FUNCTION merit_reviewer_message_actor(uuid) FROM PUBLIC;
+--> statement-breakpoint
 CREATE FUNCTION merit_pending_reviewer_messages(batch_size integer, after_id uuid)
 RETURNS TABLE ("messageId" uuid, "assignmentId" uuid, kind text, "userId" text)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT m.id, m.assignment_id, m.kind, actor.user_id
   FROM public.reviewer_messages m
   JOIN public.review_assignments a ON a.id = m.assignment_id
-  JOIN public.organizations o ON o.id = a.organization_id
-  CROSS JOIN LATERAL (
-    SELECT CASE WHEN m.kind = 'submission' AND EXISTS (
-        SELECT 1 FROM public.app_users r
-        JOIN public.memberships rm ON rm.user_id = r.id AND rm.organization_id = a.organization_id
-        WHERE r.id = a.reviewer_user_id AND r.active)
-      THEN a.reviewer_user_id ELSE a.manager_user_id END AS user_id) actor
-  JOIN public.app_users u ON u.id = actor.user_id AND u.active
-  WHERE m.status = 'pending' AND m.id > after_id
-    AND public.merit_workspace_active(o.kind, o.demo_expires_at)
-    AND EXISTS (
-      SELECT 1 FROM public.memberships mb
-      WHERE mb.organization_id = a.organization_id AND mb.user_id = actor.user_id)
+  CROSS JOIN LATERAL public.merit_reviewer_message_actor(m.id) AS actor(user_id)
+  WHERE m.status = 'pending' AND m.id > after_id AND actor.user_id IS NOT NULL
     AND NOT EXISTS (
       SELECT 1 FROM public.reviewer_messages newer
       WHERE newer.assignment_id = m.assignment_id AND newer.kind = m.kind
@@ -1655,7 +1672,8 @@ CREATE FUNCTION merit_retry_reviewer_message(message_id uuid) RETURNS boolean
 LANGUAGE sql VOLATILE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH reset AS (
     UPDATE public.reviewer_messages m
-      SET status = 'pending', delivery_token = gen_random_uuid()
+      SET status = 'pending', delivery_token = gen_random_uuid(),
+          delivery_manager_user_id = public.merit_scope()->>'userId'
       WHERE m.id = message_id AND m.status = 'failed'
         AND (public.merit_scope()->>'kind') = 'workspace'
         AND NOT EXISTS (
@@ -1664,6 +1682,8 @@ LANGUAGE sql VOLATILE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_t
             AND (newer.created_at, newer.id) > (m.created_at, m.id))
         AND EXISTS (
           SELECT 1 FROM public.review_assignments a
+          JOIN public.memberships manager ON manager.organization_id = a.organization_id
+            AND manager.user_id = public.merit_scope()->>'userId' AND manager.role = 'program_manager'
           WHERE a.id = m.assignment_id AND a.organization_id IN (SELECT public.merit_workspace_ids())
             AND (m.kind = 'submission' OR (a.status = 'invited' AND a.expires_at > clock_timestamp())))
       RETURNING 1)
@@ -2118,3 +2138,40 @@ CREATE FUNCTION public.merit_settle_ai_provider_attempt(
   WHERE organization_id = org AND attempt_id = receipt AND outcome IS NULL;
 $$;
 REVOKE ALL ON FUNCTION public.merit_settle_ai_provider_attempt(text,uuid,text,integer,integer,text,integer,integer,integer,integer,text) FROM PUBLIC;
+
+--> statement-breakpoint
+-- The submission holds the case lock. Read the next case-wide position and previous
+-- judgment for this request's contact without exposing the content of other reviews.
+CREATE FUNCTION merit_reviewer_assessment_placement(target_assignment uuid)
+RETURNS TABLE(previous_id uuid, next_position integer)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT (SELECT p.id FROM public.assessments p
+          WHERE p.case_id = a.case_id AND p.contact_id = r.contact_id
+          ORDER BY p.position DESC LIMIT 1),
+         (SELECT coalesce(max(p.position) + 1, 0) FROM public.assessments p WHERE p.case_id = a.case_id)
+  FROM public.review_assignments a
+  JOIN public.review_requests r ON r.case_id = a.case_id AND r.id = a.request_id
+  WHERE a.id = target_assignment AND a.status = 'accepted'
+    AND a.id IN (SELECT public.merit_reviewer_assignment_ids())
+$$;
+REVOKE ALL ON FUNCTION merit_reviewer_assessment_placement(uuid) FROM PUBLIC;
+--> statement-breakpoint
+-- Under the organization-wide advisory lock, the caller needs only whether
+-- a submission may queue one email. Other reviewers' messages stay private.
+CREATE FUNCTION merit_reviewer_submission_limited(target_assignment uuid)
+RETURNS boolean
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce((
+    SELECT (
+      SELECT count(*) FILTER (WHERE m.assignment_id = a.id AND m.created_at > statement_timestamp() - interval '1 minute') > 0
+          OR count(*) FILTER (WHERE m.created_at > statement_timestamp() - interval '1 hour') >= 100
+          OR count(*) >= 500
+      FROM public.reviewer_messages m
+      JOIN public.review_assignments other ON other.id = m.assignment_id
+      WHERE other.organization_id = a.organization_id AND m.kind = 'submission'
+        AND m.created_at > statement_timestamp() - interval '24 hours'
+    ) FROM public.review_assignments a
+    WHERE a.id = target_assignment AND a.id IN (SELECT public.merit_reviewer_assignment_ids())
+  ), true)
+$$;
+REVOKE ALL ON FUNCTION merit_reviewer_submission_limited(uuid) FROM PUBLIC;

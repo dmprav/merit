@@ -9,3 +9,4 @@ GRANT EXECUTE ON FUNCTION public.merit_acknowledge_invitation_dispatch(text, tex
 GRANT EXECUTE ON FUNCTION public.merit_pending_ai_review_runs(text, uuid, int) TO :"worker_role";
 GRANT EXECUTE ON FUNCTION public.merit_ai_review_run_address(text, uuid) TO :"worker_role";
 GRANT EXECUTE ON FUNCTION public.merit_settle_ai_provider_attempt(text, uuid, text, integer, integer, text, integer, integer, integer, integer, text) TO :"worker_role";
+GRANT EXECUTE ON FUNCTION public.merit_reviewer_message_actor(uuid) TO :"worker_role";
