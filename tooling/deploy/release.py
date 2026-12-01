@@ -85,7 +85,8 @@ def app_origin(env_text, environ=None):
     """
     environment = os.environ if environ is None else environ
     origin = None
-    for raw in env_text.splitlines():
+    # Docker decodes an env file as UTF-8 with a BOM stripped. The mark is not whitespace.
+    for raw in env_text.lstrip("\ufeff").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -121,20 +122,40 @@ def public_endpoint(origin):
         or parts.path not in ("", "/")
     ):
         raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
-    name = host.lower()
+    name = nginx_host(host)
+    if port in (None, 443):
+        return name, name
+    return name, f"{name}:{port}"
+
+
+def nginx_host(host):
+    """Return the nginx server name for a parsed hostname.
+
+    The application normalizes a name to ASCII. An IPv6 literal keeps its brackets
+    because that is the Host header form.
+    """
+    try:
+        address = ipaddress.IPv6Address(host)
+    except ValueError:
+        address = None
+    if address is not None:
+        return f"[{address.compressed}]"
+    try:
+        name = host.encode("idna").decode("ascii")
+    except UnicodeError as error:
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.") from error
     # nginx stores the server name in a 512-byte hash bucket, which fits a DNS name.
     if len(name) > 253 or not re.fullmatch(
         r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*",
         name,
     ):
         raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
-    if port in (None, 443):
-        return name, name
-    return name, f"{name}:{port}"
+    return name
 
 
 def nginx_token(value, port_allowed):
-    pattern = r"[a-z0-9.-]+(?::[0-9]{1,5})?" if port_allowed else r"[a-z0-9.-]+"
+    name = r"(?:[a-z0-9.-]+|\[[0-9a-f:]+\])"
+    pattern = rf"{name}(?::[0-9]{{1,5}})?" if port_allowed else name
     if not re.fullmatch(pattern, value):
         raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
     return value
@@ -142,7 +163,11 @@ def nginx_token(value, port_allowed):
 
 def accepted_hosts(public_host):
     """Match the public host, and its explicit HTTPS port when that port is the default."""
-    names = [public_host] if ":" in public_host else [public_host, f"{public_host}:443"]
+    if public_host.startswith("["):
+        explicit_port = not public_host.endswith("]")
+    else:
+        explicit_port = ":" in public_host
+    names = [public_host] if explicit_port else [public_host, f"{public_host}:443"]
     entries = "\n".join(f"        {name} 1;" for name in names)
     return "map $http_host $merit_public_host {\n        default 0;\n" f"{entries}\n" "    }"
 

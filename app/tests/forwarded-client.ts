@@ -139,6 +139,26 @@ assert.deepEqual(await evaluate('release.public_endpoint("https://merit.example:
   "merit.example",
   "merit.example:8443",
 ]);
+assert.deepEqual(await evaluate('release.public_endpoint("https://bücher.example")'), [
+  "xn--bcher-kva.example",
+  "xn--bcher-kva.example",
+]);
+assert.deepEqual(await evaluate('release.public_endpoint("https://[2001:db8::1]")'), [
+  "[2001:db8::1]",
+  "[2001:db8::1]",
+]);
+assert.deepEqual(await evaluate('release.public_endpoint("https://[2001:db8::1]:8443")'), [
+  "[2001:db8::1]",
+  "[2001:db8::1]:8443",
+]);
+assert.match(
+  String(
+    await evaluate(
+      'release.render_nginx(open("tooling/deploy/nginx.conf").read(), "blue", "echo:8080", None, "[2001:db8::1]", "[2001:db8::1]")',
+    ),
+  ),
+  /\[2001:db8::1\]:443 1;/,
+);
 assert.equal(
   await evaluate(
     `release.app_origin(${JSON.stringify('# ignored\nAPP_ORIGIN="https://merit.example"\nAPP_ORIGIN=https://other.example\n')})`,
@@ -158,6 +178,10 @@ assert.equal(
   "https://env.example",
 );
 await rejects('release.app_origin("APP_ORIGIN\\n", {})', /APP_ORIGIN/);
+assert.equal(
+  await evaluate('release.app_origin("\\ufeffAPP_ORIGIN=https://merit.example\\n")'),
+  "https://merit.example",
+);
 await rejects('release.public_endpoint("http://merit.example")', /APP_ORIGIN/);
 await rejects('release.public_endpoint("https://merit.example/app")', /APP_ORIGIN/);
 await rejects('release.public_endpoint("https://user:pass@merit.example")', /APP_ORIGIN/);
@@ -205,6 +229,7 @@ const nginxConfigTest = async (host: string) => {
 };
 
 await nginxConfigTest("merit.example");
+await nginxConfigTest("[2001:db8::1]");
 await nginxConfigTest(longest);
 
 const name = `merit-forward-${randomBytes(3).toString("hex")}`;
