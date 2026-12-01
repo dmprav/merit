@@ -1,9 +1,9 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
-import type { Transaction } from "@merit/db";
+import type { Database, Transaction } from "@merit/db";
 
 import type { ApplicationPdf, PdfSample } from "../../../domain/pdf";
-import { applicationPdfs } from "../schema";
+import { applicationPdfs, pendingFileDeletions } from "../schema";
 
 type StagedPdfScope = {
   organizationId: string;
@@ -55,6 +55,19 @@ export const findStagedSamplePdf = async (
 
 export const insertApplicationPdf = (tx: Transaction, row: typeof applicationPdfs.$inferInsert) =>
   tx.insert(applicationPdfs).values(row);
+
+/** The next object keys recorded for deletion. Cleanup removes the object, then the row. */
+export const nextQueuedFileDeletions = async (db: Database) =>
+  (
+    await db.execute<{ object_key: string }>(
+      sql`select ${pendingFileDeletions.objectKey} from ${pendingFileDeletions} order by ${pendingFileDeletions.enqueuedAt}, ${pendingFileDeletions.objectKey} limit 100`,
+    )
+  ).rows;
+
+export const forgetQueuedFileDeletion = (db: Database, objectKey: string) =>
+  db.execute(
+    sql`delete from ${pendingFileDeletions} where ${pendingFileDeletions.objectKey} = ${objectKey}`,
+  );
 
 /** Removes one unattached file staged by the current actor. The trigger records any object key. */
 export const discardOwnedStagedPdf = async (tx: Transaction, id: string) => {

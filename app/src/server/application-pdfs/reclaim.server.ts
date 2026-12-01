@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 
+import { forgetQueuedFileDeletion, nextQueuedFileDeletions } from "@merit/applications/server";
 import type { Database } from "@merit/db";
 import { orphanedFileKeys } from "@merit/storage";
 
@@ -11,17 +12,13 @@ type Objects = {
 /** Deletes objects queued by attachment removal, then objects older than a day that no row references. */
 export const reclaimApplicationFiles = async (db: Database, objects: Objects, now = new Date()) => {
   for (;;) {
-    const pending = await db.execute<{ object_key: string }>(
-      sql`select object_key from pending_file_deletions order by enqueued_at, object_key limit 100`,
-    );
-    if (pending.rows.length === 0) {
+    const pending = await nextQueuedFileDeletions(db);
+    if (pending.length === 0) {
       break;
     }
-    for (const row of pending.rows) {
+    for (const row of pending) {
       await objects.delete(row.object_key);
-      await db.execute(
-        sql`delete from pending_file_deletions where object_key = ${row.object_key}`,
-      );
+      await forgetQueuedFileDeletion(db, row.object_key);
     }
   }
 

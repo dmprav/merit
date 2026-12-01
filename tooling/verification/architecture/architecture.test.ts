@@ -1616,6 +1616,25 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     );
   });
 
+  test("file reclamation reads queued application deletions through the assembly", async () => {
+    await check({
+      ...extractedCapabilityFiles,
+      "app/src/server/application-pdfs/reclaim.server.ts":
+        'export { value } from "@merit/applications/server";',
+    });
+  });
+
+  test("other application server files cannot import the application assembly", async () => {
+    await check(
+      {
+        ...extractedCapabilityFiles,
+        "app/src/server/application-pdfs/http.server.ts":
+          'export { value } from "@merit/applications/server";',
+      },
+      crossCapabilityMessage,
+    );
+  });
+
   test("extracted capabilities compose downstream reads and injected lifecycle contracts", async () => {
     await check({
       ...extractedCapabilityFiles,

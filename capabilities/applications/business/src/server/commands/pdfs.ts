@@ -17,9 +17,17 @@ import {
   countStagedApplicationPdfs,
   discardOwnedStagedPdf,
   findStagedSamplePdf,
+  forgetQueuedFileDeletion as forgetQueuedDeletion,
   insertApplicationPdf,
+  nextQueuedFileDeletions as readQueuedFileDeletions,
 } from "../persistence/commands/pdfs";
 import { findCasePdfReference } from "../persistence/projections";
+
+/** Object keys recorded for deletion. Cleanup removes the object, then the row. */
+export const nextQueuedFileDeletions = (db: Database) => readQueuedFileDeletions(db);
+
+export const forgetQueuedFileDeletion = (db: Database, objectKey: string) =>
+  forgetQueuedDeletion(db, objectKey);
 
 type Target = { workspaceSlug: string } & ({ applicationId: string } | { roundId: string });
 
