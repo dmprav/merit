@@ -405,10 +405,14 @@ then includes `Reporting-Endpoints: merit-csp="…"` and `report-to merit-csp`.
 Reports can include page URLs. Leave the variable unset to keep violations in
 the browser developer tools only.
 
-An inline PDF uses its own enforced policy: no default source, scripts,
-connections, or form submissions, and framing only by the app. A downloaded PDF
-disallows framing. Uploads are rejected when qpdf finds JavaScript, automatic
-actions, launches, form submissions, rich media, embedded files, or XFA.
+An inline PDF response sends its own Content Security Policy: no default
+source, scripts, connections, or form submissions, and framing only by the app.
+A downloaded PDF response disallows framing. Chromium's built-in viewer does
+not apply those script, connection, and form directives to PDF content. Upload
+inspection is what keeps active content out. qpdf rejects JavaScript, including
+a 3D instantiation script, automatic actions, launches, form submissions, rich
+media, embedded files (including a file specification outside the EmbeddedFiles
+name tree), and XFA.
 
 When the public origin uses HTTPS, the application sends one year of HSTS.
 Configure the TLS ingress to serve HSTS on all HTTPS responses, including

@@ -17,13 +17,17 @@ const pageReportBytes = 2 * 1024 * 1024;
 const structureReportBytes = 8 * 1024 * 1024;
 
 // Names that make a viewer run code, navigate on open, submit, launch, or carry another file.
+// /EF is the embedded stream on a file specification, including a page file attachment
+// that never appears in the EmbeddedFiles name tree. /OnInstantiate is a 3D stream's script.
 const activePdfNames = new Set([
   "/AA",
+  "/EF",
   "/EmbeddedFiles",
   "/ImportData",
   "/JS",
   "/JavaScript",
   "/Launch",
+  "/OnInstantiate",
   "/OpenAction",
   "/RichMedia",
   "/SubmitForm",

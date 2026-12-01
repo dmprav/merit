@@ -100,8 +100,9 @@ questions and response text. Sections can be completed in any order; one section
 can contain the complete submission. Budget details can be included in the text.
 The browser also accepts up to five submitted PDFs per material version, up to
 25 MB each. Choose static, unencrypted PDFs with at least one page and readable
-page dimensions throughout. JavaScript, automatic actions, launches, form
-submissions, rich media, embedded files, and XFA are rejected. A manager can
+page dimensions throughout. JavaScript, including a 3D instantiation script,
+automatic actions, launches, form submissions, rich media, embedded files, file
+attachments, and XFA are rejected. A manager can
 attach them during creation or while editing a submission. If the page report
 exceeds 2 MiB, or the structure report exceeds 8 MiB, export a simpler copy and
 attach it again. The public demo offers a sample proposal, budget, and revised budget.

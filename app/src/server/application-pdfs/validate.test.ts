@@ -24,3 +24,22 @@ it("rejects JavaScript hidden inside an object stream", async () => {
   expect(text).not.toContain("/OpenAction");
   expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
 });
+
+it("rejects a file attachment outside the EmbeddedFiles name tree", async () => {
+  const bytes = await readFile(new URL("./fixtures/file-attachment.pdf", import.meta.url));
+  const text = bytes.toString("latin1");
+  expect(text).toContain("/EF");
+  expect(text).not.toContain("/EmbeddedFiles");
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+});
+
+it("rejects a 3D instantiation script", async () => {
+  const bytes = await readFile(new URL("./fixtures/on-instantiate.pdf", import.meta.url));
+  const text = bytes.toString("latin1");
+  expect(text).toContain("/OnInstantiate");
+  expect(text).not.toContain("/JavaScript");
+  expect(text).not.toContain("/JS");
+  expect(text).not.toContain("/AA");
+  expect(text).not.toContain("/OpenAction");
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+});
