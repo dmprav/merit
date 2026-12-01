@@ -59,6 +59,20 @@ const apply = (state: ReviewState, change: ReviewChange) => {
   return result.state;
 };
 
+it("validates the reviewer submission against the predecessor metadata for its contact", () => {
+  const scoped = { ...context, latestAssessmentId: originalId, authorUserId: "sam" };
+  expect(prepareReviewChange(emptyReviews(), record, scoped)).toEqual({
+    ok: false,
+    error: "follow_up_required",
+  });
+  expect(
+    prepareReviewChange(emptyReviews(), { ...record, previousId: originalId }, scoped),
+  ).toMatchObject({
+    ok: true,
+    state: { assessments: [{ previousId: originalId, authorUserId: "sam" }] },
+  });
+});
+
 const recordedBy = (authorUserId: string) => {
   const result = prepareReviewChange(emptyReviews(), record, { ...context, authorUserId });
 

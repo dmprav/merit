@@ -11,6 +11,10 @@ import { subjectQuery, pending } from "../team";
 export const readSubject = async (tx: Transaction, organizationId: string, actor: string) =>
   (await subjectQuery(tx, organizationId, actor).for("share", { of: [memberships, appUsers] }))[0];
 
+/** Invitation acceptance has no membership update policy, so it cannot lock the issuer. */
+export const readIssuer = async (tx: Transaction, organizationId: string, actor: string) =>
+  (await subjectQuery(tx, organizationId, actor))[0];
+
 export const lockWorkspace = async (tx: Transaction, slug: string) => {
   const [organization] = await tx
     .select()

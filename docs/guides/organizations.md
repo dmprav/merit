@@ -105,7 +105,7 @@ Use the same Clerk application as the deployed site, then configure:
 | `MERIT_OPERATOR_USER_IDS` | Comma-separated stable Clerk user IDs authorized to use the operator app. Empty means no operators. |
 | `APP_ORIGIN`              | Canonical HTTPS origin used in production invitation links.                                         |
 | `EMAIL_FROM`              | Bare sender email address on your verified Resend domain.                                           |
-| `RESEND_API_KEY`          | Resend sending credential, supplied to the worker through the runtime env file.                     |
+| `RESEND_API_KEY`          | Resend sending credential, supplied to the worker through its runtime env file.                     |
 | `MAILPIT_URL`             | Local HTTP inbox URL; only used by the development server. Ignored in production builds.            |
 
 Create/sign in to the intended Clerk account first and copy its ID from Clerk.

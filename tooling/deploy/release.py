@@ -28,7 +28,6 @@ ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Each process receives only names it reads. A name absent from both stays out of both.
 SHARED_ENV = frozenset({
     "APP_ORIGIN",
-    "DATABASE_URL",
     "INVITATION_TOKEN_KEY",
     "MERIT_AI_MODEL",
     "MERIT_POSTHOG_TRACING",
@@ -52,6 +51,7 @@ SHARED_ENV = frozenset({
     "VITE_POSTHOG_KEY",
 })
 WEB_ENV = SHARED_ENV | frozenset({
+    "DATABASE_URL",
     "CLERK_ISSUER",
     "CLERK_PUBLISHABLE_KEY",
     "CLERK_SECRET_KEY",
@@ -70,6 +70,7 @@ WORKER_ENV = SHARED_ENV | frozenset({
     "MERIT_LOCAL_WORKER",
     "MERIT_RECONCILE_INTERVAL_SECONDS",
     "RESEND_API_KEY",
+    "WORKER_DATABASE_URL",
 })
 ROLE_ENV = {"web": WEB_ENV, "worker": WORKER_ENV}
 
@@ -249,9 +250,52 @@ class DrainTimeout(RuntimeError):
     """Traffic switched successfully but the previous workers have not exited."""
 
 
-def render_nginx(template, slot, upstream, peer, drain_seconds=30):
+def public_endpoint(image, env_file):
+    """Read the public authority with the candidate image and its actual Docker env."""
+    probe = """
+        import { readAppOrigin } from './src/server/runtime-config.server.ts';
+        const url = new URL(readAppOrigin());
+        if (url.protocol !== 'https:') throw new Error('APP_ORIGIN must use HTTPS.');
+        console.log(JSON.stringify([url.hostname, url.host]));
+    """
+    hostname, host = json.loads(docker(
+        "run", "--rm", "--network", "none", "--env-file", str(env_file),
+        "--entrypoint", "node", image, "--import", "tsx", "--input-type=module", "-e", probe,
+    ))
+    # nginx removes the DNS root dot when selecting a virtual server; the HTTP
+    # authority forwarded to the application must retain it.
+    name = hostname.removesuffix(".")
+    if not name.startswith("["):
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        if len(name) > 253 or not re.fullmatch(rf"{label}(?:\.{label})*", name):
+            raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return name, host
+
+
+def nginx_token(value, port_allowed):
+    name = r"(?:[a-z0-9.-]+|\[[0-9a-f:]+\])"
+    pattern = rf"{name}(?::[0-9]{{1,5}})?" if port_allowed else name
+    if not re.fullmatch(pattern, value):
+        raise ValueError("APP_ORIGIN must be the public HTTPS origin.")
+    return value
+
+
+def accepted_hosts(public_host):
+    """Match the public host, and its explicit HTTPS port when that port is the default."""
+    if public_host.startswith("["):
+        explicit_port = not public_host.endswith("]")
+    else:
+        explicit_port = ":" in public_host
+    names = [public_host] if explicit_port else [public_host, f"{public_host}:443"]
+    entries = "\n".join(f"        {name} 1;" for name in names)
+    return "map $http_host $merit_public_host {\n        default 0;\n" f"{entries}\n" "    }"
+
+
+def render_nginx(template, slot, upstream, peer, server_name, public_host, drain_seconds=30):
     if slot not in (*SLOTS, "empty"):
         raise ValueError("Unrecognized nginx slot")
+    server_name = nginx_token(server_name, port_allowed=False)
+    public_host = nginx_token(public_host, port_allowed=True)
     proxy = "return 503;" if slot == "empty" else (
         f"set $backend {upstream};\n            proxy_pass http://$backend;"
     )
@@ -278,8 +322,23 @@ def render_nginx(template, slot, upstream, peer, drain_seconds=30):
         .replace("@drain_seconds@", str(drain_seconds))
         .replace("@forwarded_peer@", forwarded)
         .replace("@real_ip@", real_ip)
+        .replace("@server_name@", server_name)
+        .replace("@public_host@", public_host)
+        .replace("@accepted_hosts@", accepted_hosts(public_host))
     )
-    if any(token in rendered for token in ("@slot@", "@proxy@", "@forwarded_peer@", "@real_ip@")):
+    if any(
+        token in rendered
+        for token in (
+            "@slot@",
+            "@proxy@",
+            "@forwarded_peer@",
+            "@real_ip@",
+            "@server_name@",
+            "@public_host@",
+            "@accepted_hosts@",
+            "@drain_seconds@",
+        )
+    ):
         raise RuntimeError("nginx template placeholder was not filled")
     return rendered
 
@@ -288,7 +347,19 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
 
 
-def deploy(image, env_file):
+def validate_env_file(path, forbidden_key):
+    # Docker accepts both NAME=value and a bare NAME imported from the invoking environment.
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("export "):
+            stripped = stripped[7:].lstrip()
+        if stripped.partition("=")[0] == forbidden_key:
+            raise ValueError(f"{path} must not contain {forbidden_key}")
+
+
+def deploy(image, web_env_file, worker_env_file):
+    validate_env_file(web_env_file, "WORKER_DATABASE_URL")
+    validate_env_file(worker_env_file, "DATABASE_URL")
     name = os.getenv("MERIT_DEPLOY_NAME", "merit")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,48}", name):
         raise ValueError("MERIT_DEPLOY_NAME must be a short lowercase Docker name")
@@ -313,13 +384,19 @@ def deploy(image, env_file):
         os.getenv("MERIT_DEPLOY_TRUST_FORWARDED_IP", ""),
         os.getenv("MERIT_DEPLOY_FORWARDED_PEER", ""),
     )
-    env_file = env_file.resolve()
-    if not (1 <= port <= 65535 and timeout > 0 and drain_seconds > 0 and env_file.is_file()):
-        raise ValueError("Check the loopback port, readiness and drain timeouts, and runtime env file")
-    env_text = env_file.read_text()
+    web_env_file = web_env_file.resolve()
+    worker_env_file = worker_env_file.resolve()
+    if not (
+        1 <= port <= 65535
+        and timeout > 0
+        and drain_seconds > 0
+        and web_env_file.is_file()
+        and worker_env_file.is_file()
+    ):
+        raise ValueError("Check the loopback port, readiness and drain timeouts, and runtime env files")
     projected = {}
-    for role in ("web", "worker"):
-        body, dropped = project_env(env_text, role)
+    for role, source in (("web", web_env_file), ("worker", worker_env_file)):
+        body, dropped = project_env(source.read_text(encoding="utf-8-sig"), role)
         if dropped:
             print(f"Leaving {role} without: {', '.join(dropped)}", file=sys.stderr, flush=True)
         projected[role] = body
@@ -349,7 +426,17 @@ def deploy(image, env_file):
                 docker("rm", container)
 
     def write_config(path, slot):
-        path.write_text(render_nginx(template, slot, f"{name}-{slot}-web:3000", peer, drain_seconds))
+        path.write_text(
+            render_nginx(
+                template,
+                slot,
+                f"{name}-{slot}-web:3000",
+                peer,
+                server_name,
+                public_host,
+                drain_seconds,
+            )
+        )
 
     def live_slot():
         deadline = time.monotonic() + timeout
@@ -364,7 +451,18 @@ def deploy(image, env_file):
     def verify_serving(slot):
         if slot == "empty":
             return
-        docker("exec", proxy, "wget", "-qO", "/dev/null", "-T", "3", "http://127.0.0.1:8080/_ready")
+        docker(
+            "exec",
+            proxy,
+            "wget",
+            "-qO",
+            "/dev/null",
+            "-T",
+            "3",
+            "--header",
+            f"Host: {public_host}",
+            "http://127.0.0.1:8080/_ready",
+        )
         for role in ("web", "worker"):
             container = f"{name}-{slot}-{role}"
             status = inspect(container)["State"]
@@ -452,57 +550,6 @@ def deploy(image, env_file):
         # Resolve the tag once so both processes use identical bytes.
         image_id = resolve_image(image)
         nginx_id = resolve_image(NGINX, pull=True)
-        config.mkdir(exist_ok=True)
-        client.mkdir(exist_ok=True)
-        active_config = config / "nginx.conf"
-        confirmed = config / "confirmed.conf"
-        staged = config / "next.conf"
-        if not confirmed.exists():
-            write_config(staged, "empty")
-            staged.replace(confirmed)
-
-        def restore_confirmed():
-            staged.write_bytes(confirmed.read_bytes())
-            staged.replace(active_config)
-
-        def confirm_active():
-            staged.write_bytes(active_config.read_bytes())
-            staged.replace(confirmed)
-
-        # A crash during the switch can leave a live but unverified generation.
-        # Keep the previous pair until both the public route and new worker pass.
-        interrupted = not active_config.is_file() or active_config.read_bytes() != confirmed.read_bytes()
-        if interrupted:
-            restore_confirmed()
-        active = confirmed.read_text().splitlines()[0].removeprefix("# slot ")
-        if active not in (*SLOTS, "empty"):
-            raise RuntimeError("Unrecognized active nginx configuration")
-        candidate = "green" if active == "blue" else "blue"
-        info = inspect(proxy)
-        if not info:
-            docker("run", "-d", "--name", proxy, *labels, "--restart", "unless-stopped",
-                   "--network", network, "--ip", proxy_ip, "-p", f"127.0.0.1:{port}:8080",
-                   "-v", f"{config}:{CONFIG}:ro", "-v", f"{client}:/srv/merit:ro",
-                   *container_hardening(proxy_memory, pids, proxy_tmp),
-                   "--entrypoint", "nginx",
-                   NGINX, "-c", f"{CONFIG}/nginx.conf", "-g", "daemon off;")
-        else:
-            endpoint = info["NetworkSettings"]["Networks"].get(network, {})
-            if (endpoint.get("IPAMConfig") or {}).get("IPv4Address") != proxy_ip:
-                raise ValueError("Existing proxy uses a different network or static address")
-            binding = info["HostConfig"]["PortBindings"].get("8080/tcp")
-            if binding != [{"HostIp": "127.0.0.1", "HostPort": str(port)}]:
-                raise ValueError("Existing proxy uses a different loopback port")
-            problems = proxy_problems(info, nginx_id, proxy_memory, pids, proxy_tmp)
-            if problems:
-                raise ValueError(
-                    "Existing proxy does not match this release ("
-                    + ", ".join(problems)
-                    + "). Remove it and rerun"
-                )
-            if not info["State"]["Running"]:
-                docker("start", proxy)
-        web, worker = (f"{name}-{candidate}-{role}" for role in ("web", "worker"))
         role_env = {}
         for role in ("web", "worker"):
             path = state / f"{role}.env"
@@ -515,6 +562,59 @@ def deploy(image, env_file):
                 path.unlink(missing_ok=True)
 
         try:
+            # The origin probe uses the projected web file, so a leading export is already gone.
+            server_name, public_host = public_endpoint(image_id, role_env["web"])
+            config.mkdir(exist_ok=True)
+            client.mkdir(exist_ok=True)
+            active_config = config / "nginx.conf"
+            confirmed = config / "confirmed.conf"
+            staged = config / "next.conf"
+            if not confirmed.exists():
+                write_config(staged, "empty")
+                staged.replace(confirmed)
+
+            def restore_confirmed():
+                staged.write_bytes(confirmed.read_bytes())
+                staged.replace(active_config)
+
+            def confirm_active():
+                staged.write_bytes(active_config.read_bytes())
+                staged.replace(confirmed)
+
+            # A crash during the switch can leave a live but unverified generation.
+            # Keep the previous pair until both the public route and new worker pass.
+            interrupted = not active_config.is_file() or active_config.read_bytes() != confirmed.read_bytes()
+            if interrupted:
+                restore_confirmed()
+            active = confirmed.read_text().splitlines()[0].removeprefix("# slot ")
+            if active not in (*SLOTS, "empty"):
+                raise RuntimeError("Unrecognized active nginx configuration")
+            candidate = "green" if active == "blue" else "blue"
+            info = inspect(proxy)
+            if not info:
+                docker("run", "-d", "--name", proxy, *labels, "--restart", "unless-stopped",
+                       "--network", network, "--ip", proxy_ip, "-p", f"127.0.0.1:{port}:8080",
+                       "-v", f"{config}:{CONFIG}:ro", "-v", f"{client}:/srv/merit:ro",
+                       *container_hardening(proxy_memory, pids, proxy_tmp),
+                       "--entrypoint", "nginx",
+                       NGINX, "-c", f"{CONFIG}/nginx.conf", "-g", "daemon off;")
+            else:
+                endpoint = info["NetworkSettings"]["Networks"].get(network, {})
+                if (endpoint.get("IPAMConfig") or {}).get("IPv4Address") != proxy_ip:
+                    raise ValueError("Existing proxy uses a different network or static address")
+                binding = info["HostConfig"]["PortBindings"].get("8080/tcp")
+                if binding != [{"HostIp": "127.0.0.1", "HostPort": str(port)}]:
+                    raise ValueError("Existing proxy uses a different loopback port")
+                problems = proxy_problems(info, nginx_id, proxy_memory, pids, proxy_tmp)
+                if problems:
+                    raise ValueError(
+                        "Existing proxy does not match this release ("
+                        + ", ".join(problems)
+                        + "). Remove it and rerun"
+                    )
+                if not info["State"]["Running"]:
+                    docker("start", proxy)
+            web, worker = (f"{name}-{candidate}-{role}" for role in ("web", "worker"))
             if live_slot() != active or inspect(web) or inspect(worker):
                 # Reconcile a previous interrupted invocation before reusing a slot
                 # that a surviving nginx worker could still be serving.
@@ -568,9 +668,10 @@ def deploy(image, env_file):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", help="locally built or pulled release image")
-    parser.add_argument("env_file", type=Path, help="Docker-format runtime environment")
+    parser.add_argument("web_env_file", type=Path, help="Docker-format web environment")
+    parser.add_argument("worker_env_file", type=Path, help="Docker-format worker environment")
     args = parser.parse_args()
     try:
-        deploy(args.image, args.env_file)
+        deploy(args.image, args.web_env_file, args.worker_env_file)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

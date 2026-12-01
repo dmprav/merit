@@ -27,7 +27,7 @@ const workspace = async (tx: Transaction, slug: string, actor: string) => {
 
 export const checkTeamIssuer = async (tx: Transaction, invitation: Invitation) => {
   const issuer =
-    (await persistence.readSubject(tx, invitation.organizationId, invitation.invitedBy)) ??
+    (await persistence.readIssuer(tx, invitation.organizationId, invitation.invitedBy)) ??
     fail("forbidden");
   if (!permits(issuer, "manage_invitation", invitation)) {
     fail("forbidden");

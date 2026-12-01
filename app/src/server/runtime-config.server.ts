@@ -61,11 +61,24 @@ export const readCspReportUri = (env: Environment = processEnvironment) => {
 export const readDatabaseUrl = (env: Environment = processEnvironment) => {
   const url =
     env.DATABASE_URL ??
-    (localDefaults(env) ? "postgres://merit_runtime:merit@127.0.0.1:55432/merit" : "");
+    (localDefaults(env) ? "postgres://merit_web:merit@127.0.0.1:55432/merit" : "");
   if (!url.trim()) {
     throw new Error("DATABASE_URL is required.");
   }
   return url;
+};
+
+/** Only the default local Compose database has a known worker credential. */
+export const readWorkerDatabaseUrl = (env: Environment, local: boolean) => {
+  const worker =
+    env.WORKER_DATABASE_URL ??
+    (local && env.DATABASE_URL === undefined
+      ? "postgres://merit_worker:merit@127.0.0.1:55432/merit"
+      : "");
+  if (!worker.trim()) {
+    throw new Error("WORKER_DATABASE_URL is required.");
+  }
+  return worker.trim();
 };
 
 export const readInvitationKey = (env: Environment = processEnvironment) =>

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 
 import { migrate as migrateDatabase } from "@merit/db/migrate";
-import { grantRuntimePrivileges } from "@merit/db/runtime-grants";
+import { grantRuntimePrivileges, grantWorkerPrivileges } from "@merit/db/runtime-grants";
 
 import { loadRepoEnvLocal } from "../env.ts";
 
@@ -26,16 +26,20 @@ export const createTestDatabase = async () => {
   url.pathname = `/${name}`;
   const client = new Client({ connectionString: url.href, connectionTimeoutMillis: 5000 });
 
-  const role = name + "_runtime";
-  let runtimeCreationStarted = false;
+  const roles = new Set<string>();
 
   const migrate = () => migrateDatabase(client);
 
-  const createRuntimeConnection = async () => {
+  const createRuntimeConnection = async (processRole: "web" | "worker" | "runtime" = "runtime") => {
+    const role = name + "_" + processRole;
     const password = randomUUID();
-    runtimeCreationStarted = true;
+    roles.add(role);
     await client.query(`CREATE ROLE "${role}" LOGIN NOBYPASSRLS PASSWORD '${password}'`);
     await grantRuntimePrivileges(client, role);
+    // Single-process integration tests exercise both sets of activities under one runtime.
+    if (processRole !== "web") {
+      await grantWorkerPrivileges(client, role);
+    }
     const runtime = new URL(url);
     runtime.username = role;
     runtime.password = password;
@@ -49,7 +53,7 @@ export const createTestDatabase = async () => {
       // back by now; drop the role even when its creation was never acknowledged. Skip it when
       // creation never started, because DROP ROLE needs CREATEROLE even when the role is absent.
       await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
-      if (runtimeCreationStarted) {
+      for (const role of roles) {
         await admin.query(`DROP ROLE IF EXISTS "${role}"`);
       }
     } finally {
