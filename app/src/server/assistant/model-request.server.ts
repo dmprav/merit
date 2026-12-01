@@ -41,5 +41,5 @@ export const watchModelRequest = (
   } else {
     signal.addEventListener("abort", close, { once: true });
   }
-  return { signal, close };
+  return { signal, authority: controller.signal, close };
 };

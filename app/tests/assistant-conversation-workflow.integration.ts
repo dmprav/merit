@@ -763,6 +763,37 @@ it(
 );
 
 it(
+  "resumes an authorized turn when worker shutdown aborts the provider request",
+  { timeout: 60_000 },
+  async ({ scenario: s, database }) => {
+    const requests: AbortSignal[] = [];
+    s.fetchModel.mockImplementationOnce(held(requests)).mockResolvedValue(answer("Resumed."));
+    const id = await s.create();
+    await s.begin(id, "Think.");
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+
+    await s.restartWorker(async () => {
+      expect(requests[0]?.aborted).toBe(true);
+      expect((await s.open(id)).status).toBe("running");
+    });
+
+    const done = await s.settled(id);
+    expect(done.status).toBe("completed");
+    expect(done.messages.at(-1)?.text).toBe("Resumed.");
+    expect(s.fetchModel).toHaveBeenCalledTimes(2);
+    const { rows } = await database.client.query(
+      "select turn_number, outcome from ai_provider_attempts where conversation_id = $1 order by started_at",
+      [id],
+    );
+    expect(rows).toEqual([
+      { turn_number: 1, outcome: "cancelled" },
+      { turn_number: 1, outcome: "succeeded" },
+    ]);
+    await s.closed(id);
+  },
+);
+
+it(
   "resumes a turn after the worker restarts mid-step",
   { timeout: 60_000 },
   async ({ scenario: s, database }) => {

@@ -495,6 +495,16 @@ it("retries immediately without spending a model step when listing tools fails b
   expect(ctx.model).toHaveBeenCalledOnce();
 });
 
+it("saves an available answer when its worker is cancelled during accounting", async () => {
+  const ctx = await fixture();
+  const cancellation = new AbortController();
+  ctx.persistAttempt.mockImplementationOnce(async () => cancellation.abort());
+
+  expect(await ctx.turns.advance(...address, cancellation.signal)).toBe("progressed");
+  expect(await ctx.open()).toMatchObject({ status: "completed" });
+  expect(ctx.model).toHaveBeenCalledOnce();
+});
+
 it("records a failed model request and clears its lease", async () => {
   const ctx = await fixture();
   ctx.model.mockRejectedValueOnce(new Error("Provider request failed"));
