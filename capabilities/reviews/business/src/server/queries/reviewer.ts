@@ -39,6 +39,9 @@ const reviewerSummary = (row: ReviewerRecord): ReviewerSummary => {
         },
       )
     : { applicationVersion: "unknown", criteriaVersion: "unknown", criteriaContent: "unknown" };
+  if (row.assignmentCriteriaChanged !== null && row.evidenceAvailable) {
+    basisComparison.criteriaContent = row.assignmentCriteriaChanged ? "different" : "same";
+  }
   return {
     endedAt: row.endedAt?.toISOString() ?? null,
     basisComparison,

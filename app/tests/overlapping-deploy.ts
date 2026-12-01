@@ -37,9 +37,13 @@ cleanup.defer(() => rm(directory, { recursive: true, force: true }));
 const database = await createTestDatabase();
 cleanup.defer(() => database.dispose());
 await database.migrate();
-const hostDatabase = await database.createRuntimeConnection();
-const containerDatabase = new URL(hostDatabase);
-containerDatabase.host = "postgres:5432";
+const hostDatabase = await database.createRuntimeConnection("web");
+
+const containerDatabase = (connection: string) => {
+  const url = new URL(connection);
+  url.host = "postgres:5432";
+  return url.href;
+};
 
 const postgres = await docker("compose", "ps", "-q", "postgres");
 const servicesNetwork = await docker(
@@ -71,7 +75,6 @@ const port = address.port;
 await new Promise<void>((done) => socket.close(() => done()));
 const common = {
   APP_ORIGIN: appOrigin,
-  DATABASE_URL: containerDatabase.href,
   TEMPORAL_ADDRESS: "temporal:7233",
   // The Compose development server has no TLS. The release image is not local mode,
   // and this address is the Docker network name, so plaintext has to be opted in.
@@ -104,10 +107,10 @@ cleanup.defer(async () => {
   }
 });
 
-const deploy = async (image: string, filename: string, extra: Record<string, string> = {}) => {
+const deploy = async (image: string, workerEnvFile: string, extra: Record<string, string> = {}) => {
   const result = await run(
     resolve(root, "tooling/deploy/release.py"),
-    [image, join(directory, filename)],
+    [image, join(directory, "web.env"), join(directory, workerEnvFile)],
     {
       env: {
         ...process.env,
@@ -133,13 +136,18 @@ const saveEnv = (filename: string, settings: Record<string, string>) =>
     { mode: 0o600 },
   );
 
-await saveEnv("web.env", common);
-await saveEnv("capture.env", {
+const workerEnv = {
   ...common,
+  WORKER_DATABASE_URL: containerDatabase(await database.createRuntimeConnection("worker")),
+};
+await saveEnv("web.env", { ...common, DATABASE_URL: containerDatabase(hostDatabase) });
+await saveEnv("worker.env", workerEnv);
+await saveEnv("capture.env", {
+  ...workerEnv,
   MERIT_LOCAL_WORKER: "1",
   EMAIL_FROM: "rehearsal@merit.local",
 });
-await saveEnv("broken.env", { ...common, TEMPORAL_PAYLOAD_KEY: "invalid" });
+await saveEnv("broken.env", { ...workerEnv, TEMPORAL_PAYLOAD_KEY: "invalid" });
 await docker("image", "inspect", baseImage, "-f", "{{.Id}}");
 const context = join(directory, "image");
 await mkdir(context);
@@ -283,7 +291,23 @@ const workerHealth = async () => {
   );
 };
 
-await deploy(`${name}:a`, "web.env");
+const checkDatabaseCredentials = async (slot: string) => {
+  for (const [role, own, other] of [
+    ["web", "DATABASE_URL", "WORKER_DATABASE_URL"],
+    ["worker", "WORKER_DATABASE_URL", "DATABASE_URL"],
+  ] as const) {
+    await docker(
+      "exec",
+      `${name}-${slot}-${role}`,
+      "node",
+      "-e",
+      `process.exit(process.env.${own} && !("${other}" in process.env) ? 0 : 1)`,
+    );
+  }
+};
+
+await deploy(`${name}:a`, "worker.env");
+await checkDatabaseCredentials("blue");
 await docker("restart", `${name}-proxy`);
 assert.equal(
   await docker(
@@ -418,6 +442,7 @@ for (const result of cutover) {
     throw result.reason instanceof Error ? result.reason : new Error(String(result.reason));
   }
 }
+await checkDatabaseCredentials("green");
 assert.equal(await read("/release.txt"), "b");
 assert.equal(await read(`/assets/rehearsal-a-${name}.js`), "// release a\n");
 await workerHealth();
@@ -465,10 +490,11 @@ const held = await exchange("/transfer.bin", { signal: AbortSignal.timeout(150_0
 try {
   assert.equal(held.status, 200);
   await assert.rejects(
-    deploy(`${name}:a`, "web.env", { MERIT_DEPLOY_DRAIN_SECONDS: "1" }),
+    deploy(`${name}:a`, "worker.env", { MERIT_DEPLOY_DRAIN_SECONDS: "1" }),
     /blue is serving; nginx drain expired, both releases retained/,
   );
   assert.equal(await read("/release.txt"), "a");
+  await checkDatabaseCredentials("blue");
   for (const slot of ["blue", "green"]) {
     for (const role of ["web", "worker"]) {
       assert.equal(

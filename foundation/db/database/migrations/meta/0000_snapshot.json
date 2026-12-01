@@ -2446,7 +2446,30 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "organizations_standard_name_idx": {
+          "name": "organizations_standard_name_idx",
+          "columns": [
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"organizations\".\"kind\" = 'standard'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
@@ -3814,6 +3837,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "delivery_manager_user_id": {
+          "name": "delivery_manager_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kind": {
           "name": "kind",
           "type": "text",
@@ -3857,6 +3886,27 @@
           "method": "btree",
           "with": {}
         },
+        "reviewer_messages_delivery_manager": {
+          "name": "reviewer_messages_delivery_manager",
+          "columns": [
+            {
+              "expression": "delivery_manager_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "assignment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "reviewer_messages_pending": {
           "name": "reviewer_messages_pending",
           "columns": [
@@ -3882,6 +3932,15 @@
           "columnsFrom": ["assignment_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "reviewer_messages_delivery_manager_user_id_app_users_id_fk": {
+          "name": "reviewer_messages_delivery_manager_user_id_app_users_id_fk",
+          "tableFrom": "reviewer_messages",
+          "tableTo": "app_users",
+          "columnsFrom": ["delivery_manager_user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },

@@ -200,26 +200,20 @@ export const recordReviewerReceipt = (
     resultRevision: input.revision,
   });
 
-type ReviewerEmailQuota =
-  | { kind: "invitation"; email: string }
-  | { kind: "submission"; assignmentId: string };
-
-const reviewerEmailLimited = async (
+const lockReviewerEmailQuota = (
   tx: Transaction,
   organizationId: string,
-  quota: ReviewerEmailQuota,
-) => {
-  const invitation = quota.kind === "invitation";
-  const cooldown = invitation
-    ? eq(reviewerMessages.recipient, quota.email)
-    : eq(reviewerMessages.assignmentId, quota.assignmentId);
-  const limits = invitation ? { hourly: 20, daily: 100 } : { hourly: 100, daily: 500 };
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reviewer-${quota.kind}s:${organizationId}`}, 0))`,
+  kind: "invitation" | "submission",
+) =>
+  tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reviewer-${kind}s:${organizationId}`}, 0))`,
   );
+
+const invitationEmailLimited = async (tx: Transaction, organizationId: string, email: string) => {
+  await lockReviewerEmailQuota(tx, organizationId, "invitation");
   const [counts] = await tx
     .select({
-      recent: sql<number>`count(*) filter (where ${reviewerMessages.createdAt} > statement_timestamp() - interval '1 minute' and ${cooldown})::int`,
+      recent: sql<number>`count(*) filter (where ${reviewerMessages.createdAt} > statement_timestamp() - interval '1 minute' and ${reviewerMessages.recipient} = ${email})::int`,
       hourly: sql<number>`count(*) filter (where ${reviewerMessages.createdAt} > statement_timestamp() - interval '1 hour')::int`,
       daily: sql<number>`count(*)::int`,
     })
@@ -228,27 +222,26 @@ const reviewerEmailLimited = async (
     .where(
       and(
         eq(reviewAssignments.organizationId, organizationId),
-        eq(reviewerMessages.kind, quota.kind),
+        eq(reviewerMessages.kind, "invitation"),
         sql`${reviewerMessages.createdAt} > statement_timestamp() - interval '24 hours'`,
       ),
     );
-  return Boolean(
-    counts && (counts.recent || counts.hourly >= limits.hourly || counts.daily >= limits.daily),
-  );
+  return Boolean(counts && (counts.recent || counts.hourly >= 20 || counts.daily >= 100));
 };
 
 /** The quota covers initial invitations and resends across every case in the workspace. */
 export const queueReviewerInvitation = async (
   tx: Transaction,
-  message: { organizationId: string; assignmentId: string; commandId: string; email: string },
+  message: {
+    organizationId: string;
+    assignmentId: string;
+    commandId: string;
+    email: string;
+    managerUserId: string;
+  },
   prepareAssignment: () => Promise<unknown>,
 ) => {
-  if (
-    await reviewerEmailLimited(tx, message.organizationId, {
-      kind: "invitation",
-      email: message.email,
-    })
-  ) {
+  if (await invitationEmailLimited(tx, message.organizationId, message.email)) {
     return false;
   }
   await prepareAssignment();
@@ -256,6 +249,7 @@ export const queueReviewerInvitation = async (
     id: message.commandId,
     assignmentId: message.assignmentId,
     kind: "invitation",
+    deliveryManagerUserId: message.managerUserId,
     recipient: message.email,
     createdAt: sql`statement_timestamp()`,
   });
@@ -267,12 +261,11 @@ export const queueSubmissionMessage = async (
   assignment: { id: string; organizationId: string; managerEmail: string },
   commandId: string,
 ) => {
-  if (
-    await reviewerEmailLimited(tx, assignment.organizationId, {
-      kind: "submission",
-      assignmentId: assignment.id,
-    })
-  ) {
+  await lockReviewerEmailQuota(tx, assignment.organizationId, "submission");
+  const result = await tx.execute<{ limited: boolean }>(
+    sql`SELECT merit_reviewer_submission_limited(${assignment.id}) AS limited`,
+  );
+  if (result.rows[0]?.limited) {
     return;
   }
   await tx.insert(reviewerMessages).values({
@@ -293,13 +286,13 @@ export const finishReviewerMessage = (
   db.execute(sql`select public.merit_finish_reviewer_message(${id}, ${deliveryToken}, ${status})`);
 
 /**
- * A manager's retry puts the failed submission notice back to `pending` with a fresh delivery
- * token, in the command's transaction. The message keeps its ID, so the provider's idempotency
+ * A manager retries a failed or stranded submission notice with a fresh delivery token
+ * in the command's transaction. The message keeps its ID, so the provider's idempotency
  * key is unchanged, and the workflow's outcome is guarded by the new token.
  */
-export const resetFailedSubmissionMessage = async (tx: Transaction, assignmentId: string) => {
+export const retrySubmissionMessage = async (tx: Transaction, assignmentId: string) => {
   const message = await latestReviewerMessage(tx, assignmentId, "submission");
-  if (message?.status === "failed") {
+  if (message && message.status !== "sent") {
     await tx.execute(sql`select public.merit_retry_reviewer_message(${message.id})`);
   }
 };
