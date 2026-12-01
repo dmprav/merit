@@ -6,10 +6,12 @@ import {
   AssistantTurnConflict,
   change,
   conversationAccess,
+  observeStoppedReviews,
   settleReviewActions,
   view,
   type AssistantRuntimeCatalog,
   type Stored,
+  type LockedUpdate,
   type TurnDependencies,
 } from "./access.server";
 import {
@@ -37,17 +39,22 @@ const conflict = () => {
 const commands = (deps: TurnDependencies, args: Address) => {
   const access = conversationAccess(deps, ...args);
 
-  const update = async (operation: (row: Stored) => Parameters<typeof access.locked>[1]) => {
+  const update = async (operation: LockedUpdate) => {
     const row = await access.read();
     if (!row) {
       return null;
     }
-    const result = await access.locked(row, operation(row));
+    const result = await access.locked("latest", (state, tools, prepare, current) => {
+      if (current.revision !== row.revision) {
+        return conflict();
+      }
+      return operation(state, tools, prepare, current);
+    });
     return result ? view(result) : null;
   };
 
   const decide = (previewId: string, approved: boolean) =>
-    update((row) => (state) => {
+    update((state, _tools, _prepare, row) => {
       const group = state.groups.find((item) => item.id === previewId);
       if (
         row.status !== "awaiting_approval" ||
@@ -78,7 +85,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
     });
 
   const retry = (previewId: string, actionId: string) =>
-    update((row) => async (state, tools) => {
+    update(async (state, tools, _prepare, row) => {
       const group = state.groups.find((item) => item.id === previewId);
       const action = group?.actions.find((item) => item.id === actionId);
       if (pending(row.status) || !action || action.status !== "failed") {
@@ -145,22 +152,20 @@ const stopOutstandingActions = async (state: ConversationState, tools: Assistant
   return change(state, "stopped");
 };
 
+const stopCurrent: LockedUpdate = (state, tools, prepare, current) =>
+  pending(current.status)
+    ? stopOutstandingActions(state, tools)
+    : observeStoppedReviews(state, tools, prepare, current);
+
 const stopTurn = async (deps: TurnDependencies, args: Address) => {
-  const access = conversationAccess(deps, ...args);
-  // A competing worker can finish one step while Stop obtains the chat lock.
-  for (;;) {
-    const row = await access.read();
-    if (!row || !pending(row.status)) {
-      return row ? view(row) : null;
-    }
-    const stopped = await access.locked(row, stopOutstandingActions, "stop");
-    if (stopped) {
-      return view(stopped);
-    }
-  }
+  const stopped = await conversationAccess(deps, ...args).locked("latest", stopCurrent, "stop");
+  return stopped ? view(stopped) : null;
 };
 
 export const createAssistantTurns = (deps: TurnDependencies) => {
+  const executionAccess = ({ userId }: Actor, workspace: string, id: string) =>
+    conversationAccess(deps, { userId, provenance: { interface: "assistant" } }, workspace, id);
+
   const open = async (...args: Address) => {
     const row = await conversationAccess(deps, ...args).read();
     return row ? view(row) : null;
@@ -185,35 +190,18 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
       const row = await conversationAccess(deps, actor, workspace, id).read();
       return row ? savedEvidence(conversationState.parse(row.state), key) : null;
     },
-    // The model request runs in the worker. Delete cannot abort it from here: the host signals
-    // the conversation's workflow, which cancels the step.
-    remove: async (...args: Address) => {
-      // A new turn can start between Stop and Delete. In that case stop the new work too.
-      for (;;) {
-        const stopped = await stopTurn(deps, args);
-        const row = stopped ?? (await deps.store.read(...args));
-        if (!row) {
-          return false;
-        }
-        if (await deps.store.remove(...args, row.revision)) {
-          return true;
-        }
-        if ((await deps.store.read(...args))?.revision === row.revision) {
-          return false;
-        }
-      }
-    },
-    run: (...args: Address) => runTurn(conversationAccess(deps, ...args), deps.model),
+    remove: (...args: Address) => conversationAccess(deps, ...args).remove(stopCurrent),
+    run: (...args: Address) => runTurn(executionAccess(...args), deps.model),
     /** One step; `cancellation` is the worker activity's signal, which aborts the model request. */
     advance: (actor: Actor, workspace: string, id: string, cancellation?: AbortSignal) =>
-      advanceTurn(conversationAccess(deps, actor, workspace, id), deps.model, cancellation),
+      advanceTurn(executionAccess(actor, workspace, id), deps.model, cancellation),
     start: (
       actor: Actor,
       workspace: string,
       id: string,
       input: { message: string; page?: string },
     ) =>
-      commands(deps, [actor, workspace, id]).update((row) => (state) => {
+      commands(deps, [actor, workspace, id]).update((state, _tools, _prepare, row) => {
         if (pending(row.status) || !input.message.trim()) {
           return conflict();
         }

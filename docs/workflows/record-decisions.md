@@ -30,7 +30,7 @@ Amounts are in EUR with at most two decimal places. Excess precision is rejected
 the field and never rounded ([money decision](../decisions/0008-money.md)).
 
 Merit records who saved the version separately from Decided by: the signed-in person's
-name at the time, whether the web or an MCP client saved it, the time, and the
+name at the time, whether Merit web, Merit AI or an MCP client saved it, the time, and the
 application's recorded material version. Authorship supplied by a client cannot replace
 it.
 
@@ -133,7 +133,7 @@ Each new version writes a `decision.recorded` (first) or `decision.amended` audi
 the decision revision and the round and application, in the same transaction; a failure to
 record it leaves the decision unsaved. [Activity](review-and-decide.md#catch-up-on-shared-changes)
 shows **Decision recorded** and **Decision amended** with the explanation beside the entry.
-Each saved version also emits the `committee_decision_recorded` outcome, by web or MCP surface
+Each saved version also emits the `committee_decision_recorded` outcome, by web, assistant or MCP surface
 and workspace kind.
 
 Committee packs, voting, approval routing, committee readers, award terms, and payments are

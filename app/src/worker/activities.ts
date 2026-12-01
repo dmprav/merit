@@ -44,9 +44,9 @@ export type WorkerActivityDependencies = {
     configured: boolean;
     /**
      * The privileged read of conversations a worker still has to drive, across workspaces, in pages
-     * by conversation ID: running ones, and stopped ones with a review or delivery outcome to record.
+     * by conversation ID, including outstanding receipts after a turn has ended.
      */
-    running: (
+    needingWork: (
       limit: number,
       after?: string,
     ) => Promise<Array<{ userId: string; workspaceSlug: string; id: string }>>;
@@ -85,7 +85,7 @@ const reconcileReviewerMessages = async ({
 };
 
 /**
- * Wake each running conversation and each stopped conversation with an outstanding receipt.
+ * Wake each conversation with active work or an outstanding receipt.
  * Signal an existing workflow or start one after a crash or outage. It returns counts only; the workflow reads the rest from
  * Postgres under the owner's current access.
  */
@@ -99,7 +99,7 @@ const reconcileConversations = async ({
   let listed = 0;
   let started = 0;
   for (;;) {
-    const page = await assistant.running(reconcilePage, after);
+    const page = await assistant.needingWork(reconcilePage, after);
     for (const { userId, workspaceSlug, id } of page) {
       listed += 1;
       if (await assistant.wake({ userId, workspaceSlug, conversationId: id })) {

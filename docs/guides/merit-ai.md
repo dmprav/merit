@@ -22,14 +22,25 @@ workflow, `assistant-conversation:<id>`. Each worker process has four slots shar
 conversation turns and AI review execution. A
 `start`, `approve`, `decline`, `retry`, or `watch` of a running conversation wakes that workflow. A
 wake lost between commit and Temporal is recovered on the next reconciliation sweep, which runs
-hourly by default and wakes every running conversation. The worker reads `OPENAI_API_KEY` and
+hourly by default and wakes running conversations and authorized chats with outstanding receipts. The worker reads `OPENAI_API_KEY` and
 `MERIT_AI_MODEL` like the server; with no model configured nothing runs. A worker that stops
 mid-turn leaves the turn running in PostgreSQL, and another worker resumes it once the stopped
-step's lease expires. Closing a request or browser tab never stops a turn; `stop` does. `stop`,
-`delete`, and withdrawn workspace consent also signal the conversation's workflow, which cancels
-the step in flight: the turn activity heartbeats several times per heartbeat timeout, receives the cancellation
-with the next heartbeat, and aborts the model request, so a stopped turn stops spending tokens
-and frees its slot within about ten seconds instead of at the provider timeout.
+step's lease expires. Closing a request or browser tab never stops a turn; `stop` does.
+During a model request the worker checks its exact attempt, the owner's permissions and
+workspace consent every three seconds. Stop, deletion, consent withdrawal or permission loss
+invalidates that claim and aborts the request even when nobody reopens the chat.
+Stop, deletion and consent withdrawal also wake an existing workflow to read the committed state.
+A delayed wake leaves a later turn's authorized request running.
+A check that fails or takes longer than one interval also aborts the request.
+
+The consent columns and reconciliation functions belong to the current prototype schema baseline.
+For a database initialized with an earlier baseline, preserve any data you need and follow
+[local database recovery](development.md#local-database-recovery). Use matching database, web
+and worker versions when switching baselines or rolling back.
+
+Within a compatible database version, finish rolling out workers that check the
+active attempt before deploying web servers that send wake signals for Stop. The updated workers
+also accept the previous web server's `cancelTurn` notification.
 
 An approved reviewer invitation uses the same `reviewer-message:<id>` workflow as the manager's
 own invitation. The conversation action stays `delivering`, and each step only asks where the
@@ -119,8 +130,12 @@ total), so the save stays a bounded size; a reply over either cap saves nothing.
 The assistant offers `run_ai_review` as a write. Its preview names the application
 and criteria versions, the provider and model, the effect "Sends this application's current
 material and the round's criteria to the provider", and "Saves a new AI review".
-Results of `read_ai_reviews` are cited with the evidence kind `ai_review`, never
-as application material. Reviewer members do not receive either tool.
+Each saved review has an `ai_review` citation. A separate `observation`
+citation pins the list, current application version and freshness returned by
+`read_ai_reviews`, including an empty list. Reviewer members do not receive either tool.
+
+An approved write records the conversation owner as actor and Merit AI as the
+executing interface. Workspace activity and record history show “via Merit AI”.
 
 ### Observe an approved review
 

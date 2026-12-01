@@ -1,9 +1,10 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 
 import { readAssistantOwner, type AssistantOwner } from "./assistant-access";
-import { assistantConversations as conversations } from "./assistant-schema";
+import { assistantConsents, assistantConversations as conversations } from "./assistant-schema";
+import { authorizedWorkspaces } from "./scope";
 
 type Row = typeof conversations.$inferSelect;
 
@@ -51,8 +52,33 @@ export const readConversations = async (tx: Transaction, owner: AssistantOwner, 
   return rows.map((row) => storedConversation(row, owner.slug));
 };
 
+/** Chat invalidation and consent changes commit before a worker can observe them here. */
+export const hasCurrentModelAttempt = async (
+  tx: Transaction,
+  owner: AssistantOwner,
+  id: string,
+  attemptId: string,
+) => {
+  const workspace = authorizedWorkspaces(tx, owner.userId, "read_workspace", owner.slug);
+  const [match] = await tx
+    .select({ id: conversations.id })
+    .from(conversations)
+    .innerJoin(workspace, eq(workspace.id, conversations.organizationId))
+    .innerJoin(assistantConsents, eq(assistantConsents.organizationId, workspace.id))
+    .where(
+      and(
+        eq(conversations.id, id),
+        eq(conversations.userId, owner.userId),
+        eq(conversations.membershipId, workspace.membershipId),
+        eq(conversations.status, "running"),
+        sql`${conversations.state} #>> '{modelAttempt,id}' = ${attemptId}`,
+      ),
+    );
+  return !!match;
+};
+
 export type CheckpointOperation = (
   tx: Transaction,
   conversation: StoredConversation,
   organizationId: string,
-) => Promise<AssistantCheckpoint>;
+) => Promise<AssistantCheckpoint | null>;

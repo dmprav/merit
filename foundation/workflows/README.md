@@ -149,7 +149,7 @@ activities wrap their work in `withHeartbeat`, which reports that the process is
 heartbeat timeout on the activity, a worker that dies is noticed within seconds instead of at the
 activity's start-to-close timeout. The work receives the activity's cancellation signal:
 Temporal delivers a cancellation with the next heartbeat's answer, so a workflow that cancels a
-step (such as Merit AI cancelling a stopped turn) ends the work within about one heartbeat. The
+step (such as a cancelled AI review run) ends the work within about one heartbeat. The
 SDK's native core logs are forwarded to the same safe logger, so no task tokens or failure text
 reach the console. It connects with exponential backoff (1 s to 30 s)
 while Temporal is unreachable, logs each attempt without credentials, then polls until the

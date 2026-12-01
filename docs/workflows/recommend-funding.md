@@ -82,7 +82,7 @@ assessment before deciding whether to proceed.
 A save that changes the recommendation's content, author, or application basis records the actor,
 timestamp, and before/after recommendation together, along with a compact workspace
 audit event referencing the saved recommendation revision. A save that changes none
-of these keeps the current revision and records nothing. Its actor name and web or MCP provenance are captured
+of these keeps the current revision and records nothing. Its actor name and web, assistant or MCP provenance are captured
 at the time of the save. Both records commit together; a history or audit failure
 leaves the recommendation unchanged. Managers read these events in
 [Activity](review-and-decide.md#catch-up-on-shared-changes).

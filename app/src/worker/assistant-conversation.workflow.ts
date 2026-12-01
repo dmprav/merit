@@ -4,6 +4,7 @@ import {
   continueAsNew,
   defineSignal,
   isCancellation,
+  patched,
   proxyActivities,
   setHandler,
 } from "@temporalio/workflow";
@@ -71,12 +72,14 @@ export const assistantConversation = async (input: AssistantConversationInput) =
     }
     state.woken = true;
   });
-  // Stop, delete and withdrawn consent cancel the step in flight, so its model request ends
-  // within a heartbeat instead of running to its timeout. The next step finds the new state.
+  // Older web processes can send this after a new turn starts. Treat it as a wake.
+  // Replay the old cancel command only for histories that recorded it.
   setHandler(cancelTurn, () => {
-    state.cancelled = true;
     state.woken = true;
-    state.step?.cancel();
+    if (!patched("assistant-attempt-scoped-stop")) {
+      state.cancelled = true;
+      state.step?.cancel();
+    }
   });
 
   const runStep = async (): Promise<StepResult> => {

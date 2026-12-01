@@ -4,7 +4,6 @@ import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "@meri
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import type { createAssistantStore } from "@merit/organizations/server/assistant";
 
-import { endModelRequest } from "./model-request.server";
 import type { AssistantModel } from "./openai.server";
 import {
   conversationState,
@@ -63,7 +62,17 @@ type Store = ReturnType<typeof createAssistantStore>;
 export type Stored = NonNullable<Awaited<ReturnType<Store["read"]>>>;
 
 export type TurnDependencies = {
-  store: Pick<Store, "getConsent" | "create" | "list" | "read" | "save" | "runLocked" | "remove">;
+  store: Pick<
+    Store,
+    | "hasCurrentModelAttempt"
+    | "getConsent"
+    | "create"
+    | "list"
+    | "read"
+    | "save"
+    | "runLocked"
+    | "remove"
+  >;
   /** Capture workflow notifications until after the conversation transaction commits. */
   catalog: (
     actor: Actor,
@@ -118,16 +127,23 @@ export const settleReviewActions = async (
   }
 };
 
-const observeStoppedReviews = async (state: ConversationState, tools: AssistantRuntimeCatalog) => {
-  await settleReviewActions(state, tools, false);
-  return change(state, "stopped");
-};
+const hasReviewingAction = (state: ConversationState) =>
+  state.groups.some((group) => group.actions.some((action) => action.status === "reviewing"));
 
-type LockedUpdate = (
+export type LockedUpdate = (
   state: ConversationState,
   tools: AssistantRuntimeCatalog,
   prepareAttempt: (attemptId: string) => Promise<ProviderAttempt | undefined>,
-) => Promise<ReturnType<typeof change>> | ReturnType<typeof change>;
+  current: Stored,
+) => Promise<ReturnType<typeof change> | null> | ReturnType<typeof change> | null;
+
+export const observeStoppedReviews: LockedUpdate = async (state, tools, _prepare, current) => {
+  if (current.status !== "stopped" || !hasReviewingAction(state)) {
+    return null;
+  }
+  await settleReviewActions(state, tools, false);
+  return change(state, "stopped");
+};
 
 export const conversationAccess = (
   deps: TurnDependencies,
@@ -149,28 +165,27 @@ export const conversationAccess = (
     if (await catalog().permits(state.dependencies)) {
       return row;
     }
-    if (await store.save(actor, workspace, id, row.revision, change(state, "unavailable"))) {
-      endModelRequest(row.id);
-    }
+    await store.save(actor, workspace, id, row.revision, change(state, "unavailable"));
     return null;
   };
 
-  const locked = async (row: Stored, update: LockedUpdate, intent?: "stop") => {
+  const commit = async <T>(
+    update: LockedUpdate,
+    write: (operation: Parameters<Store["runLocked"]>[4]) => Promise<T>,
+  ) => {
     const notifications: Array<() => Promise<unknown>> = [];
-    const result = await store.runLocked(
-      actor,
-      workspace,
-      id,
-      row.revision,
-      async (db, current, organizationId) => {
-        const state = conversationState.parse(current.state);
-        const tools = transactionalCatalog(db, (tx) =>
-          catalog(tx, (notify) => notifications.push(notify)),
-        );
-        if (current.status === "unavailable" || !(await tools.permits(state.dependencies))) {
-          return change(state, "unavailable");
-        }
-        return update(state, tools, async (attemptId) =>
+    const result = await write(async (db, current, organizationId) => {
+      const state = conversationState.parse(current.state);
+      const tools = transactionalCatalog(db, (tx) =>
+        catalog(tx, (notify) => notifications.push(notify)),
+      );
+      if (current.status === "unavailable" || !(await tools.permits(state.dependencies))) {
+        return change(state, "unavailable");
+      }
+      return update(
+        state,
+        tools,
+        async (attemptId) =>
           deps.prepareAttempt?.(
             db,
             organizationId,
@@ -178,38 +193,43 @@ export const conversationAccess = (
             id,
             state.messages.filter((m) => m.role === "user").length,
           ),
-        );
-      },
-      intent,
-    );
+        current,
+      );
+    });
     if (result) {
       await Promise.all(notifications.map((notify) => notify()));
     }
+    return result;
+  };
+
+  const locked = async (row: Stored | "latest", update: LockedUpdate, intent?: "stop") => {
+    const revision = row === "latest" ? row : row.revision;
+    const result = await commit(update, (operation) =>
+      store.runLocked(actor, workspace, id, revision, operation, intent),
+    );
     return result?.status === "unavailable" ? null : result;
   };
 
+  const remove = (stop: LockedUpdate) =>
+    commit(stop, (operation) => store.remove(actor, workspace, id, operation));
+
   const read = async () => {
-    for (;;) {
-      const row = await readAuthorized();
-      if (row?.status !== "stopped") {
-        return row;
-      }
-      const state = conversationState.parse(row.state);
-      if (
-        !state.groups.some((group) => group.actions.some((action) => action.status === "reviewing"))
-      ) {
-        return row;
-      }
-      // Consent withdrawal stops private chats and runs together. Only the chat's owner can
-      // attach the terminal receipt. Another reader may have done so since this read.
-      const settled = await locked(row, observeStoppedReviews, "stop");
-      if (settled) {
-        return settled;
-      }
+    const row = await readAuthorized();
+    if (row?.status !== "stopped" || !hasReviewingAction(conversationState.parse(row.state))) {
+      return row;
     }
+    return locked("latest", observeStoppedReviews, "stop");
   };
 
-  return { read, locked, catalog, consent: () => store.getConsent(actor, workspace) };
+  return {
+    read,
+    locked,
+    remove,
+    catalog,
+    hasCurrentModelAttempt: (attemptId: string) =>
+      store.hasCurrentModelAttempt(actor, workspace, id, attemptId),
+    consent: () => store.getConsent(actor, workspace),
+  };
 };
 
 export type Access = ReturnType<typeof conversationAccess>;

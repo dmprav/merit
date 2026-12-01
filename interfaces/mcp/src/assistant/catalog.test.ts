@@ -686,13 +686,35 @@ it("reports an approved AI review run stale when the run itself finds the versio
   expect((await catalog.execute(preview)).result.status).toBe("stale");
 });
 
-it("cites read AI reviews as AI reviews, never as application material", async () => {
-  const { catalog } = aiReviewSetup();
+it("cites each saved AI review and the current state observed when reading reviews", async () => {
+  const { catalog, ops } = aiReviewSetup();
 
-  const read = await catalog.read("read_ai_reviews", { applicationId });
+  const read = () => catalog.read("read_ai_reviews", { applicationId });
 
-  expect(read.citations).toEqual([aiReviewCitation]);
-  expect(read.citations.some(({ kind }) => kind === "material")).toBe(false);
+  const first = await read();
+  const observation = first.citations.find((item) => item.kind === "observation");
+  assert(observation);
+  expect(observation.recordId).toBe(applicationId);
+  expect(first.citations).toEqual([observation, aiReviewCitation]);
+
+  vi.mocked(ops.reviews.readAiReviews).mockResolvedValueOnce({
+    status: "ok",
+    applicationVersion: 3,
+    reviews: [{ ...aiReview, freshness: "outdated" }],
+  });
+  const [changed, ...records] = (await read()).citations;
+  expect(records).toEqual([aiReviewCitation]);
+  expect(changed).toEqual({ ...observation, version: changed?.version });
+  expect(changed?.version).not.toBe(observation.version);
+
+  vi.mocked(ops.reviews.readAiReviews).mockResolvedValueOnce({
+    status: "ok",
+    applicationVersion: 4,
+    reviews: [],
+  });
+  expect((await read()).citations).toEqual([
+    expect.objectContaining({ kind: "observation", recordId: applicationId }),
+  ]);
 });
 
 it("finds the review an approved AI review run already saved without running it again", async () => {

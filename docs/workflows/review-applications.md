@@ -132,7 +132,11 @@ output that does not validate, **nothing is saved** and the manager can try agai
 Permission and availability, including round end, are checked again before sending and before saving. The saved review
 records the application and criteria versions selected when the run was accepted, the
 provider and model, who ran it and through which interface. Saved reviews are
-immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace. Turning consent off cancels outstanding runs and blocks new ones. Saved reviews stay readable.
+immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace. The workspace Merit AI grant covers assistant
+conversations and AI reviews. It records the administrator who granted it and the
+time of the grant. Granting or withdrawing consent records an organization audit
+event. Turning consent off cancels outstanding runs and blocks new ones. Saved
+reviews stay readable.
 If a worker loses the provider outcome, the run is unconfirmed. A fresh run sends the material again.
 
 Freshness follows the [review basis policy](#review-basis-and-freshness-policy)

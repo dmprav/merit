@@ -37,10 +37,14 @@ const fixture = async () => {
   let row: Stored | null = null;
   // How many conversation locks are open: a slow tool must run while this is zero.
   const locks = { open: 0 };
+  let previousLock = Promise.resolve();
   const tx = {
     transaction: async <T>(work: (tx: Transaction) => Promise<T>) => work({} as Transaction),
   } as Transaction;
   const store: TurnDependencies["store"] = {
+    hasCurrentModelAttempt: async (_actor, _slug, _id, attemptId) =>
+      row?.status === "running" &&
+      conversationState.parse(row.state).modelAttempt?.id === attemptId,
     getConsent: vi.fn(async () => true),
     create: async (_, workspaceSlug, initial) => {
       row = {
@@ -57,7 +61,13 @@ const fixture = async () => {
     },
     list: async () => (row ? [structuredClone(row)] : []),
     read: async () => structuredClone(row),
-    remove: async () => {
+    remove: async (user, slug, id, beforeDelete) => {
+      if (!row || (typeof beforeDelete === "number" && row.revision !== beforeDelete)) {
+        return false;
+      }
+      if (typeof beforeDelete === "function") {
+        await store.runLocked(user, slug, id, "latest", beforeDelete, "stop");
+      }
       row = null;
       return true;
     },
@@ -68,21 +78,33 @@ const fixture = async () => {
       row = { ...row, ...structuredClone(checkpoint), revision: revision + 1 };
       return structuredClone(row);
     },
-    runLocked: async (user, slug, id, revision, operation) => {
-      if (!row || row.revision !== revision || !(await store.getConsent(user, slug))) {
-        return null;
-      }
+    runLocked: async (user, slug, id, revision, operation, intent) => {
+      const previous = previousLock;
+
+      let release = () => {};
+
+      previousLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await previous;
       locks.open++;
       try {
-        return await store.save(
-          user,
-          slug,
-          id,
-          revision,
-          await operation(tx, structuredClone(row), "workspace"),
-        );
+        if (
+          !row ||
+          row.status === "unavailable" ||
+          (revision !== "latest" && row.revision !== revision) ||
+          (intent !== "stop" && !(await store.getConsent(user, slug)))
+        ) {
+          return null;
+        }
+        const current = structuredClone(row);
+        const checkpoint = await operation(tx, current, "workspace");
+        return checkpoint
+          ? await store.save(user, slug, id, current.revision, checkpoint)
+          : current;
       } finally {
         locks.open--;
+        release();
       }
     },
   };
@@ -144,6 +166,66 @@ const fixture = async () => {
     open: () => turns.open(...address),
   };
 };
+
+it.each(["stop", "remove"] as const)(
+  "finishes %s while another writer advances every read revision",
+  async (command) => {
+    const ctx = await fixture();
+    const read = ctx.store.read;
+    let races = 0;
+    vi.spyOn(ctx.store, "read").mockImplementation(async (...args) => {
+      const row = await read(...args);
+      if (row && races < 6) {
+        races++;
+        await ctx.store.save(...args, row.revision, { status: row.status, state: row.state });
+      }
+      return row;
+    });
+    const result = await ctx.turns[command](...address);
+    expect(result).toEqual(
+      command === "stop" ? expect.objectContaining({ status: "stopped" }) : true,
+    );
+    expect(races).toBeLessThan(6);
+  },
+);
+
+it.each(["changed", "deleted", "unavailable", "revoked", "consent withdrawn"] as const)(
+  "reports an approval revision conflict only for a still-authorized conversation (%s)",
+  async (race) => {
+    const ctx = await fixture();
+    ctx.model.mockResolvedValueOnce(calls("invite", "reviewer"));
+    await ctx.run();
+    const group = (await ctx.open())?.groups[0];
+    assert.isDefined(group);
+    const lock = ctx.store.runLocked;
+    vi.spyOn(ctx.store, "runLocked").mockImplementationOnce(async (...args) => {
+      const row = await ctx.store.read(...address);
+      assert.isNotNull(row);
+      if (race === "deleted") {
+        await ctx.store.remove(...address);
+      } else {
+        await ctx.store.save(...address, row.revision, {
+          state: row.state,
+          status: race === "unavailable" ? "unavailable" : row.status,
+        });
+        if (race === "revoked") {
+          ctx.catalog.permits.mockResolvedValue(false);
+        }
+        if (race === "consent withdrawn") {
+          vi.mocked(ctx.store.getConsent).mockResolvedValue(false);
+        }
+      }
+      return lock(...args);
+    });
+    const decided = ctx.turns.approve(...address, { previewId: group.id });
+    if (race === "changed") {
+      await expect(decided).rejects.toBeInstanceOf(AssistantTurnConflict);
+    } else {
+      expect(await decided).toBeNull();
+    }
+    expect(ctx.catalog.execute).not.toHaveBeenCalled();
+  },
+);
 
 it("follows evidence across reads, repairs invalid citations and retains the versions behind the answer", async () => {
   const ctx = await fixture();
@@ -413,6 +495,16 @@ it("retries immediately without spending a model step when listing tools fails b
   expect(ctx.model).toHaveBeenCalledOnce();
 });
 
+it("saves an available answer when its worker is cancelled during accounting", async () => {
+  const ctx = await fixture();
+  const cancellation = new AbortController();
+  ctx.persistAttempt.mockImplementationOnce(async () => cancellation.abort());
+
+  expect(await ctx.turns.advance(...address, cancellation.signal)).toBe("progressed");
+  expect(await ctx.open()).toMatchObject({ status: "completed" });
+  expect(ctx.model).toHaveBeenCalledOnce();
+});
+
 it("records a failed model request and clears its lease", async () => {
   const ctx = await fixture();
   ctx.model.mockRejectedValueOnce(new Error("Provider request failed"));
@@ -446,8 +538,7 @@ it("discards a model response arriving after Stop, and aborts the request when t
   const running = ctx.turns.advance(...address, cancellation.signal);
   await started;
   await ctx.turns.stop(...address);
-  // Stop runs in the web process, which holds no model request. The conversation's workflow
-  // cancels the worker's activity instead, and its cancellation signal aborts the request.
+  // Activity cancellation also reaches the request before its next durable claim check.
   expect(ctx.model.mock.calls[0]?.[3]?.aborted).toBe(false);
   cancellation.abort();
   expect(ctx.model.mock.calls[0]?.[3]?.aborted).toBe(true);
@@ -992,13 +1083,28 @@ it("counts only consecutive read errors toward giving up on a delivery", async (
   for (let attempt = 0; attempt < 9; attempt++) {
     expect(await ctx.turns.advance(...address)).toBe("waiting");
   }
-  // A successful read in between starts the count again.
+
+  // The pending answer clears the nine errors before an overlapping read fails.
+  let rejectRead: (error: Error) => void = () => {};
+
+  const slowRead = new Promise<never>((_resolve, reject) => {
+    rejectRead = reject;
+  });
   ctx.catalog.deliver
     .mockReset()
+    .mockReturnValueOnce(slowRead)
     .mockResolvedValueOnce("pending")
     .mockRejectedValue(new Error("down"));
+  const lateError = ctx.turns.advance(...address);
+  await vi.waitFor(() => expect(ctx.catalog.deliver).toHaveBeenCalledOnce());
   expect(await ctx.turns.advance(...address)).toBe("waiting");
-  for (let attempt = 0; attempt < 9; attempt++) {
+  rejectRead(new Error("late error"));
+  expect(await lateError).toBe("waiting");
+  // Concurrent read failures must each contribute to the new count.
+  expect(await Promise.all([ctx.turns.advance(...address), ctx.turns.advance(...address)])).toEqual(
+    ["waiting", "waiting"],
+  );
+  for (let attempt = 3; attempt < 9; attempt++) {
     expect(await ctx.turns.advance(...address)).toBe("waiting");
   }
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("delivering");

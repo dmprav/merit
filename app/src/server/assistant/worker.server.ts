@@ -13,16 +13,16 @@ import {
   nextAction,
   prepareDeferred,
 } from "./dispatch.server";
-import { beginModelRequest, endModelRequest } from "./model-request.server";
+import { watchModelRequest } from "./model-request.server";
 import { observationTool } from "./observation.server";
-import type { AssistantModel } from "./openai.server";
-import { conversationState } from "./state";
+import type { AssistantDecision, AssistantModel } from "./openai.server";
+import { conversationState, type ConversationState } from "./state";
 
 /**
  * Record how a model request ended while its attempt is still the live one. The row read when the
  * request started is stale once anything else saves the conversation (an old stopped action
- * settling, an unrelated write), so read it again under each lost revision race instead of
- * dropping the reply. Stop and a new turn clear the attempt, so a request that is no longer the
+ * settling, an unrelated write), so match the live attempt under the row lock before
+ * saving the reply. Stop and a new turn clear the attempt, so a request that is no longer the
  * live one records nothing.
  */
 const settleAttempt = async (
@@ -30,22 +30,15 @@ const settleAttempt = async (
   attempt: string,
   update: Parameters<Access["locked"]>[1],
 ) => {
-  for (;;) {
-    const row = await access.read();
-    if (
-      !row ||
-      row.status !== "running" ||
-      conversationState.parse(row.state).modelAttempt?.id !== attempt
-    ) {
-      return false;
+  let matched = false;
+  const result = await access.locked("latest", (state, tools, prepare, current) => {
+    if (current.status !== "running" || state.modelAttempt?.id !== attempt) {
+      return null;
     }
-    if (await access.locked(row, update)) {
-      return true;
-    }
-    if (!(await access.consent())) {
-      return false;
-    }
-  }
+    matched = true;
+    return update(state, tools, prepare, current);
+  });
+  return Boolean(result && matched);
 };
 
 const settleDecision = async (
@@ -69,6 +62,35 @@ const settleDecision = async (
   return settled;
 };
 
+const failModelAttempt = (state: ConversationState) => {
+  delete state.modelAttempt;
+  state.error = "The assistant could not complete this step. Ask again to continue.";
+  return change(state, "failed");
+};
+
+const accountForReply = async (
+  reply: ReturnType<AssistantModel>,
+  attempt: ProviderAttempt | undefined,
+  authority: AbortSignal,
+  cancellation?: AbortSignal,
+) => {
+  let decision: AssistantDecision;
+  try {
+    decision = await reply;
+  } catch (error) {
+    const interrupted = cancellation?.aborted && !authority.aborted;
+    await attempt?.finish(interrupted ? "cancelled" : "invalid_response");
+    if (interrupted) {
+      return null;
+    }
+    throw error;
+  }
+  await attempt?.finish("succeeded");
+  // A worker can retire after the answer arrives. The locked save still checks ownership.
+  authority.throwIfAborted();
+  return decision;
+};
+
 const runModel = async (
   access: Access,
   row: Stored,
@@ -77,7 +99,8 @@ const runModel = async (
 ) => {
   const id = randomUUID();
   let attempt: ProviderAttempt | undefined;
-  let reply: ReturnType<AssistantModel> | undefined;
+  let request: ReturnType<typeof watchModelRequest> | undefined;
+  let reply: ReturnType<typeof accountForReply> | undefined;
   const claimed = await access.locked(row, async (state, _catalog, prepare) => {
     if (state.steps >= 24) {
       state.error =
@@ -96,26 +119,20 @@ const runModel = async (
     // Recheck the live claim and consent under the lock after committing the accounting row.
     await settleAttempt(access, id, async (state, catalog) => {
       const tools = state.partialFailure ? [] : await catalog.list();
-      const request = beginModelRequest(row.id, id);
-      reply = model(
+      cancellation?.throwIfAborted();
+      request = watchModelRequest(() => access.hasCurrentModelAttempt(id), cancellation);
+      const { signal, authority } = request;
+      const response = model(
         state.messages,
         [...tools, observationTool],
         state.error ??
           (state.partialFailure
             ? "Summarize the saved outcomes and independent results."
             : undefined),
-        cancellation ? AbortSignal.any([request, cancellation]) : request,
+        signal,
         attempt,
-      ).then(
-        async (decision) => {
-          await attempt?.finish("succeeded");
-          return decision;
-        },
-        async (error: unknown) => {
-          await attempt?.finish("invalid_response");
-          throw error;
-        },
       );
+      reply = accountForReply(response, attempt, authority, cancellation);
       void reply.catch(() => undefined);
       if (state.modelAttempt) {
         state.modelAttempt.sent = state.messages.length;
@@ -127,13 +144,15 @@ const runModel = async (
     }
     try {
       const decision = await reply;
+      if (!decision) {
+        return await settleAttempt(access, id, (current) => {
+          delete current.modelAttempt;
+          return change(current, "running");
+        });
+      }
       return await settleDecision(access, id, decision);
     } catch {
-      await settleAttempt(access, id, (current) => {
-        delete current.modelAttempt;
-        current.error = "The assistant could not complete this step. Ask again to continue.";
-        return change(current, "failed");
-      });
+      await settleAttempt(access, id, failModelAttempt);
       return false;
     }
   } finally {
@@ -148,7 +167,7 @@ const runModel = async (
         return change(current, "running");
       });
     }
-    endModelRequest(row.id, id);
+    request?.close();
   }
 };
 

@@ -9,6 +9,7 @@ import {
   type AssistantOwner,
 } from "./persistence/assistant-access";
 import {
+  hasCurrentModelAttempt,
   readConversations,
   type AssistantCheckpoint,
   type CheckpointOperation,
@@ -32,7 +33,7 @@ export const createAssistantStore = (database: DatabaseRunner) => {
     operation: (tx: Transaction, owner: AssistantOwner) => Promise<T>,
   ) =>
     database((db) =>
-      transaction(db, actor.userId, slug, (tx) => operation(tx, { userId: actor.userId, slug })),
+      transaction(db, actor.userId, slug, (tx) => operation(tx, { ...actor, slug })),
     );
 
   return {
@@ -41,6 +42,10 @@ export const createAssistantStore = (database: DatabaseRunner) => {
         const member = await readAssistantOwner(tx, owner);
         return !!member && hasAssistantConsent(tx, member.organizationId);
       }),
+    hasCurrentModelAttempt: (actor: Actor, slug: string, id: string, attemptId: string) =>
+      scoped(readWorkspace, actor, slug, (tx, owner) =>
+        hasCurrentModelAttempt(tx, owner, id, attemptId),
+      ),
     setConsent: (actor: Actor, slug: string, enabled: boolean) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
         changeAssistantConsent(tx, owner, enabled),
@@ -66,18 +71,22 @@ export const createAssistantStore = (database: DatabaseRunner) => {
       actor: Actor,
       slug: string,
       id: string,
-      revision: number,
+      revision: number | "latest",
       change: CheckpointOperation,
       intent?: "stop",
     ) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
         updateConversation(tx, owner, id, revision, change, intent),
       ),
-    remove: (actor: Actor, slug: string, id: string, revision?: number) =>
-      scoped(writeWorkspace, actor, slug, (tx, owner) =>
-        deleteConversation(tx, owner, id, revision),
-      ),
-    running: (limit = 50, after = "") =>
+    remove: (actor: Actor, slug: string, id: string, guard?: number | CheckpointOperation) =>
+      scoped(writeWorkspace, actor, slug, async (tx, owner) => {
+        if (typeof guard === "function") {
+          await updateConversation(tx, owner, id, "latest", guard, "stop");
+          return deleteConversation(tx, owner, id);
+        }
+        return deleteConversation(tx, owner, id, guard);
+      }),
+    needingWork: (limit = 50, after = "") =>
       database(
         async (db) =>
           (
@@ -86,7 +95,7 @@ export const createAssistantStore = (database: DatabaseRunner) => {
               workspaceSlug: string;
               id: string;
               revision: number;
-            }>(sql`select * from merit_running_assistant_conversations(${limit},${after})`)
+            }>(sql`select * from merit_assistant_conversations_needing_work(${limit},${after})`)
           ).rows,
       ),
   };

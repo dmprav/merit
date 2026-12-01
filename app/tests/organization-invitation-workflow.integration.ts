@@ -127,7 +127,7 @@ beforeAll(async () => {
       invitationUrl,
     },
     aiReviews: { start: (work) => background.startReviewWork(work) },
-    assistant: { configured: false, running: async () => [], wake: async () => true },
+    assistant: { configured: false, needingWork: async () => [], wake: async () => true },
     invitationDispatch: {
       invitationKey,
       start: (work) => background.startOrganizationInvitation(work),

@@ -202,7 +202,7 @@ CREATE TABLE "committee_decision_versions" (
 	CONSTRAINT "committee_decision_reason_check" CHECK (length(btrim("committee_decision_versions"."reason")) > 0),
 	CONSTRAINT "committee_decision_decided_by_check" CHECK (length(btrim("committee_decision_versions"."decided_by")) > 0),
 	CONSTRAINT "committee_decision_explanation_check" CHECK (("committee_decision_versions"."revision" = 1) = ("committee_decision_versions"."change_explanation" IS NULL) AND ("committee_decision_versions"."change_explanation" IS NULL OR length(btrim("committee_decision_versions"."change_explanation")) > 0)),
-	CONSTRAINT "committee_decision_provenance_check" CHECK ((("committee_decision_versions"."provenance_interface" IS NULL AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ((("committee_decision_versions"."provenance_interface" = 'web' AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ("committee_decision_versions"."provenance_interface" = 'mcp' AND "committee_decision_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
+	CONSTRAINT "committee_decision_provenance_check" CHECK ((("committee_decision_versions"."provenance_interface" IS NULL AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ((("committee_decision_versions"."provenance_interface" IN ('web', 'assistant') AND "committee_decision_versions"."provenance_client_id" IS NULL) OR ("committee_decision_versions"."provenance_interface" = 'mcp' AND "committee_decision_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
 CREATE TABLE "decision_condition_confirmations" (
@@ -321,8 +321,8 @@ CREATE TABLE "recommendation_versions" (
 	CONSTRAINT "recommendation_reasoning_check" CHECK (length(btrim("recommendation_versions"."reasoning")) > 0),
 	CONSTRAINT "recommendation_recorded_check" CHECK (("recommendation_versions"."recorded_date" IS NULL) = ("recommendation_versions"."material_version" IS NULL)),
 	CONSTRAINT "recommendation_author_check" CHECK ("recommendation_versions"."author_name" IS NOT NULL OR ("recommendation_versions"."author_user_id" IS NULL AND "recommendation_versions"."author_provenance_interface" IS NULL AND "recommendation_versions"."author_provenance_client_id" IS NULL)),
-	CONSTRAINT "recommendation_author_provenance_check" CHECK ((("recommendation_versions"."author_provenance_interface" IS NULL AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ((("recommendation_versions"."author_provenance_interface" = 'web' AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ("recommendation_versions"."author_provenance_interface" = 'mcp' AND "recommendation_versions"."author_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
-	CONSTRAINT "recommendation_provenance_check" CHECK ((("recommendation_versions"."provenance_interface" IS NULL AND "recommendation_versions"."provenance_client_id" IS NULL) OR ((("recommendation_versions"."provenance_interface" = 'web' AND "recommendation_versions"."provenance_client_id" IS NULL) OR ("recommendation_versions"."provenance_interface" = 'mcp' AND "recommendation_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
+	CONSTRAINT "recommendation_author_provenance_check" CHECK ((("recommendation_versions"."author_provenance_interface" IS NULL AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ((("recommendation_versions"."author_provenance_interface" IN ('web', 'assistant') AND "recommendation_versions"."author_provenance_client_id" IS NULL) OR ("recommendation_versions"."author_provenance_interface" = 'mcp' AND "recommendation_versions"."author_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
+	CONSTRAINT "recommendation_provenance_check" CHECK ((("recommendation_versions"."provenance_interface" IS NULL AND "recommendation_versions"."provenance_client_id" IS NULL) OR ((("recommendation_versions"."provenance_interface" IN ('web', 'assistant') AND "recommendation_versions"."provenance_client_id" IS NULL) OR ("recommendation_versions"."provenance_interface" = 'mcp' AND "recommendation_versions"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
 CREATE TABLE "review_assignments" (
@@ -444,7 +444,7 @@ CREATE TABLE "assessment_versions" (
 	CONSTRAINT "assessment_versions_reasoning_check" CHECK (length(btrim("assessment_versions"."reasoning")) > 0 and length("assessment_versions"."reasoning") <= 20000),
 	CONSTRAINT "assessment_versions_note_check" CHECK (length("assessment_versions"."note") <= 2000),
 	CONSTRAINT "assessment_versions_recorder_check" CHECK ((("assessment_versions"."recorder_user_id" is null) = ("assessment_versions"."recorder_name" is null)) and (("assessment_versions"."recorder_user_id" is null) = ("assessment_versions"."recorder_recorded_at" is null))),
-	CONSTRAINT "assessment_versions_recorder_provenance_check" CHECK ((("assessment_versions"."recorder_provenance_interface" IS NULL AND "assessment_versions"."recorder_provenance_client_id" IS NULL) OR ("assessment_versions"."recorder_user_id" IS NOT NULL AND (("assessment_versions"."recorder_provenance_interface" = 'web' AND "assessment_versions"."recorder_provenance_client_id" IS NULL) OR ("assessment_versions"."recorder_provenance_interface" = 'mcp' AND "assessment_versions"."recorder_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
+	CONSTRAINT "assessment_versions_recorder_provenance_check" CHECK ((("assessment_versions"."recorder_provenance_interface" IS NULL AND "assessment_versions"."recorder_provenance_client_id" IS NULL) OR ("assessment_versions"."recorder_user_id" IS NOT NULL AND (("assessment_versions"."recorder_provenance_interface" IN ('web', 'assistant') AND "assessment_versions"."recorder_provenance_client_id" IS NULL) OR ("assessment_versions"."recorder_provenance_interface" = 'mcp' AND "assessment_versions"."recorder_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
 CREATE TABLE "assessments" (
@@ -488,9 +488,9 @@ CREATE TABLE "review_requests" (
 	CONSTRAINT "review_requests_status_check" CHECK ("review_requests"."status" IN ('outstanding', 'received', 'cancelled')),
 	CONSTRAINT "review_requests_position_check" CHECK ("review_requests"."position" >= 0),
 	CONSTRAINT "review_requests_recorder_check" CHECK ((("review_requests"."recorder_user_id" is null) = ("review_requests"."recorder_name" is null)) and (("review_requests"."recorder_user_id" is null) = ("review_requests"."recorder_recorded_at" is null))),
-	CONSTRAINT "review_requests_recorder_provenance_check" CHECK ((("review_requests"."recorder_provenance_interface" IS NULL AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_user_id" IS NOT NULL AND (("review_requests"."recorder_provenance_interface" = 'web' AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_provenance_interface" = 'mcp' AND "review_requests"."recorder_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
+	CONSTRAINT "review_requests_recorder_provenance_check" CHECK ((("review_requests"."recorder_provenance_interface" IS NULL AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_user_id" IS NOT NULL AND (("review_requests"."recorder_provenance_interface" IN ('web', 'assistant') AND "review_requests"."recorder_provenance_client_id" IS NULL) OR ("review_requests"."recorder_provenance_interface" = 'mcp' AND "review_requests"."recorder_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
 	CONSTRAINT "review_requests_closed_by_check" CHECK ((("review_requests"."closed_by_user_id" is null) = ("review_requests"."closed_by_name" is null)) and (("review_requests"."closed_by_user_id" is null) = ("review_requests"."closed_by_recorded_at" is null))),
-	CONSTRAINT "review_requests_closed_by_provenance_check" CHECK ((("review_requests"."closed_by_provenance_interface" IS NULL AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_user_id" IS NOT NULL AND (("review_requests"."closed_by_provenance_interface" = 'web' AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_provenance_interface" = 'mcp' AND "review_requests"."closed_by_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
+	CONSTRAINT "review_requests_closed_by_provenance_check" CHECK ((("review_requests"."closed_by_provenance_interface" IS NULL AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_user_id" IS NOT NULL AND (("review_requests"."closed_by_provenance_interface" IN ('web', 'assistant') AND "review_requests"."closed_by_provenance_client_id" IS NULL) OR ("review_requests"."closed_by_provenance_interface" = 'mcp' AND "review_requests"."closed_by_provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE),
 	CONSTRAINT "review_requests_closed_cause_check" CHECK ("review_requests"."closed_cause" is null or ("review_requests"."closed_by_user_id" is not null and "review_requests"."closed_cause" in ('application_withdrawn', 'round_ended')))
 );
 --> statement-breakpoint
@@ -640,7 +640,7 @@ CREATE TABLE "ai_review_runs" (
 	CONSTRAINT "ai_review_runs_provider_check" CHECK (length(btrim("ai_review_runs"."provider")) > 0),
 	CONSTRAINT "ai_review_runs_model_check" CHECK (length(btrim("ai_review_runs"."model")) > 0),
 	CONSTRAINT "ai_review_runs_state_check" CHECK ("ai_review_runs"."state" IN ('queued', 'running', 'saved', 'failed', 'cancelled', 'unconfirmed')),
-	CONSTRAINT "ai_review_runs_provenance_check" CHECK ((("ai_review_runs"."provenance_interface" IS NULL AND "ai_review_runs"."provenance_client_id" IS NULL) OR ((("ai_review_runs"."provenance_interface" = 'web' AND "ai_review_runs"."provenance_client_id" IS NULL) OR ("ai_review_runs"."provenance_interface" = 'mcp' AND "ai_review_runs"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
+	CONSTRAINT "ai_review_runs_provenance_check" CHECK ((("ai_review_runs"."provenance_interface" IS NULL AND "ai_review_runs"."provenance_client_id" IS NULL) OR ((("ai_review_runs"."provenance_interface" IN ('web', 'assistant') AND "ai_review_runs"."provenance_client_id" IS NULL) OR ("ai_review_runs"."provenance_interface" = 'mcp' AND "ai_review_runs"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
 CREATE TABLE "ai_reviews" (
@@ -672,7 +672,7 @@ CREATE TABLE "ai_reviews" (
 	CONSTRAINT "ai_reviews_amount_check" CHECK ("ai_reviews"."amount_minor_units" >= 0 and "ai_reviews"."amount_minor_units" <> 'NaN' and "ai_reviews"."amount_currency" = 'EUR'),
 	CONSTRAINT "ai_reviews_position_amount_check" CHECK (("ai_reviews"."position" in ('Decline', 'Defer')) = ("ai_reviews"."amount_minor_units" = 0)),
 	CONSTRAINT "ai_reviews_reasoning_check" CHECK (length(btrim("ai_reviews"."reasoning")) > 0 and length("ai_reviews"."reasoning") <= 20000),
-	CONSTRAINT "ai_reviews_provenance_check" CHECK ((("ai_reviews"."provenance_interface" IS NULL AND "ai_reviews"."provenance_client_id" IS NULL) OR ((("ai_reviews"."provenance_interface" = 'web' AND "ai_reviews"."provenance_client_id" IS NULL) OR ("ai_reviews"."provenance_interface" = 'mcp' AND "ai_reviews"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
+	CONSTRAINT "ai_reviews_provenance_check" CHECK ((("ai_reviews"."provenance_interface" IS NULL AND "ai_reviews"."provenance_client_id" IS NULL) OR ((("ai_reviews"."provenance_interface" IN ('web', 'assistant') AND "ai_reviews"."provenance_client_id" IS NULL) OR ("ai_reviews"."provenance_interface" = 'mcp' AND "ai_reviews"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
 );
 --> statement-breakpoint
 ALTER TABLE "application_cases" ADD CONSTRAINT "application_cases_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -1045,7 +1045,11 @@ $$;
 REVOKE ALL ON FUNCTION public.merit_finish_reviewer_message(uuid, uuid, text) FROM PUBLIC;
 --> statement-breakpoint
 CREATE TABLE "assistant_consents" (
-	"organization_id" text PRIMARY KEY NOT NULL
+	"organization_id" text PRIMARY KEY NOT NULL,
+	"granted_by" text NOT NULL,
+	"granted_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"scope" text DEFAULT 'merit_ai' NOT NULL,
+	CONSTRAINT "assistant_consents_scope_check" CHECK ("assistant_consents"."scope" IN ('merit_ai'))
 );
 --> statement-breakpoint
 CREATE TABLE "assistant_conversations" (
@@ -1064,6 +1068,8 @@ CREATE TABLE "assistant_conversations" (
 );
 --> statement-breakpoint
 ALTER TABLE "assistant_consents" ADD CONSTRAINT "assistant_consents_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "assistant_consents" ADD CONSTRAINT "assistant_consents_granted_by_app_users_id_fk" FOREIGN KEY ("granted_by") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "assistant_consents_granted_by_idx" ON "assistant_consents" USING btree ("granted_by");--> statement-breakpoint
 ALTER TABLE "assistant_conversations" ADD CONSTRAINT "assistant_conversations_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assistant_conversations" ADD CONSTRAINT "assistant_conversations_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_citations" ADD CONSTRAINT "ai_review_citations_item_fk" FOREIGN KEY ("organization_id","ai_review_id","section_ordinal","kind","item_ordinal") REFERENCES "public"."ai_review_items"("organization_id","ai_review_id","section_ordinal","kind","ordinal") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1114,7 +1120,7 @@ CREATE POLICY private_conversation ON assistant_conversations USING (
 --> statement-breakpoint
 -- Workers discover only current addresses. Reading content, approving or dispatching
 -- work always requires opening a new transaction scoped to the owner and workspace.
-CREATE FUNCTION merit_running_assistant_conversations(batch_size integer, after_id text)
+CREATE FUNCTION merit_assistant_conversations_needing_work(batch_size integer, after_id text)
 RETURNS TABLE ("userId" text, "workspaceSlug" text, id text, revision integer)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT c.user_id, o.slug, c.id, c.revision FROM public.assistant_conversations c
@@ -1122,12 +1128,14 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   JOIN public.organizations o ON o.id = c.organization_id
   JOIN public.memberships m ON m.id = c.membership_id AND m.user_id = c.user_id AND m.organization_id = c.organization_id
   JOIN public.app_users u ON u.id = c.user_id
-  WHERE (c.status = 'running' OR (c.status = 'stopped' AND jsonb_path_exists(c.state,
-      '$.groups[*].actions[*] ? (@.status == "reviewing" || (@.status == "stopped" && exists(@.delivery) && exists(@.deliveryAttempt)))')))
+  WHERE (c.status = 'running'
+    OR (c.status = 'stopped' AND jsonb_path_exists(c.state, '$.groups[*].actions[*] ? (@.status == "reviewing")'))
+    OR (c.status <> 'unavailable' AND jsonb_path_exists(c.state,
+      '$.groups[*].actions[*] ? (@.status == "stopped" && exists(@.delivery) && exists(@.deliveryAttempt))')))
     AND c.id > after_id AND u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
   ORDER BY c.id LIMIT greatest(0, least(batch_size, 100))
 $$;
-REVOKE ALL ON FUNCTION merit_running_assistant_conversations(integer, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION merit_assistant_conversations_needing_work(integer, text) FROM PUBLIC;
 --> statement-breakpoint
 -- Invalidate at the permission transition. A later reinstatement cannot reopen old previews.
 CREATE FUNCTION merit_invalidate_member_chats() RETURNS trigger
@@ -1329,7 +1337,7 @@ GRANT EXECUTE ON FUNCTION public.merit_stop_assistant_turn(jsonb) TO CURRENT_USE
 -- is deleted, and returns only those ids so Merit can cancel their work. A member's chat is
 -- private; nothing is returned or changed for anyone who is not an administrator of this
 -- workspace, or for another workspace. Call it in the administrator's own transaction.
-CREATE FUNCTION merit_workspace_running_assistant_conversations() RETURNS SETOF text
+CREATE FUNCTION merit_stop_workspace_assistant_turns() RETURNS SETOF text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   conversation_id text;
@@ -1359,7 +1367,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION merit_workspace_running_assistant_conversations() FROM PUBLIC;
+REVOKE ALL ON FUNCTION merit_stop_workspace_assistant_turns() FROM PUBLIC;
 --> statement-breakpoint
 -- Terminal transitions, including replacement and loss of issuer access, erase the envelope
 -- in the same transaction even when no worker is running.

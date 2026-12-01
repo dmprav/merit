@@ -234,10 +234,6 @@ const harness = (
   // As the workflow does: look again after a step that waited, until nothing is left to drive.
   let ending = false;
 
-  // The workflow cancels a conversation's step after Stop; here that aborts the step's signal.
-  // Several drives of one conversation can overlap (a wake while an earlier drive still runs), so
-  // each keeps its own controller until it ends, and Stop aborts every one that is still running.
-  const cancellations = new Map<string, Set<AbortController>>();
   // Background polling stops while a test settles a claim itself, and the steps it has in flight.
   let paused = false;
   const inflight = new Set<Promise<unknown>>();
@@ -257,18 +253,9 @@ const harness = (
   });
 
   const drive = async (...address: Parameters<typeof driver.turns.advance>) => {
-    const cancellation = new AbortController();
-    const running = cancellations.get(address[2]) ?? new Set<AbortController>();
-    running.add(cancellation);
-    cancellations.set(address[2], running);
     try {
       while (!ending && !paused) {
-        const advancing = driver.turns.advance(
-          address[0],
-          address[1],
-          address[2],
-          cancellation.signal,
-        );
+        const advancing = driver.turns.advance(...address);
         inflight.add(advancing);
         const outcome = await advancing.finally(() => inflight.delete(advancing));
         if (outcome === "finished") {
@@ -281,22 +268,14 @@ const harness = (
       if (!ending) {
         throw error;
       }
-    } finally {
-      running.delete(cancellation);
-      if (running.size === 0) {
-        cancellations.delete(address[2]);
-      }
     }
   };
 
   const host = createAssistantHost(
     {
       ...dependencies,
-      cancelConversation: async (id) => {
-        for (const cancellation of cancellations.get(id) ?? []) {
-          cancellation.abort();
-        }
-      },
+      // The in-process driver already polls while this conversation has work.
+      notifyConversationStopped: async () => {},
       wakeConversation: async ({ userId, workspaceSlug, conversationId }) => {
         void drive({ userId }, workspaceSlug, conversationId);
         return true;
@@ -674,7 +653,14 @@ it(
       { kind: "ai_review", version: "1" },
     ]);
     expect(review).toHaveBeenCalledOnce();
-    expect(await savedRows()).toEqual([{ provenance_interface: "web" }]);
+    expect(await savedRows()).toEqual([{ provenance_interface: "assistant" }]);
+    expect(
+      (
+        await database.client.query(
+          "select actor_user_id, provenance from audit_events where target_type = 'ai_review'",
+        )
+      ).rows,
+    ).toEqual([{ actor_user_id: actor.userId, provenance: { interface: "assistant" } }]);
   },
 );
 

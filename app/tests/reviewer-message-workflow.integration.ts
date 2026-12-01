@@ -80,7 +80,7 @@ beforeAll(async () => {
       invitationUrl: (token) => token,
     },
     aiReviews: { start: (work) => current.background.startReviewWork(work) },
-    assistant: { configured: false, running: async () => [], wake: async () => true },
+    assistant: { configured: false, needingWork: async () => [], wake: async () => true },
     invitationDispatch: {
       invitationKey: () => singleKey(new Uint8Array(32)),
       start: async () => false,

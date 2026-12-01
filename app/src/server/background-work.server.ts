@@ -21,7 +21,6 @@ import type { AiReviewRunInput } from "../worker/ai-review.workflow";
 import { assistantTurnTaskQueue, taskQueue as applicationTaskQueue } from "../worker/task-queue";
 import {
   assistantConversationWorkflowId,
-  assistantCancelSignal,
   assistantWakeSignal,
   type AssistantConversationInput,
   type AssistantWork,
@@ -141,15 +140,14 @@ export const createBackgroundWork = ({
       );
     },
     /**
-     * Cancels the step a conversation's workflow runs, so a stopped or deleted conversation or
-     * withdrawn consent aborts the model request the worker holds. A plain signal: it never
-     * starts a workflow, and a conversation without a running one has nothing to cancel.
+     * Wake an existing workflow after Stop, Delete or consent withdrawal commits. A delayed
+     * notification can arrive during a later turn. Each request checks its own durable claim.
      */
-    cancelAssistantTurn: async (conversationId: string): Promise<void> => {
+    notifyAssistantConversationStopped: async (conversationId: string): Promise<void> => {
       await starter.signal({
         workflowId: assistantConversationWorkflowId(conversationId),
-        signal: assistantCancelSignal,
-        operation: "assistantConversation.cancel",
+        signal: assistantWakeSignal,
+        operation: "assistantConversation.notifyStopped",
       });
     },
     /** Reconciliation starts a run for every pending message that has none open. */

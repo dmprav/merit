@@ -198,7 +198,9 @@ it("presents availability and provider with the application page, keeping saved 
     aiReviewProvider: null,
   });
 
-  await database.client.query("INSERT INTO assistant_consents (organization_id) VALUES ('alder')");
+  await database.client.query(
+    "INSERT INTO assistant_consents (organization_id, granted_by) VALUES ('alder', 'dana')",
+  );
   assert(
     (
       await edit({
