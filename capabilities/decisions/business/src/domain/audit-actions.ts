@@ -1,6 +1,7 @@
 /** Audit action names Decisions records. Stored events keep their names, so a value never
  * changes once released. */
 export const decisionAuditActions = {
+  conditionsConfirmed: "decision.conditions_confirmed",
   recorded: "decision.recorded",
   amended: "decision.amended",
 } as const;

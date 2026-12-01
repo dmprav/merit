@@ -79,7 +79,7 @@ const recorderSchema = z.object({
 });
 // A request closed by the application's withdrawal is distinguishable from a manager's cancellation.
 const closureSchema = recorderSchema.extend({
-  cause: z.literal("application_withdrawn").optional(),
+  cause: z.enum(["application_withdrawn", "round_ended"]).optional(),
 });
 const assessmentVersionSchema = z.object({
   content: assessmentInputSchema,

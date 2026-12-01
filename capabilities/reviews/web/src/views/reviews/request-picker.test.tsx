@@ -197,6 +197,21 @@ it("retries a failed request with the same command and opened version", async ()
   expect(save.mock.calls[1]?.[1]).toEqual(opened);
 });
 
+it("retries a confirmed conflict in the open picker using the current revision", async () => {
+  const save = vi
+    .fn<ReviewData["save"]>()
+    .mockResolvedValueOnce({ status: "conflict" })
+    .mockResolvedValueOnce({ status: "ok", revision: reviewRevisionSchema.parse(2) });
+  const { picker, user, rerender } = await showPicker(save);
+  await user.click(picker.getByRole("option", { name: /Sam Morgan/ }));
+  expect(await picker.findByRole("alert")).toHaveTextContent("Check the request");
+  rerender(newer);
+  expect(save).toHaveBeenCalledOnce();
+  await user.click(picker.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(save).toHaveBeenLastCalledWith(request, newer);
+});
+
 it("starts a new request from the current version when the picker reopens", async () => {
   const save = vi
     .fn<ReviewData["save"]>()
@@ -217,8 +232,7 @@ it.each<{ name: string; rejection: Exclude<SaveResult, { status: "ok" }>; messag
   {
     name: "request conflict",
     rejection: { status: "conflict" },
-    message:
-      "The application or review work changed. Close and reopen this picker to use the latest information.",
+    message: "The application or review work changed. Check the request before trying again.",
   },
   {
     name: "contact_unavailable",

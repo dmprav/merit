@@ -77,16 +77,28 @@ export const WithdrawFailure: Story = {
 export const WithdrawConflict: Story = {
   args: { state: "ready" },
   beforeEach: () => {
-    mocked(editApplication).mockResolvedValueOnce({ status: "conflict" });
+    const edit = mocked(editApplication).getMockImplementation()!;
+    mocked(editApplication).mockImplementationOnce(async (input) => {
+      await edit({
+        ...input,
+        data: {
+          ...input.data,
+          change: { action: "details", summary: "Updated by another manager." },
+        },
+      });
+      return { status: "conflict" };
+    });
   },
   play: async (context) => {
     const dialog = await openWithdrawal(context);
     await context.userEvent.type(dialog.getByRole("textbox", { name: /Reason/ }), "Stepped back.");
     await context.userEvent.click(dialog.getByRole("button", { name: "Withdraw application" }));
 
-    await waitFor(async () =>
-      expect(await dialog.findByText(/This application has changed/)).toBeVisible(),
-    );
+    await expect(
+      await dialog.findByText(/Review the current details before confirming again/),
+    ).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: /Reason/ })).toHaveValue("Stepped back.");
+    await expect(dialog.getByRole("button", { name: "Withdraw application" })).toBeEnabled();
   },
 };
 export const Withdrawn: Story = {

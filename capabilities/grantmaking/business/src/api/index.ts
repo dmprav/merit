@@ -3,3 +3,5 @@ export { encodeRoundOverview, type FundingRoundOverviewData } from "../domain/en
 export type { GrantmakingQueries } from "./service";
 export * from "./navigation";
 export { matchesApplicationCriteria } from "../domain/application-filter";
+
+export * from "./round-closure";

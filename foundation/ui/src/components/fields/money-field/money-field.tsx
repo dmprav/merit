@@ -14,7 +14,20 @@ type MoneyFieldProps = Omit<
   precisionMessage: string;
 };
 
-/** Rejects invalid input without rounding; restored invalid values remain editable and exact. */
+/**
+ * A controlled text field for decimal money amounts that rejects invalid input without rounding;
+ * restored invalid values remain editable and exact. Use it for amounts such as a proposed
+ * allocation, and FormMoneyField from @merit/forms with a shared form. Supply `value` as decimal
+ * text and `onChange`. It accepts decimal commas and grouped paste with a decimal point, and
+ * normalizes accepted values on blur. Supply `precisionMessage`, localized feedback announced
+ * beside the input when typing is rejected for excess precision. Supply the currency through
+ * prefix, such as `{ text: "€", label: "Euros" }`; the prefix is announced but never part of the
+ * value. Restored invalid values, such as 123.456, stay exact and editable until corrected; pair
+ * them with isInvalid and errorMessage. The feature keeps responsibility for required amounts,
+ * allowed funding positions, and save validation. It accepts the other TextField props, such as
+ * label, description, isRequired, isReadOnly, isDisabled, isLabelHidden and onBlur, except
+ * defaultValue, inputMode, multiline, and rows. It shares TextField's look.
+ */
 export const MoneyField = ({
   value,
   onChange,
@@ -22,7 +35,13 @@ export const MoneyField = ({
   precisionMessage,
   ...props
 }: MoneyFieldProps) => {
-  const [rejected, setRejected] = useState(false);
+  // The value the field held when it rejected a keystroke; feedback ends once the value differs.
+  // A replacement with that same value is indistinguishable from no change, so feedback stays.
+  const [rejectedFor, setRejectedFor] = useState<string | null>(null);
+  if (rejectedFor !== null && rejectedFor !== value) {
+    setRejectedFor(null);
+  }
+  const rejected = rejectedFor !== null;
   const feedbackId = useId();
   return (
     <div className={styles.field}>
@@ -39,7 +58,7 @@ export const MoneyField = ({
           const accepted =
             moneyInput(next) ??
             (moneyInput(value) === null && removesText(value, next) ? next : null);
-          setRejected(accepted === null);
+          setRejectedFor(accepted === null ? value : null);
           if (accepted !== null) {
             onChange(accepted);
           }

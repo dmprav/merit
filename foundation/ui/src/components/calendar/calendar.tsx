@@ -16,7 +16,18 @@ import { ButtonBase } from "../button/button-base";
 import { Icon } from "../icon/icon";
 import styles from "./calendar.module.css";
 
-/** Selects a Gregorian date within ±10 calendar years. Non-null values must be valid dates. */
+/**
+ * An always-visible month grid for choosing a Gregorian date within ten calendar years of the
+ * current year. Use DateField for ordinary date entry; use Calendar directly only when composing a
+ * picker that displays it separately, as DateChoice does with DateField showCalendar={false}.
+ * Supply `label`, `value` (a valid YYYY-MM-DD string or null for none; non-null values must be
+ * valid dates) and `onChange`, which receives a valid date string on selection. Arrow-key
+ * navigation alone moves focus but does not choose a date. Days and month navigation outside the
+ * permitted range are disabled. isDisabled greys the grid and month navigation. At enlarged text
+ * sizes the day grid can scroll horizontally while month navigation stays visible. A filled
+ * action-colored day is selected, a dot marks today, and an underline with an inset marker
+ * identifies keyboard focus.
+ */
 export const Calendar = ({
   value,
   onChange,

@@ -10,6 +10,11 @@ type FormMoneyFieldProps = Omit<
   "name" | "value" | "onChange" | "onBlur" | "isInvalid" | "errorMessage" | "validationBehavior"
 > & { field: StringField };
 
+/**
+ * A decimal money text field: supply `prefix`, for example `{ text: "€", label: "Euros" }`, and
+ * `precisionMessage`. Supplies value, change and blur handlers and validation from the useForm
+ * field, and inherits Form's pending state.
+ */
 export const FormMoneyField = ({ field, isDisabled, ...props }: FormMoneyFieldProps) => {
   const fieldProps = useFieldProps(field.state.meta, isDisabled);
   return (

@@ -88,10 +88,10 @@ await rejects(
   /proxy container address/,
 );
 
-const rendered = async (peer: string | null) =>
+const rendered = async (peer: string | null, drainSeconds = 30) =>
   String(
     await evaluate(
-      `release.render_nginx(open("tooling/deploy/nginx.conf").read(), "blue", "echo:8080", ${peer === null ? "None" : JSON.stringify(peer)})`,
+      `release.render_nginx(open("tooling/deploy/nginx.conf").read(), "blue", "echo:8080", ${peer === null ? "None" : JSON.stringify(peer)}, ${drainSeconds})`,
     ),
   );
 
@@ -145,8 +145,24 @@ await mkdir(join(directory, "proxy"), { recursive: true });
 await mkdir(join(directory, "echo"), { recursive: true });
 await writeFile(
   join(directory, "echo/nginx.conf"),
-  'worker_processes 1;\nevents {}\nhttp {\n  server {\n    listen 8080;\n    default_type text/plain;\n    location / { return 200 "$http_x_forwarded_for\\n"; }\n  }\n}\n',
+  `worker_processes 1;
+events {}
+http {
+  server {
+    listen 8080;
+    default_type text/plain;
+    location = /api/assistant/stream {
+      alias /srv/stream;
+      default_type text/event-stream;
+      limit_rate 64;
+    }
+    location / { return 200 "$http_x_forwarded_for\\n"; }
+  }
+}
+`,
 );
+
+await writeFile(join(directory, "echo/stream"), "event: conversation\ndata: {}\n\n".repeat(1024));
 
 const remove = async () => {
   await run("docker", ["rm", "-f", `${name}-proxy`, `${name}-echo`]).catch(() => undefined);
@@ -177,7 +193,7 @@ try {
       `str(release.network_gateway(json.loads(${JSON.stringify(await docker("network", "inspect", "--format", "{{json .IPAM.Config}}", network))}), ${JSON.stringify(proxyIp)}))`,
     ),
   );
-  await writeFile(join(directory, "proxy/trusted.conf"), await rendered(gateway));
+  await writeFile(join(directory, "proxy/trusted.conf"), await rendered(gateway, 2));
   await writeFile(join(directory, "proxy/ignored.conf"), await rendered(null));
   await docker(
     "run",
@@ -190,6 +206,8 @@ try {
     "echo",
     "-v",
     `${directory}/echo/nginx.conf:/etc/nginx/nginx.conf:ro`,
+    "-v",
+    `${directory}/echo/stream:/srv/stream:ro`,
     image,
   );
 
@@ -263,6 +281,43 @@ try {
     ).trim(),
     "127.0.0.1",
   );
+
+  // A watch already attached to the old generation cannot hold it through a release.
+  const watch = () =>
+    fetch(`http://127.0.0.1:${port}/api/assistant/stream`, {
+      headers: { "x-forwarded-for": "203.0.113.50" },
+      signal: AbortSignal.timeout(10_000),
+    });
+
+  const readSnapshot = async (response: Response) => {
+    const reader = response.body?.getReader();
+    assert(reader);
+    let event = "";
+    while (!event.includes("\n\n")) {
+      const part = await reader.read();
+      assert(!part.done, "Watch closed before its first snapshot");
+      event += new TextDecoder().decode(part.value);
+    }
+    assert.match(event, /^event: conversation\ndata: \{\}/);
+    return reader;
+  };
+
+  const oldWatch = await watch();
+  assert.equal(oldWatch.headers.get("content-type"), "text/event-stream");
+  const reader = await readSnapshot(oldWatch);
+  await docker("kill", "--signal", "HUP", `${name}-proxy`);
+  await assert.rejects(
+    async () => {
+      while (!(await reader.read()).done) {
+        // Drain until nginx closes the old connection before the upstream finishes.
+      }
+    },
+    (error: Error) => error.name !== "TimeoutError" && error.name !== "AbortError",
+  );
+  const reopened = await watch();
+  assert.equal(reopened.status, 200);
+  const latest = await readSnapshot(reopened);
+  await latest.cancel();
 
   await startProxy("ignored.conf");
   const forged = await request("203.0.113.10");

@@ -1,9 +1,11 @@
-import { assert, expect, it, vi } from "vite-plus/test";
+import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { Transaction } from "@merit/db";
 import type { AssistantPreview, AssistantReceipt } from "@merit/mcp/assistant";
+import { setErrorReporter } from "@merit/telemetry/errors";
 
+import { observeProviderAttempt } from "../ai-provider-attempt.server";
 import type { Stored, TurnDependencies } from "./access.server";
 import { createOpenAiAssistantModel, type AssistantDecision } from "./openai.server";
 import { conversationState, recordReceipt } from "./state";
@@ -35,10 +37,14 @@ const fixture = async () => {
   let row: Stored | null = null;
   // How many conversation locks are open: a slow tool must run while this is zero.
   const locks = { open: 0 };
+  let previousLock = Promise.resolve();
   const tx = {
     transaction: async <T>(work: (tx: Transaction) => Promise<T>) => work({} as Transaction),
   } as Transaction;
   const store: TurnDependencies["store"] = {
+    hasCurrentModelAttempt: async (_actor, _slug, _id, attemptId) =>
+      row?.status === "running" &&
+      conversationState.parse(row.state).modelAttempt?.id === attemptId,
     getConsent: vi.fn(async () => true),
     create: async (_, workspaceSlug, initial) => {
       row = {
@@ -55,7 +61,13 @@ const fixture = async () => {
     },
     list: async () => (row ? [structuredClone(row)] : []),
     read: async () => structuredClone(row),
-    remove: async () => {
+    remove: async (user, slug, id, beforeDelete) => {
+      if (!row || (typeof beforeDelete === "number" && row.revision !== beforeDelete)) {
+        return false;
+      }
+      if (typeof beforeDelete === "function") {
+        await store.runLocked(user, slug, id, "latest", beforeDelete, "stop");
+      }
       row = null;
       return true;
     },
@@ -66,21 +78,33 @@ const fixture = async () => {
       row = { ...row, ...structuredClone(checkpoint), revision: revision + 1 };
       return structuredClone(row);
     },
-    runLocked: async (user, slug, id, revision, operation) => {
-      if (!row || row.revision !== revision || !(await store.getConsent(user, slug))) {
-        return null;
-      }
+    runLocked: async (user, slug, id, revision, operation, intent) => {
+      const previous = previousLock;
+
+      let release = () => {};
+
+      previousLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await previous;
       locks.open++;
       try {
-        return await store.save(
-          user,
-          slug,
-          id,
-          revision,
-          await operation(tx, structuredClone(row)),
-        );
+        if (
+          !row ||
+          row.status === "unavailable" ||
+          (revision !== "latest" && row.revision !== revision) ||
+          (intent !== "stop" && !(await store.getConsent(user, slug)))
+        ) {
+          return null;
+        }
+        const current = structuredClone(row);
+        const checkpoint = await operation(tx, current, "workspace");
+        return checkpoint
+          ? await store.save(user, slug, id, current.revision, checkpoint)
+          : current;
       } finally {
         locks.open--;
+        release();
       }
     },
   };
@@ -99,13 +123,32 @@ const fixture = async () => {
       preview: proposal(name, input),
     })),
     execute: vi.fn<ReturnType<TurnDependencies["catalog"]>["execute"]>(async () => ok),
-    recover: vi.fn<ReturnType<TurnDependencies["catalog"]>["recover"]>(async () => undefined),
+    reviewOutcome: vi.fn<ReturnType<TurnDependencies["catalog"]>["reviewOutcome"]>(
+      async () => undefined,
+    ),
     deliver: vi.fn<ReturnType<TurnDependencies["catalog"]>["deliver"]>(async () => "sent"),
     retryDelivery: vi.fn<ReturnType<TurnDependencies["catalog"]>["retryDelivery"]>(async () => {}),
   };
   const model = vi.fn<TurnDependencies["model"]>(async () => answer("Done."));
+  const persistAttempt = vi.fn(async () => {});
   const create = vi.fn<TurnDependencies["catalog"]>(() => catalog);
-  const turns = createAssistantTurns({ store, model, catalog: create });
+  const turns = createAssistantTurns({
+    store,
+    model,
+    catalog: create,
+    prepareAttempt: async (_db, organizationId, attemptId, conversationId, turnNumber) =>
+      observeProviderAttempt(
+        {
+          organizationId,
+          attemptId,
+          conversationId,
+          turnNumber,
+          requestedModel: "merit-test",
+          feature: "assistant",
+        },
+        persistAttempt,
+      ),
+  });
   await turns.create(actor, "workspace");
   await turns.start(...address, {
     message: "What needs attention?",
@@ -117,14 +160,78 @@ const fixture = async () => {
     create,
     locks,
     model,
+    persistAttempt,
     store,
     run: () => turns.run(...address),
     open: () => turns.open(...address),
   };
 };
 
+it.each(["stop", "remove"] as const)(
+  "finishes %s while another writer advances every read revision",
+  async (command) => {
+    const ctx = await fixture();
+    const read = ctx.store.read;
+    let races = 0;
+    vi.spyOn(ctx.store, "read").mockImplementation(async (...args) => {
+      const row = await read(...args);
+      if (row && races < 6) {
+        races++;
+        await ctx.store.save(...args, row.revision, { status: row.status, state: row.state });
+      }
+      return row;
+    });
+    const result = await ctx.turns[command](...address);
+    expect(result).toEqual(
+      command === "stop" ? expect.objectContaining({ status: "stopped" }) : true,
+    );
+    expect(races).toBeLessThan(6);
+  },
+);
+
+it.each(["changed", "deleted", "unavailable", "revoked", "consent withdrawn"] as const)(
+  "reports an approval revision conflict only for a still-authorized conversation (%s)",
+  async (race) => {
+    const ctx = await fixture();
+    ctx.model.mockResolvedValueOnce(calls("invite", "reviewer"));
+    await ctx.run();
+    const group = (await ctx.open())?.groups[0];
+    assert.isDefined(group);
+    const lock = ctx.store.runLocked;
+    vi.spyOn(ctx.store, "runLocked").mockImplementationOnce(async (...args) => {
+      const row = await ctx.store.read(...address);
+      assert.isNotNull(row);
+      if (race === "deleted") {
+        await ctx.store.remove(...address);
+      } else {
+        await ctx.store.save(...address, row.revision, {
+          state: row.state,
+          status: race === "unavailable" ? "unavailable" : row.status,
+        });
+        if (race === "revoked") {
+          ctx.catalog.permits.mockResolvedValue(false);
+        }
+        if (race === "consent withdrawn") {
+          vi.mocked(ctx.store.getConsent).mockResolvedValue(false);
+        }
+      }
+      return lock(...args);
+    });
+    const decided = ctx.turns.approve(...address, { previewId: group.id });
+    if (race === "changed") {
+      await expect(decided).rejects.toBeInstanceOf(AssistantTurnConflict);
+    } else {
+      expect(await decided).toBeNull();
+    }
+    expect(ctx.catalog.execute).not.toHaveBeenCalled();
+  },
+);
+
 it("follows evidence across reads, repairs invalid citations and retains the versions behind the answer", async () => {
   const ctx = await fixture();
+  const report = vi.fn();
+  setErrorReporter(report);
+  onTestFinished(() => setErrorReporter(null));
   ctx.catalog.read
     .mockResolvedValueOnce({ ...ok, result: { status: "ok", applicationId: "A" } })
     .mockResolvedValueOnce({
@@ -140,6 +247,12 @@ it("follows evidence across reads, repairs invalid citations and retains the ver
     .mockResolvedValueOnce(answer("The report needs attention [E9]."))
     .mockResolvedValueOnce(answer("The report needs attention [E1]."));
   await ctx.run();
+  expect(report).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      operation: "assistant.verifyAnswer",
+      tags: { provider: "OpenAI", providerOutcome: "unverifiable_citation" },
+    }),
+  );
   expect(await ctx.open()).toMatchObject({
     status: "completed",
     messages: [
@@ -366,6 +479,32 @@ it("stops the investigation after 24 model steps", async () => {
   expect(ctx.model).toHaveBeenCalledTimes(24);
 });
 
+it("retries immediately without spending a model step when listing tools fails before dispatch", async () => {
+  const ctx = await fixture();
+  vi.spyOn(ctx.catalog, "list").mockRejectedValueOnce(new Error("Catalog unavailable"));
+
+  await expect(ctx.turns.advance(...address)).rejects.toThrow("Catalog unavailable");
+  expect(ctx.model).not.toHaveBeenCalled();
+  expect(ctx.persistAttempt).toHaveBeenCalledExactlyOnceWith({ outcome: "not_sent", elapsedMs: 0 });
+  const row = await ctx.store.read(...address);
+  expect(row).toMatchObject({ status: "running", state: { steps: 0 } });
+  expect(row?.state).not.toHaveProperty("modelAttempt");
+
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect(await ctx.open()).toMatchObject({ status: "completed" });
+  expect(ctx.model).toHaveBeenCalledOnce();
+});
+
+it("saves an available answer when its worker is cancelled during accounting", async () => {
+  const ctx = await fixture();
+  const cancellation = new AbortController();
+  ctx.persistAttempt.mockImplementationOnce(async () => cancellation.abort());
+
+  expect(await ctx.turns.advance(...address, cancellation.signal)).toBe("progressed");
+  expect(await ctx.open()).toMatchObject({ status: "completed" });
+  expect(ctx.model).toHaveBeenCalledOnce();
+});
+
 it("records a failed model request and clears its lease", async () => {
   const ctx = await fixture();
   ctx.model.mockRejectedValueOnce(new Error("Provider request failed"));
@@ -399,8 +538,7 @@ it("discards a model response arriving after Stop, and aborts the request when t
   const running = ctx.turns.advance(...address, cancellation.signal);
   await started;
   await ctx.turns.stop(...address);
-  // Stop runs in the web process, which holds no model request. The conversation's workflow
-  // cancels the worker's activity instead, and its cancellation signal aborts the request.
+  // Activity cancellation also reaches the request before its next durable claim check.
   expect(ctx.model.mock.calls[0]?.[3]?.aborted).toBe(false);
   cancellation.abort();
   expect(ctx.model.mock.calls[0]?.[3]?.aborted).toBe(true);
@@ -813,6 +951,98 @@ it("records a failed delivery after Stop so the invitation can be retried from t
   expect(action).toMatchObject({ status: "failed", canRetry: true });
 });
 
+/** A stopped chat whose invitation failed, ready to retry; the retried message answers `retried`. */
+const stoppedWithFailedInvitation = async (retried: "sent" | "pending" | "failed") => {
+  const ctx = await fixture();
+  ctx.model.mockResolvedValueOnce(calls("invite", "only"));
+  ctx.catalog.execute.mockImplementation(async () => ({
+    ...ok,
+    delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
+  }));
+  ctx.catalog.deliver
+    .mockResolvedValueOnce("pending")
+    .mockResolvedValueOnce("failed")
+    .mockResolvedValue(retried);
+  await ctx.run();
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  await ctx.turns.approve(...address, { previewId: group.id });
+  await ctx.run();
+  await ctx.turns.stop(...address);
+  await ctx.turns.advance(...address);
+  const action = (await ctx.open())?.groups[0]?.actions[0];
+  assert.isDefined(action);
+  expect(action.status).toBe("failed");
+  await ctx.turns.retry(...address, { previewId: group.id, actionId: action.id });
+  return { ctx, group, action };
+};
+
+it("retries a failed delivery in a stopped chat without calling the model again", async () => {
+  const { ctx, group, action } = await stoppedWithFailedInvitation("sent");
+  const modelCalls = ctx.model.mock.calls.length;
+  ctx.model.mockResolvedValue(calls("invite", "new person"));
+  // Stop ended assistant work: the retry only resends the email, and cannot be repeated meanwhile.
+  expect((await ctx.open())?.status).toBe("stopped");
+  await expect(
+    ctx.turns.retry(...address, { previewId: group.id, actionId: action.id }),
+  ).rejects.toBeInstanceOf(AssistantTurnConflict);
+  await ctx.run();
+  await ctx.turns.advance(...address);
+
+  expect(ctx.model).toHaveBeenCalledTimes(modelCalls);
+  const chat = await ctx.open();
+  expect(chat?.status).toBe("stopped");
+  expect(chat?.groups).toHaveLength(1);
+  expect(chat?.groups[0]?.actions[0]?.status).toBe("succeeded");
+});
+
+it("records a retried delivery in a stopped chat as failed again, keeping the chat stopped", async () => {
+  const { ctx } = await stoppedWithFailedInvitation("failed");
+  const modelCalls = ctx.model.mock.calls.length;
+  await ctx.turns.advance(...address);
+  expect(ctx.model).toHaveBeenCalledTimes(modelCalls);
+  expect(await ctx.open()).toMatchObject({
+    status: "stopped",
+    groups: [{ actions: [{ status: "failed", canRetry: true }] }],
+  });
+});
+
+it("runs a new turn without waiting for a retried delivery in a stopped chat", async () => {
+  const { ctx } = await stoppedWithFailedInvitation("pending");
+  const modelCalls = ctx.model.mock.calls.length;
+  ctx.model.mockResolvedValueOnce(answer("Anything else is ready."));
+  await ctx.turns.start(...address, { message: "Anything else?" });
+
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect(ctx.model).toHaveBeenCalledTimes(modelCalls + 1);
+  const tools = ctx.model.mock.calls.at(-1)?.[1].map((tool) => tool.name);
+  expect(tools).toContain("invite");
+  const chat = await ctx.open();
+  expect(chat?.status).toBe("completed");
+  expect(chat?.groups).toHaveLength(1);
+  expect(chat?.groups[0]?.actions[0]?.status).toBe("stopped");
+});
+
+it("records a retried delivery that fails after a new turn started without taking that turn's tools", async () => {
+  const { ctx, group, action } = await stoppedWithFailedInvitation("failed");
+  ctx.model.mockResolvedValueOnce(answer("Anything else is ready."));
+  await ctx.turns.start(...address, { message: "Anything else?" });
+
+  // The failure is recorded, and the same step still runs the new turn with its tools.
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  const tools = ctx.model.mock.calls.at(-1)?.[1].map((tool) => tool.name);
+  expect(tools).toContain("invite");
+  expect(ctx.model.mock.calls.at(-1)?.[2]).toBeUndefined();
+  const stored = await ctx.store.read(...address);
+  expect(stored?.state).toMatchObject({ partialFailure: false });
+  const chat = await ctx.open();
+  expect(chat?.groups).toHaveLength(1);
+  expect(chat?.groups[0]).toMatchObject({
+    id: group.id,
+    actions: [{ id: action.id, status: "failed", canRetry: true }],
+  });
+});
+
 it("records a failed delivery when its message cannot be read repeatedly, without writing while it waits", async () => {
   const ctx = await fixture();
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
@@ -853,13 +1083,28 @@ it("counts only consecutive read errors toward giving up on a delivery", async (
   for (let attempt = 0; attempt < 9; attempt++) {
     expect(await ctx.turns.advance(...address)).toBe("waiting");
   }
-  // A successful read in between starts the count again.
+
+  // The pending answer clears the nine errors before an overlapping read fails.
+  let rejectRead: (error: Error) => void = () => {};
+
+  const slowRead = new Promise<never>((_resolve, reject) => {
+    rejectRead = reject;
+  });
   ctx.catalog.deliver
     .mockReset()
+    .mockReturnValueOnce(slowRead)
     .mockResolvedValueOnce("pending")
     .mockRejectedValue(new Error("down"));
+  const lateError = ctx.turns.advance(...address);
+  await vi.waitFor(() => expect(ctx.catalog.deliver).toHaveBeenCalledOnce());
   expect(await ctx.turns.advance(...address)).toBe("waiting");
-  for (let attempt = 0; attempt < 9; attempt++) {
+  rejectRead(new Error("late error"));
+  expect(await lateError).toBe("waiting");
+  // Concurrent read failures must each contribute to the new count.
+  expect(await Promise.all([ctx.turns.advance(...address), ctx.turns.advance(...address)])).toEqual(
+    ["waiting", "waiting"],
+  );
+  for (let attempt = 3; attempt < 9; attempt++) {
     expect(await ctx.turns.advance(...address)).toBe("waiting");
   }
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("delivering");
@@ -1008,173 +1253,112 @@ it("rechecks access before using a saved observation for the next model request"
   });
 });
 
-const slowReview = async () => {
+const acceptedRunId = "5807d735-0678-4628-a204-b686fa725839";
+
+const acceptedReview = async () => {
   const ctx = await fixture();
+  ctx.catalog.preview.mockImplementationOnce(async (name, input) => ({
+    ...ok,
+    preview: proposal(name, { ...input, runId: acceptedRunId }),
+  }));
   ctx.model.mockResolvedValueOnce(calls("run_ai_review", "application"));
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
-  assert.isDefined(group);
+  assert(group);
   await ctx.turns.approve(...address, { previewId: group.id });
-
-  let finish: (receipt: AssistantReceipt) => void = () => {};
-
-  let announce = () => {};
-
-  const started = new Promise<void>((resolve) => {
-    announce = resolve;
+  ctx.catalog.execute.mockResolvedValueOnce({
+    ...ok,
+    result: { status: "ok", run: { runId: acceptedRunId, state: "queued" } },
   });
-  const held: { locks?: number; open?: unknown } = {};
-  ctx.catalog.execute.mockImplementationOnce(async () => {
-    held.locks = ctx.locks.open;
-    held.open = await ctx.open();
-    announce();
-    return new Promise((resolve) => {
-      finish = resolve;
-    });
-  });
-  return { ...ctx, group, started, held, finish: (receipt: AssistantReceipt) => finish(receipt) };
-};
-
-it("runs an approved slow tool with no conversation lock, and keeps the conversation readable and stoppable meanwhile", async () => {
-  const ctx = await slowReview();
-  const cancellation = new AbortController();
-  const running = ctx.turns.advance(...address, cancellation.signal);
-  await ctx.started;
-  expect(ctx.held.locks).toBe(0);
-  expect(ctx.held.open).toMatchObject({
-    status: "running",
-    groups: [{ actions: [{ status: "approved" }] }],
-  });
-  // The model request of the run is aborted by Stop's cancellation, never by a lock.
-  const run = ctx.create.mock.calls.find((call) => call[3]);
-  expect(run?.[2]).toBeUndefined();
-  const signal = run?.[3];
-  expect(signal?.aborted).toBe(false);
-  cancellation.abort();
-  expect(signal?.aborted).toBe(true);
-  ctx.finish(ok);
-  await running;
-  expect(await ctx.open()).toMatchObject({
-    status: "running",
-    groups: [{ actions: [{ status: "succeeded" }] }],
-  });
-  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
-});
-
-it("leaves a live claim to the worker that holds it", async () => {
-  const ctx = await slowReview();
-  const running = ctx.turns.advance(...address);
-  await ctx.started;
-  expect(await ctx.turns.advance(...address)).toBe("waiting");
-  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
-  ctx.finish(ok);
-  await running;
-  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
-});
-
-it("stops a slow run that saved nothing, and reports a review that committed before Stop as succeeded", async () => {
-  const saved = await slowReview();
-  const savedRun = saved.turns.advance(...address);
-  await saved.started;
-  await saved.turns.stop(...address);
-  saved.finish({ ...ok, result: { status: "failed" } });
-  await savedRun;
-  expect(await saved.open()).toMatchObject({
-    status: "stopped",
-    groups: [{ actions: [{ status: "stopped", canRetry: false }] }],
-  });
-
-  const committed = await slowReview();
-  const committedRun = committed.turns.advance(...address);
-  await committed.started;
-  await committed.turns.stop(...address);
-  committed.finish(ok);
-  await committedRun;
-  const view = await committed.open();
-  expect(view).toMatchObject({
-    status: "stopped",
-    groups: [{ actions: [{ status: "succeeded", canRetry: false }] }],
-  });
-  const action = view?.groups[0]?.actions[0];
-  assert.isDefined(action);
-  await expect(
-    committed.turns.retry(...address, { previewId: committed.group.id, actionId: action.id }),
-  ).rejects.toThrow(AssistantTurnConflict);
-});
-
-it("reports an expired claim as a failed action that is retried only by approval, never run again", async () => {
-  const ctx = await fixture();
-  ctx.model.mockResolvedValueOnce(calls("run_ai_review", "application"));
-  await ctx.run();
-  const group = (await ctx.open())?.groups[0];
-  assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
-  // A worker claimed the run and died: its claim has passed with no outcome.
-  const stored = await ctx.store.read(...address);
-  assert.isNotNull(stored);
-  const state = conversationState.parse(stored.state);
-  const claimed = state.groups[0]?.actions[0];
-  assert.isDefined(claimed);
-  claimed.executing = { id: "dead", until: 0 };
-  assert.isNotNull(await ctx.store.save(...address, stored.revision, { status: "running", state }));
-
-  await ctx.run();
-  expect(ctx.catalog.execute).not.toHaveBeenCalled();
-  const failed = (await ctx.open())?.groups[0]?.actions[0];
-  expect(failed).toMatchObject({ status: "failed", canRetry: true });
-  assert.isDefined(failed);
-  await ctx.turns.retry(...address, { previewId: group.id, actionId: failed.id });
-  const retried = (await ctx.open())?.groups[1];
-  assert.isDefined(retried);
-  await ctx.turns.approve(...address, { previewId: retried.id });
-  await ctx.run();
-  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
-  expect((await ctx.open())?.groups.map((item) => item.actions[0]?.status)).toEqual([
-    "failed",
-    "succeeded",
-  ]);
-});
-
-const approvedReview = async () => {
-  const ctx = await fixture();
-  ctx.model.mockResolvedValueOnce(calls("run_ai_review", "application"));
-  await ctx.run();
-  const group = (await ctx.open())?.groups[0];
-  assert.isDefined(group);
-  await ctx.turns.approve(...address, { previewId: group.id });
-  ctx.catalog.execute.mockRejectedValueOnce(new Error("The run ended after the review committed."));
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("reviewing");
   return { ...ctx, group };
 };
 
-it("records the review a run committed before it threw, without running it again", async () => {
-  const ctx = await approvedReview();
-  ctx.catalog.recover.mockResolvedValueOnce(ok);
-  await ctx.turns.advance(...address);
-  expect(ctx.catalog.recover).toHaveBeenCalledWith(
-    expect.objectContaining({ name: "run_ai_review" }),
-  );
-  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
-    status: "succeeded",
-    canRetry: false,
+it("accepts once and waits on the exact run across worker steps without holding the chat lock", async () => {
+  const ctx = await acceptedReview();
+  let saved = false;
+  ctx.catalog.reviewOutcome.mockImplementation(async (preview) => {
+    expect(ctx.locks.open).toBe(0);
+    expect(preview).toMatchObject({ name: "run_ai_review", input: { runId: acceptedRunId } });
+    return saved ? ok : { ...ok, result: { status: "pending" } };
   });
+  expect(await ctx.turns.advance(...address)).toBe("waiting");
+  saved = true;
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
-it("reports a run that threw with no saved review as failed and retryable", async () => {
-  const ctx = await approvedReview();
-  await ctx.turns.advance(...address);
-  expect(ctx.catalog.recover).toHaveBeenCalledTimes(1);
-  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
-    status: "failed",
-    canRetry: true,
+it.each([
+  ["ok", "succeeded"],
+  ["cancelled", "stopped"],
+])("records %s atomically when Stop races a review", async (outcome, actionStatus) => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, result: { status: outcome } });
+  expect(await ctx.turns.stop(...address)).toMatchObject({
+    status: "stopped",
+    groups: [{ actions: [{ status: actionStatus, canRetry: false }] }],
   });
+  expect(ctx.catalog.reviewOutcome).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: "run_ai_review" }),
+    true,
+  );
+  expect(await ctx.turns.advance(...address)).toBe("finished");
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
-it("leaves the claim for expiry recovery when looking for the committed review fails", async () => {
-  const ctx = await approvedReview();
-  ctx.catalog.recover.mockRejectedValueOnce(new Error("The database is unavailable."));
-  expect(await ctx.turns.advance(...address)).toBe("waiting");
-  const state = conversationState.parse((await ctx.store.read(...address))?.state);
-  expect(state.groups[0]?.actions[0]?.status).toBe("approved");
-  expect(state.groups[0]?.actions[0]?.executing).toBeDefined();
+it("preserves a reviewing action when cancellation cannot confirm the run, then records its saved outcome", async () => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce(undefined);
+  await expect(ctx.turns.stop(...address)).rejects.toThrow("Could not settle the stopped review");
+  expect(await ctx.open()).toMatchObject({
+    status: "running",
+    groups: [{ actions: [{ status: "reviewing", canRetry: false }] }],
+  });
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce(ok);
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+});
+
+it("requires fresh approval and a fresh identity after an interrupted provider attempt", async () => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, result: { status: "unconfirmed" } });
+  await ctx.run();
+  const action = (await ctx.open())?.groups[0]?.actions[0];
+  assert(action);
+  expect(action).toMatchObject({ status: "failed", canRetry: true });
+  const retried = await ctx.turns.retry(...address, {
+    previewId: ctx.group.id,
+    actionId: action.id,
+  });
+  expect(retried?.status).toBe("awaiting_approval");
+  const replacement = retried?.groups.at(-1)?.actions[0]?.preview;
+  expect(replacement?.name).toBe("run_ai_review");
+  expect(z.uuid().parse(replacement?.input.runId)).not.toBe(acceptedRunId);
+  expect(ctx.catalog.preview).toHaveBeenLastCalledWith("run_ai_review", replacement?.input, true);
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+});
+
+it("retains an accepted run when reading its status fails and recovers the saved result on the next step", async () => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockRejectedValueOnce(new Error("Database unavailable"));
+  await expect(ctx.turns.advance(...address)).rejects.toThrow("Database unavailable");
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce(ok);
+  await ctx.run();
+  expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+});
+
+it("observes a review cancelled from another interface as stopped without offering a retry", async () => {
+  const ctx = await acceptedReview();
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, result: { status: "cancelled" } });
+  await ctx.run();
+  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
+    status: "stopped",
+    canRetry: false,
+    result: { status: "cancelled" },
+  });
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });

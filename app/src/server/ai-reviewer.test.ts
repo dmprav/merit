@@ -1,10 +1,33 @@
-import { assert, afterEach, expect, it, vi } from "vite-plus/test";
+import { assert, afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { aiReviewInstructions, aiReviewOutputJsonSchema } from "@merit/reviews/domain";
+import { setErrorReporter, type ErrorReport } from "@merit/telemetry/errors";
 
+import { observeProviderAttempt } from "./ai-provider-attempt.server";
 import { createOpenAiReviewer } from "./ai-reviewer.server";
 
-afterEach(() => vi.unstubAllGlobals());
+let reports: ErrorReport[] = [];
+
+beforeEach(() => {
+  reports = [];
+  setErrorReporter((report) => reports.push(report));
+});
+afterEach(() => {
+  setErrorReporter(null);
+  vi.unstubAllGlobals();
+});
+
+const attempt = () =>
+  observeProviderAttempt(
+    {
+      organizationId: "workspace",
+      attemptId: "attempt",
+      runId: "run",
+      requestedModel: "merit-test",
+      feature: "ai_review",
+    },
+    async () => {},
+  );
 
 const request = {
   instructions: aiReviewInstructions,
@@ -42,7 +65,9 @@ it("sends one strict structured-output request with storage disabled and returns
   const reviewer = createOpenAiReviewer({ apiKey: "test-only", model: "merit-test" });
   assert(reviewer);
 
-  await expect(reviewer.review(request)).resolves.toEqual({ position: "Defer" });
+  await expect(reviewer.review({ ...request, attempt: attempt() })).resolves.toEqual({
+    position: "Defer",
+  });
 
   expect(fetch).toHaveBeenCalledOnce();
   const [url, init] = fetch.mock.calls[0] ?? [];
@@ -80,15 +105,30 @@ it("fails on a provider error, a truncated reply, a refusal, invalid JSON and an
         choices: [{ finish_reason: "stop", message: { content: null, refusal: "No." } }],
       }),
     )
-    .mockResolvedValueOnce(completion("not json"))
+    .mockResolvedValueOnce(completion("not json secret-reply"))
     .mockResolvedValueOnce(new Response(" ".repeat(1_048_577)));
   vi.stubGlobal("fetch", fetch);
   const reviewer = createOpenAiReviewer({ apiKey: "test-only", model: "merit-test" });
   assert(reviewer);
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    await expect(reviewer.review(request)).rejects.toThrow();
+  for (let index = 0; index < 5; index += 1) {
+    await expect(reviewer.review({ ...request, attempt: attempt() })).rejects.toThrow();
   }
   expect(fetch).toHaveBeenCalledTimes(5);
+  expect(reports).toEqual(
+    [
+      "http_error",
+      "invalid_response",
+      "invalid_response",
+      "invalid_response",
+      "invalid_response",
+    ].map((providerOutcome, index) => ({
+      surface: "server",
+      operation: "aiReview.request",
+      errorType: "Error",
+      tags: { provider: "OpenAI", providerOutcome, status: index === 0 ? 503 : 200 },
+    })),
+  );
+  expect(JSON.stringify(reports)).not.toMatch(/secret-reply|test-only/);
 });
 
 it("abandons the provider request when the run is stopped", async () => {
@@ -103,8 +143,9 @@ it("abandons the provider request when the run is stopped", async () => {
   assert(reviewer);
   const stop = new AbortController();
 
-  const running = reviewer.review({ ...request, signal: stop.signal });
+  const running = reviewer.review({ ...request, signal: stop.signal, attempt: attempt() });
   stop.abort();
 
   await expect(running).rejects.toThrow("aborted");
+  expect(reports).toEqual([]);
 });

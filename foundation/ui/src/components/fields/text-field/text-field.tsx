@@ -46,7 +46,19 @@ type TextFieldProps = Pick<
 /**
  * Enter free text in one line or several, with the shared label, description, and validation
  * feedback. Use DateField, MoneyField, SearchField, or Select when the value has that shape, and
- * `@merit/forms` to connect the field to a form's validation and submission.
+ * `@merit/forms` to connect the field to a form's validation and submission. Supply a localized
+ * `label`; set isLabelHidden only when nearby text already names the field visibly. `description`
+ * gives field-level guidance; `errorMessage` replaces it in the same feedback area, so short errors
+ * do not shift the next control. Give empty or malformed values specific corrective messages and
+ * preserve entries after a failed save. isRequired marks input needed by the current action with a
+ * quiet "Required" label; leave optional fields unmarked, and read-only and disabled fields omit
+ * the marker. isReadOnly is for values fixed by permissions: it keeps focus and copying on a muted
+ * surface, so explain the restriction in `description`; isDisabled is for unavailable interaction.
+ * isInvalid, validate and validationBehavior drive error styling. `prefix` puts a fixed unit beside
+ * a single-line value; its `label` is announced with the field guidance and is never part of the
+ * value. `multiline` makes a text area, with 5 rows by default, a minimum height and vertical
+ * resize. It also takes value, defaultValue, onChange, type, inputMode, maxLength, minLength,
+ * autoComplete, name and id.
  */
 export const TextField = ({
   label,

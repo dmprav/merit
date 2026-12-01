@@ -26,8 +26,14 @@ export const saveContactProfile = async (
 
   if (before) {
     await db.update(contacts).set(after).where(eq(contacts.id, after.id));
-  } else {
-    await insertContact(db, after);
+    return after;
   }
-  return after;
+
+  // The id is globally unique, so a refused claim means another workspace holds it.
+  const inserted = await db
+    .insert(contacts)
+    .values(after)
+    .onConflictDoNothing({ target: contacts.id })
+    .returning({ id: contacts.id });
+  return inserted.length > 0 ? after : null;
 };

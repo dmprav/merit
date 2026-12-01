@@ -22,6 +22,7 @@ export type PreparationRound = Pick<
   | "decisionStatus"
 > & {
   applicationCount: number;
+  endedAt?: string | null;
   criteriaImpact: { assessments: number; requests: number };
 };
 

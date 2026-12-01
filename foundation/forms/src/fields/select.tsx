@@ -15,7 +15,10 @@ type FormSelectProps<Id extends string> = Omit<
   | "validationBehavior"
 > & { field: StringField<Id> };
 
-/** Connects selection and validation; inherits Form’s pending state, including popup options. */
+/**
+ * Connects selection and validation; inherits Form’s pending state, including popup options. Supply
+ * `items`; the field value is the selected item's `id`.
+ */
 export const FormSelect = <Id extends string>({
   field,
   isDisabled,

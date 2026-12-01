@@ -72,9 +72,9 @@ amendment notes. The pane header's **Amend assessment** pencil follows the
 becoming **Resume amendment** with a draft marker; **Discard amendment** returns the
 draft to the submitted assessment. Submission is confirmed with a toast.
 
-When two devices saved different drafts, the shared conflict banner offers
-**View saved** for the other device's draft and explicit choices between the two
-versions. Reporting a possible conflict uses a compact form dialog; closing it
+When another device changes the draft, **Autosave paused** appears in its footer.
+**Save my draft** saves the local text against the freshly read revision.
+**Use saved draft** loads the server text. Reporting a possible conflict uses a compact form dialog; closing it
 preserves the explanation on the current page.
 
 When access ends, one state heading and explanation replace the application and
@@ -82,8 +82,7 @@ editor. Any unsaved writing stays in a separate **Unsaved assessment** section.
 **Copy draft** copies its field labels and exact values, including criterion notes
 and the amendment explanation. A confirmation follows a successful clipboard
 write; failure leaves the text visible with a retry or manual-copy explanation.
-Conflict comparisons and retained drafts share a lossless field representation with
-copying, including invalid amounts. Submitted judgments use their validated summary.
+The copied text includes invalid amounts. Submitted judgments use their validated summary.
 
 ## Verify changes
 

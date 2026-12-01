@@ -1,4 +1,4 @@
-import type { Database } from "@merit/db";
+import type { Database, DatabaseRunner } from "@merit/db";
 import {
   createInvitationActivities,
   reconcileOrganizationInvitations,
@@ -6,11 +6,15 @@ import {
 } from "@merit/organizations/server";
 import {
   createReviewerMessageActivities,
+  executeAiReviewRun,
+  settleInterruptedAiReviewRun,
+  listPendingAiReviewRuns,
+  type AiReviewRunWork,
   listPendingReviewerMessageWork,
   type ReviewerMessageActivityDependencies,
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
-import type { StartOutcome } from "@merit/workflows";
+import { withHeartbeat, type StartOutcome } from "@merit/workflows";
 
 import type { AssistantWork } from "../server/assistant/conversation-work";
 import { reported } from "./reported";
@@ -24,6 +28,9 @@ export const confirmWorkerHealth = async (probeId: string) => {
 
 export type WorkerActivityDependencies = {
   database: <T>(operation: (db: Database) => Promise<T>) => Promise<T>;
+  aiReviews: Parameters<typeof executeAiReviewRun>[2] & {
+    start: (work: AiReviewRunWork) => Promise<boolean>;
+  };
   reviewerMessages: ReviewerMessageActivityDependencies;
   invitations: InvitationActivityDependencies;
   /** Starts a reviewer message's workflow unless one ran or runs; the outcome says which. */
@@ -37,9 +44,9 @@ export type WorkerActivityDependencies = {
     configured: boolean;
     /**
      * The privileged read of conversations a worker still has to drive, across workspaces, in pages
-     * by conversation ID: running ones, and stopped ones whose slow action holds a claim.
+     * by conversation ID, including outstanding receipts after a turn has ended.
      */
-    running: (
+    needingWork: (
       limit: number,
       after?: string,
     ) => Promise<Array<{ userId: string; workspaceSlug: string; id: string }>>;
@@ -78,9 +85,8 @@ const reconcileReviewerMessages = async ({
 };
 
 /**
- * Wake the workflow of every running conversation, and of every stopped one whose slow action
- * still holds a claim that only a step can settle: signal the one that runs, start the one a
- * crash or an outage left without. It returns counts only; the workflow reads the rest from
+ * Wake each conversation with active work or an outstanding receipt.
+ * Signal an existing workflow or start one after a crash or outage. It returns counts only; the workflow reads the rest from
  * Postgres under the owner's current access.
  */
 const reconcileConversations = async ({
@@ -93,7 +99,7 @@ const reconcileConversations = async ({
   let listed = 0;
   let started = 0;
   for (;;) {
-    const page = await assistant.running(reconcilePage, after);
+    const page = await assistant.needingWork(reconcilePage, after);
     for (const { userId, workspaceSlug, id } of page) {
       listed += 1;
       if (await assistant.wake({ userId, workspaceSlug, conversationId: id })) {
@@ -111,8 +117,13 @@ const reconcileConversations = async ({
 export const createActivities = (dependencies: WorkerActivityDependencies) => {
   const reviewerMessages = createReviewerMessageActivities(dependencies.reviewerMessages);
   const invitations = createInvitationActivities(dependencies.invitations);
-  return {
+  const { executeReviewRun, ...reviewRunMaintenance } = createReviewRunActivities(
+    dependencies.database,
+    dependencies.aiReviews,
+  );
+  const activities = {
     confirmWorkerHealth,
+    ...reviewRunMaintenance,
     // A send failure is reported by the email sender and retried; recording an outcome is not.
     ...reviewerMessages,
     failReviewerMessage: reported("reviewerMessage.fail", reviewerMessages.failReviewerMessage),
@@ -138,12 +149,52 @@ export const createActivities = (dependencies: WorkerActivityDependencies) => {
       reconcileConversations(dependencies),
     ),
   };
+  return { activities, executeReviewRun };
 };
 
-export type Activities = ReturnType<typeof createActivities>;
+export type Activities = ReturnType<typeof createActivities>["activities"];
 
 /** The reconcilers the reconcile workflow runs. */
 export type ReconcileActivities = Pick<
   Activities,
-  "reconcileReviewerMessages" | "reconcileConversations" | "reconcileOrganizationInvitations"
+  | "reconcileReviewerMessages"
+  | "reconcileConversations"
+  | "reconcileOrganizationInvitations"
+  | "reconcileReviewRuns"
 >;
+
+const createReviewRunActivities = (
+  database: DatabaseRunner,
+  { start, ...deps }: WorkerActivityDependencies["aiReviews"],
+) => ({
+  executeReviewRun: reported(
+    "aiReviewRun.execute",
+    (work: AiReviewRunWork & { traceparent?: string }) =>
+      withHeartbeat((signal) =>
+        executeAiReviewRun(database, work, {
+          ...deps,
+          reviewer: deps.reviewer && { ...deps.reviewer, signal },
+        }),
+      ),
+    (work) => work.traceparent,
+  ),
+  settleInterruptedReviewRun: reported("aiReviewRun.settle", (work: AiReviewRunWork) =>
+    settleInterruptedAiReviewRun(database, work),
+  ),
+  reconcileReviewRuns: reported("reconcile.reviewRuns", async () => {
+    const limit = 100;
+    let after: AiReviewRunWork | undefined;
+    for (;;) {
+      const page = await database((db) => listPendingAiReviewRuns(db, after, limit));
+      for (const work of page) {
+        await start(work);
+      }
+      after = page.at(-1);
+      if (page.length < limit || !after) {
+        return;
+      }
+    }
+  }),
+});
+
+export type ReviewRunActivities = ReturnType<typeof createReviewRunActivities>;

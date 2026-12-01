@@ -5,7 +5,14 @@ import styles from "./page-header.module.css";
 /**
  * The page's title, context, and its one main action, as a secondary or quiet button: the header
  * orients, and filled buttons commit work in the page or its dialogs. Put further commands in an
- * icon-only "More actions" menu beside it; Storybook rejects a second labelled action or a filled one.
+ * icon-only "More actions" menu beside it; Storybook rejects a second labelled action or a filled
+ * one. Supply `title`; it is the page's h1, and long titles wrap. Add `kicker` for the kind of
+ * record, such as "Funding round", `description` for a short muted line of context, and `status`,
+ * usually a Badge, beside the title and outside its accessible name. Use density="compact" for
+ * reference workspaces and dense tools. Compose InlineName as the `title` to rename the record in
+ * place; the title row gives the editor room. Actions center on the title's first line, with or
+ * without a kicker. Use SectionHeader for sections beneath it, not a second PageHeader. The header
+ * spaces itself; do not add margins around it.
  */
 export const PageHeader = ({
   title,

@@ -15,6 +15,7 @@ export type PreparationSaveError =
   | Extract<ReturnType<typeof prepareRoundChange>, { ok: false }>["error"]
   | "invalid_round"
   | "manager_unavailable"
+  | "round_ended"
   | "round_not_empty"
   | "budget_below_commitments";
 

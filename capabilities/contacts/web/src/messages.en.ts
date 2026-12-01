@@ -70,8 +70,7 @@ export const en = {
   refresh: "Refresh",
   refreshError: "Saved, but the latest contacts could not be loaded.",
   refreshReadError: "The latest contacts could not be loaded.",
-  conflict:
-    "This work changed while you were editing. Your draft is preserved. Review the latest saved work before continuing.",
+  conflict: "This contact changed. Check its current details before trying again.",
   accessLost: "This workspace is no longer available to you.",
   missingContact: "This contact is no longer available. Copy your draft if needed before closing.",
   retainedTitle: "Unsaved contact details",

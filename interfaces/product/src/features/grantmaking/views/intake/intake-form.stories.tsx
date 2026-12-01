@@ -16,6 +16,7 @@ import { newIntakeApplication, type IntakeChange } from "@merit/applications/dom
 import { GrantmakingDrafts } from "@merit/grantmaking-web/drafts";
 import { ApplicationContainedPreview } from "@merit/grantmaking-web/testing";
 import { fromMinorUnits } from "@merit/money";
+import { StoryControlsFrame } from "@merit/ui/application-shell";
 import { Button } from "@merit/ui/button";
 import { Reading } from "@merit/ui/layout";
 import { PageHeader } from "@merit/ui/page-header";
@@ -140,31 +141,40 @@ const IntakeSession = ({
 
   const editor = (
     <section>
-      {intake.section ? (
-        <IntakeForm editor={{ ...intake.editor, latest }} onClose={intake.close} />
-      ) : (
-        <Button onPress={() => intake.open(section)}>Edit</Button>
-      )}
+      {intake.section ? <IntakeForm editor={intake.editor} onClose={intake.close} /> : null}
     </section>
   );
 
   return (
-    <ApplicationContainedPreview locationKey="intake-form">
-      <ReferenceWorkspace header={<PageHeader title={application.title} density="compact" />}>
-        {section === "content" ? (
-          <>
-            <ReferencePane label={label}>{editor}</ReferencePane>
-            <WorkPane label="Application details">
-              <ApplicationDetails application={application} />
+    <StoryControlsFrame
+      label="editor"
+      controls={
+        <Button
+          variant="quiet"
+          isDisabled={intake.section !== null}
+          onPress={() => intake.open(section)}
+        >
+          Reopen editor
+        </Button>
+      }
+    >
+      <ApplicationContainedPreview locationKey="intake-form">
+        <ReferenceWorkspace header={<PageHeader title={application.title} density="compact" />}>
+          {section === "content" ? (
+            <>
+              <ReferencePane label={label}>{editor}</ReferencePane>
+              <WorkPane label="Application details">
+                <ApplicationDetails application={application} />
+              </WorkPane>
+            </>
+          ) : (
+            <WorkPane as="section" label={label}>
+              <Reading prose={false}>{editor}</Reading>
             </WorkPane>
-          </>
-        ) : (
-          <WorkPane as="section" label={label}>
-            <Reading prose={false}>{editor}</Reading>
-          </WorkPane>
-        )}
-      </ReferenceWorkspace>
-    </ApplicationContainedPreview>
+          )}
+        </ReferenceWorkspace>
+      </ApplicationContainedPreview>
+    </StoryControlsFrame>
   );
 };
 
@@ -218,17 +228,16 @@ export const NameCorrection: Story = { args: { section: "title", working: true }
 export const StaffSummary: Story = { args: { section: "details" } };
 export const ConcurrentChanges: Story = {
   args: { conflict: true },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     const form = within(canvas.getByRole("form"));
-    const alert = form.getByRole("alert");
+    const alert = await within(canvasElement.ownerDocument.body).findByRole("alertdialog", {
+      name: /This application changed/,
+    });
     await expect(alert).toHaveTextContent("This application changed while you were editing");
     await expect(form.getByRole("textbox", { name: "Applicant" })).toHaveValue(
       "Neighbourhood Kitchen — local edit",
     );
-    await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
-    await expect(form.getByText("€28,000")).toBeVisible();
-    await expect(form.getByRole("button", { name: "Keep my changes" })).toBeEnabled();
-    await expect(form.getByRole("button", { name: "Discard & load latest" })).toBeEnabled();
+    await expect(form.getByRole("button", { name: "Save my changes over latest" })).toBeEnabled();
   },
 };
 

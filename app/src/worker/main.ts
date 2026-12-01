@@ -3,8 +3,12 @@ import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { reportError } from "@merit/telemetry/errors";
+import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
 import { describeError, ensureSchedule, runWorker, type WorkerLogger } from "@merit/workflows";
 
+import { setAiProviderObserver } from "../server/ai-provider-attempt.server.ts";
+import { observeAiGeneration } from "../server/ai-tracing.server.ts";
+import { readTracingConfig } from "../server/tracing-config.server.ts";
 import { listenForWorkerReadiness } from "./readiness.ts";
 import { createWorkerRuntime } from "./runtime.ts";
 import { readReconcileIntervalMs } from "./task-queue.ts";
@@ -52,6 +56,11 @@ const scheduleRequestDeadlineMs = 10_000;
 
 let exitCode = 0;
 try {
+  const tracing = readTracingConfig(env, "worker");
+  await ensureServerTelemetry(tracing);
+  if (tracing.postHog) {
+    setAiProviderObserver(observeAiGeneration);
+  }
   const reconcileIntervalMs = readReconcileIntervalMs(env);
   // The development and preview commands set MERIT_LOCAL_WORKER; a deployed worker must not.
   const { config, client, activities, activityQueues, queues } = createWorkerRuntime(env);
@@ -84,7 +93,10 @@ try {
         );
         // Worker polling continues independently while startup recovery runs or retries.
         if (active) {
-          await activities.reconcileOrganizationInvitations();
+          await Promise.all([
+            activities.reconcileOrganizationInvitations(),
+            activities.reconcileReviewRuns(),
+          ]);
         }
         if (env.MERIT_WORKER_READINESS_PORT && !stop.signal.aborted) {
           await listenForWorkerReadiness(Number(env.MERIT_WORKER_READINESS_PORT), stop.signal);
@@ -96,6 +108,9 @@ try {
   logger.error(`The worker stopped: ${describeError(error)}`);
   reportError(error, { surface: "server", operation: "worker.run" });
   exitCode = 1;
+} finally {
+  // Draining a rejected telemetry batch must preserve the worker's exit status.
+  await shutdownServerTelemetry().catch(() => logger.warn("Trace export failed during shutdown."));
 }
 // The SDK's native runtime keeps the process alive after the worker is done, so end it here.
 process.exit(exitCode);

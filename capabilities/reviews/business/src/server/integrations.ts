@@ -11,3 +11,5 @@ export const contactReviewWork: ContactGrantWork["reviews"] = {
   applicationLinks: reviewContactLinks,
   outstandingRequests: outstandingContactRequests,
 };
+
+export { closeOutstandingCaseReviews } from "./persistence/commands/withdrawal";

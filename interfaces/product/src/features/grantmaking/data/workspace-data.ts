@@ -13,6 +13,7 @@ import {
   decodeRoundPage,
 } from "@merit/grantmaking/api";
 
+import { grantWorkQueryKey } from "../../../shared/grant-work-query-key";
 import { WorkspaceNavigationContext } from "../../workspace/workspace-navigation";
 import { workspaceCreationData } from "./creation/workspace-data";
 import { workspaceDecisionData } from "./decisions/workspace-data";
@@ -24,6 +25,11 @@ import { workspaceAiReviewData } from "./reviews/ai-review-data";
 import { workspaceReviewData } from "./reviews/workspace-data";
 import { recordDecision } from "./server/decisions/decisions.functions";
 import { saveRecommendation } from "./server/recommendations/recommendations.functions";
+import {
+  confirmDecisionConditions,
+  endRound,
+  readRoundClosure,
+} from "./server/round-closure.functions";
 import { useWorkspaceApplications } from "./workspace-applications";
 
 export const useWorkspaceRoundData = (workspaceSlug: string, publicId: string) => {
@@ -48,6 +54,19 @@ export const useWorkspaceRoundData = (workspaceSlug: string, publicId: string) =
     }
     const data: RoundData = {
       applicationList,
+      closure: {
+        read: () => readRoundClosure({ data: { workspaceSlug, publicId } }),
+        end: (expectedToken) => endRound({ data: { workspaceSlug, publicId, expectedToken } }),
+        confirmConditions: (applicationId, expectedRevision) =>
+          confirmDecisionConditions({
+            data: { workspaceSlug, publicId: applicationId, expectedRevision },
+          }),
+        refresh: () =>
+          client.invalidateQueries(
+            { queryKey: grantWorkQueryKey(workspaceSlug) },
+            { throwOnError: true },
+          ),
+      },
       round: decodeRoundPage(current.round),
       preparation: workspacePreparationData(client, workspaceSlug, publicId, current.preparation),
       createApplication: workspaceCreationData(
@@ -92,6 +111,8 @@ export const useWorkspaceApplicationData = (workspaceSlug: string, publicId: str
       reviews: workspaceReviewData(client, workspaceSlug, publicId, inviteReviewers),
       aiReview: workspaceAiReviewData(client, workspaceSlug, publicId, {
         reviews: current.aiReviews,
+        activeRuns: current.activeAiReviewRuns,
+        latestReviewOutcome: current.latestReviewOutcome,
         availability: current.aiReviewAvailability,
         provider: current.aiReviewProvider,
       }),

@@ -7,7 +7,10 @@ import { Notice } from "../../components/notice/notice";
 import { useToastWhile } from "../toast/toast";
 import styles from "./paged-content.module.css";
 
-/** Initial retries lose their error flag before they have data; keep recovery visible until settled. */
+/**
+ * Initial retries lose their error flag before they have data; keep recovery visible until settled.
+ * Call it as useCollectionRecovery(failed, fetching).
+ */
 export const useCollectionRecovery = (failed: boolean, fetching: boolean) => {
   const [previouslyFailed, setPreviouslyFailed] = useState(failed);
   if (failed !== previouslyFailed && (failed || !fetching)) {
@@ -28,11 +31,12 @@ const useDismissedUntilSettled = (isPending: boolean) => {
 };
 
 /**
- * Recovers a collection read. While earlier entries stay on screen, a failed page is a toast
- * with Retry, the entries remain usable. A retry in progress is a quiet status line, never a
- * failure: the request is working again. Close keeps the toast away until the next retry; a
- * retry that fails raises it again. When nothing could be shown, place it beside the page
- * controls so recovery stays where the request started.
+ * Recovers a collection read. While earlier entries stay on screen, a failed page is a toast with
+ * Retry, the entries remain usable. A retry in progress is a quiet status line, never a failure:
+ * the request is working again. Close keeps the toast away until the next retry; a retry that fails
+ * raises it again. When nothing could be shown, place it beside the page controls so recovery stays
+ * where the request started. It is the same recovery as PagedContent's, on its own: `message`,
+ * `retryLabel`, `onRetry`, `isPending` and `showsEntries`.
  */
 export const CollectionRecovery = ({
   message,
@@ -101,6 +105,11 @@ export const CollectionRecovery = ({
   );
 };
 
+/**
+ * The controller state a feature passes through to PagedContent: `entries` plus the optional flags
+ * loaded, denied, pending, fetching, failed and hasMore, and the `more` and `retry` callbacks.
+ * PagedContent<T> is typed by it.
+ */
 export type PagedContentState<T> = {
   entries: T[];
   loaded?: boolean;
@@ -119,7 +128,23 @@ type Props<T> = PagedContentState<T> & {
   children: (entries: T[], hasMore: boolean) => ReactNode;
 };
 
-/** Static examples and authorized remote pages share the same presentation. */
+/**
+ * A paged collection, such as an application's history, that renders loaded entries and owns their
+ * loading, failure, denial and "load more" states; static examples and authorized remote pages
+ * share the same presentation. Supply `entries` and a render function as `children(entries,
+ * hasMore)`; the feature draws the entries, for example with a Timeline. With no remote flags
+ * (`loaded` defaults to true) it renders the entries directly, with no status line or buttons.
+ * `pending` before the first page shows a status line such as "Loading history…". `hasMore` with
+ * `more` adds a quiet "Load older entries" button below the page, and `fetching` marks it pending.
+ * `failed` with `retry`: when earlier entries are on screen they stay usable and a danger toast
+ * offers "Try again" (render Toasts once at the root), and after the toast is dismissed a quiet
+ * "Try again" stays in place; when nothing could be shown, recovery is a danger Notice with a "Try
+ * again" button beside the page controls. A retry in progress (`failed` then `fetching`) shows as a
+ * status line until it settles; announce completion from the caller. `denied` hides the entries and
+ * every control behind a neutral Notice such as "This history is no longer available.". `labels`
+ * overrides the history copy (loading, failed, unavailable, more, retry) when paging another
+ * collection.
+ */
 export const PagedContent = <T,>({
   entries,
   loaded = true,

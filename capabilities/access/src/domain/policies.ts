@@ -88,6 +88,12 @@ const policies = {
   assess_grants: [[...workspace, assessors]],
   configure_assistant: [[...workspace, administrators]],
   manage_members: [[...workspace, administrators]],
+  // Administrators edit ordinary members and their own grant role. The owner edits every member.
+  edit_member: [
+    [...workspace, administrators, { attribute: "resource.administration", values: ["none"] }],
+    [...workspace, administrators, { attribute: "subject.userId", equals: "resource.userId" }],
+    [...workspace, owner],
+  ],
   manage_administrators: [[...workspace, owner]],
   work_on_grants: [[...workspace, { attribute: "subject.role", values: ["program_manager"] }]],
   work_on_review: [

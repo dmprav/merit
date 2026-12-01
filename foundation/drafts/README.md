@@ -37,11 +37,12 @@ cannot replace recovered writing. Keep the editor title and Close available with
 the shared `EditorLoading` presentation; closing cancels the pending opening.
 Actions that update or clear drafts also wait for their owning store. `status` distinguishes `restoring`, `saving`,
 `saved`, `unavailable`, `conflict`, `cleared`, and memory-only `memory`.
-`storageUnavailable` covers persistence failures and tab conflicts. A local
+`storageUnavailable` warns when a failed write or tab conflict leaves local writing at risk. A failed restore without local writing is still visible in `status`. A local
 `saved` status means the IndexedDB transaction committed, not that the server has
 saved the work. Writes continue after navigation unmounts a provider.
-The editor asks for confirmation before leaving while writes are pending or
-writing remains only in memory after a storage failure or conflict.
+The browser asks for confirmation before leaving while writing is at risk or
+an explicit draft removal still needs to reach storage. A later edit retries
+failed removals. Opening and closing an untouched draft needs no confirmation.
 
 Use `createRecordDrafts(kind, format)` to share a store of complete workflow records.
 Its setter can replace a draft or compute an update from the latest draft at that key.
@@ -55,6 +56,8 @@ conflict against what the person started from. `@merit/ui/editor-focus` returns 
 to the section's edit action after the editor closes.
 
 When storage fails, input remains in memory. Another edit retries failed writes.
+A discard that failed is retried before the next write to that draft, so its stored
+copy is never merged into.
 If restoration failed, recovery never adopts a write baseline for unseen saved
 content. Keep the tab open until writing has been saved or discarded.
 

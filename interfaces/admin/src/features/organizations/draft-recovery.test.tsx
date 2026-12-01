@@ -110,15 +110,15 @@ it.each(["Edit name", "Change recipient"])(
   },
 );
 
-it("opens memory-only creation with the existing warning after restoration fails", async () => {
+it("warns when unsaved organization details depend on memory after restoration fails", async () => {
   const user = userEvent.setup();
   render(<Wrapper scope={scope}>{list}</Wrapper>);
   await user.click(screen.getByRole("button", { name: "Create organization" }));
   await act(async () => recovery.fail("admin-creation"));
-  expect(
-    await screen.findByText(/Draft recovery is unavailable in this browser/),
-  ).toBeInTheDocument();
+  const warning = /Draft recovery is unavailable in this browser/;
+  expect(screen.queryByText(warning)).not.toBeInTheDocument();
   await user.type(screen.getByRole("textbox", { name: "Organization name" }), "Memory draft");
+  expect(await screen.findByText(warning)).toBeInTheDocument();
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Resume organization" }));
   expect(screen.getByRole("textbox", { name: "Organization name" })).toHaveValue("Memory draft");

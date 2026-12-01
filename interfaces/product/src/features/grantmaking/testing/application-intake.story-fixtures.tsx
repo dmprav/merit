@@ -134,6 +134,8 @@ const fixture = (
     ...encodeApplicationDetail({ application, round }),
     workspaceSlug: "alder",
     recommendationVersion: 0,
+    activeAiReviewRuns: [],
+    latestReviewOutcome: null,
     aiReviews: [],
     aiReviewAvailability: "available" as const,
     aiReviewProvider: null,

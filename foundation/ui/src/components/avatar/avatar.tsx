@@ -2,9 +2,12 @@ import { IconBase, type IconName } from "../icon/icon-base";
 import styles from "./avatar.module.css";
 
 /**
- * Decorative initials, or a dashed outline when no person is selected. An icon stands for
- * something that is not a person, such as Merit AI, so it cannot read as one. Pair with visible
- * text.
+ * Decorative initials for a person, or a dashed outline when no person is selected. Pass `name`;
+ * the avatar shows the first letter of up to two words, upper-cased ("Dana Reed" is DR, "Dana" is
+ * D). Omit `name` for an unassigned slot. An icon stands for something that is not a person, such
+ * as Merit AI, so it cannot read as one. The avatar is aria-hidden: always pair it with the
+ * person's name as visible text beside it. Prefer PersonIdentity, which composes the two. It is not
+ * interactive and carries no status; put actions and states on the surrounding row.
  */
 export const Avatar = ({
   name,

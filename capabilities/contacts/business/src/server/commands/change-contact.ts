@@ -65,7 +65,7 @@ export const changeWorkspaceContact = async (
       revision: before ? before.revision + 1 : 0,
     };
     const contact = await saveContactProfile(tx, before ?? null, after);
-    return { status: "ok", contact };
+    return contact ? { status: "ok", contact } : { status: "conflict" };
   };
 
   return writeWorkspace(db, actor.userId, request.workspaceSlug, changeContactTransaction);
@@ -82,28 +82,23 @@ const resolveContactTarget = (
       details: { name: string; email: string; affiliation: string };
       archived: boolean;
     } => {
-  if (request.action === "create" && before) {
+  if (!before) {
+    return request.action === "create"
+      ? { details: request.details, archived: false }
+      : { earlyResult: { status: "not_found" } };
+  }
+  if (request.action === "create") {
     return { earlyResult: { status: "ok", contact: before } };
   }
-  if (request.action === "update" && !before) {
-    return { earlyResult: { status: "not_found" } };
-  }
-  if (
-    (request.action === "archive" || request.action === "restore") &&
-    (before?.revision ?? null) !== request.expectedContactRevision
-  ) {
-    return { earlyResult: { status: "conflict" } };
-  }
-  if (request.action === "update" && before) {
+  if (request.action === "update") {
     const { name, email, affiliation } = before;
     const merged = contactDetailsSchema.safeParse({ name, email, affiliation, ...request.details });
     return merged.success
       ? { details: merged.data, archived: before.archived }
       : { earlyResult: { status: "invalid", error: "invalid_contact" } };
   }
-  const details = request.action === "create" ? request.details : before;
-  if (!details) {
-    return { earlyResult: { status: "not_found" } };
+  if (before.revision !== request.expectedContactRevision) {
+    return { earlyResult: { status: "conflict" } };
   }
-  return { details, archived: request.action === "archive" };
+  return { details: before, archived: request.action === "archive" };
 };

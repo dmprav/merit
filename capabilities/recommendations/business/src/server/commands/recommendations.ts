@@ -31,6 +31,12 @@ const decodeOrNull = (input: SaveRecommendationRequest["recommendation"]) => {
   }
 };
 
+const recommendationAuthor = (actor: Actor, person: { userId: string; name: string | null }) => ({
+  provenance: actorProvenance(actor),
+  userId: person.userId,
+  name: person.name ?? "",
+});
+
 export const saveFundingRecommendation = async (
   db: Database,
   actor: Actor,
@@ -51,6 +57,9 @@ export const saveFundingRecommendation = async (
       return { status: "not_found" } as const;
     }
 
+    if (identity.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
+    }
     if (identity.withdrawn) {
       return { status: "invalid", error: "application_withdrawn" } as const;
     }
@@ -81,11 +90,7 @@ export const saveFundingRecommendation = async (
       return { status: "invalid", error: result.error } as const;
     }
 
-    result.recommendation.author = {
-      provenance: actorProvenance(actor),
-      userId: identity.actor.userId,
-      name: identity.actor.name ?? "",
-    };
+    result.recommendation.author = recommendationAuthor(actor, identity.actor);
 
     const previous = application.managerRecommendation;
     const next = result.recommendation;

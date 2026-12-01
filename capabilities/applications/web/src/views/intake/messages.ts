@@ -33,6 +33,7 @@ export const intakeError = (
         revision_unavailable: "intake.revisionUnavailable",
         revision_required: "intake.revisionRequired",
         invalid_application: "intake.saveError",
+        round_ended: "intake.roundEnded",
         application_withdrawn: "intake.applicationWithdrawn",
         application_not_withdrawn: "intake.notWithdrawn",
         application_has_commitment: "intake.hasCommitment",

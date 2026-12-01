@@ -30,6 +30,7 @@ export const reviewAssignments = pgTable(
     email: text().notNull(),
     reviewerUserId: text("reviewer_user_id").references(() => appUsers.id),
     membershipId: uuid("membership_id").notNull(),
+    accessRevokedAt: timestamp("access_revoked_at", { withTimezone: true }),
     managerUserId: text("manager_user_id")
       .notNull()
       .references(() => appUsers.id),

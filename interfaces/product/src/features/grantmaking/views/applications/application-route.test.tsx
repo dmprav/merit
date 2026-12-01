@@ -35,7 +35,7 @@ import {
   readWorkspaceApplications,
 } from "../../data/server/funding-round.functions";
 import { saveRecommendation } from "../../data/server/recommendations/recommendations.functions";
-import { runAiReview } from "../../data/server/reviews/ai-reviews.functions";
+import { startAiReviewRun } from "../../data/server/reviews/ai-reviews.functions";
 
 const selectedApplication = () =>
   makeApplication({
@@ -133,6 +133,8 @@ const applicationData = () => {
     status: "ok" as const,
     ...encodeApplicationDetail({ round, application }),
     recommendationVersion: 0,
+    activeAiReviewRuns: [],
+    latestReviewOutcome: null,
     aiReviews: [],
     aiReviewAvailability: "available" as const,
     aiReviewProvider: null,
@@ -147,7 +149,11 @@ vi.mock("../../data/server/funding-round.functions", () => ({
   readFundingApplicationPage: vi.fn(),
   readWorkspaceApplications: vi.fn(),
 }));
-vi.mock("../../data/server/reviews/ai-reviews.functions", () => ({ runAiReview: vi.fn() }));
+vi.mock("../../data/server/reviews/ai-reviews.functions", () => ({
+  startAiReviewRun: vi.fn(),
+  getAiReviewRun: vi.fn(),
+  cancelAiReviewRun: vi.fn(),
+}));
 vi.mock("../../data/server/reviews/reviewer.functions", () => ({
   applicationReviewers: vi.fn(async () => ({ status: "ok", value: [] })),
   inviteReviewer: vi.fn(async () => ({ status: "invalid" })),
@@ -321,20 +327,31 @@ it.each(["unavailable", "transport"] as const)(
 
     expect(screen.getByLabelText(/Reasoning/)).toBe(reasoning);
     expect(reasoning).toHaveValue("Unfinished judgment kept while discovery is unavailable.");
-    expect(screen.getByRole("button", { name: "Save recommendation" })).toBeDisabled();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Recommendation changed while you were editing",
-    );
-
     vi.mocked(saveRecommendation).mockResolvedValue({ status: "conflict" });
-    await user.click(screen.getByRole("button", { name: "Keep my draft" }));
-    await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+    await user.click(screen.getByRole("button", { name: "Replace saved recommendation" }));
     expect(vi.mocked(saveRecommendation).mock.calls[0]?.[0].data).toMatchObject({
       expectedRevision: 1,
       expectedApplicationVersion: 2,
     });
   },
 );
+
+it("removes protected application content when a rejected recommendation save confirms read access was lost", async () => {
+  const { user } = await renderApplication();
+  await user.click(
+    await screen.findByRole("button", { name: "Edit recommendation for Workshop Saturdays" }),
+  );
+  await user.type(await screen.findByLabelText(/Reasoning/), " Local notes");
+  vi.mocked(saveRecommendation).mockResolvedValue({ status: "not_found" });
+  vi.mocked(readFundingApplicationPage).mockResolvedValue({ status: "not_found" });
+  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+
+  expect(await screen.findByRole("heading", { name: "Application not available" })).toBeVisible();
+  expect(screen.queryByText("Support the workshops.", { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/Reasoning/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Copy draft" })).not.toBeInTheDocument();
+  expect(saveRecommendation).toHaveBeenCalledTimes(1);
+});
 
 it("replaces authorized content after an access denial even when discovery is unavailable", async () => {
   const { router } = await renderApplication();
@@ -664,25 +681,22 @@ it("retains the original revision and draft across navigation and a conflicting 
   );
 
   expect(screen.getByLabelText(/Reasoning/)).toHaveValue("Unfinished judgment");
-  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeDisabled();
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "Recommendation changed while you were editing",
-  );
-
-  await user.click(screen.getByRole("button", { name: "Keep my draft" }));
-  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeEnabled();
-
+  expect(
+    await screen.findByText("A newer recommendation was saved. Your draft is still here."),
+  ).toBeVisible();
+  expect(saveRecommendation).not.toHaveBeenCalled();
   vi.mocked(saveRecommendation).mockResolvedValue({ status: "conflict" });
-  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+  await user.click(screen.getByRole("button", { name: "Replace saved recommendation" }));
   const [saveCall] = vi.mocked(saveRecommendation).mock.calls;
 
   assert.isDefined(saveCall);
   expect(saveCall[0].data).toMatchObject({ expectedRevision: 1 });
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "This application or recommendation has changed.",
-  );
   expect(screen.getByLabelText(/Reasoning/)).toHaveValue("Unfinished judgment");
-  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeEnabled();
+  vi.mocked(readFundingApplicationPage).mockResolvedValue({ ...updated, recommendationVersion: 2 });
+  await user.click(await screen.findByRole("button", { name: "Retry loading latest" }));
+  expect(saveRecommendation).toHaveBeenCalledTimes(1);
+  await user.click(await screen.findByRole("button", { name: "Replace saved recommendation" }));
+  expect(vi.mocked(saveRecommendation).mock.calls[1]?.[0].data.expectedRevision).toBe(2);
 });
 
 it("records assessment work beside readable references with one retained draft", async () => {
@@ -714,9 +728,9 @@ it("runs an AI review from the page and shows it once the page reloads", async (
     aiReviews: saved ? [aiReviewFixture()] : [],
     aiReviewProvider: { provider: "OpenAI", model: "gpt-5.1" },
   }));
-  vi.mocked(runAiReview).mockImplementation(async () => {
+  vi.mocked(startAiReviewRun).mockImplementation(async ({ data: { runId } }) => {
     saved = true;
-    return { status: "ok", review: aiReviewFixture() };
+    return { status: "ok", run: { runId, state: "saved", review: aiReviewFixture() } };
   });
   const { user } = await renderApplication();
   const pane = within(screen.getByRole("complementary", { name: "Application workspace" }));
@@ -725,8 +739,8 @@ it("runs an AI review from the page and shows it once the page reloads", async (
   await user.click(pane.getByRole("button", { name: "Run AI review" }));
 
   expect(await pane.findByRole("button", { name: /Merit AI/ })).toBeVisible();
-  expect(runAiReview).toHaveBeenCalledOnce();
-  const input = vi.mocked(runAiReview).mock.calls[0]?.[0].data;
+  expect(startAiReviewRun).toHaveBeenCalledOnce();
+  const input = vi.mocked(startAiReviewRun).mock.calls[0]?.[0].data;
   expect(input).toMatchObject({ workspaceSlug: "alder", publicId: "b8q3w5j7c2df" });
   expect(input?.runId).toMatch(/^[0-9a-f-]{36}$/);
   expect(await screen.findByText("AI review saved")).toBeVisible();

@@ -95,7 +95,7 @@ Show an editor's draft or save status, such as **Draft saved** or **Draft kept i
 this tab**, at the leading side of its footer beside Discard, never at the top of
 the body. Pass it as `FormActions.status`, which announces changes politely; an
 editor without `FormActions` keeps the same placement and a `role="status"`
-region. Conflicts and errors remain notices with their recovery actions.
+region. A manual save conflict uses a warning toast and an explicit submit label. A conflicting inline name keeps its text on blur. Enter or the labeled save button commits the change. An autosave conflict keeps the paused status and draft choices in the footer.
 
 Beside headings, use a pencil icon to edit or resume, with an accessible action
 name and tooltip. Set `data-draft` on the shared `Button` for a visible draft dot
@@ -133,15 +133,14 @@ one the person can save or discard here. The drafts package
 (`foundation/drafts/README.md`) describes how to connect the store
 and handle these outcomes.
 
-When the saved record or its evidence has changed, keep the draft visible and
-offer a comparison with the latest version before the person chooses what to
-keep. Align matching records and fields on both sides, surface actual changed
-values before full snapshots, preserve exact historical or unknown basis, and
-keep staff interpretation separate from applicant responses in historical
-records. If access ends while someone is writing, give them a way to copy their
-draft. A successful save followed by a failed refresh calls for refreshing the
-view. The [feedback pattern](?path=/docs/patterns-feedback--docs) shows the
-different recovery actions.
+When the saved record or its evidence changes, retain the draft and label the
+save action with what it will replace or the evidence version it will use.
+When a record becomes read-only, let the author copy or discard their draft
+while they can still read the record. If a fresh read denies access or the
+account changes, the access-status page takes precedence because an editor can
+contain protected values from the saved record. After a successful save and a
+failed refresh, offer to refresh the view. The
+[feedback pattern](?path=/docs/patterns-feedback--docs) shows these recovery actions.
 
 ## API
 

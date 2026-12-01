@@ -34,12 +34,7 @@ export const createBrowserDraftSession = <T>(
     const unregister = sessions.register(scope, kind, store);
 
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      const { status, drafts } = store.getSnapshot();
-      if (
-        status === "saving" ||
-        status === "conflict" ||
-        (status === "unavailable" && Object.values(drafts).some((value) => value !== undefined))
-      ) {
+      if (store.shouldWarnBeforeUnload()) {
         event.preventDefault();
       }
     };

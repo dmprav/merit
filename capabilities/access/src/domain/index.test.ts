@@ -167,9 +167,16 @@ describe("membership authority", () => {
   });
 
   it("reserves appointments and demotions of administrators to the owner", () => {
-    expect(memberActions(admin, peer).canChangeAdministration).toBe(false);
+    expect(memberActions(admin, peer)).toEqual({
+      canEdit: false,
+      canRemove: false,
+      canChangeAdministration: false,
+    });
     expect(evaluateMemberAccess(admin, colleague, adminAccess)).toEqual({ status: "forbidden" });
     expect(evaluateMemberAccess(admin, peer, grantAccess)).toEqual({ status: "forbidden" });
+    expect(
+      evaluateMemberAccess(admin, peer, { administration: "administrator", role: "member" }),
+    ).toEqual({ status: "forbidden" });
     expect(memberActions(owner, peer).canChangeAdministration).toBe(true);
     expect(evaluateMemberAccess(owner, colleague, adminAccess)).toEqual({
       status: "ok",
@@ -179,6 +186,12 @@ describe("membership authority", () => {
       status: "ok",
       value: grantAccess,
     });
+    expect(
+      evaluateMemberAccess(owner, peer, { administration: "administrator", role: "member" }),
+    ).toEqual({
+      status: "ok",
+      value: { administration: "administrator", role: "member" },
+    });
   });
 
   it("allows the owner to remove a peer administrator", () => {
@@ -186,23 +199,39 @@ describe("membership authority", () => {
     expect(evaluateMemberAccess(owner, peer, null)).toEqual({ status: "ok", value: null });
   });
 
-  it.each([
-    ["the owner", owner, owner],
-    ["an administrator", admin, { ...owner, userId: "owner" }],
-  ])("protects the owner from removal and demotion by %s", (_, actor, target) => {
-    expect(memberActions(actor, target)).toEqual({
+  it("lets the owner change their own grant role without relinquishing ownership", () => {
+    expect(memberActions(owner, owner)).toEqual({
       canEdit: true,
       canRemove: false,
       canChangeAdministration: false,
     });
-    expect(evaluateMemberAccess(actor, target, null)).toEqual({ status: "owner_protected" });
-    expect(evaluateMemberAccess(actor, target, grantAccess)).toEqual({
+    expect(evaluateMemberAccess(owner, owner, null)).toEqual({ status: "owner_protected" });
+    expect(evaluateMemberAccess(owner, owner, grantAccess)).toEqual({
       status: "owner_protected",
     });
-    expect(evaluateMemberAccess(actor, target, adminAccess)).toEqual({
+    expect(
+      evaluateMemberAccess(owner, owner, {
+        administration: "administrator",
+        role: "program_manager",
+      }),
+    ).toEqual({
       status: "ok",
-      value: { administration: "owner", role: "member" },
+      value: { administration: "owner", role: "program_manager" },
     });
+  });
+
+  it("prevents an administrator from editing or removing the owner", () => {
+    const target = { ...owner, userId: "owner" };
+    expect(memberActions(admin, target)).toEqual({
+      canEdit: false,
+      canRemove: false,
+      canChangeAdministration: false,
+    });
+    expect(evaluateMemberAccess(admin, target, null)).toEqual({ status: "owner_protected" });
+    expect(evaluateMemberAccess(admin, target, grantAccess)).toEqual({
+      status: "owner_protected",
+    });
+    expect(evaluateMemberAccess(admin, target, adminAccess)).toEqual({ status: "forbidden" });
   });
 
   it("prevents self-removal and self-demotion", () => {

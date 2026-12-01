@@ -7,7 +7,7 @@ GRANT SELECT, INSERT ON app_users, guest_sessions, organizations, memberships, o
   material_version_evidence, material_drafts, material_draft_answers, review_assignments,
   review_requests, review_states, reviewer_command_receipts, reviewer_drafts, reviewer_draft_observations,
   reviewer_messages, assessments, assessment_versions, assessment_version_observations,
-  recommendation_versions, committee_decision_versions, audit_events, ai_reviews, ai_review_sections,
+  recommendation_versions, committee_decision_versions, decision_condition_confirmations, audit_events, ai_reviews, ai_review_sections,
   ai_review_items, ai_review_citations, ai_review_questions TO :"runtime_role";
 GRANT UPDATE ON guest_sessions, access_request_limits, demo_entry_limits, grant_navigation_pins,
   contacts, funding_rounds, application_cases, material_drafts, review_assignments,
@@ -23,9 +23,17 @@ GRANT DELETE ON memberships, access_request_limits, grant_navigation_pins, fundi
   application_cases, material_drafts, material_draft_answers, reviewer_draft_observations TO :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON assistant_consents, assistant_conversations TO :"runtime_role";
 GRANT UPDATE (status, state, revision, updated_at) ON assistant_conversations TO :"runtime_role";
-GRANT EXECUTE ON FUNCTION public.merit_running_assistant_conversations(integer, text) TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_assistant_conversations_needing_work(integer, text) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_pending_reviewer_messages(integer, uuid) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_retry_reviewer_message(uuid) TO :"runtime_role";
-GRANT EXECUTE ON FUNCTION public.merit_workspace_running_assistant_conversations() TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_stop_workspace_assistant_turns() TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_pending_invitation_dispatches(integer, text) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_acknowledge_invitation_dispatch(text, text) TO :"runtime_role";
+GRANT SELECT, INSERT ON ai_review_runs TO :"runtime_role";
+GRANT UPDATE (state) ON ai_review_runs TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_pending_ai_review_runs(text,uuid,int) TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_ai_review_run_address(text,uuid) TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_workspace_active_ai_review_runs() TO :"runtime_role";
+GRANT INSERT (organization_id, attempt_id, feature, conversation_id, turn_number, run_id, requested_model)
+  ON ai_provider_attempts TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_settle_ai_provider_attempt(text,uuid,text,integer,integer,text,integer,integer,integer,integer,text) TO :"runtime_role";

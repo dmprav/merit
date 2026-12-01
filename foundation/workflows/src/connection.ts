@@ -34,7 +34,7 @@ export const createWorkflowClient = (config: TemporalConfig) =>
   new Client({
     connection: Connection.lazy(connectionOptions(config)),
     namespace: config.namespace,
-    dataConverter: createClientDataConverter(config.payloadKey),
+    dataConverter: createClientDataConverter(config.payloadKeyring),
   });
 
 export type WorkflowClient = ReturnType<typeof createWorkflowClient>;

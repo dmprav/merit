@@ -5,19 +5,26 @@ import { assert, expect } from "vite-plus/test";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { editFundingApplication } from "@merit/applications/server";
 import { recordedEvents } from "@merit/audit/testing";
+import { recordCommitteeDecision } from "@merit/decisions/server";
+import { decisionOf } from "@merit/decisions/testing";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
 import { actor } from "@merit/organizations/testing/workspace";
 import { saveApplicationReview } from "@merit/reviews/server";
-import { revokeMembershipReviews } from "@merit/reviews/server/integrations";
+import {
+  closeOutstandingCaseReviews,
+  revokeMembershipReviews,
+} from "@merit/reviews/server/integrations";
 import { reviewerTest as it, sam } from "@merit/reviews/testing/reviewer";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
-import { editFundingRound } from "@merit/rounds/server";
+import { editFundingRound, endRound } from "@merit/rounds/server";
 
 import {
   createNavigationService,
   getFundingApplicationPage,
   listApplicationReviewSummaries,
   listWorkspaceApplications,
+  readRoundClosure,
+  readClosureFacts,
 } from "../src/server";
 import { applicationWork } from "./application-work";
 import { roundCommitments } from "./application-work";
@@ -383,11 +390,7 @@ it("keeps an unaccepted assignment ended after removal and rejoining until expli
   expect((await s.read()).material).not.toBeNull();
 });
 
-it("permanently ends assignments on role loss, preserves private work, and attributes manager revocation", async ({
-  db,
-  database,
-  reviewerScenario: s,
-}) => {
+const membershipTest = it.extend("teamAccess", async ({ db, database }) => {
   const organizations = createInlineOrganizationService({
     database: (operation) => operation(db),
     revokeReviewAccess: revokeMembershipReviews,
@@ -399,12 +402,6 @@ it("permanently ends assignments on role loss, preserves private work, and attri
   await database.client.query(
     "UPDATE memberships SET administration = 'owner' WHERE user_id = 'dana' AND organization_id = 'alder'",
   );
-  await s.respond("accept");
-  await s.save("Private work survives loss of responsibilities");
-  const original = await s.read();
-  expect(await organizations.team(sam, { workspaceSlug: "alder" })).toEqual({
-    status: "forbidden",
-  });
 
   const changeRole = async (role: "member" | "reviewer" | "program_manager") => {
     const team = await organizations.team(actor, { workspaceSlug: "alder" });
@@ -421,39 +418,123 @@ it("permanently ends assignments on role loss, preserves private work, and attri
     });
   };
 
-  expect(await changeRole("program_manager")).toMatchObject({ status: "ok" });
-  expect((await s.read()).draft).toEqual(original.draft);
-  expect(await changeRole("reviewer")).toMatchObject({ status: "ok" });
-  expect((await s.read()).draft).toEqual(original.draft);
-  expect(await changeRole("member")).toMatchObject({ status: "ok" });
-  expect(await s.service.read(sam, { assignmentId: s.assignmentId })).toEqual({
-    status: "not_found",
-  });
-  expect(await s.manage("reinstate")).toEqual({
-    status: "invalid",
-    error: "workspace_membership_required",
-  });
-  expect(
-    (
-      await database.client.query(
-        "SELECT actor_user_id, actor_name FROM audit_events WHERE action = 'review_assignment.access_ended'",
-      )
-    ).rows,
-  ).toEqual([{ actor_user_id: "dana", actor_name: "Dana Reed" }]);
-  expect(await changeRole("reviewer")).toMatchObject({ status: "ok" });
-  expect(await s.read()).toMatchObject({
-    assignment: { status: "cancelled" },
-    material: null,
-    draft: null,
-  });
-  expect(
-    await s.service.saveDraft(sam, {
-      assignmentId: s.assignmentId,
-      commandId: randomUUID(),
-      expectedDraftRevision: original.draft!.revision,
-      draft: original.draft!.content,
-    }),
-  ).toEqual({ status: "not_found" });
-  expect(await s.manage("reinstate")).toMatchObject({ status: "ok" });
-  expect((await s.read()).draft).toEqual(original.draft);
+  return { organizations, changeRole };
 });
+
+membershipTest(
+  "permanently ends assignments on role loss, preserves private work, and attributes manager revocation",
+  async ({ database, teamAccess: { organizations, changeRole }, reviewerScenario: s }) => {
+    await s.respond("accept");
+    await s.save("Private work survives loss of responsibilities");
+    const original = await s.read();
+    expect(await organizations.team(sam, { workspaceSlug: "alder" })).toEqual({
+      status: "forbidden",
+    });
+
+    expect(await changeRole("program_manager")).toMatchObject({ status: "ok" });
+    expect((await s.read()).draft).toEqual(original.draft);
+    expect(await changeRole("reviewer")).toMatchObject({ status: "ok" });
+    expect((await s.read()).draft).toEqual(original.draft);
+    expect(await changeRole("member")).toMatchObject({ status: "ok" });
+    expect(await s.service.read(sam, { assignmentId: s.assignmentId })).toEqual({
+      status: "not_found",
+    });
+    expect(await s.manage("reinstate")).toEqual({
+      status: "invalid",
+      error: "workspace_membership_required",
+    });
+    expect(
+      (
+        await database.client.query(
+          "SELECT actor_user_id, actor_name FROM audit_events WHERE action = 'review_assignment.access_ended'",
+        )
+      ).rows,
+    ).toEqual([{ actor_user_id: "dana", actor_name: "Dana Reed" }]);
+    expect(await changeRole("reviewer")).toMatchObject({ status: "ok" });
+    expect(await s.read()).toMatchObject({
+      assignment: { status: "cancelled" },
+      material: null,
+      draft: null,
+    });
+    expect(
+      await s.service.saveDraft(sam, {
+        assignmentId: s.assignmentId,
+        commandId: randomUUID(),
+        expectedDraftRevision: original.draft!.revision,
+        draft: original.draft!.content,
+      }),
+    ).toEqual({ status: "not_found" });
+    expect(await s.manage("reinstate")).toMatchObject({ status: "ok" });
+    expect((await s.read()).draft).toEqual(original.draft);
+  },
+);
+
+membershipTest(
+  "revokes a reviewer's access to an ended round without changing its submitted work when the role is later restored",
+  async ({ db, rounds, database, reviewerScenario: s, teamAccess: { changeRole } }) => {
+    expect(await s.respond("accept")).toMatchObject({ status: "ok" });
+    expect(await s.save("Independent assessment")).toMatchObject({ status: "ok" });
+    expect(await s.submit()).toMatchObject({ status: "ok" });
+    const outcome = await recordCommitteeDecision(db, actor, {
+      ...s.address,
+      expectedRevision: 0,
+      decision: decisionOf({ outcome: "Decline", amount: { currency: "EUR", minorUnits: "0" } }),
+    });
+    assert(outcome.status === "ok");
+    const original = await s.read();
+    expect(original.assessment).not.toBeNull();
+    const managerPage = await getFundingApplicationPage(db, actor, s.address);
+    assert(managerPage);
+
+    const history = () =>
+      s.service.history(actor, { ...s.address, assignmentId: s.assignmentId, limit: 50 });
+
+    const recordedHistory = await history();
+    assert(recordedHistory.status === "ok");
+    expect(recordedHistory.value.entries.map((event) => event.action)).toContain(
+      "assessment.submitted",
+    );
+
+    const { workspaceSlug, publicId } = rounds.pageInput;
+    const preview = await readRoundClosure(db, actor, { workspaceSlug, publicId });
+    assert(preview.status === "ok");
+    expect(
+      await endRound(
+        db,
+        actor,
+        { workspaceSlug, publicId, expectedToken: preview.summary.token },
+        {
+          readFacts: readClosureFacts,
+          closeReviews: closeOutstandingCaseReviews,
+        },
+      ),
+    ).toEqual({ status: "ok" });
+
+    expect(await changeRole("member")).toMatchObject({ status: "ok" });
+    expect(await s.service.read(sam, { assignmentId: s.assignmentId })).toEqual({
+      status: "not_found",
+    });
+    expect(await changeRole("reviewer")).toMatchObject({ status: "ok" });
+    expect(await s.service.read(sam, { assignmentId: s.assignmentId })).toEqual({
+      status: "not_found",
+    });
+    expect(await s.service.list(sam, { workspaceSlug })).toEqual({ status: "ok", value: [] });
+
+    const managerAssignments = await s.service.forApplication(actor, s.address);
+    expect(managerAssignments).toMatchObject({
+      status: "ok",
+      value: [{ id: s.assignmentId, status: "submitted", revision: original.assignment.revision }],
+    });
+    const retainedPage = await getFundingApplicationPage(db, actor, s.address);
+    assert(retainedPage);
+    expect(retainedPage.application.reviews).toEqual(managerPage.application.reviews);
+    expect(await history()).toEqual(recordedHistory);
+    expect(
+      (
+        await database.client.query(
+          "SELECT count(*)::int AS count FROM audit_events WHERE action = 'review_assignment.access_ended'",
+        )
+      ).rows,
+    ).toEqual([{ count: 0 }]);
+  },
+);

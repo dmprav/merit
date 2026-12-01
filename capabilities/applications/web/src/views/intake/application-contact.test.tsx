@@ -247,7 +247,7 @@ it("keeps a conflicting assignment distinct from a failed read and disables acti
   await user.click(await screen.findByRole("option", { name: /Sam Morgan/ }));
   const picker = within(screen.getByRole("dialog", { name: "Change contact" }));
   const conflictMessage =
-    "This application changed. Close and reopen the contact picker to review the latest information.";
+    "This application changed. Check the current contact before choosing again.";
   expect(await picker.findByText(conflictMessage)).toBeVisible();
   // The read failure is reported only after its quiet retries, and never as a save.
   expect(screen.queryByRole("alertdialog", { name: readWarning })).not.toBeInTheDocument();
