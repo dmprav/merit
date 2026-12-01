@@ -123,12 +123,7 @@ const setup = () => {
     status: "ok",
     value: { assignment, material: {}, draft: { revision: 10 }, assessment: null },
   });
-  return createAssistantCatalog(
-    { userId: "manager" },
-    workspaceSlug,
-    { ...ops, readWorkspace },
-    "https://merit.test",
-  );
+  return createAssistantCatalog({ userId: "manager" }, workspaceSlug, { ...ops, readWorkspace });
 };
 
 const record = (kind: string, id: string, version: string) => ({ kind, id, version });

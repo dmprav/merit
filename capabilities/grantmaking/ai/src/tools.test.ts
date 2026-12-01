@@ -56,8 +56,9 @@ it("lists contact-related applications using the signed-in actor's grantmaking q
     applicationHistory: vi.fn(),
     listWorkspaceActivity: vi.fn(),
     searchWorkspace: vi.fn(),
+    recordUrl: vi.fn(),
   };
-  const tools = createGrantmakingTools(actor, queries, "https://merit.example");
+  const tools = createGrantmakingTools(actor, queries);
   const related = tools.find((tool) => tool.name === "list_contact_applications");
   assert(related);
   expect(await related.execute(input)).toEqual({

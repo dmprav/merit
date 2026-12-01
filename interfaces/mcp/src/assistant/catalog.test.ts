@@ -32,7 +32,7 @@ const setup = () => {
     readWorkspace: vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue(workspace),
   };
   vi.mocked(ops.organizations.workspaceHomeUrl).mockReturnValue("https://merit.test/app/alder");
-  const catalog = createAssistantCatalog(actor, workspaceSlug, ops, "https://merit.test");
+  const catalog = createAssistantCatalog(actor, workspaceSlug, ops);
   return { ops, catalog };
 };
 

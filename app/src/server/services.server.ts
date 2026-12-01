@@ -294,7 +294,16 @@ export const toolOperations = (
   reviewer: services.reviewer,
   recommendations: services.recommendations,
   decisions: services.decisions,
-  grantmaking: services.grantmaking,
+  grantmaking: {
+    ...services.grantmaking,
+    recordUrl: (workspaceSlug: string, kind: "application" | "round", id: string) =>
+      new URL(
+        kind === "round"
+          ? productLinks.round(workspaceSlug, id)
+          : productLinks.application(workspaceSlug, id),
+        linkBase,
+      ).href,
+  },
   contacts: services.contacts,
   organizations: {
     workspacesPage: services.organizations.workspacesPage,

@@ -64,28 +64,24 @@ const providerDefinition = (definition: Definition) => {
 // Only the provider-facing names, descriptions and schemas are shared across conversations.
 let providerTools: ReturnType<typeof providerDefinition>[] | undefined;
 
-const scopedDefinitions = ({ actor, ops, workspaceSlug }: AssistantContext, origin: string) => {
-  return workspaceCatalog(
-    actor,
-    {
-      ...ops,
-      organizations: {
-        ...ops.organizations,
-        workspacesPage: async (_, input) => {
-          const workspace = await ops.readWorkspace(actor, workspaceSlug);
-          return {
-            status: "ok",
-            value:
-              workspace?.slug === workspaceSlug && (!input.after || workspace.id > input.after)
-                ? [workspace]
-                : [],
-            nextCursor: null,
-          };
-        },
+const scopedDefinitions = ({ actor, ops, workspaceSlug }: AssistantContext) => {
+  return workspaceCatalog(actor, {
+    ...ops,
+    organizations: {
+      ...ops.organizations,
+      workspacesPage: async (_, input) => {
+        const workspace = await ops.readWorkspace(actor, workspaceSlug);
+        return {
+          status: "ok",
+          value:
+            workspace?.slug === workspaceSlug && (!input.after || workspace.id > input.after)
+              ? [workspace]
+              : [],
+          nextCursor: null,
+        };
       },
     },
-    origin,
-  );
+  });
 };
 
 const resolveTool = async (
@@ -187,12 +183,11 @@ export const createAssistantCatalog = (
   actor: Actor,
   workspaceSlug: string,
   ops: AssistantOperations,
-  origin: string,
 ): AssistantCatalog => {
   const ctx = { actor, workspaceSlug, ops };
   let bound: Definition[] | undefined;
 
-  const definitions = () => (bound ??= scopedDefinitions(ctx, origin));
+  const definitions = () => (bound ??= scopedDefinitions(ctx));
 
   const permits: AssistantCatalog["permits"] = (deps) => permitsAll(ctx, deps);
 

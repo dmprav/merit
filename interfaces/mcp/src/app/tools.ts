@@ -17,13 +17,9 @@ import type { McpActor } from "../contracts";
 import type { McpOperations } from "./operations";
 import { publication } from "./publication";
 
-export const workspaceCatalog = (
-  actor: Actor,
-  ops: Omit<McpOperations, "demo">,
-  origin: string,
-) => [
+export const workspaceCatalog = (actor: Actor, ops: Omit<McpOperations, "demo">) => [
   ...createWorkspaceTools(actor, ops.organizations),
-  ...createGrantmakingTools(actor, ops.grantmaking, origin),
+  ...createGrantmakingTools(actor, ops.grantmaking),
   ...createRoundTools(actor, ops.rounds),
   ...createApplicationTools(actor, ops.applications),
   ...createManagerTools(actor, ops.reviews, ops.reviewer),
@@ -66,9 +62,9 @@ const withClientScopes = (tool: WorkspaceListing, scopes: readonly string[]) => 
   };
 };
 
-export const createMcpCatalog = (actor: McpActor, ops: McpOperations, origin: string) =>
+export const createMcpCatalog = (actor: McpActor, ops: McpOperations) =>
   [
-    ...workspaceCatalog(actor, ops, origin),
+    ...workspaceCatalog(actor, ops),
     ...createAiReviewRunTools(actor, ops.reviews),
     ...createDemoTools(actor, ops.demo, ops.organizations.workspaceHomeUrl),
   ].map((definition) => {

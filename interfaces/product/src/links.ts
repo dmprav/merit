@@ -13,5 +13,7 @@ export const productLinks = {
     const path = `/app/${encodeURIComponent(workspaceSlug)}/applications/${encodeURIComponent(applicationRef)}`;
     return search?.tab ? `${path}?tab=${encodeURIComponent(search.tab)}` : path;
   },
+  round: (workspaceSlug: string, roundRef: string) =>
+    `/app/${encodeURIComponent(workspaceSlug)}/rounds/${encodeURIComponent(roundRef)}`,
   signIn: "/app/sign-in",
 };

@@ -76,15 +76,10 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
         : undefined,
       identity: toolIdentity,
     });
-    const tools = createAssistantCatalog(
-      actor,
-      workspace,
-      {
-        ...toolOperations(services, { linkBase: dependencies.invitationOrigin }),
-        readWorkspace: services.organizations.readWorkspace,
-      },
-      dependencies.invitationOrigin,
-    );
+    const tools = createAssistantCatalog(actor, workspace, {
+      ...toolOperations(services, { linkBase: dependencies.invitationOrigin }),
+      readWorkspace: services.organizations.readWorkspace,
+    });
     return {
       ...tools,
       async execute(preview) {

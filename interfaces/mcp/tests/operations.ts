@@ -54,6 +54,10 @@ export const testOperations = (): McpOperations => ({
     applicationHistory: vi.fn<McpOperations["grantmaking"]["applicationHistory"]>(),
     listWorkspaceActivity: vi.fn<McpOperations["grantmaking"]["listWorkspaceActivity"]>(),
     searchWorkspace: vi.fn<McpOperations["grantmaking"]["searchWorkspace"]>(),
+    recordUrl: vi.fn<McpOperations["grantmaking"]["recordUrl"]>(
+      (workspaceSlug, kind, id) =>
+        `http://localhost:3000/app/${workspaceSlug}/${kind === "round" ? "rounds" : "applications"}/${id}`,
+    ),
     listContactApplications: vi.fn<McpOperations["grantmaking"]["listContactApplications"]>(),
   },
   contacts: {
