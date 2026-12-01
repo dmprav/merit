@@ -17,6 +17,7 @@ import {
   roundPreparationLimits,
   type FundingRound,
 } from "@merit/rounds/domain";
+import { useToastWhile } from "@merit/ui/toast";
 
 import {
   hasPreparationChanges,
@@ -38,9 +39,10 @@ type FormProps = {
   onCancel: () => void;
   onDiscard?: () => void;
   inline?: boolean;
-  beforeFields?: ReactNode;
+  onRefresh?: () => Promise<void>;
+  needsRefresh?: boolean;
   afterFields?: ReactNode;
-  isConflict?: boolean;
+  conflictRevision?: number;
   isPending?: boolean;
   saveError?: string | null;
   budgetPreviouslySet?: boolean;
@@ -62,10 +64,7 @@ const usePreparationForm = <S extends FormSection>(
     syncValues: true,
     schema: useTranslatedSchema(schema),
     onChange: (value) => props.onChange(buildDraft(value)),
-    onSubmit: (value) =>
-      props.isConflict
-        ? Promise.resolve(t("preparation.conflict"))
-        : props.onSave(buildDraft(value)),
+    onSubmit: (value) => props.onSave(buildDraft(value)),
     submitErrorMessage: t("preparation.saveError"),
   });
   return {
@@ -73,7 +72,10 @@ const usePreparationForm = <S extends FormSection>(
     submission: {
       ...submission,
       isSubmitting: submission.isSubmitting || Boolean(props.isPending),
-      error: submission.error ?? props.saveError ?? null,
+      error:
+        (submission.error ?? props.saveError) === t("preparation.conflict")
+          ? null
+          : (submission.error ?? props.saveError ?? null),
     },
   };
 };
@@ -87,27 +89,59 @@ const draftStatus = (section: FormProps["draft"]["section"], changed: boolean, h
   return changed ? hint : null;
 };
 
-const PreparationFrame = ({
-  draft,
-  submission,
-  children,
-  onCancel,
-  onDiscard,
-  inline = false,
-  beforeFields,
-  afterFields,
-  isConflict,
-  isPending = false,
-}: FormProps & {
-  submission: ComponentProps<typeof Form>["submission"];
-  children: ReactNode;
-}) => {
+const preparationFormAction = (
+  { needsRefresh, conflictRevision, draft, onRefresh }: FormProps,
+  save: ComponentProps<typeof Form>["submission"]["submit"],
+) => {
+  if (needsRefresh) {
+    return {
+      label: "preparation.refresh",
+      warning: "preparation.refreshBeforeSave",
+      identity: "read",
+      submit: onRefresh ?? save,
+    } as const;
+  }
+  if (conflictRevision !== undefined) {
+    return {
+      label: "preparation.replace",
+      warning: "preparation.conflict",
+      identity: conflictRevision,
+      submit: save,
+    } as const;
+  }
+  return {
+    label: draft.section === "budget" ? "preparation.updateBudget" : "preparation.save",
+    submit: save,
+  } as const;
+};
+
+const PreparationFrame = (
+  props: FormProps & {
+    submission: ComponentProps<typeof Form>["submission"];
+    children: ReactNode;
+  },
+) => {
+  const {
+    draft,
+    submission,
+    children,
+    onCancel,
+    onDiscard,
+    inline = false,
+    afterFields,
+    isPending = false,
+  } = props;
   const { t } = useTranslation("roundPreparation");
   const changed = hasPreparationDraft(draft);
+  const action = preparationFormAction(props, submission.submit);
+  useToastWhile(
+    action.warning ? { tone: "warning", message: t(action.warning) } : null,
+    action.identity,
+  );
   return (
     <div className={styles.formFrame}>
       <Form
-        submission={submission}
+        submission={{ ...submission, submit: action.submit }}
         label={t(`preparation.edit.${draft.section}`)}
         scrollFields={!inline}
         submitOnModEnter
@@ -122,15 +156,12 @@ const PreparationFrame = ({
             status={draftStatus(draft.section, changed, t("preparation.draftHint"))}
             onCancel={onCancel}
             cancelLabel={t(onDiscard || !changed ? "preparation.close" : "preparation.discard")}
-            submitLabel={t(
-              draft.section === "budget" ? "preparation.updateBudget" : "preparation.save",
-            )}
+            submitLabel={t(action.label)}
             submittingLabel={t("editor.saving")}
-            isSubmitDisabled={!hasPreparationChanges(draft) || isConflict || isPending}
+            isSubmitDisabled={(!hasPreparationChanges(draft) && !action.warning) || isPending}
           />
         }
       >
-        {beforeFields}
         <div className={styles.fields}>{children}</div>
         {afterFields}
       </Form>

@@ -389,7 +389,7 @@ it("records reviews using version references without decoding application conten
       );
       await tx.execute(
         sql.raw(
-          `GRANT SELECT (id, organization_id, criteria_version) ON funding_rounds TO ${role}`,
+          `GRANT SELECT (id, organization_id, criteria_version, ended_at) ON funding_rounds TO ${role}`,
         ),
       );
       await tx.execute(

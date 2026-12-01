@@ -69,7 +69,7 @@ it("retains committed Undo when refresh fails and retries only the read", async 
   expect(result.current.refreshError).toBeNull();
 });
 
-it("keeps the opened baseline through a conflict and failed read until the picker is reopened", async () => {
+it("uses the opened baseline first and retries on the refreshed revision only when selected again", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const { result, data, rerender } = setup();
   data.selectContact.mockResolvedValue({ status: "conflict" });
@@ -86,8 +86,10 @@ it("keeps the opened baseline through a conflict and failed read until the picke
 
   await waitForWithTimers(() => expect(result.current.refreshError).toBe("read"));
 
-  await act(() => result.current.retryRefresh());
+  expect(result.current.needsRead).toBe(true);
+  await act(() => result.current.selectContact("selected"));
 
+  expect(data.selectContact).toHaveBeenCalledTimes(1);
   expect(result.current.refreshError).toBe("read");
   expect(result.current.pending).toBe(false);
 
@@ -98,28 +100,36 @@ it("keeps the opened baseline through a conflict and failed read until the picke
   expect(result.current.failure).toEqual({ status: "conflict" });
   expect(result.current.refreshError).toBeNull();
 
-  await act(() => result.current.selectContact("selected"));
-  expect(data.selectContact).toHaveBeenLastCalledWith("selected", 3);
-
-  act(() => result.current.changeOpen(false));
-  act(() => result.current.changeOpen(true));
-  expect(result.current.failure).toBeNull();
-
+  data.selectContact.mockResolvedValueOnce({ status: "ok", revision: 6 });
   await act(() => result.current.selectContact("selected"));
   expect(data.selectContact).toHaveBeenLastCalledWith("selected", 5);
+
+  rerender({ contactId: "selected", revision: 6 });
+  act(() => result.current.changeOpen(true));
+  expect(result.current.failure).toBeNull();
+  rerender({ contactId: "colleague", revision: 7 });
+  await act(() => result.current.selectContact("another"));
+  expect(data.selectContact).toHaveBeenLastCalledWith("another", 6);
 });
 
-it("checks Undo against the committed revision even when newer application data arrives", async () => {
+it("expires Undo when newer application data arrives", async () => {
   const { result, data, rerender } = setup();
   await act(() => result.current.selectContact("selected"));
   rerender({ contactId: "colleague", revision: 5 });
-  data.selectContact.mockResolvedValueOnce({ status: "conflict" });
+  expect(result.current.canUndo).toBe(false);
+  await act(() => result.current.undoSelection());
+  expect(data.selectContact).toHaveBeenCalledTimes(1);
+});
 
+it("expires Undo if the server detects a newer revision first", async () => {
+  const { result, data } = setup();
+  await act(() => result.current.selectContact("selected"));
+  data.selectContact.mockResolvedValueOnce({ status: "conflict" });
   await act(() => result.current.undoSelection());
 
   expect(data.selectContact).toHaveBeenLastCalledWith("original", 4);
   expect(result.current.failure).toEqual({ status: "conflict" });
-  expect(result.current.canUndo).toBe(true);
+  expect(result.current.canUndo).toBe(false);
   expect(result.current.saved).toBe(1);
 });
 

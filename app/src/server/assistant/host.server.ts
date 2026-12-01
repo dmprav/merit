@@ -9,6 +9,7 @@ import {
 } from "@merit/reviews/server/delivery";
 import { reportError } from "@merit/telemetry/errors";
 
+import { prepareOpenAiAttempt } from "../ai-provider-attempt.server";
 import { createApplicationServices, toolIdentity, toolOperations } from "../services.server";
 import type { AssistantWork } from "./conversation-work";
 import { assistantJson, type AssistantCommand } from "./http.server";
@@ -37,10 +38,9 @@ type Dependencies = AssistantRuntimeDependencies & {
    */
   wakeConversation: (work: AssistantWork) => Promise<boolean>;
   /**
-   * Cancels the step a conversation's workflow runs after Stop, Delete or withdrawn consent, so
-   * the worker aborts the model request. It never rejects.
+   * Wakes an existing workflow after Stop, Delete or withdrawn consent commits. It never rejects.
    */
-  cancelConversation: (conversationId: string) => Promise<void>;
+  notifyConversationStopped: (conversationId: string) => Promise<void>;
 };
 
 type Config = { apiKey: string; model: string };
@@ -55,15 +55,19 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
     actor: Actor,
     workspace: string,
     transaction?: Database,
-    signal?: AbortSignal,
+    afterCommit?: (notify: () => Promise<unknown>) => void,
   ): AssistantRuntimeCatalog => {
     let ticket: ReviewerDelivery | undefined;
-    const { aiReviewer } = dependencies;
+
+    const defer = (notify: AssistantRuntimeDependencies["startReviewWork"]) =>
+      notify && afterCommit
+        ? async (work: Parameters<typeof notify>[0]) => afterCommit(() => notify(work))
+        : notify;
+
     const services = createApplicationServices({
       ...dependencies,
-      // Stop aborts the provider request of an AI review the assistant runs outside a transaction,
-      // and a run that was stopped saves nothing.
-      aiReviewer: aiReviewer && signal ? { ...aiReviewer, signal } : aiReviewer,
+      startReviewWork: defer(dependencies.startReviewWork),
+      stopReviewWork: defer(dependencies.stopReviewWork),
       database: transaction ? (use) => use(transaction) : dependencies.database,
       deferReviewerDelivery: transaction
         ? (pending) => {
@@ -104,7 +108,8 @@ type Backend = {
   store: ReturnType<typeof createAssistantStore>;
   turns: ReturnType<typeof createAssistantTurns>;
   wake: Dependencies["wakeConversation"];
-  cancel: Dependencies["cancelConversation"];
+  notifyStopped: Dependencies["notifyConversationStopped"];
+  stopReviewWork: Dependencies["stopReviewWork"];
   model: string;
   configured: boolean;
 };
@@ -120,7 +125,7 @@ const unavailable = () => assistantJson({ status: "provider_unconfigured" }, 503
 const show = (value: unknown) => (value == null ? missing() : assistantJson(value));
 
 const settings = async (
-  { configured, model, store, cancel }: Backend,
+  { configured, model, store, notifyStopped, stopReviewWork }: Backend,
   actor: Actor,
   workspace: string,
   input: Settings,
@@ -134,8 +139,15 @@ const settings = async (
   }
   // Withdrawn consent ends every member's running chats in the workspace. The administrator's
   // own authorized change reports which ones, so no caller can list them without authority.
-  const { enabled, ending } = await store.setConsent(actor, workspace, input.enabled);
-  await Promise.all(ending.map((id) => cancel(id)));
+  const {
+    enabled,
+    ending,
+    endingReviews = [],
+  } = await store.setConsent(actor, workspace, input.enabled);
+  await Promise.all([
+    ...ending.map(notifyStopped),
+    ...endingReviews.map((run) => stopReviewWork?.(run)),
+  ]);
   return assistantJson({ provider: "OpenAI", model: model || null, configured, enabled });
 };
 
@@ -184,7 +196,7 @@ const dispatch = async (
     case "delete": {
       const removed = await turns.remove(actor, workspace, input.id);
       if (removed) {
-        await backend.cancel(input.id);
+        await backend.notifyStopped(input.id);
       }
       return removed ? assistantJson({ status: "deleted" }) : missing();
     }
@@ -209,7 +221,7 @@ const dispatch = async (
     case "stop": {
       const snapshot = await turns.stop(actor, workspace, input.id);
       if (snapshot) {
-        await backend.cancel(input.id);
+        await backend.notifyStopped(input.id);
       }
       return show(snapshot);
     }
@@ -239,6 +251,15 @@ export const createAssistantRuntime = (
     store,
     catalog: catalogFor(dependencies),
     model: createOpenAiAssistantModel(config),
+    prepareAttempt: (tx, organizationId, attemptId, conversationId, turnNumber) =>
+      prepareOpenAiAttempt(dependencies.database, tx, {
+        organizationId,
+        attemptId,
+        conversationId,
+        turnNumber,
+        feature: "assistant",
+        requestedModel: config.model,
+      }),
   });
   return { store, turns, configured: Boolean(config.model && config.apiKey) };
 };
@@ -251,7 +272,8 @@ export const createAssistantHost = (dependencies: Dependencies, config: Config) 
     store,
     turns,
     wake: dependencies.wakeConversation,
-    cancel: dependencies.cancelConversation,
+    notifyStopped: dependencies.notifyConversationStopped,
+    stopReviewWork: dependencies.stopReviewWork,
   };
   return {
     command: async (

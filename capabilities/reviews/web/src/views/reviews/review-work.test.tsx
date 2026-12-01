@@ -426,20 +426,13 @@ it("keeps the editor mounted with a conflict notice when the target assessment i
   const task = within(screen.getByRole("complementary", { name: "Review task" }));
   expect(task.getByRole("textbox", { name: "Assessment text" })).toHaveValue("My correction");
   expect(task.getByRole("textbox", { name: "Proposed amount" })).toHaveValue("18000");
-  expect(task.getByRole("button", { name: "Save assessment" })).toBeDisabled();
-  const alert = task.getByRole("alert");
-  expect(alert).toHaveTextContent("This review changed while you were editing");
+  expect(
+    await screen.findByRole("alertdialog", {
+      name: "The review changed. Your draft is still here.",
+    }),
+  ).toBeVisible();
   expect(data.save).not.toHaveBeenCalled();
-
-  await user.click(task.getByRole("button", { name: "View latest" }));
-  const latest = task.getByRole("region", { name: "Latest saved work" });
-  expect(alert).not.toContainElement(latest);
-  expect(latest).toHaveTextContent("Colleague updated assessment.");
-
-  await user.click(await task.findByRole("button", { name: "Keep my draft" }));
-  expect(task.queryByRole("alert")).not.toBeInTheDocument();
-  expect(task.getByRole("textbox", { name: "Assessment text" })).toHaveValue("My correction");
-  await user.click(task.getByRole("button", { name: "Save assessment" }));
+  await user.click(task.getByRole("button", { name: "Save my assessment" }));
 
   expect(data.save).toHaveBeenCalledOnce();
   expect(vi.mocked(data.save).mock.lastCall?.[0]).toMatchObject({
@@ -612,12 +605,16 @@ it("reports a failed conflict refresh without claiming the correction was saved"
   await user.type(form.getByRole("textbox", { name: "Assessment text" }), " My correction.");
   await user.click(form.getByRole("button", { name: "Save assessment" }));
 
-  expect(form.getByRole("alert")).toHaveTextContent("The saved work changed.");
-  expect(
-    await waitForWithTimers(() =>
-      screen.getByRole("alertdialog", { name: "The latest reviews could not be loaded." }),
-    ),
-  ).toBeVisible();
+  expect(form.getByRole("button", { name: "Save assessment" })).toBeDisabled();
+  const warning = await waitForWithTimers(() =>
+    screen.getByRole("alertdialog", { name: "The latest reviews could not be loaded." }),
+  );
+  await user.click(within(warning).getByRole("button", { name: "Close" }));
+  expect(warning).not.toBeInTheDocument();
+  vi.mocked(data.refresh).mockResolvedValue(undefined);
+  await user.click(form.getByRole("button", { name: "Refresh" }));
+  expect(form.getByRole("button", { name: "Save assessment" })).toBeEnabled();
+  expect(data.save).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(/Saved, but/)).not.toBeInTheDocument();
   expect(await readDraftStorage("dana", "reviews")).toHaveProperty(draftKey);
 });
@@ -739,9 +736,11 @@ it.each([
     };
     const { user, data } = renderReview({}, "dana", source);
     await user.click(await screen.findByRole("button", { name: "Resume editing" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "This review changed while you were editing",
-    );
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "The review changed. Your draft is still here.",
+      }),
+    ).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Assessment date" })).toHaveValue(expected);
     expect(screen.getByRole("textbox", { name: "Assessment text" })).toHaveValue(
       "Preserved judgment.",
@@ -751,7 +750,7 @@ it.each([
         "Preserved change note.",
       );
     }
-    expect(screen.getByRole("button", { name: "Save assessment" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save my assessment" })).toBeEnabled();
     expect(data.save).not.toHaveBeenCalled();
   },
 );
@@ -779,25 +778,13 @@ it("keeps a conflicting record draft editable while resolving reviewer details",
   };
   const { user, data } = renderReview({}, "dana", source);
   await user.click(await screen.findByRole("button", { name: "Resume editing" }));
-  expect(screen.getByRole("alert")).toHaveTextContent("This review changed while you were editing");
+  expect(
+    await screen.findByRole("alertdialog", {
+      name: "The review changed. Your draft is still here.",
+    }),
+  ).toBeVisible();
   expect(screen.getByRole("textbox", { name: "Proposed amount" })).toHaveValue("18000");
   await waitFor(() => expect(screen.getByRole("button", { name: /New Reviewer/ })).toBeVisible());
-  expect(data.save).not.toHaveBeenCalled();
-});
-
-it("truthfully identifies missing saved assessment when viewing latest for an unavailable selection", async () => {
-  await seedConflictingReview("record", "missing-reviewer");
-  const source: ContactsSource = {
-    scope: (workspace) => [workspace],
-    read: vi.fn().mockResolvedValue({ status: "ok", workspaceName: "Alder", contacts: [] }),
-    save: vi.fn(),
-  };
-  const { user, data } = renderReview({}, "dana", source);
-  await user.click(await screen.findByRole("button", { name: "Resume editing" }));
-  await user.click(screen.getByRole("button", { name: "View latest" }));
-  const latest = screen.getByRole("region", { name: "Latest saved work" });
-  expect(latest).toHaveTextContent("No saved assessment or outstanding request for this reviewer.");
-  expect(latest).not.toHaveTextContent(assessment.reviewer);
   expect(data.save).not.toHaveBeenCalled();
 });
 
@@ -887,6 +874,34 @@ it("keeps reference focus when delayed assessment save completes", async () => {
   expect(details).toHaveFocus();
 });
 
+it.each([
+  { canManage: true, role: "button", name: "Reviewer assignments" },
+  { canManage: false, role: "heading", name: /Reviewer assessments/ },
+])(
+  "returns focus to $name when an open editor becomes read-only",
+  async ({ canManage, role, name }) => {
+    const participation: ManagerReviewerData = {
+      read: vi.fn<ManagerReviewerData["read"]>().mockResolvedValue({ status: "ok", value: [] }),
+      invite: vi.fn(),
+      manage: vi.fn(),
+      refresh: vi.fn(),
+    };
+    const { user, props, rerender } = renderReview({
+      data: {
+        draftKey,
+        workspaceSlug: "alder",
+        participation: canManage ? participation : undefined,
+        save: vi.fn(),
+        refresh: vi.fn(),
+      },
+    });
+    const form = await openCorrection(user);
+    await user.click(form.getByRole("textbox", { name: "Assessment text" }));
+    rerender(<ReviewWork {...props} readOnly />);
+    await waitFor(() => expect(screen.getByRole(role, { name })).toHaveFocus());
+  },
+);
+
 it("keeps reference focus when the target assessment changes under open writing", async () => {
   const { user, props, rerender } = renderReview();
   const form = await openCorrection(user);
@@ -911,60 +926,12 @@ it("keeps reference focus when the target assessment changes under open writing"
       }}
     />,
   );
-  expect(screen.getByRole("alert")).toHaveTextContent("This review changed while you were editing");
+  expect(
+    await screen.findByRole("alertdialog", {
+      name: "The review changed. Your draft is still here.",
+    }),
+  ).toBeVisible();
   expect(reference).toHaveFocus();
-});
-
-it("attributes a conflicting assessment to the assessment recorder without borrowing request attribution", async () => {
-  await seedConflictingReview("record", assessment.contactId);
-  const earlier = {
-    ...assessment,
-    versions: [
-      {
-        ...assessment.versions[0]!,
-        recorder: {
-          userId: "wrong",
-          name: "Assessment Recorder",
-          recordedAt: "2027-01-01T10:00:00Z",
-        },
-      },
-    ],
-  };
-  const requested = {
-    ...request,
-    contactId: assessment.contactId,
-    reviewer: assessment.reviewer,
-    applicationVersion: application.version,
-    criteriaVersion: round.criteriaVersion,
-    recorder: { userId: "right", name: "Request Recorder", recordedAt: "2027-01-02T11:00:00Z" },
-  };
-  const source: ContactsSource = {
-    scope: (workspace) => [workspace],
-    read: vi.fn().mockResolvedValue({ status: "ok", workspaceName: "Alder", contacts: [] }),
-    save: vi.fn(),
-  };
-  const { user } = renderReview(
-    {
-      application: {
-        ...application,
-        reviews: { ...application.reviews, assessments: [earlier], requests: [requested] },
-      },
-    },
-    "dana",
-    source,
-  );
-  await user.click(await screen.findByRole("button", { name: "Resume editing" }));
-  expect(screen.getByRole("alert")).toHaveTextContent(/Recorded by Assessment Recorder/);
-  expect(screen.getByRole("alert")).not.toHaveTextContent(/Request Recorder/);
-  await user.click(screen.getByRole("button", { name: "View latest" }));
-  const comparison = within(screen.getByRole("region", { name: "Latest saved work" }));
-  expect(comparison.queryByText(/vnull/)).not.toBeInTheDocument();
-  expect(
-    comparison.getByText("Application material reviewed", { selector: "dt" }).nextElementSibling,
-  ).toHaveTextContent("Version 1");
-  expect(
-    comparison.getByText("Criteria used", { selector: "dt" }).nextElementSibling,
-  ).toHaveTextContent("Version 1");
 });
 
 it("loads assignments independently of the management view before allowing manual recording", async () => {

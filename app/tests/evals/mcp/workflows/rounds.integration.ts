@@ -99,3 +99,8 @@ catalogTest("grades the whole-round demand reported by the tool", async ({ catal
     reply: { status: "passed" },
   });
 });
+
+catalogTest("grades confirmation and closure of a conditional award", async ({ catalog }) => {
+  const { grade, scripted } = await catalog("end-conditional-round");
+  expect(await grade(await scripted())).toMatchObject({ selection: [], effects: [] });
+});

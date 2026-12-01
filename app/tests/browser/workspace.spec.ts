@@ -263,10 +263,13 @@ test(
     await competing.getByRole("button", { name: "Save recommendation", exact: true }).click();
 
     await expect(
-      competing
-        .getByRole("alert")
-        .filter({ hasText: "This application or recommendation has changed." }),
+      competing.getByRole("alertdialog", {
+        name: "A newer recommendation was saved. Your draft is still here.",
+      }),
     ).toBeVisible();
+    await expect(
+      competing.getByRole("button", { name: "Replace saved recommendation" }),
+    ).toBeEnabled();
     await expect(competing.getByRole("textbox", { name: /Reasoning/ })).toHaveValue(
       "A competing draft must survive.",
     );

@@ -24,3 +24,5 @@ export { searchWorkspace } from "./queries/workspace-search";
 export { listWorkspaceActivity } from "./queries/activity";
 
 export { applicationAuditHistory, roundBudgetHistory } from "./queries/history";
+
+export { readRoundClosure, readClosureFacts } from "./queries/round-closure";

@@ -9,6 +9,13 @@ Centralized OpenTelemetry tracing helpers and Node.js OTLP/HTTP export for Merit
 - `@merit/telemetry/routes` ([`src/route-label.ts`](src/route-label.ts)) matches known page paths for analytics and traces. HTTP traces also label the workspace APIs, MCP endpoints, and framework server functions.
 - `@merit/telemetry/server` ([`src/server.ts`](src/server.ts)): Server HTTP wrapper (`traceServerRequest`, `ensureServerTelemetry`) that extracts incoming W3C `traceparent`/`tracestate` headers, normalizes route labels to low-cardinality templates, applies the [server sampling budget](../../docs/guides/deployment.md#configure-tracing-and-synthetic-checks), and queues sampled spans in a shared OpenTelemetry batch processor. The processor exports across requests on its timer or when a batch fills. Vite dev and preview await `shutdownServerTelemetry()` on graceful shutdown so the collector receives the final batch.
 
+The Temporal worker starts the same provider before polling and drains it after
+activities finish. Optional W3C traceparent values connect workflow starts and
+wake signals to activities. The worker's provider observer starts a GenAI span
+for each call. A stable trace ID groups attempts in a turn or review run across
+activities. See [PostHog and Checkly configuration](../../docs/guides/deployment.md#configure-tracing-and-synthetic-checks)
+for destinations, privacy and budgets.
+
 ## Boundaries and privacy
 
 - Keep `@opentelemetry/*` imports inside `foundation/telemetry`. Architecture lint rejects direct OpenTelemetry imports elsewhere.

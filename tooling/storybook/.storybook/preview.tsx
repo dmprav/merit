@@ -22,6 +22,9 @@ sb.mock("../../../interfaces/product/src/features/workspace/data/server/workspac
 sb.mock(
   "../../../interfaces/product/src/features/grantmaking/data/server/funding-round.functions.ts",
 );
+sb.mock(
+  "../../../interfaces/product/src/features/grantmaking/data/server/round-closure.functions.ts",
+);
 sb.mock("../../../interfaces/product/src/features/grantmaking/data/server/activity.functions.ts");
 sb.mock("../../../interfaces/product/src/features/grantmaking/data/server/search.functions.ts");
 sb.mock("../../../interfaces/product/src/features/grantmaking/data/server/history.functions.ts");

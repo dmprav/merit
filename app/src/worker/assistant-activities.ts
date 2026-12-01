@@ -14,9 +14,8 @@ export type AssistantActivityDependencies = {
 /**
  * The turn activity. It runs one step of a conversation under its owner's authority and returns
  * whether the step progressed. It heartbeats while the step runs, so a worker that dies mid-turn
- * is noticed within the heartbeat timeout rather than the step timeout. The workflow cancels
- * the step when the conversation is stopped or deleted or consent is withdrawn; the activity's
- * cancellation signal then aborts the model request at the next heartbeat.
+ * is noticed within the heartbeat timeout. The model request observes activity cancellation
+ * and independently checks that its own attempt is still current and authorized.
  */
 export const createAssistantActivities = ({
   configured,
@@ -30,6 +29,7 @@ export const createAssistantActivities = ({
             turns.advance({ userId }, workspaceSlug, conversationId, cancellation),
           )
         : "finished",
+    (work) => work.traceparent,
   ),
 });
 

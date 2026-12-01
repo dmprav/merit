@@ -1,0 +1,395 @@
+import { randomUUID } from "node:crypto";
+
+import { afterEach, assert, expect, vi } from "vite-plus/test";
+
+import type { DatabaseRunner } from "@merit/db";
+import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
+import { createReviewService, executeAiReviewRun } from "@merit/reviews/server";
+import { aiReviewTest as it, questionId } from "@merit/reviews/testing/ai-review";
+import { setErrorReporter } from "@merit/telemetry/errors";
+import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
+
+import {
+  prepareOpenAiAttempt,
+  setAiProviderObserver,
+} from "../src/server/ai-provider-attempt.server";
+import { createOpenAiReviewer } from "../src/server/ai-reviewer.server";
+import { observeAiGeneration } from "../src/server/ai-tracing.server";
+import { createAssistantRuntime } from "../src/server/assistant/host.server";
+import { readTracingConfig } from "../src/server/tracing-config.server";
+
+const config = { apiKey: "test-only-private-key", model: "test-model" };
+const usage = {
+  prompt_tokens: 3200,
+  completion_tokens: 800,
+  prompt_tokens_details: { cached_tokens: 200 },
+};
+
+const completion = (content: string) =>
+  Response.json(
+    {
+      model: "returned-model",
+      usage,
+      choices: [{ finish_reason: "stop", message: { content } }],
+    },
+    { headers: { "x-request-id": "req_test" } },
+  );
+
+const assistant = async (runtime: DatabaseRunner) => {
+  const { turns, store } = createAssistantRuntime(
+    {
+      database: runtime,
+      invitationOrigin: "https://merit.test",
+      startReviewerMessage: async () => true,
+      startOrganizationInvitation: async () => true,
+    },
+    config,
+  );
+  const chat = await turns.create(actor, workspaceSlug);
+  return { turns, store, chat };
+};
+
+const deferred = <T>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+
+const rejectedTraceExport = async () => {
+  const batches: string[] = [];
+  const sent = deferred<void>();
+  const telemetry = await ensureServerTelemetry(
+    readTracingConfig({ MERIT_POSTHOG_TRACING: "1", VITE_POSTHOG_KEY: "ph_project" }, "worker"),
+    {
+      fetchFn: async (url, init) => {
+        expect(url).toBe("https://eu.i.posthog.com/i/v0/ai/otel");
+        batches.push(await new Request(url, init).text());
+        sent.resolve();
+        return new Response(null, { status: 503 });
+      },
+    },
+  );
+  return async (runId: string) => {
+    // The timer may have exported during the DB work; flush any batch that is still queued.
+    await telemetry!.forceFlush().catch(() => undefined);
+    await sent.promise;
+    expect(batches).toHaveLength(1);
+    const payload = JSON.parse(batches[0]!) as {
+      resourceSpans: {
+        scopeSpans: {
+          spans: {
+            name: string;
+            status: { code: number };
+            attributes: {
+              key: string;
+              value: { intValue?: string | number; stringValue?: string };
+            }[];
+          }[];
+        }[];
+      }[];
+    };
+    const spans = payload.resourceSpans.flatMap((r) =>
+      r.scopeSpans.flatMap((scope) => scope.spans),
+    );
+    expect(spans).toHaveLength(1);
+    const span = spans[0]!;
+    expect(span.name).toBe("gen_ai.chat");
+    expect(span.status.code).toBe(1);
+    const attributes = Object.fromEntries(
+      span.attributes.map(({ key, value }) => [
+        key,
+        value.intValue === undefined ? value.stringValue : Number(value.intValue),
+      ]),
+    );
+    expect(attributes).toMatchObject({
+      "gen_ai.operation.name": "chat",
+      "gen_ai.provider.name": "openai",
+      "gen_ai.request.model": "test-model",
+      "gen_ai.response.model": "returned-model",
+      "gen_ai.usage.input_tokens": 3200,
+      "gen_ai.usage.output_tokens": 800,
+      "gen_ai.usage.cache_read.input_tokens": 200,
+      "http.response.status_code": 200,
+      "merit.ai.outcome": "unverifiable_citation",
+    });
+    expect(batches[0]).not.toMatch(/private|req_test|Repair workshops|participant numbers|alder/iu);
+    expect(batches[0]).not.toContain(runId);
+  };
+};
+
+afterEach(async () => {
+  await shutdownServerTelemetry();
+  vi.unstubAllGlobals();
+  setAiProviderObserver(null);
+  setErrorReporter(null);
+});
+
+it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable citation", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime, rows } = await aiReviewSetup({ withCriteria: false });
+  const reviewer = createOpenAiReviewer(config);
+  assert(reviewer);
+  const service = createReviewService({ database: runtime, reviewer });
+  const runId = randomUUID();
+  await service.startAiReviewRun(actor, { ...address, runId });
+  const report = vi.fn();
+  const finished = vi.fn();
+  setErrorReporter(report);
+  const verifyExport = await rejectedTraceExport();
+  setAiProviderObserver((start) => {
+    const end = observeAiGeneration(start);
+    return (event) => {
+      end(event);
+      finished(event);
+    };
+  });
+  const fetch = vi.fn(async () => {
+    // An independent owner connection sees the intent before the provider receives the request.
+    const { rows } = await database.client.query(
+      "SELECT run_id, outcome FROM ai_provider_attempts",
+    );
+    expect(rows).toEqual([{ run_id: runId, outcome: null }]);
+    const output = {
+      criteria: [
+        {
+          criterionId: null,
+          claims: [
+            {
+              text: "private claim",
+              citations: [{ source: questionId, quote: "private fabricated citation" }],
+            },
+          ],
+          gaps: [],
+          strengths: [],
+          weaknesses: [],
+          concerns: [],
+        },
+      ],
+      questions: [],
+      reasoning: "private reasoning",
+      position: "Fund",
+      amount: { minorUnits: "8000", currency: "EUR" },
+    };
+    return completion(JSON.stringify(output));
+  });
+  vi.stubGlobal("fetch", fetch);
+
+  const execute = () =>
+    executeAiReviewRun(
+      runtime,
+      { organizationId: "alder", runId },
+      {
+        reviewer,
+        prepareAttempt: (tx, identity) => prepareOpenAiAttempt(runtime, tx, identity),
+      },
+    );
+
+  await execute();
+  await execute();
+  await verifyExport(runId);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(await rows()).toBe(0);
+  expect(await service.getAiReviewRun(actor, { ...address, runId })).toMatchObject({
+    run: { state: "failed" },
+  });
+  const attempts = (await database.client.query("SELECT * FROM ai_provider_attempts")).rows;
+  expect(attempts).toEqual([
+    expect.objectContaining({
+      organization_id: "alder",
+      feature: "ai_review",
+      run_id: runId,
+      outcome: "unverifiable_citation",
+      http_status: 200,
+      request_id: "req_test",
+      input_tokens: 3200,
+      output_tokens: 800,
+      cached_input_tokens: 200,
+      requested_model: "test-model",
+      returned_model: "returned-model",
+    }),
+  ]);
+  expect(finished).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      runId,
+      outcome: "unverifiable_citation",
+      httpStatus: 200,
+      inputTokens: 3200,
+      outputTokens: 800,
+    }),
+  );
+  expect(report).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      operation: "aiReview.request",
+      tags: { provider: "OpenAI", providerOutcome: "unverifiable_citation", status: 200 },
+    }),
+  );
+  expect(JSON.stringify([attempts, finished.mock.calls, report.mock.calls])).not.toMatch(
+    /private fabricated|test-only-private|Repair workshops|participant numbers/,
+  );
+});
+
+it("accounts for the live assistant attempt after consent withdrawal discards its reply", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { runtime } = await aiReviewSetup();
+  await database.client.query(
+    "UPDATE memberships SET administration='administrator' WHERE organization_id='alder' AND user_id='dana'",
+  );
+  const { turns, store, chat } = await assistant(runtime);
+  const address = [actor, workspaceSlug, chat.id] as const;
+  await turns.start(...address, { message: "private user question" });
+  const response = deferred<Response>();
+  const started = deferred<void>();
+  const fetch = vi.fn(() => {
+    started.resolve();
+    return response.promise;
+  });
+  vi.stubGlobal("fetch", fetch);
+  const running = turns.advance(...address);
+  try {
+    await Promise.race([started.promise, running]);
+    expect(fetch).toHaveBeenCalledOnce();
+    const claimed = (
+      await database.client.query<{ id: string }>(
+        "SELECT state->'modelAttempt'->>'id' AS id FROM assistant_conversations WHERE id = $1",
+        [chat.id],
+      )
+    ).rows[0];
+    const pending = (
+      await database.client.query(
+        "SELECT attempt_id, conversation_id, turn_number, outcome FROM ai_provider_attempts",
+      )
+    ).rows;
+    expect(pending).toEqual([
+      { attempt_id: claimed?.id, conversation_id: chat.id, turn_number: 1, outcome: null },
+    ]);
+    await store.setConsent(actor, workspaceSlug, false);
+  } finally {
+    response.resolve(completion("private cancelled answer"));
+    await running;
+  }
+  expect((await turns.open(...address))?.status).toBe("stopped");
+  const attempts = (await database.client.query("SELECT * FROM ai_provider_attempts")).rows;
+  expect(attempts).toEqual([
+    expect.objectContaining({
+      feature: "assistant",
+      outcome: "succeeded",
+      input_tokens: 3200,
+      output_tokens: 800,
+    }),
+  ]);
+  expect(JSON.stringify(attempts)).not.toMatch(/private user|private cancelled/);
+});
+
+it("settles the provider response even when the dispatch transaction rolls back", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { address, runtime } = await aiReviewSetup({ withCriteria: false });
+  const reviewer = createOpenAiReviewer(config);
+  assert(reviewer);
+  const runId = randomUUID();
+  await createReviewService({ database: runtime, reviewer }).startAiReviewRun(actor, {
+    ...address,
+    runId,
+  });
+  const fetch = vi.fn(async () => completion("{}"));
+  vi.stubGlobal("fetch", fetch);
+  setErrorReporter(() => {});
+
+  const failingDispatch: typeof runtime = (operation) =>
+    runtime((db) =>
+      db.transaction(async (tx) => {
+        const callsBefore = fetch.mock.calls.length;
+        const value = await operation(tx);
+        if (fetch.mock.calls.length > callsBefore) {
+          throw new Error("Handoff commit failed");
+        }
+        return value;
+      }),
+    );
+
+  await expect(
+    executeAiReviewRun(
+      failingDispatch,
+      { organizationId: "alder", runId },
+      {
+        reviewer,
+        prepareAttempt: (tx, identity) => prepareOpenAiAttempt(runtime, tx, identity),
+      },
+    ),
+  ).rejects.toThrow("Handoff commit failed");
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(
+    (
+      await database.client.query(
+        "SELECT run_id, outcome, input_tokens, output_tokens FROM ai_provider_attempts",
+      )
+    ).rows,
+  ).toEqual([{ run_id: runId, outcome: "invalid_output", input_tokens: 3200, output_tokens: 800 }]);
+});
+
+it("records a distinct attempt for an assistant step reclaimed after lease expiry", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { runtime } = await aiReviewSetup();
+  const { turns, chat } = await assistant(runtime);
+  const address = [actor, workspaceSlug, chat.id] as const;
+  await turns.start(...address, { message: "private question" });
+  const held = deferred<Response>();
+  const entered = deferred<void>();
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementationOnce(() => {
+      entered.resolve();
+      return held.promise;
+    })
+    .mockResolvedValueOnce(completion("new answer"));
+  vi.stubGlobal("fetch", fetch);
+  const first = turns.advance(...address);
+  try {
+    await Promise.race([entered.promise, first]);
+    expect(fetch).toHaveBeenCalledOnce();
+    await database.client.query(
+      "UPDATE assistant_conversations SET state=jsonb_set(state, '{modelAttempt,until}', '0') WHERE id=$1",
+      [chat.id],
+    );
+    await turns.advance(...address);
+    const attempts = (
+      await database.client.query<{
+        attempt_id: string;
+        turn_number: number;
+        outcome: string | null;
+        input_tokens: number | null;
+      }>(
+        "SELECT attempt_id, turn_number, outcome, input_tokens FROM ai_provider_attempts ORDER BY started_at",
+      )
+    ).rows;
+    expect(
+      attempts.map(({ turn_number, outcome, input_tokens }) => [
+        turn_number,
+        outcome,
+        input_tokens,
+      ]),
+    ).toEqual([
+      [1, null, null],
+      [1, "succeeded", 3200],
+    ]);
+    expect(new Set(attempts.map((row) => row.attempt_id)).size).toBe(2);
+  } finally {
+    held.resolve(
+      Response.json({
+        choices: [{ finish_reason: "stop", message: { content: "superseded answer" } }],
+      }),
+    );
+    await first;
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect((await turns.open(...address))?.messages.at(-1)).toMatchObject({ text: "new answer" });
+});

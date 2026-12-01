@@ -31,8 +31,12 @@ export type Submission = {
 };
 
 /**
- * Validates on the first submit, then on change. Pair the returned submission with
- * Form. Repeated submissions are ignored while saving; failed saves retain values.
+ * Validates on the first submit, then on change. Pair the returned `submission` with Form. Call it
+ * as `useForm({ defaultValues, schema, onSubmit, submitErrorMessage, onChange?, syncValues? })`.
+ * `defaultValues` are captured on mount, so remount when switching records. `onSubmit` returns null
+ * on success or a localized failure message, and `submitErrorMessage` is the fallback when it
+ * throws. Repeated submissions are ignored while saving; failed saves retain values. Render each
+ * field within form.Field.
  */
 export const useForm = <Values>({
   defaultValues: initialValues,
@@ -45,14 +49,14 @@ export const useForm = <Values>({
   const [defaultValues] = useState(initialValues);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const submitting = useRef(false);
+  const submitting = useRef<typeof onSubmit | null>(null);
 
   const form = useTanStackForm({
     defaultValues,
     validationLogic: revalidateLogic(),
     validators: { onDynamic: schema },
     listeners: { onChange: ({ formApi }) => onChange?.(formApi.state.values) },
-    onSubmit: async ({ value }) => setError(await onSubmit(value)),
+    onSubmit: async ({ value }) => setError(await (submitting.current ?? onSubmit)(value)),
   });
 
   useLayoutEffect(() => {
@@ -77,7 +81,8 @@ export const useForm = <Values>({
         return;
       }
 
-      submitting.current = true;
+      // Validation can yield while the editor receives a newer revision. Keep the action the person chose.
+      submitting.current = onSubmit;
       setIsSubmitting(true);
       setError(null);
 
@@ -87,7 +92,7 @@ export const useForm = <Values>({
         setError(submitErrorMessage);
       }
 
-      submitting.current = false;
+      submitting.current = null;
       setIsSubmitting(false);
     },
   };

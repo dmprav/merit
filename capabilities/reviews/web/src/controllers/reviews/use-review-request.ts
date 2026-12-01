@@ -25,6 +25,8 @@ export const useReviewRequest = ({
       return;
     }
 
+    const reviewed = error?.status === "request_conflict" ? onBegin() : request;
+    setRequest(() => reviewed);
     busy.current = true;
     setPending(true);
     setError(null);
@@ -34,7 +36,7 @@ export const useReviewRequest = ({
     setAttempt(command);
 
     try {
-      const failure = await request(contactId, command.id);
+      const failure = await reviewed(contactId, command.id);
       if (failure) {
         setError(failure);
       } else {

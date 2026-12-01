@@ -81,11 +81,12 @@ catalog:
   react-dom: ^19.3.1
   # shortcut: 7.1.0-beta stopped `vp dev` in app from serving routes; allow 7.1 once a stable release serves `/` again.
   typescript: ~7.0.2
-  vite: npm:@voidzero-dev/vite-plus-core@1.5.0
-  vite-plus: 1.5.0
+  vite: npm:@voidzero-dev/vite-plus-core@1.5.1
+  vite-plus: 1.5.1
   zod: ^4.6.7
   i18next: ^26.7.2
   react-i18next: ^17.1.13
+  oxc-parser: 0.155.0
   oxc-transform-react: 0.156.0
   lucide-react: ^1.70.0
   "@fontsource-variable/instrument-sans": ^5.2.8
@@ -99,8 +100,9 @@ catalog:
   "@stylistic/eslint-plugin": 5.10.0
   stylelint: ^18.0.0
   "@vitest/coverage-v8": 5.1.0
-  eslint-plugin-boundaries: 7.4.4
+  eslint-plugin-boundaries: 7.4.5
   eslint-plugin-playwright: 2.12.2
+  github-slugger: 2.0.0
   unrs-resolver: 1.13.0
   remark-cli: ^12.0.1
   remark-gfm: ^4.0.1
@@ -130,6 +132,8 @@ peerDependencyRules:
   allowedVersions:
     vite: "*"
 minimumReleaseAgeExclude:
+  # Pick up the critical GHSA-ghv9-86vm-4v8m fix within the release-age window.
+  - cross-spawn@7.1.2
   - "@fallow-cli/darwin-arm64@3.41.0"
   - "@fallow-cli/darwin-x64@3.41.0"
   - "@fallow-cli/linux-arm64-gnu@3.41.0"

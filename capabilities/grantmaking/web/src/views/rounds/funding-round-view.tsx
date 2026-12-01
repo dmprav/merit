@@ -10,7 +10,7 @@ import { type TableColumn } from "@merit/tables";
 import { Badge } from "@merit/ui/badge";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { Divider } from "@merit/ui/divider";
-import { Stack } from "@merit/ui/layout";
+import { Inline, Stack } from "@merit/ui/layout";
 import { PageHeader } from "@merit/ui/page-header";
 import { PropertiesLayout } from "@merit/ui/properties-layout";
 import { StatusIndicator, StatusIndicatorSpace } from "@merit/ui/status-indicator";
@@ -18,12 +18,15 @@ import { Tabs } from "@merit/ui/tabs";
 import { Text } from "@merit/ui/text";
 
 import type { ApplicationList } from "../../contracts/application-list";
+import type { RoundClosureData } from "../../contracts/pages";
 import { ApplicationCollection } from "./application-collection";
 import { ApplicationDecisionStatus } from "./application-decision-status";
 import { ApplicationRecommendationStatus } from "./application-recommendation-status";
 import localStyles from "./funding-round-view.module.css";
+import { RoundClosure } from "./round-closure";
 
 type FundingRoundViewProps = {
+  closure?: RoundClosureData;
   applicationAction?: ReactNode;
   applicationList: ApplicationList;
   preparation?: PreparationSession;
@@ -31,7 +34,7 @@ type FundingRoundViewProps = {
   onSectionChange?: (section: "applications" | "overview") => void;
   round: RoundPage;
   readOnly?: boolean;
-  renderApplicationLink?: (application: Application) => ReactNode;
+  renderApplicationLink?: (application: Pick<Application, "id" | "title">) => ReactNode;
   renderReviewLink?: (application: Application, children: ReactNode) => ReactNode;
 };
 
@@ -45,6 +48,7 @@ export const FundingRoundView = ({
   preparation,
   applicationList,
   applicationAction,
+  closure,
 }: FundingRoundViewProps) => {
   const { t } = useTranslation(["fundingRounds", "common"]);
   const [localSection, setLocalSection] = useState(section);
@@ -52,14 +56,27 @@ export const FundingRoundView = ({
   const columns = useApplicationColumns({ renderApplicationLink, renderReviewLink });
 
   return (
-    <RoundPreparation round={round} session={preparation}>
+    <RoundPreparation
+      round={round}
+      session={preparation}
+      readOnly={Boolean(round.endedAt) || readOnly}
+    >
       {(content) => (
         <>
           <PageHeader
             title={content.title}
             actions={
-              content.actions ??
-              (readOnly && <Text variant="supporting">{t("mode.readOnly")}</Text>)
+              <Inline>
+                {closure && !round.endedAt && !readOnly && (
+                  <RoundClosure
+                    title={round.title}
+                    data={closure}
+                    renderApplicationLink={renderApplicationLink}
+                  />
+                )}
+                {content.actions ??
+                  (readOnly && <Text variant="supporting">{t("mode.readOnly")}</Text>)}
+              </Inline>
             }
           />
           <div className={localStyles.feedback}>{content.feedback}</div>
@@ -105,7 +122,7 @@ export const FundingRoundView = ({
                       columns={columns}
                       emptyScope="round"
                       stickyHeader
-                      action={applicationAction}
+                      action={!round.endedAt && applicationAction}
                     />
                   ),
                 },

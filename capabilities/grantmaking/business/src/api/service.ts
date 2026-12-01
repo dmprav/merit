@@ -39,6 +39,7 @@ import type { RoundPage } from "./queries/round-page";
 import type { RoundSummary } from "./queries/round-summary";
 import type { ApplicationView, ApplicationRoundContext } from "./queries/round-view";
 import type { workspaceSearchInput, WorkspaceSearch } from "./queries/workspace-search";
+import type { RoundClosureService } from "./round-closure";
 
 type NotFound = { status: "not_found" };
 
@@ -67,7 +68,7 @@ type ApplicationListResult =
   | NotFound;
 
 /** Authorized business operations shared by transports; each call supplies its current actor. */
-export interface GrantmakingQueries {
+export interface GrantmakingQueries extends RoundClosureService {
   applicationAuditHistory: (
     actor: Actor,
     input: z.input<typeof applicationAuditInput>,
@@ -92,6 +93,8 @@ export interface GrantmakingQueries {
     recommendationVersion: number;
     /** Saved AI reviews, newest first, each with its freshness. */
     aiReviews: AiReviewEntry[];
+    activeAiReviewRuns: { runId: string; state: "queued" | "running" }[];
+    latestReviewOutcome: { runId: string; state: "failed" | "unconfirmed" | "cancelled" } | null;
     aiReviewAvailability: AiReviewAvailability;
     /** The provider and model a new run would use; null when the server has none. */
     aiReviewProvider: { provider: string; model: string } | null;

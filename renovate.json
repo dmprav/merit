@@ -13,9 +13,8 @@
   "schedule": ["* 0-5 * * 1-5"],
   "prConcurrentLimit": 5,
   "automerge": false,
-  "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "labels": ["security"]
+    "enabled": false
   },
   "lockFileMaintenance": {
     "enabled": true,
@@ -25,6 +24,18 @@
     "dependencyDashboardApproval": true
   },
   "packageRules": [
+    {
+      "description": "Update Vite+ and its workspace Vite alias together.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vite-plus", "@voidzero-dev/vite-plus-core"],
+      "groupName": "Vite+ toolchain"
+    },
+    {
+      "description": "Approve Vitest updates when the target Vite+ release bundles that runner version.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vitest", "@vitest/browser-playwright", "@vitest/coverage-v8"],
+      "dependencyDashboardApproval": true
+    },
     {
       "description": "Keep the Firefox accessibility workaround until a stable fix for microsoft/playwright#43967 is verified; then remove this rule.",
       "matchPackageNames": ["@playwright/test", "mcr.microsoft.com/playwright"],

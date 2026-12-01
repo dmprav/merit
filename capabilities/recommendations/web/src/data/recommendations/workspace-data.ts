@@ -26,6 +26,9 @@ export const createRecommendationData = <TApplication, TKey extends QueryKey>(
   const { application, roundScope, save, applySaved } = source;
 
   return {
+    refresh: async () => {
+      await client.fetchQuery({ ...application, staleTime: 0 });
+    },
     revision,
     save: async (recommendation, baseline) => {
       const response = await save({
@@ -44,9 +47,6 @@ export const createRecommendationData = <TApplication, TKey extends QueryKey>(
           cached === undefined ? cached : applySaved(cached, response),
         );
         await client.invalidateQueries({ queryKey: roundScope, refetchType: "none" });
-      } else if (response.status === "conflict") {
-        // A rejected write remains a conflict even when refreshing the current record fails.
-        await client.fetchQuery(application).catch(() => undefined);
       }
 
       return response;

@@ -18,6 +18,10 @@ export const applicationsSearch = (search: Record<string, unknown>): Application
   direction: search.direction === "descending" ? "descending" : undefined,
 });
 
+// The sorting the URL asks for; the route component and loader both read it so they request one list.
+export const applicationsListSorting = (search: ApplicationsSearch) =>
+  search.sort ? { columnId: search.sort, direction: search.direction ?? "ascending" } : null;
+
 export const workspaceApplicationsLocation = (
   workspaceSlug: string,
   search: ApplicationsSearch = {},

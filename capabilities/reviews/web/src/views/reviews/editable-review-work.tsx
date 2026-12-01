@@ -2,15 +2,10 @@ import type { TFunction } from "i18next";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
-import { calendarDateSchema } from "@merit/dates";
-import { ConflictBanner, RetainedDraftNotice } from "@merit/forms";
-import { useFormat } from "@merit/i18n/format";
-import { parseMoneyInput } from "@merit/money/input";
-import { assessmentPositionSchema, type ReviewState } from "@merit/reviews/domain";
+import { RetainedDraftNotice } from "@merit/forms";
+import type { ReviewState } from "@merit/reviews/domain";
 import { ActionMenu } from "@merit/ui/action-menu";
-import { ActionProvenance } from "@merit/ui/action-provenance";
 import { Button } from "@merit/ui/button";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { DialogContent } from "@merit/ui/dialog";
 import { Divider } from "@merit/ui/divider";
 import { EditorLoading } from "@merit/ui/editor-loading";
@@ -22,11 +17,9 @@ import { useEventToast, useToastWhile } from "@merit/ui/toast";
 
 import type { ReviewProps, ReviewData } from "../../contracts/reviews";
 import { useManagerReviewers } from "../../controllers/reviewer/use-manager-reviewers";
-import type { ReviewDraft, ReviewFormValues } from "../../controllers/reviews/drafts";
+import type { ReviewFormValues } from "../../controllers/reviews/drafts";
 import { useReview } from "../../controllers/reviews/use-review";
-import { valuesFromContent } from "../../controllers/reviews/values";
 import { ManagerReviewers } from "../reviewer/manager-reviewers";
-import { reviewPositionKeys } from "./assessment-outcome";
 import { reviewError } from "./messages";
 import { RequestPicker } from "./request-picker";
 import { ReviewContent } from "./review-content";
@@ -38,33 +31,39 @@ import type { ReviewReading } from "./use-review-reading";
 export const EditableReviewWork = ({
   application,
   round,
-  availableApplicationVersions = [],
+  availableApplicationVersions,
   reading,
   children,
   disabled = false,
+  readOnly = false,
   onInspectVersion,
   data,
 }: ReviewWorkProps & { data: ReviewData; reading: ReviewReading }) => {
   const { t } = useTranslation("reviews");
   const work = useReview({ application, round, availableApplicationVersions, data });
-  const { managing, actionRef, start, resume, startManaging, close } = useReviewTask(work);
-  const { editing } = work;
+  const editing = !readOnly && work.editing;
+  const { managing, actionRef, start, resume, startManaging, close } = useReviewTask(
+    work,
+    editing,
+    Boolean(data.participation),
+    reading.heading,
+  );
   const participation = useManagerReviewers(data.participation, work.state.revision);
   const taskDisabled = disabled || managing;
 
-  const manage = data.participation ? startManaging : undefined;
   const actions = (
-    <ReviewActions
+    <ReviewToolbar
       work={work}
       onStart={start}
       onResume={resume}
       actionRef={actionRef}
       disabled={taskDisabled}
       workspaceSlug={data.workspaceSlug}
-      onManage={manage}
+      onManage={startManaging}
+      readOnly={readOnly}
     />
   );
-  const editorTitle = t(reviewTaskTitle(work.mode, managing));
+  const editorTitle = t(reviewTaskTitle(work.mode, managing, readOnly));
   const active = editing || managing;
   const editorCloseAction = (
     <ReviewTaskClose work={work} managing={managing} disabled={disabled} onClose={close} />
@@ -76,10 +75,20 @@ export const EditableReviewWork = ({
       round={round}
       data={data}
       managing={managing}
+      readOnly={readOnly}
       participation={participation}
     />
   );
   const headerActions = !children && actions;
+
+  const itemActions = reviewItemActions(
+    work,
+    participation,
+    start,
+    taskDisabled,
+    data.workspaceSlug,
+    readOnly,
+  );
 
   const content = (inspectVersion = onInspectVersion) => (
     <ReviewContent
@@ -88,26 +97,7 @@ export const EditableReviewWork = ({
       application={application}
       round={round}
       headerActions={headerActions}
-      assessmentActions={(assessment) => (
-        <AssessmentActions
-          assessment={assessment}
-          work={work}
-          onStart={start}
-          disabled={taskDisabled}
-        />
-      )}
-      requestActions={(request) => (
-        <RequestActions
-          request={request}
-          assigned={Boolean(
-            participation?.assignments.some((assignment) => assignment.requestId === request.id),
-          )}
-          work={work}
-          onStart={start}
-          disabled={taskDisabled || Boolean(participation && !participation.loaded)}
-          workspaceSlug={data.workspaceSlug}
-        />
-      )}
+      {...itemActions}
     />
   );
 
@@ -115,7 +105,7 @@ export const EditableReviewWork = ({
     content,
     reading,
     editor,
-    feedback: <ReviewFeedback work={work} />,
+    feedback: readOnly ? <RetainedReview work={work} ended /> : <ReviewFeedback work={work} />,
     active,
     fill: editing,
     editorTitle,
@@ -123,6 +113,38 @@ export const EditableReviewWork = ({
     actions,
   };
   return children ? children(slots) : <ReviewWorkspaceFrame {...slots} />;
+};
+
+const reviewItemActions = (
+  work: ReturnType<typeof useReview>,
+  participation: ReturnType<typeof useManagerReviewers>,
+  start: ReturnType<typeof useReview>["start"],
+  disabled: boolean,
+  workspaceSlug: string,
+  readOnly: boolean,
+) => {
+  if (readOnly) {
+    return {};
+  }
+
+  const assessmentActions = (assessment: ReviewState["assessments"][number]) => (
+    <AssessmentActions assessment={assessment} work={work} onStart={start} disabled={disabled} />
+  );
+
+  const requestActions = (request: ReviewState["requests"][number]) => (
+    <RequestActions
+      request={request}
+      assigned={Boolean(
+        participation?.assignments.some((assignment) => assignment.requestId === request.id),
+      )}
+      work={work}
+      onStart={start}
+      disabled={disabled || Boolean(participation && !participation.loaded)}
+      workspaceSlug={workspaceSlug}
+    />
+  );
+
+  return { assessmentActions, requestActions };
 };
 
 const ReviewWorkspaceFrame = ({
@@ -150,8 +172,16 @@ const ReviewWorkspaceFrame = ({
   );
 };
 
-const reviewTaskTitle = (mode: ReturnType<typeof useReview>["mode"], managing: boolean) =>
-  managing ? "manageReviews" : (mode ?? "record");
+const reviewTaskTitle = (
+  mode: ReturnType<typeof useReview>["mode"],
+  managing: boolean,
+  readOnly: boolean,
+) => {
+  if (readOnly) {
+    return "reviewerAssignments";
+  }
+  return managing ? "manageReviews" : (mode ?? "record");
+};
 
 const ReviewTaskClose = ({
   work,
@@ -185,6 +215,7 @@ const ReviewTaskEditor = ({
   round,
   data,
   managing,
+  readOnly,
   participation,
 }: {
   work: ReturnType<typeof useReview>;
@@ -192,17 +223,25 @@ const ReviewTaskEditor = ({
   round: ReviewProps["round"];
   data: ReviewData;
   managing: boolean;
+  readOnly: boolean;
   participation: ReturnType<typeof useManagerReviewers>;
 }) => (
   <>
-    {work.editing && (
+    {!readOnly && work.editing && (
       <ReviewEditor work={work} application={application} round={round} data={data} />
     )}
-    {managing && participation && <ManagerReviewers reviews={work.state} work={participation} />}
+    {managing && participation && (
+      <ManagerReviewers reviews={work.state} work={participation} readOnly={readOnly} />
+    )}
   </>
 );
 
-const useReviewTask = (work: ReturnType<typeof useReview>) => {
+const useReviewTask = (
+  work: ReturnType<typeof useReview>,
+  editing: boolean,
+  canManage: boolean,
+  readingHeading: ReviewReading["heading"],
+) => {
   const [managing, setManaging] = useState(false);
   const returnTarget = useRef<HTMLElement | null>(null);
   const actionRef = useRef<HTMLButtonElement>(null);
@@ -211,8 +250,6 @@ const useReviewTask = (work: ReturnType<typeof useReview>) => {
     returnTarget.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
   };
-
-  const { editing } = work;
 
   const start: typeof work.start = (...args) => {
     captureTrigger();
@@ -230,7 +267,10 @@ const useReviewTask = (work: ReturnType<typeof useReview>) => {
     if (!editing && !managing && wasEditing.current && document.activeElement === document.body) {
       frame = requestAnimationFrame(() => {
         if (document.activeElement === document.body) {
-          (returnTarget.current?.isConnected ? returnTarget.current : actionRef.current)?.focus();
+          const target = returnTarget.current?.isConnected
+            ? returnTarget.current
+            : (actionRef.current ?? readingHeading.current);
+          target?.focus();
         }
       });
     }
@@ -240,16 +280,19 @@ const useReviewTask = (work: ReturnType<typeof useReview>) => {
         cancelAnimationFrame(frame);
       }
     };
-  }, [editing, managing]);
+  }, [editing, managing, readingHeading]);
+
+  const startManaging = () => {
+    captureTrigger();
+    setManaging(true);
+  };
+
   return {
     managing,
     actionRef,
     start,
     resume,
-    startManaging: () => {
-      captureTrigger();
-      setManaging(true);
-    },
+    startManaging: canManage ? startManaging : undefined,
     close: () => (managing ? setManaging(false) : work.close()),
   };
 };
@@ -291,6 +334,33 @@ const AssessmentActions = ({
   );
 };
 
+type ReviewActionsProps = {
+  onStart: ReturnType<typeof useReview>["start"];
+  onResume: () => void;
+  actionRef: RefObject<HTMLButtonElement | null>;
+  work: ReturnType<typeof useReview>;
+  workspaceSlug: string;
+  disabled: boolean;
+  onManage?: () => void;
+};
+
+const ReviewToolbar = ({
+  readOnly,
+  actionRef,
+  onManage,
+  ...props
+}: ReviewActionsProps & { readOnly: boolean }) => {
+  const { t } = useTranslation("reviews");
+  if (readOnly) {
+    return onManage ? (
+      <Button variant="quiet" ref={actionRef} onPress={onManage}>
+        {t("reviewerAssignments")}
+      </Button>
+    ) : null;
+  }
+  return <ReviewActions {...props} actionRef={actionRef} onManage={onManage} />;
+};
+
 const ReviewActions = ({
   work,
   workspaceSlug,
@@ -299,15 +369,7 @@ const ReviewActions = ({
   actionRef,
   onStart,
   onResume,
-}: {
-  onStart: ReturnType<typeof useReview>["start"];
-  onResume: () => void;
-  actionRef: RefObject<HTMLButtonElement | null>;
-  work: ReturnType<typeof useReview>;
-  workspaceSlug: string;
-  disabled: boolean;
-  onManage?: () => void;
-}) => {
+}: ReviewActionsProps) => {
   const { t } = useTranslation("reviews");
   const { draft, editing, pending, saving, beginRequest } = work;
   // Choosing to request a review swaps the menu for the request picker on the same trigger.
@@ -352,6 +414,7 @@ const ReviewActions = ({
           workspaceSlug={workspaceSlug}
           disabledContactIds={pending.map((request) => request.contactId)}
           trigger={add}
+          awaitingCurrent={work.awaitingCurrent}
           onBegin={beginRequest}
           onClose={() => {
             restoreAdd.current = true;
@@ -426,6 +489,7 @@ const RequestActions = ({
                 <Icon name="more" />
               </Button>
             }
+            awaitingCurrent={work.awaitingCurrent}
             onBegin={() => beginRequest(request.id)}
           />
         ) : (
@@ -488,19 +552,21 @@ const ReviewEditor = ({
   const { t } = useTranslation("reviews");
   const {
     draft,
-    draftReset,
     close,
     conflict,
     missingTarget,
     discard,
-    keepDraft,
-    loadLatest,
-    saving,
     state,
     versions,
     updateValues,
     saveDraft,
   } = work;
+  useToastWhile(
+    conflict && !missingTarget && !work.awaitingCurrent
+      ? { tone: "warning", message: t("conflict") }
+      : null,
+    work.conflictIdentity,
+  );
   if (!work.ready || !draft) {
     return (
       <DialogContent label={t(work.mode ?? "record")}>
@@ -509,30 +575,15 @@ const ReviewEditor = ({
     );
   }
   if (missingTarget) {
-    const reviewer = state.assessments.find((item) => item.id === draft.id)?.reviewer;
-    const retainedText = retainedReviewText(draft.values, reviewer);
     return (
       <DialogContent label={t("retainedTitle")}>
-        <RetainedDraftNotice
-          title={t("retainedTitle")}
-          message={t("assessmentUnavailable")}
-          textToCopy={retainedText}
-          isDisabled={saving}
-          onDiscard={discard}
-        >
-          {retainedText
-            .split("\n\n")
-            .filter(Boolean)
-            .map((block, index) => (
-              <p key={index}>{block}</p>
-            ))}
-        </RetainedDraftNotice>
+        <RetainedReview work={work} />
       </DialogContent>
     );
   }
   return (
     <ReviewForm
-      key={`${draft.id}:${draftReset}`}
+      key={draft.id}
       draft={draft}
       followUp={state.assessments.some((item) => item.contactId === draft.values.contactId)}
       workspaceSlug={data.workspaceSlug}
@@ -544,22 +595,45 @@ const ReviewEditor = ({
         }))}
       criteriaHistory={round.criteriaHistory}
       isConflict={conflict}
-      beforeFields={
-        conflict && (
-          <ReviewConflictBanner
-            draft={draft}
-            state={state}
-            onKeepDraft={keepDraft}
-            onLoadLatest={loadLatest}
-            isDisabled={saving}
-          />
-        )
-      }
+      isSaveDisabled={work.awaitingCurrent || work.refreshing}
+      onRetryRead={work.awaitingCurrent && work.refreshError === "read" ? work.refresh : undefined}
       onChange={updateValues}
       onDiscard={discard}
       onClose={close}
       onSave={saveDraft}
     />
+  );
+};
+
+const RetainedReview = ({
+  work,
+  ended = false,
+}: {
+  work: ReturnType<typeof useReview>;
+  ended?: boolean;
+}) => {
+  const { t } = useTranslation("reviews");
+  const { draft } = work;
+  if (!work.ready || !draft) {
+    return null;
+  }
+  const reviewer = work.state.assessments.find((item) => item.id === draft.id)?.reviewer;
+  const text = retainedReviewText(draft.values, reviewer);
+  return (
+    <RetainedDraftNotice
+      title={t(ended ? "unsavedAssessment" : "retainedTitle")}
+      message={t(ended ? "roundEndedDraft" : "assessmentUnavailable")}
+      textToCopy={text}
+      isDisabled={work.saving}
+      onDiscard={work.discard}
+    >
+      {text
+        .split("\n\n")
+        .filter(Boolean)
+        .map((block, index) => (
+          <p key={index}>{block}</p>
+        ))}
+    </RetainedDraftNotice>
   );
 };
 
@@ -579,148 +653,6 @@ const retainedReviewText = (values: ReviewFormValues, reviewer?: string) =>
   ]
     .filter((part): part is string => Boolean(part?.trim()))
     .join("\n\n");
-
-const ReviewConflictBanner = ({
-  draft,
-  state,
-  onKeepDraft,
-  onLoadLatest,
-  isDisabled,
-}: {
-  draft: ReviewDraft;
-  state: ReviewState;
-  onKeepDraft: () => void;
-  onLoadLatest: () => void;
-  isDisabled: boolean;
-}) => {
-  const { t } = useTranslation("reviews");
-  const { timestamp } = useFormat();
-  const assessment = state.assessments.findLast((item) =>
-    draft.mode === "edit" ? item.id === draft.id : item.contactId === draft.values.contactId,
-  );
-  const request = state.requests.find(
-    (item) => item.contactId === draft.values.contactId && item.status === "outstanding",
-  );
-  const version = assessment?.versions.at(-1);
-  const recorder = version?.recorder ?? null;
-
-  return (
-    <ConflictBanner
-      title={t("conflictTitle")}
-      message={t("conflict")}
-      attribution={
-        recorder ? (
-          <>
-            {t("recordedBy", { name: recorder.name })},{" "}
-            <time dateTime={recorder.recordedAt}>
-              {timestamp(recorder.recordedAt, { timeZone: "UTC" })} UTC
-            </time>
-            {recorder.provenance?.interface === "mcp" && (
-              <>
-                {", "}
-                <ActionProvenance value={recorder.provenance} />
-              </>
-            )}
-          </>
-        ) : undefined
-      }
-      keepMine={{ label: t("keepDraft"), onPress: onKeepDraft }}
-      useSaved={{ label: t("useSaved"), onPress: onLoadLatest }}
-      isDisabled={isDisabled}
-      latest={{
-        toggleLabel: t("viewLatest"),
-        hideLabel: t("hideLatest"),
-        heading: t("savedWork"),
-        children: <LatestAssessmentPreview assessment={assessment} request={request} />,
-      }}
-    />
-  );
-};
-
-const LatestAssessmentPreview = ({
-  assessment,
-  request,
-}: {
-  assessment: ReviewState["assessments"][number] | undefined;
-  request: ReviewState["requests"][number] | undefined;
-}) => {
-  const { t } = useTranslation(["reviews"]);
-  const version = assessment?.versions.at(-1);
-  if (!assessment || !version) {
-    return (
-      <DescriptionList>
-        <DescriptionListItem label={t("reviewer")}>
-          {request ? request.reviewer : t("noMatchingRecord")}
-        </DescriptionListItem>
-      </DescriptionList>
-    );
-  }
-
-  return <LatestAssessmentDetails assessment={assessment} version={version} />;
-};
-
-const formatRecordedObservations = (observations: { criterion: string; text: string }[]) =>
-  observations
-    .filter((item) => item.text.trim())
-    .map((item) => `${item.criterion}\n${item.text}`)
-    .join("\n\n");
-
-const resolveReviewPosition = (position: string) => {
-  const parsed = assessmentPositionSchema.safeParse(position);
-  return parsed.success ? parsed.data : null;
-};
-
-const formatLatestVersionLabel = (
-  t: (key: string, options?: { version: string }) => string,
-  value: string | undefined,
-) => (value && value !== "unknown" ? t("version", { version: value }) : t("unknown"));
-
-const LatestAssessmentDetails = ({
-  assessment,
-  version,
-}: {
-  assessment: ReviewState["assessments"][number];
-  version: ReviewState["assessments"][number]["versions"][number];
-}) => {
-  const { t } = useTranslation(["reviews", "reviewGrant"]);
-  const { money, calendarDate } = useFormat();
-  const values = {
-    ...valuesFromContent(version.content, assessment.contactId),
-    note: version.note,
-  };
-  const amount = parseMoneyInput(values.amount);
-  const position = resolveReviewPosition(values.position);
-  const observations = formatRecordedObservations(values.observations);
-  const formattedDate = calendarDateSchema.safeParse(values.date).success
-    ? calendarDate(values.date)
-    : values.date || t("unknown");
-
-  return (
-    <DescriptionList>
-      <DescriptionListItem label={t("reviewer")}>{assessment.reviewer}</DescriptionListItem>
-      <DescriptionListItem label={t("position")}>
-        {position ? t(reviewPositionKeys[position], { ns: "reviewGrant" }) : t("notStated")}
-      </DescriptionListItem>
-      <DescriptionListItem label={t("amount")}>
-        {amount ? money(amount) : values.amount || t("notStated")}
-      </DescriptionListItem>
-      <DescriptionListItem label={t("assessmentDate")}>{formattedDate}</DescriptionListItem>
-      <DescriptionListItem label={t("applicationVersion")}>
-        {formatLatestVersionLabel(t, values.applicationVersion)}
-      </DescriptionListItem>
-      <DescriptionListItem label={t("criteriaVersion")}>
-        {formatLatestVersionLabel(t, values.criteriaVersion)}
-      </DescriptionListItem>
-      <DescriptionListItem label={t("reasoning")}>
-        {values.reasoning || t("notStated")}
-      </DescriptionListItem>
-      {observations && (
-        <DescriptionListItem label={t("observations")}>{observations}</DescriptionListItem>
-      )}
-      {values.note && <DescriptionListItem label={t("note")}>{values.note}</DescriptionListItem>}
-    </DescriptionList>
-  );
-};
 
 const ReviewFeedback = ({ work }: { work: ReturnType<typeof useReview> }) => {
   const { t } = useTranslation("reviews");

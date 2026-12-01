@@ -5,7 +5,8 @@ import { parseCliArgs } from "../../cli.ts";
 import { runGit } from "../../git.ts";
 import { REPO_ROOT } from "../../paths.ts";
 import { buildIcons, buildMark } from "./assets";
-import { buildDeclarations, buildLibrary } from "./bundle";
+import { buildDeclarations, buildLibrary, exportedFiles } from "./bundle";
+import { buildCardReadmes, parseCardMeta } from "./cards";
 import { collectFonts } from "./fonts";
 import { buildTokens, cssOnlyProperties, parseTokenMeta } from "./tokens";
 
@@ -63,18 +64,13 @@ const main = async (output: string) => {
   }
   const project = path.join(output, "project");
   const components = path.join(project, "components");
-  await rm(output, { recursive: true, force: true });
-  await mkdir(components, { recursive: true });
 
+  // Validate tokens and cards before deleting the previous export, so a missing doc comment keeps it.
   const tokensCss = await readFile(path.join(foundations, "tokens.css"), "utf8");
   const meta = parseTokenMeta(
     JSON.parse(await readFile(path.join(here, "tokens.meta.json"), "utf8")),
   );
   const fonts = await collectFonts();
-  await mkdir(path.join(project, "fonts"), { recursive: true });
-  for (const font of fonts) {
-    await cp(font.path, path.join(project, font.face.file));
-  }
   const tokens = buildTokens(tokensCss, meta, {
     provenance: {
       source: "github",
@@ -86,6 +82,21 @@ const main = async (output: string) => {
     },
     fonts: fonts.map((font) => font.face),
   });
+  const names = await cardNames();
+  const readmes = buildCardReadmes({
+    meta: parseCardMeta(JSON.parse(await readFile(path.join(here, "content/cards.json"), "utf8"))),
+    folders: names,
+    entries: await exportedFiles(),
+    tokens,
+    tokensCss,
+  });
+
+  await rm(output, { recursive: true, force: true });
+  await mkdir(components, { recursive: true });
+  await mkdir(path.join(project, "fonts"), { recursive: true });
+  for (const font of fonts) {
+    await cp(font.path, path.join(project, font.face.file));
+  }
   await writeFile(path.join(project, "tokens.json"), `${JSON.stringify(tokens, null, 2)}\n`);
 
   await cp(path.join(here, "content/README.md"), path.join(project, "README.md"));
@@ -93,7 +104,9 @@ const main = async (output: string) => {
   await cp(cards, components, { recursive: true });
   await cp(path.join(here, "content/cover"), path.join(components, "Cover"), { recursive: true });
 
-  const names = await cardNames();
+  for (const [card, text] of readmes) {
+    await writeFile(path.join(components, card, "README.md"), text);
+  }
   await buildLibrary(components, names);
   const library = await readFile(path.join(components, "bundle.css"), "utf8");
   const documentDefaults = await Promise.all(

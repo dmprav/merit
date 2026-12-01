@@ -801,3 +801,39 @@ button.accountTrigger,
     margin-top: var(--space-8);
   }
 }
+
+/*
+ * Previews place synthetic controls above and outside the product frame. The product keeps the
+ * shell's own sizing: on desktop it fills the space below the controls, and on compact screens the
+ * document grows and scrolls as it does in the product.
+ */
+.storyFrame {
+  display: flex;
+  flex-direction: column;
+}
+
+.storyControls {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.storyProduct {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (min-width: 901px) and (min-height: 600px) {
+  .storyFrame {
+    height: 100dvh;
+  }
+
+  .storyProduct {
+    min-height: 0;
+  }
+
+  .storyProduct > .shell,
+  .storyProduct .sidebar {
+    height: 100%;
+  }
+}

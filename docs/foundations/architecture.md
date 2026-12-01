@@ -334,8 +334,10 @@ an ID derived from the committed record; the worker also runs a reconciliation S
 workflows for committed work that has none. Reviewer invitation and submission emails,
 organization invitation emails, and Merit AI turns run this way today. Merit AI runs one workflow per
 conversation, woken by each request that changes it and by reconciliation of running
-conversations; its worker runs one step per activity on a dedicated task queue limited to four
-concurrent turns. Emails retry for about fifteen minutes before the
+conversations. Its worker runs each step on a dedicated activity queue shared with AI review
+execution. The queue runs up to four turns or reviews per worker process, including saving a
+review and observing it on the next assistant turn. Email delivery and settlement of interrupted
+review runs use the main queue. Emails retry for about fifteen minutes before the
 message is recorded as failed. Organization invitations save their hash and encrypted token together.
 Worker startup and periodic reconciliation recover a lost start under the original invitation ID.
 Acknowledging the start clears the encrypted token from Postgres. A request waits

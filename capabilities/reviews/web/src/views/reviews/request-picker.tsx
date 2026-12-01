@@ -18,6 +18,7 @@ export const RequestPicker = ({
   trigger,
   disabledContactIds,
   onBegin,
+  awaitingCurrent = false,
   replacing = false,
   initiallyOpen = false,
   onClose,
@@ -26,6 +27,7 @@ export const RequestPicker = ({
   trigger: ReactNode;
   disabledContactIds: readonly string[];
   onBegin: () => ReviewRequest;
+  awaitingCurrent?: boolean;
   replacing?: boolean;
   initiallyOpen?: boolean;
   onClose?: () => void;
@@ -62,7 +64,7 @@ export const RequestPicker = ({
           label={t("reviewer")}
           value={attempt?.contactId ?? null}
           onChange={(id) => void choose(id)}
-          isDisabled={pending}
+          isDisabled={pending || awaitingCurrent}
           disabledContactIds={disabledContactIds}
           onEditorOpenChange={setEditingContact}
         />
@@ -81,7 +83,7 @@ export const RequestPicker = ({
             actions={
               <Button
                 variant="quiet"
-                isDisabled={pending}
+                isDisabled={pending || awaitingCurrent}
                 onPress={() => void choose(attempt?.contactId ?? null)}
               >
                 {t("retry")}

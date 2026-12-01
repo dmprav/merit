@@ -6,7 +6,7 @@ import { useDrafts } from "./use-drafts";
 type RecordDrafts<T> = {
   ready: boolean;
   drafts: DraftValues<T>;
-  setDraft: (key: string, draft: SetStateAction<T | undefined>) => void;
+  setDraft: (key: string, draft: SetStateAction<T | undefined>, pristine?: boolean) => void;
 };
 
 /** Expose each workflow's persisted draft records without reshaping them. */
@@ -22,11 +22,14 @@ export const createRecordDrafts = <T extends Record<string, unknown>>(
       () => ({
         ready,
         drafts,
-        setDraft: (key, draft) =>
-          update((current) => ({
-            ...current,
-            [key]: typeof draft === "function" ? draft(current[key]) : draft,
-          })),
+        setDraft: (key, draft, pristine) =>
+          update(
+            (current) => ({
+              ...current,
+              [key]: typeof draft === "function" ? draft(current[key]) : draft,
+            }),
+            pristine,
+          ),
       }),
       [ready, drafts, update],
     );

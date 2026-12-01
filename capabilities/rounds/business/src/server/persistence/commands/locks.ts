@@ -14,6 +14,7 @@ type RoundLockMode = "share" | "update";
 export type LockedFundingRound<Mode extends RoundLockMode = RoundLockMode> = LockedWorkspace & {
   readonly [roundLock]: true;
   readonly roundId: string;
+  readonly roundEnded: boolean;
   readonly roundMode: Mode;
 };
 
@@ -23,7 +24,7 @@ export const lockFundingRound = async <Mode extends RoundLockMode>(
   roundMode: Mode,
 ): Promise<LockedFundingRound<Mode> | null> => {
   const [round] = await workspace.tx
-    .select({ id: fundingRounds.id })
+    .select({ id: fundingRounds.id, endedAt: fundingRounds.endedAt })
     .from(fundingRounds)
     .where(
       and(
@@ -33,7 +34,13 @@ export const lockFundingRound = async <Mode extends RoundLockMode>(
     )
     .for(roundMode);
   return round
-    ? ({ ...workspace, [roundLock]: true, roundId: round.id, roundMode } as const)
+    ? ({
+        ...workspace,
+        [roundLock]: true,
+        roundId: round.id,
+        roundEnded: round.endedAt !== null,
+        roundMode,
+      } as const)
     : null;
 };
 

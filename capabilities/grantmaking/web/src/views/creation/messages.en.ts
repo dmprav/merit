@@ -6,6 +6,7 @@ export const creationMessages = {
     openRound: "Open round",
     openApplication: "Open application",
     discard: "Discard draft",
+    roundEnded: "This funding round has ended.",
     openError: "Created “{{title}}”, but it could not be opened.",
     budget: "Budget",
     shortcut: "⌘ / Ctrl + Enter to create.",

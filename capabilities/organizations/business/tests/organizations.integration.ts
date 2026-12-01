@@ -139,6 +139,23 @@ describe("organization provisioning", () => {
     ).toEqual([{ organization_id: organizationId }]);
   });
 
+  it.for([
+    { field: "name", change: { name: "Renamed Foundation" } },
+    { field: "email", change: { email: "someone-else@example.test" } },
+  ] as const)(
+    "rejects a creation retry that changes the $field",
+    async ({ change }, { mail, provisioning: { service, create } }) => {
+      const { input, organizationId } = await create();
+      const before = await service().read({ userId: "operator" }, { organizationId });
+
+      expect(await service().create({ userId: "operator" }, { ...input, ...change })).toEqual({
+        status: "invalid_input",
+      });
+      expect(mail.messages).toHaveLength(1);
+      expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
+    },
+  );
+
   it("rejects creation by a non-operator without creating records or sending an invitation", async ({
     database,
     mail,

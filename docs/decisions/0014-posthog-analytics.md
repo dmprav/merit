@@ -4,8 +4,10 @@ Accepted 14 November 2026. Revised 21 November 2026.
 
 Use [PostHog](https://posthog.com/) to understand how people carry out grant work
 and where the product falls short. Let the question determine what to collect.
-Record actions and outcomes by default. Keep vendor-specific collection behind
-the [analytics foundation](../../foundation/analytics/README.md).
+Record actions and outcomes by default. Keep product event collection behind the [analytics foundation](../../foundation/analytics/README.md).
+Opt-in server and worker traces use the [telemetry foundation](0012-opentelemetry-checkly.md)
+and regional OTLP endpoints. Provider-attempt metadata explains latency, token
+use and rejected output without sampling grant material.
 
 Link a person's activity across visits only when the question depends on knowing
 they returned. Sample workspace content only when answering the question requires

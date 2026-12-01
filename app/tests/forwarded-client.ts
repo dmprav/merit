@@ -89,10 +89,10 @@ await rejects(
   /proxy container address/,
 );
 
-const rendered = async (peer: string | null) =>
+const rendered = async (peer: string | null, drainSeconds = 30) =>
   String(
     await evaluate(
-      `release.render_nginx(open("tooling/deploy/nginx.conf").read(), "blue", "echo:8080", ${peer === null ? "None" : JSON.stringify(peer)}, "merit.example", "merit.example")`,
+      `release.render_nginx(open("tooling/deploy/nginx.conf").read(), "blue", "echo:8080", ${peer === null ? "None" : JSON.stringify(peer)}, "merit.example", "merit.example", ${drainSeconds})`,
     ),
   );
 
@@ -107,6 +107,7 @@ assert.match(trusted, /real_ip_recursive on;/);
 assert.match(trusted, /proxy_set_header X-Forwarded-For \$remote_addr;/);
 assert.equal(trusted.match(/proxy_pass/g)?.length, 2);
 assert.match(trusted, /server_names_hash_bucket_size 512;/);
+assert.match(trusted, /worker_shutdown_timeout 30s;/);
 assert.match(trusted, /listen 8080 default_server;/);
 assert.match(trusted, /return 421;/);
 assert.match(trusted, /server_name merit\.example;/);
@@ -190,6 +191,11 @@ await writeFile(
     "  server {",
     "    listen 8080;",
     "    default_type text/plain;",
+    "    location = /api/assistant/stream {",
+    "      alias /srv/stream;",
+    "      default_type text/event-stream;",
+    "      limit_rate 64;",
+    "    }",
     "    location / {",
     "      add_header X-Seen-Host $http_host always;",
     "      add_header X-Seen-Forwarded-Host $http_x_forwarded_host always;",
@@ -200,6 +206,8 @@ await writeFile(
     "",
   ].join("\n"),
 );
+
+await writeFile(join(directory, "echo/stream"), "event: conversation\ndata: {}\n\n".repeat(1024));
 
 const remove = async () => {
   await run("docker", ["rm", "-f", `${name}-proxy`, `${name}-echo`]).catch(() => undefined);
@@ -261,7 +269,7 @@ try {
       `str(release.network_gateway(json.loads(${JSON.stringify(await docker("network", "inspect", "--format", "{{json .IPAM.Config}}", network))}), ${JSON.stringify(proxyIp)}))`,
     ),
   );
-  await writeFile(join(directory, "proxy/trusted.conf"), await rendered(gateway));
+  await writeFile(join(directory, "proxy/trusted.conf"), await rendered(gateway, 2));
   await writeFile(join(directory, "proxy/ignored.conf"), await rendered(null));
   await docker(
     "run",
@@ -274,6 +282,8 @@ try {
     "echo",
     "-v",
     `${directory}/echo/nginx.conf:/etc/nginx/nginx.conf:ro`,
+    "-v",
+    `${directory}/echo/stream:/srv/stream:ro`,
     image,
   );
 
@@ -357,6 +367,102 @@ try {
     ).trim(),
     "127.0.0.1",
   );
+
+  // A watch already attached to the old generation cannot hold it through a release.
+  // fetch() cannot set Host, and nginx accepts only the public name.
+  const watch = () =>
+    new Promise<Response>((resolve, reject) => {
+      const incoming = httpRequest(
+        {
+          host: "127.0.0.1",
+          port,
+          path: "/api/assistant/stream",
+          headers: {
+            host: publicHost,
+            "x-forwarded-for": "203.0.113.50",
+            "x-forwarded-host": "attacker.example",
+          },
+          signal: AbortSignal.timeout(10_000),
+        },
+        (response) => {
+          let settled = false;
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              const fail = (error: Error) => {
+                if (settled) {
+                  return;
+                }
+                settled = true;
+                controller.error(error);
+              };
+
+              response.on("data", (chunk: Buffer) => {
+                if (!settled) {
+                  controller.enqueue(new Uint8Array(chunk));
+                }
+              });
+              response.on("end", () => {
+                if (settled) {
+                  return;
+                }
+                settled = true;
+                controller.close();
+              });
+              response.on("aborted", () => fail(new Error("upstream closed")));
+              response.on("error", fail);
+              response.on("close", () => {
+                if (!settled) {
+                  fail(new Error("upstream closed"));
+                }
+              });
+            },
+            cancel() {
+              response.destroy();
+            },
+          });
+          resolve(
+            new Response(body, {
+              status: response.statusCode ?? 0,
+              headers: {
+                "content-type": String(response.headers["content-type"] ?? ""),
+              },
+            }),
+          );
+        },
+      );
+      incoming.on("error", reject);
+      incoming.end();
+    });
+
+  const readSnapshot = async (response: Response) => {
+    const reader = response.body?.getReader();
+    assert(reader);
+    let event = "";
+    while (!event.includes("\n\n")) {
+      const part = await reader.read();
+      assert(!part.done, "Watch closed before its first snapshot");
+      event += new TextDecoder().decode(part.value);
+    }
+    assert.match(event, /^event: conversation\ndata: \{\}/);
+    return reader;
+  };
+
+  const oldWatch = await watch();
+  assert.equal(oldWatch.headers.get("content-type"), "text/event-stream");
+  const reader = await readSnapshot(oldWatch);
+  await docker("kill", "--signal", "HUP", `${name}-proxy`);
+  await assert.rejects(
+    async () => {
+      while (!(await reader.read()).done) {
+        // Drain until nginx closes the old connection before the upstream finishes.
+      }
+    },
+    (error: Error) => error.name !== "TimeoutError" && error.name !== "AbortError",
+  );
+  const reopened = await watch();
+  assert.equal(reopened.status, 200);
+  const latest = await readSnapshot(reopened);
+  await latest.cancel();
 
   await startProxy("ignored.conf");
   const forged = await request("203.0.113.10");

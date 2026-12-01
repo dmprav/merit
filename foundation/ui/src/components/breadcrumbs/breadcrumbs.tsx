@@ -4,9 +4,12 @@ import styles from "./breadcrumbs.module.css";
 
 /**
  * Show meaningful parent destinations in hierarchy order, followed by the current page as plain
- * text. Supply a translated navigation label and native or router links; features own destinations
- * and preserved route context. Keep tabs and editing states outside the trail. An empty trail
- * renders nothing.
+ * text. Supply `label`, a translated navigation name such as "Breadcrumb", and `items`: native or
+ * router links for parents, followed by a non-link current-page label. Breadcrumbs owns the
+ * navigation landmark, ordered list, decorative separators and aria-current="page"; features own
+ * destinations and preserved route context. Long labels wrap and stay readable. Keep tabs and
+ * editing states outside the trail. An empty trail renders nothing. ApplicationPage positions the
+ * component in its top bar.
  */
 export const Breadcrumbs = ({ label, items }: { label: string; items: readonly ReactNode[] }) => {
   const crumbs = Children.toArray(items);

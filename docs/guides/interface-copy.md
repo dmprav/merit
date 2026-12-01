@@ -25,8 +25,7 @@ Keep optional help compact so the controls and work remain the visual focus.
 Name an action with a concise verb and object so people can scan and recognize
 it. Put supporting explanation and secondary effects in visible text beside the
 relevant decision. For example, **Create organization** uses the owner email
-description to explain that creation sends an invitation; **Keep my changes**
-uses nearby text to explain how untouched fields take the latest saved values.
+description to explain that creation sends an invitation.
 Use a compound label when both actions are needed to understand the commitment,
 such as **Change recipient and send**. Preserve words that distinguish scope or
 outcome, as in **Mark ready for review**. Choose wording in context rather than

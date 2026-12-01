@@ -14,7 +14,7 @@ type KeyedDraftContext<Draft, Baseline> = {
     value: Draft | undefined,
     baseline: Baseline,
     replaceBaseline?: boolean,
-    cleanClose?: boolean,
+    pristine?: boolean,
   ) => void;
   clearDrafts: () => void;
 };
@@ -48,7 +48,7 @@ export const createKeyedDrafts = <Draft, Baseline>(
         () => ({
           ready,
           drafts,
-          setDraft: (key, value, baseline, replaceBaseline = false, cleanClose = false) =>
+          setDraft: (key, value, baseline, replaceBaseline = false, pristine = false) =>
             setDrafts((current) => {
               if (value === undefined && !sameDraftValue(drafts[key], current[key])) {
                 return current;
@@ -63,7 +63,7 @@ export const createKeyedDrafts = <Draft, Baseline>(
                     }
                   : undefined,
               };
-            }, cleanClose),
+            }, pristine),
           clearDrafts: () => setDrafts(() => ({})),
         }),
         [drafts, setDrafts, ready],

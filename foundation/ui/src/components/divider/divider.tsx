@@ -8,9 +8,11 @@ type DividerProps = {
 };
 
 /**
- * A decorative rule between blocks of content, such as above a page's secondary actions. It
- * spaces itself: spacing sets the visible distance on both sides, net of the parent Stack's gap.
- * Use Stack's divided option for rules between list entries.
+ * A decorative rule between blocks of content, such as above a page's secondary actions. It spaces
+ * itself: spacing sets the visible distance on both sides, net of the parent Stack's gap. Use
+ * Stack's divided option for rules between list entries. Strength subtle, the default, separates
+ * content inside a surface; edge draws the full border of a surface. spacing is a space token, 6 by
+ * default. It is decorative; headings and landmarks carry the structure.
  */
 export const Divider = ({ strength = "subtle", spacing = 6 }: DividerProps) => (
   <hr

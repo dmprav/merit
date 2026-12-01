@@ -99,7 +99,7 @@ const workspace = () =>
 const reference = () => within(screen.getByRole("group", { name: "Reference" }));
 
 describe("application workspace", () => {
-  const renderPdfIntake = (workingRevision: WorkingRevision | null = null) => {
+  const renderPdfIntake = (workingRevision: WorkingRevision | null = null, ended = false) => {
     const pdf = {
       id: "71000000-0000-4000-8000-000000000002",
       filename: "Kitchen budget.pdf",
@@ -132,7 +132,8 @@ describe("application workspace", () => {
             <GrantmakingDrafts storageScope="intake-with-pdfs">
               <ApplicationView
                 application={editable}
-                round={round}
+                readOnly={ended}
+                round={ended ? { ...round, endedAt: "2026-11-30T10:00:00.000Z" } : round}
                 intake={{ data, onDeleted: vi.fn() }}
               />
             </GrantmakingDrafts>
@@ -143,6 +144,35 @@ describe("application workspace", () => {
     );
     return pdf;
   };
+
+  it("reads a saved working revision and its PDF after the round ends", async () => {
+    const user = userEvent.setup();
+    renderPdfIntake(
+      {
+        kind: "revision",
+        reason: "Adjusted costs",
+        content: {
+          title: "Revised kitchen",
+          applicant: "Kitchen",
+          requested: "1500",
+          answers: [],
+          pdfs: [
+            {
+              id: "71000000-0000-4000-8000-000000000003",
+              filename: "Unpublished budget.pdf",
+              byteLength: 4096,
+            },
+          ],
+        },
+      },
+      true,
+    );
+    await user.click(screen.getByRole("button", { name: "Working revision" }));
+    expect(screen.getByText("Revised kitchen")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Unpublished budget.pdf" }));
+    expect(screen.getByTitle("Unpublished budget.pdf")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save working revision" })).not.toBeInTheDocument();
+  });
 
   it("keeps the published PDF open when editing metadata during a working revision", async () => {
     const user = userEvent.setup();
@@ -965,9 +995,9 @@ const SavingApplication = ({
       application={application}
       aiReviewData={aiReviewDataFixture({
         reviews,
-        run: async () => {
+        run: async (runId) => {
           server.push(saved);
-          return { status: "ok", review: saved };
+          return { status: "ok", run: { runId, state: "saved", review: saved } };
         },
         refresh: async () => setReviews([...server]),
       })}

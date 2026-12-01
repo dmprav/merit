@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -51,6 +52,27 @@ const navigatesAway = (event: MouseEvent) => {
     link.getAttribute("target") !== "_blank" &&
     link.getAttribute("aria-disabled") !== "true"
   );
+};
+
+const LocationKeyContext = createContext<string | undefined>(undefined);
+
+/** Navigation owns focus once a closing popup's focus scope has restored its trigger. */
+const focusMainAfterRestore = () =>
+  requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true }));
+
+/** Closes an open popup when the location changes, such as on browser Back or Forward. */
+const useCloseOnLocationChange = (
+  locationKey: string | undefined,
+  open: boolean,
+  setOpen: (open: boolean) => void,
+) => {
+  const closeIfOpen = useEffectEvent(() => {
+    if (open) {
+      setOpen(false);
+      focusMainAfterRestore();
+    }
+  });
+  useEffect(() => closeIfOpen(), [locationKey]);
 };
 
 const CloseNavigationContext = createContext<() => void>(() => {});
@@ -127,6 +149,8 @@ const MobileHeader = ({
   children: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
+  const locationKey = useContext(LocationKeyContext);
+  useCloseOnLocationChange(locationKey, open, setOpen);
 
   useEffect(() => {
     if (!compact) {
@@ -137,8 +161,7 @@ const MobileHeader = ({
   const closeAfterLink = (event: MouseEvent) => {
     if (navigatesAway(event)) {
       setOpen(false);
-      // Navigation owns focus after the drawer's focus scope has restored its trigger.
-      requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true }));
+      focusMainAfterRestore();
     }
   };
 
@@ -164,7 +187,18 @@ const MobileHeader = ({
   );
 };
 
-/** Apps supply destinations and identity; the shell owns desktop and mobile navigation. */
+/**
+ * The application frame: workspace identity, navigation and account in a sidebar, a drawer on
+ * narrow screens, beside the page. Apps supply destinations and identity; the shell owns desktop
+ * and mobile navigation, the responsive drawer and its focus. Supply translated labels for the
+ * navigation, the current context, the skip link and the drawer's open and close buttons. Compose
+ * the sidebar from ApplicationContext (workspace identity, above the navigation), the navigation
+ * itself (real links, with the current one marked aria-current="page") and ApplicationAccount
+ * (below it). Use ApplicationPage inside for the main landmark. Use `companion` for a task that
+ * runs alongside the page, such as an assistant, when the person keeps reading the page while
+ * using it. Compose a Conversation in its body and a MessageBox in its footer. Compose navigation
+ * with ApplicationNavigationButton, ApplicationNavigationGroup and ApplicationDocumentationLink.
+ */
 export const ApplicationShell = ({
   brand,
   identity,
@@ -177,23 +211,44 @@ export const ApplicationShell = ({
   openNavigationLabel,
   closeNavigationLabel,
   companion,
+  locationKey,
   children,
 }: {
+  /** The home link in the sidebar and the compact header. */
   brand: ReactNode;
+  /** Workspace identity above the navigation, usually an ApplicationContext; optional. */
   identity?: ReactNode;
+  /** Names the current context in the compact header. */
   contextLabel: string;
+  /** Real links; mark the current one aria-current="page". */
   navigation: ReactNode;
   navigationLabel: string;
+  /** Account controls and documentation below the navigation, usually ApplicationAccount; optional. */
   footer?: ReactNode;
+  /** Utilities that stay available in the compact header, such as the demo guide; optional. */
   utility?: ReactNode;
   skipLabel: string;
   openNavigationLabel: string;
   closeNavigationLabel: string;
   /**
    * A panel beside the page: pushed in from the right at 1400 pixels and wider, a modal sheet
-   * below. Closed or absent, the shell renders without it.
+   * below. Closed or absent, the shell renders without it. Supply `label` (its name and visible
+   * title), `isOpen`, `onClose`, `closeLabel`, `resizeLabel`, `children` and an optional `footer`
+   * that stays in view below the scrolling body. Pushed, the page narrows to make room, a
+   * separator resizes the panel between 400 and 560 pixels from the optional `width` (448 by
+   * default), and `onWidthChange` reports each committed width; the shell does not save it.
+   * Opening moves focus to the element with autoFocus, else to the panel; closing from inside
+   * returns focus to the opener. Escape closes it unless a menu or popup inside used it. The
+   * content mounts only while the panel is open, so keep drafts and history with the caller.
+   * Toasts stay centered on the page beside it.
    */
   companion?: ApplicationCompanion;
+  /**
+   * Changes with the current location, as for ApplicationPage. When it changes, including on
+   * browser Back and Forward, the navigation drawer and the workspace switcher close. The
+   * companion panel stays open.
+   */
+  locationKey?: string;
   children: ReactNode;
 }) => {
   const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
@@ -214,24 +269,26 @@ export const ApplicationShell = ({
   );
 
   return (
-    <div className={styles.shell}>
-      <a href="#main" className={styles.skip}>
-        {skipLabel}
-      </a>
-      <MobileHeader
-        compact={compact}
-        navigationLabel={navigationLabel}
-        openNavigationLabel={openNavigationLabel}
-        closeNavigationLabel={closeNavigationLabel}
-        contextLabel={contextLabel}
-        utility={utility}
-      >
-        {navigationContent}
-      </MobileHeader>
-      {!compact && <aside className={styles.sidebar}>{navigationContent}</aside>}
-      <div className={styles.stage}>{children}</div>
-      {companion && <CompanionPanel {...companion} />}
-    </div>
+    <LocationKeyContext value={locationKey}>
+      <div className={styles.shell}>
+        <a href="#main" className={styles.skip}>
+          {skipLabel}
+        </a>
+        <MobileHeader
+          compact={compact}
+          navigationLabel={navigationLabel}
+          openNavigationLabel={openNavigationLabel}
+          closeNavigationLabel={closeNavigationLabel}
+          contextLabel={contextLabel}
+          utility={utility}
+        >
+          {navigationContent}
+        </MobileHeader>
+        {!compact && <aside className={styles.sidebar}>{navigationContent}</aside>}
+        <div className={styles.stage}>{children}</div>
+        {companion && <CompanionPanel {...companion} />}
+      </div>
+    </LocationKeyContext>
   );
 };
 
@@ -265,7 +322,13 @@ export const ApplicationContextLinks = ({ children }: { children: ReactNode }) =
   <ul className={styles.contextLinks}>{children}</ul>
 );
 
-/** Keep the current work context in the same position, with real links for switching. */
+/**
+ * Keep the current work context in the same position, with real links for switching. It shows the
+ * workspace (`name`, `label`). Pass real links containing ApplicationContextOption to make it a
+ * switcher, marking the current link with aria-current to show its selection and checkmark; the
+ * compact popup keeps long names readable and supports Tab, Escape and outside dismissal. A
+ * single workspace stays static.
+ */
 export const ApplicationContext = ({
   name,
   label,
@@ -277,6 +340,8 @@ export const ApplicationContext = ({
 }) => {
   const [open, setOpen] = useState(false);
   const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
+  const locationKey = useContext(LocationKeyContext);
+  useCloseOnLocationChange(locationKey, open, setOpen);
 
   return children ? (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
@@ -340,7 +405,10 @@ export const ApplicationNavigationGroup = ({
   </div>
 );
 
-/** A navigation command beside the destinations, such as opening search, with an optional shortcut hint. */
+/**
+ * A navigation command beside the destinations, such as opening search, with an optional shortcut
+ * hint. Call useCloseNavigation first when it opens something over the page.
+ */
 export const ApplicationNavigationButton = ({
   icon,
   label,
@@ -366,7 +434,7 @@ export const ApplicationNavigationButton = ({
   </ButtonBase>
 );
 
-/** The shell footer's link to documentation, which opens in a new tab. */
+/** The shell footer's link to documentation, which opens in a new tab; `newTabLabel` announces that. */
 export const ApplicationDocumentationLink = ({
   href,
   label,
@@ -388,7 +456,10 @@ export const ApplicationDocumentationLink = ({
   </a>
 );
 
-/** Identity stays stable while loading; only real sessions supply a sign-out action. */
+/**
+ * Identity stays stable while loading: `name: null` shows `loadingLabel`. Only real sessions supply
+ * a sign-out action, and a failed sign-out shows its error message beside the account.
+ */
 export const ApplicationAccount = ({
   name,
   loadingLabel,
@@ -462,6 +533,16 @@ export const ApplicationAccount = ({
   );
 };
 
+/**
+ * The page inside the shell: the main landmark, breadcrumbs, responsive gutters and width. Pass the
+ * current location through `locationKey` so navigation moves focus to main. Use `contained` for a
+ * workspace whose desktop panes stay within the viewport, where the feature owns the pane
+ * arrangement and compact screens return to document scrolling. Use `centered` to center the content
+ * in the page area, such as a single message. `width` is "standard" or "full". Use
+ * meaningful parent destinations in the breadcrumb trail; the feature chooses which context a
+ * parent link restores. Record editing and workflow actions belong with the page content, not in
+ * `breadcrumbAction`.
+ */
 export const ApplicationPage = ({
   locationKey,
   breadcrumb,
@@ -472,13 +553,16 @@ export const ApplicationPage = ({
   centered = false,
   children,
 }: {
+  /** Changes with the current location so navigation focuses main. */
   locationKey: string;
   breadcrumb: readonly ReactNode[] | null;
   breadcrumbLabel: string;
   /** A personal navigation action beside the current location, such as pinning it. */
   breadcrumbAction?: ReactNode;
+  /** Keeps desktop panes within the viewport; the feature owns the pane arrangement. */
   contained?: boolean;
   width?: "standard" | "full";
+  /** Centers the content in the page area. */
   centered?: boolean;
   children: ReactNode;
 }) => {
@@ -525,7 +609,11 @@ export const ApplicationPage = ({
   );
 };
 
-/** Full-page recovery when no usable work context remains. Apps supply a safe return destination. */
+/**
+ * Full-page recovery that replaces the frame when no usable work context remains, such as an
+ * inaccessible workspace. Apps supply a safe return destination and account controls. Keep the
+ * shell's navigation when a page fails inside an accessible workspace.
+ */
 export const ApplicationRecovery = ({
   locationKey,
   returnLink,
@@ -596,5 +684,24 @@ export const ApplicationStandalonePage = ({
 export const ApplicationStage = ({ children }: { children: ReactNode }) => (
   <div className={`${styles.shell} ${styles.stageOnly}`}>
     <div className={styles.stage}>{children}</div>
+  </div>
+);
+
+/** Preview-only frame that keeps synthetic story controls above and outside the product frame. */
+export const StoryControlsFrame = ({
+  label,
+  controls,
+  children,
+}: {
+  label: string;
+  controls: ReactNode;
+  children: ReactNode;
+}) => (
+  <div className={styles.storyFrame}>
+    <section aria-label="Story controls" className={styles.storyControls}>
+      <h2>Story controls: {label}</h2>
+      {controls}
+    </section>
+    <div className={styles.storyProduct}>{children}</div>
   </div>
 );
