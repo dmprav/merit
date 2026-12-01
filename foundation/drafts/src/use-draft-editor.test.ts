@@ -65,6 +65,104 @@ it("drops an untouched draft on close, keeps an edited one, and drops it on disc
   expect(edited.onDraftChange).toHaveBeenCalledWith(undefined);
 });
 
+it("treats the seeded draft as untouched even when initialDraft changed while open", async () => {
+  const onDraftChange = vi.fn();
+  const seed: Draft = { text: "v1" };
+  const view = renderHook(
+    (props: { initialDraft: Draft; draft?: Draft }) =>
+      useDraftEditor<Draft, string, never>({
+        ...props,
+        onDraftChange,
+        onClose: vi.fn(),
+        onSave: () => null,
+      }),
+    { initialProps: { initialDraft: seed } as { initialDraft: Draft; draft?: Draft } },
+  );
+  act(() => view.result.current.open());
+  expect(onDraftChange).toHaveBeenCalledWith(seed, true);
+
+  view.rerender({ initialDraft: { text: "v2" }, draft: { text: "v1" } });
+  await act(() => view.result.current.close());
+  expect(onDraftChange).toHaveBeenLastCalledWith(undefined, true);
+  expect(view.result.current.canResume).toBe(false);
+});
+
+it("drops the seed once its session ends, so later drafts are judged against the live record", async () => {
+  const onDraftChange = vi.fn();
+
+  const v = (text: string): Draft => ({ text });
+
+  const view = renderHook(
+    (props: { initialDraft: Draft; draft?: Draft }) =>
+      useDraftEditor<Draft, string, never>({
+        ...props,
+        onDraftChange,
+        onClose: vi.fn(),
+        onSave: () => null,
+      }),
+    { initialProps: { initialDraft: v("v1") } as { initialDraft: Draft; draft?: Draft } },
+  );
+
+  // Open on v1, type, and close: the draft is kept.
+  act(() => view.result.current.open());
+  view.rerender({ initialDraft: v("v1"), draft: v("v1") });
+  view.rerender({ initialDraft: v("v1"), draft: v("typed") });
+  await act(() => view.result.current.close());
+  expect(onDraftChange).not.toHaveBeenCalledWith(undefined, true);
+
+  // The record changes to v2; reopening and reverting to v1 still differs from the record.
+  view.rerender({ initialDraft: v("v2"), draft: v("typed") });
+  act(() => view.result.current.open());
+  view.rerender({ initialDraft: v("v2"), draft: v("v1") });
+  await act(() => view.result.current.close());
+  expect(onDraftChange).not.toHaveBeenCalledWith(undefined, true);
+  expect(view.result.current.canResume).toBe(true);
+
+  // A new untouched session ends with its seed cleared, so a peer draft equal to it resumes.
+  view.rerender({ initialDraft: v("v2") });
+  act(() => view.result.current.open());
+  view.rerender({ initialDraft: v("v2"), draft: v("v2") });
+  await act(() => view.result.current.close());
+  expect(onDraftChange).toHaveBeenLastCalledWith(undefined, true);
+  view.rerender({ initialDraft: v("v3") });
+  view.rerender({ initialDraft: v("v3"), draft: v("v2") });
+  expect(view.result.current.canResume).toBe(true);
+});
+
+it("keeps a draft returned to the seed while closing, since the seed ended on divergence", async () => {
+  let finishClose!: () => void;
+  const onDraftChange = vi.fn();
+
+  const v = (text: string): Draft => ({ text });
+
+  const view = renderHook(
+    (props: { initialDraft: Draft; draft?: Draft }) =>
+      useDraftEditor<Draft, string, never>({
+        ...props,
+        onDraftChange,
+        onClose: () => new Promise<void>((resolve) => (finishClose = resolve)),
+        onSave: () => null,
+      }),
+    { initialProps: { initialDraft: v("v1") } as { initialDraft: Draft; draft?: Draft } },
+  );
+  act(() => view.result.current.open());
+  view.rerender({ initialDraft: v("v2"), draft: v("v1") });
+
+  let closing!: Promise<void>;
+  act(() => {
+    closing = view.result.current.close();
+  });
+  // A peer edits the draft and returns it to the seed while onClose is pending.
+  view.rerender({ initialDraft: v("v2"), draft: v("peer") });
+  view.rerender({ initialDraft: v("v2"), draft: v("v1") });
+  await act(async () => {
+    finishClose();
+    await closing;
+  });
+
+  expect(onDraftChange).not.toHaveBeenCalledWith(undefined, true);
+});
+
 it("does not clear writing entered after the editor reopened while closing", async () => {
   let finishClose!: () => void;
 
