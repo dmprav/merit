@@ -138,6 +138,8 @@ it("blocks destructive git commands unless explicitly overridden", () => {
       "for f in a; do git reset --hard; done",
       "! git reset --hard",
       "time git reset --hard",
+      "time -p git reset --hard",
+      "exec -a name git reset --hard",
       "env FOO=1 git reset --hard",
       "command git reset --hard",
       "/usr/bin/git reset --hard",

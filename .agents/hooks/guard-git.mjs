@@ -14,13 +14,20 @@ const GLOBAL_VALUE_FLAGS = new Set([
 ]);
 
 /** Shell keywords that may precede a command in the same segment. */
-const SHELL_KEYWORDS = new Set(["if", "then", "do", "else", "elif", "while", "until", "!", "time"]);
+const SHELL_KEYWORDS = new Set(["if", "then", "do", "else", "elif", "while", "until", "!"]);
 
-/** Wrapper commands that run the following command; their own flags are skipped. */
-const WRAPPERS = new Set(["env", "command", "exec", "nohup"]);
-
-/** `env` flags that consume the next token as a value. */
-const ENV_VALUE_FLAGS = new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]);
+/**
+ * Wrapper commands that run the following command, each mapped to its flags that consume the
+ * next token as a value; their other flags are skipped on their own.
+ * @type {Map<string, Set<string>>}
+ */
+const WRAPPERS = new Map([
+  ["env", new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"])],
+  ["exec", new Set(["-a"])],
+  ["command", new Set()],
+  ["nohup", new Set()],
+  ["time", new Set(["-f", "--format", "-o", "--output"])],
+]);
 
 const PUSH_VALUE_FLAGS = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
 
@@ -436,9 +443,10 @@ const parseGitInvocation = (tokens, cwd) => {
     if (token === "{" || SHELL_KEYWORDS.has(token) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
       index += 1;
     } else if (WRAPPERS.has(token)) {
+      const valueFlags = WRAPPERS.get(token);
       index += 1;
       while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
-        index += ENV_VALUE_FLAGS.has(tokens[index] ?? "") && token === "env" ? 2 : 1;
+        index += valueFlags?.has(tokens[index] ?? "") ? 2 : 1;
       }
     } else {
       break;
