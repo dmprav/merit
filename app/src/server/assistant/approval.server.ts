@@ -4,6 +4,13 @@ import { isBodyRead } from "./scope.server";
 import type { Action, ConversationState } from "./state";
 
 /**
+ * A failed record read is requested again on a later turn. Retry rebuilds a write preview, which
+ * these tools do not have.
+ */
+export const recoverablePreview = (name: string, preview: Action["preview"]) =>
+  isBodyRead(name) ? undefined : preview;
+
+/**
  * One extra call of these tools is a different decision from the write beside it, so each action
  * is its own preview group. Publication's destructive hint also marks ordinary edits, which still
  * batch with the same tool.

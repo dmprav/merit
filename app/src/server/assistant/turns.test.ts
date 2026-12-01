@@ -1249,3 +1249,27 @@ it("holds a record read the person did not name until they approve that action",
   expect(ctx.catalog.read).toHaveBeenCalledWith("get_application", { applicationId });
   expect((await ctx.open())?.status).toBe("completed");
 });
+
+it("does not offer retry when an approved record read fails", async () => {
+  const ctx = await fixture();
+  const applicationId = "abcdefgh1234";
+  ctx.model.mockResolvedValueOnce({
+    kind: "calls",
+    calls: [{ name: "get_application", input: { applicationId } }],
+  });
+  await ctx.run();
+  ctx.catalog.read.mockResolvedValueOnce({
+    result: { status: "unavailable" },
+    dependencies: [],
+    citations: [],
+  });
+  ctx.model.mockResolvedValueOnce(answer("Done."));
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  await approve(ctx, group.id);
+  await ctx.run();
+  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
+    status: "failed",
+    canRetry: false,
+  });
+});

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { AssistantCatalog } from "@merit/mcp/assistant";
 
 import { change, type AssistantRuntimeCatalog } from "./access.server";
-import { pushGroups } from "./approval.server";
+import { pushGroups, recoverablePreview } from "./approval.server";
 import { observationTool, readObservation } from "./observation.server";
 import type { AssistantDecision } from "./openai.server";
 import { noteRead, readGate, readLimitReceipt, readPreview } from "./scope.server";
@@ -297,7 +297,7 @@ export const applyReceipt = async (
     action.status = "succeeded";
   } else {
     action.status = "failed";
-    action.retry = receipt.retry ?? action.preview;
+    action.retry = recoverablePreview(name, receipt.retry ?? action.preview);
   }
   return disposition(state, group);
 };
@@ -346,7 +346,7 @@ export const failNext = (state: ConversationState) => {
     citations: [],
   });
   if (!action.delivery) {
-    action.retry = action.preview;
+    action.retry = recoverablePreview(action.preview.name, action.preview);
   }
   return disposition(state, group);
 };

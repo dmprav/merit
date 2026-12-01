@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { change, type Access, type AssistantRuntimeCatalog, type Stored } from "./access.server";
+import { recoverablePreview } from "./approval.server";
 import { applyReceipt, disposition, failNext, nextAction, type Receipt } from "./dispatch.server";
 import { beginModelRequest, endModelRequest } from "./model-request.server";
 import { conversationState, recordReceipt, type ConversationState } from "./state";
@@ -84,7 +85,7 @@ const applyOutcome = async (
   if (!receipt) {
     action.status = "failed";
     action.result = { status: "failed" };
-    action.retry = action.preview;
+    action.retry = recoverablePreview(action.preview.name, action.preview);
     recordReceipt(state, action.preview.name, action.preview.input, {
       result: { status: "failed", phase: "execution" },
       dependencies: [],
