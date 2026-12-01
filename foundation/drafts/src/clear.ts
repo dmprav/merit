@@ -29,11 +29,18 @@ export const clearDrafts = async (scope?: string): Promise<boolean> => {
 /**
  * Keep one account's drafts, including its demo workspaces, and delete every other scope.
  * Call when a shell first learns the principal, including a cold load.
+ * A caller that has been superseded must make `stillCurrent` return false before the delete.
  */
-export const retainDraftScopes = async (userId: string): Promise<boolean> => {
+export const retainDraftScopes = async (
+  userId: string,
+  stillCurrent: () => boolean = () => true,
+): Promise<boolean> => {
   await sessions.invalidateWhere(
     (scope) => scope !== undefined && !scopeBelongsToPrincipal(scope, userId),
   );
+  if (!stillCurrent()) {
+    return false;
+  }
   return commitCleanup(() => retainStoredDrafts(userId));
 };
 
@@ -45,7 +52,7 @@ export const useRetainDraftPrincipal = (userId: string | undefined) => {
       return;
     }
     let active = true;
-    void retainDraftScopes(userId).then((cleared) => {
+    void retainDraftScopes(userId, () => active).then((cleared) => {
       if (active && cleared) {
         retained.current = userId;
       }

@@ -3,8 +3,10 @@ import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { deferred } from "../tests/deferred";
 import { database } from "./database";
 import { useDrafts, clearDrafts, retainDraftScopes } from "./index";
+import { sessions } from "./sessions";
 import { clearStoredDrafts } from "./storage";
 import * as storage from "./storage";
 
@@ -344,6 +346,36 @@ it("keeps the adopted account and its demo drafts, and drops every other account
   expect(await database.drafts.where("scope").equals("account-b").count()).toBe(1);
   expect(await database.drafts.where("scope").equals("account-b:demo:workshop").count()).toBe(1);
   expect(await database.drafts.where("scope").equals("account-b-extra").count()).toBe(0);
+});
+
+it("drops a retention that a newer principal has superseded", async () => {
+  const current = mount("later-account");
+  const previous = mount("earlier-account");
+  for (const view of [current, previous]) {
+    await ready(view);
+    act(() => view.result.current.update(() => ({ record: draft })));
+    await saved(view);
+  }
+  const release = deferred<void>();
+  const invalidate = sessions.invalidateWhere.bind(sessions);
+  const waited = vi.spyOn(sessions, "invalidateWhere").mockImplementation(async (match) => {
+    await release.promise;
+    return invalidate(match);
+  });
+  let principal = "earlier-account";
+  const stale = retainDraftScopes("earlier-account", () => principal === "earlier-account");
+  principal = "later-account";
+  release.resolve();
+
+  await act(async () => {
+    expect(await stale).toBe(false);
+    expect(await retainDraftScopes("later-account")).toBe(true);
+  });
+  waited.mockRestore();
+  expect(await database.drafts.where("scope").equals("later-account").count()).toBe(1);
+  expect(await database.drafts.where("scope").equals("earlier-account").count()).toBe(0);
+  current.unmount();
+  previous.unmount();
 });
 
 it("clears an open editor when another context removes its scope", async () => {

@@ -17,7 +17,7 @@ type GuestRetirement = {
 
 /**
  * A verified account on this browser retires the anonymous bearer.
- * Leave the cookie in place when expiry fails so the next request can retry.
+ * Clear the cookie even when the row update fails, so sign-out cannot resume it here.
  */
 export const retireGuestBearer = async (response: Response, input: GuestRetirement) => {
   const guestToken = input.guestToken;
@@ -34,7 +34,6 @@ export const retireGuestBearer = async (response: Response, input: GuestRetireme
     await input.database((db) => expireGuestSession(db, guestToken));
   } catch (error) {
     reportError(error, { surface: "server", operation: "guest.retire" });
-    return response;
   }
 
   const headers = new Headers(response.headers);

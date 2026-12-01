@@ -87,7 +87,7 @@ it.each([
   expect(response.headers.get("set-cookie")).toBe("other=kept");
 });
 
-it("leaves the cookie for a retry when expiry fails", async () => {
+it("clears the cookie when expiry fails so this browser cannot resume the guest", async () => {
   vi.mocked(expireGuestSession).mockRejectedValue(new Error("database unavailable"));
   const response = await retireGuestBearer(page(), {
     guestToken: token,
@@ -96,7 +96,8 @@ it("leaves the cookie for a retry when expiry fails", async () => {
     database,
   });
 
-  expect(guestCookie(response)).toBeUndefined();
+  expect(await response.text()).toBe("workspace");
+  expect(guestCookie(response)).toContain("Max-Age=0");
   expect(reportError).toHaveBeenCalledWith(expect.any(Error), {
     surface: "server",
     operation: "guest.retire",
