@@ -13,6 +13,20 @@ type AiReviewFailure =
   | { kind: "failed" | "unconfirmed" | "interrupted" | "accessLost" }
   | { kind: "not_available"; availability: Exclude<AiReviewAvailability, "available"> };
 
+const reloadsPage = (availability: Exclude<AiReviewAvailability, "available">) =>
+  availability !== "rate_limited" && availability !== "too_large";
+
+const noteRefusal = async (
+  availability: Exclude<AiReviewAvailability, "available">,
+  setFailure: (failure: AiReviewFailure) => void,
+  refresh: (reason: "read") => Promise<unknown>,
+) => {
+  setFailure({ kind: "not_available", availability });
+  if (reloadsPage(availability)) {
+    await refresh("read");
+  }
+};
+
 const terminalFailure = {
   failed: { kind: "failed" },
   unconfirmed: { kind: "interrupted" },
@@ -61,7 +75,6 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
   const [saved, setSaved] = useState(0);
   const [cancelled, setCancelled] = useState(false);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
-  // A page refresh can fail, leaving a completed run in the last successful page snapshot.
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   const latestRead = useRef(0);
   const { refresh, refreshError, refreshing } = useWorkflowRefresh(async () => {
@@ -92,8 +105,7 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
     if (response.status !== "ok") {
       finish(runId);
       if (response.status === "not_available") {
-        setFailure({ kind: "not_available", availability: response.availability });
-        await refresh("read");
+        await noteRefusal(response.availability, setFailure, refresh);
       } else if (response.status === "conflict") {
         setFailure({ kind: "failed" });
         setAwaitingCurrent(true);

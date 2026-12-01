@@ -145,12 +145,16 @@ const sendClaimedRun = async (
     );
     return sent && { basis: sent.basis, reviewer: sent.reviewer, output: await sent.response };
   } finally {
-    stopLease();
-    // The handoff transaction itself can fail after dispatch. Drain the response independently.
-    if (response) {
-      await response;
-    } else {
-      await claim.attempt?.finish("not_sent");
+    // Keep the lease deadline until the provider answers, including when the handoff transaction
+    // fails after the request has already started.
+    try {
+      if (response) {
+        await response;
+      } else {
+        await claim.attempt?.finish("not_sent");
+      }
+    } finally {
+      stopLease();
     }
   }
 };

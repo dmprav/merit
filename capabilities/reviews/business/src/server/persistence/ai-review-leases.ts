@@ -6,6 +6,7 @@ import {
   finishProviderCall,
   lockProviderAdmissions,
   providerAdmissionLimits,
+  providerAdmissionRefusal,
 } from "@merit/organizations/provider-admission";
 
 import { aiReviewRunLeases } from "./schema";
@@ -36,6 +37,10 @@ const readLease = (tx: Transaction, organizationId: string, runId: string) =>
     })
     .from(aiReviewRunLeases)
     .where(runLease(organizationId, runId));
+
+/** The workspace budget, counted without this command taking the admission lock itself. */
+export const reviewAdmissionRefusal = (tx: Transaction, organizationId: string) =>
+  providerAdmissionRefusal(tx, organizationId);
 
 /**
  * Milliseconds of this run's lease still left, measured on the database clock. Undefined when

@@ -101,7 +101,10 @@ describe("AI review section", () => {
       "demo",
       "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",
     ],
-    ["rate_limited", "This workspace has reached its Merit AI limit. Nothing was sent."],
+    [
+      "rate_limited",
+      "This workspace has reached its Merit AI limit. Nothing was sent. A later request can run again.",
+    ],
     ["too_large", "This application is too long to review in one pass. Nothing was sent."],
   ] as const)("explains %s in visible text instead of offering a run", (availability, message) => {
     show(aiReviewDataFixture({ availability, reviews: [aiReviewFixture()] }));

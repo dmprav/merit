@@ -184,6 +184,23 @@ it("offers the run again when the page read after a refusal is unchanged", async
   expect(page.run).toHaveBeenCalledTimes(2);
 });
 
+it.each(["rate_limited", "too_large"] as const)(
+  "keeps %s until the page is read again",
+  async (availability) => {
+    const { result, page } = setupPage({ status: "not_available", availability });
+
+    await act(() => result.current!.run());
+
+    expect(result.current?.availability).toBe(availability);
+    expect(page.refresh).not.toHaveBeenCalled();
+
+    await act(() => result.current!.refresh());
+
+    expect(result.current?.availability).toBe("available");
+    expect(page.refresh).toHaveBeenCalledOnce();
+  },
+);
+
 it("does not offer a run that the page already refuses", async () => {
   const { result, data } = setup({ availability: "withdrawn" });
 

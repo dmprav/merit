@@ -1,8 +1,7 @@
 import { lockApplicationCase } from "@merit/applications/locks";
 import { actorProvenance, encodeProvenanceColumns, type Actor } from "@merit/auth";
-import type { DatabaseRunner } from "@merit/db";
+import type { DatabaseRunner, Transaction } from "@merit/db";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
-import { providerAdmissionRefusal } from "@merit/organizations/provider-admission";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
 import {
@@ -14,6 +13,7 @@ import {
   type AiReviewOperationResult,
 } from "../../api/commands/ai-reviews";
 import type { AiReviewer } from "../../domain/ai-review";
+import { reviewAdmissionRefusal } from "../persistence/ai-review-leases";
 import {
   readPinnedRunBasis,
   readRunResult,
@@ -29,7 +29,7 @@ type WorkSignal = (work: AiReviewRunWork) => Promise<unknown>;
 const missing = { status: "not_found" } as const;
 
 const reviewBudget = async (
-  tx: Parameters<typeof providerAdmissionRefusal>[0],
+  tx: Transaction,
   organizationId: string,
   run: Parameters<typeof readPinnedRunBasis>[1],
 ) => {
@@ -41,7 +41,7 @@ const reviewBudget = async (
     return "too_large" as const;
   }
   // The size check takes no admission lock. An oversized review waits on nothing but its case.
-  if (await providerAdmissionRefusal(tx, organizationId)) {
+  if (await reviewAdmissionRefusal(tx, organizationId)) {
     return "rate_limited" as const;
   }
   return null;

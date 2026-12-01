@@ -868,7 +868,8 @@ it("runs at most four turns at once", { timeout: 60_000 }, async ({ scenario: s 
      on conflict do nothing`,
   );
   await s.database.client.query(
-    `insert into assistant_consents (organization_id) values ('birch'), ('cedar')
+    `insert into assistant_consents (organization_id, granted_by) values
+      ('birch', 'bea'), ('cedar', 'cedar-one')
      on conflict do nothing`,
   );
   const people = [
