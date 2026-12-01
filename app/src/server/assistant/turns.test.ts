@@ -41,6 +41,9 @@ const fixture = async () => {
     transaction: async <T>(work: (tx: Transaction) => Promise<T>) => work({} as Transaction),
   } as Transaction;
   const store: TurnDependencies["store"] = {
+    hasCurrentModelAttempt: async (_actor, _slug, _id, attemptId) =>
+      row?.status === "running" &&
+      conversationState.parse(row.state).modelAttempt?.id === attemptId,
     getConsent: vi.fn(async () => true),
     create: async (_, workspaceSlug, initial) => {
       row = {

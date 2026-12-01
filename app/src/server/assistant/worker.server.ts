@@ -13,10 +13,10 @@ import {
   nextAction,
   prepareDeferred,
 } from "./dispatch.server";
-import { beginModelRequest, endModelRequest } from "./model-request.server";
+import { watchModelRequest } from "./model-request.server";
 import { observationTool } from "./observation.server";
 import type { AssistantModel } from "./openai.server";
-import { conversationState } from "./state";
+import { conversationState, type ConversationState } from "./state";
 
 /**
  * Record how a model request ended while its attempt is still the live one. The row read when the
@@ -69,6 +69,12 @@ const settleDecision = async (
   return settled;
 };
 
+const failModelAttempt = (state: ConversationState) => {
+  delete state.modelAttempt;
+  state.error = "The assistant could not complete this step. Ask again to continue.";
+  return change(state, "failed");
+};
+
 const runModel = async (
   access: Access,
   row: Stored,
@@ -77,6 +83,7 @@ const runModel = async (
 ) => {
   const id = randomUUID();
   let attempt: ProviderAttempt | undefined;
+  let request: ReturnType<typeof watchModelRequest> | undefined;
   let reply: ReturnType<AssistantModel> | undefined;
   const claimed = await access.locked(row, async (state, _catalog, prepare) => {
     if (state.steps >= 24) {
@@ -96,7 +103,8 @@ const runModel = async (
     // Recheck the live claim and consent under the lock after committing the accounting row.
     await settleAttempt(access, id, async (state, catalog) => {
       const tools = state.partialFailure ? [] : await catalog.list();
-      const request = beginModelRequest(row.id, id);
+      request = watchModelRequest(() => access.hasCurrentModelAttempt(id), cancellation);
+      const { signal } = request;
       reply = model(
         state.messages,
         [...tools, observationTool],
@@ -104,11 +112,12 @@ const runModel = async (
           (state.partialFailure
             ? "Summarize the saved outcomes and independent results."
             : undefined),
-        cancellation ? AbortSignal.any([request, cancellation]) : request,
+        signal,
         attempt,
       ).then(
         async (decision) => {
           await attempt?.finish("succeeded");
+          signal.throwIfAborted();
           return decision;
         },
         async (error: unknown) => {
@@ -129,11 +138,7 @@ const runModel = async (
       const decision = await reply;
       return await settleDecision(access, id, decision);
     } catch {
-      await settleAttempt(access, id, (current) => {
-        delete current.modelAttempt;
-        current.error = "The assistant could not complete this step. Ask again to continue.";
-        return change(current, "failed");
-      });
+      await settleAttempt(access, id, failModelAttempt);
       return false;
     }
   } finally {
@@ -148,7 +153,7 @@ const runModel = async (
         return change(current, "running");
       });
     }
-    endModelRequest(row.id, id);
+    request?.close();
   }
 };
 

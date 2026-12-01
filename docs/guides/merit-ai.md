@@ -30,6 +30,9 @@ step's lease expires. Closing a request or browser tab never stops a turn; `stop
 the step in flight: the turn activity heartbeats several times per heartbeat timeout, receives the cancellation
 with the next heartbeat, and aborts the model request, so a stopped turn stops spending tokens
 and frees its slot within about ten seconds instead of at the provider timeout.
+During a model request the worker also checks the owner's active attempt and workspace consent
+every three seconds. Permission loss aborts the request even when nobody reopens the chat.
+A check that fails or takes longer than one interval also aborts the request.
 
 An approved reviewer invitation uses the same `reviewer-message:<id>` workflow as the manager's
 own invitation. The conversation action stays `delivering`, and each step only asks where the

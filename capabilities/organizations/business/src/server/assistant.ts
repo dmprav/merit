@@ -9,6 +9,7 @@ import {
   type AssistantOwner,
 } from "./persistence/assistant-access";
 import {
+  hasCurrentModelAttempt,
   readConversations,
   type AssistantCheckpoint,
   type CheckpointOperation,
@@ -41,6 +42,10 @@ export const createAssistantStore = (database: DatabaseRunner) => {
         const member = await readAssistantOwner(tx, owner);
         return !!member && hasAssistantConsent(tx, member.organizationId);
       }),
+    hasCurrentModelAttempt: (actor: Actor, slug: string, id: string, attemptId: string) =>
+      scoped(readWorkspace, actor, slug, (tx, owner) =>
+        hasCurrentModelAttempt(tx, owner, id, attemptId),
+      ),
     setConsent: (actor: Actor, slug: string, enabled: boolean) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
         changeAssistantConsent(tx, owner, enabled),

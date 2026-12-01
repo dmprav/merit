@@ -4,7 +4,6 @@ import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "@meri
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import type { createAssistantStore } from "@merit/organizations/server/assistant";
 
-import { endModelRequest } from "./model-request.server";
 import type { AssistantModel } from "./openai.server";
 import {
   conversationState,
@@ -63,7 +62,17 @@ type Store = ReturnType<typeof createAssistantStore>;
 export type Stored = NonNullable<Awaited<ReturnType<Store["read"]>>>;
 
 export type TurnDependencies = {
-  store: Pick<Store, "getConsent" | "create" | "list" | "read" | "save" | "runLocked" | "remove">;
+  store: Pick<
+    Store,
+    | "hasCurrentModelAttempt"
+    | "getConsent"
+    | "create"
+    | "list"
+    | "read"
+    | "save"
+    | "runLocked"
+    | "remove"
+  >;
   /** Capture workflow notifications until after the conversation transaction commits. */
   catalog: (
     actor: Actor,
@@ -149,9 +158,7 @@ export const conversationAccess = (
     if (await catalog().permits(state.dependencies)) {
       return row;
     }
-    if (await store.save(actor, workspace, id, row.revision, change(state, "unavailable"))) {
-      endModelRequest(row.id);
-    }
+    await store.save(actor, workspace, id, row.revision, change(state, "unavailable"));
     return null;
   };
 
@@ -209,7 +216,14 @@ export const conversationAccess = (
     }
   };
 
-  return { read, locked, catalog, consent: () => store.getConsent(actor, workspace) };
+  return {
+    read,
+    locked,
+    catalog,
+    hasCurrentModelAttempt: (attemptId: string) =>
+      store.hasCurrentModelAttempt(actor, workspace, id, attemptId),
+    consent: () => store.getConsent(actor, workspace),
+  };
 };
 
 export type Access = ReturnType<typeof conversationAccess>;

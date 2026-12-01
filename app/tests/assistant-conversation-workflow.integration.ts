@@ -576,6 +576,42 @@ it(
 );
 
 it(
+  "aborts a provider request after membership permissions change without reopening the chat",
+  { timeout: 30_000 },
+  async ({ scenario: s, database, rounds }) => {
+    const request = deferred<AbortSignal>();
+    const late = deferred<Response>();
+    s.fetchModel
+      .mockResolvedValueOnce(roundCall(rounds.pageInput.publicId))
+      .mockImplementationOnce(async (_url, init) => {
+        assert(init?.signal);
+        request.resolve(init.signal);
+        return late.promise;
+      });
+    const id = await s.create();
+    await s.begin(id, "Which applications need attention?");
+    const signal = await request.promise;
+    try {
+      await database.client.query(
+        "update memberships set role = 'member' where organization_id = 'alder' and user_id = $1",
+        [actor.userId],
+      );
+      await vi.waitFor(() => expect(signal.aborted).toBe(true), { timeout: 10_000 });
+    } finally {
+      late.resolve(answer("Late private answer."));
+    }
+    await s.closed(id);
+    const { rows } = await database.client.query<{ status: string; messages: unknown }>(
+      "select status, state->'messages' as messages from assistant_conversations where id = $1",
+      [id],
+    );
+    expect(rows[0]?.status).toBe("unavailable");
+    expect(JSON.stringify(rows[0]?.messages)).not.toContain("Late private answer.");
+    expect(s.fetchModel).toHaveBeenCalledTimes(2);
+  },
+);
+
+it(
   "aborts the in-flight model request when the conversation is deleted",
   { timeout: 30_000 },
   async ({ scenario: s }) => {
