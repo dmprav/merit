@@ -16,7 +16,7 @@ actor's name when the caller does not supply one. It does not authorize commands
 or start another transaction.
 
 The envelope contains the workspace, action, actor identity and recorded name,
-web or verified MCP provenance, target type and ID, target revision, recorded target
+the originating interface (web, Merit AI, or a verified MCP client), target type and ID, target revision, recorded target
 name, historical round/application/assignment context, time, and payload format
 version. Context IDs and names are historical facts and have no live-record foreign
 keys. Deleting or renaming a subject does not erase or rewrite them. Unknown seed
