@@ -1182,11 +1182,11 @@ CREATE POLICY assignment_update ON review_assignments FOR UPDATE USING (
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON review_requests FOR SELECT USING (
-  id IN (SELECT request_id FROM merit_assignment_context())
+  (case_id, id) IN (SELECT case_id, request_id FROM merit_assignment_context())
 );
 --> statement-breakpoint
 CREATE POLICY assignment_update ON review_requests FOR UPDATE USING (
-  id IN (SELECT request_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, id) IN (SELECT case_id, request_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON review_states FOR SELECT USING (
@@ -1202,28 +1202,28 @@ CREATE POLICY assignment_update ON review_states FOR UPDATE USING (
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON assessments FOR SELECT USING (
-  id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_insert ON assessments FOR INSERT WITH CHECK (
-  id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
-  AND request_id IN (SELECT request_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
+  AND (case_id, request_id) IN (SELECT case_id, request_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON assessment_versions FOR SELECT USING (
-  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_insert ON assessment_versions FOR INSERT WITH CHECK (
-  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON assessment_version_observations FOR SELECT USING (
-  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_insert ON assessment_version_observations FOR INSERT WITH CHECK (
-  assessment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON material_versions FOR SELECT USING (
@@ -1309,10 +1309,15 @@ CREATE POLICY organization_update ON organizations FOR UPDATE USING (
     AND id IN (SELECT merit_onboarding_ids())
   )
   OR (
-    (SELECT merit_scope()->>'kind') IN ('demo', 'invitation')
+    (SELECT merit_scope()->>'kind') = 'demo'
     AND id IN (SELECT merit_onboarding_ids())
   )
 );
+-- Acceptance locks the organization. The invitation cannot change its columns.
+CREATE POLICY invitation_lock ON organizations FOR UPDATE USING (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND id IN (SELECT merit_onboarding_ids())
+) WITH CHECK (false);
 CREATE POLICY assignment_lock ON organizations FOR UPDATE USING (
   (SELECT merit_scope()->>'kind') = 'assignment' AND id IN (SELECT merit_workspace_ids())
   AND EXISTS (SELECT 1 FROM merit_assignment_context() WHERE assignee)
@@ -1490,7 +1495,14 @@ CREATE TABLE "assistant_conversations" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "assistant_conversations_revision_check" CHECK ("assistant_conversations"."revision" >= 0),
 	CONSTRAINT "assistant_conversations_status_check" CHECK ("assistant_conversations"."status" IN ('idle', 'running', 'awaiting_approval', 'completed', 'stopped', 'failed', 'unavailable')),
-	CONSTRAINT "assistant_conversations_state_check" CHECK (jsonb_typeof("assistant_conversations"."state") = 'object')
+	CONSTRAINT "assistant_conversations_state_check" CHECK (jsonb_typeof("assistant_conversations"."state") = 'object'),
+	"stopped_by_consent" boolean DEFAULT false NOT NULL,
+	"model_attempt_id" text,
+	"model_attempt_until" bigint,
+	"model_attempt_sent" integer,
+	CONSTRAINT "assistant_conversations_claim_check" CHECK (("assistant_conversations"."model_attempt_id" IS NULL) = ("assistant_conversations"."model_attempt_until" IS NULL) AND ("assistant_conversations"."model_attempt_id" IS NOT NULL OR "assistant_conversations"."model_attempt_sent" IS NULL)),
+	CONSTRAINT "assistant_conversations_stop_check" CHECK (NOT "assistant_conversations"."stopped_by_consent" OR "assistant_conversations"."status" IN ('stopped','unavailable')),
+	CONSTRAINT "assistant_conversations_model_sent_check" CHECK ("assistant_conversations"."model_attempt_sent" >= 0)
 );
 --> statement-breakpoint
 ALTER TABLE "assistant_consents" ADD CONSTRAINT "assistant_consents_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1536,12 +1548,55 @@ CREATE POLICY administrator_consent_write ON assistant_consents FOR ALL USING (
     AND m.user_id = (SELECT merit_scope()->>'userId') AND m.administration IN ('administrator', 'owner'))
 );
 --> statement-breakpoint
+CREATE TABLE "assistant_actions" (
+	"conversation_id" text NOT NULL,
+	"group_position" integer NOT NULL,
+	"position" integer NOT NULL,
+	"status" text NOT NULL,
+	"details" jsonb NOT NULL,
+	"delivery" jsonb,
+	"delivery_attempt" jsonb,
+	CONSTRAINT "assistant_actions_conversation_id_group_position_position_pk" PRIMARY KEY("conversation_id","group_position","position"),
+	CONSTRAINT "assistant_actions_status_check" CHECK ("assistant_actions"."status" IN ('waiting', 'approved', 'delivering', 'reviewing', 'succeeded', 'failed', 'stale', 'declined', 'stopped')),
+	CONSTRAINT "assistant_actions_group_position_check" CHECK ("assistant_actions"."group_position" >= 0),
+	CONSTRAINT "assistant_actions_position_check" CHECK ("assistant_actions"."position" >= 0)
+);
+--> statement-breakpoint
+CREATE TABLE "assistant_dependencies" (
+	"conversation_id" text NOT NULL,
+	"position" integer NOT NULL,
+	"kind" text NOT NULL,
+	"assignment_id" uuid,
+	"evidence" boolean,
+	"active" boolean,
+	CONSTRAINT "assistant_dependencies_conversation_id_position_pk" PRIMARY KEY("conversation_id","position"),
+	CONSTRAINT "assistant_dependencies_kind_check" CHECK ("assistant_dependencies"."kind" IN ('membership', 'grants', 'reviewer', 'team', 'assignment')),
+	CONSTRAINT "assistant_dependencies_assignment_check" CHECK (("assistant_dependencies"."kind" = 'assignment') = ("assistant_dependencies"."assignment_id" IS NOT NULL) AND ("assistant_dependencies"."kind" = 'assignment') = ("assistant_dependencies"."evidence" IS NOT NULL) AND ("assistant_dependencies"."active" IS NULL OR ("assistant_dependencies"."kind" = 'assignment' AND "assistant_dependencies"."active"))),
+	CONSTRAINT "assistant_dependencies_position_check" CHECK ("assistant_dependencies"."position" >= 0)
+);
+--> statement-breakpoint
+ALTER TABLE "assistant_actions" ADD CONSTRAINT "assistant_actions_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "assistant_dependencies" ADD CONSTRAINT "assistant_dependencies_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+CREATE INDEX "assistant_dependencies_assignment_idx" ON "assistant_dependencies" USING btree ("assignment_id") WHERE "assistant_dependencies"."assignment_id" IS NOT NULL;
+--> statement-breakpoint
 ALTER TABLE assistant_conversations ENABLE ROW LEVEL SECURITY;
 CREATE POLICY private_conversation ON assistant_conversations USING (
   (SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids())
   AND user_id = (SELECT merit_scope()->>'userId')
   AND EXISTS (SELECT 1 FROM memberships m WHERE m.id = assistant_conversations.membership_id
     AND m.organization_id = assistant_conversations.organization_id AND m.user_id = assistant_conversations.user_id)
+);
+--> statement-breakpoint
+-- Parent row security binds all transcript-related facts to their owner's membership lifetime.
+ALTER TABLE assistant_dependencies ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_dependencies ON assistant_dependencies USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_dependencies.conversation_id)
+);
+ALTER TABLE assistant_actions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_actions ON assistant_actions USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_actions.conversation_id)
 );
 --> statement-breakpoint
 -- Workers discover only current addresses. Reading content, approving or dispatching
@@ -1554,10 +1609,15 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   JOIN public.organizations o ON o.id = c.organization_id
   JOIN public.memberships m ON m.id = c.membership_id AND m.user_id = c.user_id AND m.organization_id = c.organization_id
   JOIN public.app_users u ON u.id = c.user_id
-  WHERE (c.status = 'running'
-    OR (c.status = 'stopped' AND jsonb_path_exists(c.state, '$.groups[*].actions[*] ? (@.status == "reviewing")'))
-    OR (c.status <> 'unavailable' AND jsonb_path_exists(c.state,
-      '$.groups[*].actions[*] ? (@.status == "stopped" && exists(@.delivery) && exists(@.deliveryAttempt))')))
+  WHERE (c.status = 'running' OR (c.status <> 'unavailable' AND EXISTS (
+    SELECT 1 FROM public.assistant_actions a WHERE a.conversation_id = c.id AND (
+      (c.status = 'stopped' AND a.status = 'reviewing')
+      OR (a.delivery IS NOT NULL AND (
+        (a.status = 'stopped' AND a.delivery_attempt IS NOT NULL)
+        OR (c.stopped_by_consent AND a.status = 'delivering')
+      ))
+    )
+  )))
     AND c.id > after_id AND u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
   ORDER BY c.id LIMIT greatest(0, least(batch_size, 100))
 $$;
@@ -1572,9 +1632,9 @@ BEGIN
   WHERE c.organization_id = OLD.organization_id AND c.user_id = OLD.user_id
     AND c.membership_id = OLD.id AND c.status <> 'unavailable'
     AND (TG_OP = 'DELETE'
-      OR (NEW.role <> 'program_manager' AND c.state->'dependencies' @> '[{"kind":"grants"}]')
-      OR (NEW.role NOT IN ('program_manager','reviewer') AND c.state->'dependencies' @> '[{"kind":"reviewer"}]')
-      OR (NEW.role = 'reviewer' AND NEW.administration = 'none' AND c.state->'dependencies' @> '[{"kind":"team"}]'));
+      OR (NEW.role <> 'program_manager' AND EXISTS (SELECT 1 FROM public.assistant_dependencies d WHERE d.conversation_id = c.id AND d.kind = 'grants'))
+      OR (NEW.role NOT IN ('program_manager','reviewer') AND EXISTS (SELECT 1 FROM public.assistant_dependencies d WHERE d.conversation_id = c.id AND d.kind = 'reviewer'))
+      OR (NEW.role = 'reviewer' AND NEW.administration = 'none' AND EXISTS (SELECT 1 FROM public.assistant_dependencies d WHERE d.conversation_id = c.id AND d.kind = 'team')));
   RETURN NULL;
 END
 $$;
@@ -1585,7 +1645,6 @@ FOR EACH ROW EXECUTE FUNCTION merit_invalidate_member_chats();
 CREATE FUNCTION merit_invalidate_assignment_chats() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-  dependency jsonb := jsonb_build_object('kind', 'assignment', 'assignmentId', OLD.id::text);
   loses_record boolean := true;
   loses_active boolean := false;
   loses_evidence boolean := false;
@@ -1602,10 +1661,10 @@ BEGIN
   UPDATE public.assistant_conversations c
   SET status = 'unavailable', revision = revision + 1, updated_at = clock_timestamp()
   WHERE c.organization_id = OLD.organization_id AND c.membership_id = OLD.membership_id
-    AND c.status <> 'unavailable' AND (
-      (loses_record AND c.state->'dependencies' @> jsonb_build_array(dependency)) OR
-      (loses_active AND c.state->'dependencies' @> jsonb_build_array(dependency || '{"active":true}'::jsonb)) OR
-      (loses_evidence AND c.state->'dependencies' @> jsonb_build_array(dependency || '{"evidence":true}'::jsonb))
+    AND c.status <> 'unavailable' AND EXISTS (
+      SELECT 1 FROM public.assistant_dependencies d
+      WHERE d.conversation_id = c.id AND d.assignment_id = OLD.id AND
+        (loses_record OR (loses_active AND d.active) OR (loses_evidence AND d.evidence))
     );
   RETURN NULL;
 END
@@ -1705,75 +1764,6 @@ REVOKE ALL ON FUNCTION merit_retry_reviewer_message(uuid) FROM PUBLIC;
 --> statement-breakpoint
 CREATE INDEX "reviewer_messages_pending" ON "reviewer_messages" USING btree ("id") WHERE "reviewer_messages"."status" = 'pending';
 --> statement-breakpoint
--- Stop one running turn the way a person's Stop does. Pending and approved actions end, a
--- committed delivery keeps its ticket, and an accepted review keeps its identity so the
--- conversation owner can read its durable outcome. The conversation state is otherwise opaque; missing groups are left
--- alone. Only the consent function below calls this.
-CREATE FUNCTION public.merit_stop_assistant_turn(state jsonb) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE
-  result jsonb := state - 'modelAttempt';
-  groups jsonb := result -> 'groups';
-  rebuilt_groups jsonb := '[]'::jsonb;
-  group_item jsonb;
-  actions jsonb;
-  rebuilt_actions jsonb;
-  action jsonb;
-  group_index integer;
-  action_index integer;
-BEGIN
-  result := jsonb_set(result, '{deferred}', '[]'::jsonb, true);
-  IF jsonb_typeof(groups) IS DISTINCT FROM 'array' THEN
-    RETURN result;
-  END IF;
-  FOR group_index IN 0 .. jsonb_array_length(groups) - 1 LOOP
-    group_item := groups -> group_index;
-    actions := group_item -> 'actions';
-    IF jsonb_typeof(group_item) IS DISTINCT FROM 'object'
-       OR jsonb_typeof(actions) IS DISTINCT FROM 'array' THEN
-      rebuilt_groups := rebuilt_groups || jsonb_build_array(group_item);
-      CONTINUE;
-    END IF;
-    rebuilt_actions := '[]'::jsonb;
-    FOR action_index IN 0 .. jsonb_array_length(actions) - 1 LOOP
-      action := actions -> action_index;
-      IF jsonb_typeof(action) = 'object'
-         AND action ->> 'status' = 'delivering'
-         AND jsonb_typeof(action -> 'delivery') = 'object' THEN
-        IF jsonb_typeof(action -> 'deliveryAttempt') IS DISTINCT FROM 'object' THEN
-          action := jsonb_set(
-            action,
-            '{deliveryAttempt}',
-            jsonb_build_object('id', gen_random_uuid()::text),
-            true);
-        END IF;
-        action := jsonb_set(
-          action,
-          '{result}',
-          CASE
-            WHEN jsonb_typeof(action -> 'result') = 'object' THEN action -> 'result'
-            ELSE '{}'::jsonb
-          END || jsonb_build_object('delivery', 'unconfirmed'),
-          true);
-      END IF;
-      IF jsonb_typeof(action) = 'object'
-         AND action ->> 'status' IN ('approved', 'waiting', 'delivering') THEN
-        action := jsonb_set(action, '{status}', '"stopped"'::jsonb);
-      END IF;
-      rebuilt_actions := rebuilt_actions || jsonb_build_array(action);
-    END LOOP;
-    group_item := jsonb_set(group_item, '{actions}', rebuilt_actions);
-    rebuilt_groups := rebuilt_groups || jsonb_build_array(group_item);
-  END LOOP;
-  RETURN jsonb_set(result, '{groups}', rebuilt_groups);
-END
-$$;
---> statement-breakpoint
-REVOKE ALL ON FUNCTION public.merit_stop_assistant_turn(jsonb) FROM PUBLIC;
---> statement-breakpoint
--- The consent function runs as its owner and is the only caller. The runtime role never is.
-GRANT EXECUTE ON FUNCTION public.merit_stop_assistant_turn(jsonb) TO CURRENT_USER;
---> statement-breakpoint
 -- Withdrawing consent stops every member's running chat in the workspace before the consent row
 -- is deleted, and returns only those ids so Merit can cancel their work. A member's chat is
 -- private; nothing is returned or changed for anyone who is not an administrator of this
@@ -1800,7 +1790,8 @@ BEGIN
       SET status = 'stopped',
           revision = revision + 1,
           updated_at = clock_timestamp(),
-          state = public.merit_stop_assistant_turn(state)
+          stopped_by_consent = true, model_attempt_id = NULL,
+          model_attempt_until = NULL, model_attempt_sent = NULL
       WHERE id = conversation_id;
     RETURN NEXT conversation_id;
   END LOOP;

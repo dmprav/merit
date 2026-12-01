@@ -3,7 +3,6 @@ import { expect } from "vite-plus/test";
 
 import { withDatabase } from "@merit/db";
 
-import { createAssistantStore } from "../src/server/assistant";
 import { memberships } from "../src/server/persistence/membership-schema";
 import {
   admitProviderCall,
@@ -145,9 +144,12 @@ it("counts a person's running assistant conversations in every workspace", async
   await database.client.query(
     "insert into assistant_consents (organization_id, granted_by) values ('alder', 'dana'), ('birch', 'dana')",
   );
-  const store = createAssistantStore((operation) => withDatabase(runtimeUrl, operation));
-  await store.create(actor, "birch", { status: "running", state: {} });
-  await store.create(actor, "alder", { status: "awaiting_approval", state: {} });
+  await database.client.query(
+    `INSERT INTO assistant_conversations (organization_id, user_id, membership_id, status, state)
+     SELECT organization_id, user_id, id, CASE organization_id WHEN 'birch' THEN 'running' ELSE 'awaiting_approval' END, '{}'
+     FROM memberships WHERE user_id = $1`,
+    [actor.userId],
+  );
 
   const counted = await withDatabase(runtimeUrl, (db) =>
     writeWorkspace(db, actor.userId, "alder", (tx) =>

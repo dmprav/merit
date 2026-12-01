@@ -1,0 +1,230 @@
+import { z } from "zod";
+
+import {
+  assistantCitationSchema,
+  assistantDependencySchema,
+  assistantPreviewSchema,
+  type AssistantReceipt,
+} from "./tools";
+
+const fields = z.record(z.string(), z.unknown());
+const source = assistantCitationSchema.extend({ key: z.string() });
+const message = z.discriminatedUnion("role", [
+  z.object({ role: z.literal("user"), text: z.string(), page: z.string().optional() }),
+  z.object({ role: z.literal("assistant"), text: z.string(), citations: z.array(source) }),
+  z.object({
+    role: z.literal("tool"),
+    callId: z.string().optional(),
+    name: z.string(),
+    input: fields,
+    result: fields,
+    citations: z.array(source),
+  }),
+]);
+const deliveryTicket = z.object({
+  assignmentId: z.string(),
+  kind: z.enum(["invitation", "submission"]),
+  messageId: z.string(),
+});
+
+export type DeliveryTicket = z.infer<typeof deliveryTicket>;
+
+export const actionStatuses = [
+  "waiting",
+  "approved",
+  "delivering",
+  "reviewing",
+  "succeeded",
+  "failed",
+  "stale",
+  "declined",
+  "stopped",
+] as const;
+
+const action = z.object({
+  id: z.string(),
+  preview: assistantPreviewSchema,
+  status: z.enum(actionStatuses),
+  result: fields.optional(),
+  retry: assistantPreviewSchema.optional(),
+  delivery: deliveryTicket.optional(),
+  deliveryAttempt: z
+    .object({ id: z.string(), until: z.number().optional(), errors: z.number().optional() })
+    .optional(),
+});
+const group = z.object({ id: z.string(), actions: z.array(action) });
+export const conversationState = z.object({
+  messages: z.array(message),
+  sources: z.array(source),
+  dependencies: z.array(assistantDependencySchema),
+  groups: z.array(group),
+  deferred: z
+    .array(
+      z.object({ id: z.string(), name: z.string(), input: fields, after: z.array(z.string()) }),
+    )
+    .default([]),
+  partialFailure: z.boolean().default(false),
+  /** Record ids this conversation may read without another approval. */
+  scope: z.array(z.string()).default([]),
+  /** Record-body reads already performed in the current turn. */
+  bodyReads: z.number().int().nonnegative().default(0),
+  steps: z.number().int().nonnegative(),
+  error: z.string().optional(),
+  modelAttempt: z
+    .object({
+      id: z.string(),
+      until: z.number().int(),
+      /** How many messages the request was sent with; later receipts are evidence it never saw. */
+      sent: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+});
+
+export type ConversationState = z.infer<typeof conversationState>;
+
+export type Message = z.infer<typeof message>;
+
+export type Action = z.infer<typeof action>;
+
+export const initialState = (): ConversationState => ({
+  messages: [],
+  sources: [],
+  dependencies: [],
+  groups: [],
+  deferred: [],
+  partialFailure: false,
+  scope: [],
+  bodyReads: 0,
+  steps: 0,
+});
+
+export const newAction = (
+  preview: Action["preview"],
+  id: string = crypto.randomUUID(),
+): Action => ({
+  id,
+  preview,
+  status: "waiting",
+});
+
+export const recordReceipt = (
+  state: ConversationState,
+  name: string,
+  input: Record<string, unknown>,
+  receipt: AssistantReceipt,
+  callId?: string,
+) => {
+  for (const requirement of receipt.dependencies) {
+    if (
+      !state.dependencies.some(
+        (existing) => JSON.stringify(existing) === JSON.stringify(requirement),
+      )
+    ) {
+      state.dependencies.push(requirement);
+    }
+  }
+  const citations = receipt.citations.map((citation) => {
+    const known = state.sources.find(
+      (item) =>
+        item.kind === citation.kind &&
+        item.recordId === citation.recordId &&
+        item.version === citation.version,
+    );
+    if (known) {
+      return known;
+    }
+    const item = { ...citation, key: `E${state.sources.length + 1}` };
+    state.sources.push(item);
+    return item;
+  });
+  state.messages.push({ role: "tool", callId, name, input, result: receipt.result, citations });
+};
+
+const recordIdentity = (item: z.infer<typeof source>) => JSON.stringify([item.kind, item.recordId]);
+
+/**
+ * Record the model's answer. It must cite the evidence the model was shown. `sent` is how many
+ * messages the request carried: a receipt written after that, such as a stopped review's outcome
+ * recorded while the model worked, is evidence the model never saw and is not required of it.
+ * The answer is appended after such a receipt, which stays in place.
+ */
+export const recordAnswer = (
+  state: ConversationState,
+  text: string,
+  clarification = false,
+  sent = state.messages.length,
+) => {
+  const keys = new Set(Array.from(text.matchAll(/\[(E\d+)\]/g), (match) => match[1]));
+  const citations = state.sources.filter((item) => keys.has(item.key));
+  const since = state.messages.findLastIndex((entry) => entry.role === "user");
+  const observed = state.messages
+    .slice(since + 1, Math.max(sent, since + 1))
+    .flatMap((entry) => (entry.role === "tool" ? entry.citations : []));
+  if (keys.size !== citations.length || (!clarification && observed.length > 0 && !keys.size)) {
+    return false;
+  }
+  // A historical citation can stand alone unless this turn inspected another version
+  // of the same record. Comparing versions or explicitly reopening the old one supports it.
+  const supported = new Set(observed.filter((item) => keys.has(item.key)).map(recordIdentity));
+  const unconfirmed = new Set(citations.map(recordIdentity).filter((id) => !supported.has(id)));
+  if (observed.some((item) => unconfirmed.has(recordIdentity(item)))) {
+    return false;
+  }
+  state.messages.push({ role: "assistant", text, citations });
+  return true;
+};
+
+export const savedEvidence = (state: ConversationState, key: string) => {
+  const citation = state.sources.find((source) => source.key === key);
+  if (!citation) {
+    return null;
+  }
+  const observations = state.messages.flatMap((item) =>
+    item.role === "tool" && item.citations.some((source) => source.key === key)
+      ? [{ name: item.name, input: item.input, result: item.result }]
+      : [],
+  );
+  return { citation, observations };
+};
+
+export const publicState = (state: ConversationState) => ({
+  messages: state.messages.filter((entry) => entry.role !== "tool"),
+  groups: state.groups.map((item) => ({
+    id: item.id,
+    actions: item.actions.map(({ retry, delivery, deliveryAttempt: _attempt, ...action }) => ({
+      ...action,
+      canRetry: action.status === "failed" && Boolean(retry || delivery),
+    })),
+  })),
+  progress: state.messages
+    .filter((entry) => entry.role === "tool")
+    .map(({ name, result, citations }) => ({ name, status: result.status, citations })),
+  error: state.error,
+});
+
+/**
+ * Leave a committed delivery stopped and unconfirmed. Its ticket and attempt stay, so the stopped
+ * conversation records whether the email was sent once it settles.
+ */
+export const leaveUnconfirmed = (
+  action: Action,
+  attempt: NonNullable<Action["deliveryAttempt"]>,
+) => {
+  action.deliveryAttempt = attempt;
+  action.result = { ...action.result, delivery: "unconfirmed" };
+  action.status = "stopped";
+};
+
+export const stopActions = (state: ConversationState) => {
+  delete state.modelAttempt;
+  state.deferred = [];
+  for (const action of state.groups.flatMap((item) => item.actions)) {
+    if (action.status === "delivering" && action.delivery) {
+      // The message is committed and still sends.
+      leaveUnconfirmed(action, action.deliveryAttempt ?? { id: action.id });
+    }
+    if (["approved", "waiting", "delivering"].includes(action.status)) {
+      action.status = "stopped";
+    }
+  }
+};

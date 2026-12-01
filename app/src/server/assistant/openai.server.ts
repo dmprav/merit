@@ -1,30 +1,14 @@
 import { z } from "zod";
 
-import type { AssistantCatalog } from "@merit/mcp/assistant";
-import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
+import type { AssistantModel } from "@merit/assistant/model";
 
 import { requestChatCompletion } from "../openai-request.server";
 import { providerHistory } from "./context.server";
-import type { Message } from "./state";
-
-type ModelTool = Awaited<ReturnType<AssistantCatalog["list"]>>[number];
 
 const toolInput = z.object({
   input: z.record(z.string(), z.unknown()),
   dependsOn: z.array(z.number().int().nonnegative()).optional(),
 });
-
-export type AssistantDecision =
-  | { kind: "answer" | "clarification"; text: string }
-  | { kind: "calls"; calls: Array<{ name: string } & z.infer<typeof toolInput>> };
-
-export type AssistantModel = (
-  messages: Message[],
-  tools: ModelTool[],
-  guidance?: string,
-  signal?: AbortSignal,
-  attempt?: ProviderAttempt,
-) => Promise<AssistantDecision>;
 
 const clarificationTool = {
   type: "function",

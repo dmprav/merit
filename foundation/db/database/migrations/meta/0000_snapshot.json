@@ -2149,6 +2149,31 @@
           "primaryKey": false,
           "notNull": true
         },
+        "stopped_by_consent": {
+          "name": "stopped_by_consent",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "model_attempt_id": {
+          "name": "model_attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_attempt_until": {
+          "name": "model_attempt_until",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_attempt_sent": {
+          "name": "model_attempt_sent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2252,6 +2277,10 @@
           "name": "assistant_conversations_revision_check",
           "value": "\"assistant_conversations\".\"revision\" >= 0"
         },
+        "assistant_conversations_model_sent_check": {
+          "name": "assistant_conversations_model_sent_check",
+          "value": "\"assistant_conversations\".\"model_attempt_sent\" >= 0"
+        },
         "assistant_conversations_status_check": {
           "name": "assistant_conversations_status_check",
           "value": "\"assistant_conversations\".\"status\" IN ('idle', 'running', 'awaiting_approval', 'completed', 'stopped', 'failed', 'unavailable')"
@@ -2259,6 +2288,14 @@
         "assistant_conversations_state_check": {
           "name": "assistant_conversations_state_check",
           "value": "jsonb_typeof(\"assistant_conversations\".\"state\") = 'object'"
+        },
+        "assistant_conversations_claim_check": {
+          "name": "assistant_conversations_claim_check",
+          "value": "(\"assistant_conversations\".\"model_attempt_id\" IS NULL) = (\"assistant_conversations\".\"model_attempt_until\" IS NULL) AND (\"assistant_conversations\".\"model_attempt_id\" IS NOT NULL OR \"assistant_conversations\".\"model_attempt_sent\" IS NULL)"
+        },
+        "assistant_conversations_stop_check": {
+          "name": "assistant_conversations_stop_check",
+          "value": "NOT \"assistant_conversations\".\"stopped_by_consent\" OR \"assistant_conversations\".\"status\" IN ('stopped','unavailable')"
         }
       },
       "isRLSEnabled": false
@@ -6543,6 +6580,183 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.assistant_actions": {
+      "name": "assistant_actions",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "group_position": {
+          "name": "group_position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery": {
+          "name": "delivery",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivery_attempt": {
+          "name": "delivery_attempt",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "assistant_actions_conversation_id_assistant_conversations_id_fk": {
+          "name": "assistant_actions_conversation_id_assistant_conversations_id_fk",
+          "tableFrom": "assistant_actions",
+          "tableTo": "assistant_conversations",
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assistant_actions_conversation_id_group_position_position_pk": {
+          "name": "assistant_actions_conversation_id_group_position_position_pk",
+          "columns": ["conversation_id", "group_position", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "assistant_actions_group_position_check": {
+          "name": "assistant_actions_group_position_check",
+          "value": "\"assistant_actions\".\"group_position\" >= 0"
+        },
+        "assistant_actions_position_check": {
+          "name": "assistant_actions_position_check",
+          "value": "\"assistant_actions\".\"position\" >= 0"
+        },
+        "assistant_actions_status_check": {
+          "name": "assistant_actions_status_check",
+          "value": "\"assistant_actions\".\"status\" IN ('waiting', 'approved', 'delivering', 'reviewing', 'succeeded', 'failed', 'stale', 'declined', 'stopped')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.assistant_dependencies": {
+      "name": "assistant_dependencies",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "assignment_id": {
+          "name": "assignment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "assistant_dependencies_assignment_idx": {
+          "name": "assistant_dependencies_assignment_idx",
+          "columns": [
+            {
+              "expression": "assignment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"assistant_dependencies\".\"assignment_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "assistant_dependencies_conversation_id_assistant_conversations_id_fk": {
+          "name": "assistant_dependencies_conversation_id_assistant_conversations_id_fk",
+          "tableFrom": "assistant_dependencies",
+          "tableTo": "assistant_conversations",
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assistant_dependencies_conversation_id_position_pk": {
+          "name": "assistant_dependencies_conversation_id_position_pk",
+          "columns": ["conversation_id", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "assistant_dependencies_position_check": {
+          "name": "assistant_dependencies_position_check",
+          "value": "\"assistant_dependencies\".\"position\" >= 0"
+        },
+        "assistant_dependencies_kind_check": {
+          "name": "assistant_dependencies_kind_check",
+          "value": "\"assistant_dependencies\".\"kind\" IN ('membership', 'grants', 'reviewer', 'team', 'assignment')"
+        },
+        "assistant_dependencies_assignment_check": {
+          "name": "assistant_dependencies_assignment_check",
+          "value": "(\"assistant_dependencies\".\"kind\" = 'assignment') = (\"assistant_dependencies\".\"assignment_id\" IS NOT NULL) AND (\"assistant_dependencies\".\"kind\" = 'assignment') = (\"assistant_dependencies\".\"evidence\" IS NOT NULL) AND (\"assistant_dependencies\".\"active\" IS NULL OR (\"assistant_dependencies\".\"kind\" = 'assignment' AND \"assistant_dependencies\".\"active\"))"
+        }
+      },
       "isRLSEnabled": false
     }
   },

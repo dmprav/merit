@@ -1,11 +1,17 @@
-import type { Actor } from "@merit/auth";
-import type { Database } from "@merit/db";
-import { createAssistantCatalog } from "@merit/mcp/assistant";
+import { createAssistantCatalog } from "@merit/assistant-ai";
+import {
+  AssistantRateLimited,
+  AssistantTurnConflict,
+  createAssistantTurns,
+  type AssistantRuntimeCatalog,
+} from "@merit/assistant/server";
 import {
   AssistantConversationBusy,
   AssistantStoreError,
   createAssistantStore,
-} from "@merit/organizations/server/assistant";
+} from "@merit/assistant/server/store";
+import type { Actor } from "@merit/auth";
+import type { Database } from "@merit/db";
 import {
   deliverCommittedReviewerMessage,
   retryReviewerDelivery,
@@ -18,12 +24,6 @@ import { createApplicationServices, toolIdentity, toolOperations } from "../serv
 import type { AssistantWork } from "./conversation-work";
 import { assistantJson, type AssistantCommand } from "./http.server";
 import { createOpenAiAssistantModel } from "./openai.server";
-import {
-  AssistantRateLimited,
-  AssistantTurnConflict,
-  createAssistantTurns,
-  type AssistantRuntimeCatalog,
-} from "./turns.server";
 import { watchAssistant } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */

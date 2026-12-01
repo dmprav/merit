@@ -75,8 +75,8 @@ starts the same workflow for an approved invitation and then only reads the mess
 never starts one for a message already recorded as sent or failed. A workflow sends only a message
 that is still pending, so the only way to deliver a failed message again is to reset it to pending
 first, as the manager's notice retry and the assistant's own retry action do.
-The worker reads the same sender settings as the web server (`EMAIL_FROM`, `RESEND_API_KEY`, and
-Mailpit locally) and `APP_ORIGIN` for links. Only identifiers reach Temporal; the rendered email is built from
+The worker reads `EMAIL_FROM`, `RESEND_API_KEY`, and Mailpit locally, plus `APP_ORIGIN` for links.
+Only identifiers reach Temporal; the rendered email is built from
 Postgres inside the activity.
 
 Organization invitation emails follow the same path. After the invitation commits, the web server

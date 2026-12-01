@@ -21,8 +21,11 @@ reviewer's participation tools. Manager review tools have a separate factory.
 The [tool runtime](../../foundation/ai/src/tool.ts) validates inputs and outputs
 and returns safe diagnostics when an operation fails.
 
-To publish a capability tool, include its factory in the [MCP catalog](src/app/tools.ts)
-and assign its OAuth scope and client hints in the [publication policy](src/app/publication.ts).
+For a workspace tool shared with Assistant, include its capability factory in the
+[workspace catalog](../../capabilities/grantmaking/ai/src/workspace.ts) and register
+its access and preview rules in the [assistant policy](../../capabilities/assistant/ai/src/policy.ts).
+The [MCP catalog](src/app/tools.ts) also publishes tools specific to external clients.
+Assign each published tool its OAuth scope and client hints in the [publication policy](src/app/publication.ts).
 The [MCP server](src/app/server.ts) enforces the scope and formats protocol
 responses. Workspace discovery also reports the remote client's granted scopes.
 [Application assembly](../../app/src/server/mcp.server.ts) supplies each factory's
@@ -87,7 +90,7 @@ selection and reporting.
 
 ## Use workspace tools in a Merit AI conversation
 
-The [assistant catalog](src/assistant/catalog.ts) binds the signed-in actor and
+The [assistant catalog](../../capabilities/assistant/ai/src/catalog.ts) binds the signed-in actor and
 workspace on the server. Discovery returns that workspace, and reviewer lookups
 use its slug even when the model omits it. Account-level demo provisioning is
 available only through onboarding and MCP. The catalog keeps the permissions
