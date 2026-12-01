@@ -105,8 +105,8 @@ check downstream usage or apply downstream lifecycle effects under the caller’
 held locks and transaction, without introducing reverse package dependencies.
 
 Organizations has narrow server support modules for injected dependencies, operator
-authorization, result handling, and token hashing. Commands, queries, and assembly
-may use them; support modules can use only domain, API definitions, and each other.
+authorization, result handling, and invitation token encryption. Commands, queries, and
+assembly may use them; support modules can use only domain, API definitions, and each other.
 They cannot introduce handler or persistence dependencies.
 
 `server/integrations.ts`, `server/read.ts`, `server/demo.ts`, `server/assistant.ts`,
@@ -137,9 +137,11 @@ policy also covers types, re-exports, and dynamic imports with known sources, an
 applies to unclassified server entries and newly added capabilities as well as the
 structured packages. Browser-safe dependencies retain their existing rules.
 
-The table lists production consumers. Composition tests can also import public
-server entries to exercise behavior across capabilities, including the assistant
-store in the assignment-access integration suite.
+The table lists common production consumers; the commented `serverImports` in
+[the architecture config](../../tooling/verification/architecture/config.ts) is the
+complete list of permitted integrations. Composition tests can also import public server
+entries to exercise behavior across capabilities, including the assistant store in the
+assignment-access integration suite.
 
 | Consumer                              | Permitted integration                                                                                               |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
