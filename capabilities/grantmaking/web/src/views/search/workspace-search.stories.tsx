@@ -5,7 +5,7 @@ import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
 
 import type { SearchedApplication, SearchedRound, WorkspaceSearch } from "@merit/grantmaking/api";
 import { createQueryClient } from "@merit/query";
-import { ApplicationPage, ApplicationStage } from "@merit/ui/application-shell";
+import { ApplicationPage, ApplicationStage, StoryControlsFrame } from "@merit/ui/application-shell";
 import { Button } from "@merit/ui/button";
 
 import { createWorkspaceSearchData } from "../../data/search/workspace-data";
@@ -68,55 +68,60 @@ const Preview = ({ read }: { read: Read }) => {
   return (
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
-        <ApplicationStage>
-          <ApplicationPage
-            width="full"
-            locationKey="search"
-            breadcrumb={null}
-            breadcrumbLabel="Breadcrumb"
-          >
+        <StoryControlsFrame
+          controls={
             <Button variant="secondary" onPress={() => setIsOpen(true)}>
               Search
             </Button>
-            <WorkspaceSearchDialog
-              isOpen={isOpen}
-              onOpenChange={setIsOpen}
-              data={createWorkspaceSearchData({ scope: ["story"], read })}
-              links={links}
-              commands={[
-                {
-                  id: "rounds-page",
-                  names: ["Funding rounds", "Go to funding rounds"],
-                  title: "Go to funding rounds",
-                  textValue: "Go to funding rounds",
-                  icon: "layers",
-                  label: "Page",
-                  href: "#/rounds",
-                  renderLink: ({ children, ...props }) => <a {...props}>{children}</a>,
-                },
-                {
-                  id: "contacts-page",
-                  names: ["Contacts", "Go to contacts"],
-                  title: "Go to contacts",
-                  textValue: "Go to contacts",
-                  icon: "addressBook",
-                  label: "Page",
-                  href: "#/contacts",
-                  renderLink: ({ children, ...props }) => <a {...props}>{children}</a>,
-                },
-                {
-                  id: "create",
-                  names: ["Create funding round"],
-                  title: "Create funding round",
-                  textValue: "Create funding round",
-                  icon: "add",
-                  label: "Action",
-                  onAction: () => setIsOpen(false),
-                },
-              ]}
-            />
-          </ApplicationPage>
-        </ApplicationStage>
+          }
+        >
+          <ApplicationStage>
+            <ApplicationPage
+              width="full"
+              locationKey="search"
+              breadcrumb={null}
+              breadcrumbLabel="Breadcrumb"
+            >
+              <WorkspaceSearchDialog
+                isOpen={isOpen}
+                onOpenChange={setIsOpen}
+                data={createWorkspaceSearchData({ scope: ["story"], read })}
+                links={links}
+                commands={[
+                  {
+                    id: "rounds-page",
+                    names: ["Funding rounds", "Go to funding rounds"],
+                    title: "Go to funding rounds",
+                    textValue: "Go to funding rounds",
+                    icon: "layers",
+                    label: "Page",
+                    href: "#/rounds",
+                    renderLink: ({ children, ...props }) => <a {...props}>{children}</a>,
+                  },
+                  {
+                    id: "contacts-page",
+                    names: ["Contacts", "Go to contacts"],
+                    title: "Go to contacts",
+                    textValue: "Go to contacts",
+                    icon: "addressBook",
+                    label: "Page",
+                    href: "#/contacts",
+                    renderLink: ({ children, ...props }) => <a {...props}>{children}</a>,
+                  },
+                  {
+                    id: "create",
+                    names: ["Create funding round"],
+                    title: "Create funding round",
+                    textValue: "Create funding round",
+                    icon: "add",
+                    label: "Action",
+                    onAction: () => setIsOpen(false),
+                  },
+                ]}
+              />
+            </ApplicationPage>
+          </ApplicationStage>
+        </StoryControlsFrame>
       </GrantmakingMessagesProvider>
     </QueryClientProvider>
   );

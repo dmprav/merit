@@ -3,7 +3,11 @@ import { expect, fn, waitFor, within } from "storybook/test";
 
 import { Button } from "../../components/button/button";
 import { Inline, Stack } from "../../components/layout/layout";
-import { ApplicationPage, ApplicationShell } from "../application-shell/application-shell";
+import {
+  ApplicationPage,
+  ApplicationShell,
+  StoryControlsFrame,
+} from "../application-shell/application-shell";
 import { PageHeader } from "../page-header/page-header";
 import { showToast, Toasts, type ToastMessage } from "./toast";
 
@@ -92,41 +96,28 @@ export const InWorkspace: Story = {
   parameters: { layout: "fullscreen" },
   decorators: [
     (Story) => (
-      <div
-        style={{ display: "flex", flexDirection: "column", height: "100dvh", overflow: "hidden" }}
-      >
-        <section
-          aria-label="Story controls"
-          style={{
-            padding: "var(--space-2) var(--space-4)",
-            borderBottom: "1px solid var(--border)",
-          }}
+      <StoryControlsFrame controls={<Story />}>
+        <ApplicationShell
+          brand="Merit"
+          contextLabel="Alder Foundation"
+          openNavigationLabel="Open navigation"
+          closeNavigationLabel="Close navigation"
+          navigation={<a href="#main">Funding rounds</a>}
+          navigationLabel="Main navigation"
+          skipLabel="Skip to content"
         >
-          <Story />
-        </section>
-        <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-          <ApplicationShell
-            brand="Merit"
-            contextLabel="Alder Foundation"
-            openNavigationLabel="Open navigation"
-            closeNavigationLabel="Close navigation"
-            navigation={<a href="#main">Funding rounds</a>}
-            navigationLabel="Main navigation"
-            skipLabel="Skip to content"
+          <ApplicationPage
+            width="full"
+            locationKey="toast"
+            breadcrumb={null}
+            breadcrumbLabel="Breadcrumb"
           >
-            <ApplicationPage
-              width="full"
-              locationKey="toast"
-              breadcrumb={null}
-              breadcrumbLabel="Breadcrumb"
-            >
-              <Stack gap={4}>
-                <PageHeader title="Local Connections" />
-              </Stack>
-            </ApplicationPage>
-          </ApplicationShell>
-        </div>
-      </div>
+            <Stack gap={4}>
+              <PageHeader title="Local Connections" />
+            </Stack>
+          </ApplicationPage>
+        </ApplicationShell>
+      </StoryControlsFrame>
     ),
   ],
   play: async ({ canvasElement, userEvent }) => {
