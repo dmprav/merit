@@ -82,7 +82,7 @@ catalog:
   # shortcut: 7.1.0-beta stopped `vp dev` in app from serving routes; allow 7.1 once a stable release serves `/` again.
   typescript: ~7.0.2
   vite: npm:@voidzero-dev/vite-plus-core@1.5.0
-  vite-plus: 1.5.0
+  vite-plus: 1.5.1
   zod: ^4.6.7
   i18next: ^26.7.2
   react-i18next: ^17.1.13
