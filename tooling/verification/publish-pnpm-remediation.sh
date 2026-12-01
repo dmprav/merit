@@ -21,6 +21,11 @@ body="$output/pr.md"
   echo 'If GitHub requests approval, select **Approve workflows to run** to start verification.'
 } > "$body"
 
+if [[ -n "$prior" ]] && [[ -n "$(git log --format=%ae "HEAD..$prior" | grep -Fvx "$bot_email" || true)" ]]; then
+  echo "The security branch contains maintainer commits. See the audit summary before refreshing it." >&2
+  exit 1
+fi
+
 if [[ ! -s "$output/dependencies.patch" ]]; then
   if [[ -n "$pr" ]]; then
     gh pr edit "$pr" --body-file "$body"
@@ -29,11 +34,6 @@ if [[ ! -s "$output/dependencies.patch" ]]; then
     fi
   fi
   echo 'The audit found advisories but produced no dependency changes. See the audit summary.' >&2
-  exit 1
-fi
-
-if [[ -n "$prior" ]] && [[ -n "$(git log --format=%ae "HEAD..$prior" | grep -Fvx "$bot_email" || true)" ]]; then
-  echo "The security branch contains maintainer commits. See the audit summary before refreshing it." >&2
   exit 1
 fi
 
@@ -58,7 +58,7 @@ write_record() {
     echo
     echo '## Checks run'
     echo
-    sed 's/^/> /' "$output/report.md"
+    sed -e 's/^/> /' -e 's/^> $/>/' "$output/report.md"
     echo
     echo '## Could not verify'
     echo
