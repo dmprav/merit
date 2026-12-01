@@ -173,6 +173,60 @@ it("reclaims a pending notification whose retrying manager lost authority", asyn
   expect(sent.delivery_token).not.toBe(pending.delivery_token);
 });
 
+it("leaves a reclaimed pending notice pending when the original attempt fails", async ({
+  db,
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.save();
+  s.setDeliveryFailure(true);
+  await s.submit();
+
+  const notice = async () =>
+    (
+      await database.client.query<{ id: string; delivery_token: string; status: string }>(
+        "SELECT id, delivery_token, status FROM reviewer_messages WHERE assignment_id=$1 AND kind='submission'",
+        [s.assignmentId],
+      )
+    ).rows[0]!;
+
+  const failed = await notice();
+  expect(failed.status).toBe("failed");
+  await database.client.query("UPDATE reviewer_messages SET status = 'pending' WHERE id = $1", [
+    failed.id,
+  ]);
+  const activities = createReviewerMessageActivities({
+    database: async (operation) => operation(db),
+    send: async () => {
+      throw new Error("Sender unavailable");
+    },
+    reviewerUrl: () => "https://merit.test/review",
+    managerUrl: () => "https://merit.test/manage",
+  });
+  const work = {
+    userId: actor.userId,
+    assignmentId: s.assignmentId,
+    kind: "submission" as const,
+    messageId: failed.id,
+  };
+  const deliveryToken = await activities.reviewerDeliveryToken(work);
+  assert(deliveryToken);
+  expect(deliveryToken).toBe(failed.delivery_token);
+  await database.client.query(
+    "UPDATE reviewer_messages SET delivery_token = gen_random_uuid() WHERE id = $1",
+    [failed.id],
+  );
+  expect(await activities.failReviewerMessage({ ...work, deliveryToken })).toBe("stopped");
+  const reclaimed = await notice();
+  expect(reclaimed.status).toBe("pending");
+  expect(reclaimed.delivery_token).not.toBe(failed.delivery_token);
+  expect(
+    await activities.failReviewerMessage({ ...work, deliveryToken: reclaimed.delivery_token }),
+  ).toBe("failed");
+  expect((await notice()).status).toBe("failed");
+});
+
 it("refuses new invitations without a qualifying workspace membership and sends no email", async ({
   db,
   database,

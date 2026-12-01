@@ -71,7 +71,8 @@ authorize delivery while they hold the required grant-work role.
 Organizations owns separate entry points for operator
 provisioning, invitation tokens and demo creation. These operations need access
 before an ordinary workspace membership exists, and each scope can use only the
-verbs that operation needs.
+verbs that operation needs. Invitation acceptance locks the organization and
+cannot change it.
 
 When adding a tenant-owned table, include its direct organization or parent-key
 policy in the migration and exercise it with the
