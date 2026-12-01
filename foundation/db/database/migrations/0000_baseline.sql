@@ -962,20 +962,33 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 --> statement-breakpoint
 -- One assignment's case, round, and request, and whether the scoped user is its reviewer.
--- SECURITY DEFINER so policies can read those rows without re-entering row security.
+-- Evidence stays readable only while the assignment is accepted or submitted, matching
+-- work_on_review. Assignee stays true for the other statuses so accepting or declining
+-- can update the same row. SECURITY DEFINER so policies can read those rows without
+-- re-entering row security.
 CREATE FUNCTION merit_assignment_context()
-RETURNS TABLE (assignment_id uuid, case_id text, round_id text, request_id uuid, assignee boolean)
+RETURNS TABLE (
+  assignment_id uuid,
+  case_id text,
+  round_id text,
+  request_id uuid,
+  assignee boolean,
+  evidence boolean
+)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT a.id, a.case_id, c.round_id, a.request_id,
-    EXISTS (
+  SELECT a.id, a.case_id, c.round_id, a.request_id, member.assignee,
+    member.assignee AND a.status IN ('accepted', 'submitted')
+  FROM public.review_assignments a
+  JOIN public.application_cases c ON c.id = a.case_id AND c.organization_id = a.organization_id
+  CROSS JOIN LATERAL (
+    SELECT EXISTS (
       SELECT 1 FROM public.memberships m
       WHERE m.id = a.membership_id
         AND m.organization_id = a.organization_id
         AND m.user_id = public.merit_scope()->>'userId'
         AND (a.reviewer_user_id IS NULL OR a.reviewer_user_id = public.merit_scope()->>'userId')
-    )
-  FROM public.review_assignments a
-  JOIN public.application_cases c ON c.id = a.case_id AND c.organization_id = a.organization_id
+    ) AS assignee
+  ) member
   WHERE (public.merit_scope()->>'kind') = 'assignment'
     AND a.id = (public.merit_scope()->>'assignmentId')::uuid
     AND a.organization_id IN (SELECT public.merit_workspace_ids())
@@ -988,6 +1001,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT a.id FROM public.review_assignments a
   JOIN public.memberships m ON m.id = a.membership_id AND m.organization_id = a.organization_id
   WHERE (public.merit_scope()->>'kind') IN ('workspace', 'assignment')
+    AND (
+      (public.merit_scope()->>'kind') = 'workspace'
+      OR a.id = (public.merit_scope()->>'assignmentId')::uuid
+    )
     AND m.user_id = public.merit_scope()->>'userId'
     AND (a.reviewer_user_id IS NULL OR a.reviewer_user_id = public.merit_scope()->>'userId')
     AND a.organization_id IN (SELECT public.merit_workspace_ids())
@@ -1153,19 +1170,19 @@ CREATE POLICY assignment_read ON material_versions FOR SELECT USING (
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON material_version_answers FOR SELECT USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context())
+  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE evidence)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON material_version_evidence FOR SELECT USING (
-  case_id IN (SELECT case_id FROM merit_assignment_context())
+  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE evidence)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON criteria_versions FOR SELECT USING (
-  round_id IN (SELECT round_id FROM merit_assignment_context())
+  round_id IN (SELECT round_id FROM merit_assignment_context() WHERE evidence)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON criteria_version_items FOR SELECT USING (
-  round_id IN (SELECT round_id FROM merit_assignment_context())
+  round_id IN (SELECT round_id FROM merit_assignment_context() WHERE evidence)
 );
 --> statement-breakpoint
 CREATE POLICY assignment_read ON reviewer_messages FOR SELECT USING (

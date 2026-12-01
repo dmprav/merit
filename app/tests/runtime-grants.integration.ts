@@ -15,22 +15,25 @@ const it = databaseTest.extend("logins", { scope: "file" }, async ({ database },
   const web = `web_${suffix}`;
   const worker = `worker_${suffix}`;
   const password = randomUUID();
-  await database.client.query(`CREATE ROLE ${quote(app)} NOLOGIN NOBYPASSRLS`);
-  await database.client.query(`CREATE ROLE ${quote(web)} LOGIN NOBYPASSRLS PASSWORD '${password}'`);
-  await database.client.query(
-    `CREATE ROLE ${quote(worker)} LOGIN NOBYPASSRLS PASSWORD '${password}'`,
-  );
+  const created: string[] = [];
+  onCleanup(async () => {
+    for (const role of created.toReversed()) {
+      await database.client.query(`DROP OWNED BY ${quote(role)}`);
+      await database.client.query(`DROP ROLE IF EXISTS ${quote(role)}`);
+    }
+  });
+
+  const createRole = async (role: string, statement: string) => {
+    await database.client.query(statement);
+    created.push(role);
+  };
+
+  await createRole(app, `CREATE ROLE ${quote(app)} NOLOGIN NOBYPASSRLS`);
+  await createRole(web, `CREATE ROLE ${quote(web)} LOGIN NOBYPASSRLS PASSWORD '${password}'`);
+  await createRole(worker, `CREATE ROLE ${quote(worker)} LOGIN NOBYPASSRLS PASSWORD '${password}'`);
   await database.client.query(`GRANT ${quote(app)} TO ${quote(web)}, ${quote(worker)}`);
   await grantRuntimePrivileges(database.client, app);
   await grantWorkerPrivileges(database.client, worker);
-  onCleanup(async () => {
-    for (const role of [web, worker, app]) {
-      await database.client.query(`DROP OWNED BY ${quote(role)}`);
-    }
-    await database.client.query(`DROP ROLE IF EXISTS ${quote(web)}`);
-    await database.client.query(`DROP ROLE IF EXISTS ${quote(worker)}`);
-    await database.client.query(`DROP ROLE IF EXISTS ${quote(app)}`);
-  });
 
   const connect = (role: string) => {
     const url = new URL(database.connectionString);
@@ -189,16 +192,27 @@ it("does not grant updates of user or membership identifiers", async ({ logins }
       name: boolean;
       membership_user: boolean;
       version: boolean;
+      expires_at: boolean;
+      delivery: boolean;
     }>(sql`
       select
         has_column_privilege(current_user, 'app_users', 'id', 'UPDATE') as user_id,
         has_column_privilege(current_user, 'app_users', 'name', 'UPDATE') as name,
         has_column_privilege(current_user, 'memberships', 'user_id', 'UPDATE') as membership_user,
-        has_column_privilege(current_user, 'memberships', 'version', 'UPDATE') as version
+        has_column_privilege(current_user, 'memberships', 'version', 'UPDATE') as version,
+        has_column_privilege(current_user, 'organization_invitations', 'expires_at', 'UPDATE') as expires_at,
+        has_column_privilege(current_user, 'organization_invitations', 'delivery', 'UPDATE') as delivery
     `),
   );
   expect(privileges.rows).toEqual([
-    { user_id: false, name: true, membership_user: false, version: true },
+    {
+      user_id: false,
+      name: true,
+      membership_user: false,
+      version: true,
+      expires_at: false,
+      delivery: true,
+    },
   ]);
 });
 

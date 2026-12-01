@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { sql } from "drizzle-orm";
 import { expect } from "vite-plus/test";
 
@@ -166,4 +168,124 @@ it("does not change another round from the assignment scope", async ({
     "other-round": "Other round",
     [separatedRound.roundId ?? ""]: "Locked round",
   });
+});
+
+it("hides evidence and criteria after access ends but keeps the assignment shell", async ({
+  runtimeUrl,
+  separatedRound,
+  reviewerScenario,
+}) => {
+  expect(await reviewerScenario.respond("accept")).toMatchObject({ status: "ok" });
+  const scope = reviewerScope(separatedRound.assignmentId);
+  const caseId = separatedRound.caseId ?? "";
+  const roundId = separatedRound.roundId ?? "";
+  expect(
+    await rows(
+      runtimeUrl,
+      scope,
+      `select case_id from material_version_answers where case_id = '${caseId}'`,
+    ),
+  ).not.toEqual([]);
+  expect(
+    await rows(
+      runtimeUrl,
+      scope,
+      `select round_id from criteria_versions where round_id = '${roundId}'`,
+    ),
+  ).not.toEqual([]);
+
+  expect(await reviewerScenario.manage("cancel", "Access ended")).toMatchObject({ status: "ok" });
+
+  expect(
+    await rows(
+      runtimeUrl,
+      scope,
+      `select case_id from material_version_answers where case_id = '${caseId}'`,
+    ),
+  ).toEqual([]);
+  expect(
+    await rows(
+      runtimeUrl,
+      scope,
+      `select case_id from material_version_evidence where case_id = '${caseId}'`,
+    ),
+  ).toEqual([]);
+  expect(
+    await rows(
+      runtimeUrl,
+      scope,
+      `select round_id from criteria_versions where round_id = '${roundId}'`,
+    ),
+  ).toEqual([]);
+  expect(
+    await rows(
+      runtimeUrl,
+      scope,
+      `select round_id from criteria_version_items where round_id = '${roundId}'`,
+    ),
+  ).toEqual([]);
+  expect(
+    (await rows(runtimeUrl, scope, "select id from application_cases")).map((row) => row.id),
+  ).toEqual([caseId]);
+  expect(
+    await rows(
+      runtimeUrl,
+      scope,
+      `select title from material_versions where case_id = '${caseId}'`,
+    ),
+  ).not.toEqual([]);
+  expect((await reviewerScenario.read()).material).toBeNull();
+});
+
+it("hides another assignment's draft from this assignment scope", async ({
+  database,
+  runtimeUrl,
+  separatedRound,
+}) => {
+  const sibling = randomUUID();
+  const requestId = randomUUID();
+  await database.client.query(
+    `INSERT INTO review_requests (
+       organization_id, case_id, id, contact_id, reviewer, material_version, criteria_round_id,
+       criteria_version, status, position
+     )
+     SELECT organization_id, case_id, $2, contact_id, reviewer, material_version, criteria_round_id,
+       criteria_version, 'cancelled', position + 1
+     FROM review_requests
+     WHERE id = (SELECT request_id FROM review_assignments WHERE id = $1)`,
+    [separatedRound.assignmentId, requestId],
+  );
+  await database.client.query(
+    `INSERT INTO review_assignments (
+       id, organization_id, case_id, request_id, email, reviewer_user_id, membership_id,
+       manager_user_id, manager_name, manager_email, due_date, status, revision, accepted_at,
+       conflict, expires_at
+     )
+     SELECT $2, organization_id, case_id, $3, email, reviewer_user_id, membership_id,
+       manager_user_id, manager_name, manager_email, due_date, status, revision, accepted_at,
+       conflict, expires_at
+     FROM review_assignments WHERE id = $1`,
+    [separatedRound.assignmentId, sibling, requestId],
+  );
+  await database.client.query(
+    `INSERT INTO reviewer_drafts (assignment_id, reasoning) VALUES ($1, 'Sibling note')`,
+    [sibling],
+  );
+  const scope = reviewerScope(separatedRound.assignmentId);
+
+  expect(await rows(runtimeUrl, scope, "select assignment_id from reviewer_drafts")).toEqual([
+    { assignment_id: separatedRound.assignmentId },
+  ]);
+  expect(
+    await rows(
+      runtimeUrl,
+      { kind: "workspace", userId: sam.userId, slug: "alder" },
+      "select assignment_id from reviewer_drafts",
+    ),
+  ).toEqual(
+    expect.arrayContaining([
+      { assignment_id: separatedRound.assignmentId },
+      { assignment_id: sibling },
+    ]),
+  );
 });
