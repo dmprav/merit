@@ -127,6 +127,8 @@ const pageVerdict = (
   return "unavailable";
 };
 
+// qpdf exit 0 is a finished inspection. Warnings and errors still print JSON, but that report
+// can omit objects the original bytes still contain, so it cannot accept the upload.
 const structureVerdict = (
   error: ExecFileException | null,
   stdout: string,
@@ -135,20 +137,26 @@ const structureVerdict = (
   if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
     return "invalid";
   }
-  const body = stdout.trim();
-  if (body.startsWith("{")) {
-    try {
-      const parsed: unknown = JSON.parse(body);
-      return hasActiveContent(parsed) ? "invalid" : "valid";
-    } catch {
+  if (signal.aborted || error?.signal) {
+    reportUnavailable(signal, "PDF structure inspection unavailable.");
+    return "unavailable";
+  }
+  if (error) {
+    if (error.code === 2 || error.code === 3) {
       return "invalid";
     }
+    reportUnavailable(signal, "PDF structure inspection unavailable.");
+    return "unavailable";
   }
-  if (!error || error.code === 2 || error.code === 3) {
+  try {
+    const parsed: unknown = JSON.parse(stdout.trim());
+    if (!isJsonRecord(parsed) || !Array.isArray(parsed.qpdf)) {
+      return "invalid";
+    }
+    return hasActiveContent(parsed) ? "invalid" : "valid";
+  } catch {
     return "invalid";
   }
-  reportUnavailable(signal, "PDF structure inspection unavailable.");
-  return "unavailable";
 };
 
 // Both launchers exec the inspector with an OS memory limit. SIGKILL on the

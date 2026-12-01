@@ -1,4 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
@@ -31,6 +33,27 @@ it("rejects a file attachment outside the EmbeddedFiles name tree", async () => 
   expect(text).toContain("/EF");
   expect(text).not.toContain("/EmbeddedFiles");
   expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+});
+
+it("treats a cancelled inspection as unavailable", async () => {
+  const bytes = await readFile(new URL("./fixtures/link.pdf", import.meta.url));
+  expect(await inspectSubmittedPdf(bytes, AbortSignal.abort())).toBe("unavailable");
+});
+
+it("rejects a structure report qpdf did not finish cleanly", async () => {
+  const bytes = await readFile(new URL("./fixtures/link.pdf", import.meta.url));
+  const dir = await mkdtemp(join(tmpdir(), "merit-pdf-qpdf-"));
+  const previous = process.env.PATH;
+  await writeFile(join(dir, "qpdf"), "#!/bin/sh\nprintf '%s\\n' '{\"qpdf\":[]}'\nexit 3\n", {
+    mode: 0o700,
+  });
+  process.env.PATH = dir + ":" + (previous ?? "");
+  try {
+    expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+  } finally {
+    process.env.PATH = previous;
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 it("allows a font resource named /JS", async () => {

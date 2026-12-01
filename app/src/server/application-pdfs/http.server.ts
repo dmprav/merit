@@ -66,6 +66,9 @@ const storeUpload = async (request: Request, filename: string | null, storage: S
       return fail(415);
     }
     const verdict = await inspectSubmittedPdf(bytes, request.signal);
+    if (request.signal.aborted) {
+      return fail(408);
+    }
     if (verdict === "unavailable") {
       return fail(503);
     }
