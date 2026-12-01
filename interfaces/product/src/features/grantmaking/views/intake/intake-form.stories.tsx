@@ -141,7 +141,7 @@ const IntakeSession = ({
   const editor = (
     <section>
       {intake.section ? (
-        <IntakeForm editor={{ ...intake.editor, latest }} onClose={intake.close} />
+        <IntakeForm editor={intake.editor} onClose={intake.close} />
       ) : (
         <Button onPress={() => intake.open(section)}>Edit</Button>
       )}
@@ -218,17 +218,16 @@ export const NameCorrection: Story = { args: { section: "title", working: true }
 export const StaffSummary: Story = { args: { section: "details" } };
 export const ConcurrentChanges: Story = {
   args: { conflict: true },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     const form = within(canvas.getByRole("form"));
-    const alert = form.getByRole("alert");
+    const alert = await within(canvasElement.ownerDocument.body).findByRole("alertdialog", {
+      name: /This application changed/,
+    });
     await expect(alert).toHaveTextContent("This application changed while you were editing");
     await expect(form.getByRole("textbox", { name: "Applicant" })).toHaveValue(
       "Neighbourhood Kitchen — local edit",
     );
-    await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
-    await expect(form.getByText("€28,000")).toBeVisible();
-    await expect(form.getByRole("button", { name: "Keep my changes" })).toBeEnabled();
-    await expect(form.getByRole("button", { name: "Discard & load latest" })).toBeEnabled();
+    await expect(form.getByRole("button", { name: "Save my changes over latest" })).toBeEnabled();
   },
 };
 

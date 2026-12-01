@@ -40,11 +40,21 @@ const commandEvidence = {
   citations: ["capabilities/reviews/business/src/server/service.ts:12"],
 } as const;
 
+const impactFields = {
+  impact: {
+    who: "Maintainers reading the reviews integration specs",
+    frequency: "Every change to withdrawal rules",
+    consequence: "Three copies drift, hiding which precondition a failure breaks",
+  },
+  impactClass: "code-reduction",
+} as const;
+
 const sampleProposal = (overrides: Record<string, unknown> = {}): PrProposalInput => {
   const parsed = proposalInputSchema.parse({
     run: "area:capabilities/reviews",
     title: "Consolidate duplicate withdrawal assertions in reviews",
     why: "Three integration specs repeat identical withdrawal preconditions without adding new coverage.",
+    ...impactFields,
     evidence: commandEvidence,
     change: [
       "Collapse the three repeated withdrawal cases into one table-driven test",
@@ -154,7 +164,7 @@ describe("proposal input", () => {
       sampleProposal({ evidence: { ...commandEvidence, output: "x".repeat(1501) } }),
     ).toThrow();
     expect(
-      sampleProposal({ evidence: { ...commandEvidence, output: "x".repeat(1500) } }).evidence
+      sampleProposal({ evidence: { ...commandEvidence, output: "x".repeat(1500) } }).evidence[0]
         .output,
     ).toHaveLength(1500);
   });
@@ -164,12 +174,17 @@ describe("proposal input", () => {
     const { commit: _commit, ...withoutCommit } = failingTestEvidence;
     expect(() => sampleProposal({ evidence: withoutBranch })).toThrow(/evidence branch/);
     expect(() => sampleProposal({ evidence: withoutCommit })).toThrow(/evidence branch/);
-    expect(sampleProposal({ evidence: failingTestEvidence }).evidence.commit).toBe("abc1234");
+    expect(sampleProposal({ evidence: failingTestEvidence }).evidence[0].commit).toBe("abc1234");
     expect(
       sampleProposal({
         evidence: { ...commandEvidence, type: "surviving-mutation" },
-      }).evidence.type,
+      }).evidence[0].type,
     ).toBe("surviving-mutation");
+  });
+
+  test("refuses a minor finding, naming the skipped-findings route", () => {
+    expect(() => sampleProposal({ impactClass: "minor" })).toThrow(/advance --skipped.*or drop it/);
+    expect(() => sampleProposal({ impact: undefined })).toThrow();
   });
 
   test.each(["--upload-pack=x", "a..b", "has space", ""])(
@@ -277,6 +292,21 @@ describe("rendered proposal", () => {
     );
   });
 
+  test("shows the impact near the top and each bundled evidence entry with its own pick-up command", () => {
+    const proposal = sampleProposal({
+      evidence: [failingTestEvidence, { ...failingTestEvidence, commit: "def5678" }],
+    });
+    const markdown = renderProposalMarkdown(proposal, classify(proposal), 0);
+
+    expect(markdown).toContain("**Impact:** code-reduction");
+    expect(markdown.indexOf("**Impact:** code-reduction")).toBeLessThan(
+      markdown.indexOf("**Evidence:**"),
+    );
+    expect(markdown).toContain("- Who: Maintainers reading the reviews integration specs");
+    expect(markdown).toContain("git cherry-pick abc1234");
+    expect(markdown).toContain("git cherry-pick def5678");
+  });
+
   test("tells a builder how to pick up a failing test from its evidence branch", () => {
     const proposal = sampleProposal({ evidence: failingTestEvidence });
     const markdown = renderProposalMarkdown(proposal, classify(proposal), 0);
@@ -307,6 +337,7 @@ describe("rendered proposal", () => {
   test("renders structured sequencing details for a design instead of an implementer brief", () => {
     const designProposal = proposalInputSchema.parse({
       kind: "design",
+      ...impactFields,
       run: "area:app",
       title: "Defer product route bundles behind lazy route loaders",
       why: "app/src/router.tsx eagerly pulls 634 modules (~1,671 KB) across all product routes.",
@@ -382,6 +413,7 @@ describe("rendered proposal", () => {
     const quoted = "quotes `<!-- merit-proposal: {` unterminated";
     const input = proposalInputSchema.parse({
       kind: "design",
+      ...impactFields,
       run: "area:app",
       title: "Sequence the route split",
       why: "The router eagerly loads every product route.",
@@ -692,7 +724,7 @@ describe("fileProposal", () => {
       targetLabel: "agent:ready",
       labels: ["agent:ready", "type:maintenance"],
     });
-    expect(checked).toEqual([proposal.evidence]);
+    expect(checked).toEqual(proposal.evidence);
     expect(queries).toEqual([
       { state: "open" },
       { state: "closed", label: "wontfix" },

@@ -5,6 +5,7 @@ import {
 } from "@merit/organizations/server";
 import {
   reviewerMessageWorkflowId,
+  type AiReviewRunWork,
   type ReviewerMessageInput,
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
@@ -15,6 +16,7 @@ import {
   type WorkflowClient,
 } from "@merit/workflows/client";
 
+import type { AiReviewRunInput } from "../worker/ai-review.workflow";
 import { assistantTurnTaskQueue, taskQueue as applicationTaskQueue } from "../worker/task-queue";
 import {
   assistantConversationWorkflowId,
@@ -40,7 +42,7 @@ export type BackgroundWorkOptions = {
   reviewerMessageTiming?: ReviewerMessageInput["timing"];
   /** Shorter invitation delivery timings than the 15-minute window; tests inject them. */
   invitationTiming?: InvitationDeliveryInput["timing"];
-  /** The queue of Merit AI turn activities. Tests use a queue of their own. */
+  /** The queue of Merit AI turns and review execution. Tests use a queue of their own. */
   turnTaskQueue?: string;
   /** Shorter Merit AI pacing than production; tests inject it. */
   assistantTiming?: AssistantConversationInput["timing"];
@@ -75,7 +77,25 @@ export const createBackgroundWork = ({
       closed: "restart",
     });
 
+  const reviewWorkflowId = ({ organizationId, runId }: AiReviewRunWork) =>
+    `ai-review:${organizationId}:${runId}`;
+
   return {
+    startReviewWork: async (work: AiReviewRunWork) =>
+      (await starter.start({
+        workflowType: "aiReviewRun",
+        workflowId: reviewWorkflowId(work),
+        args: [{ work, turnTaskQueue } satisfies AiReviewRunInput],
+        operation: "aiReviewRun.start",
+        closed: "restart",
+      })) !== "failed",
+    stopReviewWork: async (work: AiReviewRunWork) => {
+      await starter.signal({
+        workflowId: reviewWorkflowId(work),
+        signal: "cancelReview",
+        operation: "aiReviewRun.cancel",
+      });
+    },
     /** Requests and reconciliation hand the same invitation to its delivery workflow. */
     startOrganizationInvitation: async (work: InvitationWork): Promise<boolean> =>
       (await starter.start({

@@ -16,6 +16,13 @@ import { assistantTurnConcurrency, readWorkSettings } from "./task-queue";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
+const workerEmailSender = (env: Environment, local: boolean) =>
+  createEmailSender({
+    from: env.EMAIL_FROM ?? (local ? "invitations@merit.local" : ""),
+    resendKey: env.RESEND_API_KEY ?? "",
+    mailpitUrl: local ? (env.MAILPIT_URL ?? "http://127.0.0.1:8025") : undefined,
+  });
+
 /**
  * Everything the worker's activities need, read from the environment the way the web server
  * reads it. `local` is true only for development and preview.
@@ -28,11 +35,7 @@ export const createWorkerRuntime = (
   const invitationOrigin = readAppOrigin(undefined, env);
   const database = createDatabasePool(readDatabaseUrl(env));
   const client = createWorkflowClient(config);
-  const sendEmail = createEmailSender({
-    from: env.EMAIL_FROM ?? (local ? "invitations@merit.local" : ""),
-    resendKey: env.RESEND_API_KEY ?? "",
-    mailpitUrl: local ? (env.MAILPIT_URL ?? "http://127.0.0.1:8025") : undefined,
-  });
+  const sendEmail = workerEmailSender(env, local);
   const queues = readWorkSettings(env);
   const background = createBackgroundWork({
     client: () => client,
@@ -43,24 +46,34 @@ export const createWorkerRuntime = (
 
   const invitationKey = () => readInvitationKey(env);
 
+  const analytics = createServerAnalytics({
+    apiKey: env.VITE_POSTHOG_KEY,
+    host: env.VITE_POSTHOG_HOST,
+  });
+  const reviewer = createOpenAiReviewer(modelProvider);
   // Turns run here, so this process owns what a turn's grant changes report and deliver.
   const assistant = createAssistantRuntime(
     {
       database,
-      analytics: createServerAnalytics({
-        apiKey: env.VITE_POSTHOG_KEY,
-        host: env.VITE_POSTHOG_HOST,
-      }),
+      analytics,
+      startReviewWork: background.startReviewWork,
+      stopReviewWork: background.stopReviewWork,
       startReviewerMessage: background.startReviewerMessage,
       invitationKey,
       startOrganizationInvitation: background.startOrganizationInvitation,
       invitationOrigin,
-      aiReviewer: createOpenAiReviewer(modelProvider),
+      aiReviewProvider: reviewer,
     },
     modelProvider,
   );
-  const activities = createActivities({
+  const { activities, executeReviewRun } = createActivities({
     database,
+    aiReviews: {
+      reviewer,
+      start: background.startReviewWork,
+      onSaved: (workspace) =>
+        analytics?.captureGrantOutcome({ event: "ai_review_saved", ...workspace }),
+    },
     assistant: {
       configured: assistant.configured,
       running: assistant.store.running,
@@ -82,9 +95,15 @@ export const createWorkerRuntime = (
   const activityQueues = [
     {
       taskQueue: queues.turnTaskQueue,
-      activities: createAssistantActivities(assistant),
+      activities: { ...createAssistantActivities(assistant), executeReviewRun },
       maxConcurrentActivities: assistantTurnConcurrency,
     },
   ];
-  return { config, client, activities, activityQueues, queues };
+  return {
+    config,
+    client,
+    activities,
+    activityQueues,
+    queues,
+  };
 };

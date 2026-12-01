@@ -131,7 +131,15 @@ it.each([true, false])("scopes a saved event to its owner when it offers Undo (%
   }
 });
 
-const RefreshFailure = ({ failed, onRefresh }: { failed: boolean; onRefresh: () => void }) => {
+const RefreshFailure = ({
+  failed,
+  onRefresh,
+  revision,
+}: {
+  failed: boolean;
+  onRefresh: () => void;
+  revision?: number;
+}) => {
   useToastWhile(
     failed
       ? {
@@ -140,6 +148,7 @@ const RefreshFailure = ({ failed, onRefresh }: { failed: boolean; onRefresh: () 
           action: { label: "Refresh", onPress: onRefresh },
         }
       : null,
+    revision,
   );
 
   return null;
@@ -194,4 +203,22 @@ it("uses the current recovery action while the failure stays active", async () =
     .click(screen.getByRole("button", { name: "Refresh" }));
   expect(current).toHaveBeenCalledOnce();
   expect(original).not.toHaveBeenCalled();
+});
+
+it("announces a newer conflict after the previous toast was dismissed", async () => {
+  const view = (revision: number) => (
+    <MessagesProvider messages={{}}>
+      <RefreshFailure failed onRefresh={vi.fn()} revision={revision} />
+      <Toasts />
+    </MessagesProvider>
+  );
+
+  const { rerender } = render(view(3));
+  await userEvent
+    .setup({ advanceTimers: vi.advanceTimersByTime })
+    .click(screen.getByRole("button", { name: "Close" }));
+  rerender(view(3));
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  rerender(view(4));
+  expect(toast("The latest round could not be loaded.")).toBeVisible();
 });

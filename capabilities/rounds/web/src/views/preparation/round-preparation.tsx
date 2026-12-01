@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ConflictBanner, FormDialog } from "@merit/forms";
+import { FormDialog } from "@merit/forms";
 import { useFormat } from "@merit/i18n/format";
 import { decodeMoney } from "@merit/money";
 import { RemotePagedContent } from "@merit/query/pages";
@@ -26,7 +26,6 @@ import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 import { showToast, useEventToast, useToastWhile } from "@merit/ui/toast";
 import { Tooltip } from "@merit/ui/tooltip";
 
-import type { PreparationRound } from "../../contracts/preparation";
 import {
   hasPreparationDraft,
   hasPreparationSectionConflict,
@@ -86,69 +85,6 @@ export const RoundEditButton = ({
   );
 };
 
-const LatestSectionValue = ({
-  section,
-  round,
-}: {
-  section: "purpose" | "criteria" | "budget";
-  round: Pick<PreparationRound, "purpose" | "criteria" | "budget">;
-}) => {
-  const { t } = useTranslation("roundPreparation");
-  const { money } = useFormat();
-
-  switch (section) {
-    case "purpose":
-      return <p>{round.purpose || t("preparation.purposeUnset")}</p>;
-    case "criteria":
-      return round.criteria.length ? (
-        <ol>
-          {round.criteria.map((criterion) => (
-            <li key={criterion.id}>
-              <strong>{criterion.title}</strong>
-              {criterion.description && <p>{criterion.description}</p>}
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p>{t("round.noCriteria")}</p>
-      );
-    case "budget":
-      return <p>{round.budget === null ? t("preparation.notSet") : money(round.budget)}</p>;
-  }
-};
-
-export const RoundConflictBanner = ({
-  section,
-  round,
-  onKeepMine,
-  onUseSaved,
-  isDisabled = false,
-}: {
-  section: "purpose" | "criteria" | "budget";
-  round: Pick<PreparationRound, "purpose" | "criteria" | "budget">;
-  onKeepMine: () => void;
-  onUseSaved: () => void;
-  isDisabled?: boolean;
-}) => {
-  const { t } = useTranslation("roundPreparation");
-
-  return (
-    <ConflictBanner
-      title={t("preparation.conflictTitle")}
-      message={t("preparation.conflictMessage")}
-      keepMine={{ label: t("preparation.keepMine"), onPress: onKeepMine }}
-      useSaved={{ label: t("preparation.useSaved"), onPress: onUseSaved }}
-      isDisabled={isDisabled}
-      latest={{
-        toggleLabel: t("preparation.viewLatest"),
-        hideLabel: t("preparation.hideLatest"),
-        heading: t("preparation.latestSaved"),
-        children: <LatestSectionValue section={section} round={round} />,
-      }}
-    />
-  );
-};
-
 export const RoundEditor = ({
   preparation,
   section,
@@ -193,25 +129,22 @@ export const RoundEditor = ({
             section === "budget" &&
             preparation.budgetHistory.length > 0 && <BudgetHistory preparation={preparation} />
           }
-          isConflict={isConflict}
+          conflictRevision={isConflict ? preparation.revision : undefined}
+          needsRefresh={preparation.needsRefresh}
+          onRefresh={() => preparation.refresh("read")}
           isPending={preparation.pending}
           saveError={preparationError(t, preparation.error, money)}
-          beforeFields={
-            isConflict && (
-              <RoundConflictBanner
-                section={section}
-                round={round}
-                isDisabled={preparation.pending}
-                onKeepMine={() => preparation.keepDraft(section)}
-                onUseSaved={() => preparation.loadLatest(section)}
-              />
-            )
-          }
           onChange={(value) => preparation.updateDraft(value)}
           onCancel={preparation.close}
           onDiscard={() => preparation.discard(section)}
           inline={section === "purpose" || section === "criteria"}
-          onSave={async (draft) => preparationError(t, await preparation.saveDraft(draft), money)}
+          onSave={async (draft) =>
+            preparationError(
+              t,
+              await preparation.saveDraft(draft, isConflict ? preparation.revision : undefined),
+              money,
+            )
+          }
         />
       )}
     </>
@@ -492,7 +425,9 @@ export const RoundDeleteConfirmation = ({ preparation }: Props) => {
       title={t("preparation.deleteTitle")}
       description={t("preparation.deleteDescription", { title: preparation.round.title })}
       cancelLabel={t("common:cancel")}
-      confirmLabel={t("preparation.delete")}
+      confirmLabel={t(
+        preparation.needsDeleteRefresh ? "preparation.refresh" : "preparation.delete",
+      )}
       pendingLabel={t("preparation.deleting")}
       intent="destructive"
       isOpen={preparation.deleting}
@@ -508,6 +443,7 @@ export const RoundFeedback = ({ preparation }: Props) => {
   const { t } = useTranslation("roundPreparation");
   const { money } = useFormat();
   const { undo, feedback, refreshError } = preparation;
+  const canUndo = undo !== null && preparation.revision <= undo.revision;
 
   const undoSave = async () => {
     const failure = preparationError(t, await preparation.undoSave(), money);
@@ -517,12 +453,16 @@ export const RoundFeedback = ({ preparation }: Props) => {
   };
 
   useEventToast(
-    feedback.event,
-    feedback.outcome && {
-      tone: "success",
-      message: t(feedback.outcome === "saved" ? "preparation.saved" : "preparation.undone"),
-      action: undo ? { label: t("preparation.undo"), onPress: () => void undoSave() } : undefined,
-    },
+    `${feedback.event}/${canUndo}`,
+    feedback.outcome && (feedback.outcome !== "undoable" || canUndo)
+      ? {
+          tone: "success",
+          message: t(feedback.outcome === "undone" ? "preparation.undone" : "preparation.saved"),
+          action: canUndo
+            ? { label: t("preparation.undo"), onPress: () => void undoSave() }
+            : undefined,
+        }
+      : null,
   );
 
   useToastWhile(

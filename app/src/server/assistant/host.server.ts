@@ -55,15 +55,19 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
     actor: Actor,
     workspace: string,
     transaction?: Database,
-    signal?: AbortSignal,
+    afterCommit?: (notify: () => Promise<unknown>) => void,
   ): AssistantRuntimeCatalog => {
     let ticket: ReviewerDelivery | undefined;
-    const { aiReviewer } = dependencies;
+
+    const defer = (notify: AssistantRuntimeDependencies["startReviewWork"]) =>
+      notify && afterCommit
+        ? async (work: Parameters<typeof notify>[0]) => afterCommit(() => notify(work))
+        : notify;
+
     const services = createApplicationServices({
       ...dependencies,
-      // Stop aborts the provider request of an AI review the assistant runs outside a transaction,
-      // and a run that was stopped saves nothing.
-      aiReviewer: aiReviewer && signal ? { ...aiReviewer, signal } : aiReviewer,
+      startReviewWork: defer(dependencies.startReviewWork),
+      stopReviewWork: defer(dependencies.stopReviewWork),
       database: transaction ? (use) => use(transaction) : dependencies.database,
       deferReviewerDelivery: transaction
         ? (pending) => {
@@ -105,6 +109,7 @@ type Backend = {
   turns: ReturnType<typeof createAssistantTurns>;
   wake: Dependencies["wakeConversation"];
   cancel: Dependencies["cancelConversation"];
+  stopReviewWork: Dependencies["stopReviewWork"];
   model: string;
   configured: boolean;
 };
@@ -120,7 +125,7 @@ const unavailable = () => assistantJson({ status: "provider_unconfigured" }, 503
 const show = (value: unknown) => (value == null ? missing() : assistantJson(value));
 
 const settings = async (
-  { configured, model, store, cancel }: Backend,
+  { configured, model, store, cancel, stopReviewWork }: Backend,
   actor: Actor,
   workspace: string,
   input: Settings,
@@ -134,8 +139,13 @@ const settings = async (
   }
   // Withdrawn consent ends every member's running chats in the workspace. The administrator's
   // own authorized change reports which ones, so no caller can list them without authority.
-  const { enabled, ending } = await store.setConsent(actor, workspace, input.enabled);
-  await Promise.all(ending.map((id) => cancel(id)));
+  const consent = await store.setConsent(actor, workspace, input.enabled);
+  const { enabled, ending } = consent;
+  const endingReviews = consent.enabled ? undefined : consent.endingReviews;
+  await Promise.all([
+    ...ending.map((id) => cancel(id)),
+    ...(endingReviews ?? []).map((run) => stopReviewWork?.(run)),
+  ]);
   return assistantJson({ provider: "OpenAI", model: model || null, configured, enabled });
 };
 
@@ -252,6 +262,7 @@ export const createAssistantHost = (dependencies: Dependencies, config: Config) 
     turns,
     wake: dependencies.wakeConversation,
     cancel: dependencies.cancelConversation,
+    stopReviewWork: dependencies.stopReviewWork,
   };
   return {
     command: async (

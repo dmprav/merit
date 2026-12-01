@@ -415,3 +415,6 @@ export const aiReviewPrior = (
   current: ReviewBasis,
 ): "none" | AiReviewEntry["freshness"] =>
   latest ? reviewFreshness(compareReviewBasis(latest, current)) : "none";
+
+/** Only these identifiers travel in the Temporal input. */
+export type AiReviewRunWork = { organizationId: string; runId: string };

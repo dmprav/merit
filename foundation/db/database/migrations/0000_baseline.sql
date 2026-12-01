@@ -620,6 +620,29 @@ CREATE TABLE "ai_review_sections" (
 	CONSTRAINT "ai_review_sections_title_length_check" CHECK (length("ai_review_sections"."criterion_title") <= 200)
 );
 --> statement-breakpoint
+CREATE TABLE "ai_review_runs" (
+	"organization_id" text NOT NULL,
+	"run_id" uuid NOT NULL,
+	"case_id" text NOT NULL,
+	"round_id" text NOT NULL,
+	"application_version" integer NOT NULL,
+	"criteria_version" integer NOT NULL,
+	"user_id" text NOT NULL,
+	"provenance_interface" text NOT NULL,
+	"provenance_client_id" text,
+	"provider" text NOT NULL,
+	"model" text NOT NULL,
+	"state" text NOT NULL,
+	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "ai_review_runs_organization_id_run_id_pk" PRIMARY KEY("organization_id","run_id"),
+	CONSTRAINT "ai_review_runs_application_version_check" CHECK ("ai_review_runs"."application_version" > 0),
+	CONSTRAINT "ai_review_runs_criteria_version_check" CHECK ("ai_review_runs"."criteria_version" > 0),
+	CONSTRAINT "ai_review_runs_provider_check" CHECK (length(btrim("ai_review_runs"."provider")) > 0),
+	CONSTRAINT "ai_review_runs_model_check" CHECK (length(btrim("ai_review_runs"."model")) > 0),
+	CONSTRAINT "ai_review_runs_state_check" CHECK ("ai_review_runs"."state" IN ('queued', 'running', 'saved', 'failed', 'cancelled', 'unconfirmed')),
+	CONSTRAINT "ai_review_runs_provenance_check" CHECK ((("ai_review_runs"."provenance_interface" IS NULL AND "ai_review_runs"."provenance_client_id" IS NULL) OR ((("ai_review_runs"."provenance_interface" = 'web' AND "ai_review_runs"."provenance_client_id" IS NULL) OR ("ai_review_runs"."provenance_interface" = 'mcp' AND "ai_review_runs"."provenance_client_id" ~ '[^\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')))) IS TRUE)
+);
+--> statement-breakpoint
 CREATE TABLE "ai_reviews" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"organization_id" text NOT NULL,
@@ -1047,6 +1070,10 @@ ALTER TABLE "ai_review_citations" ADD CONSTRAINT "ai_review_citations_item_fk" F
 ALTER TABLE "ai_review_items" ADD CONSTRAINT "ai_review_items_section_fk" FOREIGN KEY ("organization_id","ai_review_id","section_ordinal") REFERENCES "public"."ai_review_sections"("organization_id","ai_review_id","ordinal") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_questions" ADD CONSTRAINT "ai_review_questions_review_fk" FOREIGN KEY ("organization_id","ai_review_id") REFERENCES "public"."ai_reviews"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_review_sections" ADD CONSTRAINT "ai_review_sections_review_fk" FOREIGN KEY ("organization_id","ai_review_id") REFERENCES "public"."ai_reviews"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_runs" ADD CONSTRAINT "ai_review_runs_case_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_runs" ADD CONSTRAINT "ai_review_runs_round_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_runs" ADD CONSTRAINT "ai_review_runs_material_fk" FOREIGN KEY ("case_id","application_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_runs" ADD CONSTRAINT "ai_review_runs_criteria_fk" FOREIGN KEY ("round_id","criteria_version") REFERENCES "public"."criteria_versions"("round_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_case_id_application_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","application_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -1055,6 +1082,13 @@ CREATE INDEX "assistant_conversations_owner_idx" ON "assistant_conversations" US
 CREATE INDEX "assistant_conversations_user_idx" ON "assistant_conversations" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "assistant_conversations_running_idx" ON "assistant_conversations" USING btree ("id") WHERE "assistant_conversations"."status" = 'running';
 CREATE INDEX "ai_review_citations_claim_idx" ON "ai_review_citations" USING btree ("organization_id","ai_review_id","section_ordinal","kind","item_ordinal");
+CREATE INDEX "ai_review_runs_case_idx" ON "ai_review_runs" USING btree ("organization_id","case_id","recorded_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "ai_review_runs_round_idx" ON "ai_review_runs" USING btree ("organization_id","round_id");--> statement-breakpoint
+CREATE INDEX "ai_review_runs_material_idx" ON "ai_review_runs" USING btree ("case_id","application_version");--> statement-breakpoint
+CREATE INDEX "ai_review_runs_criteria_idx" ON "ai_review_runs" USING btree ("round_id","criteria_version");--> statement-breakpoint
+CREATE INDEX "ai_review_runs_active_idx" ON "ai_review_runs" USING btree ("organization_id","run_id") WHERE "ai_review_runs"."state" in ('queued','running');--> statement-breakpoint
+CREATE INDEX "ai_review_runs_active_actor_idx" ON "ai_review_runs" USING btree ("user_id") WHERE "ai_review_runs"."state" in ('queued','running');
+--> statement-breakpoint
 CREATE INDEX "ai_reviews_case_idx" ON "ai_reviews" USING btree ("organization_id","case_id","recorded_at" DESC NULLS LAST);
 CREATE INDEX "ai_reviews_round_idx" ON "ai_reviews" USING btree ("organization_id","round_id");
 CREATE INDEX "ai_reviews_application_idx" ON "ai_reviews" USING btree ("case_id","application_version");
@@ -1089,7 +1123,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   JOIN public.memberships m ON m.id = c.membership_id AND m.user_id = c.user_id AND m.organization_id = c.organization_id
   JOIN public.app_users u ON u.id = c.user_id
   WHERE (c.status = 'running' OR (c.status = 'stopped' AND jsonb_path_exists(c.state,
-      '$.groups[*].actions[*] ? (@.status == "stopped" && exists(@.executing))')))
+      '$.groups[*].actions[*] ? (@.status == "reviewing" || (@.status == "stopped" && exists(@.delivery) && exists(@.deliveryAttempt)))')))
     AND c.id > after_id AND u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
   ORDER BY c.id LIMIT greatest(0, least(batch_size, 100))
 $$;
@@ -1222,22 +1256,107 @@ REVOKE ALL ON FUNCTION merit_retry_reviewer_message(uuid) FROM PUBLIC;
 --> statement-breakpoint
 CREATE INDEX "reviewer_messages_pending" ON "reviewer_messages" USING btree ("id") WHERE "reviewer_messages"."status" = 'pending';
 --> statement-breakpoint
--- Withdrawing consent ends every member's running chats in the workspace, and a member's chats
--- are private to them. An administrator of the scoped workspace learns only the IDs of its running
--- chats, so Merit can cancel their work; nothing is returned to anyone else or for another
--- workspace. Call it before the consent is deleted, in the administrator's own transaction.
+-- Stop one running turn the way a person's Stop does. Pending and approved actions end, a
+-- committed delivery keeps its ticket, and an accepted review keeps its identity so the
+-- conversation owner can read its durable outcome. The conversation state is otherwise opaque; missing groups are left
+-- alone. Only the consent function below calls this.
+CREATE FUNCTION public.merit_stop_assistant_turn(state jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  result jsonb := state - 'modelAttempt';
+  groups jsonb := result -> 'groups';
+  rebuilt_groups jsonb := '[]'::jsonb;
+  group_item jsonb;
+  actions jsonb;
+  rebuilt_actions jsonb;
+  action jsonb;
+  group_index integer;
+  action_index integer;
+BEGIN
+  result := jsonb_set(result, '{deferred}', '[]'::jsonb, true);
+  IF jsonb_typeof(groups) IS DISTINCT FROM 'array' THEN
+    RETURN result;
+  END IF;
+  FOR group_index IN 0 .. jsonb_array_length(groups) - 1 LOOP
+    group_item := groups -> group_index;
+    actions := group_item -> 'actions';
+    IF jsonb_typeof(group_item) IS DISTINCT FROM 'object'
+       OR jsonb_typeof(actions) IS DISTINCT FROM 'array' THEN
+      rebuilt_groups := rebuilt_groups || jsonb_build_array(group_item);
+      CONTINUE;
+    END IF;
+    rebuilt_actions := '[]'::jsonb;
+    FOR action_index IN 0 .. jsonb_array_length(actions) - 1 LOOP
+      action := actions -> action_index;
+      IF jsonb_typeof(action) = 'object'
+         AND action ->> 'status' = 'delivering'
+         AND jsonb_typeof(action -> 'delivery') = 'object' THEN
+        IF jsonb_typeof(action -> 'deliveryAttempt') IS DISTINCT FROM 'object' THEN
+          action := jsonb_set(
+            action,
+            '{deliveryAttempt}',
+            jsonb_build_object('id', gen_random_uuid()::text),
+            true);
+        END IF;
+        action := jsonb_set(
+          action,
+          '{result}',
+          CASE
+            WHEN jsonb_typeof(action -> 'result') = 'object' THEN action -> 'result'
+            ELSE '{}'::jsonb
+          END || jsonb_build_object('delivery', 'unconfirmed'),
+          true);
+      END IF;
+      IF jsonb_typeof(action) = 'object'
+         AND action ->> 'status' IN ('approved', 'waiting', 'delivering') THEN
+        action := jsonb_set(action, '{status}', '"stopped"'::jsonb);
+      END IF;
+      rebuilt_actions := rebuilt_actions || jsonb_build_array(action);
+    END LOOP;
+    group_item := jsonb_set(group_item, '{actions}', rebuilt_actions);
+    rebuilt_groups := rebuilt_groups || jsonb_build_array(group_item);
+  END LOOP;
+  RETURN jsonb_set(result, '{groups}', rebuilt_groups);
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.merit_stop_assistant_turn(jsonb) FROM PUBLIC;
+--> statement-breakpoint
+-- The consent function runs as its owner and is the only caller. The runtime role never is.
+GRANT EXECUTE ON FUNCTION public.merit_stop_assistant_turn(jsonb) TO CURRENT_USER;
+--> statement-breakpoint
+-- Withdrawing consent stops every member's running chat in the workspace before the consent row
+-- is deleted, and returns only those ids so Merit can cancel their work. A member's chat is
+-- private; nothing is returned or changed for anyone who is not an administrator of this
+-- workspace, or for another workspace. Call it in the administrator's own transaction.
 CREATE FUNCTION merit_workspace_running_assistant_conversations() RETURNS SETOF text
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT c.id FROM public.assistant_conversations c
-  WHERE c.status = 'running'
-    AND (public.merit_scope()->>'kind') = 'workspace'
-    AND c.organization_id IN (SELECT public.merit_workspace_ids())
-    AND EXISTS (
-      SELECT 1 FROM public.memberships m
-      WHERE m.organization_id = c.organization_id
-        AND m.user_id = public.merit_scope()->>'userId'
-        AND m.administration IN ('administrator', 'owner'))
-  ORDER BY c.id
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  conversation_id text;
+BEGIN
+  FOR conversation_id IN
+    SELECT c.id FROM public.assistant_conversations c
+    WHERE c.status = 'running'
+      AND (public.merit_scope()->>'kind') = 'workspace'
+      AND c.organization_id IN (SELECT public.merit_workspace_ids())
+      AND EXISTS (
+        SELECT 1 FROM public.memberships m
+        WHERE m.organization_id = c.organization_id
+          AND m.user_id = public.merit_scope()->>'userId'
+          AND m.administration IN ('administrator', 'owner'))
+    ORDER BY c.id
+    FOR UPDATE OF c
+  LOOP
+    UPDATE public.assistant_conversations
+      SET status = 'stopped',
+          revision = revision + 1,
+          updated_at = clock_timestamp(),
+          state = public.merit_stop_assistant_turn(state)
+      WHERE id = conversation_id;
+    RETURN NEXT conversation_id;
+  END LOOP;
+  RETURN;
+END
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION merit_workspace_running_assistant_conversations() FROM PUBLIC;
@@ -1332,6 +1451,75 @@ CREATE TRIGGER ai_review_sections_immutable BEFORE INSERT OR UPDATE OR DELETE ON
 CREATE TRIGGER ai_review_items_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_items FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
 CREATE TRIGGER ai_review_citations_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_citations FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
 CREATE TRIGGER ai_review_questions_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_questions FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
+--> statement-breakpoint
+ALTER TABLE ai_review_runs ENABLE ROW LEVEL SECURITY;
+CREATE POLICY manager_run ON ai_review_runs USING (
+  (SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids())
+  AND organization_id IN (SELECT m.organization_id FROM memberships m
+    WHERE m.user_id = (SELECT merit_scope()->>'userId') AND m.role = 'program_manager')
+);
+--> statement-breakpoint
+-- Worker discovery carries identifiers only. Reading the pinned material requires a new
+-- transaction under the original manager's current workspace access.
+CREATE FUNCTION merit_pending_ai_review_runs(after_org text, after_run uuid, batch_size int)
+RETURNS TABLE ("organizationId" text, "runId" uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT organization_id, run_id FROM public.ai_review_runs
+  WHERE state IN ('queued','running') AND (after_org IS NULL OR (organization_id,run_id) > (after_org,after_run))
+  ORDER BY organization_id,run_id LIMIT greatest(0,least(batch_size,100))
+$$;
+REVOKE ALL ON FUNCTION merit_pending_ai_review_runs(text,uuid,int) FROM PUBLIC;
+--> statement-breakpoint
+CREATE FUNCTION merit_ai_review_run_address(org text, run uuid)
+RETURNS TABLE ("userId" text, "workspaceSlug" text, "publicId" text)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT r.user_id, o.slug, r.case_id FROM public.ai_review_runs r
+  JOIN public.organizations o ON o.id=r.organization_id
+  WHERE r.organization_id=org AND r.run_id=run AND r.state IN ('queued','running')
+$$;
+REVOKE ALL ON FUNCTION merit_ai_review_run_address(text,uuid) FROM PUBLIC;
+--> statement-breakpoint
+CREATE FUNCTION merit_workspace_active_ai_review_runs()
+RETURNS TABLE ("organizationId" text, "runId" uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT r.organization_id, r.run_id FROM public.ai_review_runs r
+  WHERE r.state IN ('queued','running') AND public.merit_scope()->>'kind'='workspace'
+    AND r.organization_id IN (SELECT public.merit_workspace_ids())
+    AND EXISTS (SELECT 1 FROM public.memberships m WHERE m.organization_id=r.organization_id
+      AND m.user_id=public.merit_scope()->>'userId' AND m.administration IN ('administrator','owner'))
+$$;
+REVOKE ALL ON FUNCTION merit_workspace_active_ai_review_runs() FROM PUBLIC;
+--> statement-breakpoint
+CREATE FUNCTION merit_cancel_unconsented_ai_review_runs() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  UPDATE public.ai_review_runs SET state='cancelled'
+  WHERE organization_id=OLD.organization_id AND state IN ('queued','running');
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION merit_cancel_unconsented_ai_review_runs() FROM PUBLIC;
+CREATE TRIGGER ai_review_consent_revoked AFTER DELETE ON assistant_consents
+FOR EACH ROW EXECUTE FUNCTION merit_cancel_unconsented_ai_review_runs();
+--> statement-breakpoint
+-- Losing authority must settle the run even if the former manager can no longer open it.
+CREATE FUNCTION merit_cancel_unauthorized_ai_review_runs() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'memberships' THEN
+    IF TG_OP='DELETE' OR NEW.role <> 'program_manager' OR OLD.user_id IS DISTINCT FROM NEW.user_id THEN
+      UPDATE public.ai_review_runs SET state='cancelled' WHERE organization_id=OLD.organization_id
+        AND user_id=OLD.user_id AND state IN ('queued','running');
+    END IF;
+  ELSIF NOT NEW.active THEN
+    UPDATE public.ai_review_runs SET state='cancelled' WHERE user_id=OLD.id AND state IN ('queued','running');
+  END IF;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION merit_cancel_unauthorized_ai_review_runs() FROM PUBLIC;
+CREATE TRIGGER ai_review_membership_revoked AFTER UPDATE OF role,user_id OR DELETE ON memberships
+FOR EACH ROW EXECUTE FUNCTION merit_cancel_unauthorized_ai_review_runs();
+CREATE TRIGGER ai_review_user_disabled AFTER UPDATE OF active ON app_users
+FOR EACH ROW EXECUTE FUNCTION merit_cancel_unauthorized_ai_review_runs();
 --> statement-breakpoint
 -- AI reviews belong to program-manager work in one workspace (the work_on_grants policy). Neither
 -- discovery nor an assignment scope reaches them, and a reviewer member's connection can never read one.

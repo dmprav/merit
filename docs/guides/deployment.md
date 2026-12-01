@@ -25,8 +25,9 @@ It samples container memory while both slots are running, continuously requests
 the rendered home page, rejects an unhealthy candidate,
 holds a 32 MiB response open across the switch, and checks that an old client
 asset still loads. An invitation saved before dispatch must arrive once and its
-link must work. Finally it rolls back and executes a workflow on the restored
-worker. The command removes its containers, test images, database, login,
+link must work. During rollback, a second download holds the old generation past
+the drain deadline. The restored release stays live through a failed redeploy
+and executes a workflow. The command removes its containers, test images, database, login,
 Schedule, and release state on exit.
 
 ## Run overlapping releases on one host
@@ -62,7 +63,15 @@ then reach those services while nginx stays on the release network.
 
 The [release command](../../tooling/deploy/release.py) starts the new web and
 worker, checks each container's readiness, and validates the nginx configuration
-before switching new requests. When the old nginx worker finishes its requests,
+before switching new requests. Retiring nginx workers use the `MERIT_DEPLOY_DRAIN_SECONDS`
+from their own generation (30 seconds by default), then close remaining connections.
+A disconnected assistant watch can reopen and read the latest committed snapshot.
+The driver waits for the current deployment's `MERIT_DEPLOY_DRAIN_SECONDS` plus 15 seconds.
+If previous workers still remain at that deadline and the candidate is healthy, the
+driver records the verified candidate as the confirmed route, exits with an error,
+and retains both slots. The next invocation keeps that release serving while
+it drains the old workers before reusing their slot.
+When the old nginx workers exit,
 the driver sends SIGTERM to the retired processes and waits for them to exit.
 The active release continues serving if candidate readiness fails. If the new
 route fails verification after the switch, the driver restores the last confirmed
@@ -333,9 +342,10 @@ application. Configure the deployed `/mcp/workspace` URL in Clerk using the
 [MCP authentication setup](mcp-operations.md#configure-workspace-authentication).
 
 To enable browser and server product analytics, set `VITE_POSTHOG_KEY` to the
-PostHog project token during the build. The ingest host defaults to the EU. Set
-`VITE_POSTHOG_HOST` for a US or custom endpoint. A blank key disables both
-adapters. Use the staging project token for a staging build.
+PostHog project token during the build. The image carries the same public project
+token and host into the worker for events from background jobs. The ingest host
+defaults to the EU. Set `VITE_POSTHOG_HOST` for a US or custom endpoint. A blank
+key disables both adapters. Use the staging project token for a staging build.
 
 After configuring a token, save a changed recommendation in a test workspace
 through the web, then save another change through MCP. In PostHog, look for two

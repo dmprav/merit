@@ -14,7 +14,8 @@ import {
   SCOUT_RUN_POLICY,
   type ScoutRunTarget,
 } from "./runs.ts";
-import { RECORDS_RUN_ID } from "./state-marker.ts";
+import { readSkippedLines, readStateLinks, winningChain } from "./state-comments.ts";
+import { RECORDS_RUN_ID, SCOUT_STATE_ISSUE_NUMBER } from "./state-marker.ts";
 import { readScoutState, updateScoutState } from "./state-store.ts";
 import { nextRunCursor, type RunCursor, startedRunCursor } from "./state.ts";
 import { collectStructuralTelemetry } from "./telemetry.ts";
@@ -80,6 +81,12 @@ const telemetryPlan = (target: ScoutRunTarget) =>
       }
     : null;
 
+/** How many of the winning chain's latest state comments `context` reads skipped findings from. */
+const SKIPPED_FINDING_LINKS = 20;
+
+const recentSkippedFindings = (comments: Parameters<typeof readStateLinks>[0]): string[] =>
+  readSkippedLines(comments, winningChain(readStateLinks(comments)).slice(-SKIPPED_FINDING_LINKS));
+
 /** Reads what the run inspects: history since its cursor, its telemetry, and the issues it must not repeat. */
 const scanForRun = (
   ports: ScoutPorts,
@@ -113,6 +120,9 @@ const scanForRun = (
         : null,
     openIssues: openIssues.map(summarizeOpenIssue),
     wontfixIssues: wontfixIssues.map(summarizeWontfixIssue),
+    skippedFindings: recentSkippedFindings(
+      ports.stateComments.listIssueComments(SCOUT_STATE_ISSUE_NUMBER),
+    ),
   };
 };
 
@@ -150,6 +160,8 @@ export type AdvanceOptions = {
   /** The claim id `start` printed for the session's run. */
   claim: string;
   prNumber?: number;
+  /** One line per evidenced finding judged minor, recorded in the state comment instead of filed. */
+  skipped?: readonly string[];
 };
 
 const supersededError = (runId: string, stored: string | undefined): Error =>
@@ -169,7 +181,7 @@ const supersededError = (runId: string, stored: string | undefined): Error =>
  */
 export const advanceRun = (
   ports: Pick<ScoutPorts, "git" | "issues" | "stateComments" | "now" | "pause" | "warn">,
-  { runId, commitSha, claim, prNumber }: AdvanceOptions,
+  { runId, commitSha, claim, prNumber, skipped }: AdvanceOptions,
 ): { status: "advanced"; run: string; cursor: RunCursor } => {
   const target = resolveRunTarget(runId);
   if (prNumber !== undefined && runId !== RECORDS_RUN_ID) {
@@ -181,6 +193,7 @@ export const advanceRun = (
   const runAt = ports.now();
   const cursor = updateScoutState(ports, {
     verb: "advance",
+    ...(skipped ? { skipped } : {}),
     compute: (state) => {
       const previous = state[runId];
       if (previous?.claim !== claim) {

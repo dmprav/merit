@@ -312,9 +312,6 @@ export const aiReviewPreview = (ctx: PreviewContext, preview: AssistantPreview) 
   if (!provider) {
     throw new PreviewProblem("provider_unconfigured");
   }
-  if (!ctx.stored || typeof preview.input.runId !== "string") {
-    preview.input.runId = crypto.randomUUID();
-  }
   preview.effects.push(
     `Sends this application's current material and the round's criteria to ${provider.provider} (${provider.model}).`,
     "Saves a new AI review.",

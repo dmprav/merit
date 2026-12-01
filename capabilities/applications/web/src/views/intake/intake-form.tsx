@@ -4,32 +4,29 @@ import { z } from "zod";
 
 import {
   canEditIntakeContent,
+  isWithdrawn,
   intakeContentSchema,
   intakeDetailsSchema,
   intakeLimits,
 } from "@merit/applications/domain";
-import { ContactLabel, ContactPicker } from "@merit/contacts-web/contacts";
+import { ContactPicker } from "@merit/contacts-web/contacts";
 import {
-  ConflictBanner,
   Form,
   FormActions,
   FormMoneyField,
   FormTextField,
   RetainedDraftNotice,
-  SavedValue,
   useForm,
   useTranslatedSchema,
 } from "@merit/forms";
-import { useFormat } from "@merit/i18n/format";
-import { parseMoney } from "@merit/money";
 import { ActionMenu } from "@merit/ui/action-menu";
 import { Button } from "@merit/ui/button";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { EditorLoading, EditorClose } from "@merit/ui/editor-loading";
 import { Icon } from "@merit/ui/icon";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
 import { TextField } from "@merit/ui/text-field";
+import { useToastWhile } from "@merit/ui/toast";
 
 import type {
   IntakeDraft,
@@ -41,7 +38,6 @@ import type { ApplicationIntakeController } from "../../controllers/intake/use-a
 import { ApplicationDetails } from "./application-details";
 import styles from "./intake-form.module.css";
 import { intakeError } from "./messages";
-import { SubmissionAnswers } from "./submission-answers";
 import { SubmittedPdfField } from "./submitted-pdf-field";
 
 type EditorProps = { editor: ApplicationIntakeController["editor"]; onClose: () => void };
@@ -75,7 +71,7 @@ const useEditorForm = <S extends IntakeSection>(
     }),
     onChange: (value) => editor.updateDraft(buildDraft(value)),
     onSubmit: async (value) => {
-      const error = await editor.saveDraft(buildDraft(value));
+      const error = await editor.saveDraft(buildDraft(value), editor.conflictRevision);
       if (!error) {
         onClose();
       }
@@ -138,39 +134,18 @@ const RetainedIntakeNotice = ({
   }
   return (
     <RetainedDraftNotice
-      title={t("intake.retainedTitle")}
-      message={t("intake.revisionUnavailable")}
+      title={t(
+        isWithdrawn(editor.application) ? "intake.withdrawnDraftTitle" : "intake.retainedTitle",
+      )}
+      message={t(
+        isWithdrawn(editor.application) ? "intake.withdrawnDraft" : "intake.revisionUnavailable",
+      )}
       textToCopy={retainedDraftText(editor.draft, editor.reason, t("contacts:noContact"))}
       isDisabled={editor.pending}
       onDiscard={() => {
         editor.discard();
         onClose();
       }}
-    />
-  );
-};
-
-const IntakeConflictNotice = ({ editor }: { editor: EditorProps["editor"] }) => {
-  const { t } = useTranslation("applicationIntake");
-  // Details show each saved value beside its field; other sections compare in a panel.
-  const fieldsShowSaved = editor.section === "metadata";
-  return (
-    <ConflictBanner
-      title={t("intake.conflictTitle")}
-      message={t(fieldsShowSaved ? "intake.conflictFields" : "intake.conflict")}
-      keepMine={{ label: t("intake.keepChanges"), onPress: editor.keepMyChanges }}
-      useSaved={{ label: t("intake.useLatest"), onPress: editor.useLatestSavedValues }}
-      isDisabled={editor.pending}
-      latest={
-        fieldsShowSaved
-          ? undefined
-          : {
-              toggleLabel: t("intake.viewLatest"),
-              hideLabel: t("intake.hideLatest"),
-              heading: t("intake.latest"),
-              children: <LatestValues editor={editor} />,
-            }
-      }
     />
   );
 };
@@ -198,6 +173,49 @@ const useConflictDismiss = (conflict: boolean, pending: boolean, onClose: () => 
   return frameRef;
 };
 
+const intakeFormAction = (
+  editor: EditorProps["editor"],
+  save: ComponentProps<typeof Form>["submission"]["submit"],
+  isRevision: boolean,
+) => {
+  if (editor.needsRefresh) {
+    return {
+      label: "intake.refresh",
+      warning: "intake.refreshReadError",
+      identity: "read",
+      submit: editor.refresh,
+    } as const;
+  }
+  if (editor.conflictRevision !== undefined) {
+    return {
+      label: "intake.replace",
+      warning: "intake.conflict",
+      identity: editor.conflictRevision,
+      submit: save,
+    } as const;
+  }
+  return {
+    label: isRevision ? "intake.saveWorkingRevision" : "intake.save",
+    submit: save,
+  } as const;
+};
+
+const useIntakeFormFeedback = (
+  editor: EditorProps["editor"],
+  action: ReturnType<typeof intakeFormAction>,
+) => {
+  const { t } = useTranslation("applicationIntake");
+  const unavailable =
+    isWithdrawn(editor.application) ||
+    (editor.section !== "details" &&
+      !canEditIntakeContent(editor.application, editor.workingRevision));
+  useToastWhile(
+    !unavailable && action.warning ? { tone: "warning", message: t(action.warning) } : null,
+    action.identity,
+  );
+  return Boolean(editor.draft && editor.section && unavailable);
+};
+
 const EditorFrame = ({
   editor,
   onClose,
@@ -210,24 +228,28 @@ const EditorFrame = ({
   disabled?: boolean;
 }) => {
   const { t } = useTranslation("applicationIntake");
-  const { section, conflict, draft } = editor;
+  const { section, conflictRevision } = editor;
+  const conflict = conflictRevision !== undefined;
   const isRevision = Boolean(editor.workingRevision) && section !== "details";
   const frameRef = useConflictDismiss(conflict, editor.pending, onClose);
 
-  if (
-    draft &&
-    section &&
-    section !== "details" &&
-    !canEditIntakeContent(editor.application, editor.workingRevision)
-  ) {
+  const action = intakeFormAction(editor, submission.submit, isRevision);
+  const retained = useIntakeFormFeedback(editor, action);
+  if (retained) {
     return <RetainedIntakeNotice editor={editor} onClose={onClose} />;
   }
 
+  const revisionHint =
+    section === "metadata" ? "intake.workingDetailsHint" : "intake.workingDraftHint";
   return (
     <div ref={frameRef}>
       <Form
         label={t(sectionLabels[section ?? "details"])}
-        submission={disabled ? { ...submission, submit: async () => {} } : submission}
+        submission={{
+          ...submission,
+          error: submission.error === t("intake.conflict") ? null : submission.error,
+          submit: disabled ? async () => {} : action.submit,
+        }}
         scrollFields={false}
         submitOnModEnter
         stickyActions={section === "content"}
@@ -243,17 +265,16 @@ const EditorFrame = ({
             }}
             onCancel={onClose}
             cancelLabel={t("preparation.close")}
-            submitLabel={t(isRevision ? "intake.saveWorkingRevision" : "intake.save")}
+            submitLabel={t(action.label)}
             submittingLabel={t("editor.saving")}
-            isSubmitDisabled={conflict || disabled || editor.pending}
+            isSubmitDisabled={disabled || editor.pending}
           />
         }
       >
         <div className={styles.fields} data-submission={section === "content" || undefined}>
-          {conflict && <IntakeConflictNotice editor={editor} />}
           {isRevision && (
             <Text as="p" variant="caption">
-              {t(section === "metadata" ? "intake.workingDetailsHint" : "intake.workingDraftHint")}
+              {t(revisionHint)}
             </Text>
           )}
           {children}
@@ -266,64 +287,16 @@ const EditorFrame = ({
 
 const RevisionReasonField = ({ editor }: Pick<EditorProps, "editor">) => {
   const { t } = useTranslation("applicationIntake");
-  const showSavedReason =
-    editor.conflict &&
-    editor.section === "metadata" &&
-    editor.reason.trim() !== editor.latest.reason.trim();
   return (
-    <>
-      <TextField
-        name="reason"
-        value={editor.reason}
-        onChange={editor.changeReason}
-        label={t("intake.reason")}
-        multiline
-        rows={3}
-        maxLength={intakeLimits.reasonLength}
-      />
-      {showSavedReason && (
-        <SavedValue label={t("intake.savedValue")}>
-          {editor.latest.reason || t("intake.notKnown")}
-        </SavedValue>
-      )}
-    </>
-  );
-};
-
-const LatestValues = ({ editor }: Pick<EditorProps, "editor">) => {
-  const { t } = useTranslation(["applicationIntake", "contacts"]);
-  const { section, latest } = editor;
-  if (!section) {
-    return null;
-  }
-  const { content } = latest;
-
-  return (
-    <div className={styles.latestPreview}>
-      <DescriptionList>
-        {section === "title" && (
-          <DescriptionListItem label={t("intake.projectTitle")}>
-            {content.title}
-          </DescriptionListItem>
-        )}
-        {section === "details" && (
-          <DescriptionListItem label={t("intake.staffSummary")}>
-            {latest.summary}
-          </DescriptionListItem>
-        )}
-        {section !== "details" && editor.workingRevision && (
-          <DescriptionListItem label={t("intake.reason")}>{latest.reason}</DescriptionListItem>
-        )}
-      </DescriptionList>
-      {section === "content" && (
-        <>
-          <SubmissionAnswers answers={content.answers} />
-          {content.pdfs?.map((pdf) => (
-            <span key={pdf.id}>{pdf.filename}</span>
-          ))}
-        </>
-      )}
-    </div>
+    <TextField
+      name="reason"
+      value={editor.reason}
+      onChange={editor.changeReason}
+      label={t("intake.reason")}
+      multiline
+      rows={3}
+      maxLength={intakeLimits.reasonLength}
+    />
   );
 };
 
@@ -373,7 +346,7 @@ const MetadataForm = (props: SectionProps<"metadata">) => {
         application={application}
         fields={{
           applicant: (
-            <DetailField editor={props.editor} field="applicant">
+            <div className={styles.detailField}>
               <form.Field name="applicant">
                 {(field) => (
                   <FormTextField
@@ -385,10 +358,10 @@ const MetadataForm = (props: SectionProps<"metadata">) => {
                   />
                 )}
               </form.Field>
-            </DetailField>
+            </div>
           ),
           contact: (
-            <DetailField editor={props.editor} field="contactId">
+            <div className={styles.detailField}>
               <form.Field name="contactId">
                 {(field) => (
                   <ContactPicker
@@ -406,10 +379,10 @@ const MetadataForm = (props: SectionProps<"metadata">) => {
                   />
                 )}
               </form.Field>
-            </DetailField>
+            </div>
           ),
           projectPeriod: (
-            <DetailField editor={props.editor} field="projectPeriod">
+            <div className={styles.detailField}>
               <form.Field name="projectPeriod">
                 {(field) => (
                   <FormTextField
@@ -425,10 +398,10 @@ const MetadataForm = (props: SectionProps<"metadata">) => {
                   />
                 )}
               </form.Field>
-            </DetailField>
+            </div>
           ),
           requested: (
-            <DetailField editor={props.editor} field="requested">
+            <div className={styles.detailField}>
               <form.Field name="requested">
                 {(field) => (
                   <FormMoneyField
@@ -445,84 +418,11 @@ const MetadataForm = (props: SectionProps<"metadata">) => {
                   />
                 )}
               </form.Field>
-            </DetailField>
+            </div>
           ),
         }}
       />
     </EditorFrame>
-  );
-};
-
-type MetadataField = "applicant" | "contactId" | "projectPeriod" | "requested";
-
-/** A detail's control, followed in a conflict by its latest saved value when they differ. */
-const DetailField = ({
-  editor,
-  field,
-  children,
-}: {
-  editor: EditorProps["editor"];
-  field: MetadataField;
-  children: ReactNode;
-}) => (
-  <div className={styles.detailField}>
-    {children}
-    <MetadataSavedValue editor={editor} field={field} />
-  </div>
-);
-
-/** In a conflict, a detail whose draft differs from the latest saved version shows that value. */
-const MetadataSavedValue = ({
-  editor,
-  field,
-}: {
-  editor: EditorProps["editor"];
-  field: MetadataField;
-}) => {
-  const { t } = useTranslation("applicationIntake");
-  const { money } = useFormat();
-  const draft = editor.draft;
-  if (!editor.conflict || draft?.section !== "metadata") {
-    return null;
-  }
-  if (field === "contactId") {
-    const draftId =
-      draft.value.contactId === undefined ? editor.application.contactId : draft.value.contactId;
-    return <SavedContactValue editor={editor} draftId={draftId ?? null} />;
-  }
-  const saved = editor.latest.content[field] ?? "";
-  if ((draft.value[field] ?? "").trim() === saved.trim()) {
-    return null;
-  }
-  const amount = field === "requested" ? parseMoney(saved) : null;
-  return (
-    <SavedValue label={t("intake.savedValue")}>
-      {amount?.ok ? money(amount.value) : saved || t("intake.notKnown")}
-    </SavedValue>
-  );
-};
-
-const SavedContactValue = ({
-  editor,
-  draftId,
-}: Pick<EditorProps, "editor"> & { draftId: string | null }) => {
-  const { t } = useTranslation(["applicationIntake", "contacts"]);
-  const savedId = editor.latest.contactId;
-  if (draftId === (savedId ?? null)) {
-    return null;
-  }
-  return (
-    <SavedValue label={t("intake.savedValue")}>
-      {savedId ? (
-        <ContactLabel
-          workspaceSlug={editor.workspaceSlug}
-          contactId={savedId}
-          fallback={t("intake.contactNotAvailable")}
-        />
-      ) : (
-        t("contacts:noContact")
-      )}
-    </SavedValue>
   );
 };
 

@@ -4,10 +4,7 @@ import type { DraftPersistence, DraftRecovery, DraftWrite, DraftWriteResult } fr
 import { sameDraftValue } from "./same-draft-value";
 import type { DraftSnapshot, DraftStatus, DraftValues } from "./types";
 
-type Lifecycle =
-  | { phase: "idle" | "restoring" }
-  | { phase: "ready"; pendingWrites: number }
-  | { phase: "cleared" };
+type Lifecycle = "idle" | "restoring" | "ready" | "cleared";
 
 type RecoveryState = {
   epoch?: string;
@@ -30,14 +27,18 @@ export class DraftStore<T> {
   private failedClears = new Map<string, DraftWrite>();
   // Preserve explicit field edits across retries, including a return to the starting value.
   private failedEdits = new Map<string, { previous: unknown; editedFields: Set<string> }>();
+  // Only an explicitly seeded value is known to be reproducible from the saved record.
+  private pristineSeeds = new Map<string, T>();
+  private failedRemovals = new Set<string>();
   private pending = Promise.resolve();
+  private pendingWrites = new Set<{ protectOnUnload: boolean }>();
   private listeners = new Set<() => void>();
   private keyRevisions = new Map<string, number>();
   private pendingResolutions = new Map<string, number>();
 
   constructor(persistence?: DraftPersistence<T>) {
     this.persistence = persistence;
-    this.lifecycle = persistence ? { phase: "idle" } : { phase: "ready", pendingWrites: 0 };
+    this.lifecycle = persistence ? "idle" : "ready";
     this.initial = {
       drafts: {},
       status: persistence ? "restoring" : "memory",
@@ -61,16 +62,16 @@ export class DraftStore<T> {
 
   private status(): DraftStatus {
     const { lifecycle, recovery } = this;
-    if (lifecycle.phase === "cleared") {
+    if (lifecycle === "cleared") {
       return "cleared";
     }
     if (!this.persistence) {
       return "memory";
     }
-    if (lifecycle.phase !== "ready") {
+    if (lifecycle !== "ready") {
       return "restoring";
     }
-    if (lifecycle.pendingWrites) {
+    if (this.pendingWrites.size) {
       return "saving";
     }
     if ([...recovery.failures.values()].includes("conflict")) {
@@ -79,6 +80,16 @@ export class DraftStore<T> {
     return !recovery.epoch || recovery.failures.size ? "unavailable" : "saved";
   }
 
+  private hasWriting(key: string, drafts = this.snapshot.drafts) {
+    return drafts[key] !== undefined && !sameDraftValue(drafts[key], this.pristineSeeds.get(key));
+  }
+
+  shouldWarnBeforeUnload = () =>
+    !this.isCleared() &&
+    (this.snapshot.storageUnavailable ||
+      this.failedRemovals.size > 0 ||
+      Array.from(this.pendingWrites).some((write) => write.protectOnUnload));
+
   private publish(drafts = this.snapshot.drafts) {
     const status = this.status();
     const conflicts = new Set(
@@ -86,13 +97,19 @@ export class DraftStore<T> {
         .filter(([, failure]) => failure === "conflict")
         .map(([key]) => key),
     );
+    // Returning to the opening value after a local or observed edit is a write of its own.
+    for (const [key, seed] of this.pristineSeeds) {
+      if (!sameDraftValue(drafts[key], seed)) {
+        this.pristineSeeds.delete(key);
+      }
+    }
     this.snapshot = {
       drafts,
       status,
       ready: status !== "restoring",
       storageUnavailable:
         status !== "cleared" &&
-        (this.recovery.failures.size > 0 || status === "unavailable" || status === "conflict"),
+        Array.from(this.recovery.failures.keys()).some((key) => this.hasWriting(key, drafts)),
       conflicts,
     };
     for (const listener of this.listeners) {
@@ -101,14 +118,14 @@ export class DraftStore<T> {
   }
 
   start = (precedingWrites: Promise<void> = Promise.resolve()) => {
-    if (this.lifecycle.phase === "idle") {
-      this.lifecycle = { phase: "restoring" };
+    if (this.lifecycle === "idle") {
+      this.lifecycle = "restoring";
       this.pending = this.restore(precedingWrites);
     }
   };
 
   private isCleared() {
-    return this.lifecycle.phase === "cleared";
+    return this.lifecycle === "cleared";
   }
 
   private async restore(precedingWrites: Promise<void>) {
@@ -133,20 +150,20 @@ export class DraftStore<T> {
       // An absent epoch keeps failed restoration unavailable without blocking in-memory editing.
     }
     if (!this.isCleared()) {
-      this.lifecycle = { phase: "ready", pendingWrites: 0 };
+      this.lifecycle = "ready";
       this.publish(drafts);
     }
   }
 
   observe = (latest: DraftRecovery<T> | undefined) => {
-    if (this.lifecycle.phase !== "ready" || !this.recovery.epoch) {
+    if (this.lifecycle !== "ready" || !this.recovery.epoch) {
       return;
     }
     if (!latest || latest.epoch !== this.recovery.epoch) {
       this.invalidate();
       return;
     }
-    if (this.lifecycle.pendingWrites) {
+    if (this.pendingWrites.size) {
       // The last queued write rereads storage to include updates received while input was pending.
       return;
     }
@@ -180,11 +197,11 @@ export class DraftStore<T> {
     this.publish(drafts);
   };
 
-  update = (change: (previous: DraftValues<T>) => DraftValues<T>, cleanClose = false) => {
+  update = (change: (previous: DraftValues<T>) => DraftValues<T>, pristine = false) => {
     if (this.isCleared()) {
       return;
     }
-    if (this.lifecycle.phase !== "ready") {
+    if (this.lifecycle !== "ready") {
       throw new Error("Wait for draft restoration before editing");
     }
     const previous = this.snapshot.drafts;
@@ -193,7 +210,7 @@ export class DraftStore<T> {
       this.publish(next);
       return;
     }
-    const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+    const keys = new Set([...Object.keys(previous), ...Object.keys(next), ...this.failedRemovals]);
 
     const isModified = (key: string) => !sameDraftValue(previous[key], next[key]);
 
@@ -206,10 +223,23 @@ export class DraftStore<T> {
         : this.recovery.failures.get(key) === "unavailable");
 
     const retried = [...keys].filter((key) => !isModified(key) && canRetryUnchanged(key));
+    if (pristine) {
+      for (const key of modified) {
+        const seed = next[key];
+        if (seed !== undefined) {
+          this.pristineSeeds.set(key, seed);
+        }
+      }
+    }
     const syncFields = this.persistence.readCurrent && this.recovery.epoch;
     const changes = [...modified, ...retried].map((key) =>
       syncFields && this.recovery.failures.get(key) !== "conflict"
-        ? { key, value: next[key], previous: previous[key], cleanClose }
+        ? {
+            key,
+            value: next[key],
+            previous: previous[key],
+            cleanClose: pristine && next[key] === undefined,
+          }
         : { key, value: next[key] },
     );
     if (!changes.length) {
@@ -218,8 +248,12 @@ export class DraftStore<T> {
     for (const { key } of changes) {
       this.keyRevisions.set(key, (this.keyRevisions.get(key) ?? 0) + 1);
     }
-    this.lifecycle.pendingWrites += 1;
-    this.pending = this.pending.then(() => this.persist(changes));
+    // A pending explicit deletion can otherwise leave a discarded or saved draft on disk.
+    const protectOnUnload = changes.some(({ key, value }) =>
+      value === undefined ? !pristine : this.hasWriting(key, next),
+    );
+    const removals = pristine ? [] : modified.filter((key) => next[key] === undefined);
+    void this.enqueue(protectOnUnload, () => this.persist(changes, removals));
     this.publish(next);
   };
 
@@ -244,6 +278,7 @@ export class DraftStore<T> {
     const { failures, incompatible, tokens } = this.recovery;
     for (const change of changes) {
       failures.delete(change.key);
+      this.failedRemovals.delete(change.key);
       this.failedEdits.delete(change.key);
       this.failedClears.delete(change.key);
       if (change.value === undefined) {
@@ -258,7 +293,7 @@ export class DraftStore<T> {
     }
   }
 
-  private async persist(changes: DraftWrite[]) {
+  private async persist(changes: DraftWrite[], removals: string[]) {
     if (this.isCleared() || !this.persistence) {
       return;
     }
@@ -283,10 +318,12 @@ export class DraftStore<T> {
       }
     } catch {
       if (!this.isCleared()) {
+        for (const key of removals) {
+          this.failedRemovals.add(key);
+        }
         this.retainFailedWrites(changes);
       }
     }
-    await this.finishWrite();
   }
 
   // A later write for the key must not land on the stored copy the person discarded, so
@@ -387,12 +424,27 @@ export class DraftStore<T> {
     }
   }
 
+  private enqueue(protectOnUnload: boolean, write: () => Promise<void>) {
+    const pending = { protectOnUnload };
+    this.pendingWrites.add(pending);
+    this.pending = this.pending.then(async () => {
+      try {
+        await write();
+      } finally {
+        this.pendingWrites.delete(pending);
+        await this.finishWrite();
+      }
+    });
+    return this.pending;
+  }
+
   private async finishWrite() {
-    if (this.lifecycle.phase !== "ready") {
+    if (this.lifecycle !== "ready") {
       return;
     }
-    this.lifecycle.pendingWrites -= 1;
-    if (!this.lifecycle.pendingWrites && this.persistence?.readCurrent) {
+    // The local write has settled even if reading peer changes takes longer.
+    this.publish();
+    if (!this.pendingWrites.size && this.persistence?.readCurrent) {
       try {
         const beforeRead = this.snapshot;
         const latest = await this.persistence.readCurrent();
@@ -404,18 +456,17 @@ export class DraftStore<T> {
         // Persistence handles write failures; a later observation can retry this refresh.
       }
     }
-    this.publish();
   }
 
   resolveConflict = (key: string, choice: "keep" | "use_stored"): Promise<void> => {
-    if (this.isCleared() || this.lifecycle.phase !== "ready" || !this.persistence) {
+    if (this.isCleared() || this.lifecycle !== "ready" || !this.persistence) {
       return Promise.resolve();
     }
     const revision = this.keyRevisions.get(key) ?? 0;
     this.pendingResolutions.set(key, (this.pendingResolutions.get(key) ?? 0) + 1);
-    this.lifecycle.pendingWrites += 1;
-    const resolution = this.pending.then(() => this.applyConflictResolution(key, choice, revision));
-    this.pending = resolution;
+    const resolution = this.enqueue(this.hasWriting(key), () =>
+      this.applyConflictResolution(key, choice, revision),
+    );
     this.publish();
     return resolution;
   };
@@ -444,6 +495,7 @@ export class DraftStore<T> {
         this.recovery.failures.set(key, "unavailable");
       } else {
         this.failedEdits.delete(key);
+        this.failedRemovals.delete(key);
         this.failedClears.delete(key);
         this.publish({ ...this.snapshot.drafts, [key]: latest.drafts[key] });
       }
@@ -489,11 +541,10 @@ export class DraftStore<T> {
         this.pendingResolutions.delete(key);
       }
     }
-    await this.finishWrite();
   }
 
   invalidate = () => {
-    this.lifecycle = { phase: "cleared" };
+    this.lifecycle = "cleared";
     this.publish({});
   };
 }

@@ -118,8 +118,8 @@ change, such as a fix in `app/.env.local`, and preview prints that it stopped. P
 force the worker to exit. Run the worker alone with `vp run @merit/app#worker`.
 
 Every worker started this way polls the `merit` task queue by default, and `merit-assistant-turns`
-for Merit AI turn activities, on the one Compose server. The turn queue limits the process to four
-concurrent turns, so model calls never take the slots that email delivery needs. A dev worker from another worktree can pick up your work, running its code against its
+for Merit AI turn and review execution activities, on the one Compose server. The queue runs up to
+four of those activities per worker process, reserving separate slots for email delivery. A dev worker from another worktree can pick up your work, running its code against its
 checkout. Stop other worktrees' workers while you work on workflows. A run that must not share work
 with a developer's worker, such as the workspace browser tests, sets `MERIT_TASK_QUEUE`,
 `MERIT_TURN_TASK_QUEUE`, and `MERIT_RECONCILE_SCHEDULE_ID` for both its web server and worker, and
@@ -372,8 +372,9 @@ the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
 triggers. Keep the search extensions and indexes, workspace row-security policies
 and helpers, the reviewer delivery, retry, and pending-message functions, the
-invitation outbox functions and cleanup trigger, and the assistant conversation
-functions and access triggers, all with their restricted privileges.
+invitation outbox functions and cleanup trigger, the assistant conversation
+functions and access triggers, and the AI review run discovery functions and
+cancellation triggers, all with their restricted privileges.
 Once deployed, keep applied migrations unchanged and add a migration for each change.
 `vp run @merit/db#db:check` checks migration metadata.
 
@@ -510,7 +511,8 @@ so work left out of a pull request becomes an issue, not a line in its
 description. Once the pull request is open, file each piece of follow-up work
 through [`proposal.ts`](../../tooling/agents/proposal.ts), following the
 [scout's evidence rules](../../.agents/tasks/scout.md#evidence-rules), with
-`"parent": { "type": "pr", "number": <pr> }` in place of `run`. Depth follows
+`"parent": { "type": "pr", "number": <pr> }` in place of `run`, and with `impact`
+and `impactClass` (drop a `minor` follow-up). Depth follows
 the issue the pull request closes. Run it with `--dry-run` first to check the
 rendered issue; only a real run checks for duplicates. A `duplicate` result
 names the open or rejected issue that already covers the work, which is never

@@ -161,6 +161,7 @@ it("keeps request and assessment conflicts distinct when loading current work al
   );
   await waitForWithTimers(() => expect(result.current.refreshError).toBe("read"));
   await act(() => result.current.cancelRequest(requestId));
+  expect(data.save).toHaveBeenCalledOnce();
   expect(result.current.error).toEqual({ status: "conflict" });
   expect(result.current.saved).toBe(0);
 });
@@ -293,7 +294,7 @@ it("flags a conflict for a null-requestId draft when a matching request is creat
   expect(result.current.conflict).toBe(true);
 });
 
-it("clears an edit draft on loadLatest when its target was authored directly by a reviewer", () => {
+it("retains an edit draft for copying when its target was authored directly by a reviewer", () => {
   const round = makeRound();
   const authoredAssessment = makeAssessment({
     id: crypto.randomUUID(),
@@ -319,6 +320,59 @@ it("clears an edit draft on loadLatest when its target was authored directly by 
   );
 
   expect(result.current.draft).toBeDefined();
-  act(() => result.current.loadLatest());
+  expect(result.current.missingTarget).toBe(true);
+});
+
+it("recovers a committed assessment creation after its response was lost", async () => {
+  const round = makeRound();
+  const draft = makeRecordDraft(round);
+  const current = makeApplication({
+    version: 2,
+    reviews: { revision: 1, requests: [], assessments: [] },
+  });
+  const data = {
+    draftKey: "application",
+    workspaceSlug: "alder",
+    save: vi.fn<ReviewData["save"]>().mockRejectedValueOnce(new Error("Response lost")),
+    refresh: vi.fn<ReviewData["refresh"]>(),
+  };
+  const { result, rerender } = renderHook(
+    (application: ReviewProps["application"]) => useReview({ application, round, data }),
+    {
+      initialProps: current,
+      wrapper: statefulWrapper(createQueryClient(), { application: draft }),
+    },
+  );
+  await act(async () =>
+    expect(await result.current.saveDraft(draft.values)).toEqual({ status: "unavailable" }),
+  );
+  const change = data.save.mock.calls[0]![0];
+  if (change.action !== "record") {
+    throw new Error("Expected the initial record command");
+  }
+  const assessment = makeAssessment({
+    id: change.id,
+    contactId: change.contactId,
+    versions: [{ content: change.content, criteria: [], recorder: null, note: "" }],
+  });
+  rerender(
+    makeApplication({
+      version: 2,
+      reviews: { revision: 2, requests: [], assessments: [assessment] },
+    }),
+  );
+  expect(result.current.draft?.mode).toBe("edit");
+  expect(result.current.draft?.values).toEqual(draft.values);
+  const values = { ...draft.values, reasoning: "Retained correction." };
+  act(() => result.current.updateValues(values));
+  data.save.mockResolvedValueOnce({ status: "ok", revision: reviewRevisionSchema.parse(3) });
+  await act(async () => expect(await result.current.saveDraft(values)).toBeNull());
+  expect(data.save.mock.calls[1]![0]).toEqual({
+    action: "edit",
+    id: change.id,
+    expectedAssessmentVersion: 1,
+    content: { ...change.content, reasoning: values.reasoning },
+    note: "",
+  });
   expect(result.current.draft).toBeUndefined();
 });

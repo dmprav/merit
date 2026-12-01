@@ -187,7 +187,7 @@ it("reloads a clean assignment after a failed read", async () => {
   expect(screen.getByText("Draft saved, private until you submit")).toBeVisible();
 });
 
-it("shows both drafts and holds submission until the reviewer chooses one", async () => {
+it("pauses autosave and keeps the local text editable until the reviewer chooses a draft", async () => {
   const page = reviewerPage();
   page.draft!.content.amount = "123.456";
   const { user } = renderReviewer(page, "conflict");
@@ -199,22 +199,20 @@ it("shows both drafts and holds submission until the reviewer chooses one", asyn
     " Keep my local interpretation.",
   );
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("Draft changed on another device");
+  expect(await screen.findByText("Autosave paused")).toBeVisible();
   expect(screen.getByRole("textbox", { name: "Proposed amount" })).toHaveValue("123.45");
   expect(screen.getByRole("textbox", { name: "Overall reasoning" })).toHaveValue(
     `${reviewerPage().draft!.content.reasoning} Keep my local interpretation.`,
   );
   expect(screen.getByRole("button", { name: "Submit assessment" })).toBeDisabled();
 
-  await user.click(screen.getByRole("button", { name: "View saved" }));
-  const saved = screen.getByRole("region", { name: "Saved on the other device" });
-  expect(within(saved).getByText(/^Saved on my other device:/)).toBeVisible();
-  expect(within(saved).getByText("123.456")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save my draft" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Use saved draft" })).toBeEnabled();
 });
 
 it.each([
-  ["Use the saved version", "The saved reasoning."],
-  ["Continue with my text", "My local reasoning."],
+  ["Use saved draft", "The saved reasoning."],
+  ["Save my draft", "My local reasoning."],
 ])("resolves a draft conflict with %s and enables submission", async (choice, expected) => {
   const saved = reviewerPage();
   saved.draft!.content.reasoning = "The saved reasoning.";
@@ -271,6 +269,78 @@ it("requires an explanation before reporting a conflict", async () => {
   expect(await screen.findByText(/This review is paused/)).toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+
+it("closes a recorded report even when its confirmation page needs another read", async () => {
+  const page = reviewerPage();
+  const data = reviewerTransport(page);
+  const read = vi.fn(data.read).mockResolvedValueOnce({ status: "unavailable" });
+  render(
+    <GrantmakingMessagesProvider>
+      <ReviewerScreen initial={page} data={{ ...data, read }} />
+    </GrantmakingMessagesProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Report a possible conflict" }));
+  const form = within(dialog("Report a possible conflict"));
+  await user.type(form.getByRole("textbox"), "I advised this applicant.");
+  await user.click(form.getByRole("button", { name: "Report conflict" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Saved, but the latest reviewer participation could not be loaded.",
+  );
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(await screen.findByText("I advised this applicant.")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Unsaved conflict report" })).not.toBeInTheDocument();
+  expect(data.respond).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])(
+  "keeps the explanation after the report dialog closes (readable material: %s)",
+  async (readable) => {
+    const page = reviewerPage();
+    const data = reviewerTransport(page);
+    const ended = {
+      ...page,
+      material: readable ? page.material : null,
+      work: { available: false, reason: "action_unavailable" } as const,
+      assignment: {
+        ...page.assignment,
+        status: readable ? page.assignment.status : ("cancelled" as const),
+        endedAt: readable ? "2026-11-30T10:00:00Z" : null,
+        revision: page.assignment.revision + 1,
+      },
+    };
+    const respond = vi.fn<typeof data.respond>().mockResolvedValue({ status: "conflict" });
+    render(
+      <GrantmakingMessagesProvider>
+        <ReviewerScreen
+          initial={page}
+          data={{ ...data, respond, read: async () => ({ status: "ok", value: ended }) }}
+        />
+      </GrantmakingMessagesProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Report a possible conflict" }));
+    const form = within(dialog("Report a possible conflict"));
+    await user.type(form.getByRole("textbox"), "I previously advised this applicant.");
+    await user.click(form.getByRole("button", { name: "Report conflict" }));
+    expect(await form.findByText("I previously advised this applicant.")).toBeVisible();
+    expect(form.getByRole("button", { name: "Copy draft" })).toBeVisible();
+    expect(form.queryByRole("button", { name: "Report conflict" })).not.toBeInTheDocument();
+    await user.click(form.getByRole("button", { name: "Close dialog" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const retained = within(screen.getByRole("region", { name: "Unsaved conflict report" }));
+    expect(retained.getByText("I previously advised this applicant.")).toBeVisible();
+    expect(retained.getByRole("button", { name: "Copy draft" })).toBeEnabled();
+    await user.click(retained.getByRole("button", { name: "Discard draft" }));
+    expect(
+      screen.queryByRole("region", { name: "Unsaved conflict report" }),
+    ).not.toBeInTheDocument();
+    expect(respond).toHaveBeenCalledOnce();
+  },
+);
 
 it("withdraws after confirming the lost access", async () => {
   const { user } = renderReviewer();
@@ -340,6 +410,38 @@ it("keeps the submitted assessment readable after the round ends and hides amend
   expect(assessment.getByText(/^The free venue/)).toBeVisible();
   expect(screen.queryByRole("textbox", { name: "Overall reasoning" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
+});
+
+it("keeps an unchanged read-only draft quiet while a conflict is pending", () => {
+  const page = reviewerPage();
+  page.assignment.endedAt = "2026-11-30T12:00:00Z";
+  const onDirtyChange = vi.fn();
+  render(
+    <GrantmakingMessagesProvider>
+      <ReviewerScreen
+        initial={page}
+        data={reviewerTransport(page)}
+        session={{ conflict: page }}
+        onDirtyChange={onDirtyChange}
+      />
+    </GrantmakingMessagesProvider>,
+  );
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  expect(screen.queryByRole("region", { name: "Unsaved assessment" })).not.toBeInTheDocument();
+});
+
+it("explains round closure and lets the reviewer discard the unsaved assessment", async () => {
+  const page = reviewerPage();
+  const draft = { ...page.draft!.content, reasoning: "Written while the round was ending." };
+  const { user } = renderReviewer(page, "ordinary", { error: "roundEnded", draft });
+  expect(screen.getByRole("alert")).toHaveTextContent("This funding round has ended.");
+
+  const retained = within(screen.getByRole("region", { name: "Unsaved assessment" }));
+  expect(retained.getByText(draft.reasoning)).toBeVisible();
+  expect(retained.getByRole("button", { name: "Copy draft" })).toBeEnabled();
+  expect(screen.queryByRole("textbox", { name: "Overall reasoning" })).not.toBeInTheDocument();
+  await user.click(retained.getByRole("button", { name: "Discard draft" }));
+  expect(screen.queryByRole("region", { name: "Unsaved assessment" })).not.toBeInTheDocument();
 });
 
 const withdrawnApplication = () => {

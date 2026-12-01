@@ -133,6 +133,7 @@ it("reloads the current application after a conflict", async () => {
   const data = conflictData(queryKey, async () => latest);
 
   expect(await data.save(deferral, conflictBaseline)).toEqual({ status: "conflict" });
+  await data.refresh();
   expect(client.getQueryData(queryKey)).toEqual(latest);
 });
 
@@ -143,5 +144,6 @@ it("still reports a conflict and keeps the cached application when reloading fai
   const data = conflictData(queryKey, () => Promise.reject(new Error("Offline")));
 
   expect(await data.save(deferral, conflictBaseline)).toEqual({ status: "conflict" });
+  await expect(data.refresh()).rejects.toThrow("Offline");
   expect(client.getQueryData(queryKey)).toEqual(cached);
 });

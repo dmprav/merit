@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { makeApplication } from "@merit/applications/testing/fixtures";
 import { createQueryClient } from "@merit/query";
+import { Toasts } from "@merit/ui/toast";
 
 import type { IntakeData } from "../../contracts/intake";
 import { DraftContext } from "../../controllers/intake/drafts";
@@ -109,6 +110,7 @@ const show = (
               </>
             )}
           </ApplicationIntake>
+          <Toasts />
         </RetainedDrafts>
       </GrantmakingMessagesProvider>
     </QueryClientProvider>
@@ -145,10 +147,10 @@ it("keeps the application readable while restoring and preserves an early-open e
   expect(await screen.findByRole("textbox", { name: "Applicant" })).toHaveValue(
     "Unfinished applicant",
   );
-  expect(screen.getByRole("alert")).toHaveTextContent(
+  expect(screen.getByRole("alertdialog", { name: /This application changed/ })).toHaveTextContent(
     "This application changed while you were editing",
   );
-  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save my changes over latest" })).toBeEnabled();
   expect(setApplicationEdit).not.toHaveBeenCalled();
   expect(data.save).not.toHaveBeenCalled();
 });
@@ -257,7 +259,7 @@ it("cancels an early title opening when recovery reveals existing unfinished con
   expect(setApplicationEdit).not.toHaveBeenCalled();
 });
 
-const restoringController = () => {
+const restoringController = (withdrawn = false) => {
   const data: IntakeData = {
     draftKey: "application",
     workspaceSlug: "alder",
@@ -273,7 +275,16 @@ const restoringController = () => {
     () =>
       useApplicationIntake({
         activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
-        application,
+        application: withdrawn
+          ? {
+              ...application,
+              withdrawal: {
+                withdrawnOn: "2026-11-14",
+                reason: "Applicant request",
+                recorder: { userId: "d", name: "Dana", recordedAt: "2026-11-14T10:00:00Z" },
+              },
+            }
+          : application,
         data,
         onDeleted: vi.fn(),
       }),
@@ -282,6 +293,7 @@ const restoringController = () => {
         <QueryClientProvider client={client}>
           <DraftContext value={{ ready: false, drafts: {}, setDraft: setApplicationEdit }}>
             {children}
+            <Toasts />
           </DraftContext>
         </QueryClientProvider>
       ),
@@ -293,7 +305,7 @@ const restoringController = () => {
 it.each(["withdraw", "reinstate"] as const)(
   "allows %s while recovery is pending without changing unseen drafts",
   async (action) => {
-    const { result, data, setApplicationEdit } = restoringController();
+    const { result, data, setApplicationEdit } = restoringController(action === "reinstate");
     act(() => result.current.setConfirmation(action));
     await act(() =>
       result.current.confirm({ reason: "Applicant request", withdrawnOn: "2026-11-14" }),

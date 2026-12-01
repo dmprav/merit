@@ -26,8 +26,8 @@ const dataFor = (id: string): ApplicationData => ({
   round,
   application: applicationView({ ...makeReviewedApplication(), id, title: `Project ${id}` }),
   key: id,
-  recommendation: { revision: 0, save: vi.fn() },
-  decision: { revision: 0, versions: [], save: vi.fn() },
+  recommendation: { revision: 0, save: vi.fn(), refresh: vi.fn() },
+  decision: { revision: 0, versions: [], save: vi.fn(), refresh: vi.fn() },
   intake: null,
   reviews: null,
   aiReview: null,
@@ -155,6 +155,48 @@ it("closes a decision draft when the round ends and keeps the application readab
   expect(data.decision.save).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["recommendation", /Edit recommendation for/, "Reasoning"],
+  ["decision", /Record decision for/, "Reason"],
+] as const)(
+  "recovers the local %s after its save discovers the round ended",
+  async (kind, editLabel, field) => {
+    const user = userEvent.setup();
+    const data = dataFor("ended-" + kind);
+    const { rerender } = renderApplication(data);
+    vi.mocked(data[kind].save).mockResolvedValue({ status: "invalid", error: "round_ended" });
+    vi.mocked(data[kind].refresh).mockImplementation(async () => {
+      rerender(view({ ...data, round: { ...data.round, endedAt: "2026-11-30T10:00:00.000Z" } }));
+    });
+
+    await user.click(screen.getByRole("button", { name: editLabel }));
+    if (kind === "decision") {
+      await user.click(screen.getByRole("button", { name: /Outcome/ }));
+      await user.click(screen.getByRole("option", { name: "Decline" }));
+      await user.type(screen.getByRole("textbox", { name: /Decided by/ }), "Funding committee");
+      await user.type(screen.getByRole("textbox", { name: /Decision date/ }), "2026-01-18");
+    }
+    const writing = screen.getByRole("textbox", { name: field });
+    await user.clear(writing);
+    await user.type(writing, "Local writing before closure");
+    await user.click(screen.getByRole("button", { name: "Save " + kind }));
+    expect(await screen.findByText("Round ended")).toBeVisible();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: new RegExp("Recover " + kind + " draft") }),
+    );
+    expect(screen.queryByRole("button", { name: "Save " + kind })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy draft" }));
+    expect(await navigator.clipboard.readText()).toContain(
+      field + "\nLocal writing before closure",
+    );
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(screen.queryByRole("button", { name: /Recover .* draft/ })).not.toBeInTheDocument();
+    expect(data[kind].save).toHaveBeenCalledOnce();
+  },
+);
+
 it("keeps assignment history accessible after ending the round and hides every reviewer command", async () => {
   const data = dataFor("history");
   const user = userEvent.setup();
@@ -257,6 +299,46 @@ it("shows the committee decision above the recommendation and opens its own edit
   expect(screen.queryByRole("form")).not.toBeInTheDocument();
   expect(data.decision.save).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["recommendation", /Edit recommendation for/, "Reasoning", "Close recommendation"],
+  ["decision", /Record decision for/, "Reason", "Close decision"],
+] as const)(
+  "keeps a withdrawn application's local %s accessible for copy and discard",
+  async (kind, editLabel, field, closeLabel) => {
+    const user = userEvent.setup();
+    const data = dataFor("alder");
+    const { rerender } = renderApplication(data);
+    await user.click(screen.getByRole("button", { name: editLabel }));
+    const writing = screen.getByRole("textbox", { name: field });
+    await user.clear(writing);
+    await user.type(writing, "Unfinished local writing");
+
+    rerender(
+      view({
+        ...data,
+        application: {
+          ...data.application,
+          withdrawal: {
+            withdrawnOn: "2026-01-10",
+            reason: "Withdrawn.",
+            recorder: { userId: "dana", name: "Dana Reed", recordedAt: "2026-01-11T09:00:00Z" },
+          },
+        },
+      }),
+    );
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: closeLabel }));
+    await user.click(
+      screen.getByRole("button", { name: new RegExp("Recover " + kind + " draft") }),
+    );
+    await user.click(screen.getByRole("button", { name: "Copy draft" }));
+    expect(await navigator.clipboard.readText()).toContain(field + "\nUnfinished local writing");
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(screen.queryByRole("button", { name: /Recover .* draft/ })).not.toBeInTheDocument();
+    expect(data[kind].save).not.toHaveBeenCalled();
+  },
+);
 
 it("keeps a withdrawn application's decision readable without an edit action", () => {
   const data = dataFor("first");

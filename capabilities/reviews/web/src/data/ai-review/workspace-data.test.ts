@@ -14,8 +14,8 @@ const setup = () => {
   const reviews = [aiReviewFixture()];
   const data = createAiReviewData(
     client,
-    { run, grantWorkScope },
-    { reviews, availability: "demo", provider: null },
+    { run, read: vi.fn(), cancel: vi.fn(), grantWorkScope },
+    { reviews, activeRuns: [], latestReviewOutcome: null, availability: "demo", provider: null },
   );
   return { client, run, reviews, data };
 };
@@ -23,7 +23,13 @@ const setup = () => {
 it("carries the page's AI reviews with a run that goes to the transport", async () => {
   const { run, reviews, data } = setup();
 
-  expect(data).toMatchObject({ reviews, availability: "demo", provider: null });
+  expect(data).toMatchObject({
+    reviews,
+    activeRuns: [],
+    latestReviewOutcome: null,
+    availability: "demo",
+    provider: null,
+  });
   await data.run("run-1");
 
   expect(run).toHaveBeenCalledWith("run-1");

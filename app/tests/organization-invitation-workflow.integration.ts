@@ -113,7 +113,7 @@ const inviteMember = async (service = serviceWith(), email = "waiting@example.te
 
 beforeAll(async () => {
   // The activities reach the database of the running test through `run`.
-  const activities = createActivities({
+  const { activities } = createActivities({
     database: (operation) => run(operation),
     reviewerMessages: {
       database: (operation) => run(operation),
@@ -126,6 +126,7 @@ beforeAll(async () => {
       sendInvitation: (message) => sendInvitation(message),
       invitationUrl,
     },
+    aiReviews: { start: (work) => background.startReviewWork(work) },
     assistant: { configured: false, running: async () => [], wake: async () => true },
     invitationDispatch: {
       invitationKey,

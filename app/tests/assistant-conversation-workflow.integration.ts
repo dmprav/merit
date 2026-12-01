@@ -16,6 +16,7 @@ import {
   type AiReviewerRequest,
 } from "@merit/reviews/domain";
 import { saveApplicationReview, type ReviewerMessageWork } from "@merit/reviews/server";
+import { createReviewService } from "@merit/reviews/server";
 import { inlineReviewerDelivery } from "@merit/reviews/testing";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { singleKey } from "@merit/workflows/encryption";
@@ -186,15 +187,6 @@ const it = roundTest
       review: (request) => aiReview.provider(request),
     };
 
-    const dependencies = {
-      database: run,
-      invitationOrigin: "https://merit.test",
-      aiReviewer,
-      startReviewerMessage: startInline,
-      startOrganizationInvitation: async () => true,
-    };
-    const model = { apiKey: "test", model: "scripted" };
-    const driver = createAssistantRuntime(dependencies, model);
     const queues = { main: uniqueName("assistant"), turns: uniqueName("assistant-turns") };
     let worker: TestWorker | undefined;
 
@@ -209,7 +201,45 @@ const it = roundTest
       turnTaskQueue: queues.turns,
       assistantTiming: timing,
     });
+    const dependencies = {
+      database: run,
+      invitationOrigin: "https://merit.test",
+      aiReviewProvider: aiReviewer,
+      startReviewerMessage: startInline,
+      startReviewWork: background.startReviewWork,
+      stopReviewWork: background.stopReviewWork,
+      startOrganizationInvitation: async () => true,
+    };
+    const model = { apiKey: "test", model: "scripted" };
+    const driver = createAssistantRuntime(dependencies, model);
     const advance = vi.fn(driver.turns.advance);
+
+    const { activities, executeReviewRun: execute } = createActivities({
+      database: run,
+      aiReviews: { reviewer: aiReviewer, start: background.startReviewWork },
+      reviewerMessages: {
+        database: run,
+        send: async () => {},
+        reviewerUrl: () => "",
+        managerUrl: () => "",
+      },
+      invitations: {
+        database: run,
+        sendInvitation: async () => {},
+        invitationUrl: (token) => token,
+      },
+      assistant: {
+        configured: true,
+        running: driver.store.running,
+        wake: background.wakeAssistantConversation,
+      },
+      invitationDispatch: {
+        invitationKey: () => singleKey(new Uint8Array(32)),
+        start: async () => false,
+      },
+      reconcileReviewerMessage: async () => "exists",
+    });
+    const executeReviewRun = vi.fn(execute);
 
     const startWorker = () =>
       startTestWorker(config, {
@@ -217,34 +247,14 @@ const it = roundTest
         taskQueue: queues.main,
         // Abandon an activity after a second to simulate a crash during a model request.
         shutdownForceTime: "1s",
-        activities: createActivities({
-          database: run,
-          reviewerMessages: {
-            database: run,
-            send: async () => {},
-            reviewerUrl: () => "",
-            managerUrl: () => "",
-          },
-          invitations: {
-            database: run,
-            sendInvitation: async () => {},
-            invitationUrl: (token) => token,
-          },
-          assistant: {
-            configured: true,
-            running: driver.store.running,
-            wake: background.wakeAssistantConversation,
-          },
-          invitationDispatch: {
-            invitationKey: () => singleKey(new Uint8Array(32)),
-            start: async () => false,
-          },
-          reconcileReviewerMessage: async () => "exists",
-        }),
+        activities,
         activityQueues: [
           {
             taskQueue: queues.turns,
-            activities: createAssistantActivities({ configured: true, turns: { advance } }),
+            activities: {
+              ...createAssistantActivities({ configured: true, turns: { advance } }),
+              executeReviewRun,
+            },
             maxConcurrentActivities: assistantTurnConcurrency,
           },
         ],
@@ -319,6 +329,7 @@ const it = roundTest
       client,
       queues,
       advance,
+      executeReviewRun,
       restartWorker: async (whileStopped: () => Promise<void>) => {
         await stopWorker();
         await whileStopped();
@@ -854,49 +865,32 @@ it(
     expect(stopped.status).toBe("stopped");
     expect(stopped.groups[0]?.actions[0]?.status).toBe("stopped");
     expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
+    const {
+      rows: [run],
+    } = await database.client.query<{ id: string }>("select run_id as id from ai_review_runs");
+    assert(run);
+    await expect(
+      s.client().workflow.getHandle(`ai-review:alder:${run.id}`).result(),
+    ).resolves.toBeUndefined();
     expect(s.fetchModel).toHaveBeenCalledTimes(1);
   },
 );
 
 it(
-  "settles a stopped action's lapsed claim through reconciliation after the workflow gave up",
+  "cancels the review durably when the conversation worker can no longer advance",
   { timeout: 40_000 },
   async ({ scenario: s, database }) => {
     const { id, requests, answered } = await runningAiReview(s, false);
-    // The database is unreachable to the worker from Stop onward, so the workflow gives up with
-    // the stopped action still holding its claim.
-    s.advance.mockRejectedValue(new Error("The database is down."));
+    s.advance.mockRejectedValue(new Error("The conversation worker is down."));
     expect((await s.command({ action: "stop", id })).status).toBe(200);
-    await vi.waitFor(() => expect(requests[0]?.aborted).toBe(true), {
-      timeout: 10_000,
-      interval: 50,
-    });
-    await s.closed(id);
-
-    const claim =
-      "select state #> '{groups,0,actions,0,executing,until}' as until from assistant_conversations where id = $1";
-    const held = await database.client.query<{ until: number | null }>(claim, [id]);
-    expect(held.rows[0]?.until).not.toBeNull();
-    await database.client.query(
-      "update assistant_conversations set state = jsonb_set(state, '{groups,0,actions,0,executing,until}', '0') where id = $1",
-      [id],
-    );
-
-    // Nothing wakes a stopped chat except the sweep, which now reaches the one with a claim.
-    s.advance.mockReset();
-    await s.reconcile();
-    await vi.waitFor(
-      async () =>
-        expect(
-          (await database.client.query<{ until: number | null }>(claim, [id])).rows[0],
-        ).toEqual({ until: null }),
-      { timeout: 15_000, interval: 50 },
-    );
-    await s.closed(id);
-    expect((await s.open(id)).groups[0]?.actions[0]?.status).toBe("stopped");
-    expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
-    expect(requests).toHaveLength(1);
+    await vi.waitFor(() => expect(requests[0]?.aborted).toBe(true), { timeout: 10_000 });
     answered.resolve();
+    await s.reconcile();
+    expect((await database.client.query("select state from ai_review_runs")).rows).toEqual([
+      { state: "cancelled" },
+    ]);
+    expect((await s.open(id)).groups[0]?.actions[0]?.status).toBe("stopped");
+    expect(requests).toHaveLength(1);
   },
 );
 
@@ -906,29 +900,67 @@ it(
   async ({ scenario: s, database }) => {
     const { id, requests, answered } = await runningAiReview(s, false);
 
-    expect((await s.command({ action: "stop", id })).status).toBe(200);
-    await vi.waitFor(() => expect(requests[0]?.aborted).toBe(true), {
-      timeout: 10_000,
-      interval: 50,
-    });
-    // The provider returns a verified reply only now, after the stop was delivered.
-    answered.resolve();
+    const [call] = s.executeReviewRun.mock.calls;
+    const [attempt] = s.executeReviewRun.mock.results;
+    assert(call && attempt?.type === "return");
+    const [work] = call;
+    const review = s.client().workflow.getHandle(`ai-review:${work.organizationId}:${work.runId}`);
+    try {
+      expect((await s.command({ action: "stop", id })).status).toBe(200);
+      await vi.waitFor(() => expect(requests[0]?.aborted).toBe(true), {
+        timeout: 10_000,
+        interval: 50,
+      });
+      await s.closed(id);
+      expect((await review.describe()).status.name).toBe("RUNNING");
+    } finally {
+      // The late provider reply must reach the activity's final save check before inspecting rows.
+      answered.resolve();
+      await attempt.value;
+    }
+    await review.result();
 
-    // The run is over once its claim is released, whether or not it saved.
-    await vi.waitFor(
-      async () =>
-        expect(
-          (
-            await database.client.query(
-              "select 1 from assistant_conversations where id = $1 and state #> '{groups,0,actions,0,executing}' is null",
-              [id],
-            )
-          ).rowCount,
-        ).toBe(1),
-      { timeout: 15_000, interval: 50 },
-    );
-    await s.closed(id);
+    expect((await database.client.query("select state from ai_review_runs")).rows).toEqual([
+      { state: "cancelled" },
+    ]);
     expect((await s.open(id)).groups[0]?.actions[0]?.status).toBe("stopped");
     expect((await database.client.query("select id from ai_reviews")).rows).toEqual([]);
+  },
+);
+
+it(
+  "dispatches an accepted review after a missed handoff and converges repeated reconciliation on one provider attempt",
+  { timeout: 40_000 },
+  async ({ runtime, scenario: s }) => {
+    const review = vi.fn(async (input: AiReviewerRequest) => reviewReply(input));
+    s.aiReview.provider = review;
+    const services = createReviewService({
+      database: (operation) => withDatabase(runtime, operation),
+      reviewer: { provider: "OpenAI", model: "scripted" },
+    });
+    const work = { workspaceSlug, publicId: s.applicationId, runId: randomUUID() };
+    const accepted = await services.startAiReviewRun(actor, work);
+    expect(accepted).toMatchObject({ status: "ok", run: { state: "queued" } });
+    expect(review).not.toHaveBeenCalled();
+    await Promise.all([s.reconcile(), s.reconcile()]);
+    await vi.waitFor(
+      async () =>
+        expect(await services.getAiReviewRun(actor, work)).toMatchObject({
+          status: "ok",
+          run: { state: "saved", runId: work.runId },
+        }),
+      { timeout: 15_000 },
+    );
+    expect(review).toHaveBeenCalledTimes(1);
+    const execution = s.client().workflow.getHandle(`ai-review:alder:${work.runId}`);
+    await execution.result();
+    const history = await execution.fetchHistory();
+    const scheduled = history.events?.flatMap(({ activityTaskScheduledEventAttributes: task }) =>
+      task ? [{ activity: task.activityType?.name, queue: task.taskQueue?.name }] : [],
+    );
+    expect(scheduled).toEqual([
+      { activity: "executeReviewRun", queue: s.queues.turns },
+      { activity: "settleInterruptedReviewRun", queue: s.queues.main },
+    ]);
   },
 );

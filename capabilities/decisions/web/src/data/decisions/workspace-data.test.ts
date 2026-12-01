@@ -134,6 +134,7 @@ it("refreshes the application after a conflict even when the refresh fails", asy
   const data = create(vi.fn(async () => ({ status: "conflict" as const })));
 
   expect(await data.save(firstDecision, { expectedRevision: 0 })).toEqual({ status: "conflict" });
+  await expect(data.refresh()).rejects.toThrow("Offline");
   expect(application.queryFn).toHaveBeenCalledOnce();
 });
 

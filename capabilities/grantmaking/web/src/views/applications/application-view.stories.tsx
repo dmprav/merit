@@ -274,7 +274,7 @@ const SavingAiReviewPreview = (props: PreviewProps) => {
           run: async (runId) => {
             const review = aiReviewFixture({ id: runId });
             stored.current = [review, ...stored.current];
-            return { status: "ok", review };
+            return { status: "ok", run: { runId, state: "saved", review } };
           },
           refresh: async () => setReviews(stored.current),
         }
@@ -314,7 +314,9 @@ export const AiReviewRunFailed: Story = {
   args: {
     application: noReviewers,
     tab: "reviews",
-    aiReviewData: aiReviewDataFixture({ run: async () => ({ status: "failed" }) }),
+    aiReviewData: aiReviewDataFixture({
+      run: async (runId) => ({ status: "ok", run: { runId, state: "failed" } }),
+    }),
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(aiReviewSection(canvas).getByRole("button", { name: "Run AI review" }));

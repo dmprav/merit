@@ -20,7 +20,7 @@ export const useDraftEditor = <Draft, Input, Failure>({
   initialDraft: Draft;
   ready?: boolean;
   draft?: Draft;
-  onDraftChange: (draft: Draft | undefined, cleanClose?: boolean) => void;
+  onDraftChange: (draft: Draft | undefined, pristine?: boolean) => void;
   onSave: (value: Input) => Failure | null | Promise<Failure | null>;
   onClose: () => void | Promise<void>;
 }) => {
@@ -38,7 +38,7 @@ export const useDraftEditor = <Draft, Input, Failure>({
         setIsOpen(false);
         void onClose();
       } else {
-        onDraftChange(initialDraft);
+        onDraftChange(initialDraft, true);
       }
     }
   }, [isOpen, ready, draft, saving, onClose, onDraftChange, initialDraft]);

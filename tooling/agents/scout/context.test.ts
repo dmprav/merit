@@ -18,6 +18,7 @@ const scan: ScoutScan = {
   unreadVerifications: null,
   openIssues: [],
   wontfixIssues: [],
+  skippedFindings: [],
 };
 
 describe("ready scout context", () => {

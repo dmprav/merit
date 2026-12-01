@@ -180,9 +180,14 @@ test(
       await page.getByRole("button", { name: /Sort applications/ }).click();
       await page.getByRole("option", { name: "Application (descending)", exact: true }).click();
     } else {
-      await page.getByRole("button", { name: "Application", exact: true }).click();
-      await page.getByRole("button", { name: "Application", exact: true }).click();
+      const sort = page.getByRole("button", { name: "Application", exact: true });
+      const column = page.getByRole("columnheader", { name: "Application", exact: true });
+      await sort.click();
+      await expect(column).toHaveAttribute("aria-sort", "ascending");
+      await sort.click();
+      await expect(column).toHaveAttribute("aria-sort", "descending");
     }
+    await expect(page).toHaveURL(/[?&]direction=descending(?:&|$)/);
     const listUrl = page.url();
     await page.getByRole("link", { name: "Neighbour Table", exact: true }).scrollIntoViewIfNeeded();
     const position = await scrollPosition(page, mainRegion);

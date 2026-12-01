@@ -12,7 +12,6 @@ import { encodeMoney, fromMinorUnits } from "@merit/money";
 import type { PreparationState } from "@merit/rounds-web/contracts";
 import {
   PreparationForm,
-  RoundConflictBanner,
   preparationDraft,
   type PreparationDraft,
   type PreparationSession,
@@ -58,36 +57,31 @@ const ConflictEditor = () => {
     title: "Neighbourhood grants",
     purpose: "Support accessible activities led by residents.",
   };
-  const isConflict = draft.revision !== 2;
+  const [editing, setEditing] = useState(true);
+  const [savedPurpose, setSavedPurpose] = useState(latest.purpose);
 
   return (
     <>
       <PageHeader title="Round purpose" />
-      <PreparationForm
-        key={draft.revision}
-        draft={draft}
-        round={latest}
-        isConflict={isConflict}
-        onChange={setDraft}
-        onCancel={() => setDraft(preparationDraft("purpose", latest, 2))}
-        onSave={async () => null}
-        beforeFields={
-          isConflict && (
-            <RoundConflictBanner
-              section="purpose"
-              round={latest}
-              onKeepMine={() =>
-                setDraft({
-                  ...draft,
-                  revision: 2,
-                  baseline: preparationDraft("purpose", latest, 2).baseline,
-                })
-              }
-              onUseSaved={() => setDraft(preparationDraft("purpose", latest, 2))}
-            />
-          )
-        }
-      />
+      {editing ? (
+        <PreparationForm
+          key={draft.revision}
+          draft={draft}
+          round={latest}
+          conflictRevision={2}
+          onChange={setDraft}
+          onCancel={() => setEditing(false)}
+          onSave={async (submitted) => {
+            if (submitted.section === "purpose") {
+              setSavedPurpose(submitted.value.purpose);
+            }
+            setEditing(false);
+            return null;
+          }}
+        />
+      ) : (
+        <p>{savedPurpose}</p>
+      )}
     </>
   );
 };
@@ -299,12 +293,11 @@ export const ConcurrentEdits: Story = { args: { conflict: true } };
 export const ResolvedConflict: Story = {
   args: { conflict: true },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByRole("button", { name: "Keep my changes" }));
-
-    await expect(canvas.getByRole("textbox", { name: "Purpose" })).toHaveValue(
-      "Community partnerships",
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Save my changes over latest" }),
     );
-    await expect(canvas.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    await expect(canvas.getByText("Community partnerships")).toBeVisible();
+    await expect(canvas.queryByRole("form")).not.toBeInTheDocument();
   },
 };
 export const DeleteEmptyRound: Story = {

@@ -122,6 +122,11 @@ workflows that are missing. Add a reconciler to
 Organization invitations save an encrypted token until Temporal confirms the start. The reconciler
 can recover a lost handoff using that token and the original workflow ID.
 
+The review reconciler starts a workflow for each queued or running AI review under its
+workspace and run ID. A claim gates the single provider attempt. After an interrupted
+activity, a previously saved outcome remains readable and an unresolved claim becomes
+unconfirmed. Each worker loads material under the initiating manager's current authority.
+
 ## Write workflow modules
 
 Workflow code replays deterministically inside Temporal's sandbox. Name each workflow
@@ -137,9 +142,9 @@ path as `workflows.workflowsPath`.
 ## Run a worker
 
 `runWorker(settings, { logger, signal })` polls the main queue and any `activityQueues`: further
-queues that run activities only, each with its own `maxConcurrentActivities`. Merit AI's turn
-activities use one, so each worker process runs at most four turns at once whatever else it does;
-the cap is per process, not shared across workers. Long
+queues that run activities only, each with its own `maxConcurrentActivities`. Merit AI turns and
+review execution share one such queue, so each worker process runs at most four of those activities
+at once and keeps email delivery slots free. Long
 activities wrap their work in `withHeartbeat`, which reports that the process is alive; with a
 heartbeat timeout on the activity, a worker that dies is noticed within seconds instead of at the
 activity's start-to-close timeout. The work receives the activity's cancellation signal:

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@merit/ui/button";
@@ -6,135 +6,7 @@ import { Inline } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { showToast } from "@merit/ui/toast";
 
-import styles from "./conflict-banner.module.css";
-
-export type ConflictAction = {
-  label: string;
-  onPress: () => void;
-};
-
-export type ConflictLatestPreview = {
-  toggleLabel: string;
-  hideLabel: string;
-  heading?: string;
-  children: ReactNode;
-};
-
-/**
- * Warning notice that explains a save or basis conflict above an editable form, when the record
- * changed while someone was editing or the material their draft depends on changed. Supply `title`
- * and `message`, plus optional `attribution` naming who changed it and when. Offer the resolutions
- * as `keepMine` and `useSaved`, each `{ label, onPress }`, with specific labels such as "Save my
- * changes over latest" and "Discard & load latest"; set isDisabled while a resolution is in
- * progress. Pass `latest` (`{ toggleLabel, hideLabel, heading?, children }`) to let people view the
- * latest saved content; it opens outside the warning notice, in its own panel. The banner announces
- * as an alert with the warning tone, and its buttons sit in the notice's actions.
- */
-export const ConflictBanner = ({
-  title,
-  message,
-  attribution,
-  keepMine,
-  useSaved,
-  latest,
-  isDisabled = false,
-}: {
-  title: string;
-  message: ReactNode;
-  attribution?: ReactNode;
-  keepMine?: ConflictAction;
-  useSaved?: ConflictAction;
-  latest?: ConflictLatestPreview;
-  isDisabled?: boolean;
-}) => {
-  const [showLatest, setShowLatest] = useState(false);
-  const hasActions = Boolean(keepMine || useSaved || latest);
-
-  return (
-    <div className={styles.banner}>
-      <Notice
-        as="div"
-        appearance="inline"
-        tone="warning"
-        role="alert"
-        title={title}
-        actions={
-          hasActions && (
-            <ConflictActions
-              keepMine={keepMine}
-              useSaved={useSaved}
-              latest={latest}
-              isDisabled={isDisabled}
-              showLatest={showLatest}
-              onToggleLatest={() => setShowLatest((open) => !open)}
-            />
-          )
-        }
-      >
-        <p>{message}</p>
-        {attribution && <p className={styles.attribution}>{attribution}</p>}
-      </Notice>
-      {latest && showLatest && (
-        <section className={styles.latest} aria-label={latest.heading ?? latest.toggleLabel}>
-          {latest.heading && <p className={styles.latestHeading}>{latest.heading}</p>}
-          {latest.children}
-        </section>
-      )}
-    </div>
-  );
-};
-
-/** Only the first action is outdented, so its text starts on the banner's text edge. */
-const ConflictActions = ({
-  keepMine,
-  useSaved,
-  latest,
-  isDisabled,
-  showLatest,
-  onToggleLatest,
-}: {
-  keepMine?: ConflictAction;
-  useSaved?: ConflictAction;
-  latest?: ConflictLatestPreview;
-  isDisabled: boolean;
-  showLatest: boolean;
-  onToggleLatest: () => void;
-}) => {
-  return (
-    <Inline>
-      {keepMine && (
-        <Button
-          variant="quiet"
-          alignment="start"
-          isDisabled={isDisabled}
-          onPress={keepMine.onPress}
-        >
-          {keepMine.label}
-        </Button>
-      )}
-      {useSaved && (
-        <Button
-          variant="quiet"
-          alignment={keepMine ? undefined : "start"}
-          isDisabled={isDisabled}
-          onPress={useSaved.onPress}
-        >
-          {useSaved.label}
-        </Button>
-      )}
-      {latest && (
-        <Button
-          variant="quiet"
-          alignment={keepMine || useSaved ? undefined : "start"}
-          aria-expanded={showLatest}
-          onPress={onToggleLatest}
-        >
-          {showLatest ? latest.hideLabel : latest.toggleLabel}
-        </Button>
-      )}
-    </Inline>
-  );
-};
+import styles from "./retained-draft.module.css";
 
 /**
  * Under a field whose draft differs from the latest saved version: the saved value, so the person
@@ -203,7 +75,8 @@ const useRetainedDraftLabels = (labels: {
  * clipboard and confirms with a success or danger toast. The copy, copying, copied, copy-failed and
  * discard labels default to shared messages; override them with copyLabel, copyingLabel,
  * copiedLabel, copyFailedLabel and discardLabel. Pass `onDiscard` to offer discarding the draft;
- * omit it to offer only Copy. isDisabled blocks both actions.
+ * omit it to offer only Copy. isDisabled blocks both actions. Set autoFocus when a focused editor
+ * can be replaced by this notice. Focus moves to the notice if its previous target was removed.
  */
 export const RetainedDraftNotice = ({
   title,
@@ -214,6 +87,7 @@ export const RetainedDraftNotice = ({
   copyFailedLabel,
   discardLabel,
   textToCopy,
+  autoFocus = false,
   onDiscard,
   isDisabled = false,
   children,
@@ -226,6 +100,7 @@ export const RetainedDraftNotice = ({
   copyFailedLabel?: string;
   discardLabel?: string;
   textToCopy: string;
+  autoFocus?: boolean;
   onDiscard?: () => void;
   isDisabled?: boolean;
   children?: ReactNode;
@@ -238,6 +113,12 @@ export const RetainedDraftNotice = ({
     discardLabel,
   });
   const [copying, setCopying] = useState(false);
+  const notice = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (autoFocus && document.activeElement === document.body) {
+      notice.current?.focus();
+    }
+  }, [autoFocus]);
 
   const copy = async () => {
     setCopying(true);
@@ -251,7 +132,12 @@ export const RetainedDraftNotice = ({
   };
 
   return (
-    <section className={styles.banner} aria-label={title}>
+    <section
+      ref={notice}
+      tabIndex={autoFocus ? -1 : undefined}
+      className={styles.banner}
+      aria-label={title}
+    >
       <Notice
         as="div"
         appearance="inline"

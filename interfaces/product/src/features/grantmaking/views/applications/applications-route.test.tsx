@@ -123,6 +123,8 @@ const applicationPageData = () => {
     status: "ok" as const,
     ...encodeApplicationDetail({ round, application: round.applications[0]! }),
     recommendationVersion: 0,
+    activeAiReviewRuns: [],
+    latestReviewOutcome: null,
     aiReviews: [],
     aiReviewAvailability: "available" as const,
     aiReviewProvider: null,

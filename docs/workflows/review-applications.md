@@ -125,13 +125,14 @@ tool returns `not_available` with the reason:
 | `withdrawn`             | Withdrawn applications are not reviewed.                                             |
 | `demo`                  | A public demo shows a prepared example for each application and runs no new review.  |
 
-A run takes up to about two minutes. If the provider fails, times out, or returns
+The page shows outstanding runs after a reload. Managers can cancel a queued or running review,
+or leave the page and return to its result. A run takes up to about two minutes. If the provider fails, times out, or returns
 output that does not validate, **nothing is saved** and the manager can try again.
 Permission, consent and withdrawal are checked again when saving. The saved review
-records the application and criteria versions read when the run started, the
+records the application and criteria versions selected when the run was accepted, the
 provider and model, who ran it and through which interface. Saved reviews are
-immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace. Turning consent off blocks
-new runs; saved reviews stay readable.
+immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace. Turning consent off cancels outstanding runs and blocks new ones. Saved reviews stay readable.
+If a worker loses the provider outcome, the run is unconfirmed. A fresh run sends the material again.
 
 Freshness follows the [review basis policy](#review-basis-and-freshness-policy)
 unchanged: a saved AI review is current, outdated or unknown. Managers can run
@@ -203,7 +204,9 @@ This sequence must be achievable through ordinary controls without seeded assess
 or reviewer accounts.
 
 Assessment editors follow the shared [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx).
-Writes check the original review revision and current application and criteria
+If another manager changes the assessment, the editor retains the writing and **Save my assessment**
+submits it against the current assessment version.
+Writes check the review revision shown on the page and the current application and criteria
 versions, then preserve attribution and history with the change. The
 [review presentation guide](../../capabilities/reviews/web/src/views/reviews/README.md)
 connects request controls, assessment forms, and reading views to their examples.

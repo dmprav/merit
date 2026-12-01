@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
@@ -8,7 +8,14 @@ import {
   SubmittedPdfReferences,
   type PdfReference,
 } from "@merit/applications-web/intake";
-import { Form, FormActions, FormDialog, FormTextField, useForm } from "@merit/forms";
+import {
+  Form,
+  FormActions,
+  FormDialog,
+  FormTextField,
+  RetainedDraftNotice,
+  useForm,
+} from "@merit/forms";
 import { useFormat } from "@merit/i18n/format";
 import { decodeMoney } from "@merit/money";
 import type { ReviewerPage } from "@merit/reviews/api";
@@ -59,11 +66,12 @@ export const ReviewerScreen = ({
   const work = useReviewer(initial, data, onDirtyChange, session);
   const { page } = work;
   const assignment = page.assignment;
-  const [conflictOpen, setConflictOpen] = useState(false);
+  const report = useConflictReport(work);
+  const retainedReport = !report.open && report.retained;
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const expired = isInvitationExpired(assignment);
   // Reviews returns material only to a reviewer who may read it, including after withdrawal.
-  const material = page.material;
+  const material = work.error === "accessLost" ? null : page.material;
   const errorKey = work.error;
 
   return (
@@ -74,14 +82,14 @@ export const ReviewerScreen = ({
             <ReviewerHeader
               work={work}
               onWithdraw={() => setWithdrawOpen(true)}
-              onConflict={() => setConflictOpen(true)}
+              onConflict={() => report.setOpen(true)}
             />
           }
           toWorkLabel={t("toAssessment")}
           toReferenceLabel={t("toMaterial")}
         >
           <ReviewerReference page={page} material={material} reference={reference} />
-          <ReviewerAssessment work={work} />
+          <ReviewerAssessment work={work}>{retainedReport}</ReviewerAssessment>
         </ReferenceWorkspace>
       ) : (
         <div
@@ -92,19 +100,20 @@ export const ReviewerScreen = ({
         >
           <ReviewerParticipation
             work={work}
+            retainedReport={retainedReport}
             expired={expired}
             onDecline={() => setWithdrawOpen(true)}
-            onConflict={() => setConflictOpen(true)}
+            onConflict={() => report.setOpen(true)}
           />
         </div>
       )}
-      <ConflictDialog work={work} isOpen={conflictOpen} onOpenChange={setConflictOpen} />
+      <ConflictDialog work={work} report={report} />
       <ConfirmationDialog
         title={t("withdrawTitle")}
         description={t("withdrawHelp")}
         cancelLabel={t("cancel")}
         confirmLabel={t("withdraw")}
-        isOpen={withdrawOpen}
+        isOpen={withdrawOpen && work.canRespond("decline")}
         onOpenChange={setWithdrawOpen}
         isPending={work.busy}
         error={errorKey ? t(errorKey) : null}
@@ -219,12 +228,9 @@ const ReviewerHeader = ({
   const editing = work.canWrite && page.material && (!page.assessment || work.amending);
   // Work requires an accepted or submitted assignment; an invitation offers conflict
   // reporting beside its response instead. Withdrawal refuses both actions.
-  const active = work.canWrite;
   const actions = [
-    ...(active ? [{ id: "conflict", label: t("conflict") }] : []),
-    ...(active && assignment.status === "accepted"
-      ? [{ id: "withdraw", label: t("withdraw") }]
-      : []),
+    ...(work.canRespond("report_conflict") ? [{ id: "conflict", label: t("conflict") }] : []),
+    ...(work.canRespond("decline") ? [{ id: "withdraw", label: t("withdraw") }] : []),
   ];
   return (
     <PageHeader
@@ -275,18 +281,20 @@ const ReviewerHeader = ({
 const ReviewerParticipation = ({
   work,
   expired,
+  retainedReport,
   onDecline,
   onConflict,
 }: {
   work: ReviewerWork;
   expired: boolean;
+  retainedReport: ReactNode;
   onDecline: () => void;
   onConflict: () => void;
 }) => {
   const { t } = useTranslation("reviewer");
   const assignment = work.page.assignment;
   const format = useFormat();
-  const invited = assignment.status === "invited" && !expired && !assignment.endedAt;
+  const invited = work.canRespond("accept");
   const title = expired
     ? t("invitationState.expired")
     : assignment.status === "invited"
@@ -350,10 +358,11 @@ const ReviewerParticipation = ({
         )}
         <ReviewerFeedback work={work} />
         <RetainedDraft work={work} />
-        {invited && (
+        {retainedReport}
+        {invited && !work.needsAssignmentRead && (
           <ParticipationActions
             work={work}
-            canDecline={!assignment.hasSubmitted}
+            canDecline={work.canRespond("decline")}
             onDecline={onDecline}
             onConflict={onConflict}
           />
@@ -395,29 +404,54 @@ const ParticipationActions = ({
   );
 };
 
-const ConflictDialog = ({
-  work,
-  isOpen,
-  onOpenChange,
-}: {
-  work: ReviewerWork;
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
-}) => {
+const useConflictReport = (work: ReviewerWork) => {
   const { t } = useTranslation("reviewer");
-  const errorKey = work.error;
+  const [open, setOpen] = useState(false);
   const { form, submission } = useForm({
     defaultValues: { note: "" },
     schema: z.object({ note: z.string().trim().min(1, t("conflictRequired")).max(2000) }),
     onSubmit: async ({ note }) => {
       if (await work.respond("report_conflict", note)) {
         form.reset();
-        onOpenChange(false);
+        setOpen(false);
       }
       return null;
     },
     submitErrorMessage: t("unavailable"),
   });
+  const retained = !work.canRespond("report_conflict") && (
+    <form.Subscribe selector={(state) => state.values.note}>
+      {(note) =>
+        note.trim() && (
+          <RetainedDraftNotice
+            autoFocus
+            title={t("unsavedConflictReport")}
+            message={t("reportUnavailable")}
+            textToCopy={note}
+            onDiscard={() => {
+              form.reset();
+              setOpen(false);
+            }}
+          >
+            {note}
+          </RetainedDraftNotice>
+        )
+      }
+    </form.Subscribe>
+  );
+  return { form, submission, retained, open, setOpen };
+};
+
+const ConflictDialog = ({
+  work,
+  report,
+}: {
+  work: ReviewerWork;
+  report: ReturnType<typeof useConflictReport>;
+}) => {
+  const { t } = useTranslation("reviewer");
+  const { form, submission, retained, open: isOpen, setOpen: onOpenChange } = report;
+  const errorKey = work.error;
   const status = {
     ...submission,
     isSubmitting: submission.isSubmitting || work.busy,
@@ -432,33 +466,35 @@ const ConflictDialog = ({
       onOpenChange={onOpenChange}
       isDismissDisabled={status.isSubmitting}
     >
-      <Form
-        label={t("conflict")}
-        submission={status}
-        actions={
-          <FormActions
-            submission={status}
-            onCancel={() => onOpenChange(false)}
-            cancelLabel={t("close")}
-            submitLabel={t("report")}
-            submittingLabel={t("working")}
-          />
-        }
-      >
-        <p>{t("conflictEffect")}</p>
-        <form.Field name="note">
-          {(field) => (
-            <FormTextField
-              field={field}
-              label={t("conflictNote")}
-              isRequired
-              multiline
-              rows={3}
-              maxLength={2000}
+      {retained || (
+        <Form
+          label={t("conflict")}
+          submission={status}
+          actions={
+            <FormActions
+              submission={status}
+              onCancel={() => onOpenChange(false)}
+              cancelLabel={t("close")}
+              submitLabel={t("report")}
+              submittingLabel={t("working")}
             />
-          )}
-        </form.Field>
-      </Form>
+          }
+        >
+          <p>{t("conflictEffect")}</p>
+          <form.Field name="note">
+            {(field) => (
+              <FormTextField
+                field={field}
+                label={t("conflictNote")}
+                isRequired
+                multiline
+                rows={3}
+                maxLength={2000}
+              />
+            )}
+          </form.Field>
+        </Form>
+      )}
     </FormDialog>
   );
 };

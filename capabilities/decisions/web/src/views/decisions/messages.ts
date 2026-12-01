@@ -64,7 +64,7 @@ export const decisionSaveError = (
   }
   switch (failure.status) {
     case "conflict":
-      return t("editor.conflict");
+      return null;
     case "invalid":
       return decisionError(
         t,

@@ -13,14 +13,24 @@ import { intakeSnapshot, newIntakeDraft } from "./intake-state";
 import { useApplicationIntake } from "./use-application-intake";
 
 it.each(["delete", "discard_revision"] as const)(
-  "keeps the original %s confirmation revision through refresh and retry until reopened",
+  "refreshes %s in place and requires another confirmation",
   async (action) => {
-    const application = makeApplication();
+    const application = makeApplication({
+      intakeStatus: action === "delete" ? "in_preparation" : "ready",
+    });
     const data: IntakeData = {
       draftKey: "application",
       workspaceSlug: "alder",
       publicId: application.id,
-      state: { revision: 1, history: [], workingRevision: null },
+      state: {
+        revision: 1,
+        history: [],
+        workingRevisionStart: 1,
+        workingRevision:
+          action === "discard_revision"
+            ? { kind: "revision", reason: "", content: intakeSnapshot(application, null).content }
+            : null,
+      },
       save: vi
         .fn<IntakeData["save"]>()
         .mockImplementation(async (_, revision) =>
@@ -52,7 +62,6 @@ it.each(["delete", "discard_revision"] as const)(
     );
 
     act(() => result.current.setConfirmation(action));
-    rerender({ revision: 2 });
     await act(() => result.current.confirm());
     expect(data.save).toHaveBeenLastCalledWith({ action }, 1);
     expect(result.current.error).toEqual({ status: "conflict" });
@@ -60,17 +69,70 @@ it.each(["delete", "discard_revision"] as const)(
     expect(onDeleted).not.toHaveBeenCalled();
 
     await act(() => result.current.confirm());
-    expect(data.save).toHaveBeenLastCalledWith({ action }, 1);
-    expect(result.current.saved).toBe(0);
-
-    act(() => result.current.setConfirmation(null));
-    act(() => result.current.setConfirmation(action));
-    expect(result.current.error).toBeNull();
+    expect(data.save).toHaveBeenCalledOnce();
+    expect(data.refreshCurrent).toHaveBeenCalledTimes(2);
+    rerender({ revision: 2 });
     await act(() => result.current.confirm());
     expect(data.save).toHaveBeenLastCalledWith({ action }, 2);
     expect(result.current.confirmation).toBeNull();
     expect(result.current.saved).toBe(1);
     expect(onDeleted).toHaveBeenCalledTimes(action === "delete" ? 1 : 0);
+  },
+);
+
+it.each(["delete", "discard_revision", "withdraw", "reinstate"] as const)(
+  "retires %s after its target or eligibility changes",
+  async (action) => {
+    const application = makeApplication({ intakeStatus: "in_preparation" });
+    const withdrawal = {
+      withdrawnOn: "2026-11-16",
+      reason: "Withdrawn",
+      recorder: { userId: "d", name: "Dana", recordedAt: "2026-11-16T12:30:00Z" },
+    };
+    const save = vi.fn<IntakeData["save"]>();
+    const client = createQueryClient();
+    const { result, rerender } = renderHook(
+      ({ changed }) =>
+        useApplicationIntake({
+          application: (action === "reinstate" ? !changed : action === "withdraw" && changed)
+            ? { ...application, withdrawal }
+            : application,
+          activity: { hasReviews: changed, hasRecommendation: false, outstandingReviews: 0 },
+          data: {
+            draftKey: "app",
+            publicId: application.id,
+            workspaceSlug: "alder",
+            state: {
+              history: [],
+              revision: changed ? 3 : 1,
+              workingRevisionStart: changed ? 3 : 1,
+              workingRevision: {
+                kind: "revision",
+                reason: "",
+                content: intakeSnapshot(application, null).content,
+              },
+            },
+            save,
+            refresh: vi.fn(),
+            refreshCurrent: vi.fn(),
+          },
+          onDeleted: vi.fn(),
+        }),
+      {
+        initialProps: { changed: false },
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>
+            <GrantmakingDrafts>{children}</GrantmakingDrafts>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    act(() => result.current.setConfirmation(action));
+    expect(result.current.confirmation).toBe(action);
+    rerender({ changed: true });
+    expect(result.current.confirmation).toBeNull();
+    await act(() => result.current.confirm({ reason: "Withdrawn", withdrawnOn: "2026-11-16" }));
+    expect(save).not.toHaveBeenCalled();
   },
 );
 

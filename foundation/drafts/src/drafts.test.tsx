@@ -234,6 +234,7 @@ it.each([0, 2])(
     const next = mount();
     await ready(next);
     expect(next.result.current.status).toBe("unavailable");
+    expect(next.result.current.storageUnavailable).toBe(false);
     expect(next.result.current.drafts).toEqual({});
     act(() => next.result.current.update(() => ({ another: draft })));
     await waitFor(async () =>
@@ -242,6 +243,7 @@ it.each([0, 2])(
       ),
     );
     expect(next.result.current.status).toBe("unavailable");
+    expect(next.result.current.storageUnavailable).toBe(false);
     expect(await database.drafts.get(["account", "applications", "record"])).toEqual(stored);
   },
 );
@@ -259,6 +261,22 @@ it("resets synchronously when the hook's account scope changes", async () => {
   expect(view.result.current.drafts).toEqual({});
 });
 
+it("allows leaving while a pristine opening or clean close is being stored", async () => {
+  const view = mount();
+  await ready(view);
+  // An unrelated committed draft has no bearing on this pending write.
+  act(() => view.result.current.update(() => ({ other: draft })));
+  await saved(view);
+  for (const record of [draft, undefined]) {
+    act(() => view.result.current.update((current) => ({ ...current, record }), true));
+    expect(view.result.current.status).toBe("saving");
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(false);
+    await saved(view);
+  }
+});
+
 it("warns before leaving while persistence is pending, and stops after commitment", async () => {
   const view = mount();
   await ready(view);
@@ -271,6 +289,48 @@ it("warns before leaving while persistence is pending, and stops after commitmen
   window.dispatchEvent(committed);
   expect(committed.defaultPrevented).toBe(false);
 });
+
+it("protects an explicit discard until the stored draft is removed", async () => {
+  const view = mount();
+  await ready(view);
+  act(() => view.result.current.update(() => ({ record: draft })));
+  await saved(view);
+  act(() => view.result.current.update(() => ({ record: undefined })));
+  const leaving = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(leaving);
+  expect(leaving.defaultPrevented).toBe(true);
+  await saved(view);
+  const finished = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(finished);
+  expect(finished.defaultPrevented).toBe(false);
+});
+
+it.each([false, true])(
+  "retains unload protection for a failed removal only after an explicit discard (pristine: %s)",
+  async (pristine) => {
+    const view = mount();
+    await ready(view);
+    act(() => view.result.current.update(() => ({ record: draft }), pristine));
+    await saved(view);
+    const write = vi.spyOn(database.drafts, "put").mockRejectedValue(new Error("Unavailable"));
+    act(() => view.result.current.update(() => ({}), pristine));
+    await waitFor(() => expect(view.result.current.status).toBe("unavailable"));
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(!pristine);
+    write.mockRestore();
+    if (!pristine) {
+      act(() => view.result.current.update(() => ({ other: draft })));
+      await saved(view);
+      const finished = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(finished);
+      expect(finished.defaultPrevented).toBe(false);
+      const reopened = mount();
+      await ready(reopened);
+      expect(reopened.result.current.drafts.record).toBeUndefined();
+    }
+  },
+);
 
 it("keeps recovery and cleanup registered through Strict Mode's effect remount", async () => {
   const view = renderHook(() => useDrafts("account", "applications", format), {

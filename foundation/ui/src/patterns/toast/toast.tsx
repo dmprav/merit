@@ -79,10 +79,10 @@ export const useEventToast = (eventId: string | number, toast: ToastMessage | nu
 /**
  * Keep a toast up while a condition lasts, such as a failed refresh with its Refresh action. It
  * appears when the toast becomes non-null and leaves when it becomes null again or its owner
- * unmounts; the person can also dismiss it. Content changes while it is shown do not replace it.
- * Call it as useToastWhile(toast).
+ * unmounts. The person can also dismiss it. Use the optional identity in
+ * `useToastWhile(toast, identity)` to announce a new revision of the same condition.
  */
-export const useToastWhile = (toast: ToastMessage | null) => {
+export const useToastWhile = (toast: ToastMessage | null, identity?: string | number | null) => {
   const active = toast !== null;
   const action = useRef(toast?.action);
   useLayoutEffect(() => {
@@ -107,7 +107,7 @@ export const useToastWhile = (toast: ToastMessage | null) => {
         queue.close(key);
       }
     };
-  }, [active]);
+  }, [active, identity]);
 };
 
 /**

@@ -173,7 +173,6 @@ const hasMemberAccessConflict = (
   }
   const baseline = memberBaseline(team, member);
   return (
-    saved.expectedMembershipId !== member.membershipId ||
     saved.expectedVersion > member.version ||
     ((saved.mixedBasis || saved.expectedVersion < member.version) &&
       !matchesMemberAccess(saved.value, member)) ||
@@ -260,31 +259,14 @@ const buildMemberEditor = ({
       clear();
       onClose();
     },
-    draft: saved?.value,
+    draft: saved && serverConflict ? rebasedAccess(saved.value, member) : saved?.value,
     conflict: serverConflict,
-    onKeepDraft: () => {
-      if (saved && serverConflict) {
-        updateAccess((current) => ({
-          ...current,
-          [draftScopeKey]: {
-            ...memberBaseline(team, member),
-            value: rebasedAccess(saved.value, member),
-          },
-        }));
-      }
-    },
-    onLoadLatest: () => {
-      updateAccess((current) => ({
-        ...current,
-        [draftScopeKey]: { ...memberBaseline(team, member), value: memberAccessValues(member) },
-      }));
-    },
     onChange: (value: Access) => {
       updateMemberDraft(updateAccess, draftScopeKey, member, team, saved, value);
     },
     onSave: async (values: Access) => {
       const problem = await onChangeMember({
-        ...memberRequest(team, member, saved),
+        ...memberRequest(team, member, serverConflict ? undefined : saved),
         ...values,
       });
       if (!problem) {
@@ -318,7 +300,18 @@ const useMemberEditors = ({
   });
   const workspaceSlug = team.organization.slug;
 
-  const accessKey = (member: Member) => `${workspaceSlug}/${member.userId}`;
+  const accessKey = (member: Member) => {
+    const legacyKey = `${workspaceSlug}/${member.userId}`;
+    const membershipKey = `${legacyKey}/${member.membershipId}`;
+    // Resume existing drafts only for the membership on which the edits began.
+    if (
+      !accessDrafts[membershipKey] &&
+      accessDrafts[legacyKey]?.expectedMembershipId === member.membershipId
+    ) {
+      return legacyKey;
+    }
+    return membershipKey;
+  };
 
   return {
     ready: accessReady,
@@ -335,7 +328,8 @@ const useMemberEditors = ({
       const draftScopeKey = accessKey(member);
       return buildMemberEditor({
         team,
-        member: team.members.find((current) => current.userId === member.userId) ?? member,
+        member:
+          team.members.find((current) => current.membershipId === member.membershipId) ?? member,
         draftScopeKey,
         saved: accessDrafts[draftScopeKey],
         updateAccess,

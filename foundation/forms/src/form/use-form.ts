@@ -49,14 +49,14 @@ export const useForm = <Values>({
   const [defaultValues] = useState(initialValues);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const submitting = useRef(false);
+  const submitting = useRef<typeof onSubmit | null>(null);
 
   const form = useTanStackForm({
     defaultValues,
     validationLogic: revalidateLogic(),
     validators: { onDynamic: schema },
     listeners: { onChange: ({ formApi }) => onChange?.(formApi.state.values) },
-    onSubmit: async ({ value }) => setError(await onSubmit(value)),
+    onSubmit: async ({ value }) => setError(await (submitting.current ?? onSubmit)(value)),
   });
 
   useLayoutEffect(() => {
@@ -81,7 +81,8 @@ export const useForm = <Values>({
         return;
       }
 
-      submitting.current = true;
+      // Validation can yield while the editor receives a newer revision. Keep the action the person chose.
+      submitting.current = onSubmit;
       setIsSubmitting(true);
       setError(null);
 
@@ -91,7 +92,7 @@ export const useForm = <Values>({
         setError(submitErrorMessage);
       }
 
-      submitting.current = false;
+      submitting.current = null;
       setIsSubmitting(false);
     },
   };

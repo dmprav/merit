@@ -111,6 +111,8 @@ export const useWorkspaceApplicationData = (workspaceSlug: string, publicId: str
       reviews: workspaceReviewData(client, workspaceSlug, publicId, inviteReviewers),
       aiReview: workspaceAiReviewData(client, workspaceSlug, publicId, {
         reviews: current.aiReviews,
+        activeRuns: current.activeAiReviewRuns,
+        latestReviewOutcome: current.latestReviewOutcome,
         availability: current.aiReviewAvailability,
         provider: current.aiReviewProvider,
       }),

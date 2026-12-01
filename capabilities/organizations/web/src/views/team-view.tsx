@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
-import { permits } from "@merit/access";
+import { memberActions, permits } from "@merit/access";
 import { FormDialog } from "@merit/forms";
 import { revokesReviewAccess } from "@merit/organizations/domain";
 import { Button } from "@merit/ui/button";
@@ -15,7 +15,7 @@ import { Notice } from "@merit/ui/notice";
 import { PageHeader } from "@merit/ui/page-header";
 import { showToast, useToastWhile } from "@merit/ui/toast";
 
-import type { TeamData, TeamSection, Member, Invitation } from "../contracts/team";
+import type { Team, TeamData, TeamSection, Member, Invitation } from "../contracts/team";
 import { useTeam } from "../controllers/team";
 import { TeamDirectories } from "./team-directories";
 import { InviteForm, EditForm } from "./team-editors";
@@ -119,16 +119,100 @@ export const TeamView = ({ data, draftScope }: TeamViewProps) => {
             onRevoke={(invitation, source) => open({ kind: "revoke", invitation }, source)}
           />
         </div>
-        <TeamEditorDialog dialog={dialog} editors={editors} busy={busy} onClose={close} />
-        <TeamConfirmationDialog
-          dialog={dialog}
-          organizationName={team.organization.name}
-          invitations={team.invitations}
-          workflow={workflow}
-          onClose={close}
-        />
+        <TeamDialogs dialog={dialog} team={team} workflow={workflow} onClose={close} />
       </Stack>
     </DraftRecovery>
+  );
+};
+
+/** A refreshed confirmation can act only on the person or invitation originally opened. */
+const currentTeamDialog = (dialog: TeamDialog, team: Team): TeamDialog => {
+  if (!dialog) {
+    return null;
+  }
+  if (dialog.kind === "edit" || dialog.kind === "remove") {
+    const member = team.members.find((item) => item.membershipId === dialog.member.membershipId);
+    if (
+      !member ||
+      !memberActions(team.subject, member)[dialog.kind === "edit" ? "canEdit" : "canRemove"]
+    ) {
+      return null;
+    }
+    return { ...dialog, member };
+  }
+  if (!permits(team.subject, "manage_members", team.subject)) {
+    return null;
+  }
+  if (dialog.kind === "invite") {
+    return dialog;
+  }
+  const invitation = team.invitations.find((item) => item.id === dialog.invitation.id);
+  return invitation &&
+    permits(team.subject, "manage_invitation", {
+      organizationId: team.organization.id,
+      administration: invitation.administration,
+    })
+    ? { ...dialog, invitation }
+    : null;
+};
+
+const TeamDialogs = ({
+  dialog,
+  team,
+  workflow,
+  onClose,
+}: {
+  dialog: TeamDialog;
+  team: Team;
+  workflow: TeamWorkflow;
+  onClose: () => void;
+}) => {
+  const { t } = useTranslation("team");
+  const current = currentTeamDialog(dialog, team);
+  const readFailed = workflow.stale && workflow.refreshError === "read";
+  if (dialog && (!current || readFailed)) {
+    return (
+      <FormDialog
+        title={t("teamChangedTitle")}
+        trigger={null}
+        isOpen
+        onOpenChange={(open) => !open && onClose()}
+      >
+        <DialogContent>
+          {readFailed ? (
+            <Notice
+              tone="warning"
+              actions={
+                <Button variant="quiet" onPress={() => void workflow.refresh()}>
+                  {t("refresh")}
+                </Button>
+              }
+            >
+              {t("refreshFailedWhileStale")}
+            </Notice>
+          ) : (
+            <p>{t("actionUnavailable")}</p>
+          )}
+        </DialogContent>
+      </FormDialog>
+    );
+  }
+  return (
+    <>
+      <TeamEditorDialog
+        dialog={current}
+        editors={workflow.editors}
+        busy={workflow.busy}
+        onClose={onClose}
+      />
+      <TeamConfirmationDialog
+        dialog={current}
+        organizationName={team.organization.name}
+        invitations={team.invitations}
+        workflow={workflow}
+        onClose={onClose}
+      />
+    </>
   );
 };
 
@@ -184,7 +268,7 @@ const TeamFeedback = ({
 
   return (
     <>
-      {stale && (
+      {stale && !dialogOpen && (
         <Notice
           tone="warning"
           role="alert"

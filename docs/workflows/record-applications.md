@@ -135,8 +135,9 @@ Staff summary and applicant contact changes save directly as field-level updates
 blocking on unrelated edits. For shared application content and working revisions, saving combines edits to independent
 fields and retains the latest values in untouched fields. If both people changed the
 same field to different values, or a new working revision replaced the one originally
-edited, a conflict keeps the editor mounted with an inline banner so managers can review the latest
-saved values, keep their edits (incorporating untouched fields), or discard and load latest.
+edited, a warning toast tells the manager the application changed. **Save my changes over latest**
+saves their edited fields and keeps the latest values in untouched fields. Another race requires a
+fresh explicit save. Close and Discard changes keep their usual behavior.
 If a working revision is published or discarded elsewhere before saving, the retained draft
 notice lets the author copy or discard their unsaved text. A closed changed draft keeps
 its pencil as Continue editing, and a closed title draft keeps Continue correcting application
@@ -254,8 +255,8 @@ its retained status and working revision, and its recommendation counts again.
 Reinstatement does not reopen the review requests or reviewer assignments the
 withdrawal closed: managers request reviews again or use **Reinstate assignment**.
 Withdrawal and reinstatement use the same intake-revision check as other writes.
-Their confirmations keep the revision seen when they opened; after a conflict, close
-the dialog, review the current state, and open it again. Each is recorded in
+After a conflict the open confirmation refreshes the current state and retains the reason.
+The manager must confirm the refreshed facts before the action can proceed. If the action no longer applies, the pending confirmation closes. A pending discard ends when the specific working revision it targeted has ended. Each is recorded in
 application history and audited as `application.withdraw` or `application.reinstate`.
 Withdrawing again after a reinstatement records a new event; recorded dates and
 reasons are not edited.

@@ -108,7 +108,7 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
   expect(await store.read(actor, "birch", chat.id)).toBeNull();
 });
 
-it("lists a stopped chat for recovery only while a stopped action still holds a claim or an unconfirmed delivery", async ({
+it("lists a stopped chat for recovery only to observe an accepted review or an unconfirmed delivery", async ({
   store,
 }) => {
   await store.setConsent(admin, "birch", true);
@@ -118,11 +118,7 @@ it("lists a stopped chat for recovery only while a stopped action still holds a 
     state: { groups: [{ actions: [action] }] },
   });
 
-  const claimed = await store.create(
-    admin,
-    "birch",
-    stopped({ status: "stopped", executing: { id: "claim", until: 1 } }),
-  );
+  const reviewing = await store.create(admin, "birch", stopped({ status: "reviewing" }));
   const delivering = await store.create(
     admin,
     "birch",
@@ -134,14 +130,13 @@ it("lists a stopped chat for recovery only while a stopped action still holds a 
   );
   await store.create(admin, "birch", stopped({ status: "stopped" }));
   await store.create(admin, "birch", stopped({ status: "stopped", delivery: { messageId: "m" } }));
-  await store.create(admin, "birch", {
-    status: "stopped",
-    // A claim on an action that is not stopped belongs to a run still under way.
-    state: { groups: [{ actions: [{ status: "approved", executing: { id: "live", until: 1 } }] }] },
+  const active = await store.create(admin, "birch", {
+    status: "running",
+    state: { groups: [{ actions: [{ status: "approved" }] }] },
   });
 
   expect((await store.running()).map(({ id }) => id).sort()).toEqual(
-    [claimed.id, delivering.id].sort(),
+    [active.id, reviewing.id, delivering.id].sort(),
   );
 });
 
@@ -210,7 +205,8 @@ it("records withdrawn consent as a stop and does not resume that turn", async ({
         {
           id: "group",
           actions: [
-            { id: "approved", status: "approved", executing: { id: "claim", until: 1 } },
+            { id: "approved", status: "approved" },
+            { id: "accepted", status: "reviewing" },
             { id: "waiting", status: "waiting" },
             { id: "done", status: "succeeded" },
           ],
@@ -256,7 +252,8 @@ it("records withdrawn consent as a stop and does not resume that turn", async ({
         {
           id: "group",
           actions: [
-            { id: "approved", status: "stopped", executing: { id: "claim", until: 1 } },
+            { id: "approved", status: "stopped" },
+            { id: "accepted", status: "reviewing" },
             { id: "waiting", status: "stopped" },
             { id: "done", status: "succeeded" },
           ],
