@@ -1,6 +1,8 @@
 import { existsSync, globSync, readFileSync, statSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 
+import GithubSlugger from "github-slugger";
+
 import { normalizeRepoPath, parseCliArgs } from "../../cli.ts";
 import { REPO_ROOT } from "../../paths.ts";
 import { readChangedFiles, touchedPaths } from "../verification-record.ts";
@@ -27,17 +29,9 @@ export type MechanismClassification = {
   matched: MatchedMechanism[];
 };
 
-/** Converts a Markdown heading to the GitHub/remark anchor slug used in doc links. */
-const slugifyHeading = (heading: string) =>
-  heading
-    .trim()
-    .toLowerCase()
-    .replace(/[`*_~()[\]<>.,:;!?'"]/g, "")
-    .replace(/[^a-z0-9\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-");
-
+/** Collects the anchors GitHub generates for a file's plain-text ATX headings, including duplicate `-1` suffixes. */
 const collectMarkdownAnchors = (content: string) => {
+  const slugger = new GithubSlugger();
   const anchors = new Set<string>();
   let inFence = false;
   for (const line of content.split(/\r?\n/)) {
@@ -50,25 +44,30 @@ const collectMarkdownAnchors = (content: string) => {
     }
     const match = /^ {0,3}#{1,6}\s+(.+?)\s*#*$/.exec(line);
     if (match?.[1]) {
-      anchors.add(slugifyHeading(match[1]));
+      anchors.add(slugger.slug(match[1]));
     }
   }
   return anchors;
 };
 
+/** Reads the first paragraph after the title as the status and looks for a sentence that starts with Superseded. */
 const isSupersededDecision = (content: string) => {
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) {
+  const lines = content.split(/\r?\n/).map((line) => line.trim());
+  const paragraph: string[] = [];
+  for (const line of lines) {
+    if (!line) {
+      if (paragraph.length > 0) {
+        break;
+      }
       continue;
     }
-    const statusMatch = /^\*?\*?status:?\*?\*?\s*(.*)$/i.exec(line);
-    if (statusMatch?.[1]) {
-      return /^superseded\b/i.test(statusMatch[1]);
+    if (line.startsWith("#")) {
+      continue;
     }
-    return /^superseded\b/i.test(line);
+    paragraph.push(line);
   }
-  return false;
+  const status = paragraph.join(" ").replace(/[*_]+/g, "");
+  return /(^|[.:!?]\s+)superseded\b/i.test(status);
 };
 
 const checkDocReference = (repoRoot: string, ref: string): string | null => {

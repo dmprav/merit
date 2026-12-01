@@ -67,6 +67,7 @@ const selectReviewerRows = (db: Database, reviewerId?: string) =>
       applicant: sql<string>`coalesce(${materialVersions.applicantOrganization}, '')`,
       currentVersion: applicationCases.materialVersion,
       withdrawn: caseWithdrawn,
+      endedAt: fundingRounds.endedAt,
       currentCriteriaVersion: fundingRounds.criteriaVersion,
       organization: organizations.name,
       organizationKind: organizations.kind,
@@ -146,7 +147,8 @@ export const reviewerOwns = (record: ReviewerRecord, userId: string) =>
 /** The assignment's membership still belongs to its reviewer and may assess grants in its workspace. */
 const currentMembership = sql<boolean>`EXISTS (SELECT 1 FROM ${memberships}
   INNER JOIN ${appUsers} ON ${appUsers.id} = ${memberships.userId}
-  WHERE ${memberships.id} = ${reviewAssignments.membershipId}
+  WHERE ${reviewAssignments.accessRevokedAt} IS NULL
+    AND ${memberships.id} = ${reviewAssignments.membershipId}
     AND (${reviewAssignments.reviewerUserId} IS NULL OR ${memberships.userId} = ${reviewAssignments.reviewerUserId})
     AND ${membershipScope("assess_grants", reviewAssignments.organizationId)})`;
 
@@ -204,11 +206,12 @@ export const reviewerMembership = async (db: Database, organizationId: string, u
     await db
       .select({ id: memberships.id })
       .from(memberships)
+      .innerJoin(appUsers, eq(appUsers.id, memberships.userId))
       .where(
         and(
           eq(memberships.organizationId, organizationId),
           eq(memberships.userId, userId),
-          inArray(memberships.role, ["reviewer", "program_manager"]),
+          membershipScope("assess_grants", organizationId),
         ),
       )
   )[0]?.id ?? null;
@@ -227,8 +230,7 @@ export const reviewerMembershipByEmail = async (
         and(
           eq(memberships.organizationId, organizationId),
           eq(memberships.email, email),
-          eq(appUsers.active, true),
-          inArray(memberships.role, ["reviewer", "program_manager"]),
+          membershipScope("assess_grants", organizationId),
         ),
       )
   )[0]?.id ?? null;

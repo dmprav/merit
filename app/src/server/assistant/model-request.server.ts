@@ -1,16 +1,45 @@
-const inFlight = new Map<string, { attempt: string; controller: AbortController }>();
+const checkIntervalMs = 3000;
 
-export const beginModelRequest = (chat: string, attempt: string) => {
-  inFlight.get(chat)?.controller.abort();
+/** Recheck the committed claim while inference is in flight, including when no reader is attached. */
+export const watchModelRequest = (
+  isCurrent: () => Promise<boolean>,
+  cancellation?: AbortSignal,
+) => {
   const controller = new AbortController();
-  inFlight.set(chat, { attempt, controller });
-  return controller.signal;
-};
+  const signal = cancellation
+    ? AbortSignal.any([controller.signal, cancellation])
+    : controller.signal;
+  let checking = false;
 
-export const endModelRequest = (chat: string, attempt?: string) => {
-  const request = inFlight.get(chat);
-  if (request && (attempt === undefined || request.attempt === attempt)) {
-    request.controller.abort();
-    inFlight.delete(chat);
+  const check = async () => {
+    // A check still outstanding at the next tick has missed its deadline.
+    if (checking) {
+      controller.abort();
+      return;
+    }
+    checking = true;
+    try {
+      if (!(await isCurrent())) {
+        controller.abort();
+      }
+    } catch {
+      controller.abort();
+    } finally {
+      checking = false;
+    }
+  };
+
+  const timer = setInterval(() => void check(), checkIntervalMs);
+
+  const close = () => {
+    clearInterval(timer);
+    signal.removeEventListener("abort", close);
+  };
+
+  if (signal.aborted) {
+    close();
+  } else {
+    signal.addEventListener("abort", close, { once: true });
   }
+  return { signal, authority: controller.signal, close };
 };

@@ -58,6 +58,7 @@ export const submitReviewerSchema = reviewerAddressSchema.extend({
 });
 
 export type ReviewerSummary = {
+  endedAt?: string | null;
   id: string;
   requestId: string;
   revision: number;

@@ -7,6 +7,7 @@ import { normalizeRepoPath, parseCliArgs } from "../cli.ts";
 import { REPO_ROOT } from "../paths.ts";
 import {
   AGENT_LABELS,
+  extractLinkedIssueNumbers,
   findProtectedPaths,
   parseProposalMarker,
 } from "../verification/agent-policy.ts";
@@ -79,6 +80,30 @@ const evidenceSchema = z
 
 export type ProposalEvidence = z.output<typeof evidenceSchema>;
 
+/** One evidence entry, or several when a run bundles findings from one area into one issue. */
+const evidenceListSchema = z.preprocess(
+  (raw: unknown) => (Array.isArray(raw) ? (raw as unknown[]) : [raw]),
+  z.tuple([evidenceSchema], evidenceSchema),
+);
+
+/** `code-reduction` removes more code than it adds (tests count) and never adds production lines. */
+export const IMPACT_CLASSES = [
+  "core-workflow",
+  "data-integrity",
+  "security",
+  "code-reduction",
+  "minor",
+] as const;
+
+const impactSchema = z.object({
+  /** Who hits the problem or gains from the change. */
+  who: singleLine(160),
+  /** How often they hit it. */
+  frequency: singleLine(160),
+  /** What it costs them, or what the change saves in code to maintain. */
+  consequence: singleLine(200),
+});
+
 const parentSchema = z.object({
   type: z.enum(["issue", "pr"]),
   number: z.number().int().positive(),
@@ -93,7 +118,14 @@ const baseProposalFields = {
   parent: parentSchema.optional(),
   title: singleLine(100),
   why: singleLine(220),
-  evidence: evidenceSchema,
+  impact: impactSchema,
+  impactClass: z
+    .enum(IMPACT_CLASSES)
+    .refine(
+      (impactClass) => impactClass !== "minor",
+      "a minor finding is never filed: record it with `scout.ts advance --skipped` (scout run) or drop it (follow-up)",
+    ),
+  evidence: evidenceListSchema,
   change: z.array(singleLine(140)).min(1).max(5),
   decision: singleLine(200),
   whyNot: singleLine(200),
@@ -325,8 +357,13 @@ export const findDuplicateProposal = (
   return { duplicate: false };
 };
 
+/** A zero-width space splits a quoted comment opener, so only the real marker starts a parse match. */
+const neutralizeCommentOpeners = (text: string): string => text.replaceAll("<!--", "<\u200b!--");
+
 const renderBullets = (items: readonly string[]) =>
-  items.length > 0 ? items.map((item) => `- ${item}`).join("\n") : "- None.";
+  items.length > 0
+    ? items.map((item) => `- ${neutralizeCommentOpeners(item)}`).join("\n")
+    : "- None.";
 
 const renderDetails = (summary: string, body: readonly string[]) => [
   "<details>",
@@ -343,10 +380,10 @@ const renderDesignDetails = (
     "**Options:**",
     renderBullets(design.options),
     "",
-    `**Recommendation:** ${design.recommendation}`,
+    `**Recommendation:** ${neutralizeCommentOpeners(design.recommendation)}`,
     "",
     "**PR sequence:**",
-    ...design.prSequence.map((step, index) => `${index + 1}. ${step}`),
+    ...design.prSequence.map((step, index) => `${index + 1}. ${neutralizeCommentOpeners(step)}`),
     "",
     "**Open questions:**",
     renderBullets(design.openQuestions),
@@ -396,6 +433,14 @@ const renderBlastRadius = (
 const fenceFor = (text: string): string =>
   "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((match) => match[0].length + 1)));
 
+const renderImpact = ({ impact, impactClass }: Pick<ProposalInput, "impact" | "impactClass">) => [
+  `**Impact:** ${impactClass}`,
+  `- Who: ${neutralizeCommentOpeners(impact.who)}`,
+  `- How often: ${neutralizeCommentOpeners(impact.frequency)}`,
+  `- Consequence: ${neutralizeCommentOpeners(impact.consequence)}`,
+  "",
+];
+
 /** What a builder needs to confirm the finding: the command, its output, where, and the test to pick up. */
 const renderEvidence = (evidence: ProposalEvidence): string[] => {
   const transcript = `$ ${evidence.command}\n${evidence.output}`;
@@ -434,7 +479,7 @@ export const renderProposalMarkdown = (
   depth: number,
 ): string => {
   const normalizedPaths = [...new Set(proposal.paths.map(normalizeRepoPath))];
-  const { type, branch, commit } = proposal.evidence;
+  const [{ type, branch, commit }] = proposal.evidence; // the marker records the first entry
   const metadata = JSON.stringify({
     kind: proposal.kind,
     ...(proposal.run !== undefined ? { run: proposal.run } : { parent: proposal.parent }),
@@ -442,27 +487,30 @@ export const renderProposalMarkdown = (
     tier: classification.tier,
     paths: normalizedPaths,
     evidence: { type, ...(branch ? { branch } : {}), ...(commit ? { commit } : {}) },
-  });
+  })
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e");
 
-  return [
-    `**${proposal.title}**`,
+  const visible = [
+    `**${neutralizeCommentOpeners(proposal.title)}**`,
     `\`${renderBlastRadius(proposal, classification, depth, normalizedPaths.length)}\``,
     "",
-    `**Why:** ${proposal.why}`,
+    `**Why:** ${neutralizeCommentOpeners(proposal.why)}`,
     "",
-    ...renderEvidence(proposal.evidence),
+    ...renderImpact(proposal),
+    ...proposal.evidence.flatMap(renderEvidence),
     "**Change:**",
-    ...proposal.change.map((item) => `- ${item}`),
-    `**Decision / catch:** ${proposal.decision}`,
-    `**Why NOT:** ${proposal.whyNot}`,
+    ...proposal.change.map((item) => `- ${neutralizeCommentOpeners(item)}`),
+    `**Decision / catch:** ${neutralizeCommentOpeners(proposal.decision)}`,
+    `**Why NOT:** ${neutralizeCommentOpeners(proposal.whyNot)}`,
     "",
     ...(proposal.kind === "design"
       ? renderDesignDetails(proposal.design)
       : renderBriefDetails(proposal.brief)),
     "",
-    `<!-- merit-proposal: ${metadata} -->`,
-    "",
   ].join("\n");
+
+  return `${visible}\n<!-- merit-proposal: ${metadata} -->\n`;
 };
 
 const listExistingIssues = (
@@ -479,8 +527,6 @@ const listExistingIssues = (
   return [...byNumber.values()];
 };
 
-const CLOSES_ISSUE_PATTERN = /\bclose[sd]?\s+#(\d+)/i;
-
 /** Steps from a scout finding that a marker records, or 0 for an issue no scout or work session filed. */
 const markerDepth = (body: string): number => parseProposalMarker(body)?.depth ?? 0;
 
@@ -492,8 +538,8 @@ export type ProposalParent = {
 
 /**
  * Computes a proposal's depth: 0 for a scout finding, else one more than its parent issue's, or than
- * the first issue a parent pull request closes with `Closes #n` (depth 1 when it closes none). Reads the parent, so a
- * parent that does not exist refuses the proposal.
+ * the lowest-numbered issue a parent pull request links with any keyword the queue gate accepts, as the queue reads
+ * it (depth 1 when it links none). Reads the parent, so a parent that does not exist refuses the proposal.
  */
 export const resolveProposalParent = (
   client: Pick<GitHubIssueClient, "viewIssue">,
@@ -506,8 +552,8 @@ export const resolveProposalParent = (
   if (parent.type === "issue") {
     return { depth: markerDepth(body) + 1, issue: parent.number };
   }
-  const closedIssue = Number.parseInt(CLOSES_ISSUE_PATTERN.exec(body)?.[1] ?? "", 10);
-  return Number.isNaN(closedIssue)
+  const closedIssue = extractLinkedIssueNumbers(body)[0];
+  return closedIssue === undefined
     ? { depth: 1 }
     : { depth: markerDepth(client.viewIssue(closedIssue).body) + 1, issue: closedIssue };
 };
@@ -607,7 +653,7 @@ export const fileProposal = (
     verifyEvidence,
   }: { dryRun: boolean; verifyEvidence: (evidence: ProposalEvidence) => void },
 ): ProposalOutcome => {
-  verifyEvidence(proposal.evidence);
+  proposal.evidence.forEach(verifyEvidence);
   const { depth, issue: parentIssue } = resolveProposalParent(client, proposal);
   const classification = classifyProposalTier({
     paths: proposal.paths,

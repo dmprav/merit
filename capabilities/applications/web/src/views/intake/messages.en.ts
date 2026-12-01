@@ -1,7 +1,7 @@
 export const intakeMessages = {
   pdfs: {
     title: "Submitted PDFs",
-    hint: "Up to five PDFs, 25 MB each.",
+    hint: "Up to five unencrypted PDFs, 25 MB each.",
     add: "Choose PDFs",
     addSample: "Choose a sample PDF",
     replace: "Replace",
@@ -10,7 +10,7 @@ export const intakeMessages = {
     removeNamed: "Remove {{name}}",
     uploading: "Attaching PDFs…",
     limit: "Each application version can have up to five PDFs. Remove a file to add another.",
-    invalid: "{{name}} could not be attached. Choose a PDF file.",
+    invalid: "{{name}} could not be attached. Try exporting a simpler, unencrypted PDF.",
     oversized: "{{name}} exceeds 25 MB. Choose a smaller PDF.",
     unavailable: "Could not attach {{name}}. Try again.",
     samples: {
@@ -37,8 +37,7 @@ export const intakeMessages = {
     contactNotAvailable: "Contact unavailable",
     contactUnavailable:
       "This contact is no longer available. Select an active contact and save again.",
-    contactConflict:
-      "This application changed. Close and reopen the contact picker to review the latest information.",
+    contactConflict: "This application changed. Check the current contact before choosing again.",
     contactSaveError: "Could not change the contact. Try again.",
     workingDetailsHint:
       "Contact changes are saved now. Other changes become current when the revision is recorded.",
@@ -92,19 +91,13 @@ export const intakeMessages = {
     refreshError: "Saved, but the latest application could not be loaded.",
     refresh: "Refresh",
     emailInvalid: "Enter a valid email address or leave it blank.",
-    conflictTitle: "This application changed while you were editing",
-    conflict:
-      "The application changed. Your edits are preserved. Review the saved values before continuing.",
+    conflict: "This application changed while you were editing. Your draft is still here.",
+    replace: "Save my changes over latest",
+    refreshReadError: "Refresh the application before saving your changes.",
     confirmationConflict:
-      "This application has changed. Close this dialog, review the latest saved work, and start this action again.",
-    latest: "Latest saved values",
-    conflictFields:
-      "Your edits are preserved. Fields that changed show the saved value; keep your changes or load the latest.",
-    savedValue: "Now saved as",
-    viewLatest: "View latest",
-    hideLatest: "Hide latest",
-    keepChanges: "Keep my changes",
-    useLatest: "Discard & load latest",
+      "This application changed. Review the current details before confirming again.",
+    withdrawnDraftTitle: "Unsaved application edits",
+    withdrawnDraft: "This application was withdrawn. You can copy or discard your draft.",
     retainedTitle: "Working revision no longer available",
     startRevision: "Start revised submission",
     correct: "Correct intake",
@@ -143,6 +136,7 @@ export const intakeMessages = {
       "The application returns to its earlier status and working revision and counts as active work again. Review requests closed by the withdrawal stay closed.",
     reinstateReason: "Reason for reinstating",
     reinstateReasonRequired: "Enter the reason for reinstating.",
+    roundEnded: "This funding round has ended.",
     applicationWithdrawn: "This application is withdrawn. Reinstate it to make changes.",
     notWithdrawn: "This application is not withdrawn.",
     deleteDescription:

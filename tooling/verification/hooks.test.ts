@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -111,6 +111,10 @@ it("blocks destructive git commands unless explicitly overridden", () => {
   const repo = initTempRepo();
   const branchRepo = initTempRepo();
   git(branchRepo, ["checkout", "-b", "feat/safe"]);
+  // `env -S` reads `\\_` as a literal backslash before `_`, so `m\\_r` must not resolve to `m r`.
+  const links = mkdtempSync(join(tmpdir(), "merit-hooks-test-"));
+  symlinkSync(repo, join(links, "m\\_r"));
+  symlinkSync(branchRepo, join(links, "m r"));
   try {
     for (const command of [
       "git reset --hard",
@@ -134,6 +138,23 @@ it("blocks destructive git commands unless explicitly overridden", () => {
       "git reset --\\\nhard",
       "git checkout feat/safe -- README.md && git push --force origin",
       "git switch definitely-missing || git push --force origin",
+      "if true; then git reset --hard; fi",
+      "for f in a; do git reset --hard; done",
+      "! git reset --hard",
+      "time git reset --hard",
+      "time -p git reset --hard",
+      "exec -a name git reset --hard",
+      "exec -ca name git reset --hard",
+      "env -S 'git reset \"--hard\"'",
+      "env -S '-u UNUSED git reset --hard'",
+      "env -S 'git\\_reset\\_--hard'",
+      `env -C "${branchRepo}" -C . git push --force origin HEAD`,
+      "env FOO=1 git reset --hard",
+      "command git reset --hard",
+      "/usr/bin/git reset --hard",
+      "git reset --h",
+      "git clean --for -d",
+      "git push --mirr origin",
     ]) {
       const blocked = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: repo });
       expect(blocked.status, command).toBe(2);
@@ -149,6 +170,8 @@ it("blocks destructive git commands unless explicitly overridden", () => {
       "git switch main && git push --force origin",
       "git switch -- main && git push --force origin",
       "git -C foundation switch main && git push --force origin",
+      `env -C "${repo}" git push --force origin HEAD`,
+      `env -S '-C ${links}/m\\\\_r git push --force origin HEAD'`,
     ]) {
       const blocked = runHook("guard-git.mjs", { tool_input: { command } }, { cwd: branchRepo });
       expect(blocked.status, command).toBe(2);
@@ -172,6 +195,9 @@ it("blocks destructive git commands unless explicitly overridden", () => {
 
     for (const command of [
       "git status",
+      "git reset --soft HEAD~1",
+      "echo then git reset --hard",
+      "env -S 'git status'",
       "git push origin main",
       "git push --force-with-lease origin feat/safe",
       "git push origin +HEAD:feat/safe",
@@ -183,6 +209,7 @@ it("blocks destructive git commands unless explicitly overridden", () => {
   } finally {
     rmSync(repo, { recursive: true, force: true });
     rmSync(branchRepo, { recursive: true, force: true });
+    rmSync(links, { recursive: true, force: true });
   }
 });
 

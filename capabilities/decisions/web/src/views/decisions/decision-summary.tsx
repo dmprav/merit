@@ -37,6 +37,11 @@ const DecisionFacts = ({ version }: { version: DecisionVersion }) => {
           <Reading prose={false} as="p">
             {decision.conditions}
           </Reading>
+          {version.conditionsConfirmedAt && (
+            <Text as="p" variant="supporting">
+              {t("section.conditionsConfirmed")} <Timestamp value={version.conditionsConfirmedAt} />
+            </Text>
+          )}
         </div>
       )}
       <div className={styles.fact}>

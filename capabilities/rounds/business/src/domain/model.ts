@@ -25,6 +25,7 @@ export const fundingRoundSchema = z.object({
   budget: amount.nullable(),
   meetingDate: calendarDateSchema.nullable(),
   snapshotDate: calendarDateSchema,
+  endedAt: z.iso.datetime().nullable().optional(),
   decisionStatus: z.string(),
   criteria: z.array(criterionSchema),
   criteriaVersion: criteriaVersionSchema,

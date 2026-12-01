@@ -15,8 +15,9 @@ export const testOperations = (): McpOperations => ({
   },
   reviews: {
     saveReview: vi.fn<McpOperations["reviews"]["saveReview"]>(),
-    runAiReview: vi.fn<McpOperations["reviews"]["runAiReview"]>(),
-    readAiReviewRun: vi.fn<McpOperations["reviews"]["readAiReviewRun"]>(),
+    startAiReviewRun: vi.fn<McpOperations["reviews"]["startAiReviewRun"]>(),
+    getAiReviewRun: vi.fn<McpOperations["reviews"]["getAiReviewRun"]>(),
+    cancelAiReviewRun: vi.fn<McpOperations["reviews"]["cancelAiReviewRun"]>(),
     readAiReviews: vi.fn<McpOperations["reviews"]["readAiReviews"]>(),
     aiReviewProvider: { provider: "OpenAI", model: "merit-test" },
   },
@@ -38,6 +39,10 @@ export const testOperations = (): McpOperations => ({
     recordDecision: vi.fn<McpOperations["decisions"]["recordDecision"]>(),
   },
   grantmaking: {
+    readRoundClosure: vi.fn<McpOperations["grantmaking"]["readRoundClosure"]>(),
+    endRound: vi.fn<McpOperations["grantmaking"]["endRound"]>(),
+    confirmDecisionConditions: vi.fn<McpOperations["grantmaking"]["confirmDecisionConditions"]>(),
+
     listRoundSummaries: vi.fn<McpOperations["grantmaking"]["listRoundSummaries"]>(),
     readRound: vi.fn<McpOperations["grantmaking"]["readRound"]>(),
     listApplications: vi.fn<McpOperations["grantmaking"]["listApplications"]>(),

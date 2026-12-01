@@ -65,10 +65,12 @@ export const RequestDetails = ({ request }: { request: Request }) => {
             label={
               request.closedBy.cause === "application_withdrawn"
                 ? t("requestClosedWithdrawn", { name: request.closedBy.name })
-                : t("requestClosed", {
-                    status: t(request.status === "received" ? "received" : "cancelled"),
-                    name: request.closedBy.name,
-                  })
+                : request.closedBy.cause === "round_ended"
+                  ? t("requestClosedRoundEnded", { name: request.closedBy.name })
+                  : t("requestClosed", {
+                      status: t(request.status === "received" ? "received" : "cancelled"),
+                      name: request.closedBy.name,
+                    })
             }
             actor={request.closedBy}
           />

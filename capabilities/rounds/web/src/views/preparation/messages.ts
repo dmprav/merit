@@ -29,6 +29,7 @@ export const preparationError = (
         invalid_budget: "validation.amountFormat",
         budget_reason_required: "preparation.reasonRequired",
         manager_unavailable: "preparation.managerUnavailable",
+        round_ended: "preparation.roundEnded",
         round_not_empty: "preparation.notEmpty",
         budget_below_commitments: "preparation.budgetBelowCommitments",
         invalid_round: "preparation.saveError",

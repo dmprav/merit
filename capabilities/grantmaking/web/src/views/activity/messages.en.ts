@@ -52,6 +52,8 @@ export const activityMessages = {
       roundBudget: "Round budget changed",
       roundCriteria: "Round criteria changed",
       roundManager: "Round manager changed",
+      roundEnded: "Round ended",
+      conditionsConfirmed: "Award conditions confirmed",
       roundDelete: "Round deleted",
       assessmentRecorded: "Assessment recorded",
       assessmentSubmitted: "Assessment submitted",

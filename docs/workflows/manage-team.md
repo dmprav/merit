@@ -73,9 +73,10 @@ Concurrent requests share these limits across servers.
 Invitation and access forms follow the shared
 [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx). **Resume invitation** and
 **Resume editing access** reopen unfinished work. Repeating the same invitation
-submission cannot create another invitation. Resumed access edits
-retain the original membership version and reviewed invitation list; changed access
-or consequences require discarding the draft and reviewing current details.
+submission cannot create another invitation. A resumed access draft remembers the
+membership version and invitations the administrator reviewed. If either has changed,
+the administrator can review the current details and confirm the retained edits.
+If the person leaves and rejoins, editing their new membership starts with its current access.
 
 ## Change access and remove members
 
@@ -87,7 +88,7 @@ The interface offers only permitted actions; server operations recheck current
 membership and authority. If the same membership already has the requested access,
 Merit confirms that outcome without recording a second change. A replacement
 membership, different access, or changed revocation consequences require the
-administrator to review current details before trying again. Successful changes
+administrator to review current details before trying again. The dialog refreshes in place. Access edits stay available, and **Confirm access change** applies them against the membership and invitation set shown. A removal or revocation requires a fresh confirmation from the administrator. Successful changes
 refresh the directory; a failed refresh preserves the confirmed outcome and offers
 a way to recover.
 
@@ -101,7 +102,9 @@ memberships in other organizations.
 Access ends on subsequent requests, including protected MCP reads. Removing a
 reviewer or program-manager membership, or changing its grant-work role to an
 ineligible role, also ends its review assignments. After qualifying membership is
-restored, a program manager must explicitly **Reinstate assignment** to resume it. Historical
+restored, a program manager must explicitly **Reinstate assignment** to resume work in an
+in-progress round. In an ended round, loss of access is permanent. The assignment’s
+recorded status, submitted assessment, and participation history remain available to managers. Historical
 recommendations and their author records remain. Funding rounds identify their
 responsible manager and show a need for reassignment when that person loses grant
 access. Another current program manager can take responsibility from the round.

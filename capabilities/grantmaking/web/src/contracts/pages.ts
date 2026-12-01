@@ -1,6 +1,6 @@
 import type { IntakeData } from "@merit/applications-web/contracts";
 import type { DecisionData } from "@merit/decisions-web/contracts";
-import type { RoundSummary } from "@merit/grantmaking/api";
+import type { RoundClosureSummary, RoundSummary } from "@merit/grantmaking/api";
 import type {
   ApplicationView as Application,
   ApplicationRoundContext,
@@ -25,7 +25,25 @@ export type ApplicationData = {
   intake: IntakeData | null;
 };
 
+export type RoundClosureData = {
+  read: () => Promise<
+    | { status: "ok"; summary: RoundClosureSummary }
+    | { status: "not_found" | "unavailable" | "signed_out" }
+  >;
+  end: (expectedToken: string) => Promise<{
+    status: "ok" | "ended" | "unresolved" | "conflict" | "not_found" | "unavailable" | "signed_out";
+  }>;
+  confirmConditions: (
+    applicationId: string,
+    expectedRevision: number,
+  ) => Promise<{
+    status: "ok" | "conflict" | "invalid" | "not_found" | "unavailable" | "signed_out";
+  }>;
+  refresh: () => Promise<void>;
+};
+
 export type RoundData = {
+  closure?: RoundClosureData;
   applicationList: ApplicationList;
   round: RoundPage;
   preparation: PreparationData | null;

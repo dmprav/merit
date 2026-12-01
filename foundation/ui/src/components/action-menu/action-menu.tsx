@@ -82,9 +82,15 @@ const renderMenuItem = (item: ActionItem) => (
 );
 
 /**
- * Use ActionMenu for secondary commands; keep important actions in visibly labeled buttons. Items
- * invoke callbacks. Use real links for destinations and Select for field values. See [control
- * selection](?path=/docs/overview--docs#choose-controls-by-outcome) for the related patterns.
+ * A menu of secondary commands behind a trigger. Use ActionMenu for secondary commands; keep
+ * important actions in visibly labeled buttons. Items invoke callbacks. Use real links for
+ * destinations and Select for field values. Supply `label` (the menu's accessible name),
+ * `trigger` (usually a quiet, icon-only Button with an aria-label such as "More actions"),
+ * `items` and `onAction(id)`. Each item is `{ id, label, icon? }`. Write item labels as verbs
+ * naming the outcome, in sentence case, such as "Copy link" or "Discard draft". The menu is the
+ * shared popover surface, 6px from its trigger, and its items share the list-row hover and focus
+ * treatment. Enter or Space on the trigger opens the menu and focuses the first item; Escape closes
+ * it and returns focus to the trigger.
  */
 export const ActionMenu = ({
   label,
@@ -97,11 +103,17 @@ export const ActionMenu = ({
 }: {
   label: string;
   trigger: ComponentProps<typeof Pressable>["children"];
-  /** Context menus preserve the link's normal navigation and use platform right-click/long-press gestures. */
+  /**
+   * press (the default) opens below the trigger, aligned to its end. contextMenu wraps a real link:
+   * it preserves the link's normal navigation and opens on right-click or long-press, at the
+   * pointer with no gap; pair it with `tooltip` to hint that the menu exists.
+   */
   activation?: "press" | "contextMenu";
+  /** Hints that a contextMenu activation exists. */
   tooltip?: string;
   /** Give every item an icon or none, so labels stay aligned. */
   items: readonly ActionItem[];
+  /** A labelled group of further items after `items`, with the same `{ id, label, icon? }` shape. */
   section?: { label: string; items: readonly ActionItem[] };
   onAction: (id: string) => void;
 }) => {

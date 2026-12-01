@@ -30,7 +30,8 @@ committed reviewer messages, organization invitations and Merit AI turns that ha
 none. When Temporal is unavailable, requests still commit and their work starts
 once it returns. Organization invitations save their verification hash and an
 AES-GCM-encrypted copy of the token in the issuing transaction. The web server and
-worker use the existing payload key and bind the ciphertext to the invitation ID.
+worker encrypt that copy with `INVITATION_TOKEN_KEY` and bind the ciphertext to the
+invitation ID and its key id.
 An acknowledged start releases the database copy. Reconciliation retries an
 unconfirmed start under the same workflow ID and discards expired handoffs.
 Delivery, acceptance and revocation clear the envelope in their own transactions.
@@ -57,6 +58,12 @@ history keeps the encrypted token for the namespace's retention period. Grant
 content, email addresses, rendered messages, and AI conversations never enter
 Temporal history.
 
+Updated 30 November 2026. Payload encryption is a keyring. A bare
+`TEMPORAL_PAYLOAD_KEY` is key id `1` and keeps the previous ciphertext while an older
+release can still take work. A key list writes with its first id. Rotation adds the new
+id everywhere before any process writes with it. Invitation handoffs use their own
+keyring, `INVITATION_TOKEN_KEY`.
+
 ## Ownership and local runtime
 
 A technical `foundation/workflows` package owns the connection, client,
@@ -71,6 +78,19 @@ Locally, Docker Compose runs the Temporal development server beside PostgreSQL,
 and the worker runs as its own Node.js process, started by the development and
 preview commands. There is no in-process fallback, so local development exercises
 the only execution path.
+
+## Secure the connection
+
+The frontend is reached over TLS except a loopback address with no API key and no TLS
+material, which is the Compose development server. A hosted service uses an API key with the system trust store. A self-hosted
+service that uses private certificates supplies a CA and, when it requires mutual TLS,
+a client certificate and key. Those two credentials are not combined.
+
+`TEMPORAL_ALLOW_INSECURE=1` is the explicit exception for a frontend that cannot speak
+TLS, such as the development server on a private Docker network. It is refused when an
+API key or TLS material is also set, so a credential never travels on that connection.
+Plaintext leaves workflow identifiers visible and lets anyone who can reach the frontend
+start, signal, cancel, or terminate workflows.
 
 ## Costs and reasons to reconsider
 

@@ -5,6 +5,7 @@ import type { Actor } from "@merit/auth";
 import { publicIdSchema } from "@merit/db/identifiers";
 import {
   aiReviewRequestSchema,
+  aiReviewOperationOkSchema,
   aiReviewRunRequestSchema,
   type ReviewService,
 } from "@merit/reviews/api";
@@ -20,7 +21,7 @@ const input = aiReviewRequestSchema
  */
 const runInput = aiReviewRunRequestSchema
   .omit({ publicId: true })
-  .extend({ applicationId: publicIdSchema, runId: z.uuid().optional() });
+  .extend({ applicationId: publicIdSchema });
 
 const notFound = z.object({ status: z.literal("not_found") });
 
@@ -30,42 +31,59 @@ const runErrorSchema = z.union([
     status: z.literal("not_available"),
     availability: aiReviewAvailabilitySchema.exclude(["available"]),
   }),
-  z.object({ status: z.literal("in_progress") }),
-  z.object({ status: z.literal("failed") }),
   z.object({ status: z.literal("conflict") }),
-  z.object({ status: z.literal("stopped") }),
 ]);
 
-/** AI reviews are program-manager work: both tools are absent from a reviewer's catalog and refuse them. */
+const lookup = input.extend({ runId: z.uuid() });
+
+export const createAiReviewRunTools = (
+  actor: Actor,
+  reviews: Pick<ReviewService, "getAiReviewRun" | "cancelAiReviewRun">,
+) => [
+  defineActorTool(
+    actor,
+    "get_ai_review_run",
+    {
+      inputSchema: lookup,
+      outputSchema: aiReviewOperationOkSchema,
+      errorSchema: runErrorSchema,
+      description:
+        "Read one AI review run by its application and run ID. A saved run includes the review. Queued and running are still in progress. An unconfirmed provider outcome requires a person's decision before starting another run.",
+    },
+    ({ applicationId, ...request }) =>
+      reviews.getAiReviewRun(actor, { ...request, publicId: applicationId }),
+  ),
+  defineActorTool(
+    actor,
+    "cancel_ai_review_run",
+    {
+      inputSchema: lookup,
+      outputSchema: aiReviewOperationOkSchema,
+      errorSchema: runErrorSchema,
+      description:
+        "Cancel an outstanding AI review run for this application. Returns its final state if it already finished. Previously saved reviews stay readable.",
+    },
+    ({ applicationId, ...request }) =>
+      reviews.cancelAiReviewRun(actor, { ...request, publicId: applicationId }),
+  ),
+];
+
 export const createAiReviewTools = (
   actor: Actor,
-  reviews: Pick<ReviewService, "runAiReview" | "readAiReviews">,
+  reviews: Pick<ReviewService, "startAiReviewRun" | "readAiReviews">,
 ) => [
   defineActorTool(
     actor,
     "run_ai_review",
     {
-      errorSchema: runErrorSchema,
       inputSchema: runInput,
-      outputSchema: z.object({
-        status: z.literal("ok"),
-        applicationId: publicIdSchema,
-        aiReview: aiReviewEntrySchema,
-      }),
+      errorSchema: runErrorSchema,
+      outputSchema: aiReviewOperationOkSchema,
       description:
-        "For program managers: ask Merit AI to review an application against its round's criteria and save the result. Sends the application's current material and the round's criteria to the configured model provider, which can take up to about two minutes. Returns the saved AI review: cited evidence, gaps, strengths, weaknesses, concerns and questions for the applicant per criterion, then an overall funding position and amount. An AI review is Merit AI's interpretation of the material, never an assessment by a reviewer. It needs the workspace's AI consent, a configured provider, and an application that is not withdrawn; otherwise status is not_available with the reason. A failed run, including unverifiable citations, saves nothing and returns status failed; running again saves a new review. Optional expectedApplicationVersion and expectedCriteriaVersion name the versions you showed the person; if either has changed, nothing is sent and the status is conflict. Optional runId (a UUID you generate) names the run: repeating a run with the same runId returns the review it already saved instead of asking the provider again, so reuse it only to retry that run after a lost response. If that run is already in progress, status is in_progress: retry the same runId and do not start another; nothing further is sent while it is still running. not_available also reports rate_limited when the workspace has reached its Merit AI limit, and too_large when the application is too long to review in one pass; nothing was sent.",
+        "Start an AI review of one application against its round's criteria. The run continues after this call returns. Supply a fresh UUID as runId for each intentional review and reuse it when retrying the same submission. Read the outcome with get_ai_review_run. Workspace consent and an available provider are required. Optional expectedApplicationVersion and expectedCriteriaVersion bind what the person approved.",
     },
-    async ({ applicationId, runId, ...request }) => {
-      const result = await reviews.runAiReview(actor, {
-        ...request,
-        publicId: applicationId,
-        // One identity per run. Sending it again retries that run without a second review.
-        runId: runId ?? crypto.randomUUID(),
-      });
-      return result.status === "ok"
-        ? { status: "ok" as const, applicationId, aiReview: result.review }
-        : result;
-    },
+    ({ applicationId, ...request }) =>
+      reviews.startAiReviewRun(actor, { ...request, publicId: applicationId }),
   ),
   defineActorTool(
     actor,

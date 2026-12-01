@@ -1,4 +1,5 @@
 import { evaluateMemberAccess, type OrganizationSubject } from "@merit/access";
+import type { Provenance } from "@merit/auth";
 
 export * from "./audit-actions";
 export { providerAdmissionLimits } from "./provider-admission";
@@ -6,7 +7,7 @@ export { providerAdmissionLimits } from "./provider-admission";
 export type WorkspaceChange = {
   workspaceId: string;
   workspaceKind: "standard" | "demo";
-  surface: "web" | "mcp";
+  surface: Provenance["interface"];
   /** The application the change belongs to, when the outcome is counted per application. */
   applicationId?: string;
   /** For a repeatable action: the state of the latest earlier run when this one saved. */

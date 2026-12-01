@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -12,9 +12,9 @@ import {
   type DecisionVersion,
 } from "@merit/decisions/domain";
 import {
-  ConflictBanner,
   Form,
   FormActions,
+  RetainedDraftNotice,
   FormDateField,
   FormMoneyField,
   FormSelect,
@@ -35,6 +35,7 @@ import { Reading, Stack } from "@merit/ui/layout";
 import { Panel } from "@merit/ui/panel";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
+import { useToastWhile } from "@merit/ui/toast";
 import { Tooltip } from "@merit/ui/tooltip";
 
 import type {
@@ -57,6 +58,18 @@ import {
 
 const zero = fromMinorUnits(0n);
 
+type ReadOnlyReason = "validation.roundEnded" | "editor.withdrawn";
+
+const readOnlyReason = (
+  application: DecisionApplication,
+  round: DecisionRound,
+): ReadOnlyReason | null => {
+  if (round.endedAt) {
+    return "validation.roundEnded";
+  }
+  return canChangeDecision(application) ? null : "editor.withdrawn";
+};
+
 type DecisionEditorProps = {
   application: DecisionApplication;
   round: DecisionRound;
@@ -68,13 +81,12 @@ type DecisionEditorProps = {
     summary: ReactNode;
     editor: ReactNode;
     action: ReactNode;
+    recoveryAction: ReactNode;
     closeAction: ReactNode;
   }) => ReactNode;
   draft?: DecisionDraft;
   conflict?: DecisionConflict | null;
-  onDraftChange: (draft: DecisionDraft | undefined, cleanClose?: boolean) => void;
-  onKeepDraft?: () => void;
-  onLoadLatest?: (latest: DecisionDraft) => void;
+  onDraftChange: (draft: DecisionDraft | undefined, pristine?: boolean) => void;
   onSave: SaveDecision;
 };
 
@@ -88,14 +100,12 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     draft,
     conflict = null,
     onDraftChange,
-    onKeepDraft,
-    onLoadLatest,
     onSave,
     onClose,
     children,
   } = props;
   const { t } = useTranslation("committeeDecisions");
-  const withdrawn = !canChangeDecision(application);
+  const unavailable = readOnlyReason(application, round);
   const { editButton, markRestoreFocus } = useEditorFocusRestore();
   const editor = useDecisionEditor({
     application,
@@ -114,7 +124,8 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     <DecisionAction
       application={application}
       hasDecision={versions.length > 0}
-      disabled={disabled || withdrawn}
+      disabled={disabled || (!!unavailable && !editor.canResume)}
+      recovering={!!unavailable && editor.canResume}
       canResume={editor.canResume}
       isOpen={editor.isOpen}
       ref={editButton}
@@ -133,7 +144,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
   );
   const writingProps = {
     isOpen: editor.isOpen,
-    withdrawn,
+    unavailable,
     ready,
     draft: editor.draft,
     conflict,
@@ -141,8 +152,6 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
     round,
     versions,
     onDraftChange,
-    onKeepDraft,
-    onLoadLatest: onLoadLatest ? () => onLoadLatest(editor.initialDraft) : undefined,
     onSave: editor.save,
     close: editor.close,
   };
@@ -152,6 +161,7 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
       summary,
       action,
       closeAction,
+      recoveryAction: !!unavailable && editor.canResume ? action : null,
       editor: renderDecisionWriting({ ...writingProps, closeAction: null }),
     });
   }
@@ -168,27 +178,31 @@ export const DecisionEditor = (props: DecisionEditorProps) => {
 
 const renderDecisionWriting = ({
   isOpen,
-  withdrawn,
   ...props
 }: Omit<DecisionFormProps, "initialDraft"> & {
   isOpen: boolean;
-  withdrawn: boolean;
+  unavailable: ReadOnlyReason | null;
   ready: boolean;
   draft?: DecisionDraft;
   closeAction: ReactNode;
-}): ReactNode => (isOpen && !withdrawn ? <DecisionWriting {...props} /> : null);
+}): ReactNode => (isOpen ? <DecisionWriting {...props} /> : null);
 
 const DecisionWriting = ({
   ready,
+  unavailable,
   draft,
   closeAction,
   ...props
 }: Omit<DecisionFormProps, "initialDraft"> & {
   ready: boolean;
+  unavailable: ReadOnlyReason | null;
   draft?: DecisionDraft;
   closeAction: ReactNode;
 }) => {
   const { t } = useTranslation("committeeDecisions");
+  const [denied, setDenied] = useState<
+    ReadOnlyReason | "editor.accessLost" | "editor.signedOut" | null
+  >(null);
   if (!ready || !draft) {
     return (
       <DialogContent label={t("section.recordFor", { title: props.application.title })}>
@@ -197,7 +211,51 @@ const DecisionWriting = ({
       </DialogContent>
     );
   }
-  return <DecisionForm {...props} initialDraft={draft} />;
+  const reason = unavailable ?? denied;
+  if (reason) {
+    const text = [
+      [t("editor.outcome"), draft.outcome],
+      [t("editor.amount"), draft.amount],
+      [t("editor.conditions"), draft.conditions],
+      [t("editor.reason"), draft.reason],
+      [t("editor.decidedBy"), draft.decidedBy],
+      [t("editor.decisionDate"), draft.decisionDate],
+      [t("editor.changeExplanation"), draft.changeExplanation],
+    ]
+      .map(([label, value]) => label + "\n" + value)
+      .join("\n\n");
+    return (
+      <DialogContent role="group" label={t("editor.retained")}>
+        <RetainedDraftNotice
+          autoFocus
+          title={t("editor.retained")}
+          message={t(reason)}
+          textToCopy={text}
+          onDiscard={() => void props.close(true)}
+        />
+        {closeAction}
+      </DialogContent>
+    );
+  }
+
+  const save: SaveDecision = async (value) => {
+    const failure = await props.onSave(value);
+    if (failure?.status === "invalid" && failure.error === "round_ended") {
+      setDenied("validation.roundEnded");
+    } else if (failure?.status === "invalid" && failure.error === "application_withdrawn") {
+      setDenied("editor.withdrawn");
+    } else if (
+      failure?.status === "not_found" ||
+      (failure?.status === "invalid" && failure.error === "application_not_found")
+    ) {
+      setDenied("editor.accessLost");
+    } else if (failure?.status === "signed_out") {
+      setDenied("editor.signedOut");
+    }
+    return failure;
+  };
+
+  return <DecisionForm {...props} initialDraft={draft} onSave={save} />;
 };
 
 const DecisionAction = ({
@@ -205,6 +263,7 @@ const DecisionAction = ({
   hasDecision,
   disabled,
   canResume,
+  recovering,
   isOpen,
   ref,
   onOpen,
@@ -213,17 +272,20 @@ const DecisionAction = ({
   hasDecision: boolean;
   disabled: boolean;
   canResume: boolean;
+  recovering: boolean;
   isOpen: boolean;
   ref: Ref<HTMLButtonElement>;
   onOpen: () => void;
 }) => {
   const { t } = useTranslation("committeeDecisions");
   const { title } = application;
-  const labels = canResume
-    ? ({ text: "section.resume", accessible: "section.resumeFor" } as const)
-    : hasDecision
-      ? ({ text: "section.change", accessible: "section.changeFor" } as const)
-      : ({ text: "section.record", accessible: "section.recordFor" } as const);
+  const labels = recovering
+    ? ({ text: "editor.recover", accessible: "editor.recoverFor" } as const)
+    : canResume
+      ? ({ text: "section.resume", accessible: "section.resumeFor" } as const)
+      : hasDecision
+        ? ({ text: "section.change", accessible: "section.changeFor" } as const)
+        : ({ text: "section.record", accessible: "section.recordFor" } as const);
 
   return (
     <span className={isOpen ? localStyles.editingAction : undefined}>
@@ -251,43 +313,24 @@ type DecisionFormProps = {
   initialDraft: DecisionDraft;
   conflict?: DecisionConflict | null;
   onDraftChange: (draft: DecisionDraft) => void;
-  onKeepDraft?: () => void;
-  onLoadLatest?: () => void;
+
   onSave: SaveDecision;
   close: (discard?: boolean) => Promise<void>;
 };
 
-const DecisionConflictNotice = ({
-  versions,
-  isDisabled,
-  onKeepDraft,
-  onLoadLatest,
-}: {
-  versions: readonly DecisionVersion[];
-  isDisabled: boolean;
-  onKeepDraft?: () => void;
-  onLoadLatest?: () => void;
-}) => {
+const conflictLabels = {
+  record_changed: { message: "editor.recordChanged", submit: "editor.recordAmended" },
+  refresh_required: { message: "editor.refreshRequired", submit: "editor.retryRefresh" },
+} as const;
+
+const useConflictSubmitLabel = (conflict: DecisionConflict | null) => {
   const { t } = useTranslation("committeeDecisions");
-  return (
-    <ConflictBanner
-      title={t("editor.recordConflictTitle")}
-      message={t("editor.recordConflictMessage")}
-      keepMine={onKeepDraft ? { label: t("editor.keepDraft"), onPress: onKeepDraft } : undefined}
-      useSaved={onLoadLatest ? { label: t("editor.loadSaved"), onPress: onLoadLatest } : undefined}
-      isDisabled={isDisabled}
-      latest={
-        versions.length > 0
-          ? {
-              toggleLabel: t("editor.viewLatest"),
-              hideLabel: t("editor.hideLatest"),
-              heading: t("editor.latestSaved"),
-              children: <DecisionSummary versions={versions} />,
-            }
-          : undefined
-      }
-    />
+  const labels = conflict && conflictLabels[conflict.kind];
+  useToastWhile(
+    labels ? { tone: "warning", message: t(labels.message) } : null,
+    conflict && conflict.kind + ":" + conflict.revision,
   );
+  return t(labels?.submit ?? "editor.save");
 };
 
 const DecisionForm = ({
@@ -297,8 +340,6 @@ const DecisionForm = ({
   initialDraft,
   conflict = null,
   onDraftChange,
-  onKeepDraft,
-  onLoadLatest,
   onSave,
   close,
 }: DecisionFormProps) => {
@@ -307,16 +348,15 @@ const DecisionForm = ({
   const amending = versions.length > 0;
   const formSchema = decisionFormSchema(t, versions[0]?.decision ?? null);
 
-  const { form, submission } = useForm({
+  const submitLabel = useConflictSubmitLabel(conflict);
+
+  const { form, submission: saving } = useForm({
     defaultValues: initialDraft,
     syncValues: true,
     schema: useTranslatedSchema(formSchema),
     onChange: onDraftChange,
     submitErrorMessage: t("editor.saveError"),
     onSubmit: async (value) => {
-      if (conflict) {
-        return decisionSaveError(t, { status: "conflict" }, money);
-      }
       // Form validation does not apply schema transformations to submitted values.
       const failure = await onSave(formSchema.parse(value));
       if (!failure) {
@@ -325,6 +365,11 @@ const DecisionForm = ({
       return decisionSaveError(t, failure, money);
     },
   });
+
+  const reading = conflict?.kind === "refresh_required";
+  const submission = reading
+    ? { submit: conflict.retry, isSubmitting: conflict.refreshing, error: null }
+    : saving;
 
   return (
     <Form
@@ -338,21 +383,12 @@ const DecisionForm = ({
           onCancel={() => void close()}
           cancelLabel={t("editor.cancel")}
           discard={{ label: t("editor.discard"), onPress: () => void close(true) }}
-          submitLabel={t("editor.save")}
-          submittingLabel={t("editor.saving")}
-          isSubmitDisabled={Boolean(conflict)}
+          submitLabel={submitLabel}
+          submittingLabel={t(reading ? "editor.loadingLatest" : "editor.saving")}
         />
       }
     >
       <Stack gap={5}>
-        {conflict && (
-          <DecisionConflictNotice
-            versions={versions}
-            isDisabled={submission.isSubmitting}
-            onKeepDraft={onKeepDraft}
-            onLoadLatest={onLoadLatest}
-          />
-        )}
         {application.intakeStatus === "in_preparation" && (
           <p>{t("validation.applicationNotReady")}</p>
         )}

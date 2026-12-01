@@ -139,6 +139,48 @@ it("requires and focuses a conflict resolution before restoring participation", 
   expect(await screen.findByText("Awaiting acceptance")).toBeVisible();
 });
 
+it("keeps a clearance explanation available when the round ends before confirmation", async () => {
+  const assignment = { ...reviewerPage().assignment, status: "conflict" as const };
+  const { user, data } = renderManager(managerTransport({ status: "ok", value: [assignment] }));
+  await user.click(await screen.findByRole("button", { name: "Clear conflict" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Clear conflict" }));
+  const explanation = dialog.getByRole("textbox", { name: "Explain why the review can proceed" });
+  await user.type(explanation, "The advice concerned an unrelated project.");
+  vi.mocked(data.manage).mockResolvedValueOnce({ status: "invalid", error: "round_ended" });
+  const confirm = dialog.getByRole("button", { name: "Clear conflict" });
+  await user.click(confirm);
+  await waitFor(() => expect(confirm).toBeDisabled());
+  expect(explanation).toHaveValue("The advice concerned an unrelated project.");
+  expect(data.manage).toHaveBeenCalledOnce();
+});
+
+it("retains a manager's explanation and shows the updated report before retrying clearance", async () => {
+  const assignment = {
+    ...reviewerPage().assignment,
+    status: "conflict" as const,
+    conflict: "Initial report.",
+  };
+  const latest = { ...assignment, revision: assignment.revision + 1, conflict: "Updated report." };
+  const { user, data } = renderManager(managerTransport({ status: "ok", value: [assignment] }));
+  await user.click(await screen.findByRole("button", { name: "Clear conflict" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Clear conflict" }));
+  const explanation = dialog.getByRole("textbox", { name: "Explain why the review can proceed" });
+  await user.type(explanation, "We reviewed the interests.");
+  vi.mocked(data.manage).mockResolvedValueOnce({ status: "conflict" });
+  vi.mocked(data.read).mockResolvedValue({ status: "ok", value: [latest] });
+  await user.click(dialog.getByRole("button", { name: "Clear conflict" }));
+  expect(await dialog.findByText("Updated report.")).toBeVisible();
+  expect(data.manage).toHaveBeenCalledOnce();
+  expect(explanation).toHaveValue("We reviewed the interests.");
+  await user.click(dialog.getByRole("button", { name: "Clear conflict" }));
+  expect(data.manage).toHaveBeenLastCalledWith(
+    latest,
+    "clear_conflict",
+    "We reviewed the interests.",
+    expect.any(String),
+  );
+});
+
 it("keeps occasional commands in the reviewer menu and confirms ending access", async () => {
   const assignment = { ...reviewerPage().assignment, status: "invited" as const };
   const { user, data } = renderManager(managerTransport({ status: "ok", value: [assignment] }));
@@ -291,4 +333,46 @@ it("retains a saved refresh failure when a workspace update arrives during recov
   );
   expect(screen.getByText("Awaiting acceptance")).toBeVisible();
   expect(data.invite).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the latest assignment when a superseded read finishes later", async () => {
+  let finish!: (result: Awaited<ReturnType<ManagerReviewerData["read"]>>) => void;
+  const old = managerTransport({ status: "ok", value: [] });
+  vi.mocked(old.read).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const { rerender } = renderManager(old);
+  const current = managerTransport({ status: "ok", value: [reviewerPage().assignment] });
+  rerender(
+    <GrantmakingMessagesProvider>
+      <ConnectedManager data={current} />
+      <Toasts />
+    </GrantmakingMessagesProvider>,
+  );
+  const actions = await screen.findByRole("button", { name: "More actions for Sam Morgan" });
+  await act(async () => finish({ status: "ok", value: [] }));
+  expect(actions).toBeVisible();
+});
+
+it("reports action failures after a conflict closes an ineligible revoke dialog", async () => {
+  const assignment = reviewerPage().assignment;
+  const { user, data } = renderManager(managerTransport({ status: "ok", value: [assignment] }));
+  await user.click(await screen.findByRole("button", { name: "More actions for Sam Morgan" }));
+  await user.click(await screen.findByRole("menuitem", { name: "End access" }));
+  const confirmation = within(screen.getByRole("dialog", { name: "End Sam Morgan’s access?" }));
+  vi.mocked(data.manage).mockResolvedValueOnce({ status: "conflict" });
+  vi.mocked(data.read).mockResolvedValue({
+    status: "ok",
+    value: [{ ...assignment, status: "cancelled", revision: assignment.revision + 1 }],
+  });
+  await user.click(confirmation.getByRole("button", { name: "End access" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  vi.mocked(data.manage).mockResolvedValueOnce({ status: "unavailable" });
+  await user.click(await screen.findByRole("button", { name: "Reinstate assignment" }));
+  expect(
+    await screen.findByRole("alertdialog", { name: /The request could not be confirmed/ }),
+  ).toBeVisible();
 });

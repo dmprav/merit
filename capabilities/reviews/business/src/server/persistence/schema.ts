@@ -106,7 +106,7 @@ export const reviewRequests = pgTable(
     ),
     check(
       "review_requests_closed_cause_check",
-      sql`${t.closedCause} is null or (${t.closedByUserId} is not null and ${t.closedCause} = 'application_withdrawn')`,
+      sql`${t.closedCause} is null or (${t.closedByUserId} is not null and ${t.closedCause} in ('application_withdrawn', 'round_ended'))`,
     ),
   ],
 );
@@ -268,6 +268,74 @@ export const reviewStates = pgTable(
     revision: optimisticRevision(),
   },
   (t) => [nonNegativeCheck("review_states_revision_check", t.revision)],
+);
+
+/** A requested review pins immutable source versions before any provider work is dispatched. */
+export const aiReviewRuns = pgTable(
+  "ai_review_runs",
+  {
+    organizationId: text("organization_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    caseId: text("case_id").notNull(),
+    roundId: text("round_id").notNull(),
+    applicationVersion: integer("application_version").notNull(),
+    criteriaVersion: integer("criteria_version").notNull(),
+    userId: text("user_id").notNull(),
+    provenanceInterface: text("provenance_interface").notNull(),
+    provenanceClientId: text("provenance_client_id"),
+    provider: text().notNull(),
+    model: text().notNull(),
+    state: text({
+      enum: ["queued", "running", "saved", "failed", "cancelled", "unconfirmed"],
+    }).notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.runId] }),
+    foreignKey({
+      name: "ai_review_runs_case_fk",
+      columns: [t.organizationId, t.caseId],
+      foreignColumns: [applicationCases.organizationId, applicationCases.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "ai_review_runs_round_fk",
+      columns: [t.organizationId, t.roundId],
+      foreignColumns: [fundingRounds.organizationId, fundingRounds.id],
+    }),
+    foreignKey({
+      name: "ai_review_runs_material_fk",
+      columns: [t.caseId, t.applicationVersion],
+      foreignColumns: [materialVersions.caseId, materialVersions.version],
+    }),
+    foreignKey({
+      name: "ai_review_runs_criteria_fk",
+      columns: [t.roundId, t.criteriaVersion],
+      foreignColumns: [criteriaVersions.roundPublicId, criteriaVersions.version],
+    }),
+    index("ai_review_runs_case_idx").on(t.organizationId, t.caseId, t.recordedAt.desc()),
+    index("ai_review_runs_round_idx").on(t.organizationId, t.roundId),
+    index("ai_review_runs_material_idx").on(t.caseId, t.applicationVersion),
+    index("ai_review_runs_criteria_idx").on(t.roundId, t.criteriaVersion),
+    index("ai_review_runs_active_idx")
+      .on(t.organizationId, t.runId)
+      .where(sql`${t.state} in ('queued','running')`),
+    index("ai_review_runs_active_actor_idx")
+      .on(t.userId)
+      .where(sql`${t.state} in ('queued','running')`),
+    nonBlankCheck("ai_review_runs_provider_check", t.provider),
+    nonBlankCheck("ai_review_runs_model_check", t.model),
+    positiveCheck("ai_review_runs_application_version_check", t.applicationVersion),
+    positiveCheck("ai_review_runs_criteria_version_check", t.criteriaVersion),
+    enumCheck("ai_review_runs_state_check", t.state, [
+      "queued",
+      "running",
+      "saved",
+      "failed",
+      "cancelled",
+      "unconfirmed",
+    ]),
+    provenanceCheck("ai_review_runs_provenance_check", t.provenanceInterface, t.provenanceClientId),
+  ],
 );
 
 /** A saved AI review run. Immutable: runs are never edited, and removed only with their application (when an in-preparation application is deleted) or their workspace. */

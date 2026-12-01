@@ -1,21 +1,22 @@
-import type { AiReviewRunResult } from "@merit/reviews/api";
+import type { AiReviewRun, AiReviewOperationResult } from "@merit/reviews/api";
 import type { AiReviewAvailability, AiReviewEntry } from "@merit/reviews/domain";
 
 export type AiReviewProvider = { provider: string; model: string };
 
-/** A run that never reached a verdict: the transport failed or the session ended. */
-export type AiReviewRunResponse = AiReviewRunResult | { status: "unavailable" | "signed_out" };
-
-/** An application's saved AI reviews and the operations that add one. */
-export type AiReviewData = {
-  /** Newest first, each with its freshness. */
-  reviews: readonly AiReviewEntry[];
-  availability: AiReviewAvailability;
-  /** The provider and model a new run would use; null when the server has none. */
-  provider: AiReviewProvider | null;
-  /** `runId` identifies one submission; sending it again returns the review it saved. */
-  run: (runId: string) => Promise<AiReviewRunResponse>;
-  refresh: () => Promise<void>;
-};
+export type AiReviewRunResponse =
+  | AiReviewOperationResult
+  | { status: "unavailable" | "signed_out" };
 
 export type AiReviewTransport = (runId: string) => Promise<AiReviewRunResponse>;
+
+export type AiReviewData = {
+  reviews: readonly AiReviewEntry[];
+  activeRuns: readonly AiReviewRun[];
+  latestReviewOutcome: { runId: string; state: "failed" | "unconfirmed" | "cancelled" } | null;
+  availability: AiReviewAvailability;
+  provider: AiReviewProvider | null;
+  run: AiReviewTransport;
+  read: AiReviewTransport;
+  cancel: AiReviewTransport;
+  refresh: () => Promise<void>;
+};

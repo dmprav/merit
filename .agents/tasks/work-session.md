@@ -44,16 +44,19 @@ pull request needs an owner.
 
 ## Evidence
 
-Read the issue with `queue.ts issue <n>`. Its marker names the evidence. The
+Read the issue with `queue.ts issue <n>`. The body's Evidence sections name the evidence (the marker holds only the first). The
 `dispatchedAt` in your prompt is this session's dispatch; if the issue's `dispatchedAt`
 is already a different one, your dispatch expired and the issue went to another
 session: stop without building. Use the prompt's value, never the one you read, below.
 
 - **A failing-test evidence branch and commit:** `git fetch origin <branch> && git cherry-pick <commit>`
-  before anything else, on the session's branch. That branch, with the evidence
+  for every evidence entry the issue lists (a bundled issue has several), before
+  anything else, on the session's branch. If any pick fails, run `git cherry-pick --abort`,
+  reset the branch to `origin/main`, and escalate with the failing entry; never build on
+  part of the evidence. That branch, with the evidence
   commit, is the one the build uses; never start a fresh branch from `origin/main`,
   which would drop the commit. The test must fail before the fix and pass after it;
-  show both runs, and give the builder the failing test's path and the command that
+  show both runs, and give the builder the failing tests' paths and the command that
   runs it.
 - **A surviving mutation** (a test-gap proposal): apply the cited mutation and show the
   suite still passes, then show the new test fails on it and passes without it.
@@ -62,6 +65,10 @@ session: stop without building. Use the prompt's value, never the one you read, 
 - **No evidence** (a maintainer issue): reproduce the problem first, as
   [fix-bug](../skills/fix-bug/SKILL.md) does. When it cannot be reproduced, escalate
   instead of building.
+
+## Keep the tests small
+
+Follow [implement-proposal](../skills/implement-proposal/SKILL.md#3-delegate-the-build).
 
 ## Build
 
@@ -135,5 +142,6 @@ it. Do not reopen or recreate the pull request.
 File out-of-scope discoveries, valid non-blocking review findings, and design pull
 requests 2..N as issues through [proposal.ts](../../tooling/agents/proposal.ts), with
 `parent: {"type": "pr", "number": <pr>}` and the
-[evidence rules](scout.md#evidence-rules) the scout follows. Never leave a follow-up
+[evidence rules](scout.md#evidence-rules) the scout follows, including `impact` and
+`impactClass`; drop a `minor` follow-up. Never leave a follow-up
 only in the pull request's Follow-ups section.

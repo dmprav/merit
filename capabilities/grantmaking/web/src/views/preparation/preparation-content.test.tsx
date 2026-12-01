@@ -57,6 +57,12 @@ const setup = (props: Partial<ComponentProps<typeof FundingRoundView>> = {}) => 
   return { data, onDeleted, user: userEvent.setup() };
 };
 
+it("keeps End round as the labelled action beside the empty round’s overflow menu", () => {
+  setup({ closure: { read: vi.fn(), end: vi.fn(), confirmConditions: vi.fn(), refresh: vi.fn() } });
+  expect(screen.getByRole("button", { name: "End round" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "More actions" })).toHaveAttribute("data-icon-only");
+});
+
 const confirmDeletion = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole("button", { name: "More actions" }));
   await user.click(screen.getByRole("menuitem", { name: "Delete round" }));

@@ -4,17 +4,25 @@ import { createServerAnalytics } from "@merit/analytics/server";
 import { createDatabasePool } from "@merit/db";
 import { createWorkflowClient, readTemporalConfig, type TemporalConfig } from "@merit/workflows";
 
+import { prepareOpenAiAttempt } from "../server/ai-provider-attempt.server";
 import { createOpenAiReviewer } from "../server/ai-reviewer.server";
 import { createAssistantRuntime } from "../server/assistant/host.server";
 import { createBackgroundWork } from "../server/background-work.server";
 import { createEmailSender } from "../server/email-delivery.server";
-import { readAppOrigin, readDatabaseUrl } from "../server/runtime-config.server";
+import { readAppOrigin, readDatabaseUrl, readInvitationKey } from "../server/runtime-config.server";
 import { organizationInvitationDelivery, reviewerMessageDelivery } from "../server/services.server";
 import { createActivities } from "./activities";
 import { createAssistantActivities } from "./assistant-activities";
 import { assistantTurnConcurrency, readWorkSettings } from "./task-queue";
 
 type Environment = Readonly<Record<string, string | undefined>>;
+
+const workerEmailSender = (env: Environment, local: boolean) =>
+  createEmailSender({
+    from: env.EMAIL_FROM ?? (local ? "invitations@merit.local" : ""),
+    resendKey: env.RESEND_API_KEY ?? "",
+    mailpitUrl: local ? (env.MAILPIT_URL ?? "http://127.0.0.1:8025") : undefined,
+  });
 
 /**
  * Everything the worker's activities need, read from the environment the way the web server
@@ -28,11 +36,7 @@ export const createWorkerRuntime = (
   const invitationOrigin = readAppOrigin(undefined, env);
   const database = createDatabasePool(readDatabaseUrl(env));
   const client = createWorkflowClient(config);
-  const sendEmail = createEmailSender({
-    from: env.EMAIL_FROM ?? (local ? "invitations@merit.local" : ""),
-    resendKey: env.RESEND_API_KEY ?? "",
-    mailpitUrl: local ? (env.MAILPIT_URL ?? "http://127.0.0.1:8025") : undefined,
-  });
+  const sendEmail = workerEmailSender(env, local);
   const queues = readWorkSettings(env);
   const background = createBackgroundWork({
     client: () => client,
@@ -41,29 +45,40 @@ export const createWorkerRuntime = (
   });
   const modelProvider = { apiKey: env.OPENAI_API_KEY ?? "", model: env.MERIT_AI_MODEL ?? "" };
 
-  const invitationKey = () => config.payloadKey;
+  const invitationKey = () => readInvitationKey(env);
 
+  const analytics = createServerAnalytics({
+    apiKey: env.VITE_POSTHOG_KEY,
+    host: env.VITE_POSTHOG_HOST,
+  });
+  const reviewer = createOpenAiReviewer(modelProvider);
   // Turns run here, so this process owns what a turn's grant changes report and deliver.
   const assistant = createAssistantRuntime(
     {
       database,
-      analytics: createServerAnalytics({
-        apiKey: env.VITE_POSTHOG_KEY,
-        host: env.VITE_POSTHOG_HOST,
-      }),
+      analytics,
+      startReviewWork: background.startReviewWork,
+      stopReviewWork: background.stopReviewWork,
       startReviewerMessage: background.startReviewerMessage,
       invitationKey,
       startOrganizationInvitation: background.startOrganizationInvitation,
       invitationOrigin,
-      aiReviewer: createOpenAiReviewer(modelProvider),
+      aiReviewProvider: reviewer,
     },
     modelProvider,
   );
-  const activities = createActivities({
+  const { activities, executeReviewRun } = createActivities({
     database,
+    aiReviews: {
+      reviewer,
+      prepareAttempt: (tx, identity) => prepareOpenAiAttempt(database, tx, identity),
+      start: background.startReviewWork,
+      onSaved: (workspace) =>
+        analytics?.captureGrantOutcome({ event: "ai_review_saved", ...workspace }),
+    },
     assistant: {
       configured: assistant.configured,
-      running: assistant.store.running,
+      needingWork: assistant.store.needingWork,
       wake: background.wakeAssistantConversation,
     },
     reviewerMessages: reviewerMessageDelivery({
@@ -82,9 +97,15 @@ export const createWorkerRuntime = (
   const activityQueues = [
     {
       taskQueue: queues.turnTaskQueue,
-      activities: createAssistantActivities(assistant),
+      activities: { ...createAssistantActivities(assistant), executeReviewRun },
       maxConcurrentActivities: assistantTurnConcurrency,
     },
   ];
-  return { config, client, activities, activityQueues, queues };
+  return {
+    config,
+    client,
+    activities,
+    activityQueues,
+    queues,
+  };
 };

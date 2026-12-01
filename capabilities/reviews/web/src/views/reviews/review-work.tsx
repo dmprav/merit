@@ -22,6 +22,7 @@ export type ReviewWorkspace = {
 export type ReviewWorkProps = ReviewProps & {
   children?: (workspace: ReviewWorkspace) => ReactNode;
   disabled?: boolean;
+  readOnly?: boolean;
 };
 
 export const ReviewWork = (props: ReviewWorkProps) => {

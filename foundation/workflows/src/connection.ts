@@ -1,11 +1,28 @@
 import { Client, Connection } from "@temporalio/client";
 
-import type { TemporalConfig } from "./config.ts";
+import type { TemporalConfig, TemporalTls } from "./config.ts";
 import { createClientDataConverter } from "./payload-codec.ts";
+
+const tlsOptions = (tls: TemporalTls) => {
+  if (tls === false || tls === true) {
+    return tls;
+  }
+  return {
+    ...(tls.ca === undefined ? {} : { serverRootCACertificate: Buffer.from(tls.ca) }),
+    ...(tls.client === undefined
+      ? {}
+      : {
+          clientCertPair: {
+            crt: Buffer.from(tls.client.cert),
+            key: Buffer.from(tls.client.key),
+          },
+        }),
+  };
+};
 
 export const connectionOptions = ({ address, tls, apiKey }: TemporalConfig) => ({
   address,
-  tls,
+  tls: tlsOptions(tls),
   ...(apiKey === undefined ? {} : { apiKey }),
 });
 
@@ -17,7 +34,7 @@ export const createWorkflowClient = (config: TemporalConfig) =>
   new Client({
     connection: Connection.lazy(connectionOptions(config)),
     namespace: config.namespace,
-    dataConverter: createClientDataConverter(config.payloadKey),
+    dataConverter: createClientDataConverter(config.payloadKeyring),
   });
 
 export type WorkflowClient = ReturnType<typeof createWorkflowClient>;

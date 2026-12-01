@@ -22,7 +22,8 @@ which shows an optional keyboard shortcut on hover and focus. Use
 `ApplicationDocumentationLink` in the footer for documentation that opens in a new
 tab, and `ApplicationContextLinks` for workspace links outside the switcher, such as
 a page for choosing where to work. Feature stories can use `ApplicationStage` for
-the page's scrolling frame without navigation.
+the page's scrolling frame without navigation, and `StoryControlsFrame` to place
+synthetic story controls, under a "Story controls" heading, above the product frame.
 
 Supply translated navigation labels and a current context label for the compact
 header. The shell owns the mobile drawer and its focus behavior; `ApplicationPage`
@@ -43,7 +44,9 @@ links for workspace navigation.
 Use meaningful parent destinations in the page's breadcrumb trail. The feature
 chooses which context a parent link restores; [breadcrumbs](?path=/docs/components-breadcrumbs--docs)
 own the trail's presentation. Pass the current location through `locationKey` so
-page navigation can move focus to the main landmark.
+page navigation can move focus to the main landmark. The shell's `locationKey` closes the
+navigation drawer and workspace switcher on any location change, including Back and Forward,
+and moves focus to main; the companion panel stays open.
 
 Use `breadcrumbAction` for a personal navigation action, such as pinning the
 current item to the sidebar. It sits beside the trail, outside the navigation

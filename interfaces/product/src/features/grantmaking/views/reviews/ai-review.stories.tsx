@@ -13,7 +13,7 @@ import { reviewRevisionSchema, type AiReviewAvailability } from "@merit/reviews/
 
 import { StoryEnvironment } from "../../../../../tests/storybook";
 import { workspaceAiReviewData } from "../../data/reviews/ai-review-data";
-import { runAiReview } from "../../data/server/reviews/ai-reviews.functions";
+import { getAiReviewRun, startAiReviewRun } from "../../data/server/reviews/ai-reviews.functions";
 
 const round = getExampleRound();
 const provider = { provider: "OpenAI", model: "gpt-5.1" };
@@ -40,6 +40,8 @@ const AiReviewPreview = ({
     ],
   }).applications[0]!;
   const data = workspaceAiReviewData(client, "alder", "workshop-saturdays", {
+    activeRuns: [],
+    latestReviewOutcome: null,
     reviews: [],
     availability,
     provider,
@@ -102,10 +104,15 @@ const startRun = async ({ canvas, userEvent }: Context) => {
 
 export const Running: Story = {
   beforeEach: () => {
-    mocked(runAiReview).mockImplementation(() => new Promise(() => {}));
+    const active = async ({ data: { runId } }: { data: { runId: string } }) =>
+      ({ status: "ok", run: { runId, state: "running" } }) as const;
+
+    mocked(startAiReviewRun).mockImplementation(active);
+    mocked(getAiReviewRun).mockImplementation(active);
   },
   play: async (context) => {
     const section = await startRun(context);
+    await expect(await section.findByRole("button", { name: "Cancel review" })).toBeEnabled();
     await expect(section.getByRole("status")).toHaveTextContent("Running the AI review.");
     await expect(section.getByRole("button", { name: "Running AI review…" })).toHaveAttribute(
       "aria-disabled",
@@ -116,7 +123,10 @@ export const Running: Story = {
 
 export const Failed: Story = {
   beforeEach: () => {
-    mocked(runAiReview).mockResolvedValueOnce({ status: "failed" });
+    mocked(startAiReviewRun).mockImplementationOnce(async ({ data: { runId } }) => ({
+      status: "ok",
+      run: { runId, state: "failed" },
+    }));
   },
   play: async (context) => {
     const section = await startRun(context);
@@ -129,7 +139,7 @@ export const Failed: Story = {
 
 export const RateLimitedDuringRun: Story = {
   beforeEach: () => {
-    mocked(runAiReview).mockResolvedValueOnce({
+    mocked(startAiReviewRun).mockResolvedValueOnce({
       status: "not_available",
       availability: "rate_limited",
     });
@@ -146,7 +156,7 @@ export const RateLimitedDuringRun: Story = {
 
 export const TooLargeDuringRun: Story = {
   beforeEach: () => {
-    mocked(runAiReview).mockResolvedValueOnce({
+    mocked(startAiReviewRun).mockResolvedValueOnce({
       status: "not_available",
       availability: "too_large",
     });
@@ -164,7 +174,7 @@ export const TooLargeDuringRun: Story = {
 export const ConsentWithdrawnDuringRun: Story = {
   args: { reloaded: "consent_required" },
   beforeEach: () => {
-    mocked(runAiReview).mockResolvedValueOnce({
+    mocked(startAiReviewRun).mockResolvedValueOnce({
       status: "not_available",
       availability: "consent_required",
     });
@@ -182,7 +192,10 @@ export const ConsentWithdrawnDuringRun: Story = {
 export const SavedButRefreshFailed: Story = {
   args: { refreshFailure: true },
   beforeEach: () => {
-    mocked(runAiReview).mockResolvedValueOnce({ status: "ok", review: aiReviewFixture() });
+    mocked(startAiReviewRun).mockImplementationOnce(async ({ data: { runId } }) => ({
+      status: "ok",
+      run: { runId, state: "saved", review: aiReviewFixture() },
+    }));
   },
   play: async (context) => {
     await startRun(context);

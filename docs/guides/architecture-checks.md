@@ -257,7 +257,8 @@ documentation, active decision records, and up to three single-line review
   their `invariants`.
 - `vp run architecture` runs `--check` to verify pattern matches, documentation
   paths, heading anchors, summary and invariant limits, and active decision
-  statuses.
+  statuses. CI's `docs-verify` job also runs it on documentation-only pull
+  requests, which skip `architecture`.
 
 ## Change a guarantee deliberately
 

@@ -222,18 +222,12 @@ it("keeps a stale edit open for recovery instead of announcing success", async (
   transport.changeMember.mockResolvedValueOnce({ status: "conflict" });
   await user.click(within(dialog).getByRole("button", { name: "Save access" }));
 
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("refresh the team");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Check the current details");
   expect(dialog).toBeVisible();
-  expect(revalidateAccess).not.toHaveBeenCalled();
-
+  expect(revalidateAccess).toHaveBeenCalledOnce();
+  expect(transport.changeMember).toHaveBeenCalledOnce();
   await user.click(within(dialog).getByRole("button", { name: "Close" }));
-
-  expect(screen.getByRole("alert")).toHaveTextContent("Team details have changed");
-
-  await user.click(await screen.findByRole("button", { name: "Refresh" }));
-
-  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-  expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("shows the revocation count when demoting an administrator and clears the warning when retaining administration", async () => {
@@ -298,9 +292,40 @@ it("keeps removal pending and preserves consequences after failure", async () =>
   assert(finish);
   finish({ status: "conflict" });
 
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("refresh the team");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Check the current details");
   expect(dialog).toHaveTextContent("This also revokes 1 invitation they sent");
   expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeEnabled();
+});
+
+it("refreshes removal consequences in place and sends the new revision only on confirmation", async () => {
+  const user = userEvent.setup();
+  const member = initial.members.find((item) => item.name === "Morgan Lee")!;
+  show();
+  await user.click(screen.getByRole("button", { name: "Actions for Morgan Lee" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Remove from organization" }));
+
+  transport.removeMember.mockResolvedValueOnce({ status: "conflict" });
+  transport.read.mockResolvedValueOnce({
+    status: "ok",
+    value: {
+      ...initial,
+      members: initial.members.map((item) =>
+        item === member ? { ...item, version: item.version + 1 } : item,
+      ),
+      invitations: [...initial.invitations, { ...pendingInvitation, id: "another-invitation" }],
+    },
+  });
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(dialog.getByRole("button", { name: "Remove from organization" }));
+  expect(await dialog.findByText(/also revokes 2 invitations/)).toBeVisible();
+  expect(transport.removeMember).toHaveBeenCalledTimes(1);
+  await user.click(dialog.getByRole("button", { name: "Remove from organization" }));
+  expect(transport.removeMember).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      expectedMembershipVersion: member.version + 1,
+      expectedInvitationIds: [pendingInvitation.id, "another-invitation"],
+    }),
+  );
 });
 
 it("confirms revocation from the invitation menu and restores focus to invitations", async () => {
@@ -534,8 +559,8 @@ it("restores an access draft after reload without silently accepting a newer mem
   await user.click(await screen.findByRole("button", { name: "Actions for Morgan Lee" }));
   await user.click(await screen.findByRole("menuitem", { name: "Resume editing access" }));
 
-  expect(screen.getByRole("button", { name: "Save access" })).toBeDisabled();
-  expect(screen.getByText(/Access or issued invitations changed/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Confirm access change" })).toBeEnabled();
+  expect(screen.getByText(/Current access:/)).toBeVisible();
   expect(screen.getByRole("button", { name: /Program manager Grant-work access/ })).toBeVisible();
 
   await user.click(await screen.findByRole("button", { name: "Discard changes" }));

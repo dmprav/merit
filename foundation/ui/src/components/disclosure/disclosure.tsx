@@ -11,9 +11,15 @@ import { IconBase } from "../icon/icon-base";
 import styles from "./disclosure.module.css";
 
 /**
- * Supporting material people inspect occasionally, such as earlier versions, under a quiet
- * heading with a turning chevron before it and an optional count. Keep what a decision needs visible
- * instead; a disclosure is for material that would otherwise crowd the task.
+ * Supporting material people inspect occasionally, such as earlier versions, under a quiet heading
+ * with a turning chevron before it and an optional count. Use it only for material that would
+ * otherwise crowd the task; keep what a decision needs visible instead. Supply `title` and
+ * `children`. `count` is part of the accessible name, such as "Earlier versions 2". `headingLevel`
+ * fits the heading into the page outline. It starts collapsed; set defaultExpanded to start open
+ * and onExpandedChange to observe changes. The whole row is the trigger. The panel opens with a
+ * height animation, none under reduced motion, and its content lines up with the title; set indent
+ * to false for content with its own leading icons. Not for navigation or switching views: use Tabs
+ * or links.
  */
 export const Disclosure = ({
   title,

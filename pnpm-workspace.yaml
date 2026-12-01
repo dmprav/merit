@@ -45,10 +45,10 @@ catalog:
   "@tanstack/react-devtools": 0.10.15
   "@tanstack/react-router-devtools": 1.167.4
   "@internationalized/date": 3.12.4
-  storybook: 11.0.0-rc.0
-  "@storybook/react-vite": 11.0.0-rc.0
-  "@storybook/addon-docs": 11.0.0-rc.0
-  "@storybook/addon-a11y": 11.0.0-rc.0
+  storybook: 11.0.0-rc.1
+  "@storybook/react-vite": 11.0.0-rc.1
+  "@storybook/addon-docs": 11.0.0-rc.1
+  "@storybook/addon-a11y": 11.0.0-rc.1
   "@clerk/backend": ^3.27.0
   "@clerk/tanstack-react-start": ^1.7.11
   "@tanstack/ai": 1.7.0
@@ -81,11 +81,12 @@ catalog:
   react-dom: ^19.3.1
   # shortcut: 7.1.0-beta stopped `vp dev` in app from serving routes; allow 7.1 once a stable release serves `/` again.
   typescript: ~7.0.2
-  vite: npm:@voidzero-dev/vite-plus-core@1.5.0
-  vite-plus: 1.5.0
+  vite: npm:@voidzero-dev/vite-plus-core@1.5.1
+  vite-plus: 1.5.1
   zod: ^4.6.7
   i18next: ^26.7.2
   react-i18next: ^17.1.13
+  oxc-parser: 0.155.0
   oxc-transform-react: 0.156.0
   lucide-react: ^1.70.0
   "@fontsource-variable/instrument-sans": ^5.2.8
@@ -93,14 +94,15 @@ catalog:
   # shortcut: 1.65.0 crashes Firefox accessibility checks; upgrade when https://github.com/microsoft/playwright/issues/43967 ships in a stable release.
   "@playwright/test": 1.64.1
   "@axe-core/playwright": ^4.14.0
-  "@storybook/addon-vitest": 11.0.0-rc.0
+  "@storybook/addon-vitest": 11.0.0-rc.1
   "@vitest/browser-playwright": 5.1.0
   vitest: 5.1.0
   "@stylistic/eslint-plugin": 5.10.0
   stylelint: ^18.0.0
   "@vitest/coverage-v8": 5.1.0
-  eslint-plugin-boundaries: 7.4.4
+  eslint-plugin-boundaries: 7.4.5
   eslint-plugin-playwright: 2.12.2
+  github-slugger: 2.0.0
   unrs-resolver: 1.13.0
   remark-cli: ^12.0.1
   remark-gfm: ^4.0.1
@@ -116,7 +118,6 @@ catalog:
   "@secretlint/secretlint-rule-pattern": 13.1.0
   "@secretlint/types": 13.1.0
   posthog-js: 1.444.2
-  pdf-lib: 1.17.1
 overrides:
   vite@*: "catalog:"
   # Patch tooling dependencies until their parents adopt fixed versions.
@@ -131,6 +132,8 @@ peerDependencyRules:
   allowedVersions:
     vite: "*"
 minimumReleaseAgeExclude:
+  # Pick up the critical GHSA-ghv9-86vm-4v8m fix within the release-age window.
+  - cross-spawn@7.1.2
   - "@fallow-cli/darwin-arm64@3.41.0"
   - "@fallow-cli/darwin-x64@3.41.0"
   - "@fallow-cli/linux-arm64-gnu@3.41.0"

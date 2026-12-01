@@ -111,6 +111,27 @@ const contact = {
 };
 const dispatchCases: DispatchCase[] = [
   {
+    name: "end_funding_round",
+    args: { workspaceSlug: "alder", roundId, expectedToken: "a".repeat(64) },
+    fn: (o) => o.grantmaking.endRound,
+    input: { workspaceSlug: "alder", publicId: roundId, expectedToken: "a".repeat(64) },
+    result: { status: "conflict" },
+  },
+  {
+    name: "get_funding_round_closure",
+    args: { workspaceSlug: "alder", roundId },
+    fn: (o) => o.grantmaking.readRoundClosure,
+    input: { workspaceSlug: "alder", publicId: roundId },
+    result: { status: "not_found" },
+  },
+  {
+    name: "confirm_decision_conditions",
+    args: { ...address, expectedDecisionRevision: 4 },
+    fn: (o) => o.grantmaking.confirmDecisionConditions,
+    input: { workspaceSlug: "alder", publicId: applicationId, expectedRevision: 4 },
+    result: { status: "conflict" },
+  },
+  {
     name: "list_my_reviews",
     args: {},
     fn: (o) => o.reviewer.list,
@@ -245,10 +266,23 @@ const dispatchCases: DispatchCase[] = [
   {
     name: "run_ai_review",
     args: { ...address, runId: commandId },
-    fn: (o) => o.reviews.runAiReview,
+    fn: (o) => o.reviews.startAiReviewRun,
     input: { workspaceSlug: "alder", publicId: applicationId, runId: commandId },
-    result: { status: "ok", review: savedAiReview },
-    response: { status: "ok", applicationId, aiReview: savedAiReview },
+    result: { status: "ok", run: { runId: commandId, state: "queued" } },
+  },
+  {
+    name: "get_ai_review_run",
+    args: { ...address, runId: commandId },
+    fn: (o) => o.reviews.getAiReviewRun,
+    input: { workspaceSlug: "alder", publicId: applicationId, runId: commandId },
+    result: { status: "ok", run: { runId: commandId, state: "saved", review: savedAiReview } },
+  },
+  {
+    name: "cancel_ai_review_run",
+    args: { ...address, runId: commandId },
+    fn: (o) => o.reviews.cancelAiReviewRun,
+    input: { workspaceSlug: "alder", publicId: applicationId, runId: commandId },
+    result: { status: "ok", run: { runId: commandId, state: "cancelled" } },
   },
   {
     name: "read_ai_reviews",
@@ -585,17 +619,19 @@ it.each([
   { status: "not_available", availability: "demo" },
   { status: "not_available", availability: "rate_limited" },
   { status: "not_available", availability: "too_large" },
-  { status: "in_progress" },
-  { status: "failed" },
+  { status: "conflict" },
   { status: "not_found" },
 ] as const)(
   "returns the AI review refusal %j unchanged and never an unrelated error",
   async (refusal) => {
     const operations = testOperations();
-    vi.mocked(operations.reviews.runAiReview).mockResolvedValue(refusal);
+    vi.mocked(operations.reviews.startAiReviewRun).mockResolvedValue(refusal);
     const client = await connect(operations);
     try {
-      expect((await client.callTool("run_ai_review", address)).structuredContent).toEqual(refusal);
+      expect(
+        (await client.callTool("run_ai_review", { ...address, runId: commandId }))
+          .structuredContent,
+      ).toEqual(refusal);
     } finally {
       await client.close();
     }

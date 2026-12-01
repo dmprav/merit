@@ -141,7 +141,7 @@ it("counts a person's running assistant conversations in every workspace", async
     email: "dana@example.test",
   });
   await database.client.query(
-    "insert into assistant_consents (organization_id) values ('alder'), ('birch')",
+    "insert into assistant_consents (organization_id, granted_by) values ('alder', 'dana'), ('birch', 'dana')",
   );
   const store = createAssistantStore((operation) => withDatabase(runtimeUrl, operation));
   await store.create(actor, "birch", { status: "running", state: {} });

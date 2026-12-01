@@ -66,4 +66,31 @@ describe("an unreachable Temporal service", () => {
       tls: unreachable.tls,
     });
   });
+
+  it("maps a private CA and client certificate onto the SDK TLS options", () => {
+    const ca = new Uint8Array([1]);
+    const cert = new Uint8Array([2]);
+    const key = new Uint8Array([3]);
+    const base = { ...unreachable, apiKey: undefined, address: "127.0.0.1:1" };
+
+    expect(connectionOptions({ ...base, tls: true })).toEqual({
+      address: "127.0.0.1:1",
+      tls: true,
+    });
+    expect(connectionOptions({ ...base, tls: { ca, client: undefined } })).toEqual({
+      address: "127.0.0.1:1",
+      tls: { serverRootCACertificate: Buffer.from(ca) },
+    });
+    expect(connectionOptions({ ...base, tls: { ca: undefined, client: { cert, key } } })).toEqual({
+      address: "127.0.0.1:1",
+      tls: { clientCertPair: { crt: Buffer.from(cert), key: Buffer.from(key) } },
+    });
+    expect(connectionOptions({ ...base, tls: { ca, client: { cert, key } } })).toEqual({
+      address: "127.0.0.1:1",
+      tls: {
+        serverRootCACertificate: Buffer.from(ca),
+        clientCertPair: { crt: Buffer.from(cert), key: Buffer.from(key) },
+      },
+    });
+  });
 });

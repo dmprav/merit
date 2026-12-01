@@ -9,7 +9,7 @@ import type { FileReference } from "@merit/storage";
 import { readBoundedBody } from "../bounded-body.server";
 import type { createPdfRepository } from "../services.server";
 import { readDemoPdf } from "./samples.server";
-import { hasPdfPages } from "./validate.server";
+import { inspectSubmittedPdf } from "./validate.server";
 
 type Repository = ReturnType<typeof createPdfRepository>;
 
@@ -31,29 +31,58 @@ const readTarget = z.union([
   z.strictObject({ assignmentId: z.uuid(), id: z.uuid() }),
 ]);
 
-const readUpload = async (request: Request, filename: string | null) => {
+let activeUploads = 0;
+
+const storeUpload = async (request: Request, filename: string | null, storage: Storage) => {
   const name = applicationPdfSchema.shape.filename.safeParse(filename);
-  if (!name.success || request.headers.get("content-type")?.toLowerCase() !== "application/pdf") {
+  if (
+    !name.success ||
+    request.headers.get("content-type")?.toLowerCase() !== "application/pdf" ||
+    !request.body
+  ) {
     return fail(415);
   }
   if (Number(request.headers.get("content-length")) > intakeLimits.pdfBytes) {
     return fail(413);
   }
-  if (!request.body) {
-    return fail(415);
+  // Each admitted request owns its body, an inspector and the storage snapshot.
+  if (activeUploads >= 2) {
+    return fail(503);
   }
-  const bytes = await readBoundedBody(request.body, intakeLimits.pdfBytes);
-  if (!bytes) {
-    return fail(413);
+  activeUploads++;
+  try {
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]);
+    const bytes = await readBoundedBody(request.body, intakeLimits.pdfBytes, signal);
+    if (signal.aborted) {
+      return fail(408);
+    }
+    if (!bytes) {
+      return fail(413);
+    }
+    if (
+      !/^%PDF-\d\.\d/u.test(bytes.toString("latin1", 0, 8)) ||
+      !/%%EOF\s*$/u.test(bytes.toString("latin1", Math.max(0, bytes.length - 1024)))
+    ) {
+      return fail(415);
+    }
+    const verdict = await inspectSubmittedPdf(bytes, request.signal);
+    if (verdict === "unavailable") {
+      return fail(503);
+    }
+    if (verdict === "invalid") {
+      return fail(415);
+    }
+    return { filename: name.data, reference: await storage.writeFile(bytes) };
+  } finally {
+    activeUploads--;
   }
-  if (
-    !/^%PDF-\d\.\d/u.test(bytes.toString("latin1", 0, 8)) ||
-    !/%%EOF\s*$/u.test(bytes.toString("latin1", Math.max(0, bytes.length - 1024))) ||
-    !(await hasPdfPages(bytes))
-  ) {
-    return fail(415);
-  }
-  return { filename: name.data, bytes };
+};
+
+const storeSample = async (sample: string | null, storage: Storage) => {
+  const upload = readDemoPdf(sample);
+  return upload
+    ? { filename: upload.filename, reference: await storage.writeFile(upload.bytes) }
+    : fail(400);
 };
 
 // The HTTP adapter can represent an empty POST as a zero-byte stream.
@@ -98,17 +127,15 @@ const stagePdf = async (
   if (kind !== "demo" && sample !== null) {
     return fail(400);
   }
-  const upload = kind === "demo" ? readDemoPdf(sample) : await readUpload(request, filename);
-  if (!upload) {
-    return fail(400);
-  }
+  const upload =
+    kind === "demo"
+      ? await storeSample(sample, storage)
+      : await storeUpload(request, filename, storage);
   if (upload instanceof Response) {
     return upload;
   }
-  const reference = await storage.writeFile(upload.bytes);
   const saved = await repo.register(actor, target, {
-    filename: upload.filename,
-    reference,
+    ...upload,
     sample: kind === "demo",
   });
   return saved ? Response.json(saved, { status: 201, headers: privateHeaders }) : fail(404);

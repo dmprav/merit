@@ -189,11 +189,46 @@ describe("AI review section", () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it.each(["Cancel review", "Elsewhere"])(
+    "returns focus only if the manager kept it on Cancel review (focused: %s)",
+    async (focused) => {
+      const user = userEvent.setup();
+      const runId = crypto.randomUUID();
+      let finish!: () => void;
+
+      const cancelRun: AiReviewData["cancel"] = (id) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ status: "ok", run: { runId: id, state: "cancelled" } });
+        });
+
+      show(
+        aiReviewDataFixture({
+          activeRuns: [{ runId, state: "queued" }],
+          cancel: cancelRun,
+        }),
+      );
+      expect(screen.getByRole("status")).toHaveTextContent("The AI review is queued.");
+      const cancel = screen.getByRole("button", { name: "Cancel review" });
+      cancel.focus();
+      await user.keyboard("{Enter}");
+      expect(cancel).toHaveFocus();
+      const elsewhere = screen.getByRole("textbox", { name: "Elsewhere" });
+      if (focused === "Elsewhere") {
+        await user.click(elsewhere);
+      }
+      await act(async () => finish());
+      expect(await screen.findByText("AI review cancelled.")).toBeVisible();
+      const run = screen.getByRole("button", { name: "Run AI review" });
+      expect(run).toBeEnabled();
+      expect(focused === "Elsewhere" ? elsewhere : run).toHaveFocus();
+    },
+  );
+
   it("states that nothing was saved after a failure and tries again", async () => {
     const user = userEvent.setup();
     const run = vi
       .fn<AiReviewData["run"]>()
-      .mockResolvedValueOnce({ status: "failed" })
+      .mockImplementationOnce(async (runId) => ({ status: "ok", run: { runId, state: "failed" } }))
       .mockReturnValue(new Promise(() => {}));
     show(aiReviewDataFixture({ run }));
 
@@ -276,10 +311,10 @@ describe("AI review section", () => {
       // The server keeps what the run saved; the page shows it only once a refresh succeeds.
       const server = { saved: [] as AiReviewEntry[], offline: true };
       const data = aiReviewDataFixture({
-        run: async () => {
+        run: async (runId) => {
           const review = aiReviewFixture();
           server.saved.push(review);
-          return { status: "ok", review };
+          return { status: "ok", run: { runId, state: "saved", review } };
         },
         refresh: async () => {
           if (server.offline) {

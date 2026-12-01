@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import type { Actor } from "@merit/auth";
 
-import { publication, slowToolNames } from "../app/publication";
+import { publication } from "../app/publication";
 import { workspaceCatalog } from "../app/tools";
 import { permitsAll, workspacePermits } from "./authority";
 import {
@@ -20,13 +20,6 @@ import { assistantPolicy } from "./policy";
 import { prepareWrite } from "./preview";
 
 export type { AssistantOperations } from "./operations";
-
-/**
- * Whether an approved action of this tool makes a slow external call. The assistant claims such an
- * action, runs it without the conversation's lock or a surrounding transaction, then applies the
- * outcome. Every other tool executes inside the conversation's transaction.
- */
-export const isSlowTool = (name: string) => slowToolNames.has(name);
 
 export {
   assistantDependencySchema,
@@ -55,7 +48,10 @@ const providerDefinition = (definition: Definition) => {
   const { workspaceSlug: _bound, runId: _identity, ...properties } = schema.properties ?? {};
   return {
     name: definition.name,
-    description: definition.description,
+    description:
+      definition.name === "run_ai_review"
+        ? "Propose an AI review of this application's material against its round criteria. The manager approves the preview before Merit sends the material. The assistant reports the completed review in this conversation."
+        : definition.description,
     inputSchema: {
       ...schema,
       properties,
@@ -152,13 +148,11 @@ const deliveryOutcome = async (
   return observation;
 };
 
-/**
- * What an approved AI review run already saved under its run identity, found without running it
- * again; undefined when it saved nothing or the action is another tool.
- */
-const recoverSavedRun = async (
+/** Read or cancel the exact review requested by this approval. */
+const reviewOutcome = async (
   { actor, workspaceSlug, ops }: AssistantContext,
   approved: AssistantPreview,
+  cancel = false,
 ) => {
   const { applicationId, runId } = approved.input;
   if (
@@ -168,18 +162,25 @@ const recoverSavedRun = async (
   ) {
     return undefined;
   }
-  const found = await ops.reviews.readAiReviewRun(actor, {
-    workspaceSlug,
-    publicId: applicationId,
-    runId,
-  });
-  return found.status === "ok"
-    ? describeResult(approved.name, approved.input, {
-        status: "ok",
-        applicationId,
-        aiReview: found.review,
-      })
-    : undefined;
+  const address = { workspaceSlug, publicId: applicationId, runId };
+  const found = cancel
+    ? await ops.reviews.cancelAiReviewRun(actor, address)
+    : await ops.reviews.getAiReviewRun(actor, address);
+  if (found.status !== "ok") {
+    // Access can change while an accepted run is active. A failed lookup or cancel
+    // leaves its durable outcome unknown to the conversation.
+    return undefined;
+  }
+  if (found.run.state === "saved") {
+    return describeResult(approved.name, approved.input, {
+      status: "ok",
+      applicationId,
+      aiReview: found.run.review,
+    });
+  }
+  return receipt(
+    found.run.state === "queued" || found.run.state === "running" ? "pending" : found.run.state,
+  );
 };
 
 export const createAssistantCatalog = (
@@ -196,7 +197,11 @@ export const createAssistantCatalog = (
   const permits: AssistantCatalog["permits"] = (deps) => permitsAll(ctx, deps);
 
   const preview: AssistantCatalog["preview"] = async (name, input, stored = false) => {
-    const resolved = await resolveTool(ctx, definitions(), name, input, true);
+    const prepared =
+      name === "run_ai_review" && (!stored || !input.runId)
+        ? { ...input, runId: crypto.randomUUID() }
+        : input;
+    const resolved = await resolveTool(ctx, definitions(), name, prepared, true);
     if (!resolved.tool) {
       return receipt(resolved.error);
     }
@@ -244,7 +249,7 @@ export const createAssistantCatalog = (
     permits,
     preview,
     execute,
-    recover: (approved) => recoverSavedRun(ctx, approved),
+    reviewOutcome: (approved, cancel) => reviewOutcome(ctx, approved, cancel),
     read: async (name, input): Promise<AssistantReceipt> => {
       const resolved = await resolveTool(ctx, definitions(), name, input, false);
       if (!resolved.tool) {

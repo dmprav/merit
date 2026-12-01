@@ -120,6 +120,7 @@ tool returns `not_available` with the reason:
 
 | Reason                  | Meaning                                                                                        |
 | ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `round_ended`           | The funding round has ended.                                                                   |
 | `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace.           |
 | `provider_unconfigured` | The server has no model provider.                                                              |
 | `withdrawn`             | Withdrawn applications are not reviewed.                                                       |
@@ -127,24 +128,26 @@ tool returns `not_available` with the reason:
 | `rate_limited`          | The workspace has reached its Merit AI limit. Nothing was sent. A later request can run again. |
 | `too_large`             | The application is too long to review in one pass. Nothing was sent.                           |
 
-A run takes up to about two minutes. The workspace shares one Merit AI budget with the
-assistant: 2 calls in flight, 60 in the last hour, and 300 in the last 24 hours. An
-application whose review input is longer than 400,000 characters is refused whole.
-A run already in progress for the same identity reports `in_progress` and sends
-nothing further until that attempt finishes. If the provider fails, times out, or returns
+The page shows outstanding runs after a reload. Managers can cancel a queued or running review,
+or leave the page and return to its result. A run takes up to about two minutes. The workspace
+shares one Merit AI budget with the assistant: 2 calls in flight, 60 in the last hour, and 300
+in the last 24 hours. An application whose review input is longer than 400,000 characters is
+refused whole. If the provider fails, times out, or returns
 output that does not validate, **nothing is saved** and the manager can try again.
-Permission, consent and withdrawal are checked again when saving. The saved review
-records the application and criteria versions read when the run started, the
+Permission and availability, including round end, are checked again before sending and before saving. The saved review
+records the application and criteria versions selected when the run was accepted, the
 provider and model, who ran it and through which interface. Saved reviews are
-immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace. Turning consent off blocks
-new runs; saved reviews stay readable.
+immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace. The workspace Merit AI grant covers assistant
+conversations and AI reviews. It records the administrator who granted it and the
+time of the grant. Granting or withdrawing consent records an organization audit
+event. Turning consent off cancels outstanding runs and blocks new ones. Saved
+reviews stay readable.
+If a worker loses the provider outcome, the run is unconfirmed. A fresh run sends the material again.
 
 Freshness follows the [review basis policy](#review-basis-and-freshness-policy)
 unchanged: a saved AI review is current, outdated or unknown. Managers can run
-again whenever a run is available (the workspace has consented, a provider is
-configured, the application is not withdrawn, and the workspace is not the public
-demo), and an outdated review stays readable. Only program managers
-see AI reviews; reviewer members never do.
+again whenever a run is available (see the table above), and an outdated review
+stays readable. Only program managers see AI reviews; reviewer members never do.
 
 ## Respond to application and criteria changes
 
@@ -209,7 +212,9 @@ This sequence must be achievable through ordinary controls without seeded assess
 or reviewer accounts.
 
 Assessment editors follow the shared [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx).
-Writes check the original review revision and current application and criteria
+If another manager changes the assessment, the editor retains the writing and **Save my assessment**
+submits it against the current assessment version.
+Writes check the review revision shown on the page and the current application and criteria
 versions, then preserve attribution and history with the change. The
 [review presentation guide](../../capabilities/reviews/web/src/views/reviews/README.md)
 connects request controls, assessment forms, and reading views to their examples.

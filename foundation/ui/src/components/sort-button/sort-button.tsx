@@ -7,7 +7,10 @@ import styles from "./sort-button.module.css";
 /**
  * A column heading that orders its collection. It keeps the heading's typography, shows the current
  * direction, and reveals a sort cue on hover and keyboard focus for unsorted columns. The table
- * owns aria-sort on its header cell and the order itself.
+ * owns aria-sort on its header cell and the order itself. Use it in a sortable column header; the
+ * data table uses it for sortable columns. Supply `children`, the heading, and `onPress`.
+ * `direction` shows the current direction; leave it unset for an unsorted column. It is built on
+ * the quiet button.
  */
 export const SortButton = ({
   children,

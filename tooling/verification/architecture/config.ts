@@ -223,6 +223,11 @@ const serverImports: DependenciesPolicy[] = [
     },
   ),
   permitServer(
+    { file: { path: "app/src/server/ai-provider-attempt.server.ts" } },
+    "@merit/organizations/server/provider-attempts",
+    business("organizations", "command-persistence"),
+  ),
+  permitServer(
     { file: { path: "app/src/server/assistant/{host,access}.server.ts" } },
     "@merit/organizations/server/assistant",
     business("organizations", "assistant"),

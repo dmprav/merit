@@ -33,21 +33,23 @@ const recovered: ReviewDraft = {
   },
 };
 
-const setup = () => {
+const setup = (readOnly = false) => {
   const client = createQueryClient();
   const setReviewEdit = vi.fn();
+  const save = vi.fn();
 
   const tree = (ready: boolean, draft?: ReviewDraft) => (
     <QueryClientProvider client={client}>
       <GrantmakingMessagesProvider>
         <DraftContext value={{ ready, drafts: { application: draft }, setDraft: setReviewEdit }}>
           <ReviewWork
+            readOnly={readOnly}
             application={application}
             round={round}
             data={{
               draftKey: "application",
               workspaceSlug: "alder",
-              save: vi.fn(),
+              save,
               refresh: vi.fn(),
             }}
           />
@@ -59,6 +61,7 @@ const setup = () => {
   const view = render(tree(false));
   return {
     user: userEvent.setup(),
+    save,
     setReviewEdit,
     finish: (draft?: ReviewDraft) => view.rerender(tree(true, draft)),
   };
@@ -88,4 +91,16 @@ it("closing review recovery leaves restored writing available without opening or
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(setReviewEdit).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Resume editing" })).toBeVisible();
+});
+
+it("keeps a manager’s local assessment available to copy or discard after the round ends", async () => {
+  const { user, setReviewEdit, finish, save } = setup(true);
+  finish(recovered);
+  expect(screen.getByText(recovered.values.reasoning)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /copy/i }));
+  expect(await navigator.clipboard.readText()).toContain(recovered.values.reasoning);
+  expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /discard/i }));
+  expect(setReviewEdit).toHaveBeenCalledWith("application", undefined);
+  expect(save).not.toHaveBeenCalled();
 });

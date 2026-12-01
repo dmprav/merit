@@ -76,7 +76,7 @@ export const useReview = ({
   availableApplicationVersions = [],
   data,
 }: ReviewProps & { data: ReviewData }) => {
-  const { save, refresh, refreshError, refreshing, saved, saving } = useReviewSave(
+  const { save, refresh, refreshError, refreshing, awaitingCurrent, saved, saving } = useReviewSave(
     application,
     round,
     data,
@@ -101,16 +101,24 @@ export const useReview = ({
     data.draftKey,
   );
   const conflict = Boolean(draft && hasTargetReviewConflict(draft, state));
-  const missingTarget = Boolean(
-    draft?.mode === "edit" && !state.assessments.some((item) => item.id === draft.id),
-  );
+  const target =
+    draft?.mode === "edit" ? state.assessments.find((item) => item.id === draft.id) : undefined;
+  const missingTarget =
+    draft?.mode === "edit" &&
+    (!target || Boolean(target.authorUserId) || target.contactId !== draft.values.contactId);
+  const contactId = draft?.values.contactId;
+  const conflictIdentity = target
+    ? `${target.id}:${target.versions.length}`
+    : `${contactId}:${pending.find((item) => item.contactId === contactId)?.id ?? ""}:${state.assessments.findLast((item) => item.contactId === contactId)?.id ?? ""}`;
 
   const saveDraft = async (values: ReviewFormValues): Promise<ReviewProblem | null> => {
-    if (!draft || conflict) {
+    if (!draft || missingTarget || awaitingCurrent || refreshing) {
       return { status: "conflict" };
     }
 
-    const { change } = reviewCommand(draft, values, state);
+    const reviewed =
+      conflict && target ? { ...draft, assessmentVersion: target.versions.length } : draft;
+    const { change } = reviewCommand(reviewed, values, state);
     const failure = await save(change, currentBaseline);
     if (!failure) {
       editor.discard();
@@ -133,7 +141,9 @@ export const useReview = ({
     pending,
     versions,
     conflict,
+    conflictIdentity,
     missingTarget,
+    awaitingCurrent,
     saving,
     beginRequest: (replacesId: string | null = null): ReviewRequest => {
       return (contactId, id) =>
@@ -163,7 +173,11 @@ const useReviewSave = (
     }) => data.save(change, baseline),
   });
 
-  const { refresh, refreshError, refreshing } = useWorkflowRefresh(() => data.refresh());
+  const [awaitingCurrent, setAwaitingCurrent] = useState(false);
+  const { refresh, refreshError, refreshing } = useWorkflowRefresh(async () => {
+    await data.refresh();
+    setAwaitingCurrent(false);
+  });
   const [saved, setSaved] = useState(0);
 
   const state = application.reviews;
@@ -173,6 +187,9 @@ const useReviewSave = (
     change: ReviewChange,
     baseline?: ReviewBaseline,
   ): Promise<ReviewProblem | null> => {
+    if (awaitingCurrent) {
+      return { status: change.action === "request" ? "request_conflict" : "conflict" };
+    }
     const expected = baseline ?? {
       revision: state.revision,
       applicationVersion: application.version,
@@ -186,6 +203,7 @@ const useReviewSave = (
       });
       if (response.status !== "ok") {
         if (response.status === "conflict") {
+          setAwaitingCurrent(true);
           await refresh("read");
           return { status: change.action === "request" ? "request_conflict" : "conflict" };
         }
@@ -207,6 +225,7 @@ const useReviewSave = (
     refreshError,
     refreshing,
     saved,
+    awaitingCurrent,
     saving: mutation.isPending || refreshing,
   };
 };
@@ -276,6 +295,17 @@ const useDeferredReviewOpening = (
   return [opening, setOpening] as const;
 };
 
+/** The record identity confirms creation even if its response never reached this editor. */
+const recoveredReviewDraft = (
+  draft: ReviewDraft | undefined,
+  assessments: ReviewProps["application"]["reviews"]["assessments"],
+): ReviewDraft | undefined => {
+  if (draft?.mode === "record" && assessments.some((item) => item.id === draft.id)) {
+    return { ...draft, mode: "edit", assessmentVersion: 1 };
+  }
+  return draft;
+};
+
 const useReviewEditing = (
   application: ReviewProps["application"],
   baseline: ReviewBaseline,
@@ -283,10 +313,9 @@ const useReviewEditing = (
   key: string,
 ) => {
   const { drafts: reviewEdits, setDraft: setReviewEdit, ready } = useReviewDrafts();
-  const draft = reviewEdits[key];
+  const draft = recoveredReviewDraft(reviewEdits[key], application.reviews.assessments);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<ReviewProblem | null>(null);
-  const [draftReset, setDraftReset] = useState(0);
   const initialValues = useRef<string | null>(null);
 
   const initialize = useCallback(
@@ -328,20 +357,6 @@ const useReviewEditing = (
     setEditing(false);
   };
 
-  const loadLatest = () => {
-    if (!draft) {
-      return;
-    }
-    const next = findLatestReviewDraft(draft, application, baseline, pending);
-    if (!next) {
-      discard();
-      return;
-    }
-    initialValues.current = JSON.stringify(next.values);
-    setReviewEdit(key, next);
-    setDraftReset((count) => count + 1);
-  };
-
   return {
     draft,
     ready,
@@ -349,80 +364,14 @@ const useReviewEditing = (
     editing,
     error,
     setError,
-    draftReset,
     start,
     discard,
     close,
     resume: () => setEditing(true),
-    loadLatest,
-    ...buildReviewDraftMutators(draft, application, baseline, pending, key, setReviewEdit),
-  };
-};
-
-const buildReviewDraftMutators = (
-  draft: ReviewDraft | undefined,
-  application: ReviewProps["application"],
-  baseline: ReviewBaseline,
-  pending: ReviewProps["application"]["reviews"]["requests"],
-  key: string,
-  setReviewEdit: ReturnType<typeof useReviewDrafts>["setDraft"],
-) => ({
-  updateValues: (values: ReviewFormValues) => {
-    if (draft) {
-      setReviewEdit(key, { ...draft, values });
-    }
-  },
-  keepDraft: () => {
-    if (draft) {
-      setReviewEdit(key, buildKeptReviewDraft(draft, application, baseline, pending));
-    }
-  },
-});
-
-const findLatestReviewDraft = (
-  draft: ReviewDraft,
-  application: ReviewProps["application"],
-  baseline: ReviewBaseline,
-  pending: ReviewProps["application"]["reviews"]["requests"],
-): ReviewDraft | null => {
-  const contactId = draft.values.contactId;
-  const latestAssessment =
-    draft.mode === "edit"
-      ? application.reviews.assessments.find((item) => item.id === draft.id)
-      : application.reviews.assessments.filter((item) => item.contactId === contactId).at(-1);
-  if (!latestAssessment || latestAssessment.authorUserId) {
-    return null;
-  }
-  return newReviewDraft(application, baseline.criteriaVersion, pending, {
-    mode: "edit",
-    contactId: latestAssessment.contactId,
-    id: latestAssessment.id,
-  });
-};
-
-const buildKeptReviewDraft = (
-  draft: ReviewDraft,
-  application: ReviewProps["application"],
-  baseline: ReviewBaseline,
-  pending: ReviewProps["application"]["reviews"]["requests"],
-): ReviewDraft => {
-  if (draft.mode === "edit") {
-    const assessment = application.reviews.assessments.find((item) => item.id === draft.id);
-    return {
-      ...draft,
-      ...baseline,
-      ...(assessment ? { assessmentVersion: assessment.versions.length } : {}),
-    };
-  }
-  const contactId = draft.values.contactId;
-  const request = pending.find((item) => item.contactId === contactId);
-  const previous = application.reviews.assessments
-    .filter((item) => item.contactId === contactId)
-    .at(-1);
-  return {
-    ...draft,
-    ...baseline,
-    requestId: request?.id ?? null,
-    previousId: previous?.id ?? null,
+    updateValues: (values: ReviewFormValues) => {
+      if (draft) {
+        setReviewEdit(key, { ...draft, values });
+      }
+    },
   };
 };

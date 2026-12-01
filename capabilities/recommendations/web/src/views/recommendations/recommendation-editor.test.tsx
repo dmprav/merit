@@ -1,14 +1,24 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { assert, expect, it, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
+import { readDraftStorage } from "@merit/drafts/testing";
 import { encodeMoney, fromMinorUnits } from "@merit/money";
 
-import type { RecommendationDraft } from "../../contracts/recommendations";
+import type {
+  RecommendationApplication,
+  RecommendationData,
+  RecommendationDraft,
+} from "../../contracts/recommendations";
+import {
+  DraftContext,
+  useRecommendationDraftStore,
+} from "../../controllers/recommendations/recommendation-drafts";
 import { application, roundForRecommendation } from "../../testing/fixtures";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
+import { ApplicationRecommendation } from "./application-recommendation";
 import { RecommendationEditor } from "./recommendation-editor";
 
 const round = roundForRecommendation(application.managerRecommendation);
@@ -27,15 +37,7 @@ const EditableRecommendation = ({
   Partial<
     Pick<
       ComponentProps<typeof RecommendationEditor>,
-      | "application"
-      | "round"
-      | "draft"
-      | "conflict"
-      | "onKeepDraft"
-      | "onLoadLatest"
-      | "disabled"
-      | "showActionLabel"
-      | "children"
+      "application" | "round" | "draft" | "conflict" | "disabled" | "showActionLabel" | "children"
     >
   >) => {
   const [draft, setDraft] = useState<RecommendationDraft | undefined>(initialDraft);
@@ -48,13 +50,6 @@ const EditableRecommendation = ({
       {...props}
       draft={draft}
       onDraftChange={setDraft}
-      onLoadLatest={
-        props.onLoadLatest &&
-        ((latest) => {
-          props.onLoadLatest?.(latest);
-          setDraft(latest);
-        })
-      }
       onSave={onSave}
     />
   );
@@ -213,6 +208,57 @@ it("closes an untouched new recommendation without leaving a resumable draft", a
   expect(add).toHaveFocus();
   expect(add).not.toHaveAttribute("data-draft");
   expect(screen.queryByRole("form")).not.toBeInTheDocument();
+});
+
+const Store = ({ children }: { children: ReactNode }) => (
+  <GrantmakingMessagesProvider>
+    <DraftContext value={useRecommendationDraftStore("scout-account").value}>
+      {children}
+    </DraftContext>
+  </GrantmakingMessagesProvider>
+);
+
+const page = (selected: RecommendationApplication, data: RecommendationData) => (
+  <Store>
+    <ApplicationRecommendation
+      applicationKey="alder/application"
+      application={selected}
+      round={roundForRecommendation(selected.managerRecommendation)}
+      data={data}
+    />
+  </Store>
+);
+
+it("leaves no draft indicator after closing an untouched editor while the recommendation changed", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn<RecommendationData["save"]>();
+  const refresh = vi.fn<RecommendationData["refresh"]>(async () => undefined);
+  const view = render(page(application, { revision: 1, save, refresh }));
+
+  await user.click(await screen.findByRole("button", { name: /Edit recommendation for/ }));
+  await screen.findByRole("form");
+
+  // A colleague saves a different recommendation while this editor is open and untouched.
+  const changed: RecommendationApplication = {
+    ...application,
+    managerRecommendation: {
+      position: "Fund",
+      allocation: fromMinorUnits(1200000n),
+      reasoning: "Halved after the panel.",
+    },
+  };
+  view.rerender(page(changed, { revision: 2, save, refresh }));
+  expect(await screen.findByRole("button", { name: "Replace saved recommendation" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Close" }));
+
+  const action = await screen.findByRole("button", { name: /recommendation for/ });
+  expect(action).not.toHaveAttribute("data-draft");
+  await waitFor(async () =>
+    expect((await readDraftStorage("scout-account", "recommendations"))["alder/application"]).toBe(
+      undefined,
+    ),
+  );
 });
 
 it("keeps the editor disabled while saving and restores edit-button focus after success", async () => {
@@ -420,7 +466,19 @@ it("formats allocations on blur and saves the same cents shown in the budget pre
   ).toBe("2000000");
 });
 
-it("keeps a withdrawn application's recommendation readable but not editable", () => {
+it("focuses the retained draft when access ends during a save", async () => {
+  const user = userEvent.setup();
+  render(<EditableRecommendation onSave={async () => ({ status: "not_found" })} />, {
+    wrapper: GrantmakingMessagesProvider,
+  });
+  await user.click(screen.getByRole("button", { name: /Edit recommendation for/ }));
+  await user.type(screen.getByRole("textbox", { name: "Reasoning" }), "New reasoning");
+  await user.click(screen.getByRole("button", { name: "Save recommendation" }));
+  expect(await screen.findByRole("region", { name: "Recommendation draft" })).toHaveFocus();
+});
+
+it("recovers a withdrawn application's retained recommendation without offering a save", async () => {
+  const user = userEvent.setup();
   const withdrawn = {
     ...application,
     withdrawal: {
@@ -439,7 +497,9 @@ it("keeps a withdrawn application's recommendation readable but not editable", (
   );
 
   expect(screen.getByText(application.managerRecommendation!.reasoning)).toBeVisible();
-  expect(screen.getByRole("button", { name: /Resume editing recommendation for/ })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /Recover recommendation draft for/ }));
+  await user.click(screen.getByRole("button", { name: "Copy draft" }));
+  expect(await navigator.clipboard.readText()).toContain("Reasoning\nUnsaved");
   expect(screen.queryByRole("form")).not.toBeInTheDocument();
 });
 
@@ -571,84 +631,56 @@ it("passes null rather than false for editor when closed so fallback actions ren
   expect(screen.getByRole("button", { name: /Edit recommendation for/ })).toBeVisible();
 });
 
-const ConflictedRecommendation = ({
-  conflict,
-  onKeepDraft = vi.fn(),
-  onLoadLatest = vi.fn(),
-}: Pick<ComponentProps<typeof RecommendationEditor>, "conflict"> &
-  Partial<Pick<ComponentProps<typeof RecommendationEditor>, "onKeepDraft" | "onLoadLatest">>) => (
-  <GrantmakingMessagesProvider>
-    <EditableRecommendation
-      application={{ ...application, version: materialVersionSchema.parse(2) }}
-      draft={{ position: "Fund", amount: "19000", reasoning: "My draft reasoning" }}
-      conflict={conflict}
-      onKeepDraft={onKeepDraft}
-      onLoadLatest={onLoadLatest}
-      onSave={vi.fn()}
-    />
-  </GrantmakingMessagesProvider>
+it.each([
+  ["record_changed", "Replace saved recommendation"],
+  ["basis_changed", "Save for application v2"],
+] as const)(
+  "offers one explicit save for %s and retains the draft until submitted",
+  async (kind, label) => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(null);
+    render(
+      <EditableRecommendation
+        application={{ ...application, version: materialVersionSchema.parse(2) }}
+        draft={{ position: "Fund", amount: "19000", reasoning: "My draft reasoning" }}
+        conflict={{ kind, revision: "2" }}
+        onSave={onSave}
+      />,
+      { wrapper: GrantmakingMessagesProvider },
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Resume editing/ }));
+    expect(screen.getByRole("textbox", { name: "Reasoning" })).toHaveValue("My draft reasoning");
+    expect(onSave).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: label }));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reasoning: "My draft reasoning" }),
+    );
+  },
 );
 
-it("keeps the draft mounted beside the latest recommendation after the submission changes", async () => {
+it("retries only the read even with invalid input and a keyboard submit", async () => {
   const user = userEvent.setup();
-  const onKeepDraft = vi.fn();
-  render(<ConflictedRecommendation conflict="basis_changed" onKeepDraft={onKeepDraft} />);
-
-  await user.click(screen.getByRole("button", { name: /^Resume editing/ }));
-  expect(screen.getByRole("alert")).toHaveTextContent("Submission updated to version 2");
-  expect(screen.getByRole("textbox", { name: "Reasoning" })).toHaveValue("My draft reasoning");
-  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeDisabled();
-
-  await user.click(screen.getByRole("button", { name: "View latest" }));
-  expect(screen.getByRole("region", { name: "Latest saved recommendation" })).toHaveTextContent(
-    application.managerRecommendation!.reasoning,
-  );
-
-  await user.click(screen.getByRole("button", { name: "Reaffirm draft for v2" }));
-  expect(onKeepDraft).toHaveBeenCalledOnce();
-});
-
-it("offers to discard the draft and load the latest after the recommendation changes", async () => {
-  const user = userEvent.setup();
-  const onLoadLatest = vi.fn();
-  render(<ConflictedRecommendation conflict="record_changed" onLoadLatest={onLoadLatest} />);
-
-  await user.click(screen.getByRole("button", { name: /^Resume editing/ }));
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "Recommendation changed while you were editing",
-  );
-  expect(screen.getByRole("textbox", { name: "Reasoning" })).toHaveValue("My draft reasoning");
-  expect(screen.getByRole("button", { name: "Save recommendation" })).toBeDisabled();
-
-  await user.click(screen.getByRole("button", { name: "Discard & load latest" }));
-  expect(onLoadLatest).toHaveBeenCalledOnce();
-  expect(screen.getByRole("textbox", { name: "Reasoning" })).toHaveValue(
-    application.managerRecommendation!.reasoning,
-  );
-});
-
-it("blocks Mod+Enter form submission while a conflict is active", async () => {
-  const user = userEvent.setup();
-  const onSave = vi.fn().mockResolvedValue(null);
+  const onSave = vi.fn();
+  const onRetryRefresh = vi.fn().mockResolvedValue(undefined);
   render(
-    <GrantmakingMessagesProvider>
-      <RecommendationEditor
-        application={application}
-        round={round}
-        disabled={false}
-        draft={{ position: "Defer", amount: "", reasoning: "Conflicted draft" }}
-        conflict="record_changed"
-        onDraftChange={vi.fn()}
-        onSave={onSave}
-      />
-    </GrantmakingMessagesProvider>,
+    <EditableRecommendation
+      draft={{ position: "Fund", amount: "", reasoning: "" }}
+      conflict={{
+        kind: "refresh_required",
+        revision: "1",
+        retry: onRetryRefresh,
+        refreshing: false,
+      }}
+      onSave={onSave}
+    />,
+    { wrapper: GrantmakingMessagesProvider },
   );
-
-  await user.click(screen.getByRole("button", { name: /Resume editing recommendation for/ }));
-  const reasoning = screen.getByRole("textbox", { name: "Reasoning" });
-  await user.click(reasoning);
+  await user.click(screen.getByRole("button", { name: /^Resume editing/ }));
+  expect(screen.getByRole("button", { name: "Retry loading latest" })).toBeEnabled();
+  await user.click(screen.getByRole("textbox", { name: "Reasoning" }));
   await user.keyboard("{Control>}{Enter}{/Control}");
-
+  expect(onRetryRefresh).toHaveBeenCalledOnce();
   expect(onSave).not.toHaveBeenCalled();
 });
 

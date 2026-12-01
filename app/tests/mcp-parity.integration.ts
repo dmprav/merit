@@ -277,6 +277,50 @@ it("starts an isolated fictional demo and resumes it for the same account", asyn
   ).toEqual({ status: "not_found" });
 });
 
+reviewerTest(
+  "ends a round through MCP, updates the round page, and closes an outstanding review",
+  async ({ rounds, parity: p, assignment: a }) => {
+    await a.respond("accept");
+    const openDraft = await a.draftCommand();
+    const round = {
+      workspaceSlug: rounds.pageInput.workspaceSlug,
+      roundId: rounds.pageInput.publicId,
+    };
+    await p.saved("dana", "record_committee_decision", {
+      ...a.address,
+      ...decisionOf({ outcome: "Decline", amount: { minorUnits: "0", currency: "EUR" } }),
+      expectedDecisionRevision: 0,
+    });
+    const { summary } = await p.saved("dana", "get_funding_round_closure", round);
+    assert(summary && typeof summary === "object" && "token" in summary);
+    expect(summary).toMatchObject({
+      funded: 0,
+      declined: 1,
+      outstandingReviews: 1,
+      unresolved: [],
+    });
+    await p.saved("dana", "end_funding_round", { ...round, expectedToken: summary.token });
+    const ended = await p.services.readRoundPage({ userId: "dana" }, rounds.pageInput);
+    expect(ended?.round.endedAt).toEqual(expect.any(String));
+
+    const list = (lifecycle: string) =>
+      p.saved("dana", "list_funding_rounds", {
+        workspaceSlug: round.workspaceSlug,
+        lifecycle,
+      });
+
+    expect((await list("ended")).rounds).toMatchObject([
+      { roundId: round.roundId, endedAt: ended?.round.endedAt },
+    ]);
+    expect((await list("in_progress")).rounds).toEqual([]);
+    expect(await a.read()).toMatchObject({
+      assignment: { status: "cancelled", endedAt: ended?.round.endedAt },
+      work: { available: false, reason: "round_ended" },
+    });
+    expect((await p.invoke("sam", "save_reviewer_draft", openDraft)).status).not.toBe("ok");
+  },
+);
+
 it("counts an MCP decision with the mcp surface", async ({ rounds, parity: p }) => {
   const address = await rounds.createApplication("Community garden");
   await p.saved("dana", "mark_application_ready", {

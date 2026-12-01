@@ -18,6 +18,7 @@ import {
   type ReviewerDelivery,
 } from "@merit/reviews/server";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
+import { singleKey } from "@merit/workflows/encryption";
 import {
   readStoredFailures,
   readTestTemporalConfig,
@@ -65,7 +66,7 @@ let worker: TestWorker;
 beforeAll(async () => {
   const database: typeof current.database = (operation) => current.database(operation);
 
-  const base = createActivities({
+  const { activities: base } = createActivities({
     database,
     reviewerMessages: {
       database,
@@ -78,8 +79,12 @@ beforeAll(async () => {
       sendInvitation: async () => {},
       invitationUrl: (token) => token,
     },
-    assistant: { configured: false, running: async () => [], wake: async () => true },
-    invitationDispatch: { invitationKey: () => config.payloadKey, start: async () => false },
+    aiReviews: { start: (work) => current.background.startReviewWork(work) },
+    assistant: { configured: false, needingWork: async () => [], wake: async () => true },
+    invitationDispatch: {
+      invitationKey: () => singleKey(new Uint8Array(32)),
+      start: async () => false,
+    },
     reconcileReviewerMessage: (work) => current.background.reconcileReviewerMessage(work),
   });
   const activities = {
@@ -473,6 +478,7 @@ it("recovers a message whose start was lost by reconciliation", async ({ scenari
     reviewerMessages: "ok",
     conversations: "ok",
     organizationInvitations: "ok",
+    reviewRuns: "ok",
   });
   expect(await closed(s.invitation.commandId)).toBe("sent");
   expect(s.mail).toHaveLength(1);
@@ -578,6 +584,7 @@ it("restarts a pending message whose earlier run completed, by reconciliation", 
     reviewerMessages: "ok",
     conversations: "ok",
     organizationInvitations: "ok",
+    reviewRuns: "ok",
   });
   expect(await closed(noticeId)).toBe("sent");
   expect(await s.status(noticeId)).toBe("sent");

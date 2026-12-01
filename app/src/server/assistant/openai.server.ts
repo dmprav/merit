@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { AssistantCatalog } from "@merit/mcp/assistant";
+import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 
 import { requestChatCompletion } from "../openai-request.server";
 import { providerHistory } from "./context.server";
@@ -22,6 +23,7 @@ export type AssistantModel = (
   tools: ModelTool[],
   guidance?: string,
   signal?: AbortSignal,
+  attempt?: ProviderAttempt,
 ) => Promise<AssistantDecision>;
 
 const clarificationTool = {
@@ -70,7 +72,7 @@ const instructions = [
 
 export const createOpenAiAssistantModel =
   (config: { apiKey: string; model: string }): AssistantModel =>
-  async (messages, tools, guidance, signal) => {
+  async (messages, tools, guidance, signal, attempt) => {
     const reply = await requestChatCompletion(
       config,
       {
@@ -101,6 +103,7 @@ export const createOpenAiAssistantModel =
         ],
       },
       signal,
+      attempt,
     );
     const [choice] = completion.parse(reply).choices;
     if (choice?.message.tool_calls) {

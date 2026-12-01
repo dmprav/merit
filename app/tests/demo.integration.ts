@@ -345,6 +345,40 @@ test("a missing address denies both demo entry points before provisioning", asyn
   expect(await db.select().from(guestSessions)).toHaveLength(0);
 });
 
+test("a signed-out reset expires without provisioning a guest or setting a cookie", async ({
+  db,
+}) => {
+  const database: DatabaseRunner = (operation) => operation(db);
+
+  for (const guestToken of [undefined, "a".repeat(64)]) {
+    const web = createDemoServices(
+      database,
+      async () => ({ status: "signed_out" }),
+      guestToken,
+      async () => false,
+      "192.0.2.9",
+    );
+
+    expect(await web.start({ fresh: true, resetWorkspaceId: crypto.randomUUID() })).toEqual({
+      state: { status: "expired" },
+    });
+  }
+
+  // A resume with a lapsed guest token expires the same way.
+  const resume = createDemoServices(
+    database,
+    async () => ({ status: "signed_out" }),
+    "a".repeat(64),
+    async () => false,
+    "192.0.2.9",
+  );
+  expect(await resume.start({ fresh: false })).toEqual({ state: { status: "expired" } });
+
+  expect(await db.select().from(appUsers)).toHaveLength(0);
+  expect(await db.select().from(guestSessions)).toHaveLength(0);
+  expect(await db.select().from(organizations)).toHaveLength(0);
+});
+
 test("cleanup removes expired guest data while preserving account and sample authors", async ({
   db,
   database,

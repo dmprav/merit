@@ -7,6 +7,7 @@ import { decodeProvenanceColumns, encodeProvenanceColumns, type Provenance } fro
 import type { Database, Transaction } from "@merit/db";
 import { readAssistantConsent } from "@merit/organizations/scope";
 import { criteriaVersionSchema, reviewCriteriaSchema } from "@merit/rounds/domain";
+import { fundingRounds } from "@merit/rounds/schema";
 import {
   criteriaVersionKey,
   readCriteriaByVersionsMap,
@@ -19,6 +20,7 @@ import {
   wholeApplicationTitle,
   type AiReviewRecord,
 } from "../../domain/ai-review";
+import { aiReviewEntry } from "../../domain/ai-review";
 import type { AiReviewOutput } from "../../domain/ai-review";
 import type { ReviewBasis } from "../../domain/basis";
 import {
@@ -29,31 +31,31 @@ import {
   aiReviews,
 } from "./schema";
 
-/** Read the current material and criteria of an application, the facts a run is based on. */
-export const readAiReviewBasis = async (
+/** Pin only the source versions at acceptance; the worker loads their contents when it claims the run. */
+export const readAiReviewVersions = async (
   db: Transaction,
   organizationId: string,
   caseId: string,
-) => {
-  const [row] = await db
-    .select({ roundId: applicationCases.roundId, version: applicationCases.materialVersion })
-    .from(applicationCases)
-    .where(
-      and(eq(applicationCases.organizationId, organizationId), eq(applicationCases.id, caseId)),
-    );
-  if (!row) {
-    return undefined;
-  }
-  const material = await readMaterialVersionRecord(db, caseId, row.version);
-  if (!material) {
-    return undefined;
-  }
-  return {
-    roundId: row.roundId,
-    applicationVersion: materialVersionSchema.parse(row.version),
-    material: material.content,
-  };
-};
+) =>
+  (
+    await db
+      .select({
+        roundId: applicationCases.roundId,
+        applicationVersion: applicationCases.materialVersion,
+        criteriaVersion: fundingRounds.criteriaVersion,
+      })
+      .from(applicationCases)
+      .innerJoin(
+        fundingRounds,
+        and(
+          eq(fundingRounds.organizationId, applicationCases.organizationId),
+          eq(fundingRounds.id, applicationCases.roundId),
+        ),
+      )
+      .where(
+        and(eq(applicationCases.organizationId, organizationId), eq(applicationCases.id, caseId)),
+      )
+  )[0];
 
 /** Whether the workspace has agreed to send application material to the AI provider. */
 export const readAiReviewConsent = (db: Database, organizationId: string) =>
@@ -347,7 +349,7 @@ export const readAiReviewRecords = async (
   );
 
 /** One saved run of an application by its ID, without reading the application's other runs. */
-export const readAiReviewRecord = async (
+const readAiReviewRecord = async (
   db: Database,
   organizationId: string,
   caseId: string,
@@ -396,4 +398,44 @@ export const readLatestAiReviewBasis = async (
     criteriaVersion: criteriaVersionSchema.parse(row.criteriaVersion),
     criteria: criteria.get(criteriaVersionKey(row.roundId, row.criteriaVersion)) ?? null,
   };
+};
+
+/** One saved run as the caller reads it, with its freshness against the application now. */
+const readSavedEntry = async (
+  tx: Transaction,
+  organizationId: string,
+  caseId: string,
+  id: string,
+) => {
+  const current = await readCurrentAiReviewBasis(tx, organizationId, caseId);
+  const saved = await readAiReviewRecord(tx, organizationId, caseId, id);
+  if (!current || !saved) {
+    throw new Error("The saved AI review could not be read.");
+  }
+  return aiReviewEntry(saved, current);
+};
+
+/**
+ * The review this run's identity already saved, if any. Another application's run identity is not
+ * this run's to reuse.
+ */
+export const readSavedRun = async (
+  tx: Transaction,
+  organizationId: string,
+  request: { publicId: string; runId: string },
+) => {
+  const saved = await readAiReviewByRun(tx, organizationId, request.runId);
+  if (!saved) {
+    return undefined;
+  }
+  return saved.caseId === request.publicId
+    ? ({
+        status: "ok",
+        run: {
+          runId: request.runId,
+          state: "saved",
+          review: await readSavedEntry(tx, organizationId, request.publicId, saved.id),
+        },
+      } as const)
+    : ({ status: "not_found" } as const);
 };

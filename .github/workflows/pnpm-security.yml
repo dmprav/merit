@@ -1,0 +1,78 @@
+name: Remediate pnpm advisories
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pnpm-security
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.remediate.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: false
+          run-install: false
+
+      - name: Audit and remediate dependencies
+        id: remediate
+        run: |
+          output="$RUNNER_TEMP/pnpm-remediation"
+          bash tooling/verification/remediate-pnpm.sh "$output"
+          status=$(cat "$output/status")
+          case "$status" in clean|fixed|blocked) ;; *) exit 1 ;; esac
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          cat "$output/report.md" >> "$GITHUB_STEP_SUMMARY"
+          git diff HEAD -- pnpm-workspace.yaml pnpm-lock.yaml package.json ':(glob)**/package.json' > "$output/dependencies.patch"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.remediate.outputs.status != 'clean'
+        with:
+          name: pnpm-remediation
+          path: |
+            ${{ runner.temp }}/pnpm-remediation/dependencies.patch
+            ${{ runner.temp }}/pnpm-remediation/report.md
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: audit
+    if: needs.audit.outputs.status != 'clean'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pnpm-remediation
+          path: ${{ runner.temp }}/pnpm-remediation
+
+      - name: Publish security fixes for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUDIT_STATUS: ${{ needs.audit.outputs.status }}
+        run: bash tooling/verification/publish-pnpm-remediation.sh "$RUNNER_TEMP/pnpm-remediation"

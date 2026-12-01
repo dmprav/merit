@@ -7,6 +7,7 @@ import { GracefulShutdownPeriodExpiredError, NativeConnection } from "@temporali
 
 import { readTemporalConfig, type TemporalConfig } from "../src/config.ts";
 import { connectionOptions, createWorkflowClient } from "../src/connection.ts";
+import { singleKey } from "../src/keyring.ts";
 import { createClientDataConverter } from "../src/payload-codec.ts";
 import { createWorkers, quietRuntime, runWorkers, type WorkerSettings } from "../src/worker.ts";
 
@@ -179,8 +180,8 @@ export const readStoredPayloads = async (
 ) => collectPayloads((await readStoredHistory(client, workflowId, namespace)).events ?? [], []);
 
 /**
- * A client that decodes with another key, or with none when `payloadKey` is undefined, to
- * show that stored payloads cannot be read without the right key.
+ * A client that decodes with another key id `1`, or with none when `payloadKey` is undefined,
+ * to show that stored payloads cannot be read without the right key.
  */
 export const createClientWithPayloadKey = (
   config: TemporalConfig,
@@ -189,5 +190,7 @@ export const createClientWithPayloadKey = (
   new Client({
     connection: Connection.lazy(connectionOptions(config)),
     namespace: config.namespace,
-    ...(payloadKey === undefined ? {} : { dataConverter: createClientDataConverter(payloadKey) }),
+    ...(payloadKey === undefined
+      ? {}
+      : { dataConverter: createClientDataConverter(singleKey(payloadKey)) }),
   });

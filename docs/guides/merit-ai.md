@@ -18,45 +18,92 @@ Set `OPENAI_API_KEY` on the server and set `MERIT_AI_MODEL` to a model available
 to that account that supports function calling through Chat Completions. Restart
 the app server and the worker. Keep the [worker process](../../app/src/worker/main.ts) running
 beside the server to process queued work: each conversation with work to do runs as a Temporal
-workflow, `assistant-conversation:<id>`, and each worker process runs its turns, at most four at once; a second worker process adds its own four, and
-there is no shared cap. A
+workflow, `assistant-conversation:<id>`. Each worker process has four slots shared by
+conversation turns and AI review execution. A
 `start`, `approve`, `decline`, `retry`, or `watch` of a running conversation wakes that workflow. A
 wake lost between commit and Temporal is recovered on the next reconciliation sweep, which runs
-hourly by default and wakes every running conversation. The worker reads `OPENAI_API_KEY` and
+hourly by default and wakes running conversations and authorized chats with outstanding receipts. The worker reads `OPENAI_API_KEY` and
 `MERIT_AI_MODEL` like the server; with no model configured nothing runs. A worker that stops
 mid-turn leaves the turn running in PostgreSQL, and another worker resumes it once the stopped
-step's lease expires. Closing a request or browser tab never stops a turn; `stop` does. `stop`,
-`delete`, and withdrawn workspace consent also signal the conversation's workflow, which cancels
-the step in flight: the turn activity heartbeats several times per heartbeat timeout, receives the cancellation
-with the next heartbeat, and aborts the model request, so a stopped turn stops spending tokens
-and frees its slot within about ten seconds instead of at the provider timeout.
+step's lease expires. Closing a request or browser tab never stops a turn; `stop` does.
+During a model request the worker checks its exact attempt, the owner's permissions and
+workspace consent every three seconds. Stop, deletion, consent withdrawal or permission loss
+invalidates that claim and aborts the request even when nobody reopens the chat.
+Stop, deletion and consent withdrawal also wake an existing workflow to read the committed state.
+A delayed wake leaves a later turn's authorized request running.
+A check that fails or takes longer than one interval also aborts the request.
+
+The consent columns and reconciliation functions belong to the current prototype schema baseline.
+For a database initialized with an earlier baseline, preserve any data you need and follow
+[local database recovery](development.md#local-database-recovery). Use matching database, web
+and worker versions when switching baselines or rolling back.
+
+Within a compatible database version, finish rolling out workers that check the
+active attempt before deploying web servers that send wake signals for Stop. The updated workers
+also accept the previous web server's `cancelTurn` notification.
 
 An approved reviewer invitation uses the same `reviewer-message:<id>` workflow as the manager's
 own invitation. The conversation action stays `delivering`, and each step only asks where the
-message stands without waiting for it, so a slow email never holds one of the four turn slots.
+message stands without waiting for it, so a slow email never holds one of the four AI activity slots.
 It records `succeeded` or `failed` once the message settles, up to about fifteen minutes after
 the first send fails. A message already recorded as failed is never sent again behind the
 assistant's own `retry` action, which resets that message to pending in its own transaction before
 its workflow delivers it again. `stop` ends all other work at once, but the email is already
 committed and still sends, so a stopped conversation keeps asking where the message stands, with
 no model call and no new action, and records `succeeded` or `failed` when it settles; a failed
-message can then be retried from the chat. A new turn after `stop` does not strand it: the
+message can then be retried from the chat. Retrying it from a stopped chat resends only that
+email, keeps the chat stopped, and makes no model call; the outcome is recorded like any delivery
+Stop left unconfirmed. A new turn after `stop` does not strand it: the
 conversation keeps recording how that email settles, without resuming the stopped action or
 changing the new turn, even after the new turn completes. A step that cannot read the message ten
 times in a row records the delivery as failed, and the action can be retried; one successful read
-resets that count. Withdrawing consent reports the
-workspace's running conversations to the administrator's own change, so only an authorized
-administrator learns which conversations to cancel. A retry of an invitation that has since
+resets that count. Withdrawing consent stops every running conversation in the
+workspace the way Stop does, in the administrator's own change, and reports their
+ids so only an authorized administrator can cancel the work in flight. A later
+opt-in does not resume those turns. An email already handed to delivery is settled after consent returns. A stopped
+conversation can read the outcome of an accepted review as soon as its owner reopens it. A retry of an invitation that has since
 expired or been revoked revives nothing; the action reports it as unavailable.
 
 In each workspace, read `settings` to show the configured provider and model to
 an organization administrator or owner. Send `set_consent` with `enabled: true`
 after opt-in. Set it to false to turn off provider access for that workspace.
-Turning consent off blocks new conversation turns and new
-[AI reviews](#run-ai-reviews) only. Saved AI reviews stay readable, because
-the material was shared while consent was on. The product has no consent settings
+Turning consent off stops in-flight conversation turns, cancels outstanding
+[AI review runs](#run-ai-reviews), and blocks new turns and reviews. A conversation
+waiting for approval stays waiting. Saved conversations and reviews stay readable.
+The product has no consent settings
 screen yet, so `set_consent` is how an owner or administrator changes it.
 The public demo panel continues to use recorded conversations.
+
+## Provider accounting
+
+Every assistant or review request begins with a committed workspace-scoped
+`ai_provider_attempts` row. The assistant associates it with the conversation,
+turn number and model attempt. A review associates it with its accepted run.
+The worker rechecks consent and authorization under lock before sending.
+A worker that observes a blocked handoff records `not_sent`. If it crashes
+after the intent commits, the row can look the same whether the worker stopped
+before dispatch or the provider received the request and its response was lost.
+An unresolved intent therefore leaves dispatch and usage unknown. Reclaiming
+an expired assistant lease starts a separate attempt.
+
+The worker settles the row once, independently of whether a conversation or review
+can still save its output. It records the requested and returned model, elapsed
+milliseconds, HTTP status, provider request ID, bounded retry delay, and available
+input, cached-input and output token counts. A missing count means unknown.
+Cached input is part of total input. A failed settlement write gets one
+idempotent database retry. If both writes fail, the intent remains unresolved
+and the worker emits the `aiProvider.settle` diagnostic.
+Accounting lasts until workspace deletion and is accessible to database operators.
+The assistant and review interfaces do not expose these rows.
+
+For AI reviews, `succeeded` means the output passed verification against the
+material sent to the provider. A rejected review retains its reported usage and
+verification error code. For assistant requests, `succeeded` means the model
+returned a decision the assistant could parse. The conversation checks answer
+citations when it applies that decision. If it requests corrected citations, it
+emits `assistant.verifyAnswer` with `unverifiable_citation`. The original
+provider receipt keeps its outcome and usage. Either feature can settle a
+provider receipt even when the workspace has withdrawn consent to save the reply.
 
 ## Run AI reviews
 
@@ -70,94 +117,45 @@ limit. The request carries only the entered fields (title, applicant, requested 
 period, submitted date and answers) and the criteria; attached PDFs and their filenames are
 not sent, so a review never reads or cites them. The business package validates the reply with Zod, and every cited quote
 must appear in the field it names, before anything is saved. Any provider error,
-timeout, malformed reply or unverifiable citation saves nothing.
+timeout, malformed reply or unverifiable citation saves nothing. Provider failures and rejected review output emit a bounded
+`aiReview.request` diagnostic with the failure category, provider and available
+HTTP status. Assistant model failures use `assistant.request`. A committed
+request for corrected evidence citations emits `assistant.verifyAnswer`. Person-initiated
+cancellation produces no failure diagnostic.
 
-The request asks for at most 16,384 completion tokens (`max_completion_tokens`, about
-65,000 characters), so besides the per-list limits (20 items per list, 10 citations
-per claim) a review holds at most 400 items (claims, gaps, strengths, weaknesses and
-concerns together) and 600 citations in all. Those whole-review caps keep the save
-to a bounded number of rows; they sit above what a useful reply carries, because
-each claim with a citation costs tens of tokens (a question ID alone is about 20).
-A reply over either cap is invalid and saves nothing. The instructions and the
-provider schema state both caps.
+The request and validation also bound the whole review (items and citations in
+total), so the save stays a bounded size; a reply over either cap saves nothing. See `aiReviewLimits` in
+[`ai-review.ts`](../../capabilities/reviews/business/src/domain/ai-review.ts).
 
 The assistant offers `run_ai_review` as a write. Its preview names the application
 and criteria versions, the provider and model, the effect "Sends this application's current
 material and the round's criteria to the provider", and "Saves a new AI review".
-Results of `read_ai_reviews` are cited with the evidence kind `ai_review`, never
-as application material. Reviewer members do not receive either tool.
+Each saved review has an `ai_review` citation. A separate `observation`
+citation pins the list, current application version and freshness returned by
+`read_ai_reviews`, including an empty list. Reviewer members do not receive either tool.
 
-### Slow tools run outside the conversation lock
+An approved write records the conversation owner as actor and Merit AI as the
+executing interface. Workspace activity and record history show “via Merit AI”.
 
-An approved `run_ai_review` can take about two minutes, so the assistant does not
-run it inside the conversation's locked transaction, as it does every other tool.
-A tool declares a slow external call in the MCP publication table
-(`slow: true`), and an approved action of it goes through three steps:
+### Observe an approved review
 
-1. **Claim.** A short lock records `executing` on the action, a claim that lapses
-   after the provider timeout plus a margin. A worker leaves another worker's live
-   claim alone.
-2. **Execute.** With no conversation lock and no surrounding transaction, the tool
-   runs its own short transactions around the provider call. The conversation
-   stays readable, and other writes to the application commit.
-3. **Apply.** A short lock records the outcome if the claim still stands, reports it
-   for this action alone, continues independent actions and stops dependent ones.
+A new preview assigns a run ID and binds the application and criteria versions the
+person sees. Approval records the decision and returns. A later assistant step accepts
+the review run under the preview’s ID. The reviews worker sends the provider
+request and records the outcome; the conversation observes the same run through
+later steps. While the run is outstanding the action is `reviewing`; it ends
+`succeeded` with the saved review, `stopped` or `failed`. If the versions changed
+before acceptance, the action is `stale` and a fresh preview under the same run ID
+awaits approval.
 
-Stop aborts the provider request, through the workflow that cancels the worker's
-step. The run checks that it has not been stopped after the provider answers and
-again inside the save transaction, after it has the application lock and immediately
-before it inserts the review, so a provider that answers after Stop, or a save that
-waited for the lock while Stop arrived, saves nothing and the action shows as
-stopped. Stop is recorded at once but reaches the running worker asynchronously: a
-save whose last check ran before the cancellation arrived may still commit. Then the
-review remains and the action shows as succeeded, so it offers no retry. The approved material is
-what is sent: the preview binds the application and criteria versions it showed, and a
-run that finds either changed sends nothing and reports the action as stale, with a
-fresh preview to approve. A claim that lapses without an outcome, because the
-worker died or the run timed out, first looks for a review saved under the action's
-run identity. If one exists the action is recorded as succeeded with it and nothing
-is asked of the provider. A stopped action whose claim lapses is settled the same
-way: a review under its run identity makes it succeeded, and without one it stays
-stopped. Otherwise a running action is reported as a failed action and never run
-again automatically. Its retry asks for a fresh approval and never repeats an action
-that succeeded.
-
-Recovery looks for the saved run under the application's case lock, as saving does, and
-reads only that run. Both orders of a stopped action's claim settling and its review
-committing end the same way: if the review exists the action is succeeded, even when its
-claim was settled first, as stopped or as failed on expiry while its retry was still on offer. Background reconciliation also wakes a stopped
-conversation whose stopped action still holds a claim, so a claim that lapses after the
-workflow gave up (for example during a database outage) is still settled by looking for
-the review; the provider is never run again.
-
-A model reply must cite the evidence its request carried. A receipt recorded while the
-model worked, such as a stopped review's outcome, is not demanded of a reply that could
-not cite it; the reply is appended after that receipt, which stays.
-
-Each approved `run_ai_review` carries a run identity (`runId`) that the server
-assigns when it previews a new run; the model does not choose it. It is not hidden
-from the model: the identity of an earlier action can appear in later model history.
-Retrying the action
-repeats the identity. If the review had committed before the claim lapsed, because
-the worker died after saving and before recording the outcome, the approved retry
-returns that review without calling the provider, and exactly one review exists.
-
-Two authorized requests that carry the same run identity at the same time result in
-one provider call. The first holds a lease for that identity; the second is told the
-run is in progress and sends nothing further. A lease lasts 150 seconds. When it
-expires, a retry may call the provider again. A retry that finds the saved review
-returns it and does not call the provider.
+Stop cancels outstanding review work. If saving won the race, the assistant reports
+the saved review. Closing a watch detaches its reader and leaves the run observable.
+A provider failure or an unconfirmed provider outcome requires a new decision to
+send material. Retrying that work requires a fresh preview and run ID.
 
 Assistant model steps and AI reviews share one workspace budget: 2 calls in flight,
-60 admitted in the last hour, and 300 in the last 24 hours. A call counts as soon as
-it is admitted, whether it later succeeds, fails, or is stopped. An unfinished call
-older than 150 seconds no longer holds an in-flight slot. A person may have one
-running assistant conversation across every workspace. `awaiting_approval` does not
-count. Starting another while one is running, or starting when the hourly or daily
-budget is spent, is refused before that conversation is marked running. An assistant
-step that cannot get an in-flight slot waits and retries. An assistant step refused
-for the hourly or daily budget fails the turn with no model call. One assistant-driven
-review spends one `ai_review` admission inside the review, not a second assistant step.
+60 admitted in the last hour, and 300 in the last 24 hours. A person may have one
+running assistant conversation across every workspace.
 
 ## Use the endpoint
 

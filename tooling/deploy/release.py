@@ -19,6 +19,98 @@ CONFIG = "/run/merit-config"
 SLOTS = ("blue", "green")
 
 
+def parse_forwarded_trust(trust, override):
+    """Return whether to restore the client address, and an optional peer override."""
+    if trust not in ("", "1"):
+        raise ValueError("Set MERIT_DEPLOY_TRUST_FORWARDED_IP=1 or leave it unset")
+    if trust != "1":
+        if override:
+            raise ValueError(
+                "MERIT_DEPLOY_FORWARDED_PEER requires MERIT_DEPLOY_TRUST_FORWARDED_IP=1"
+            )
+        return False, None
+    if not override:
+        return True, None
+    try:
+        peer = ipaddress.IPv4Address(override)
+    except ipaddress.AddressValueError as error:
+        raise ValueError("MERIT_DEPLOY_FORWARDED_PEER must be one IPv4 address") from error
+    if peer.is_loopback:
+        raise ValueError("MERIT_DEPLOY_FORWARDED_PEER must not be a loopback address")
+    return True, peer
+
+
+def network_gateway(pools, proxy_ip):
+    """Return the bridge address Docker uses as the source of published-port connections."""
+    proxy = ipaddress.IPv4Address(proxy_ip)
+    for pool in pools:
+        subnet = pool.get("Subnet")
+        if not subnet:
+            continue
+        network = ipaddress.ip_network(subnet)
+        if not isinstance(network, ipaddress.IPv4Network) or proxy not in network:
+            continue
+        gateway = pool.get("Gateway")
+        if gateway:
+            peer = ipaddress.IPv4Address(gateway)
+            if peer not in network:
+                raise ValueError("Release network gateway is outside its subnet")
+            return peer
+        try:
+            return next(network.hosts())
+        except StopIteration as error:
+            raise ValueError("Release network has no IPv4 gateway for the proxy address") from error
+    raise ValueError("Release network has no IPv4 gateway for the proxy address")
+
+
+def choose_forwarded_peer(enabled, override, pools, proxy_ip):
+    if not enabled:
+        return None
+    peer = override if override is not None else network_gateway(pools, proxy_ip)
+    if peer == ipaddress.IPv4Address(proxy_ip):
+        raise ValueError("The trusted forwarding peer must not be the proxy container address")
+    return peer
+
+
+class DrainTimeout(RuntimeError):
+    """Traffic switched successfully but the previous workers have not exited."""
+
+
+def render_nginx(template, slot, upstream, peer, drain_seconds=30):
+    if slot not in (*SLOTS, "empty"):
+        raise ValueError("Unrecognized nginx slot")
+    proxy = "return 503;" if slot == "empty" else (
+        f"set $backend {upstream};\n            proxy_pass http://$backend;"
+    )
+    if peer is None:
+        forwarded = ""
+        real_ip = ""
+    else:
+        address = ipaddress.IPv4Address(peer)
+        forwarded = (
+            "geo $merit_forwarded_peer {\n"
+            "        default 0;\n"
+            f"        {address} 1;\n"
+            "    }"
+        )
+        real_ip = (
+            f"set_real_ip_from {address};\n"
+            "        real_ip_header X-Forwarded-For;\n"
+            "        real_ip_recursive on;\n"
+            "        if ($merit_forwarded_peer) { return 400; }"
+        )
+    rendered = (
+        template.replace("@slot@", slot)
+        .replace("@proxy@", proxy)
+        .replace("@drain_seconds@", str(drain_seconds))
+        .replace("@forwarded_peer@", forwarded)
+        .replace("@real_ip@", real_ip)
+    )
+    if any(token in rendered for token in ("@slot@", "@proxy@", "@forwarded_peer@", "@real_ip@")):
+        raise RuntimeError("nginx template placeholder was not filled")
+    return rendered
+
+
 def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
 
@@ -32,8 +124,13 @@ def deploy(image, env_file):
     proxy_ip = os.getenv("MERIT_DEPLOY_PROXY_IP", "")
     port = int(os.getenv("MERIT_DEPLOY_PORT", "8080"))
     timeout = int(os.getenv("MERIT_DEPLOY_READY_SECONDS", "90"))
-    if not (1 <= port <= 65535 and timeout > 0 and env_file.is_file()):
-        raise ValueError("Check the loopback port, readiness timeout and runtime env file")
+    drain_seconds = int(os.getenv("MERIT_DEPLOY_DRAIN_SECONDS", "30"))
+    trust_forwarded, forwarded_override = parse_forwarded_trust(
+        os.getenv("MERIT_DEPLOY_TRUST_FORWARDED_IP", ""),
+        os.getenv("MERIT_DEPLOY_FORWARDED_PEER", ""),
+    )
+    if not (1 <= port <= 65535 and timeout > 0 and drain_seconds > 0 and env_file.is_file()):
+        raise ValueError("Check the loopback port, readiness and drain timeouts, and runtime env file")
     state = Path(os.getenv("MERIT_DEPLOY_STATE", Path.home() / ".local/state" / name)).resolve()
     os.umask(0o022)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -60,9 +157,7 @@ def deploy(image, env_file):
                 docker("rm", container)
 
     def write_config(path, slot):
-        upstream = f"set $backend {name}-{slot}-web:3000;\n            proxy_pass http://$backend;"
-        path.write_text(template.replace("@slot@", slot).replace(
-            "@proxy@", "return 503;" if slot == "empty" else upstream))
+        path.write_text(render_nginx(template, slot, f"{name}-{slot}-web:3000", peer, drain_seconds))
 
     def live_slot():
         deadline = time.monotonic() + timeout
@@ -97,8 +192,13 @@ def deploy(image, env_file):
             time.sleep(0.25)
         print(f"Traffic switched to {slot}; draining previous requests", flush=True)
         verify_serving(slot)
+        # A stuck worker or a generation with an older shutdown policy must not block the driver.
+        drain_deadline = time.monotonic() + drain_seconds + 15
         next_check = time.monotonic() + 3
         while previous.intersection(docker(*children).split()):
+            if time.monotonic() >= drain_deadline:
+                verify_serving(slot)
+                raise DrainTimeout(f"{slot} is serving; nginx drain expired, both releases retained")
             time.sleep(0.25)
             if time.monotonic() >= next_check:
                 verify_serving(slot)
@@ -153,6 +253,10 @@ def deploy(image, env_file):
         if not any(pool.get("IPRange") and address in ipaddress.ip_network(pool["Subnet"])
                    and address not in ipaddress.ip_network(pool["IPRange"]) for pool in pools):
             raise ValueError("Reserve the proxy IP inside the release subnet and outside its --ip-range")
+        # Published-port connections arrive from the bridge gateway. Trust that
+        # peer's forwarding header only when the operator says a TLS proxy is
+        # the sole client and it records the browser address there.
+        peer = choose_forwarded_peer(trust_forwarded, forwarded_override, pools, proxy_ip)
         # Resolve the tag once so both processes use identical bytes.
         image_id = docker("image", "inspect", "--format", "{{.Id}}", image)
         config.mkdir(exist_ok=True)
@@ -167,6 +271,10 @@ def deploy(image, env_file):
         def restore_confirmed():
             staged.write_bytes(confirmed.read_bytes())
             staged.replace(active_config)
+
+        def confirm_active():
+            staged.write_bytes(active_config.read_bytes())
+            staged.replace(confirmed)
 
         # A crash during the switch can leave a live but unverified generation.
         # Keep the previous pair until both the public route and new worker pass.
@@ -218,14 +326,18 @@ def deploy(image, env_file):
         staged.replace(active_config)
         try:
             reload_and_drain(candidate)
+        except DrainTimeout:
+            # The route passed verification. Keep it serving on retry while the
+            # old workers and their backend finish draining.
+            confirm_active()
+            raise
         except (Exception, KeyboardInterrupt):
             print(f"Cutover failed; restoring {active}", file=sys.stderr, flush=True)
             restore_confirmed()
             reload_and_drain(active)
             stop_slot(candidate)
             raise
-        staged.write_bytes(active_config.read_bytes())
-        staged.replace(confirmed)
+        confirm_active()
         if active in SLOTS:
             stop_slot(active)
         print(f"{candidate} is serving on 127.0.0.1:{port}", flush=True)

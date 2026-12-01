@@ -55,6 +55,7 @@ const test = databaseTest
       MAILPIT_URL: `http://127.0.0.1:${address.port}`,
       EMAIL_FROM: "invite@merit.local",
       TEMPORAL_PAYLOAD_KEY: randomBytes(32).toString("base64"),
+      INVITATION_TOKEN_KEY: randomBytes(32).toString("base64"),
       MERIT_TASK_QUEUE: uniqueName("invite-restart"),
       MERIT_TURN_TASK_QUEUE: uniqueName("invite-restart-turn"),
       MERIT_RECONCILE_SCHEDULE_ID: uniqueName("invite-restart-schedule"),

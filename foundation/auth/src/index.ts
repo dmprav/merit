@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const provenanceSchema = z.discriminatedUnion("interface", [
   z.object({ interface: z.literal("web") }),
+  z.object({ interface: z.literal("assistant") }),
   z.object({ interface: z.literal("mcp"), clientId: z.string().regex(/\S/) }),
 ]);
 
@@ -28,8 +29,8 @@ export const decodeProvenanceColumns = (
   interfaceValue: string | null,
   clientId: string | null,
 ): Provenance | undefined => {
-  if (interfaceValue === "web") {
-    return { interface: "web" };
+  if (interfaceValue === "web" || interfaceValue === "assistant") {
+    return { interface: interfaceValue };
   }
   if (interfaceValue === "mcp" && clientId) {
     return { interface: "mcp", clientId };
@@ -37,7 +38,7 @@ export const decodeProvenanceColumns = (
   return undefined;
 };
 
-// Web adapters use the default. MCP adapters must supply verified client provenance.
+// Web adapters use the default. Assistant and MCP execution supply their trusted interface.
 export type Actor = { userId: string; provenance?: Provenance };
 
 export const actorProvenance = (actor: Actor): Provenance =>

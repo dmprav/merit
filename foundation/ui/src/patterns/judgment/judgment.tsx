@@ -47,9 +47,16 @@ const JudgmentParts = ({
 );
 
 /**
- * A person's judgment: who made it and when, their position, and a basis only when it qualifies
- * the position, followed by supporting content such as their reasoning. action sits at the end of
- * the author line, such as an icon-only edit control.
+ * A person's judgment, such as a recommendation or assessment: who made it and when, their position
+ * and amount, its basis, and supporting reasoning. Supply `author`, shown with PersonIdentity, and
+ * optional `meta` for muted facts such as the date recorded. Supply `summary` with the position in
+ * strong text followed by any amount as separate spans; omit it before a judgment exists, so the
+ * author stays visible and the feature states the gap, for example with Text variant="missing".
+ * Supply `basis` only when it qualifies the position, such as an earlier submission version, as
+ * separate short spans. Put supporting content such as reasoning in `children`; it follows the
+ * summary. Put one control at the end of the author line with `action`, usually an icon-only quiet
+ * Button with an accessible label such as "Edit recommendation". Use OutcomeSummary instead for a
+ * position without an author.
  */
 export const Judgment = ({
   action,
@@ -63,7 +70,13 @@ export const Judgment = ({
   </div>
 );
 
-/** A judgment summary that opens the full judgment. */
+/**
+ * The same summary as a quiet control that opens the full judgment. Supply `onPress`, and `ref` to
+ * restore focus. Its accessible name includes the author and summary, and a trailing chevron
+ * signals that it opens. The choice outdents itself by its padding and border, so its avatar and
+ * chevron meet the content edges while its hover fill reaches into the gutter; callers add no
+ * margin.
+ */
 export const JudgmentChoice = ({
   onPress,
   ref,

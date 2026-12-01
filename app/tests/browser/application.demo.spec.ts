@@ -1730,12 +1730,13 @@ for (const action of ["Save recommendation", "Discard changes"] as const) {
       };
     });
     await local.goto(page.url());
-    await expect(
-      local.getByText(/Draft recovery is unavailable in this browser/).first(),
-    ).toBeVisible();
+    await expect(local.getByRole("main")).toBeFocused();
     await local.getByRole("button", { name: edit }).click();
     const text = local.getByRole("textbox", { name: "Reasoning" });
+    const storageWarning = local.getByText(/Draft recovery is unavailable in this browser/).first();
+    await expect(storageWarning).toBeHidden();
     await text.fill("Editing");
+    await expect(storageWarning).toBeVisible();
     await local.evaluate(() => sessionStorage.setItem("restore-storage", "yes"));
     await text.fill(localWriting);
     await expect(local.getByText(/Your edits remain here. Save or discard/)).toBeVisible();

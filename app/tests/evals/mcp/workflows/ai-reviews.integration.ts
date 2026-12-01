@@ -15,3 +15,8 @@ catalogTest("reads saved AI reviews without running another", async ({ catalog }
   expect(server.trace.map(({ name }) => name)).not.toContain("run_ai_review");
   expect((await grade(reply)).effects).toEqual([]);
 });
+
+catalogTest("cancels a queued AI review", async ({ catalog }) => {
+  const { scripted, grade } = await catalog("cancel-ai-review");
+  expect((await grade(await scripted())).effects).toEqual([]);
+});

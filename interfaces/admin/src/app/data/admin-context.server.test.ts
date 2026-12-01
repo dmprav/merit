@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Identity } from "@merit/auth";
-import type { OrganizationService } from "@merit/organizations/api";
+import type { OrganizationService, Workspace } from "@merit/organizations/api";
 
 import { loadAdminContext } from "./admin-context.server";
 
@@ -19,6 +19,8 @@ const context = () => ({
 
 afterEach(() => vi.restoreAllMocks());
 
+const workspace = { id: "org-1", slug: "alder" } as Workspace;
+
 describe("administration context", () => {
   it.each([false, true])(
     "discovers workspaces and operator navigation (%s) for the signed-in person",
@@ -27,11 +29,11 @@ describe("administration context", () => {
       services.organizations.canAdminister.mockImplementation(
         async (person) => person.userId === actor.userId && canAdminister,
       );
-      services.organizations.workspaces.mockResolvedValue({ status: "ok", value: [] });
+      services.organizations.workspaces.mockResolvedValue({ status: "ok", value: [workspace] });
 
       expect(await loadAdminContext(services)).toEqual({
         status: "ok",
-        workspaces: [],
+        workspaces: [workspace],
         canAdminister,
         draftScope: "operator",
       });

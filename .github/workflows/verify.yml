@@ -57,8 +57,9 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: node tooling/verification/ci-changes.ts
 
+  # Gate the steps, not the job: a job skipped on pushes would skip every check below `changes`,
+  # whose conditions carry GitHub's implicit `success()` over all their ancestors.
   verification-record:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -67,12 +68,14 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out source
+        if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Node.js
+        if: github.event_name == 'pull_request'
         uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
           node-version-file: .node-version
@@ -80,6 +83,7 @@ jobs:
           run-install: false
 
       - name: Check autonomous agent policy
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,6 +105,7 @@ jobs:
           fi
 
       - name: Check verification record
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -143,9 +148,10 @@ jobs:
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
 
-      - name: Run documentation and secret checks
+      - name: Run documentation, mechanism, and secret checks
         run: |
           vp run --no-cache check:docs
+          vpx tooling/verification/architecture/mechanisms.ts --check
           vp run --no-cache test:docs
           vp fmt --check
           vp run --no-cache check:secrets
@@ -264,6 +270,9 @@ jobs:
         uses: ./.github/actions/setup-workspace
         with:
           download-build: "true"
+
+      - name: Install PDF inspection tools
+        run: command -v pdfinfo || (sudo apt-get update && sudo apt-get install -y poppler-utils)
 
       - name: Run package unit and component tests
         env:
@@ -627,13 +636,17 @@ jobs:
           # installed workspace come from the runner, and Compose services stay on loopback.
           node_bin="$(dirname "$(node -p process.execPath)")"
           node_root="$(dirname "$node_bin")"
+          docker build -t merit-workspace-browser - <<EOF
+          FROM ${PLAYWRIGHT_IMAGE}
+          RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
+          EOF
           docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
             -e CI -e HOME="$RUNNER_TEMP/home" -e TMPDIR="$RUNNER_TEMP" \
             -e MERIT_CI_REPORT_DIR=/tmp/ci-reports \
             -e PATH="$GITHUB_WORKSPACE/node_modules/.bin:$node_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" \
             -v /tmp/ci-reports:/tmp/ci-reports -v "$node_root:$node_root:ro" \
-            -w "$GITHUB_WORKSPACE" "$PLAYWRIGHT_IMAGE" \
+            -w "$GITHUB_WORKSPACE" merit-workspace-browser \
             vp run --no-cache @merit/app#test:workspace:all --shard=${{ matrix.shard }}
 
       - name: Publish test summary

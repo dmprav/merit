@@ -19,20 +19,20 @@ const uploadTarget = async (tx: Transaction, actor: Actor, target: Target) => {
       workspaceSlug: target.workspaceSlug,
       publicId: target.roundId,
     });
-    return (
-      locked && {
-        organizationId: locked.organizationId,
-        kind: locked.organizationKind,
-        roundId: locked.roundId,
-        caseId: null,
-      }
-    );
+    return locked && !locked.roundEnded
+      ? {
+          organizationId: locked.organizationId,
+          kind: locked.organizationKind,
+          roundId: locked.roundId,
+          caseId: null,
+        }
+      : null;
   }
   const locked = await lockApplicationCase(tx, actor.userId, {
     workspaceSlug: target.workspaceSlug,
     publicId: target.applicationId,
   });
-  if (!locked || locked.withdrawn) {
+  if (!locked || locked.withdrawn || locked.roundEnded) {
     return null;
   }
   const row = await findLockedIntakeApplication(locked);

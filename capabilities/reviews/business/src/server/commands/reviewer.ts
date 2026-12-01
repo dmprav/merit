@@ -69,6 +69,21 @@ import {
 
 const expires = () => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
+const decideRequestInvitation = async (
+  access: NonNullable<Awaited<ReturnType<typeof lockApplicationCase>>>,
+  requestId: string,
+) => {
+  const { tx, organizationId, caseId, actor } = access;
+  const row = await readReviewState(tx, organizationId, caseId);
+  const review = row?.reviews.requests.find((value) => value.id === requestId);
+  return decideInvitation({
+    withdrawn: access.withdrawn,
+    request: review,
+    contact: review && (await lockContactProfile(tx, organizationId, review.contactId, "share")),
+    managerEmail: await memberEmail(tx, organizationId, actor.userId),
+  });
+};
+
 export const inviteReviewer = async (
   db: Database,
   actor: Actor,
@@ -90,15 +105,10 @@ export const inviteReviewer = async (
         ? ({ status: "ok", id: existing.id } as const)
         : ({ status: "invalid", error: "invitation_exists" } as const);
     }
-    const row = await readReviewState(tx, access.organizationId, request.publicId);
-    const review = row?.reviews.requests.find((value) => value.id === request.requestId);
-    const invitation = decideInvitation({
-      withdrawn: access.withdrawn,
-      request: review,
-      contact:
-        review && (await lockContactProfile(tx, access.organizationId, review.contactId, "share")),
-      managerEmail: await memberEmail(tx, access.organizationId, actor.userId),
-    });
+    if (access.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
+    }
+    const invitation = await decideRequestInvitation(access, request.requestId);
     if (!invitation.ok) {
       return { status: "invalid", error: invitation.error } as const;
     }
@@ -168,6 +178,9 @@ export const manageReviewer = async (
     if (await reviewerReceipt(tx, request.assignmentId, request.commandId)) {
       return { status: "ok", id: request.assignmentId } as const;
     }
+    if (manager.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
+    }
     if (manager.withdrawn) {
       return { status: "invalid", error: "application_withdrawn" } as const;
     }
@@ -217,6 +230,9 @@ export const respondToReview = async (
     const { locked, user, record } = access;
     if (await reviewerReceipt(tx, request.assignmentId, request.commandId)) {
       return { status: "ok", id: request.assignmentId } as const;
+    }
+    if (locked.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
     }
     if (await readCaseWithdrawn(locked)) {
       return { status: "invalid", error: "application_withdrawn" } as const;
@@ -294,6 +310,9 @@ export const saveReviewerDraft = async (
     if (draft.lastCommandId === request.commandId) {
       return { status: "ok", value: { revision: draft.revision } };
     }
+    if (access.locked.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
+    }
     if (draft.revision !== request.expectedDraftRevision) {
       return { status: "conflict" };
     }
@@ -340,6 +359,9 @@ export const submitReviewerAssessment = async (
     const receipt = await reviewerReceipt(tx, request.assignmentId, request.commandId);
     if (receipt) {
       return { status: "ok", value: { revision: receipt.resultRevision } };
+    }
+    if (access.locked.roundEnded) {
+      return { status: "invalid", error: "round_ended" } as const;
     }
     if (!work.available) {
       return { status: "invalid", error: "application_withdrawn" };

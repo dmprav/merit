@@ -70,7 +70,9 @@ it("requires administrator consent for the specific workspace", async ({
   await expect(
     withDatabase(runtimeUrl, (runtime) =>
       writeWorkspace(runtime, actor.userId, workspaceSlug, (tx) =>
-        tx.execute(sql`insert into assistant_consents (organization_id) values ('alder')`),
+        tx.execute(
+          sql`insert into assistant_consents (organization_id, granted_by) values ('alder', 'dana')`,
+        ),
       ),
     ),
   ).rejects.toMatchObject({ cause: { code: "42501" } });
@@ -87,6 +89,44 @@ it("requires administrator consent for the specific workspace", async ({
   });
 });
 
+it("audits each effective consent change with the administrator and the workspace AI scope", async ({
+  store,
+  database,
+}) => {
+  const grantor = { ...admin, provenance: { interface: "mcp" as const, clientId: "governance" } };
+  await Promise.all([
+    store.setConsent(grantor, "birch", true),
+    store.setConsent(grantor, "birch", true),
+  ]);
+  const grant = await database.client.query<{ granted_at: Date }>(
+    "SELECT * FROM assistant_consents",
+  );
+  expect(grant.rows).toMatchObject([{ granted_by: admin.userId, scope: "merit_ai" }]);
+  expect(grant.rows[0]?.granted_at).toBeInstanceOf(Date);
+
+  await store.setConsent(admin, "birch", false);
+  await store.setConsent(admin, "birch", false);
+  const events = await database.client.query(
+    "SELECT action, organization_id, actor_user_id, provenance, details FROM audit_events ORDER BY action",
+  );
+  expect(events.rows).toEqual([
+    {
+      action: "assistant_consent.granted",
+      organization_id: "birch",
+      actor_user_id: admin.userId,
+      provenance: grantor.provenance,
+      details: { scope: "merit_ai" },
+    },
+    {
+      action: "assistant_consent.revoked",
+      organization_id: "birch",
+      actor_user_id: admin.userId,
+      provenance: { interface: "web" },
+      details: { scope: "merit_ai" },
+    },
+  ]);
+});
+
 it("isolates chat content and worker discovery by workspace, owner and membership lifetime", async ({
   db,
   store,
@@ -100,10 +140,10 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
     status: "running",
     state: { question: "Confidential" },
   });
-  expect(await store.running()).toEqual([
+  expect(await store.needingWork()).toEqual([
     { id: chat.id, revision: 0, userId: actor.userId, workspaceSlug: "birch" },
   ]);
-  expect(await store.running(1, chat.id)).toEqual([]);
+  expect(await store.needingWork(1, chat.id)).toEqual([]);
   expect(await store.list(admin, "birch")).toEqual([]);
   expect(await store.read(actor, workspaceSlug, chat.id)).toBeNull();
   expect(await store.remove(admin, "birch", chat.id)).toBe(false);
@@ -117,29 +157,44 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
   await db
     .insert(memberships)
     .values({ organizationId: "birch", userId: actor.userId, role: "reviewer" });
-  expect(await store.running()).toEqual([]);
+  expect(await store.needingWork()).toEqual([]);
   expect(await store.read(actor, "birch", chat.id)).toBeNull();
 });
 
-it("lists a stopped chat for recovery only while a stopped action still holds a claim", async ({
-  store,
-}) => {
+it("discovers stopped reviews and unconfirmed deliveries in available chats", async ({ store }) => {
   await store.setConsent(admin, "birch", true);
 
-  const stopped = (executing?: { id: string; until: number }) => ({
+  const stopped = (action: Record<string, unknown>) => ({
     status: "stopped" as const,
-    state: { groups: [{ actions: [{ status: "stopped", ...(executing ? { executing } : {}) }] }] },
+    state: { groups: [{ actions: [action] }] },
   });
 
-  const claimed = await store.create(admin, "birch", stopped({ id: "claim", until: 1 }));
-  await store.create(admin, "birch", stopped());
-  await store.create(admin, "birch", {
-    status: "stopped",
-    // A claim on an action that is not stopped belongs to a run still under way.
-    state: { groups: [{ actions: [{ status: "approved", executing: { id: "live", until: 1 } }] }] },
+  const reviewing = await store.create(admin, "birch", stopped({ status: "reviewing" }));
+  const delivering = await store.create(
+    admin,
+    "birch",
+    stopped({
+      status: "stopped",
+      delivery: { assignmentId: "a", kind: "invitation", messageId: "m" },
+      deliveryAttempt: { id: "attempt" },
+    }),
+  );
+  const completed = await store.create(admin, "birch", {
+    state: delivering.state,
+    status: "completed",
+  });
+  await store.create(admin, "birch", { status: "unavailable", state: completed.state });
+  await store.create(admin, "birch", { status: "completed", state: {} });
+  await store.create(admin, "birch", stopped({ status: "stopped" }));
+  await store.create(admin, "birch", stopped({ status: "stopped", delivery: { messageId: "m" } }));
+  const active = await store.create(admin, "birch", {
+    status: "running",
+    state: { groups: [{ actions: [{ status: "approved" }] }] },
   });
 
-  expect((await store.running()).map(({ id }) => id)).toEqual([claimed.id]);
+  expect((await store.needingWork()).map(({ id }) => id).sort()).toEqual(
+    [active.id, reviewing.id, delivering.id, completed.id].sort(),
+  );
 });
 
 it("tells only an administrator which running chats of their workspace consent withdrawal ends", async ({
@@ -154,13 +209,12 @@ it("tells only an administrator which running chats of their workspace consent w
   const chat = await store.create(actor, "birch", { status: "running", state: {} });
   await store.create(actor, "birch", { status: "completed", state: {} });
 
+  // Withdrawal locks the chats it stops, so this probe is a write, as setConsent is.
   const listed = (userId: string, slug: string) =>
     withDatabase(runtimeUrl, (runtime) =>
-      readWorkspace(runtime, userId, slug, async (tx) =>
+      writeWorkspace(runtime, userId, slug, async (tx) =>
         (
-          await tx.execute<{ id: string }>(
-            sql`select merit_workspace_running_assistant_conversations() as id`,
-          )
+          await tx.execute<{ id: string }>(sql`select merit_stop_workspace_assistant_turns() as id`)
         ).rows.map((row) => row.id),
       ),
     );
@@ -173,7 +227,11 @@ it("tells only an administrator which running chats of their workspace consent w
     .set({ administration: "administrator" })
     .where(and(eq(memberships.userId, actor.userId), eq(memberships.organizationId, "alder")));
   expect(await listed(actor.userId, workspaceSlug)).toEqual([]);
-  expect(await listed(admin.userId, "birch")).toEqual([chat.id]);
+  // Those calls must not stop the chat. Only the administrator's own withdrawal does.
+  expect(await store.read(actor, "birch", chat.id)).toMatchObject({
+    status: "running",
+    revision: 0,
+  });
 
   await expect(store.setConsent(actor, "birch", false)).rejects.toMatchObject({
     code: "forbidden",
@@ -182,6 +240,157 @@ it("tells only an administrator which running chats of their workspace consent w
     enabled: false,
     ending: [chat.id],
   });
+  expect(await store.read(actor, "birch", chat.id)).toMatchObject({
+    status: "stopped",
+    revision: 1,
+  });
+});
+
+it("records withdrawn consent as a stop and does not resume that turn", async ({ db, store }) => {
+  await db
+    .insert(memberships)
+    .values({ organizationId: "birch", userId: actor.userId, role: "reviewer" });
+  await store.setConsent(admin, "birch", true);
+  const running = await store.create(actor, "birch", {
+    status: "running",
+    state: {
+      modelAttempt: { id: "attempt", until: 1 },
+      deferred: [{ id: "later", name: "invite", input: {}, after: [] }],
+      groups: [
+        {
+          id: "group",
+          actions: [
+            { id: "approved", status: "approved" },
+            { id: "accepted", status: "reviewing" },
+            { id: "waiting", status: "waiting" },
+            { id: "done", status: "succeeded" },
+          ],
+        },
+      ],
+    },
+  });
+  const delivering = await store.create(actor, "birch", {
+    status: "running",
+    state: {
+      groups: [
+        {
+          actions: [
+            {
+              id: "sending",
+              status: "delivering",
+              delivery: { assignmentId: "a", kind: "invitation", messageId: "m" },
+              result: { note: "kept" },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const waiting = await store.create(actor, "birch", {
+    status: "awaiting_approval",
+    state: { groups: [{ actions: [{ id: "pending", status: "waiting" }] }] },
+  });
+
+  const withdrawn = await store.setConsent(admin, "birch", false);
+  expect(withdrawn).toEqual({
+    enabled: false,
+    ending: [running.id, delivering.id].sort(),
+  });
+
+  const stopped = await store.read(actor, "birch", running.id);
+  expect(stopped).toMatchObject({
+    status: "stopped",
+    revision: 1,
+    state: {
+      deferred: [],
+      groups: [
+        {
+          id: "group",
+          actions: [
+            { id: "approved", status: "stopped" },
+            { id: "accepted", status: "reviewing" },
+            { id: "waiting", status: "stopped" },
+            { id: "done", status: "succeeded" },
+          ],
+        },
+      ],
+    },
+  });
+  expect(stopped?.state).not.toHaveProperty("modelAttempt");
+
+  const settled = await store.read(actor, "birch", delivering.id);
+  expect(settled).toMatchObject({
+    status: "stopped",
+    revision: 1,
+    state: {
+      deferred: [],
+      groups: [
+        {
+          actions: [
+            {
+              id: "sending",
+              status: "stopped",
+              delivery: { assignmentId: "a", kind: "invitation", messageId: "m" },
+              result: { note: "kept", delivery: "unconfirmed" },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const state = settled?.state as
+    | { groups?: Array<{ actions?: Array<{ deliveryAttempt?: { id: string } }> }> }
+    | undefined;
+  const attempt = state?.groups?.[0]?.actions?.[0]?.deliveryAttempt;
+  expect(typeof attempt?.id).toBe("string");
+  expect(attempt?.id).not.toBe("");
+  expect(await store.read(actor, "birch", waiting.id)).toMatchObject({
+    status: "awaiting_approval",
+    revision: 0,
+    state: { groups: [{ actions: [{ id: "pending", status: "waiting" }] }] },
+  });
+
+  expect(await store.needingWork()).toEqual([]);
+  await store.setConsent(admin, "birch", true);
+  expect((await store.needingWork()).map(({ id }) => id).sort()).toEqual(
+    [running.id, delivering.id].sort(),
+  );
+});
+
+it("settles the latest locked conversation once across concurrent workers", async ({ store }) => {
+  await store.setConsent(admin, "birch", true);
+  const chat = await store.create(admin, "birch", {
+    status: "running",
+    state: { attempt: "live" },
+  });
+  let settlements = 0;
+
+  const settle = () =>
+    store.runLocked(admin, "birch", chat.id, "latest", async (_tx, current) => {
+      if (current.status !== "running") {
+        return null;
+      }
+      settlements++;
+      return { status: "completed", state: {} };
+    });
+
+  const results = await Promise.all([settle(), settle()]);
+  expect(results.map((row) => row?.revision)).toEqual([1, 1]);
+  expect(settlements).toBe(1);
+});
+
+it("preserves the running conversation when stopping it for deletion fails", async ({ store }) => {
+  await store.setConsent(admin, "birch", true);
+  const chat = await store.create(admin, "birch", {
+    status: "running",
+    state: { attempt: "live" },
+  });
+  await expect(
+    store.remove(admin, "birch", chat.id, async () => {
+      throw new Error("Could not stop the review.");
+    }),
+  ).rejects.toThrow("Could not stop the review.");
+  expect(await store.read(admin, "birch", chat.id)).toEqual(chat);
 });
 
 it("commits one competing worker, rolls back failed commands, and fences stale or deleted work", async ({
@@ -220,42 +429,34 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
   expect(organization?.name).toMatch(/^Committed [12]$/);
   expect(await store.read(admin, "birch", chat.id)).toEqual(saved);
   await store.setConsent(admin, "birch", false);
-  expect(await store.running()).toEqual([]);
+  expect(await store.needingWork()).toEqual([]);
+  expect(await store.read(admin, "birch", chat.id)).toMatchObject({
+    status: "stopped",
+    revision: 2,
+  });
   expect(
-    await store.runLocked(admin, "birch", chat.id, 1, async () => {
+    await store.runLocked(admin, "birch", chat.id, 2, async () => {
       throw Error("unexpected work");
     }),
   ).toBeNull();
   expect(
-    await store.save(admin, "birch", chat.id, 1, { status: "stopped", state: { actions: [] } }),
-  ).toMatchObject({ status: "stopped", revision: 2 });
+    await store.save(admin, "birch", chat.id, 2, { status: "stopped", state: { actions: [] } }),
+  ).toMatchObject({ status: "stopped", revision: 3 });
   expect(await store.remove(admin, "birch", chat.id)).toBe(true);
   expect(await store.save(admin, "birch", chat.id, 2, { status: "stopped", state: {} })).toBeNull();
 });
 
-it("titles a conversation from the first user message in one summary query", async ({ store }) => {
+it("lists a person's conversations without another workspace's rows", async ({ store }) => {
   await store.setConsent(admin, "birch", true);
-  const long = `${"Attention ".repeat(20)}tail`;
-  const titled = await store.create(admin, "birch", {
+  const first = await store.create(admin, "birch", {
     status: "idle",
-    state: {
-      messages: [
-        { role: "assistant", text: "Hello" },
-        { role: "user", text: `  ${long}  ` },
-        { role: "user", text: "A later question that must not become the title" },
-      ],
-    },
+    state: { messages: [{ role: "user", text: "What needs attention?" }] },
   });
-  const untitled = await store.create(admin, "birch", {
+  const second = await store.create(admin, "birch", {
     status: "idle",
     state: { notes: "not a message list" },
   });
-  const listed = await store.listSummaries(admin, "birch");
-  expect(listed.find((row) => row.id === titled.id)).toMatchObject({
-    title: long.trim().slice(0, 120),
-    status: "idle",
-  });
-  expect(listed.find((row) => row.id === untitled.id)?.title).toBe("");
-  expect(listed[0]).not.toHaveProperty("state");
-  expect(listed[0]).not.toHaveProperty("messages");
+  const listed = await store.list(admin, "birch");
+  expect(listed.map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
+  expect(listed.every((row) => row.status === "idle")).toBe(true);
 });

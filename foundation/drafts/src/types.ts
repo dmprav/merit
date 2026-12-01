@@ -23,6 +23,7 @@ export type DraftSnapshot<T> = {
   drafts: DraftValues<T>;
   status: DraftStatus;
   ready: boolean;
+  /** A recovery failure for a draft this editor still holds in memory. */
   storageUnavailable: boolean;
   conflicts: ReadonlySet<string>;
 };

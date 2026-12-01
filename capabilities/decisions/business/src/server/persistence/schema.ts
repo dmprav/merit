@@ -79,3 +79,20 @@ export const committeeDecisionVersions = pgTable(
     ),
   ],
 );
+
+/** Meeting a condition records a new fact about the exact decision version. */
+export const decisionConditionConfirmations = pgTable(
+  "decision_condition_confirmations",
+  {
+    caseId: text("case_id").notNull(),
+    decisionRevision: integer("decision_revision").notNull(),
+    confirmedAt: recordedAt("confirmed_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.caseId, t.decisionRevision] }),
+    foreignKey({
+      columns: [t.caseId, t.decisionRevision],
+      foreignColumns: [committeeDecisionVersions.caseId, committeeDecisionVersions.revision],
+    }).onDelete("cascade"),
+  ],
+);

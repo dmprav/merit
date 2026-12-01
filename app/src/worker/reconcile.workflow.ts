@@ -21,6 +21,7 @@ export const reconcile = async () => {
     ...(patched("reconcile-organization-invitations") && {
       organizationInvitations: activities.reconcileOrganizationInvitations,
     }),
+    ...(patched("reconcile-ai-review-runs") && { reviewRuns: activities.reconcileReviewRuns }),
   };
   // The reconcilers are independent, so they run at once; each result is kept by name.
   const results = await Promise.all(

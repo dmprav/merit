@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
@@ -42,7 +42,8 @@ type ReviewFormProps = {
     version: number;
     criteria: { id: string; title: string; description?: string }[];
   }[];
-  beforeFields?: ReactNode;
+  isSaveDisabled?: boolean;
+  onRetryRead?: () => Promise<void>;
   isConflict?: boolean;
   onChange: (value: ReviewFormValues) => void;
   onSave: (value: ReviewFormValues) => Promise<ReviewProblem | null>;
@@ -55,7 +56,8 @@ export const ReviewForm = ({
   workspaceSlug,
   versions,
   criteriaHistory,
-  beforeFields,
+  isSaveDisabled,
+  onRetryRead,
   isConflict = false,
   onChange,
   onSave,
@@ -65,8 +67,14 @@ export const ReviewForm = ({
 }: ReviewFormProps) => {
   const { t } = useTranslation(["reviews", "common"]);
   const [showNotes, setShowNotes] = useState(false);
-  const { form, submission } = useReviewForm({ draft, onChange, onSave });
-  const submitLabel = t("saveAssessment");
+  const { form, submission, submitLabel, disabled } = useReviewForm({
+    draft,
+    onChange,
+    onSave,
+    onRetryRead,
+    isConflict,
+    isSaveDisabled,
+  });
 
   return (
     <Form
@@ -81,12 +89,11 @@ export const ReviewForm = ({
           cancelLabel={t("close")}
           submitLabel={submitLabel}
           submittingLabel={submitLabel}
-          isSubmitDisabled={isConflict}
+          isSubmitDisabled={disabled}
         />
       }
     >
       <div className={styles.form}>
-        {beforeFields}
         {followUp && draft.mode === "record" && (
           <Text as="p" variant="supporting">
             {t("followUpHint")}
@@ -132,9 +139,15 @@ const useReviewForm = ({
   draft,
   onChange,
   onSave,
-}: Pick<ReviewFormProps, "draft" | "onChange" | "onSave">) => {
+  onRetryRead,
+  isConflict,
+  isSaveDisabled,
+}: Pick<
+  ReviewFormProps,
+  "draft" | "onChange" | "onSave" | "onRetryRead" | "isConflict" | "isSaveDisabled"
+>) => {
   const { t } = useTranslation(["reviews", "common"]);
-  return useForm({
+  const { form, submission } = useForm({
     defaultValues: draft.values,
     schema: useTranslatedSchema(
       z.custom<ReviewFormValues>().superRefine((value, ctx) => {
@@ -154,9 +167,26 @@ const useReviewForm = ({
       }),
     ),
     onChange,
-    onSubmit: async (value) => reviewError(t, await onSave(value)),
+    onSubmit: async (value) => {
+      const problem = await onSave(value);
+      return problem?.status === "conflict" ? null : reviewError(t, problem);
+    },
     submitErrorMessage: t("error"),
   });
+  if (onRetryRead) {
+    return {
+      form,
+      submission: { ...submission, submit: onRetryRead },
+      submitLabel: t("refresh"),
+      disabled: false,
+    };
+  }
+  return {
+    form,
+    submission,
+    submitLabel: t(isConflict ? "saveMyAssessment" : "saveAssessment"),
+    disabled: isSaveDisabled,
+  };
 };
 
 type AssessmentFieldsProps = Pick<ReviewFormProps, "draft" | "versions" | "criteriaHistory"> & {

@@ -1,7 +1,9 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 
+import { applicationCases } from "@merit/applications/schema";
 import type { Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import { fundingRounds } from "@merit/rounds/schema";
 
 import { reviewAssignments } from "../reviewer-schema";
 import {
@@ -22,16 +24,28 @@ export const revokeMembershipReviews = async (
   },
 ) => {
   const assignments = await tx
-    .select()
+    .select({ assignment: reviewAssignments, endedAt: fundingRounds.endedAt })
     .from(reviewAssignments)
+    .innerJoin(applicationCases, eq(applicationCases.id, reviewAssignments.caseId))
+    .innerJoin(fundingRounds, eq(fundingRounds.id, applicationCases.roundId))
     .where(
       and(
         eq(reviewAssignments.organizationId, input.organizationId),
         eq(reviewAssignments.membershipId, input.membershipId),
-        inArray(reviewAssignments.status, ["invited", "accepted", "submitted", "conflict"]),
+        isNull(reviewAssignments.accessRevokedAt),
+        or(
+          isNotNull(fundingRounds.endedAt),
+          inArray(reviewAssignments.status, ["invited", "accepted", "submitted", "conflict"]),
+        ),
       ),
     );
-  for (const assignment of assignments) {
+  for (const { assignment, endedAt } of assignments) {
+    if (endedAt) {
+      // The membership loses access even if its role is later restored. The round's
+      // recorded participation, assessments and audit history remain as confirmed.
+      await updateReviewerAssignment(tx, assignment.id, { accessRevokedAt: new Date() });
+      continue;
+    }
     await updateReviewerAssignment(tx, assignment.id, {
       status: "cancelled",
       revision: assignment.revision + 1,

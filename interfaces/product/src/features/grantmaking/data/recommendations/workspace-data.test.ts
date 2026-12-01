@@ -45,6 +45,8 @@ const page = {
   status: "ok" as const,
   ...encodeApplicationDetail({ round, application }),
   recommendationVersion: 3,
+  activeAiReviewRuns: [],
+  latestReviewOutcome: null,
   aiReviews: [],
   aiReviewAvailability: "available" as const,
   aiReviewProvider: null,
@@ -129,6 +131,7 @@ it("reloads the current application on conflict without applying the rejected re
   const data = workspaceRecommendationData(client, "alder", "b8q3w5j7c2df", 3, saveRecommendation);
 
   expect(await data.save(recommendation, baseline)).toEqual({ status: "conflict" });
+  await data.refresh();
   expect(client.getQueryData(options.queryKey)).toEqual(latest);
 });
 
@@ -139,5 +142,6 @@ it("retains a known conflict when refreshing the latest application fails", asyn
   const data = workspaceRecommendationData(client, "alder", "b8q3w5j7c2df", 3, saveRecommendation);
 
   expect(await data.save(recommendation, baseline)).toEqual({ status: "conflict" });
+  await expect(data.refresh()).rejects.toThrow();
   expect(client.getQueryData(options.queryKey)).toEqual(page);
 });

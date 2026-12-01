@@ -144,12 +144,18 @@ const useToggletipState = (
 };
 
 /**
- * An info icon that explains something brief beside a value. It previews its text on hover or
- * keyboard focus like a tooltip, and pins it open on press or tap so it can be read at leisure.
- * The text stays open while the pointer is over it; Escape or a press elsewhere closes it. The
- * button needs a `label` that names the topic, and `children` is plain or short inline text:
- * keep anything needed to finish the task visible beside it instead. Use `tone="warning"` for a
- * qualification the reader should not miss.
+ * An info icon that explains something brief beside a value. Every info icon in Merit is a
+ * toggletip, so they all behave alike. Supply `label`, the icon button's accessible name that names
+ * the topic, such as "About this request", and `children`, plain or short inline text. Anything
+ * needed to finish the task belongs visible beside it instead. Hover opens it after the shared
+ * tooltip delay and keyboard focus opens it at once; the text stays open while the pointer is over
+ * it. Press or tap pins it open. Escape, or a press outside, closes it, including while the pointer
+ * is over the text. The text is a non-modal popover on the shared popover surface, not a tooltip,
+ * so it can be read and selected. tone="info" is the default; tone="warning" uses the attention
+ * icon for a qualification the reader should not miss. Icons come from the shared tone icons. Use
+ * Tooltip to name an icon-only action, and StatusIndicator for a status qualification. Forced
+ * colors keep the icon and surface visible; on coarse pointers the button widens to the touch
+ * target size.
  */
 export const Toggletip = ({
   label,

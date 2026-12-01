@@ -15,6 +15,7 @@ export type DecisionData = z.infer<typeof decisionDataSchema>;
 
 export const decisionVersionDataSchema = z.strictObject({
   revision: z.number().int().positive(),
+  conditionsConfirmedAt: z.iso.datetime().optional(),
   decision: decisionDataSchema,
 });
 

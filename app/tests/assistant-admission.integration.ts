@@ -23,7 +23,7 @@ const hostFor = (runtimeUrl: string) =>
       invitationOrigin: "https://merit.test",
       startReviewerMessage: async () => true,
       startOrganizationInvitation: async () => true,
-      cancelConversation: async () => {},
+      notifyConversationStopped: async () => {},
       wakeConversation: async () => true,
     },
     { apiKey: "test", model: "scripted" },
@@ -118,6 +118,7 @@ const turnsFor = (runtimeUrl: string, model: () => Promise<{ kind: "answer"; tex
       deliver: vi.fn(),
       retryDelivery: vi.fn(),
       recover: vi.fn(),
+      reviewOutcome: vi.fn(),
     }),
   });
   return { store, turns };
