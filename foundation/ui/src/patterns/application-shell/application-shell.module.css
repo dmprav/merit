@@ -832,7 +832,8 @@ button.accountTrigger,
     min-height: 0;
   }
 
-  .storyProduct > :first-child {
+  .storyProduct > .shell,
+  .storyProduct .sidebar {
     height: 100%;
   }
 }
