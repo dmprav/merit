@@ -109,13 +109,20 @@ export const recordInvitationAcceptance = async (
   if (name) {
     await tx.update(appUsers).set({ name }).where(eq(appUsers.id, userId));
   }
-  await tx.insert(memberships).values({
-    organizationId: invitation.organizationId,
-    userId,
-    role: invitation.role,
-    administration: invitation.administration,
-    email: invitation.email,
-  });
+  // The token may expire while acquiring the user lock. Evaluate liveness in
+  // the insert itself so it uses the same statement clock as the membership policy.
+  const membership = await tx.execute(sql`
+    INSERT INTO ${memberships} (organization_id, user_id, role, administration, email)
+    SELECT ${invitations.organizationId}, ${userId}, ${invitations.role},
+           ${invitations.administration}, ${invitations.email}
+    FROM ${invitations}
+    WHERE ${invitations.id} = ${invitation.id}
+      AND ${invitations.expiresAt} > statement_timestamp()
+      AND ${invitations.acceptedAt} IS NULL AND ${invitations.revokedAt} IS NULL
+  `);
+  if (membership.rowCount !== 1) {
+    return false;
+  }
   const accepted = await tx
     .update(invitations)
     .set({ acceptedAt: new Date(), acceptedBy: userId })

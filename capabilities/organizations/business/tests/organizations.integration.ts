@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { assert, describe, expect } from "vite-plus/test";
+import { assert, describe, expect, vi } from "vite-plus/test";
 
 import { sha256Hex } from "@merit/crypto";
 import { withDatabase } from "@merit/db";
@@ -716,6 +716,32 @@ describe("organization provisioning", () => {
       (await database.client.query<{ user_id: string }>("SELECT user_id FROM memberships")).rows,
     ).toEqual([]);
     expect(await service().read({ userId: "operator" }, { organizationId })).toEqual(before);
+  });
+
+  it("returns expired if the token is live at validation but expired at the membership write", async ({
+    database,
+    provisioning: { service, create },
+  }) => {
+    const { token } = await create();
+    const expiry = new Date(Date.now() - 1000);
+    await database.client.query(
+      "UPDATE organization_invitations SET expires_at = $1, created_at = $1::timestamptz - interval '7 days'",
+      [expiry],
+    );
+    // Pin application validation just before expiry. PostgreSQL uses its own statement clock.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(expiry.getTime() - 1);
+      expect(await service().accept({ userId: "recipient" }, { token })).toEqual({
+        status: "expired",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await database.client.query("SELECT user_id FROM memberships")).rows).toEqual([]);
+    expect(
+      (await database.client.query("SELECT accepted_at FROM organization_invitations")).rows,
+    ).toEqual([{ accepted_at: null }]);
   });
 
   it("records delivery after the token expires and does not accept it", async ({
