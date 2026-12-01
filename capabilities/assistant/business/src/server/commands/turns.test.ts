@@ -216,10 +216,15 @@ it("withholds the entire chat and pending approval after access to an uncited re
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
+  const action = group.actions[0];
+  assert.isDefined(action);
   ctx.catalog.permits.mockImplementation(
     async (deps) => !deps.some((dep) => dep.kind === "grants"),
   );
-  expect(await approve(ctx, group.id)).toBeNull();
+  expect(
+    await ctx.turns.approve(...address, { previewId: group.id, actionIds: [action.id] }),
+  ).toBeNull();
+  expect(await ctx.store.read(...address)).toMatchObject({ status: "unavailable" });
   expect(await ctx.turns.list(address[0], address[1])).toEqual([]);
   ctx.catalog.permits.mockResolvedValue(true);
   expect(await ctx.open()).toBeNull();
@@ -1106,7 +1111,7 @@ it("approves only the named actions and declines the rest of the group", async (
   await ctx.run();
   const saved = (await ctx.open())?.groups[0];
   expect(saved?.actions.map((action) => action.status)).toEqual(["succeeded", "declined"]);
-  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+  expect(ctx.catalog.execute.mock.calls.map(([preview]) => preview.input.to)).toEqual(["first"]);
 });
 
 it("keeps a delete out of the group that invites a reviewer", async () => {

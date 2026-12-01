@@ -489,7 +489,9 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
     .select({ name: organizations.name })
     .from(organizations)
     .where(eq(organizations.id, "birch"));
-  expect(organization?.name).toMatch(/^Committed [12]$/);
+  assert(saved);
+  expect([1, 2]).toContain(saved.state.steps);
+  expect(organization?.name).toBe(`Committed ${saved.state.steps}`);
   expect(await store.read(admin, "birch", chat.id)).toEqual(saved);
   await store.setConsent(admin, "birch", false);
   expect(await store.needingWork()).toEqual([]);
