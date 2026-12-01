@@ -87,6 +87,48 @@ it("treats the seeded draft as untouched even when initialDraft changed while op
   expect(view.result.current.canResume).toBe(false);
 });
 
+it("drops the seed once its session ends, so later drafts are judged against the live record", async () => {
+  const onDraftChange = vi.fn();
+
+  const v = (text: string): Draft => ({ text });
+
+  const view = renderHook(
+    (props: { initialDraft: Draft; draft?: Draft }) =>
+      useDraftEditor<Draft, string, never>({
+        ...props,
+        onDraftChange,
+        onClose: vi.fn(),
+        onSave: () => null,
+      }),
+    { initialProps: { initialDraft: v("v1") } as { initialDraft: Draft; draft?: Draft } },
+  );
+
+  // Open on v1, type, and close: the draft is kept.
+  act(() => view.result.current.open());
+  view.rerender({ initialDraft: v("v1"), draft: v("v1") });
+  view.rerender({ initialDraft: v("v1"), draft: v("typed") });
+  await act(() => view.result.current.close());
+  expect(onDraftChange).not.toHaveBeenCalledWith(undefined, true);
+
+  // The record changes to v2; reopening and reverting to v1 still differs from the record.
+  view.rerender({ initialDraft: v("v2"), draft: v("typed") });
+  act(() => view.result.current.open());
+  view.rerender({ initialDraft: v("v2"), draft: v("v1") });
+  await act(() => view.result.current.close());
+  expect(onDraftChange).not.toHaveBeenCalledWith(undefined, true);
+  expect(view.result.current.canResume).toBe(true);
+
+  // A new untouched session ends with its seed cleared, so a peer draft equal to it resumes.
+  view.rerender({ initialDraft: v("v2") });
+  act(() => view.result.current.open());
+  view.rerender({ initialDraft: v("v2"), draft: v("v2") });
+  await act(() => view.result.current.close());
+  expect(onDraftChange).toHaveBeenLastCalledWith(undefined, true);
+  view.rerender({ initialDraft: v("v3") });
+  view.rerender({ initialDraft: v("v3"), draft: v("v2") });
+  expect(view.result.current.canResume).toBe(true);
+});
+
 it("does not clear writing entered after the editor reopened while closing", async () => {
   let finishClose!: () => void;
 

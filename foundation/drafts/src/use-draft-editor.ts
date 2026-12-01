@@ -36,7 +36,8 @@ export const useDraftEditor = <Draft, Input, Failure>({
   useLayoutEffect(() => {
     const previous = latestDraft.current;
     latestDraft.current = draft;
-    if (!draft) {
+    // The seed ends its session when the draft goes away or diverges from it (a missing draft never equals the seed); returning to it later is a write of its own.
+    if (seeded.current && !sameDraftValue(draft, seeded.current.draft)) {
       seeded.current = undefined;
     }
     if (isOpen && ready && !draft && !saving) {
