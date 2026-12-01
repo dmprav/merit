@@ -142,6 +142,26 @@ export const revokeInvitation = (db: Database, id: string, actor: Actor) =>
     }
   });
 
+const prepareAcceptance = async (tx: Transaction, hash: string, emails: string[]) => {
+  const initial = (await findInvitation(tx, hash)) ?? fail("not_found");
+  if (!(await lockOrganization(tx, initial.organization.id))) {
+    fail("not_found");
+  }
+
+  const found = (await findInvitation(tx, hash)) ?? fail("not_found");
+  if (found.organization.kind === "demo") {
+    fail("forbidden");
+  }
+  const problem = invitationProblem(found.invitation, emails, new Date());
+  if (problem) {
+    fail(problem);
+  }
+  if (found.invitation.purpose === "team" && !found.invitation.acceptedAt) {
+    await checkTeamIssuer(tx, found.invitation);
+  }
+  return found;
+};
+
 export const acceptInvitation = (
   db: Database,
   hash: string,
@@ -150,24 +170,7 @@ export const acceptInvitation = (
   name?: string | null,
 ) => {
   const acceptInvitationTransaction = async (tx: Transaction) => {
-    const initial = (await findInvitation(tx, hash)) ?? fail("not_found");
-    if (!(await lockOrganization(tx, initial.organization.id))) {
-      fail("not_found");
-    }
-
-    const { invitation, organization } = (await findInvitation(tx, hash)) ?? fail("not_found");
-    if (organization.kind === "demo") {
-      fail("forbidden");
-    }
-
-    const problem = invitationProblem(invitation, emails, new Date());
-    if (problem) {
-      fail(problem);
-    }
-
-    if (invitation.purpose === "team" && !invitation.acceptedAt) {
-      await checkTeamIssuer(tx, invitation);
-    }
+    const { invitation, organization } = await prepareAcceptance(tx, hash, emails);
     const user = (await persistence.lockUser(tx, actor.userId)) ?? fail("forbidden");
     if (!user.active) {
       return fail("disabled");

@@ -237,12 +237,21 @@ it("lets an invitation token read an expired invitation without deleting members
     "delete from memberships",
   );
   expect(removed.rowCount).toBe(0);
-  const accepted = await scoped(
+  const delivered = await scoped(
     logins.web,
     { kind: "invitation", tokenHash: token },
-    "update organization_invitations set accepted_at = statement_timestamp()",
+    "update organization_invitations set delivery = 'failed'",
   );
-  expect(accepted.rowCount).toBe(0);
+  expect(delivered.rowCount).toBe(1);
+  // Delivery keeps the expired row updatable. Setting acceptance then fails the
+  // new-row check instead of matching zero rows.
+  await expect(
+    scoped(
+      logins.web,
+      { kind: "invitation", tokenHash: token },
+      "update organization_invitations set accepted_at = statement_timestamp()",
+    ),
+  ).rejects.toSatisfy((error: unknown) => /row-level security/i.test(thrownText(error)));
   const stillPending = await database.client.query<{ accepted_at: Date | null }>(
     "select accepted_at from organization_invitations where id = 'expired'",
   );
