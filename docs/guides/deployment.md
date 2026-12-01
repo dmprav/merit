@@ -186,7 +186,7 @@ create memberships; the example seed task remains limited to local databases.
 
 ### Apply migrations
 
-For a new database or pending schema changes on an existing deployment, set
+For a new database or a compatible schema change on an existing deployment, set
 `DATABASE_URL` to the database's direct connection URL with the migration
 credential, then run:
 
@@ -194,9 +194,14 @@ credential, then run:
 vp run @merit/db#db:migrate
 ```
 
-The migrations create the complete current schema. Use an empty database
-for the first deployment. Prototype databases must be recreated; they have no
-upgrade path to this baseline, even if their migration used the same filename.
+`0001_narrow_access_scopes` is not a compatible change. It removes the membership
+update the previous application uses while accepting an invitation, and the
+separate worker login removes functions that application calls from the web
+process. Stop that application first. Deploy this release onto an empty
+database and apply the migrations and grants there. Switching the previous
+image back onto this schema does not restore invitation acceptance. Prototype
+databases must be recreated; they have no upgrade path to this baseline, even
+if their migration used the same filename.
 The [local reset procedure](development.md#local-database-recovery) applies only
 to disposable Compose databases.
 
@@ -231,11 +236,9 @@ psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f
 
 Re-applying the runtime grant file revokes `UPDATE` on `app_users.id` and
 `memberships.user_id`, and revokes the worker functions, from that role. Apply
-it to `merit_app` on a new database. The previous application called those
-functions from the web process and locked memberships while accepting an
-invitation, so it cannot share this schema through a rollback window. The first
-deployment uses an empty database, as described above. The web process reads
-`DATABASE_URL` only. `WORKER_DATABASE_URL` is the worker container's login.
+it to `merit_app` on the new database. Do not re-apply it to a login the
+previous application is still using. The web process reads `DATABASE_URL` only.
+`WORKER_DATABASE_URL` is the worker container's login.
 
 New application pool connections verify that row security applies to every public
 table except the global identity, access-request and rate-limit tables. The local

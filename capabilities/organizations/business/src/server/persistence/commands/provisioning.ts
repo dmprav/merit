@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 
 import { type Actor } from "@merit/auth";
 import { appUsers } from "@merit/auth/schema";
@@ -118,8 +118,11 @@ export const recordInvitationAcceptance = async (
   const accepted = await tx
     .update(invitations)
     .set({ acceptedAt: new Date(), acceptedBy: userId })
-    .where(eq(invitations.id, invitation.id));
+    .where(
+      and(eq(invitations.id, invitation.id), gt(invitations.expiresAt, sql`statement_timestamp()`)),
+    );
   // The live-token check is the statement clock, so it can move after the membership insert.
+  // The predicate keeps an expired row out of the update, which would otherwise fail its policy.
   if (accepted.rowCount !== 1) {
     return false;
   }

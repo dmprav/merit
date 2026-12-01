@@ -132,13 +132,14 @@ const saveEnv = (filename: string, settings: Record<string, string>) =>
     { mode: 0o600 },
   );
 
-await saveEnv("web.env", common);
+const releaseEnv = { ...common, WORKER_DATABASE_URL: containerDatabase.href };
+await saveEnv("web.env", releaseEnv);
 await saveEnv("capture.env", {
-  ...common,
+  ...releaseEnv,
   MERIT_LOCAL_WORKER: "1",
   EMAIL_FROM: "rehearsal@merit.local",
 });
-await saveEnv("broken.env", { ...common, TEMPORAL_PAYLOAD_KEY: "invalid" });
+await saveEnv("broken.env", { ...releaseEnv, TEMPORAL_PAYLOAD_KEY: "invalid" });
 await docker("image", "inspect", baseImage, "-f", "{{.Id}}");
 const context = join(directory, "image");
 await mkdir(context);

@@ -594,6 +594,15 @@ describe("organization provisioning", () => {
     );
 
     expect(accepted).toBe(0);
+    const filtered = await withDatabase(runtimeUrl, (db) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('merit.scope', ${scope}, true)`);
+        return tx.execute(
+          sql`update organization_invitations set accepted_at = now(), accepted_by = 'recipient' where token_hash = ${hash} and expires_at > statement_timestamp()`,
+        );
+      }),
+    );
+    expect(filtered.rowCount).toBe(0);
     expect(
       (
         await database.client.query<{ delivery: string; accepted_at: Date | null }>(
