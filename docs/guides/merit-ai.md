@@ -112,14 +112,9 @@ HTTP status. Assistant model failures use `assistant.request`. A committed
 request for corrected evidence citations emits `assistant.verifyAnswer`. Person-initiated
 cancellation produces no failure diagnostic.
 
-The request asks for at most 16,384 completion tokens (`max_completion_tokens`, about
-65,000 characters), so besides the per-list limits (20 items per list, 10 citations
-per claim) a review holds at most 400 items (claims, gaps, strengths, weaknesses and
-concerns together) and 600 citations in all. Those whole-review caps keep the save
-to a bounded number of rows; they sit above what a useful reply carries, because
-each claim with a citation costs tens of tokens (a question ID alone is about 20).
-A reply over either cap is invalid and saves nothing. The instructions and the
-provider schema state both caps.
+The request and validation also bound the whole review (items and citations in
+total), so the save stays a bounded size; a reply over either cap saves nothing. See `aiReviewLimits` in
+[`ai-review.ts`](../../capabilities/reviews/business/src/domain/ai-review.ts).
 
 The assistant offers `run_ai_review` as a write. Its preview names the application
 and criteria versions, the provider and model, the effect "Sends this application's current
@@ -131,11 +126,12 @@ as application material. Reviewer members do not receive either tool.
 
 A new preview assigns a run ID and binds the application and criteria versions the
 person sees. Approval records the decision and returns. A later assistant step accepts
-the review run under the preview’s ID. The reviews worker
-starts the provider request while workspace consent and the run are locked, releases
-the locks before waiting for the reply, and records the outcome. The conversation
-observes the same run through later steps.
-A terminal saved run gives the action its review and evidence receipt.
+the review run under the preview’s ID. The reviews worker sends the provider
+request and records the outcome; the conversation observes the same run through
+later steps. While the run is outstanding the action is `reviewing`; it ends
+`succeeded` with the saved review, `stopped` or `failed`. If the versions changed
+before acceptance, the action is `stale` and a fresh preview under the same run ID
+awaits approval.
 
 Stop cancels outstanding review work. If saving won the race, the assistant reports
 the saved review. Closing a watch detaches its reader and leaves the run observable.

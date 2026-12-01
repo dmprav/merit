@@ -46,36 +46,25 @@ failure is discarded whole. Nothing partial is saved.
 Each run sends application material to a provider and takes up to about two
 minutes, so a person chooses when it happens. Nothing runs automatically on intake
 or revision. Freshness tells the manager when a saved review no longer matches the
-application, and **Run again** is available whenever a run is: the workspace has
-consented, a provider is configured, the round is ongoing, the application is not withdrawn, and the
-workspace is not the public demo. Automatic runs, and any rate
-limit or quota, are follow-ups to consider after use shows whether they are needed.
+application, and **Run again** is available whenever a run is, under the
+[availability conditions](../workflows/review-applications.md#ask-merit-ai-for-another-perspective).
+Automatic runs, and any rate limit or quota, are follow-ups to consider after use shows whether they are needed.
 
 ## Why a run is durable
 
 A request can end well before a provider answers. Acceptance creates a workspace-scoped
 run in PostgreSQL, pins the application and criteria versions, and records the actor and
-interface. Every caller chooses its run ID before submitting. Submitting the same ID for
-the same application finds that run. Distinct IDs can produce independent reviews.
+interface. Every caller chooses its run ID before submitting, so a resubmission finds
+the same run; see [MCP run IDs](../guides/mcp.md#ask-for-and-read-ai-reviews).
 
-Temporal dispatch and reconciliation use the accepted run's identity. The worker commits
-its claim, then rechecks permission, workspace consent, round closure, application
-withdrawal and run status under the same locks used to change them. It starts the provider request while
-it holds those locks and releases them before awaiting the reply. It checks again
-before saving. If the application or criteria change meanwhile, the saved review refers
-to the accepted versions and its freshness reflects the change. Saving the immutable
-review and finishing the run commit together.
-
-If an executing activity expires before it claims a run, settlement marks the run failed
-and prevents a late claim. An interruption after the claim can leave the provider outcome
-unknown. The run reports that uncertainty so a person can decide whether to send the
-material again.
-
-Web, MCP and the assistant can observe an accepted run after disconnection. Explicit
-cancellation races with saving in PostgreSQL. A committed review wins, otherwise
-cancellation prevents a later save. The worker receives a signal to abort outstanding
-provider work. Assistant approval binds the versions the manager saw and the action
-observes the same run as the other interfaces. See
+The worker claims the run, executes the provider request and applies the result
+as separate steps, so no database lock is held while waiting for the provider. The
+trade-off is that the worker can be interrupted between steps. A run whose activity
+expires before it claims the run is marked failed, so a late claim cannot start it.
+An interruption after the claim can leave the provider outcome unknown. The run
+reports that uncertainty so a person can decide whether to send the material again.
+Stop is best effort: a committed review wins the race, otherwise cancellation
+prevents a later save. See
 [assistant review execution](../guides/merit-ai.md#observe-an-approved-review).
 
 ## Consent and availability
@@ -84,8 +73,9 @@ Merit AI shares the workspace consent of the
 [Merit AI assistant](0015-merit-ai-assistant.md): an organization owner or
 administrator turns it on before Merit sends material to the provider. Turning it
 off blocks new runs and cancels outstanding ones. Restoring consent permits new submissions. Saved reviews stay readable, because the material was
-already shared under consent and the record belongs to the workspace. A run also
-needs a configured provider, and a withdrawn application is not reviewed. Public
+already shared under consent and the record belongs to the workspace. The other
+conditions a run needs are in the
+[availability table](../workflows/review-applications.md#ask-merit-ai-for-another-perspective). Public
 demo workspaces make no provider calls; each example application carries one
 prepared review whose provider is "Example".
 
