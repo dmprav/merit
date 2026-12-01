@@ -602,7 +602,7 @@ The following settings are enabled in **Settings → Advanced Security**:
 
 - **Private vulnerability reporting** for the public repository.
 - **Dependency graph** and **Dependabot alerts**.
-- **Dependabot security updates**, which propose fixes through pull requests.
+- **Dependabot security updates** for ecosystems outside the root npm workspace.
 - **Secret scanning** and repository **push protection**.
 - **CodeQL default setup** with the default query suite. Setup is configured,
   and scans begin when supported source code reaches the default branch.
@@ -621,16 +621,37 @@ Committing documentation does not enable them.
 [Renovate configuration](../../renovate.json) allows new update branches on
 weekdays from midnight to 06:00 in Europe/Berlin, with at most five ordinary
 update PRs open. Lockfile maintenance runs in the Monday window. These windows
-allow work when Renovate runs; they do not trigger a run. Vulnerability fixes
-bypass the ordinary schedule and receive the `security` label.
+allow work when Renovate runs; they do not trigger a run.
 
 Updates require manual merging, and major upgrades require approval in the
 Dependency Dashboard before Renovate opens a PR. The Playwright ceiling preserves
 the [Firefox workaround](verification.md#browser-compatibility); remove it only
 after verifying a stable upstream fix. The npm release-age preset delays ordinary
 updates for three days, but does not enforce that age for dependencies selected
-during lockfile maintenance. OSV alerts supplement the existing dependency audit;
-they cover direct npm dependencies and remain experimental.
+during lockfile maintenance.
+
+The [pnpm security workflow](../../.github/workflows/pnpm-security.yml) audits
+`main` daily at 05:23 UTC and on manual dispatch. A clean audit ends the run.
+For advisories, it runs `pnpm audit --fix=update` with lifecycle scripts disabled,
+checks the frozen install, and audits again. When a Vite+ advisory identifies
+a stable minimum patched release, it aligns the workspace toolchain with that
+release's published manifest. Review any release-age exceptions in the diff.
+
+The workflow maintains one `chore/pnpm-security` PR with its verification record.
+Partial fixes stay in draft with the outstanding findings. A run with advisories
+and no dependency changes reports the blocker in its summary. Select **Approve
+workflows to run** if GitHub requests it, then review and merge through the normal
+checks. [Dependabot alerts](#security-reports-and-alerts) remain enabled;
+the [npm update configuration](../../.github/dependabot.yml) delegates npm PRs
+to this workflow and Renovate.
+
+Renovate groups ordinary Vite+ and core alias updates. For a toolchain PR, read
+`dependencies.vite` and `dependencies.vitest` from
+`pnpm view vite-plus@<target-version> dependencies --json`. Set the workspace
+`vite` alias to the declared alias and align `vitest`, `@vitest/browser-playwright`,
+and `@vitest/coverage-v8` with that bundled Vitest version in the same PR.
+Standalone Vitest updates wait in the Dependency Dashboard for a compatible
+runner. Refresh the lockfile and verify the build and coverage tests.
 
 When a pull request changes `renovate.json`, or on manual Verify runs, the `renovate`
 job validates the repository configuration with Renovate's strict validator using
