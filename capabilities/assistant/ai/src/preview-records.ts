@@ -1,4 +1,5 @@
-import type { AssistantPreview } from "./contracts";
+import type { AssistantPreview } from "@merit/assistant/tools";
+
 import type { AssistantContext } from "./operations";
 
 export type PreviewContext = AssistantContext & {

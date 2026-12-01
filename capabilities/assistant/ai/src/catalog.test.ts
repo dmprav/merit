@@ -1,9 +1,9 @@
 import { assert, expect, it, vi } from "vite-plus/test";
 
+import { testWorkspaceOperations } from "@merit/grantmaking-ai/testing/workspace";
+import { workspaceCatalog } from "@merit/grantmaking-ai/workspace";
 import { aiReviewEntrySchema } from "@merit/reviews/domain";
 
-import { testOperations } from "../../tests/operations";
-import { publication } from "../app/publication";
 import { createAssistantCatalog, type AssistantOperations } from "./catalog";
 import { describeResult } from "./evidence";
 
@@ -28,7 +28,7 @@ const commandId = "00000000-0000-4000-a000-000000000003";
 
 const setup = () => {
   const ops = {
-    ...testOperations(),
+    ...testWorkspaceOperations(),
     readWorkspace: vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue(workspace),
   };
   vi.mocked(ops.organizations.workspaceHomeUrl).mockReturnValue("https://merit.test/app/alder");
@@ -40,8 +40,8 @@ it("advertises every workspace tool with the provider's input schema and filters
   const { ops, catalog } = setup();
   const tools = await catalog.list();
   expect(tools.map((tool) => tool.name).sort()).toEqual(
-    Object.keys(publication)
-      .filter((name) => !["start_demo", "get_ai_review_run", "cancel_ai_review_run"].includes(name))
+    workspaceCatalog(actor, ops, "https://merit.test")
+      .map(({ name }) => name)
       .sort(),
   );
   expect(tools.find((tool) => tool.name === "invite_reviewer")).toMatchObject({
@@ -137,7 +137,7 @@ it("keeps discovery, continuations and assignment reads inside the chat workspac
 
 it("checks each assignment returned by an uncited list, including loss of evidence access", async () => {
   const { ops, catalog } = setup();
-  const observed = describeResult(
+  const observed = await describeResult(
     "list_my_reviews",
     {},
     {
@@ -180,21 +180,23 @@ it("uses the version supplied by the source for material and assessment citation
     { kind: "material", recordId: applicationId, label: "material", version: "2" },
   ]);
   expect(
-    describeResult(
-      "list_application_reviews",
-      { applicationId },
-      {
-        status: "ok",
-        reviews: [
-          {
-            kind: "assessment",
-            id: requestId,
-            assessmentVersion: 3,
-            reviewRevision: 8,
-            reviewer: "Jo",
-          },
-        ],
-      },
+    (
+      await describeResult(
+        "list_application_reviews",
+        { applicationId },
+        {
+          status: "ok",
+          reviews: [
+            {
+              kind: "assessment",
+              id: requestId,
+              assessmentVersion: 3,
+              reviewRevision: 8,
+              reviewer: "Jo",
+            },
+          ],
+        },
+      )
     ).citations,
   ).toContainEqual({ kind: "assessment", recordId: requestId, label: "Jo", version: "3" });
 });
@@ -246,7 +248,15 @@ it("binds an invitation to its exact recipient and refuses a changed contact", a
   const updated = await catalog.preview("invite_reviewer", input);
   assert(updated.preview);
   vi.mocked(ops.reviewer.invite).mockResolvedValue({ status: "limited" });
-  const outcome = await catalog.execute(updated.preview);
+  // PostgreSQL may reorder object keys, but the list of approved targets stays ordered.
+  const approved = {
+    ...updated.preview,
+    input: Object.fromEntries(Object.entries(updated.preview.input).reverse()),
+  };
+  expect(
+    (await catalog.execute({ ...approved, targets: approved.targets.toReversed() })).result.status,
+  ).toBe("stale");
+  const outcome = await catalog.execute(approved);
   expect(outcome.result.status).toBe("limited");
   expect(ops.reviewer.invite).toHaveBeenCalledExactlyOnceWith(actor, {
     publicId: applicationId,
@@ -369,7 +379,7 @@ it("shows the review requests and assignments that an application withdrawal wil
 
 it("loses an active invitation dependency when the business read still returns a cancelled summary", async () => {
   const { catalog, ops } = setup();
-  const original = describeResult(
+  const original = await describeResult(
     "list_my_reviews",
     {},
     {
@@ -397,15 +407,17 @@ it("loses an active invitation dependency when the business read still returns a
   expect(await catalog.permits(original.dependencies)).toBe(false);
 });
 
-it("gives changed aggregate facts a new evidence reference while preserving the round revision", () => {
-  const cite = (round: Record<string, unknown>) =>
-    describeResult(
-      "get_funding_round",
-      { roundId: applicationId },
-      {
-        status: "ok",
-        round,
-      },
+it("gives changed aggregate facts a new evidence reference while preserving the round revision", async () => {
+  const cite = async (round: Record<string, unknown>) =>
+    (
+      await describeResult(
+        "get_funding_round",
+        { roundId: applicationId },
+        {
+          status: "ok",
+          round,
+        },
+      )
     ).citations;
 
   const one = {
@@ -423,8 +435,7 @@ it("gives changed aggregate facts a new evidence reference while preserving the 
     preparationRevision: 3,
     roundId: applicationId,
   };
-  const first = cite(one);
-  const second = cite(two);
+  const [first, second] = await Promise.all([cite(one), cite(two)]);
   expect(first.find((item) => item.kind === "round")).toEqual(
     second.find((item) => item.kind === "round"),
   );
@@ -432,7 +443,7 @@ it("gives changed aggregate facts a new evidence reference while preserving the 
   expect(second.find((item) => item.kind === "observation")?.version).not.toBe(
     first.find((item) => item.kind === "observation")?.version,
   );
-  expect(cite(reordered)).toEqual(second);
+  expect(await cite(reordered)).toEqual(second);
 });
 
 it("distinguishes a proposed round from the public record id assigned on creation", async () => {

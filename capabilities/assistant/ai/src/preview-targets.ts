@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { fields, type AssistantPreview } from "./contracts";
+import type { AssistantPreview } from "@merit/assistant/tools";
+
 import {
   applicationContent,
   bindRevision,
@@ -9,6 +10,7 @@ import {
   target,
   type PreviewContext,
 } from "./preview-records";
+import { fields } from "./receipt";
 
 const revisionInputs = {
   intakeRevision: "expectedIntakeRevision",

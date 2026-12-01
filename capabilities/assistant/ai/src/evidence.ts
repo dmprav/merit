@@ -1,38 +1,27 @@
-import { createHash } from "node:crypto";
-
 import { z } from "zod";
 
-import { publication } from "../app/publication";
-import type { AssistantToolName } from "../app/tools";
-import { activeAssignment } from "./authority";
 import {
-  fields,
   recordSchema,
   type AssistantCitation,
   type AssistantDependency,
   type AssistantReceipt,
-} from "./contracts";
+} from "@merit/assistant/tools";
+import { sha256Hex } from "@merit/crypto";
+import { isWorkspaceRead, type WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
+
+import { activeAssignment } from "./authority";
+import { canonicalJson } from "./canonical-json";
 import { assistantPolicy } from "./policy";
+import { fields } from "./receipt";
 
 const objects = (value: unknown) => z.array(recordSchema).safeParse(value).data ?? [];
 
 const itemOrList = (one: unknown, many: unknown) => (one == null ? objects(many) : [fields(one)]);
 
-// JSONB does not preserve object-key order. Arrays retain their domain ordering.
-const snapshot = (value: unknown) => {
-  const json = JSON.stringify(value, (_key, child: unknown) => {
-    if (child === null || typeof child !== "object" || Array.isArray(child)) {
-      return child;
-    }
-    const record = fields(child);
-    return Object.fromEntries(
-      Object.keys(record)
-        .sort()
-        .map((key) => [key, record[key]]),
-    );
-  });
-  return createHash("sha256").update(json).digest("hex");
-};
+const snapshot = (value: unknown) => sha256Hex(canonicalJson(value));
+
+const fingerprintRows = (rows: Record<string, unknown>[]) =>
+  Promise.all(rows.map(async (row) => ({ row, version: await snapshot(row) })));
 
 type Cite = (kind: unknown, id: unknown, version: unknown, label: unknown) => void;
 
@@ -72,7 +61,7 @@ const assignedEvidence = (
   }
 };
 
-const recordEvidence = (result: Result, cite: Cite) => {
+const recordEvidence = async (result: Result, cite: Cite) => {
   for (const app of itemOrList(result.application, result.applications)) {
     cite("application", app.applicationId, app.intakeRevision, app.title);
     cite("material", app.applicationId, app.applicationVersion, app.title);
@@ -93,14 +82,16 @@ const recordEvidence = (result: Result, cite: Cite) => {
   for (const row of objects(result.members)) {
     cite("member", row.membershipId, row.version, row.name);
   }
-  for (const row of objects(result.workspaces)) {
-    cite("workspace", row.id, snapshot(row), row.name);
+  for (const { row, version } of await fingerprintRows(objects(result.workspaces))) {
+    cite("workspace", row.id, version, row.name);
   }
-  for (const row of objects(fields(result.rounds).results)) {
-    cite("round_search", row.id, snapshot(row), row.title);
+  for (const { row, version } of await fingerprintRows(objects(fields(result.rounds).results))) {
+    cite("round_search", row.id, version, row.title);
   }
-  for (const row of objects(fields(result.applications).results)) {
-    cite("application_search", row.id, snapshot(row), row.title);
+  for (const { row, version } of await fingerprintRows(
+    objects(fields(result.applications).results),
+  )) {
+    cite("application_search", row.id, version, row.title);
   }
 };
 
@@ -131,11 +122,11 @@ const contentEvidence = (input: Record<string, unknown>, result: Result, cite: C
   cite(section, recordId, version, section);
 };
 
-export const describeResult = (
-  name: AssistantToolName,
+export const describeResult = async (
+  name: WorkspaceToolName,
   input: Record<string, unknown>,
   result: Result,
-): AssistantReceipt => {
+): Promise<AssistantReceipt> => {
   const access = assistantPolicy[name].access;
   const dependencies: AssistantDependency[] = [{ kind: access }];
   const citations: AssistantCitation[] = [];
@@ -158,7 +149,7 @@ export const describeResult = (
 
   // Current financial totals, relationships, search matches and basis comparisons
   // may advance independently of the displayed owner's revision.
-  if (result.status === "ok" && !result.fingerprint && publication[name].annotations.readOnlyHint) {
+  if (result.status === "ok" && !result.fingerprint && isWorkspaceRead(name)) {
     const id =
       input.assignmentId ??
       input.applicationId ??
@@ -168,18 +159,20 @@ export const describeResult = (
     cite(
       "observation",
       id,
-      snapshot({ name, input, result }),
+      await snapshot({ name, input, result }),
       name.replaceAll("_", " ") + " (observed result)",
     );
   }
   assignedEvidence(result, receipt, access === "reviewer", cite);
-  recordEvidence(result, cite);
+  await recordEvidence(result, cite);
   contentEvidence(input, result, cite);
-  for (const row of objects(result.entries)) {
+  const entries = objects(result.entries);
+  const versions = name === "list_reviewer_history" ? await Promise.all(entries.map(snapshot)) : [];
+  for (const [index, row] of entries.entries()) {
     if (name === "list_workspace_activity") {
       cite("activity", row.id, row.recordedAt, row.action);
     } else if (name === "list_reviewer_history") {
-      cite("reviewer_event", input.assignmentId, snapshot(row), row.action);
+      cite("reviewer_event", input.assignmentId, versions[index], row.action);
     } else {
       cite(
         input.history ?? "round_preparation",
@@ -194,7 +187,7 @@ export const describeResult = (
     cite(
       name,
       input.assignmentId ?? input.applicationId ?? input.roundId ?? input.workspaceSlug,
-      snapshot({ input, result }),
+      await snapshot({ input, result }),
       name,
     );
   }

@@ -1,7 +1,8 @@
 import { z } from "zod";
 
+import type { AssistantDependency, AssistantPreview } from "@merit/assistant/tools";
+
 import { activeAssignment } from "./authority";
-import { fields, type AssistantDependency, type AssistantPreview } from "./contracts";
 import {
   applicationContent,
   bindRevision,
@@ -10,6 +11,7 @@ import {
   target,
   type PreviewContext,
 } from "./preview-records";
+import { fields } from "./receipt";
 
 export const managerAssignmentPreview = async (
   ctx: PreviewContext,

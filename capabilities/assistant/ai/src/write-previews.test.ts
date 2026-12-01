@@ -1,6 +1,7 @@
 import { assert, expect, it, vi } from "vite-plus/test";
 
-import { testOperations } from "../../tests/operations";
+import { testWorkspaceOperations } from "@merit/grantmaking-ai/testing/workspace";
+
 import { createAssistantCatalog, type AssistantOperations } from "./catalog";
 
 const workspaceSlug = "alder";
@@ -26,7 +27,7 @@ const assessmentContent = { ...reasoning, applicationVersion: 8, criteriaVersion
 const amount = { currency: "EUR", minorUnits: "4000" };
 
 const setup = () => {
-  const ops = testOperations();
+  const ops = testWorkspaceOperations();
   const readWorkspace = vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue({
     id: "alder-id",
     slug: workspaceSlug,

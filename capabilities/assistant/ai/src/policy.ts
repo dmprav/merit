@@ -1,6 +1,6 @@
-import type { publication } from "../app/publication";
-import type { AssistantToolName } from "../app/tools";
-import type { AssistantDependency, AssistantPreview } from "./contracts";
+import type { AssistantDependency, AssistantPreview } from "@merit/assistant/tools";
+import type { ReadOnlyWorkspaceTool, WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
+
 import type { PreviewContext } from "./preview-records";
 import {
   aiReviewPreview,
@@ -113,10 +113,8 @@ export const assistantPolicy = {
   update_contact: write("grants", linkedContact),
   withdraw_application: write("grants", application("intakeRevision", withdrawalPreview)),
 } satisfies {
-  [Name in AssistantToolName]: {
+  [Name in WorkspaceToolName]: {
     access: Access;
-    preview: (typeof publication)[Name]["annotations"]["readOnlyHint"] extends true
-      ? null
-      : WritePreview;
+    preview: Name extends ReadOnlyWorkspaceTool ? null : WritePreview;
   };
 };

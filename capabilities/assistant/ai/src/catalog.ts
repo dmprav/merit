@@ -1,36 +1,18 @@
-import { isDeepStrictEqual } from "node:util";
-
 import { z } from "zod";
 
+import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "@merit/assistant/tools";
 import type { Actor } from "@merit/auth";
+import { isWorkspaceRead, workspaceCatalog } from "@merit/grantmaking-ai/workspace";
 
-import { publication } from "../app/publication";
-import { workspaceCatalog } from "../app/tools";
 import { permitsAll, workspacePermits } from "./authority";
-import {
-  fields,
-  receipt,
-  type AssistantCatalog,
-  type AssistantPreview,
-  type AssistantReceipt,
-} from "./contracts";
+import { canonicalJson } from "./canonical-json";
 import { describeResult } from "./evidence";
 import type { AssistantContext, AssistantOperations } from "./operations";
 import { assistantPolicy } from "./policy";
 import { prepareWrite } from "./preview";
+import { fields, receipt } from "./receipt";
 
 export type { AssistantOperations } from "./operations";
-
-export {
-  assistantDependencySchema,
-  assistantCitationSchema,
-  assistantPreviewSchema,
-  type AssistantCatalog,
-  type AssistantPreview,
-  type AssistantDependency,
-  type AssistantReceipt,
-  type AssistantCitation,
-} from "./contracts";
 
 type Definition = ReturnType<typeof workspaceCatalog>[number];
 
@@ -57,7 +39,7 @@ const providerDefinition = (definition: Definition) => {
       properties,
       required: schema.required?.filter((name) => name !== "workspaceSlug" && name !== "runId"),
     },
-    write: !publication[definition.name].annotations.readOnlyHint,
+    write: !isWorkspaceRead(definition.name),
   };
 };
 
@@ -97,7 +79,7 @@ const resolveTool = async (
 ) => {
   const { workspaceSlug } = ctx;
   const tool = definitions.find((definition) => definition.name === name);
-  if (!tool || publication[tool.name].annotations.readOnlyHint === write) {
+  if (!tool || isWorkspaceRead(tool.name) === write) {
     return { error: "invalid_input" } as const;
   }
   if (!(await permitsAll(ctx, [{ kind: assistantPolicy[tool.name].access }]))) {
@@ -220,11 +202,11 @@ export const createAssistantCatalog = (
         result: { status: current.result.status === "conflict" ? "stale" : current.result.status },
       };
     }
-    if (!isDeepStrictEqual(approved, current.preview)) {
+    if (canonicalJson(approved) !== canonicalJson(current.preview)) {
       return { ...receipt("stale"), dependencies: current.dependencies, retry: current.preview };
     }
     const result = await resolved.tool.execute(approved.input);
-    const observation = describeResult(resolved.tool.name, approved.input, result);
+    const observation = await describeResult(resolved.tool.name, approved.input, result);
     observation.dependencies.push(...current.dependencies);
     if (result.status === "conflict") {
       return { ...observation, result: { status: "stale" } };

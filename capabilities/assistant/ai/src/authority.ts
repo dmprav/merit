@@ -1,4 +1,5 @@
-import type { AssistantDependency } from "./contracts";
+import type { AssistantDependency } from "@merit/assistant/tools";
+
 import type { AssistantContext, AssistantWorkspace } from "./operations";
 
 export const workspacePermits = (

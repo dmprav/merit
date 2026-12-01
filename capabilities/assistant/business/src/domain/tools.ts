@@ -2,8 +2,6 @@ import { z } from "zod";
 
 export const recordSchema = z.record(z.string(), z.unknown());
 
-export const fields = (value: unknown) => recordSchema.safeParse(value).data ?? {};
-
 export const assistantDependencySchema = z.union([
   z.strictObject({ kind: z.enum(["membership", "grants", "team", "reviewer"]) }),
   z.strictObject({
@@ -80,9 +78,3 @@ export type AssistantCatalog = {
     cancel?: boolean,
   ): Promise<AssistantReceipt | undefined>;
 };
-
-export const receipt = (status: string): AssistantReceipt => ({
-  result: { status },
-  dependencies: [],
-  citations: [],
-});

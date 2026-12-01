@@ -1,12 +1,14 @@
-import type { AssistantToolName } from "../app/tools";
-import { receipt, type AssistantDependency, type AssistantPreview } from "./contracts";
+import type { AssistantDependency, AssistantPreview } from "@merit/assistant/tools";
+import type { WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
+
 import type { AssistantContext } from "./operations";
 import { assistantPolicy } from "./policy";
 import { PreviewProblem } from "./preview-records";
+import { receipt } from "./receipt";
 
 export const prepareWrite = async (
   context: AssistantContext,
-  name: AssistantToolName,
+  name: WorkspaceToolName,
   input: Record<string, unknown>,
   refresh = false,
   stored = refresh,
