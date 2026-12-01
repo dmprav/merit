@@ -101,11 +101,12 @@ const runtimeEnv = [
   "NOT_A_REAL_SETTING=1",
   "",
 ].join("\n");
+
 const projected = async (role: string) =>
-  (await evaluate(`release.project_env(${JSON.stringify(runtimeEnv)}, ${JSON.stringify(role)})`)) as [
-    string,
-    string[],
-  ];
+  (await evaluate(
+    `release.project_env(${JSON.stringify(runtimeEnv)}, ${JSON.stringify(role)})`,
+  )) as [string, string[]];
+
 const webEnv = await projected("web");
 assert.match(webEnv[0], /APP_ORIGIN=https:\/\/merit\.example/);
 assert.match(webEnv[0], /^DATABASE_URL=postgres:\/\/merit$/m);
@@ -130,7 +131,9 @@ await rejects('release.project_env("BROKEN\\n", "web")', /KEY=VALUE/);
 await rejects('release.project_env("BAD NAME=1\\n", "worker")', /Invalid runtime env name/);
 assert.equal(await evaluate('release.require_image("merit:local")'), "merit:local");
 assert.equal(
-  await evaluate(`release.require_image(${JSON.stringify(String(await evaluate("release.NGINX")))})`),
+  await evaluate(
+    `release.require_image(${JSON.stringify(String(await evaluate("release.NGINX")))})`,
+  ),
   await evaluate("release.NGINX"),
 );
 await rejects('release.require_image("--privileged")', /Image reference/);
@@ -158,8 +161,10 @@ assert.deepEqual(
     "root user",
   ],
 );
+
 const hardenedProxy = (user: string, init: string) =>
   `{"Image": "sha256:new", "HostConfig": {"ReadonlyRootfs": True, "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges:true"], "Memory": ${256 * 1024 * 1024}, "MemorySwap": ${256 * 1024 * 1024}, "PidsLimit": 256, "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=128m"}, "Init": ${init}}, "Config": {"Entrypoint": ["nginx"], "User": ${JSON.stringify(user)}}}`;
+
 assert.deepEqual(
   await evaluate(
     `release.proxy_problems(${hardenedProxy("0:0", "True")}, "sha256:new", "256m", 256, "128m")`,
@@ -241,6 +246,7 @@ await rejects(
 );
 
 const docker = async (...args: string[]) => (await run("docker", args)).stdout.trim();
+
 const harden = async (memory: string, pids: number, tmp: string) =>
   (await evaluate(
     `release.container_hardening(${JSON.stringify(memory)}, ${pids}, ${JSON.stringify(tmp)})`,
