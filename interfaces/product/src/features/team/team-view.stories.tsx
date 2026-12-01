@@ -440,7 +440,7 @@ export const StaleAccess: Story = {
     );
     await context.userEvent.click(dialog.getByRole("button", { name: "Save access" }));
 
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("refresh the team");
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Check the current details");
   },
 };
 export const RemovalConsequences: Story = {

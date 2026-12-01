@@ -1,3 +1,5 @@
+import { singleKey } from "@merit/workflows/encryption";
+
 import {
   createInvitationActivities,
   type InvitationActivityDependencies,
@@ -31,7 +33,7 @@ export const createInlineOrganizationService = (
 ) =>
   createOrganizationService({
     ...dependencies,
-    invitationKey: () => new Uint8Array(32),
+    invitationKey: () => singleKey(new Uint8Array(32)),
     start: inlineInvitationDelivery(dependencies),
     wait: { timeoutMs: 0, intervalMs: 0 },
   });

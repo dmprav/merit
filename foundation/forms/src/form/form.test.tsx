@@ -110,6 +110,24 @@ describe("shared forms", () => {
     expect(save).toHaveBeenCalledExactlyOnceWith({ title: "A grant", notes: "Ready for review" });
   });
 
+  it("submits with the revision shown when Save was pressed if props change during validation", async () => {
+    const save = vi.fn<(_: { revision: number; values: Values }) => null>(() => null);
+    const defaults = { title: "A grant", notes: "Ready for review" };
+
+    const editor = (revision: number) => (
+      <Example defaults={defaults} onSubmit={(values) => save({ revision, values })} />
+    );
+
+    const view = render(editor(3));
+
+    fireEvent.submit(screen.getByRole("form"));
+    view.rerender(editor(4));
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledExactlyOnceWith({ revision: 3, values: defaults }),
+    );
+  });
+
   it("blocks repeat submissions and edits while saving, then preserves values for a retry", async () => {
     const user = userEvent.setup();
     let finish!: (error: string | null) => void;

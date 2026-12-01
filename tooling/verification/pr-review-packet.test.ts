@@ -152,6 +152,64 @@ None.
     expect(markdown).toContain(`**CI / coverage / health config:** ${summarizePaths(configPaths)}`);
   });
 
+  test("reads added lines under the paths git writes for spaces and non-ASCII names", () => {
+    // `git diff -U0` ends a path containing a space with a tab and C-quotes non-ASCII paths.
+    const diff = [
+      "diff --git a/src/a.ts b/src/a.ts",
+      "--- a/src/a.ts",
+      "+++ b/src/a.ts",
+      "@@ -1,0 +1 @@",
+      "+export const a = 1;",
+      "diff --git a/src/my file.ts b/src/my file.ts",
+      "--- a/src/my file.ts\t",
+      "+++ b/src/my file.ts\t",
+      "@@ -0,0 +1 @@",
+      "+const b = value as any;",
+      'diff --git "a/src/caf\\303\\251.ts" "b/src/caf\\303\\251.ts"',
+      '--- "a/src/caf\\303\\251.ts"',
+      '+++ "b/src/caf\\303\\251.ts"',
+      "@@ -0,0 +1 @@",
+      "+// @ts-ignore",
+      'diff --git "a/src/ta\\tb.ts" "b/src/ta\\tb.ts"',
+      '+++ "b/src/ta\\tb \\"q\\".ts"',
+      "@@ -0,0 +1 @@",
+      "+// eslint-disable-next-line",
+    ].join("\n");
+
+    expect(parseAddedDiffLines(diff)).toEqual([
+      { path: "src/a.ts", line: 1, text: "export const a = 1;" },
+      { path: "src/my file.ts", line: 1, text: "const b = value as any;" },
+      { path: "src/café.ts", line: 1, text: "// @ts-ignore" },
+      { path: 'src/ta\tb "q".ts', line: 1, text: "// eslint-disable-next-line" },
+    ]);
+  });
+
+  test("flags chained skipped and focused Vitest tests", () => {
+    const spec = "capabilities/reviews/business/src/domain/policy.test.ts";
+    const markdown = renderReviewPacket({
+      changedFiles: [],
+      numstat: [],
+      addedLines: [
+        { path: spec, line: 1, text: "test.only.each([1, 2])('focus %s', () => {});" },
+        { path: spec, line: 2, text: "it.skip.each([1])('later %s', () => {});" },
+        { path: spec, line: 3, text: "it.concurrent.only('focus', () => {});" },
+        { path: spec, line: 4, text: "describe.skip.each([1])('suite %s', () => {});" },
+        { path: spec, line: 5, text: "test.skip.concurrent('later', () => {});" },
+        { path: spec, line: 6, text: "describe.only.shuffle('focus', () => {});" },
+        { path: spec, line: 7, text: "test.concurrent.skipIf(ci)('runs', () => {});" },
+        { path: spec, line: 8, text: "it.runIf(ci)('runs', () => {});" },
+      ],
+      baseMigrationSql: "",
+      headMigrationSql: "",
+    });
+
+    for (const line of [1, 2, 3, 4, 5, 6]) {
+      expect(markdown).toContain(`${spec}:${line}`);
+    }
+    expect(markdown).not.toContain(`${spec}:7`);
+    expect(markdown).not.toContain(`${spec}:8`);
+  });
+
   test("orders integrity, DB, contracts, and UI sections", () => {
     const markdown = renderReviewPacket({
       changedFiles: [

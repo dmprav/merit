@@ -6,7 +6,12 @@ import {
   TRUSTED_AUTHOR_ASSOCIATIONS,
   withAgentFooter,
 } from "../../verification/agent-policy.ts";
-import type { IssueComment, RestPullReview, RestPullReviewComment } from "../github.ts";
+import type {
+  IssueComment,
+  PullFileChange,
+  RestPullReview,
+  RestPullReviewComment,
+} from "../github.ts";
 import { MS_PER_DAY } from "../scout/runs.ts";
 import { compactReason } from "../scout/tracked-issues.ts";
 
@@ -62,6 +67,33 @@ export type DeskItem = {
   error?: string;
 };
 
+/** Lines a pull request adds and removes, split into production and test code. */
+export type PullLines = { productionAdded: number; productionRemoved: number; testAdded: number };
+
+const TEST_PATH_PATTERN =
+  /\.(?:test|spec|stories|fixtures)\.|\/(?:tests|e2e|testing)\/|\.integration\.ts$/;
+
+/** Splits changed files into production and test lines; markdown and verification records count as neither. */
+export const countPullLines = (changes: readonly PullFileChange[]): PullLines => {
+  const lines: PullLines = { productionAdded: 0, productionRemoved: 0, testAdded: 0 };
+  for (const { path, additions, deletions } of changes) {
+    if (
+      /\.mdx?$/.test(path) ||
+      path.startsWith("verifications/") ||
+      path.includes("/verifications/")
+    ) {
+      continue;
+    }
+    if (TEST_PATH_PATTERN.test(`/${path}`)) {
+      lines.testAdded += additions;
+    } else {
+      lines.productionAdded += additions;
+      lines.productionRemoved += deletions;
+    }
+  }
+  return lines;
+};
+
 /** A pull request an agent opened since the pilot started, with what the measures need of it. */
 export type PilotPr = {
   number: number;
@@ -72,14 +104,25 @@ export type PilotPr = {
   badMerge: boolean;
   /** Maintainer touches of a merged pull request; null when not counted or not readable. */
   touches: number | null;
+  /** Lines of a merged pull request; absent when not counted or not readable. */
+  lines?: PullLines;
   /** Why its touches could not be read. */
   error?: string;
 };
 
-export type MeasureResult = "pass" | "fail" | "not enough data";
+export type MeasureResult = "pass" | "fail" | "not enough data" | "tracked";
 
 export type DeskMeasure = {
-  id: "yield" | "touches-skim" | "touches-read" | "substance" | "bad-merges" | "auto-merge-gate";
+  id:
+    | "yield"
+    | "touches-skim"
+    | "touches-read"
+    | "substance"
+    | "bad-merges"
+    | "auto-merge-gate"
+    | "net-production"
+    | "test-ratio"
+    | "skipped-findings";
   name: string;
   value: string;
   threshold: string;
@@ -94,6 +137,8 @@ export type DeskInput = {
   readyRead: readonly DeskItem[];
   rejected: readonly DeskItem[];
   pilotPrs: readonly PilotPr[];
+  /** Skipped-finding lines the scout recorded in state comments since the pilot started. */
+  skippedFindings: number;
 };
 
 export type Desk = {
@@ -280,8 +325,43 @@ const gateMeasure = (merged: readonly PilotPr[]): DeskMeasure => {
   };
 };
 
+const tracked = (id: DeskMeasure["id"], name: string, value: string): DeskMeasure => ({
+  id,
+  name,
+  value,
+  threshold: "none",
+  result: "tracked",
+});
+
+/** How much code merged agent PRs keep: net production lines, test-to-production ratio, skipped findings. */
+const codeKeptMeasures = (merged: readonly PilotPr[], skippedFindings: number): DeskMeasure[] => {
+  const counted = merged.flatMap((pr) => (pr.lines ? [pr.lines] : []));
+  const productionAdded = counted.reduce((sum, lines) => sum + lines.productionAdded, 0);
+  const testAdded = counted.reduce((sum, lines) => sum + lines.testAdded, 0);
+  const none = "no merged agent PRs yet";
+  return [
+    tracked(
+      "net-production",
+      "Net production lines per merged PR",
+      counted.length === 0
+        ? none
+        : `${roundedMean(counted.map((lines) => lines.productionAdded - lines.productionRemoved))} (${counted.length} merged)`,
+    ),
+    tracked(
+      "test-ratio",
+      "Test lines added per production line added",
+      counted.length === 0
+        ? none
+        : productionAdded === 0
+          ? `${testAdded} test lines, no production lines added`
+          : `${Number((testAdded / productionAdded).toFixed(2))} (${testAdded} ÷ ${productionAdded})`,
+    ),
+    tracked("skipped-findings", "Skipped findings (minor, not filed)", String(skippedFindings)),
+  ];
+};
+
 /** The pilot's measures, each with its value, threshold, and whether it passes. */
-export const computeMeasures = (prs: readonly PilotPr[]): DeskMeasure[] => {
+export const computeMeasures = (prs: readonly PilotPr[], skippedFindings = 0): DeskMeasure[] => {
   const merged = prs.filter((pr) => pr.state === "merged");
   return [
     yieldMeasure(prs),
@@ -300,6 +380,7 @@ export const computeMeasures = (prs: readonly PilotPr[]): DeskMeasure[] => {
     substanceMeasure(prs),
     badMergeMeasure(merged),
     gateMeasure(merged),
+    ...codeKeptMeasures(merged, skippedFindings),
   ];
 };
 
@@ -332,7 +413,7 @@ export const GATE_PASSED_NOTE =
 
 /** Builds the desk from what the loader read: its sections, the measures, and the rendered body. */
 export const buildDesk = (input: DeskInput): Desk => {
-  const measures = computeMeasures(input.pilotPrs);
+  const measures = computeMeasures(input.pilotPrs, input.skippedFindings);
   const gatePassed = measures.some(
     (measure) => measure.id === "auto-merge-gate" && measure.result === "pass",
   );

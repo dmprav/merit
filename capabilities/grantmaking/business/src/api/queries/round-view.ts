@@ -25,6 +25,7 @@ export type ApplicationRoundContext = Pick<
   FundingRound,
   | "id"
   | "title"
+  | "endedAt"
   | "foundation"
   | "manager"
   | "budget"

@@ -10,16 +10,22 @@ import styles from "./button.module.css";
 
 export type ButtonBaseProps = AriaButtonProps & {
   "aria-busy"?: boolean;
-  /** inline presents a command within copy, such as opening a dialog; use Link for destinations. */
+  /**
+   * primary is the default, a filled main action. secondary sits on the surface with a quieter
+   * edge, for alternatives such as Cancel. quiet is transparent and takes a fill on hover or while
+   * expanded. destructive is filled danger, for removal and revocation. inline presents a command
+   * within copy, such as opening a dialog; use Link for destinations.
+   */
   variant?: "primary" | "secondary" | "quiet" | "destructive" | "inline";
-  /** One size serves product work; large is for a prominent entry point on a public page. */
+  /** regular, the default, serves product work; large is for a prominent entry point on a public page. */
   size?: "regular" | "large";
+  /** An icon-only button needs an aria-label; the spinner replaces the icon while pending. */
   iconOnly?: boolean;
   /**
    * start aligns a quiet action's content with surrounding text, retaining its padded target and
-   * own width; end does the same at the trailing edge, for the last action in a row. fill takes
-   * the full width with the label starting at the leading edge, for a choice in a list whose text
-   * may wrap.
+   * own width; an icon-only button outdents so its glyph meets the edge. end does the same at the
+   * trailing edge, for the last action in a row. fill takes the full width with the label starting
+   * at the leading edge, for a choice in a list whose text may wrap.
    */
   alignment?: "default" | "start" | "end" | "fill";
   ref?: Ref<HTMLButtonElement>;

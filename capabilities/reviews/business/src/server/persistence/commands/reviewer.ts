@@ -1,11 +1,13 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { lockCaseRow, type LockedApplicationCase } from "@merit/applications/locks";
+import { applicationCases } from "@merit/applications/schema";
 import { actorProvenance, encodeProvenanceColumns, type Actor } from "@merit/auth";
 import { appUsers } from "@merit/auth/schema";
 import type { Database, Transaction } from "@merit/db";
 import { lockWorkspaceRow, lockGrantActor } from "@merit/organizations/locks";
 import { lockFundingRound } from "@merit/rounds/locks";
+import { fundingRounds } from "@merit/rounds/schema";
 
 import { reviewAuditActions } from "../../../domain/audit-actions";
 import type { ReviewerDraft } from "../../../domain/reviewer";
@@ -110,7 +112,12 @@ export const lockManagedReviewerAssignment = async (
     return null;
   }
   const record = await readReviewerRecord(access.tx, access.assignmentId);
-  return record ? { record, actor: { ...access.actor, withdrawn: access.withdrawn } } : null;
+  return record
+    ? {
+        record,
+        actor: { ...access.actor, withdrawn: access.withdrawn, roundEnded: access.roundEnded },
+      }
+    : null;
 };
 
 export const reviewerReceipt = async (tx: Transaction, assignmentId: string, commandId: string) =>
@@ -355,7 +362,7 @@ export const updateParticipatingRequest = async (
   status: "outstanding" | "received" | "cancelled",
   actor: Actor,
   name: string,
-  cause?: "application_withdrawn",
+  cause?: "application_withdrawn" | "round_ended",
 ) => {
   const closed = status !== "outstanding";
   const provenance = closed ? encodeProvenanceColumns(actorProvenance(actor)) : null;
@@ -443,6 +450,18 @@ export const cancelParticipatingRequest = async (
  * in a workspace the member can access resets.
  */
 export const resetFailedReviewerMessage = async (tx: Database, messageId: string) => {
+  // A delivery retry can start in the assistant's transaction, without a grant command's lock.
+  const [activeRound] = await tx
+    .select({ id: fundingRounds.id })
+    .from(reviewerMessages)
+    .innerJoin(reviewAssignments, eq(reviewAssignments.id, reviewerMessages.assignmentId))
+    .innerJoin(applicationCases, eq(applicationCases.id, reviewAssignments.caseId))
+    .innerJoin(fundingRounds, eq(fundingRounds.id, applicationCases.roundId))
+    .where(and(eq(reviewerMessages.id, messageId), isNull(fundingRounds.endedAt)))
+    .for("share", { of: fundingRounds });
+  if (!activeRound) {
+    return false;
+  }
   const [row] = (
     await tx.execute<{ reset: boolean }>(
       sql`select public.merit_retry_reviewer_message(${messageId}) as reset`,

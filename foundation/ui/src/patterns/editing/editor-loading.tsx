@@ -6,9 +6,12 @@ import { LoadingIconBase } from "../../components/icon/loading-icon-base";
 import styles from "./editor-loading.module.css";
 
 /**
- * Compact recovery feedback inside the editor's existing padded body. Keep its title and Close
- * available. Alone in a dialog body it is centered in a stable space; it fades in after a short
- * delay so quick recoveries do not flash.
+ * Compact recovery feedback shown inside an editor while its draft is being restored, such as
+ * "Preparing editor…" or "Checking for unfinished changes.". Render it inside the editor's existing
+ * padded body; it is a status region. Keep the editor's title and Close action available while it
+ * shows, so the person can leave and keep reading saved work. Alone in a dialog body it is centered
+ * in a stable space; it fades in after a short delay so quick recoveries do not flash. Copy comes
+ * from the shared common messages, so render inside Provider.
  */
 export const EditorLoading = () => {
   const { t } = useTranslation("common");
@@ -23,7 +26,13 @@ export const EditorLoading = () => {
   );
 };
 
-/** Closes an inline editor by pointer or Escape; focus it while fields are unavailable. */
+/**
+ * Closes an inline editor by pointer or Escape. Supply `label` and `onClose`; set `iconOnly` for a
+ * close control whose label becomes its accessible name. It takes focus by default (autoFocus) so
+ * Escape works while fields are unavailable; set autoFocus to false when something else should hold
+ * focus. Use isDisabled to share the editor's pending guard so a save in progress cannot be hidden.
+ * Closing preserves the draft; Discard is a separate action.
+ */
 export const EditorClose = ({
   label,
   onClose,

@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vite-plus/test";
 
 import { MessagesProvider } from "@merit/i18n";
+import { Toasts } from "@merit/ui/toast";
 
 import { teamFixture } from "../../tests/team.fixtures";
 import { en } from "../messages";
@@ -81,9 +82,8 @@ it.each(["reviewer", "program_manager"] as const)(
   },
 );
 
-it("renders ConflictBanner with View latest and recovery actions when member access conflicts", async () => {
-  const onKeepDraft = vi.fn();
-  const onLoadLatest = vi.fn();
+it("shows current access and confirms the edited access in one action after a conflict", async () => {
+  const save = vi.fn().mockResolvedValue(null);
   render(
     <MessagesProvider messages={{ team: en }}>
       <EditForm
@@ -93,31 +93,55 @@ it("renders ConflictBanner with View latest and recovery actions when member acc
           role: "program_manager",
         }}
         team={teamFixture}
+        draft={{ administration: "none", role: "reviewer" }}
+        onSave={save}
+        onCancel={vi.fn()}
+        onDiscard={vi.fn()}
+        onChange={vi.fn()}
+        conflict
+      />
+      <Toasts />
+    </MessagesProvider>,
+  );
+  expect(screen.getByRole("alertdialog", { name: en.draftConflict })).toBeVisible();
+  expect(screen.getByText("Current access: Administrator, Program manager.")).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.setup().click(screen.getByRole("button", { name: en.confirmAccess }));
+  expect(save).toHaveBeenCalledExactlyOnceWith({ administration: "none", role: "reviewer" });
+});
+
+it("announces each new set of affected invitations once while editing access", async () => {
+  const user = userEvent.setup();
+  const invitation = teamFixture.invitations[0]!;
+
+  const page = (invitations: typeof teamFixture.invitations) => (
+    <MessagesProvider messages={{ team: en }}>
+      <EditForm
+        member={teamFixture.members[1]!}
+        team={{ ...teamFixture, invitations }}
+        draft={{ administration: "none", role: "reviewer" }}
         onSave={vi.fn()}
         onCancel={vi.fn()}
         onDiscard={vi.fn()}
         onChange={vi.fn()}
-        onKeepDraft={onKeepDraft}
-        onLoadLatest={onLoadLatest}
         conflict
       />
-    </MessagesProvider>,
+      <Toasts />
+    </MessagesProvider>
   );
 
-  const user = userEvent.setup();
-  expect(screen.getByRole("alert")).toHaveTextContent(en.draftConflictTitle);
-  expect(screen.getByRole("button", { name: en.save })).toBeDisabled();
+  const affected = [invitation, { ...invitation, id: "second" }];
+  const { rerender } = render(page(affected));
 
-  await user.click(screen.getByRole("button", { name: en.viewLatest }));
-  const latest = screen.getByRole("region", { name: en.latestSavedAccess });
-  expect(latest).toHaveTextContent(en.administrator);
-  expect(latest).toHaveTextContent(en.program_manager);
+  const warning = () => screen.getByRole("alertdialog", { name: en.draftConflict });
 
-  await user.click(screen.getByRole("button", { name: en.keepDraft }));
-  expect(onKeepDraft).toHaveBeenCalledOnce();
-
-  await user.click(screen.getByRole("button", { name: en.loadLatest }));
-  expect(onLoadLatest).toHaveBeenCalledOnce();
+  await user.click(within(warning()).getByRole("button", { name: "Close" }));
+  rerender(
+    page([affected[1]!, invitation, { ...invitation, id: "unrelated", invitedBy: "owner" }]),
+  );
+  expect(screen.queryByRole("alertdialog", { name: en.draftConflict })).not.toBeInTheDocument();
+  rerender(page([invitation, { ...invitation, id: "replacement" }]));
+  expect(warning()).toBeVisible();
 });
 
 it("shows and keeps a committee reader's role unless another role is chosen", async () => {
@@ -187,8 +211,6 @@ it("shows a conflicting draft's committee readership without offering it", async
         onCancel={vi.fn()}
         onDiscard={vi.fn()}
         onChange={vi.fn()}
-        onKeepDraft={vi.fn()}
-        onLoadLatest={vi.fn()}
         conflict
       />
     </MessagesProvider>,

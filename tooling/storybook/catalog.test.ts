@@ -6,10 +6,12 @@ import { loadCsf } from "storybook/internal/csf-tools";
 import { describe, expect, test } from "vite-plus/test";
 
 import storybookConfig from "./.storybook/main";
+import { parseCardMeta } from "./design-system/cards";
 
 const storybookDir = path.join(import.meta.dirname, ".storybook");
 const rootDir = path.resolve(import.meta.dirname, "../..");
 const cardsDir = path.join(import.meta.dirname, "design-system/content/cards");
+const cardsMetaFile = path.join(import.meta.dirname, "design-system/content/cards.json");
 
 const properNouns = new Set(["Merit", "AI"]);
 
@@ -347,6 +349,7 @@ describe("Storybook catalog invariants", () => {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
     const cardSet = new Set(cardNames);
+    const cardExports = parseCardMeta(JSON.parse(readFileSync(cardsMetaFile, "utf8")));
 
     const missingCards: string[] = [];
     for (const [subpath, target] of Object.entries(uiPkg.exports)) {
@@ -362,7 +365,6 @@ describe("Storybook catalog invariants", () => {
     const malformedCards: string[] = [];
     for (const card of cardNames) {
       const previewPath = path.join(cardsDir, card, "preview.html");
-      const readmePath = path.join(cardsDir, card, "README.md");
       if (!existsSync(previewPath)) {
         malformedCards.push(`${card}: missing preview.html`);
       } else {
@@ -371,8 +373,11 @@ describe("Storybook catalog invariants", () => {
           malformedCards.push(`${card}/preview.html: line 1 must be an @dsCard header`);
         }
       }
-      if (!existsSync(readmePath) || readFileSync(readmePath, "utf8").trim().length === 0) {
-        malformedCards.push(`${card}: missing or empty README.md`);
+      if ((cardExports[card] ?? []).length === 0) {
+        malformedCards.push(`${card}: no exports in content/cards.json`);
+      }
+      if (existsSync(path.join(cardsDir, card, "README.md"))) {
+        malformedCards.push(`${card}: README.md is generated from doc comments; delete the file`);
       }
     }
 

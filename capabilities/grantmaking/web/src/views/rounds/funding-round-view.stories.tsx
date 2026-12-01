@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ComponentProps } from "react";
-import { expect, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 
 import { encodeRoundOverview, decodeRoundView } from "@merit/grantmaking/api";
 import type { FundingRoundOverviewData } from "@merit/grantmaking/api";
@@ -124,6 +124,36 @@ export const OutdatedReviews: Story = {
     for (const status of canvas.getAllByText("1 of 2 reviewed")) {
       await expect(status).toBeVisible();
     }
+  },
+};
+
+export const EndRound: Story = {
+  args: {
+    closure: {
+      read: async () => ({
+        status: "ok",
+        summary: {
+          token: "preview",
+          endedAt: null,
+          funded: 2,
+          committed: { minorUnits: "5200000", currency: "EUR" },
+          declined: 1,
+          outstandingReviews: 2,
+          unresolved: [],
+        },
+      }),
+      end: async () => ({ status: "ok" }),
+      confirmConditions: async () => ({ status: "ok" }),
+      refresh: async () => {},
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "End round" }));
+    await waitFor(() =>
+      expect(
+        within(document.body).getByRole("button", { name: "End round permanently" }),
+      ).toBeVisible(),
+    );
   },
 };
 

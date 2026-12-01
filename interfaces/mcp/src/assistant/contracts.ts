@@ -72,10 +72,13 @@ export type AssistantCatalog = {
   ): Promise<AssistantReceipt & { preview?: AssistantPreview }>;
   execute(preview: AssistantPreview): Promise<AssistantReceipt & { retry?: AssistantPreview }>;
   /**
-   * What an approved slow action already saved under its run identity, found without running it
-   * again. Undefined when it saved nothing, or is not a slow action.
+   * Observe the exact review requested by this approval, optionally cancelling it first.
+   * Only an observed run state is a receipt. An inaccessible run leaves the outcome unknown.
    */
-  recover(approved: AssistantPreview): Promise<AssistantReceipt | undefined>;
+  reviewOutcome(
+    approved: AssistantPreview,
+    cancel?: boolean,
+  ): Promise<AssistantReceipt | undefined>;
 };
 
 export const receipt = (status: string): AssistantReceipt => ({

@@ -81,20 +81,34 @@ export const RecordingFailure: Story = {
     await waitFor(async () => expect(await canvas.findByRole("alert")).toBeVisible());
   },
 };
-/** A long recovery message under the title stays inside the page on a narrow screen. */
+/** The rejected title stays in place while a colleague’s revision loads. */
 export const RenameConflict: Story = {
   args: { state: "complete" },
   beforeEach: () => {
-    mocked(editApplication).mockResolvedValueOnce({ status: "conflict" });
+    const change = mocked(editApplication).getMockImplementation()!;
+    mocked(editApplication).mockImplementationOnce(async (input) => {
+      await change({
+        ...input,
+        data: {
+          ...input.data,
+          change: { action: "save_content", content: { title: "Neighbourhood Table" } },
+        },
+      });
+      return { status: "conflict" };
+    });
   },
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, canvasElement, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Neighbour Table" }));
     await userEvent.type(
       await canvas.findByRole("textbox", { name: /Rename application|Correct application title/ }),
       " again{Enter}",
     );
 
-    await expect(await canvas.findByRole("alert")).toBeVisible();
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(() =>
+      expect(body.getByRole("alertdialog", { name: /This application changed/ })).toBeVisible(),
+    );
+    await expect(canvas.getByRole("button", { name: "Save my changes over latest" })).toBeEnabled();
   },
 };
 export const ConfirmDiscardRevision: Story = {

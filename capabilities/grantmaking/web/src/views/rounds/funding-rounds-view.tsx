@@ -7,6 +7,7 @@ import { DataTable, type TableColumn } from "@merit/tables";
 import { PageHeader } from "@merit/ui/page-header";
 import { PersonIdentity } from "@merit/ui/person-identity";
 import { StatusIndicator } from "@merit/ui/status-indicator";
+import { Tabs } from "@merit/ui/tabs";
 import { Text } from "@merit/ui/text";
 import { CalendarDate } from "@merit/ui/timestamp";
 
@@ -38,17 +39,17 @@ const ResponsibleManagerCell = ({ round }: { round: RoundSummary }) => {
   );
 };
 
-export const FundingRoundsView = ({
-  rounds,
-  createAction,
-  renderRoundLink,
-  renderApplicationsLink,
-}: {
+type FundingRoundsProps = {
   rounds: readonly RoundSummary[];
   createAction?: ReactNode;
   renderRoundLink: (round: RoundSummary) => ReactNode;
   renderApplicationsLink: (round: RoundSummary, children: ReactNode) => ReactNode;
-}) => {
+};
+
+const useRoundColumns = ({
+  renderRoundLink,
+  renderApplicationsLink,
+}: Pick<FundingRoundsProps, "renderRoundLink" | "renderApplicationsLink">) => {
   const { t } = useTranslation("fundingRounds");
   const { money } = useFormat();
   const columns: TableColumn<RoundSummary>[] = [
@@ -66,7 +67,7 @@ export const FundingRoundsView = ({
       id: "status",
       header: t("round.status"),
       layout: { width: "14%" },
-      cell: (round) => round.decisionStatus,
+      cell: (round) => (round.endedAt ? t("rounds.ended") : round.decisionStatus),
     },
     {
       id: "manager",
@@ -106,16 +107,49 @@ export const FundingRoundsView = ({
     },
   ];
 
+  return columns;
+};
+
+export const FundingRoundsView = ({
+  rounds,
+  createAction,
+  renderRoundLink,
+  renderApplicationsLink,
+}: FundingRoundsProps) => {
+  const { t } = useTranslation(["fundingRounds", "common"]);
+  const columns = useRoundColumns({ renderRoundLink, renderApplicationsLink });
   return (
     <>
       <PageHeader title={t("workspace.rounds")} actions={createAction} />
-      <DataTable
-        data={rounds}
-        density="compact"
-        columns={columns}
-        getRowId={(round) => round.publicId}
-        label={t("workspace.rounds")}
-        emptyMessage={t("rounds.empty")}
+      <Tabs
+        label={t("round.status")}
+        scrollBackwardLabel={t("common:scrollTabsBackward")}
+        scrollForwardLabel={t("common:scrollTabsForward")}
+        defaultSelectedKey="inProgress"
+        items={(["inProgress", "ended"] as const).map((id) => {
+          const visible = rounds.filter((round) => Boolean(round.endedAt) === (id === "ended"));
+          return {
+            id,
+            label: t(`rounds.${id}`),
+            count: visible.length,
+            content: (
+              <DataTable
+                data={visible}
+                density="compact"
+                columns={columns}
+                getRowId={(round) => round.publicId}
+                label={t("workspace.rounds")}
+                emptyMessage={t(
+                  id === "ended"
+                    ? "rounds.emptyEnded"
+                    : rounds.length
+                      ? "rounds.emptyCurrent"
+                      : "rounds.empty",
+                )}
+              />
+            ),
+          };
+        })}
       />
     </>
   );

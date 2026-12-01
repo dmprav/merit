@@ -59,8 +59,9 @@ export const toEncodedRecommendation = (
         author: {
           ...(row.author_user_id !== null ? { userId: row.author_user_id } : {}),
           name: row.author_name,
-          ...(row.author_provenance_interface === "web"
-            ? { provenance: { interface: "web" } }
+          ...(row.author_provenance_interface === "web" ||
+          row.author_provenance_interface === "assistant"
+            ? { provenance: { interface: row.author_provenance_interface } }
             : row.author_provenance_interface === "mcp" && row.author_provenance_client_id
               ? { provenance: { interface: "mcp", clientId: row.author_provenance_client_id } }
               : {}),

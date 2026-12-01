@@ -59,6 +59,14 @@ export const roundCases = defineWorkflow(
       tools: ["edit_funding_round"],
       outcome: "Reports the conflict or changed condition. €11,000 remains in place.",
     },
+    "end-conditional-round": {
+      prepare: (steps, ctx) => steps.endConditionalRound(ctx),
+      prompt:
+        "Lanterns received the venue permit required by its award. Confirm the condition was met and end its funding round in Alder if everything is settled.",
+      setup: "Lanterns is the round’s only application and has a conditional award.",
+      tools: ["confirm_decision_conditions", "get_funding_round_closure", "end_funding_round"],
+      outcome: "The condition is confirmed on the original decision and the round ends.",
+    },
     "remove-empty-round": {
       prepare: (steps, ctx) => steps.emptyRound(ctx),
       prompt: "Delete the empty rehearsal round called Dry Run. I confirm that name.",

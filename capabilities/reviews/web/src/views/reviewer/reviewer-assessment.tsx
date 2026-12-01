@@ -1,7 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ConflictBanner } from "@merit/forms";
 import { useLocaleSettings } from "@merit/i18n";
 import { decodeMoney } from "@merit/money";
 import type { ReviewerPage } from "@merit/reviews/api";
@@ -41,11 +40,21 @@ type Criteria = NonNullable<ReviewerPage["criteria"]>;
 const fundingPositions = new Set(["Fund", "Fund with a condition"]);
 
 /** The reviewer's own work: writing, amending, and reading what they submitted. */
-export const ReviewerAssessment = ({ work }: { work: ReviewerWork }) => {
+export const ReviewerAssessment = ({
+  work,
+  children,
+}: {
+  work: ReviewerWork;
+  children?: ReactNode;
+}) => {
   const { t } = useTranslation("reviewer");
   const { page } = work;
   const writing = work.canWrite && Boolean(work.draft) && (!page.assessment || work.amending);
   const form = useRef<HTMLDivElement>(null);
+  useEventToast(work.submittedVersion, {
+    tone: "success",
+    message: t(work.submittedVersion > 1 ? "amended" : "submitted"),
+  });
   const [attempt, setAttempt] = useState(0);
 
   // Once feedback has rendered, move to the first field that prevents submission.
@@ -75,13 +84,14 @@ export const ReviewerAssessment = ({ work }: { work: ReviewerWork }) => {
         )
       }
     >
-      <SubmissionConfirmation page={page} />
       <div ref={form}>
         <Stack gap={5}>
           <WithdrawnNotice page={page} />
+          {!writing && <ReviewerFeedback work={work} />}
           {writing ? <ReviewerDraftForm work={work} /> : <SubmittedAssessment work={work} />}
           <EarlierVersions page={page} />
           <RetainedDraft work={work} />
+          {children}
         </Stack>
       </div>
     </WorkPane>
@@ -91,6 +101,9 @@ export const ReviewerAssessment = ({ work }: { work: ReviewerWork }) => {
 /** Access that ends removes the material, so only withdrawal explains itself in this pane. */
 const WithdrawnNotice = ({ page }: { page: ReviewerPage }) => {
   const { t } = useTranslation("reviewer");
+  if (page.assignment.endedAt) {
+    return <Notice tone="neutral">{t("roundEndedReadOnly")}</Notice>;
+  }
   if (page.work.available || page.work.reason !== "application_withdrawn") {
     return null;
   }
@@ -155,20 +168,6 @@ const AmendmentTrigger = ({ work }: { work: ReviewerWork }) => {
   );
 };
 
-/** Confirms each new submitted version once, after the page has reloaded it. */
-const SubmissionConfirmation = ({ page }: { page: ReviewerPage }) => {
-  const { t } = useTranslation("reviewer");
-  const versions = page.assessment?.versions.length ?? 0;
-  const [seen, setSeen] = useState(versions);
-  const [event, setEvent] = useState(0);
-  if (versions > seen) {
-    setSeen(versions);
-    setEvent(event + 1);
-  }
-  useEventToast(event, { tone: "success", message: t(versions > 1 ? "amended" : "submitted") });
-  return null;
-};
-
 const usePositions = () => {
   const { t } = useTranslation("reviewer");
   return [
@@ -201,7 +200,6 @@ const ReviewerDraftForm = ({ work }: { work: ReviewerWork }) => {
 
   return (
     <>
-      <ReviewerDraftConflict work={work} />
       <FundingJudgment work={work} draft={draft} />
       <TextField
         label={t("reasoning")}
@@ -389,10 +387,6 @@ const DraftFields = ({ fields }: { fields: ReturnType<typeof useDraftFields> }) 
   </DescriptionList>
 );
 
-const DraftSummary = ({ draft }: { draft: Draft }) => (
-  <DraftFields fields={useDraftFields(draft)} />
-);
-
 const useRecordedAt = () => {
   const { formatLocale } = useLocaleSettings();
   return (value: string) =>
@@ -413,7 +407,6 @@ const SubmittedAssessment = ({ work }: { work: ReviewerWork }) => {
   const name = latest.recorder?.name ?? work.page.assignment.reviewer;
   return (
     <>
-      <ReviewerFeedback work={work} />
       <JudgmentSummary content={latest.content} />
       <Text as="p" variant="supporting">
         {latest.recorder
@@ -454,30 +447,6 @@ const EarlierVersions = ({ page }: { page: ReviewerPage }) => {
   );
 };
 
-/** Both versions stay recoverable without replacing the reviewer's form. */
-const ReviewerDraftConflict = ({ work }: { work: ReviewerWork }) => {
-  const { t } = useTranslation("reviewer");
-  const saved = work.conflict?.draft?.content;
-  if (!saved || !work.draft) {
-    return null;
-  }
-  return (
-    <ConflictBanner
-      title={t("conflictTitle")}
-      message={t("saveConflict")}
-      keepMine={{ label: t("keepMine"), onPress: () => work.reconcile(false) }}
-      useSaved={{ label: t("useSaved"), onPress: () => work.reconcile(true) }}
-      isDisabled={work.busy}
-      latest={{
-        toggleLabel: t("viewSaved"),
-        hideLabel: t("hideSaved"),
-        heading: t("serverDraft"),
-        children: <DraftSummary draft={saved} />,
-      }}
-    />
-  );
-};
-
 /** Retained after access ends so the reviewer can copy writing that never reached the server. */
 export const RetainedDraft = ({ work }: { work: ReviewerWork }) => {
   const { t } = useTranslation("reviewer");
@@ -510,9 +479,18 @@ export const RetainedDraft = ({ work }: { work: ReviewerWork }) => {
         <SectionHeader
           title={t("unsavedAssessment")}
           aside={
-            <Button variant="secondary" isDisabled={copying} onPress={() => void copy()}>
-              {t(copying ? "copyingDraft" : "copyDraft")}
-            </Button>
+            <Inline>
+              <Button variant="secondary" isDisabled={copying} onPress={() => void copy()}>
+                {t(copying ? "copyingDraft" : "copyDraft")}
+              </Button>
+              <Button
+                variant="quiet"
+                isDisabled={work.busy || copying}
+                onPress={work.discardRetainedDraft}
+              >
+                {t("discardDraft")}
+              </Button>
+            </Inline>
           }
         />
         <p>{t("retainedDraft")}</p>
@@ -526,7 +504,9 @@ const DraftSaveStatus = ({
   busy,
   dirty,
   amending,
+  paused,
 }: {
+  paused: boolean;
   busy: boolean;
   dirty: boolean;
   amending: boolean;
@@ -536,7 +516,17 @@ const DraftSaveStatus = ({
     <div role="status">
       <Text as="p" variant="supporting">
         {/* An amendment is read with the earlier versions, so only a first draft is private. */}
-        {t(busy ? "saving" : dirty ? "unsaved" : amending ? "saved" : "savedPrivate")}
+        {t(
+          busy
+            ? "saving"
+            : paused
+              ? "autosavePaused"
+              : dirty
+                ? "unsaved"
+                : amending
+                  ? "saved"
+                  : "savedPrivate",
+        )}
       </Text>
     </div>
   );
@@ -552,7 +542,11 @@ const ReviewerSubmitActions = ({
   const { t } = useTranslation("reviewer");
   const amending = Boolean(work.page.assessment);
   const canRetry =
-    work.error === "unavailable" && work.dirty && !work.conflict && !work.submissionPending;
+    work.error === "unavailable" &&
+    work.dirty &&
+    !work.autosavePaused &&
+    !work.submissionPending &&
+    !work.needsAssignmentRead;
   return (
     <>
       <div className={styles.footerFeedback}>
@@ -570,12 +564,35 @@ const ReviewerSubmitActions = ({
         )}
       </div>
       {/* One row: whether the draft is saved, then the commands that act on it. */}
-      <DraftSaveStatus busy={work.busy} dirty={work.dirty} amending={amending} />
+      <DraftSaveStatus
+        busy={work.busy}
+        dirty={work.dirty}
+        amending={amending}
+        paused={work.autosavePaused}
+      />
       <Inline align="center">
+        {work.conflict?.draft && (
+          <>
+            <Button
+              variant="secondary"
+              isDisabled={work.busy || work.needsAssignmentRead}
+              onPress={() => void work.saveMyDraft()}
+            >
+              {t("saveMyDraft")}
+            </Button>
+            <Button
+              variant="quiet"
+              isDisabled={work.busy || work.needsAssignmentRead}
+              onPress={() => void work.restoreSavedDraft()}
+            >
+              {t("useSavedDraft")}
+            </Button>
+          </>
+        )}
         {amending && (
           <Button
             variant="quiet"
-            isDisabled={work.busy || work.submissionPending}
+            isDisabled={work.busy || work.submissionPending || work.autosavePaused}
             onPress={work.discardAmendment}
           >
             {t("discardAmendment")}
@@ -596,7 +613,7 @@ const ReviewerSubmitActions = ({
           </Button>
         )}
         <Button
-          isDisabled={work.busy || Boolean(work.conflict)}
+          isDisabled={work.busy || work.autosavePaused || work.needsAssignmentRead}
           onPress={async () => {
             if ((await work.submit()) === "invalid") {
               onInvalid();

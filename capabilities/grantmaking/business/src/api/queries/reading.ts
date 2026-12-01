@@ -19,12 +19,15 @@ export const applicationReadInput = z.strictObject({
   workspaceSlug: workspaceSlugSchema,
   applicationId: publicIdSchema,
 });
-export const roundListInput = z.strictObject({
+const workspacePageInput = z.strictObject({
   workspaceSlug: workspaceSlugSchema,
   after: publicIdSchema.optional(),
   limit: z.number().int().min(1).max(50).default(20),
 });
-export const applicationListInput = roundListInput.extend({ roundId: publicIdSchema });
+export const roundListInput = workspacePageInput.extend({
+  lifecycle: z.enum(["in_progress", "ended"]).optional(),
+});
+export const applicationListInput = workspacePageInput.extend({ roundId: publicIdSchema });
 const contentRange = {
   offset: z.number().int().min(0).max(2147483646).default(0),
   length: z.number().int().min(1).max(8000).default(8000),
@@ -83,6 +86,7 @@ export const applicationHistoryInput = applicationReadInput.extend({
 export const roundSummarySchema = z.object({
   roundId: publicIdSchema,
   title: z.string(),
+  endedAt: z.iso.datetime().nullable().optional(),
   preparationRevision: z.number().int().nonnegative(),
   criteriaVersion: criteriaVersionSchema,
   budget: moneyDataSchema.nullable(),
@@ -130,6 +134,7 @@ export const roundOverviewSchema = roundSummarySchema.extend({
 export const applicationContextSchema = applicationSummarySchema.extend({
   requestedDisplay: z.string().nullable(),
   criteriaVersion: criteriaVersionSchema,
+  roundEndedAt: z.iso.datetime().nullable().optional(),
   roundPreparationRevision: z.number().int().nonnegative(),
   lastIntakeRevision: z.number().int().nonnegative(),
   lastRecommendationRevision: z.number().int().nonnegative(),
@@ -162,7 +167,7 @@ export const readingErrorSchema = z.object({
   status: z.enum(["not_found", "forbidden", "conflict", "invalid_range", "invalid"]),
 });
 
-export const contactApplicationListInput = roundListInput.extend({ contactId: z.uuid() });
+export const contactApplicationListInput = workspacePageInput.extend({ contactId: z.uuid() });
 
 const reviewKind = z.enum(["assessment", "request"]);
 const reviewCursor: z.ZodType<string, string> = z.templateLiteral([reviewKind, ":", z.uuid()]);

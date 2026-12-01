@@ -152,7 +152,8 @@ export const buildLibrary = async (outDir: string, components: string[]) => {
   await writeFile(bundlePath, `/* @ds-bundle: ${JSON.stringify(header)} */\n${bundle}`);
 };
 
-const exportedFiles = async () => [
+/** The entry-point files of @merit/ui, @merit/forms and @merit/tables, whose exports the library bundles. */
+export const exportedFiles = async () => [
   ...(await uiEntries()).map(({ file }) => path.join(uiPackage, file)),
   path.join(REPO_ROOT, "foundation/forms/src/index.ts"),
   path.join(REPO_ROOT, "foundation/tables/src/index.ts"),

@@ -118,8 +118,8 @@ change, such as a fix in `app/.env.local`, and preview prints that it stopped. P
 force the worker to exit. Run the worker alone with `vp run @merit/app#worker`.
 
 Every worker started this way polls the `merit` task queue by default, and `merit-assistant-turns`
-for Merit AI turn activities, on the one Compose server. The turn queue limits the process to four
-concurrent turns, so model calls never take the slots that email delivery needs. A dev worker from another worktree can pick up your work, running its code against its
+for Merit AI turn and review execution activities, on the one Compose server. The queue runs up to
+four of those activities per worker process, reserving separate slots for email delivery. A dev worker from another worktree can pick up your work, running its code against its
 checkout. Stop other worktrees' workers while you work on workflows. A run that must not share work
 with a developer's worker, such as the workspace browser tests, sets `MERIT_TASK_QUEUE`,
 `MERIT_TURN_TASK_QUEUE`, and `MERIT_RECONCILE_SCHEDULE_ID` for both its web server and worker, and
@@ -140,12 +140,13 @@ Temporal UI; pausing it pauses recovery only. A new kind of work joins reconcili
 
 Both processes read `app/.env.local`. The defaults need no configuration:
 
-| Setting                | Local default             | Purpose                                                   |
-| ---------------------- | ------------------------- | --------------------------------------------------------- |
-| `TEMPORAL_ADDRESS`     | `127.0.0.1:7233`          | Temporal frontend (`host:port`).                          |
-| `TEMPORAL_NAMESPACE`   | `default`                 | Namespace for workflows and task queues.                  |
-| `TEMPORAL_API_KEY`     | Unset                     | Hosted-service credential. Sent only over TLS.            |
-| `TEMPORAL_PAYLOAD_KEY` | Published development key | Base64 AES-256 key for every payload; not secret locally. |
+| Setting                | Local default             | Purpose                                                                                        |
+| ---------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `TEMPORAL_ADDRESS`     | `127.0.0.1:7233`          | Temporal frontend (`host:port`).                                                               |
+| `TEMPORAL_NAMESPACE`   | `default`                 | Namespace for workflows and task queues.                                                       |
+| `TEMPORAL_API_KEY`     | Unset                     | Hosted-service credential. Sent only over TLS.                                                 |
+| `TEMPORAL_PAYLOAD_KEY` | Published development key | Base64 AES-256 keyring for every payload. A bare key is id `1`. Not secret locally.            |
+| `INVITATION_TOKEN_KEY` | Published development key | Base64 AES-256 keyring for invitation handoffs. A different published key. Not secret locally. |
 
 The Temporal UI shows ciphertext for payloads because the worker and client encrypt them.
 A non-loopback address uses TLS. See the [workflows package](../../foundation/workflows/README.md)
@@ -364,27 +365,28 @@ vp run @merit/db#db:migrate
 ```
 
 Every schema change has a reviewed, committed migration so each environment can
-reproduce the same database structure. Before the first deployment, migrations
-may be consolidated into a fresh baseline; existing local databases then need
+reproduce the same database structure. Until the first deployment, fold schema
+changes into the existing baseline and its Drizzle snapshot. Local databases
+initialized with an earlier revision of the baseline need
 [recreation](#local-database-recovery). When regenerating the baseline, carry forward
 the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
 triggers. Keep the search extensions and indexes, workspace row-security policies
 and helpers, the organization-kind trigger that limits provisioning and demo
 bootstrap to their own kind, the reviewer delivery, retry, and pending-message
-functions, the invitation outbox functions and cleanup trigger, and the assistant
-conversation functions and access triggers, all with their restricted privileges.
+functions, the invitation outbox functions and cleanup trigger, the assistant
+conversation functions and access triggers, the AI review run discovery functions
+and cancellation triggers, and the provider-attempt settlement function and policy
+with their restricted privileges.
 Once deployed, keep applied migrations unchanged and add a migration for each change.
 `vp run @merit/db#db:check` checks migration metadata.
 
 ## Local database recovery
 
-The current pre-deployment baseline,
-[`0000_baseline.sql`](../../foundation/db/database/migrations/0000_baseline.sql),
-creates the complete schema in one migration. Recreate all databases initialized
-before this baseline, including those migrated from the earlier `0000_initial.sql`.
-The baseline has no upgrade or backfill path for prototype data; rerunning
-migrations or the seed preserves existing work and does not upgrade it.
+[`0000_baseline.sql`](../../foundation/db/database/migrations/0000_baseline.sql)
+creates the complete schema in one migration. Drizzle records it as applied on
+first use. Recreate disposable databases initialized with an earlier revision
+of the baseline or with the prototype `0000_initial.sql`.
 
 To replace the disposable local Compose database, stop the development server and run:
 
@@ -510,7 +512,8 @@ so work left out of a pull request becomes an issue, not a line in its
 description. Once the pull request is open, file each piece of follow-up work
 through [`proposal.ts`](../../tooling/agents/proposal.ts), following the
 [scout's evidence rules](../../.agents/tasks/scout.md#evidence-rules), with
-`"parent": { "type": "pr", "number": <pr> }` in place of `run`. Depth follows
+`"parent": { "type": "pr", "number": <pr> }` in place of `run`, and with `impact`
+and `impactClass` (drop a `minor` follow-up). Depth follows
 the issue the pull request closes. Run it with `--dry-run` first to check the
 rendered issue; only a real run checks for duplicates. A `duplicate` result
 names the open or rejected issue that already covers the work, which is never
@@ -600,7 +603,7 @@ The following settings are enabled in **Settings → Advanced Security**:
 
 - **Private vulnerability reporting** for the public repository.
 - **Dependency graph** and **Dependabot alerts**.
-- **Dependabot security updates**, which propose fixes through pull requests.
+- **Dependabot security updates** for ecosystems outside the root npm workspace.
 - **Secret scanning** and repository **push protection**.
 - **CodeQL default setup** with the default query suite. Setup is configured,
   and scans begin when supported source code reaches the default branch.
@@ -619,16 +622,37 @@ Committing documentation does not enable them.
 [Renovate configuration](../../renovate.json) allows new update branches on
 weekdays from midnight to 06:00 in Europe/Berlin, with at most five ordinary
 update PRs open. Lockfile maintenance runs in the Monday window. These windows
-allow work when Renovate runs; they do not trigger a run. Vulnerability fixes
-bypass the ordinary schedule and receive the `security` label.
+allow work when Renovate runs; they do not trigger a run.
 
 Updates require manual merging, and major upgrades require approval in the
 Dependency Dashboard before Renovate opens a PR. The Playwright ceiling preserves
 the [Firefox workaround](verification.md#browser-compatibility); remove it only
 after verifying a stable upstream fix. The npm release-age preset delays ordinary
 updates for three days, but does not enforce that age for dependencies selected
-during lockfile maintenance. OSV alerts supplement the existing dependency audit;
-they cover direct npm dependencies and remain experimental.
+during lockfile maintenance.
+
+The [pnpm security workflow](../../.github/workflows/pnpm-security.yml) audits
+`main` daily at 05:23 UTC and on manual dispatch. A clean audit ends the run.
+For advisories, it runs `pnpm audit --fix=update` with lifecycle scripts disabled,
+checks the frozen install, and audits again. When a Vite+ advisory identifies
+a stable minimum patched release, it aligns the workspace toolchain with that
+release's published manifest. Review any release-age exceptions in the diff.
+
+The workflow maintains one `chore/pnpm-security` PR with its verification record.
+Partial fixes stay in draft with the outstanding findings. A run with advisories
+and no dependency changes reports the blocker in its summary. Select **Approve
+workflows to run** if GitHub requests it, then review and merge through the normal
+checks. [Dependabot alerts](#security-reports-and-alerts) remain enabled;
+the [npm update configuration](../../.github/dependabot.yml) delegates npm PRs
+to this workflow and Renovate.
+
+Renovate groups ordinary Vite+ and core alias updates. For a toolchain PR, read
+`dependencies.vite` and `dependencies.vitest` from
+`pnpm view vite-plus@<target-version> dependencies --json`. Set the workspace
+`vite` alias to the declared alias and align `vitest`, `@vitest/browser-playwright`,
+and `@vitest/coverage-v8` with that bundled Vitest version in the same PR.
+Standalone Vitest updates wait in the Dependency Dashboard for a compatible
+runner. Refresh the lockfile and verify the build and coverage tests.
 
 When a pull request changes `renovate.json`, or on manual Verify runs, the `renovate`
 job validates the repository configuration with Renovate's strict validator using
@@ -644,12 +668,15 @@ The [Verify workflow](../../.github/workflows/verify.yml) runs on pull requests
 targeting any branch, pushes to `main`, and manual dispatch. On a pull request it
 starts with the `verification-record` job described below; every other job waits for it
 to pass, so a push without a complete record fails in seconds without taking runners.
+On pushes to `main` and manual runs the job passes without checking, since there is no
+record; it must not be skipped, or GitHub skips every check that depends on it.
 Then a `changes` job ([`ci-changes.ts`](../../tooling/verification/ci-changes.ts))
 diffs against the PR base commit to choose the checks:
 
 - Documentation-only pull requests (including package `README.md` files and
-  verification records) route through `docs-verify` (`check:docs`, `test:docs`,
-  formatting, `check:secrets`, and `test:ci`).
+  verification records) route through `docs-verify` (`check:docs`, the
+  [mechanism reference check](architecture-checks.md), `test:docs`, formatting,
+  `check:secrets`, and `test:ci`).
 - `renovate.json`-only pull requests, with or without a verification record, route
   through `renovate` and `docs-verify`.
 - Pull requests touching root/workflow configuration, pushes to `main`, and manual

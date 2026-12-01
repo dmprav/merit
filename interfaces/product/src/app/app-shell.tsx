@@ -100,11 +100,13 @@ const Shell = ({ current, children }: { current: ShellContext; children: ReactNo
   // Search covers grant work, so it follows the same access as the Applications overview.
   const searchSlug = workspace.canWorkOnGrants ? workspace.slug : undefined;
   const search = useSearchBox(searchSlug !== undefined);
+  const pathname = useLocation({ select: (location) => location.pathname });
 
   return (
     <>
       <ApplicationShell
         contextLabel={name}
+        locationKey={pathname}
         openNavigationLabel={t("openNavigation")}
         closeNavigationLabel={t("closeNavigation")}
         utility={workspace?.kind === "demo" ? <DemoTools workspace={workspace} /> : undefined}

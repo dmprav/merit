@@ -22,6 +22,7 @@
     "eslint-plugin-boundaries": "catalog:",
     "eslint-plugin-playwright": "catalog:",
     "fallow": "catalog:",
+    "github-slugger": "catalog:",
     "oxc-transform-react": "catalog:",
     "remark": "catalog:",
     "remark-cli": "catalog:",

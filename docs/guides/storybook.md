@@ -75,7 +75,9 @@ Leave interactive examples in a state people can inspect and try. If an
 interaction closes or removes the demonstrated UI, restore the example or cover
 that behavior in a component test.
 
-Keep synthetic navigation and test controls outside the product frame. Mark
+Keep synthetic navigation and test controls outside the product frame, in the
+`StoryControlsFrame` from `@merit/ui/application-shell`, which names that
+region Story controls and heads it with the control's purpose above the product. Mark
 fixtures that exercise unusual data. Match the real placement of an editor, or
 show a bounded standalone form when its surrounding screen adds little.
 
@@ -124,6 +126,9 @@ callbacks observable when the interaction depends on them.
 The [design-system export](../../tooling/storybook/design-system/README.md) packages
 the same shared catalog for designers and agents who work outside the repository:
 tokens from `tokens.css`, the built library and a card for each component and pattern.
-When a change adds a token, a shared export, or changes what a component shows, update
-its classification or card there, verify the catalog with `vp run test:design-system`, and rebuild with
+Each card's `README.md` is generated from the doc comments, props and CSS of the exports
+listed for it in `content/cards.json`, so write the usage rules a card needs in the
+component's doc comment. MDX pages keep the guidance for choosing between treatments. When a change adds a token, a shared export, or changes
+what a component shows, update its classification, card entry or doc comment, verify the
+catalog with `vp run test:design-system`, and rebuild with
 `vp run @merit/storybook#build:design-system`.

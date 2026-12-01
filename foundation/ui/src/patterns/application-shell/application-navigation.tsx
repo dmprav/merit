@@ -13,7 +13,13 @@ type NavigationReorder = {
 
 const NavigationReorderContext = createContext<NavigationReorder | null>(null);
 
-/** Pointer reordering stays inside this list. Supply a menu action for keyboard and touch. */
+/**
+ * Pointer reordering stays inside this list. Supply a menu action for keyboard and touch, such as
+ * an ActionMenu with activation="contextMenu" on a real link. Wrap reorderable rows directly in the
+ * list and handle `onMove(id, target, position)`, using each row's stable `reorderKey`. Use
+ * appearance="popup" within a PopoverDialog for a full collection. The feature owns saved order,
+ * hidden items, failure recovery, and focus when a successful action removes the focused item.
+ */
 export const ApplicationNavigationList = ({
   onMove,
   appearance = "sidebar",

@@ -86,9 +86,10 @@ it.each([
   "explains the $status rejection of $operation without announcing success (stale: $stale)",
   async ({ operation, status, stale }) => {
     const rejected = vi.fn().mockResolvedValue({ status });
-    const { result, committed } = showTeam(
-      teamData(operation === "remove" ? { removeMember: rejected } : { resend: rejected }),
+    const data = teamData(
+      operation === "remove" ? { removeMember: rejected } : { resend: rejected },
     );
+    const { result, committed } = showTeam(data);
 
     let problem: string | null = null;
     await act(async () => {
@@ -99,8 +100,10 @@ it.each([
     });
 
     expect(problem).toBe(en.errors[status]);
+    expect(data.refresh).toHaveBeenCalledTimes(stale ? 1 : 0);
     expect(result.current.error).toBe(status);
-    expect(result.current.stale).toBe(stale);
+    expect(result.current.stale).toBe(false);
+    expect(rejected).toHaveBeenCalledOnce();
     expect(result.current.refreshError).toBeNull();
     expect(committed).not.toHaveBeenCalled();
   },

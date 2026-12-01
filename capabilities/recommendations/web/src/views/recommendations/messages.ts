@@ -17,7 +17,7 @@ export const recommendationSaveError = (
   }
   switch (failure.status) {
     case "conflict":
-      return t("editor.conflict");
+      return null;
     case "invalid":
       return recommendationError(t, failure.error);
     case "not_found":
@@ -46,6 +46,8 @@ export const recommendationError = (
       return t("intake.fundingNotReady");
     case "application_not_found":
       return t("validation.applicationNotFound");
+    case "round_ended":
+      return t("validation.roundEnded");
     case "application_withdrawn":
       return t("validation.applicationWithdrawn");
     case "allocation_total_too_large":

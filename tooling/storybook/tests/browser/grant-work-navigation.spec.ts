@@ -149,38 +149,34 @@ test(
   },
 );
 
-for (const choice of ["Keep my changes", "Discard & load latest"]) {
+for (const choice of ["Save my changes over latest", "Close"]) {
   test(
-    `intake conflict recovery restores editing focus after "${choice}"`,
+    `intake keeps the local edit until the user chooses "${choice}"`,
     { tag: "@cross-browser" },
     async ({ page }) => {
       await page.goto(
         "/iframe.html?id=features-applications-intake-form--concurrent-changes&viewMode=story",
       );
       await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
-      const dialog = page.getByRole("form", { name: "Edit application details", exact: true });
-      await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
-      await expect(dialog.getByRole("textbox", { name: "Applicant", exact: true })).toHaveValue(
+      const form = page.getByRole("form", { name: "Edit application details", exact: true });
+      await expect(form.getByRole("textbox", { name: "Applicant", exact: true })).toHaveValue(
         "Neighbourhood Kitchen — local edit",
       );
-      // Each field that differs shows its saved value beneath it.
-      await expect(dialog.getByText(/^Now saved as Neighbourhood Kitchen$/)).toBeVisible();
-      const recover = dialog.getByRole("button", { name: choice, exact: true });
-      await recover.focus();
-      await recover.press("Enter");
-
-      const applicant = dialog.getByRole("textbox", { name: "Applicant", exact: true });
-      await expect(applicant).toBeFocused();
-      await expect(applicant).toHaveValue(
-        choice === "Keep my changes"
-          ? "Neighbourhood Kitchen — local edit"
-          : "Neighbourhood Kitchen",
-      );
-      await expect(
-        dialog.getByRole("textbox", { name: "Requested amount", exact: true }),
-      ).toHaveValue("28000.00");
-      await expect(dialog.getByText("Now saved as", { exact: true })).toHaveCount(0);
-      await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+      const edit = page
+        .getByRole("region", { name: "Story controls" })
+        .getByRole("button", { name: "Reopen editor", exact: true });
+      await expect(edit).toBeDisabled();
+      const action = form.getByRole("button", { name: choice, exact: true });
+      await action.focus();
+      await action.press("Enter");
+      await expect(form).toHaveCount(0);
+      await expect(edit).toBeEnabled();
+      if (choice === "Close") {
+        await edit.click();
+        await expect(form.getByRole("textbox", { name: "Applicant", exact: true })).toHaveValue(
+          "Neighbourhood Kitchen — local edit",
+        );
+      }
       await checkPage(page);
     },
   );

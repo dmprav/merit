@@ -7,6 +7,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vite-plus/test";
 
 import type { Workspace } from "@merit/organizations/api";
@@ -232,3 +233,46 @@ it.each([[grantWorkspace], [grantWorkspace, teamWorkspace]])(
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
   },
 );
+
+const workspaceLinks = () =>
+  screen
+    .queryAllByRole("link")
+    .filter((link) => link.getAttribute("href")?.startsWith("/app/"))
+    .map((link) => [link.textContent, link.getAttribute("href")]);
+
+it.each([
+  { label: "no workspace", workspaces: [], navigation: [] },
+  {
+    label: "one grant workspace as a rounds link",
+    workspaces: [grantWorkspace],
+    navigation: [["Alder Foundation", "/app/alder/rounds"]],
+  },
+  {
+    label: "one team workspace as a members link",
+    workspaces: [teamWorkspace],
+    navigation: [["Birch Trust", "/app/birch/settings/members"]],
+  },
+])(
+  "offers operators $label in navigation without a switcher",
+  async ({ workspaces, navigation }) => {
+    await renderPage("/admin/organizations", "ok", "ok", true, workspaces);
+
+    expect(workspaceLinks()).toEqual(navigation);
+    expect(
+      screen.queryByRole("button", { name: "Administration: Switch workspace" }),
+    ).not.toBeInTheDocument();
+  },
+);
+
+it("offers operators several workspaces only as switcher options", async () => {
+  await renderPage("/admin/organizations", "ok", "ok", true, [grantWorkspace, teamWorkspace]);
+  const user = userEvent.setup();
+
+  expect(workspaceLinks()).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Administration: Switch workspace" }));
+  await screen.findByRole("link", { name: "Alder Foundation" });
+  expect(workspaceLinks()).toEqual([
+    ["Alder Foundation", "/app/alder/rounds"],
+    ["Birch Trust", "/app/birch/settings/members"],
+  ]);
+});

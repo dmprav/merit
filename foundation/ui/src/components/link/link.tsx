@@ -39,9 +39,15 @@ type LinkProps = Pick<
 };
 
 /**
- * Use Link for destinations: native anchors directly, and router links through the router's
- * adapter, such as TanStack Router's createLink. Links share Button's hover, press, and focus
- * treatments. Keep labels specific to their destination and announce when a link opens a new tab.
+ * A destination: a native anchor, or a router link through the router's adapter, such as TanStack
+ * Router's createLink. Use Link for destinations and Button for commands; links share Button's
+ * hover, press, and focus treatments. Supply `href` and `children`. Router adapters supply
+ * navigation and preloading through onClick, onFocus, onMouseEnter, and onTouchStart. Keep labels
+ * specific to their destination ("View supporting evidence", not "Click here"). When a link opens a
+ * new tab (target="_blank", rel="noopener noreferrer"), announce it, for example with
+ * aria-label="Applicant website (opens in a new tab)". Use aria-current to mark the current page in
+ * a set of links. A standalone link may have a leading or trailing Icon; a row link's list
+ * separates its rows.
  */
 export const Link = ({
   variant = "inline",

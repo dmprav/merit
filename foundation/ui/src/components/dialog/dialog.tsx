@@ -17,10 +17,27 @@ import { RetainedDialogContent } from "./modal-frame";
 export { DialogContent, DialogSection } from "./dialog-content";
 export { FrameFooter } from "./frame";
 
-/** A centered dialog for a bounded task: a short form, a decision, or reference reading. */
+/**
+ * The frames for a focused task or reference material that should preserve the surrounding work;
+ * choose the frame by what the person needs to do. ModalDialog is a centered dialog for a bounded
+ * task, such as reading short information or a submitted record; forms use FormDialog and
+ * consequential actions use ConfirmationDialog. Frames have no visual options; a new task gets a
+ * new frame, not an option on an existing one. Supply `title`. ModalDialog and SidePanel take a
+ * `trigger` or controlled isOpen and onOpenChange; omit `trigger` for a dialog the feature opens
+ * itself, and focus returns to where it was. For work within a fixed parent, add `context` and a
+ * localized `contextLabel`, such as "Round: Community grants". Inside ModalDialog and SidePanel,
+ * put the body in DialogContent. The close control is labelled "Close dialog". Backdrop presses
+ * never dismiss a modal dialog or side panel; isDismissDisabled guards close, Escape and outside
+ * dismissal together while an operation must stay visible. Modal surfaces use the dialog shadow and
+ * the panel radius. Focus is contained and returns to the trigger.
+ */
 export const ModalDialog = (props: FramedDialogProps) => <FramedDialog {...props} frame="center" />;
 
-/** Records related to a row, in a full-height panel at the end edge. */
+/**
+ * Records related to a row, in a full-height panel at the end edge, full screen up to 600px wide.
+ * Keep related records as native links. It takes the same `title`, `trigger` or controlled isOpen
+ * and onOpenChange, `context` and DialogContent body as ModalDialog.
+ */
 export const SidePanel = (props: FramedDialogProps) => <FramedDialog {...props} frame="end" />;
 
 const compactQuery = "(max-width: 600px)";
@@ -127,7 +144,10 @@ const FloatingDialog = ({
 
 /**
  * Reference material beside a value: a persistent heading and close control above a
- * keyboard-scrollable body, with optional utilities in a tinted footer.
+ * keyboard-scrollable body, with optional utilities in a tinted footer. Pass content directly,
+ * since it supplies its own body. It always needs a `trigger` to anchor to, and can add controlled
+ * isOpen and onOpenChange. It uses the shared popover surface, 6px from the trigger, fading in and
+ * out.
  */
 export const PopoverDialog = (
   props: FloatingDialogProps & {
@@ -138,9 +158,12 @@ export const PopoverDialog = (
 ) => <FloatingDialog {...props} appearance="reference" />;
 
 /**
- * A picker or small filter panel. The title names the dialog without a decorative header, and
- * there is no visible close control: it dismisses with Escape or a press outside, and React Aria
- * adds a hidden dismiss button for screen readers.
+ * A picker or small filter panel. The title names the dialog without a decorative header, and there
+ * is no visible close control: it dismisses with Escape or a press outside, and React Aria adds a
+ * hidden dismiss button for screen readers. Its `title` is required and always needs a `trigger` to
+ * anchor to; it can add controlled isOpen and onOpenChange. A picker holding a ChoiceList has no
+ * padding of its own, so the list is its one scroll container and its scrollbar sits at the picker
+ * edge. It uses the shared popover surface, 6px from the trigger, fading in and out.
  */
 export const PickerPopover = (
   props: FloatingDialogProps & {

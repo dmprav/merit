@@ -1,4 +1,4 @@
-import { useRef, useState, type Ref } from "react";
+import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
@@ -38,6 +38,7 @@ import type { en } from "./messages.en.ts";
 import styles from "./reviewer.module.css";
 
 type ManagerReviewersProps = {
+  readOnly?: boolean;
   reviews: ReviewState;
   work: ManagerWork;
 };
@@ -53,10 +54,12 @@ type ManagerError =
   | "managerEmailRequired"
   | "stale"
   | "applicationWithdrawn"
+  | "roundEnded"
   | "unavailable"
   | null;
 
 const invalidErrors: Partial<Record<ReviewerProblem, ManagerError>> = {
+  round_ended: "roundEnded",
   application_withdrawn: "applicationWithdrawn",
   workspace_membership_required: "reviewerMembershipRequired",
   contact_unavailable: "contactUnavailable",
@@ -82,34 +85,39 @@ const managerError = (failure: ManagerWork["failure"]): ManagerError => {
   return failure.status === "conflict" ? "stale" : "unavailable";
 };
 
+const canRevoke = (assignment: ReviewerSummary) =>
+  !assignment.endedAt && !["cancelled", "declined"].includes(assignment.status);
+
+const canClearConflict = (assignment: ReviewerSummary | undefined) =>
+  assignment?.status === "conflict" && !assignment.endedAt;
+
 /**
  * Keeps the dialog's subject while it closes, so its title and text do not empty mid-exit.
  * `key` changes on every opening; keying the dialog with it starts each one with fresh input.
  */
-const useDialogTarget = <T,>() => {
+const useDialogTarget = <T,>(isEligible?: (target: T) => boolean) => {
   const [state, setState] = useState<{ target: T | null; isOpen: boolean; key: number }>({
     target: null,
     isOpen: false,
     key: 0,
   });
+  const isOpen = state.isOpen && !!state.target && (isEligible?.(state.target) ?? true);
+  useLayoutEffect(() => {
+    if (state.isOpen && !isOpen) {
+      setState((current) => ({ ...current, isOpen: false }));
+    }
+  }, [state.isOpen, isOpen]);
+
   return {
     ...state,
+    isOpen,
     open: (target: T) => setState((current) => ({ target, isOpen: true, key: current.key + 1 })),
     close: () => setState((current) => ({ ...current, isOpen: false })),
   };
 };
 
-export const ManagerReviewers = ({ reviews, work }: ManagerReviewersProps) => {
+const useManagerFeedback = (work: ManagerWork, errorKey: ManagerError, dialogOpen: boolean) => {
   const { t } = useTranslation("reviewer");
-  const inviting = useDialogTarget<ReviewRequest>();
-  const revoking = useDialogTarget<ReviewerSummary>();
-  const clearing = useDialogTarget<ReviewerSummary>();
-  const errorKey = managerError(work.failure);
-  const uninvited = reviews.requests.filter(
-    (request) =>
-      request.status === "outstanding" &&
-      !work.assignments.some((assignment) => assignment.requestId === request.id),
-  );
   useToastWhile(
     work.refreshError && {
       tone: "warning",
@@ -121,7 +129,7 @@ export const ManagerReviewers = ({ reviews, work }: ManagerReviewersProps) => {
   );
   // A failed action shows in its dialog while that dialog is open.
   useToastWhile(
-    errorKey && !inviting.isOpen && !clearing.isOpen && !revoking.isOpen
+    errorKey && !dialogOpen
       ? {
           tone: "danger",
           message: t(errorKey),
@@ -129,11 +137,35 @@ export const ManagerReviewers = ({ reviews, work }: ManagerReviewersProps) => {
         }
       : null,
   );
+};
+
+export const ManagerReviewers = ({
+  reviews,
+  work,
+  readOnly: readOnlyView = false,
+}: ManagerReviewersProps) => {
+  const { t } = useTranslation("reviewer");
+  const errorKey = managerError(work.failure);
+  const readOnly = readOnlyView || errorKey === "roundEnded";
+  const inviting = useDialogTarget<ReviewRequest>();
+  const revoking = useDialogTarget<ReviewerSummary>(
+    (target) =>
+      !readOnly &&
+      work.assignments.some((assignment) => assignment.id === target.id && canRevoke(assignment)),
+  );
+  const clearing = useDialogTarget<ReviewerSummary>();
+  const uninvited = reviews.requests.filter(
+    (request) =>
+      request.status === "outstanding" &&
+      !work.assignments.some((assignment) => assignment.requestId === request.id),
+  );
+  useManagerFeedback(work, errorKey, inviting.isOpen || clearing.isOpen || revoking.isOpen);
 
   return (
     <Stack as="section" gap={3} aria-label={t("reviewerAccess")}>
       {work.loaded && !reviews.requests.length && <p>{t("noAssignments")}</p>}
-      {work.loaded &&
+      {!readOnly &&
+        work.loaded &&
         uninvited.map((request) => (
           <UninvitedRequest
             key={request.id}
@@ -148,6 +180,7 @@ export const ManagerReviewers = ({ reviews, work }: ManagerReviewersProps) => {
             <ReviewerAssignment
               key={assignment.id}
               assignment={assignment}
+              readOnly={readOnly || Boolean(assignment.endedAt)}
               historySource={work.historySource?.(assignment)}
               work={work}
               onClear={() => clearing.open(assignment)}
@@ -160,7 +193,11 @@ export const ManagerReviewers = ({ reviews, work }: ManagerReviewersProps) => {
         key={`invite-${inviting.key}`}
         work={work}
         errorKey={errorKey}
-        request={inviting.target}
+        request={
+          readOnly
+            ? null
+            : (uninvited.find((request) => request.id === inviting.target?.id) ?? null)
+        }
         isOpen={inviting.isOpen}
         onClose={inviting.close}
       />
@@ -168,31 +205,60 @@ export const ManagerReviewers = ({ reviews, work }: ManagerReviewersProps) => {
         key={`clear-${clearing.key}`}
         work={work}
         errorKey={errorKey}
-        assignment={clearing.target}
+        assignment={work.latestAfterConflict(clearing.target)}
+        canClear={
+          !readOnly &&
+          canClearConflict(work.assignments.find((item) => item.id === clearing.target?.id))
+        }
         isOpen={clearing.isOpen}
         onClose={clearing.close}
       />
-      <ConfirmationDialog
-        title={t("revokeTitle", { name: revoking.target?.reviewer ?? "" })}
-        description={t("revokeHelp")}
-        cancelLabel={t("cancel")}
-        confirmLabel={t("revoke")}
-        intent="destructive"
+      <RevokeAssignmentDialog
+        assignment={work.latestAfterConflict(revoking.target)}
         isOpen={revoking.isOpen}
-        onOpenChange={(open) => {
-          if (!open) {
-            revoking.close();
-          }
-        }}
-        isPending={work.pending}
-        error={errorKey ? t(errorKey) : null}
-        onConfirm={async () => {
-          if (revoking.target && (await work.manage(revoking.target, "cancel"))) {
-            revoking.close();
-          }
-        }}
+        onClose={revoking.close}
+        errorKey={errorKey}
+        work={work}
       />
     </Stack>
+  );
+};
+
+const RevokeAssignmentDialog = ({
+  assignment,
+  isOpen,
+  onClose,
+  errorKey,
+  work,
+}: {
+  assignment: ReviewerSummary | null;
+  isOpen: boolean;
+  onClose: () => void;
+  errorKey: ManagerError;
+  work: ManagerWork;
+}) => {
+  const { t } = useTranslation("reviewer");
+  return (
+    <ConfirmationDialog
+      title={t("revokeTitle", { name: assignment?.reviewer ?? "" })}
+      description={t("revokeHelp")}
+      cancelLabel={t("cancel")}
+      confirmLabel={t("revoke")}
+      intent="destructive"
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      isPending={work.pending}
+      error={errorKey ? t(errorKey) : null}
+      onConfirm={async () => {
+        if (assignment && canRevoke(assignment) && (await work.manage(assignment, "cancel"))) {
+          onClose();
+        }
+      }}
+    />
   );
 };
 
@@ -255,6 +321,7 @@ const assignmentState = (assignment: ReviewerSummary): AssignmentState => {
 };
 
 type AssignmentProps = {
+  readOnly: boolean;
   historySource?: PageSource<ReviewerEvent>;
   assignment: ManagerWork["assignments"][number];
   work: ManagerWork;
@@ -267,6 +334,7 @@ const ReviewerAssignment = ({
   work,
   onClear,
   onRevoke,
+  readOnly,
   historySource,
 }: AssignmentProps) => {
   const { t } = useTranslation("reviewer");
@@ -301,6 +369,7 @@ const ReviewerAssignment = ({
             <PersonIdentity name={assignment.reviewer} description={assignment.email} />
             <AssignmentActions
               assignment={assignment}
+              readOnly={readOnly}
               work={work}
               triggerRef={historyTrigger}
               onClear={onClear}
@@ -322,13 +391,15 @@ const ReviewerAssignment = ({
               appearance="inline"
               tone="warning"
               actions={
-                <Button
-                  variant="quiet"
-                  isDisabled={work.pending}
-                  onPress={() => void work.manage(assignment, "retry_notification")}
-                >
-                  {t("retryNotification")}
-                </Button>
+                !readOnly && (
+                  <Button
+                    variant="quiet"
+                    isDisabled={work.pending}
+                    onPress={() => void work.manage(assignment, "retry_notification")}
+                  >
+                    {t("retryNotification")}
+                  </Button>
+                )
               }
             >
               {t("notificationFailed")}
@@ -417,24 +488,23 @@ const AssignmentActions = ({
   onClear,
   onRevoke,
   onHistory,
+  readOnly,
   triggerRef,
 }: AssignmentProps & { onHistory: () => void; triggerRef: Ref<HTMLButtonElement> }) => {
   const { t } = useTranslation("reviewer");
   const items = [
-    ...(assignment.status === "invited" ? [{ id: "resend", label: t("resend") }] : []),
-    ...(!["cancelled", "declined"].includes(assignment.status)
-      ? [{ id: "revoke", label: t("revoke") }]
-      : []),
+    ...(!readOnly && assignment.status === "invited" ? [{ id: "resend", label: t("resend") }] : []),
+    ...(!readOnly && canRevoke(assignment) ? [{ id: "revoke", label: t("revoke") }] : []),
     { id: "history", label: t("recordHistory") },
   ];
   return (
     <Inline>
-      {assignment.status === "conflict" && (
+      {!readOnly && assignment.status === "conflict" && (
         <Button variant="secondary" isDisabled={work.pending} onPress={onClear}>
           {t("clearConflict")}
         </Button>
       )}
-      {assignment.status === "cancelled" && (
+      {!readOnly && assignment.status === "cancelled" && (
         <Button
           variant="secondary"
           isDisabled={work.pending}
@@ -523,6 +593,7 @@ const InviteReviewerDialog = ({
             submission={status}
             onCancel={onClose}
             cancelLabel={t("cancel")}
+            isSubmitDisabled={!request}
             submitLabel={t("invite")}
             submittingLabel={t("sending")}
           />
@@ -537,18 +608,19 @@ const InviteReviewerDialog = ({
 };
 
 const ClearConflictDialog = ({
+  canClear,
   work,
   errorKey,
   assignment,
   isOpen,
   onClose,
-}: DialogProps<{ assignment: ReviewerSummary | null }>) => {
+}: DialogProps<{ assignment: ReviewerSummary | null; canClear: boolean }>) => {
   const { t } = useTranslation("reviewer");
   const { form, submission } = useForm({
     defaultValues: { resolution: "" },
     schema: z.object({ resolution: z.string().trim().min(1, t("resolutionRequired")).max(2000) }),
     onSubmit: async ({ resolution }) => {
-      if (assignment && (await work.manage(assignment, "clear_conflict", resolution))) {
+      if (canClear && assignment && (await work.manage(assignment, "clear_conflict", resolution))) {
         onClose();
       }
       return null;
@@ -581,6 +653,7 @@ const ClearConflictDialog = ({
             submission={status}
             onCancel={onClose}
             cancelLabel={t("cancel")}
+            isSubmitDisabled={!canClear}
             submitLabel={t("clearConflict")}
             submittingLabel={t("working")}
           />

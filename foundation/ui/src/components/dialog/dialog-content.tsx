@@ -7,11 +7,6 @@ const unframed = { framed: false };
 /** Framed surfaces give their content the frame's gutters; nested content starts unframed. */
 export const DialogFrameContext = createContext<{ framed: boolean; title?: string }>(unframed);
 
-/**
- * A named, keyboard-scrollable body with optional persistent feedback and actions.
- * Works directly inside ModalDialog or SidePanel, or inside a bounded form; PopoverDialog
- * supplies its own body.
- */
 type DialogContentProps = {
   /** Names the scrolling region; defaults to the enclosing dialog's title. */
   label?: string;
@@ -40,6 +35,13 @@ const revealFocusedControl = (event: FocusEvent<HTMLDivElement>) => {
   }
 };
 
+/**
+ * A named, keyboard-scrollable body with optional persistent feedback and actions. Works directly
+ * inside ModalDialog or SidePanel, or inside a bounded form; PopoverDialog supplies its own body.
+ * `children` scroll, `feedback` stays above the `footer` actions, `reading` sets reading
+ * typography, and `label` renames the scroll region. Group content with DialogSection. Dialogs,
+ * popovers and the assistant panel get their FrameFooter through DialogContent.
+ */
 export const DialogContent = ({
   label,
   children,
