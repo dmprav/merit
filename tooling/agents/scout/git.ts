@@ -4,6 +4,10 @@ import type { RunCursor } from "./state.ts";
 /** The branch a scout run scans; its tip is the commit `advance` records. */
 export const SCAN_REF = "origin/main";
 
+/** The remote and branch `SCAN_REF` tracks, fetched before the tip is read. */
+const SCAN_REMOTE = "origin";
+const SCAN_BRANCH = "main";
+
 /** Where a run's history starts: its cursor, or the lookback date when it has none. */
 export type HistoryQuery = {
   cursor: RunCursor | undefined;
@@ -38,6 +42,8 @@ export type CheckoutState = {
 
 /** The repository history and tree a scout run reads. */
 export type GitPort = {
+  /** Fetches the scan branch so `SCAN_REF` is the remote tip, failing rather than leaving a stale ref. */
+  fetchScanRef: () => void;
   /** Resolves a ref to its commit SHA. */
   revParse: (ref: string) => string;
   /** Resolves a revision to the full SHA of the commit it names, failing when it names none. */
@@ -236,6 +242,18 @@ export const createGitPort = (repoRoot: string): GitPort => {
   });
 
   return {
+    fetchScanRef: () => {
+      try {
+        git(["fetch", SCAN_REMOTE, SCAN_BRANCH]);
+      } catch (error) {
+        throw new Error(
+          `Could not fetch ${SCAN_REMOTE} ${SCAN_BRANCH}, so ${SCAN_REF} may be stale and a run would audit old commits: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          { cause: error },
+        );
+      }
+    },
     revParse: (ref) => git(["rev-parse", ref]).trim(),
     verifyCommit: (revision) => git(["rev-parse", "--verify", `${revision}^{commit}`]).trim(),
     commitDate: (sha) => git(["show", "-s", "--format=%cI", sha]).trim(),

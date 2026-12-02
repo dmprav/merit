@@ -6,10 +6,12 @@ import type { GitHubRestClient, IssueComment } from "./github.ts";
 import {
   areasOfIssue,
   DISPATCH_TIMEOUT_HOURS,
+  HUMAN_COMMENT_WAIT_HOURS,
   findStalePrs,
   formatDispatchComment,
   hasPassedRequiredCheck,
   isDispatchable,
+  closedAgentTags,
   latestDispatchMs,
   MAX_OPEN_AGENT_PRS,
   normalizeRestChecks,
@@ -410,6 +412,12 @@ describe("queue arguments", () => {
     expect(() => parseQueueArgs(args)).toThrow(error);
   });
 
+  test("parses check with and without --apply", () => {
+    expect(parseQueueArgs(["check"])).toEqual({ command: "check", apply: false });
+    expect(parseQueueArgs(["check", "--apply"])).toEqual({ command: "check", apply: true });
+    expect(() => parseQueueArgs(["check", "--now"])).toThrow(/Usage: queue\.ts check/);
+  });
+
   test("passes the dispatch a session noted to open-pr", () => {
     expect(
       parseQueueArgs(["open-pr", "--title", "T", "--head", "b", "--body=", "--dispatched-at", "x"]),
@@ -472,6 +480,8 @@ type FakePull = {
     authorAssociation?: string;
     login?: string;
   }>;
+  /** The review threads, by the 1-based position of their comments in `reviewComments`; unset fails the read. */
+  threads?: Array<{ resolved: boolean; commentIds: number[] }>;
   /** Null stands for a listing GitHub cut short. */
   files?: string[] | null;
 };
@@ -514,7 +524,9 @@ const fakeRepository = (
     return found;
   };
 
-  const pull = (number: number): Required<FakePull> => ({
+  const pull = (
+    number: number,
+  ): Required<Omit<FakePull, "threads">> & Pick<FakePull, "threads"> => ({
     headSha: "abcdef1234567",
     headRefName: `claude/issue-${number}`,
     draft: false,
@@ -608,6 +620,13 @@ const fakeRepository = (
         body: comment.body,
         created_at: comment.createdAt,
       })),
+    listReviewThreads: (number) => {
+      const { threads } = pulls[number] ?? {};
+      if (!threads) {
+        throw new Error("no ccr endpoint");
+      }
+      return threads;
+    },
     postIssueComment: (number, body) => {
       writes.push(`comment ${number} ${body}`);
       commentIds += 1;
@@ -1369,6 +1388,49 @@ describe("rejectionReasonFor", () => {
   });
 });
 
+describe("closedAgentTags", () => {
+  test("lists closed agent issues and pull requests as session tags, once each", () => {
+    const { client, reads } = fakeRepository([
+      {
+        number: 7,
+        labels: [AGENT_LABELS.inProgress, AGENT_LABELS.ready],
+        state: "closed",
+        closedAt: hoursAgo(47),
+      },
+      {
+        number: 8,
+        labels: [AGENT_LABELS.pr],
+        isPullRequest: true,
+        state: "closed",
+        closedAt: hoursAgo(1),
+      },
+      {
+        number: 6,
+        labels: [AGENT_LABELS.pr],
+        isPullRequest: true,
+        state: "closed",
+        closedAt: hoursAgo(49),
+      },
+      { number: 9, labels: [AGENT_LABELS.pr], isPullRequest: true },
+    ]);
+
+    expect(closedAgentTags(client, NOW)).toEqual(["issue:7", "pr:8"]);
+    expect(reads).toContain(`listClosedIssues agent:pr since ${hoursAgo(48)}`);
+  });
+
+  test("keeps an issue whose pull request is still open", () => {
+    const { client } = fakeRepository(
+      [
+        { number: 5, labels: [AGENT_LABELS.inProgress], state: "closed", closedAt: hoursAgo(1) },
+        { number: 10, labels: [AGENT_LABELS.pr], isPullRequest: true },
+      ],
+      { 10: { headRefName: "claude/issue-5" } },
+    );
+
+    expect(closedAgentTags(client, NOW)).toEqual([]);
+  });
+});
+
 describe("findStalePrs", () => {
   const openPr = (number: number, extra: Partial<FakeItem> = {}): FakeItem => ({
     number,
@@ -1398,8 +1460,11 @@ describe("findStalePrs", () => {
 
   const replyComment = (hours: number, body: string) => ({ body, createdAt: hoursAgo(hours) });
 
-  const stale = (items: FakeItem[], pulls: Record<number, FakePull>) =>
-    findStalePrs(fakeRepository(items, pulls).client, NOW);
+  const stale = (
+    items: FakeItem[],
+    pulls: Record<number, FakePull>,
+    warn: (line: string) => void = () => {},
+  ) => findStalePrs(fakeRepository(items, pulls).client, NOW, warn);
 
   test("lists a head whose required check failed, past the timeout, with nothing since", () => {
     expect(
@@ -1475,7 +1540,11 @@ describe("findStalePrs", () => {
   test("does not list a review that is still within the timeout, or still pending", () => {
     expect(
       stale([openPr(121), openPr(122)], {
-        121: { headSha: "aaaaaaa1", committedAt: OLD, reviews: [review(TIMEOUT - 1)] },
+        121: {
+          headSha: "aaaaaaa1",
+          committedAt: OLD,
+          reviews: [review(HUMAN_COMMENT_WAIT_HOURS - 1)],
+        },
         122: {
           headSha: "bbbbbbb2",
           committedAt: OLD,
@@ -1483,6 +1552,185 @@ describe("findStalePrs", () => {
         },
       }),
     ).toEqual([]);
+  });
+
+  describe("human and bot events", () => {
+    const HUMAN_WAIT = HUMAN_COMMENT_WAIT_HOURS;
+    const base = { committedAt: OLD };
+
+    const packet = (hours: number) =>
+      commentAgo(hours, "<!-- merit-review-packet --> ## Review Packet", {
+        isBot: true,
+        authorAssociation: "CONTRIBUTOR",
+      });
+
+    const summary = (hours: number) =>
+      commentAgo(hours, "<!-- coderabbit-ai-generated:v1 --> Summary", {
+        isBot: true,
+        authorAssociation: "NONE",
+      });
+
+    const botReview = (hours: number, state: string) => ({
+      ...review(hours, ""),
+      isBot: true,
+      authorAssociation: "NONE",
+      state,
+    });
+
+    const botReply = (hours: number) => ({
+      ...replyComment(hours, "Consider renaming."),
+      login: "coderabbitai[bot]",
+      authorAssociation: "NONE",
+    });
+
+    test("lists a trusted human's comment after the shorter human wait, not before", () => {
+      expect(
+        stale([openPr(121, { comments: [commentAgo(HUMAN_WAIT + 1, "Please rework.")] })], {
+          121: base,
+        }).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale([openPr(121, { comments: [commentAgo(HUMAN_WAIT - 1, "Please rework.")] })], {
+          121: base,
+        }),
+      ).toEqual([]);
+    });
+
+    test("keeps the dispatch wait for an untrusted human", () => {
+      const comment = (hours: number) =>
+        commentAgo(hours, "Drive-by.", { authorAssociation: "NONE" });
+
+      expect(stale([openPr(121, { comments: [comment(TIMEOUT - 1)] })], { 121: base })).toEqual([]);
+      expect(
+        stale([openPr(121, { comments: [comment(TIMEOUT + 1)] })], { 121: base }).map(
+          (pr) => pr.number,
+        ),
+      ).toEqual([121]);
+    });
+
+    test("does not list a green PR whose only events are bot summaries and review packets", () => {
+      // The shape of #528 to #532: edited CodeRabbit and Review Packet comments after the push.
+      expect(
+        stale([openPr(121, { comments: [summary(TIMEOUT + 4), packet(TIMEOUT + 3)] })], {
+          121: {
+            ...base,
+            checkRuns: [{ id: 1, name: "verify", status: "completed", conclusion: "success" }],
+            reviews: [botReview(TIMEOUT + 2, "COMMENTED")],
+          },
+        }),
+      ).toEqual([]);
+    });
+
+    test("does not list a bot comment in a resolved thread, and lists one in an open thread", () => {
+      const pulls = (resolved: boolean) => ({
+        121: {
+          ...base,
+          reviewComments: [botReply(TIMEOUT + 2)],
+          threads: [{ resolved, commentIds: [1] }],
+        },
+      });
+
+      expect(stale([openPr(121)], pulls(true))).toEqual([]);
+      expect(stale([openPr(121)], pulls(false)).map((pr) => pr.number)).toEqual([121]);
+    });
+
+    test("does not list a trusted human's approval with no body", () => {
+      const approval = (hours: number, body: string) => ({
+        ...review(hours, body),
+        state: "APPROVED",
+      });
+
+      expect(
+        stale([openPr(121)], { 121: { ...base, reviews: [approval(HUMAN_WAIT + 1, "")] } }),
+      ).toEqual([]);
+      expect(
+        stale([openPr(121)], {
+          121: { ...base, reviews: [approval(HUMAN_WAIT + 1, "Fix the typo.")] },
+        }).map((pr) => pr.number),
+      ).toEqual([121]);
+    });
+
+    test("lists a human review and a human reply after the human wait, not before", () => {
+      const human = (hours: number) => ({
+        ...replyComment(hours, "Why this?"),
+        authorAssociation: "OWNER",
+      });
+
+      for (const [reviews, reviewComments] of [
+        [(hours: number) => [review(hours)], () => []],
+        [() => [], (hours: number) => [human(hours)]],
+      ] as const) {
+        expect(
+          stale([openPr(121)], {
+            121: {
+              ...base,
+              reviews: reviews(HUMAN_WAIT + 1),
+              reviewComments: reviewComments(HUMAN_WAIT + 1),
+            },
+          }).map((pr) => pr.number),
+        ).toEqual([121]);
+        expect(
+          stale([openPr(121)], {
+            121: {
+              ...base,
+              reviews: reviews(HUMAN_WAIT - 1),
+              reviewComments: reviewComments(HUMAN_WAIT - 1),
+            },
+          }),
+        ).toEqual([]);
+      }
+    });
+
+    test("reads no threads for bot comments the session already answered, and warns once when they cannot be read", () => {
+      const warnings: string[] = [];
+      const answered = {
+        ...base,
+        reviewComments: [
+          botReply(TIMEOUT + 9),
+          { ...replyComment(TIMEOUT + 8, agentText("Done.")), authorAssociation: "OWNER" },
+        ],
+      };
+      expect(stale([openPr(121)], { 121: answered }, (line) => warnings.push(line))).toEqual([]);
+      expect(warnings).toEqual([]);
+
+      stale(
+        [openPr(121)],
+        { 121: { ...base, reviewComments: [botReply(TIMEOUT + 2), botReply(TIMEOUT + 3)] } },
+        (line) => warnings.push(line),
+      );
+      expect(warnings).toEqual([
+        expect.stringMatching(/^Review threads of #121 could not be read/),
+      ]);
+    });
+
+    test("lists a bot comment when the threads cannot be read", () => {
+      expect(
+        stale([openPr(121)], { 121: { ...base, reviewComments: [botReply(TIMEOUT + 2)] } }).map(
+          (pr) => pr.number,
+        ),
+      ).toEqual([121]);
+    });
+
+    test("lists a bot review that requests changes, once past the dispatch timeout", () => {
+      expect(
+        stale([openPr(121)], {
+          121: { ...base, reviews: [botReview(TIMEOUT + 1, "CHANGES_REQUESTED")] },
+        }).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale([openPr(121)], {
+          121: { ...base, reviews: [botReview(TIMEOUT - 1, "CHANGES_REQUESTED")] },
+        }),
+      ).toEqual([]);
+    });
+
+    test("still lists a red verify beside bot noise", () => {
+      expect(
+        stale([openPr(121, { comments: [summary(TIMEOUT + 4)] })], {
+          121: { ...base, checkRuns: failedVerify(TIMEOUT + 1) },
+        }).map((pr) => pr.reason),
+      ).toEqual(["verify failed on abcdef1"]);
+    });
   });
 
   test("does not list a PR waiting on the maintainer after the session answered CodeRabbit", () => {
@@ -2029,6 +2277,10 @@ describe("openAgentPr", () => {
   });
 });
 
+const noScoutPorts = (): never => {
+  throw new Error("unexpected scout ports");
+};
+
 describe("runQueueCommand", () => {
   const deps = (client: GitHubRestClient, changedFiles: ChangedFile[] = []) => ({
     client,
@@ -2041,6 +2293,7 @@ describe("runQueueCommand", () => {
       return changedFiles;
     },
     warn: () => {},
+    scoutPorts: noScoutPorts,
   });
 
   test("prints ready issues as indented JSON, or why it is idle", () => {
@@ -2141,6 +2394,33 @@ describe("runQueueCommand", () => {
       ],
     });
     expect(writes).toEqual([]);
+  });
+
+  test("check hands each takeover the dispatchedAt its own marker carries, under a moving clock", () => {
+    const { client, writes } = fakeRepository(
+      [{ number: 121, body: "Closes #21", isPullRequest: true, labels: [AGENT_LABELS.pr] }],
+      {
+        121: {
+          headSha: "aaaaaaa1",
+          committedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 9),
+          reviews: [
+            { body: "Please change this.", submittedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 2) },
+          ],
+        },
+      },
+    );
+    let tick = 0;
+    const output = JSON.parse(
+      runQueueCommand(parseQueueArgs(["check", "--apply"]), {
+        ...deps(client),
+        now: () => NOW + 60_000 * tick++,
+      }),
+    ) as { sessions: Array<{ prompt: string }> };
+
+    const marker = writes.find((write) => write.startsWith("comment 121 "));
+    const dispatchedAt = /dispatched at (\S+)$/.exec(output.sessions[0]?.prompt ?? "")?.[1];
+    expect(dispatchedAt).toBeDefined();
+    expect(marker).toContain(dispatchedAt);
   });
 
   test("escalates by labeling and commenting, printing one JSON line", () => {
@@ -2269,6 +2549,7 @@ describe("updateDesk", () => {
         readFile: () => "",
         changedFiles: () => [],
         warn: () => {},
+        scoutPorts: noScoutPorts,
       }),
     ) as {
       applied: boolean;
@@ -2587,6 +2868,7 @@ describe("updateDesk", () => {
         readFile: () => "",
         changedFiles: () => [],
         warn: () => {},
+        scoutPorts: noScoutPorts,
       }),
     ) as ReturnType<typeof run>["report"] & { gatePassed: boolean };
 
@@ -2652,6 +2934,7 @@ describe("updateDesk", () => {
         readFile: () => "",
         changedFiles: () => [],
         warn: () => {},
+        scoutPorts: noScoutPorts,
       }),
     ) as { body: string; unreadablePrs: unknown[] };
 
@@ -2704,6 +2987,7 @@ describe("updateDesk", () => {
       readFile: () => "",
       changedFiles: () => [],
       warn: () => {},
+      scoutPorts: noScoutPorts,
     });
 
     expect(() =>

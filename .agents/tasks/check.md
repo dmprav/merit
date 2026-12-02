@@ -2,81 +2,90 @@
 
 The single scheduled entry point of the loop in
 [decision 0017](../../docs/decisions/0017-autonomous-maintenance-loop.md); only
-Claude Code cloud sessions run it. It does no engineering itself: it settles stale
-state, starts sessions for work that needs one, and exits. Start with
-[AGENTS.md](../../AGENTS.md).
-
-Use `vpx tooling/agents/queue.ts` (GitHub REST API) for every issue and pull
-request operation, and never `gh issue`, `gh pr`, or `gh api graphql`, because
-Claude Code cloud sessions reject GitHub GraphQL with HTTP 403. Start every session
-with `create_session` in this session's environment, and pass `source_url`
-`https://github.com/dmprav/merit` on every call (work sessions, takeovers, and scout
-runs alike), because a session does not inherit the repository from the environment.
-Pass `outcome_branch` on every call too, so the session has a branch it may push to:
-
-- a work session for issue `<n>`: `claude/issue-<n>`;
-- a takeover of pull request `<n>`: that pull request's head branch (`headRefName`, which
-  `stale` lists);
-- a scout run: `claude/scout-<run id>-<claim first 8 chars>`, with each `:` and `/` of the
-  run id replaced by `-` (run `area:tooling/agents` with claim `3f9c2a1e-…` gets
-  `claude/scout-area-tooling-agents-3f9c2a1e`).
-
-The session builds on that branch (see its own task document) and pushes only to it.
-Pass `tags` on every call too, so [Archive finished sessions](#archive-finished-sessions)
-can tell what each session was for: `merit-agent` and one of `issue:<n>` (a work
-session), `pr:<n>` (a takeover), or `scout` (a scout run).
+Claude Code cloud sessions run it, every two hours. It does no engineering itself: one
+command settles stale state and names the sessions to start, and you start them. Start
+with [AGENTS.md](../../AGENTS.md).
 
 ## Protocol
 
-1. `git fetch origin main`.
-2. `vpx tooling/agents/queue.ts sweep --apply`. It releases an issue whose session
-   never opened a pull request, and closes an issue whose pull request was closed
-   without merging, as not planned with the maintainer's reason; a pull request
-   closed in the last five minutes waits for a later sweep, so a reason posted just
-   after closing is the one recorded, and a rejected issue a failed sweep closed but
-   left labeled `agent:in-progress` loses the label. It lists, as
-   `unmarked`, issues labeled `agent:in-progress` that carry no dispatch marker; it
-   leaves them alone, so name them in the final summary for the maintainer. If
-   `sweep` fails, carry on with the later steps, because the next check repeats it,
-   and say in the final summary that the sweep failed and why.
-3. `vpx tooling/agents/queue.ts stale`. For each pull request it lists, run
-   `vpx tooling/agents/queue.ts take-pr <n>`, which reserves it with a takeover marker
-   as `take` reserves an issue. Only when it prints `"status": "taken"`, start a session
-   with the prompt
-   `Follow .agents/tasks/work-session.md to take over PR #<n> dispatched at <dispatchedAt>`,
-   carrying the `dispatchedAt` `take-pr` printed; of two checks taking
-   the same pull request, the other prints `skipped` and starts none. A pull request is
-   listed when its owner's last activity (a commit, or any
-   comment, review, or reply ending in the agent footer from an `OWNER`, `MEMBER`,
-   or `COLLABORATOR`; anyone else's footer counts as outside activity) is followed by a red
-   `verify` or by a review or comment from anyone else, and the oldest such event
-   has gone unanswered for `DISPATCH_TIMEOUT_HOURS`. A pull request waiting on the
-   maintainer is not listed, nor one whose takeover marker, with no owner activity
-   after it, is younger than `DISPATCH_TIMEOUT_HOURS`.
-4. `vpx tooling/agents/queue.ts ready`.
-   - `{"status": "idle"}`: go to step 5.
-   - `{"status": "ready", "issues": [...]}`: run
-     `vpx tooling/agents/queue.ts take <n> [<n> ...]` for exactly the listed
-     issues. For each issue `take` reports as `taken`, start a session with the
-     prompt `Follow .agents/tasks/work-session.md for issue #<n> dispatched at <dispatchedAt>`,
-     carrying the `dispatchedAt` `take` printed; start none for
-     `skipped` or `failed` issues, and name each failed issue and its error in the
-     final summary. If `take` itself fails, start none. `ready` and `take` skip an
-     issue any open pull request closes, labeled or not. `take` reserves each issue
-     with a dispatch marker and keeps it only when its marker is the first since the
-     issue was last released, so of two checks taking the same issue one takes it and
-     the other reports it as `skipped`.
-5. Run the [scout check](#scout-check).
-6. `vpx tooling/agents/queue.ts desk --apply`. It rewrites the [agent desk](#agent-desk).
-   If it fails, say so in the final summary and why; the next check repeats it.
-7. [Archive finished sessions](#archive-finished-sessions).
-8. Exit. Do not build, review, file, or advance anything yourself.
+1. Run `vpx tooling/agents/queue.ts check --apply`. It prints one JSON object,
+   `{"sessions": [...], "notes": [...], "closedTags": [...]}`. Never use `gh issue`, `gh pr`, or
+   `gh api graphql`: Claude Code cloud sessions reject GitHub GraphQL with HTTP 403.
+2. Call `create_session` once per entry in `sessions`, in this session's environment,
+   passing the entry's `title`, `prompt`, `outcome_branch`, `tags`, and `source_url`
+   unchanged. If a call fails, say so in the summary; the next check does not repeat a
+   session it already recorded, so name its title.
+3. Print each line of `notes` for the maintainer.
+4. [Archive finished sessions](#archive-finished-sessions), then exit. Do not build,
+   review, file, or advance anything yourself.
+
+If the command itself fails, print its error and exit; the next check repeats it.
+
+## What the command does
+
+[queue.ts](../../tooling/agents/queue.ts) `check` (see
+[check.ts](../../tooling/agents/queue/check.ts)) runs these in order, carrying on past a
+failed step and reporting it in `notes`. Without `--apply` it reads the same things,
+writes nothing, and prints the sessions it would start with `<claim>` for a scout run's
+claim; use it to look, never to start work.
+
+1. **Sweep** (`sweep --apply`): releases an issue whose session never opened a pull
+   request, and closes an issue whose pull request was closed without merging, as not
+   planned with the maintainer's reason. A pull request closed in the last five minutes
+   waits for a later sweep, so a reason posted just after closing is the one recorded; a
+   rejected issue a failed sweep closed but left labeled `agent:in-progress` loses the
+   label. Issues labeled `agent:in-progress` with no dispatch marker are left alone and
+   named in `notes`.
+2. **Takeovers** (`stale`, then `take-pr <n>` for each): a session for each pull request
+   `take-pr` reports as `taken`, with the prompt
+   `Follow .agents/tasks/work-session.md to take over PR #<n> dispatched at <dispatchedAt>`
+   and the pull request's head branch as its `outcome_branch`, tag `pr:<n>`. Of two
+   checks taking the same pull request, the other gets `skipped` and starts none. A pull
+   request is listed when its owner's last activity (a commit, or any comment, review, or
+   reply ending in the agent footer from an `OWNER`, `MEMBER`, or `COLLABORATOR`;
+   anyone else's footer counts as outside activity) is followed by an event that has gone
+   unanswered long enough:
+   - a red `verify`, or a review or comment from anyone but a trusted human, for
+     `DISPATCH_TIMEOUT_HOURS`;
+   - a comment, review, or reply from a trusted human (`OWNER`, `MEMBER`, `COLLABORATOR`,
+     not an agent), for `HUMAN_COMMENT_WAIT_HOURS`.
+
+   A bot's output needs an answer only as a review that requests changes or a comment in
+   an unresolved review thread; its summaries, walkthroughs, Review Packet, and edits
+   never do. A pull request waiting on the maintainer is not listed, nor one whose
+   takeover marker, with no owner activity after it, is younger than
+   `DISPATCH_TIMEOUT_HOURS`.
+
+3. **Issues** (`ready`, then `take <n> ...` for the listed issues): a session for each
+   issue `take` reports as `taken`, with the prompt
+   `Follow .agents/tasks/work-session.md for issue #<n> dispatched at <dispatchedAt>`,
+   `outcome_branch` `claude/issue-<n>`, tag `issue:<n>`. A failed take is named in `notes`
+   and starts nothing. `ready` and `take` skip an issue any open pull request closes,
+   labeled or not. `take` reserves each issue with a dispatch marker and keeps it only
+   when its marker is the first since the issue was last released, so of two checks
+   taking the same issue one takes it and the other reports it as `skipped`.
+4. **Scout runs** (`scout.ts due`, then `scout.ts start --run <id> ...`, see
+   [Scout check](#scout-check)): a session for each run `start` claims, with the prompt
+   `Follow .agents/tasks/scout.md run protocol for run <id> with claim <claim>`,
+   `outcome_branch` `claude/scout-<run id>-<claim first 8 chars>` with each `:` and `/` of
+   the run id replaced by `-` (run `area:tooling/agents` with claim `3f9c2a1e-...` gets
+   `claude/scout-area-tooling-agents-3f9c2a1e`), tag `scout`. `due` and `start` fetch
+   `origin main` first, so a stale clone never decides what is due.
+5. **Desk** (`desk --apply`): rewrites the [agent desk](#agent-desk). A newly created desk
+   and duplicate desks are named in `notes`.
+
+Every session carries the tag `merit-agent` too, so
+[Archive finished sessions](#archive-finished-sessions) can tell what each was for, and
+every `source_url` is `https://github.com/dmprav/merit`, because a session does not
+inherit the repository from the environment. The session builds on its `outcome_branch`
+(see its own task document) and pushes only to it.
 
 [queue.ts](../../tooling/agents/queue.ts) sets how many agent pull requests and
-sessions may exist at once (`MAX_OPEN_AGENT_PRS`) and how long a dispatched
-issue, or an unanswered review, comment, or red check on a pull request, may wait
-before it is released or taken over (`DISPATCH_TIMEOUT_HOURS`). A takeover's
-marker, which `take-pr` posts, reserves the pull request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover
+sessions may exist at once (`MAX_OPEN_AGENT_PRS`), how long a dispatched issue, or an
+unanswered bot or CI event or untrusted comment on a pull request, may wait before it is
+released or taken over (`DISPATCH_TIMEOUT_HOURS`), and how long a trusted human's
+comment may wait (`HUMAN_COMMENT_WAIT_HOURS`). A takeover's marker, which `take-pr`
+posts, reserves the pull request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover
 starts; it answers nothing, so once it is that old with no owner activity after it, a
 pull request whose work is still unanswered is listed again.
 
@@ -91,7 +100,7 @@ the maintainer's.
 `queue.ts escalate` labels a pull request `agent:needs-human`, which `stale`
 skips. To hand it back, the maintainer answers on the pull request and removes
 `agent:needs-human`. From then on `stale` treats it like any other pull request: the
-unanswered maintainer comment, once it is `DISPATCH_TIMEOUT_HOURS` old, lists it, and
+unanswered maintainer comment, once it is `HUMAN_COMMENT_WAIT_HOURS` old, lists it, and
 a takeover session continues from the answer.
 
 ## Agent desk
@@ -135,30 +144,26 @@ not fail the desk; a failure to list or write the desk itself exits non-zero.
 
 Every session the check starts appears in the maintainer's session list, and the work it
 reports already lives on GitHub, so the check archives each one once its work is over.
-List the maintainer's sessions with `list_sessions` and `mine: true`, paging with
-`after_id` until `has_more` is false, and keep the rows whose `tags` include
-`merit-agent` and that are not already archived. Earlier checks started many of them, so
-do not narrow the list to this session's children, and filter the rows yourself: the
-`tags` filter of `list_sessions` is refused inside a session. Archive a session with
-`archive_session` only when all of these hold:
+`closedTags` in the command's output lists the `issue:<n>` and `pr:<n>` tags of agent
+issues and pull requests closed in the last 48 hours. When it is empty, archive nothing.
+Otherwise call `list_sessions` with `mine: true` and `limit: 100` (no `tags` filter: it is
+refused inside a session). Rows come newest first: page on with `after_id` set to
+`last_id` while `has_more` is true and the page's oldest row was created within the last
+7 days, then stop. Read each row's `tags`, and archive with `archive_session` each
+listed session that is not archived, whose `status_bucket` is `completed` or
+`review_ready` (never `working`, `blocked`, or `failed`, which the maintainer should
+still see), whose tags include `merit-agent`, and whose tags intersect `closedTags`.
+Never archive a session without `merit-agent`: it is not the loop's. Do no per-session lookups: the
+command already read GitHub.
 
-- its `status_bucket` is `completed` or `review_ready`, never `working`, `blocked`, or
-  `failed`, which the maintainer should still see;
-- its work is over:
-  - a `scout` session has finished its turn;
-  - a `pr:<n>` session's pull request reads `"state": "CLOSED"` in
-    `vpx tooling/agents/queue.ts issue <n>`;
-  - an `issue:<n>` session's issue reads `"state": "CLOSED"` the same way, and no open
-    pull request has the head branch `claude/issue-<n>`
-    (`gh api "repos/dmprav/merit/pulls?state=open&head=dmprav:claude/issue-<n>"` returns
-    `[]`; `queue.ts` has no command for this read).
-
-A work session waits idle, subscribed to its pull request, until the pull request merges or
-closes, so never archive one while that pull request is open: an archived session stops
-receiving pull request events. A takeover ends with its pull request; a closed pull request
-that is reopened is listed by `stale` like any other once its conditions hold. Leave alone every session without the tags, including
-the maintainer's own. If the session tools are unavailable or a call fails, carry
-on and say so in the final summary; the next check repeats this step.
+A work session waits idle, subscribed to its pull request, until the pull request is clean
+(see [Shepherd](work-session.md#shepherd)), merges, closes, or escalates, so an open pull
+request never appears in `closedTags` and its session is never archived: an archived
+session stops receiving pull request events. A closed pull request that is reopened is
+listed by `stale` like any other once its conditions hold. A session finished before the
+48-hour window stays in the list; the maintainer archives it. Leave alone every session
+without the tags, including the maintainer's own. If the session tools are unavailable or
+a call fails, carry on and say so in the final summary; the next check repeats this step.
 
 ## Scout check
 
@@ -166,22 +171,13 @@ The scout audits Merit when enough has changed; see the
 [run protocol](scout.md#run-protocol) a started session follows. This check only
 decides which runs to start.
 
-1. `vpx tooling/agents/scout.ts due`. It reads `origin/main` and the state in the
-   comments on issue #219, so the checkout need not be at the scan tip.
-2. `{"status": "idle"}`: go on to step 6 of the [protocol](#protocol).
-3. `{"status": "due", "runs": [...]}`: run
-   `vpx tooling/agents/scout.ts start --run <id> [--run <id> ...]` for exactly the
-   listed runs. It records each run as in flight in the state comments
-   on issue #219, so the next check does not start it again while its session works, and
-   gives each a claim id.
-   It prints the runs it started as `{id, claim}` and, as `alreadyStarted`, any it
-   found already in flight. Create one cloud session with `create_session` in the
-   same environment, for each run in the `runs` it printed and for no other, then
-   go on to step 6 of the [protocol](#protocol); do not audit, file, or advance anything. Each session's prompt is
-   `Follow .agents/tasks/scout.md run protocol for run <id> with claim <claim>`,
-   carrying that run's id and claim id. If `start` fails, create no
-   session and go on to step 6. A run whose session could not be created stays in flight until
-   `check.startedRunTimeoutHours` pass, then is due again.
+`scout.ts due` reads the fetched `origin/main` and the state in the comments on issue
+#219, so the checkout need not be at the scan tip, and lists the due runs; `scout.ts start
+--run <id> ...` records each as in flight in those comments, so the next check does not
+start it again while its session works, and gives each a claim id. It prints the runs it
+started as `{id, claim}` and, as `alreadyStarted`, any it found already in flight. A run
+whose session could not be created stays in flight until `check.startedRunTimeoutHours`
+pass, then is due again.
 
 `check.maxRunsInFlight` limits how many runs are in flight at once: `due` lists
 the due runs that fit under it, counting runs already started, and `start` refuses

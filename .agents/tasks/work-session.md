@@ -40,7 +40,8 @@ pull request needs an owner.
 3. Check out the pull request's branch (`headRefName`), read its linked issue with
    `queue.ts issue <n>`, `verifications/<pr>.md`, and its failing checks and unanswered
    review comments.
-4. [Subscribe](#shepherd) to the pull request and continue from its current state.
+4. [Subscribe](#shepherd) to the pull request, continue from its current state, and finish
+   as the shepherd section says.
 
 ## Evidence
 
@@ -96,7 +97,8 @@ ownership check in [Open](#open) step 1 first, before anything that opens one.
 
 ## Shepherd
 
-Handle each CI and review event until the pull request merges or closes. Read review
+Handle each CI and review event until the pull request is clean (see
+[Finish when clean](#shepherd)), merges, closes, or escalates. Read review
 threads and reply to them with the GitHub tools you have.
 
 Before every reply and every push, confirm you still own the pull request: run
@@ -123,11 +125,24 @@ over: stop, and do not reply or push.
   pull request is then `agent:needs-human` and the [check](check.md) leaves it
   alone. It comes back when the maintainer answers on the pull request and removes
   `agent:needs-human`; the next check then treats it like any other pull request, and
-  once the maintainer's comment has waited `DISPATCH_TIMEOUT_HOURS` it starts a
+  once the maintainer's comment has waited `HUMAN_COMMENT_WAIT_HOURS` it starts a
   takeover session that continues from the answer.
 - **A failure outside the pull request's diff** gets one comment saying so, as on a
   human pull request, and no fix.
-- **Stay subscribed** until the pull request merges or closes.
+- **Finish when clean.** Once the head commit has green CI (`verify` passed), no review
+  thread is unresolved, and no human comment or review is unanswered, post one short
+  footer comment saying so, unless your latest footer comment is already newer than every
+  comment, review, reply, and CI result on the pull request. A takeover always answers
+  the event it was started for, even if the answer is that nothing needs changing, so
+  `stale` does not list it again. After posting it, read the pull request once more: a
+  review, comment, or failed `verify` that arrived since your clean check is older than
+  your footer, so `stale` would never list it; answer it first and repeat this step. Then
+  call `unsubscribe_pr_activity` for the pull request and end the session. Do not wait for
+  CodeRabbit or the Review Packet: their summaries and edits need no answer and would only
+  wake you again. A later review, comment, or CI failure reaches the
+  [check](check.md)'s stale step, which starts a takeover session once it has waited
+  `HUMAN_COMMENT_WAIT_HOURS` (a trusted human's comment) or `DISPATCH_TIMEOUT_HOURS`
+  (anything else).
 
 ### On close without merge
 

@@ -4,9 +4,8 @@ Accepted 28 November 2026. Replaces the earlier scheduled scout and queue
 worker with a [check](../../.agents/tasks/check.md) that starts the
 [maintenance scout](../../.agents/tasks/scout.md) and one
 [work session](../../.agents/tasks/work-session.md) per issue. The check and
-sessions are implemented; running the check hourly is pending until the
-maintainer creates its scheduled task, and until then it runs only when started
-by hand.
+sessions are implemented; the check runs every two hours once the maintainer
+creates its scheduled task, and until then only when started by hand.
 
 Agents find maintenance work, prove it, build it, and carry each pull request to
 merge. The maintainer reviews finished pull requests, not proposals. Only Claude
@@ -72,10 +71,13 @@ while issue writes work.
 
 Issues are the only work queue: scout findings, follow-ups that work sessions
 file, and maintainer issues labelled `agent:ready`. One dispatcher, the
-check, starts one cloud session per issue. That session builds through
+check, starts one cloud session per issue. Its dispatch step is one command,
+`queue.ts check --apply`, that settles stale state and prints the sessions to
+start, so a small model creates them without reading the protocol. That session builds through
 [implement-proposal](../../.agents/skills/implement-proposal/SKILL.md) with a
 fresh builder and a fresh reviewer, opens the pull request, and handles its CI
-and review activity until it merges, closes, or escalates. The scout and the
+and review activity until the pull request is clean (see Shepherd), merges, closes, or
+escalates. The scout and the
 builder share only the issue and its evidence branch, so the builder still tests
 whether the brief stands on its own. Follow-ups more than two steps from a
 finding wait for the maintainer. Work already covered or recently rejected is not
@@ -84,6 +86,30 @@ filed again. A pinned agent desk issue lists what needs the maintainer.
 maintainer labels a merged agent pull request `agent:bad-merge` when it was
 reverted or needed a fix, and the pilot week starts when the desk is first
 written.
+
+## Start a session only when there is work
+
+Measured on the live loop, the dispatcher cost about $0.50 a run even when nothing
+happened, scout runs with nothing new to audit cost $0.6 to $1 each, and takeovers of
+pull requests that only waited for the maintainer found nothing to do. Three rules cut
+that:
+
+- The scout fetches `origin main` before it reads the scan tip, and fails if the fetch
+  does, so a fresh clone cannot audit and advance an old commit, which made the same run
+  due again every hour.
+- `stale` treats a bot's output as needing an answer only when it is a review that requests
+  changes or a comment in an unresolved review thread. CodeRabbit's and the Review Packet's
+  issue comments, edited again with every push, never count. A trusted human's comment,
+  review, or reply is answered after two hours, while a red `verify`, bot output, or an
+  untrusted comment waits six, as dispatch expiry does.
+- A work session unsubscribes and ends once its pull request has green CI, no unresolved
+  thread, and no unanswered human comment, instead of waking on every bot edit with its whole
+  context. The trade-off is that a maintainer's later comment is answered on the next stale
+  pass, up to two hours plus the check's interval, not immediately.
+- The check prints `closedTags`, the `issue:<n>` and `pr:<n>` tags of agent issues and pull
+  requests closed in the last 48 hours, so archiving finished sessions is one filtered
+  `list_sessions` call with no per-session lookups. Archiving stays with the dispatcher
+  because only it has the session tools; `queue.ts` cannot call them.
 
 ## Value over volume
 
