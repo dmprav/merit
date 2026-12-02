@@ -81,6 +81,54 @@ it("keeps open editors in sync across concurrent edits to different fields", asy
   await waitFor(() => expect(first.result.current.value.drafts.a).toBeUndefined());
 });
 
+it("keeps a mixedBasis draft flagged and its peer-edited fields when one field is edited", async () => {
+  const fields = createKeyedDrafts(
+    "mixed-allocation",
+    z.object({
+      value: z.object({ amount: z.string(), reasoning: z.string() }),
+      baseline: z.object({ revision: z.number() }),
+      mixedBasis: z.literal(true).optional(),
+    }),
+  );
+
+  const open = () => renderHook(() => fields.useDraftStore("account"));
+
+  const first = open();
+  const second = open();
+  await waitFor(() => expect(first.result.current.ready && second.result.current.ready).toBe(true));
+  const original = { amount: "1000", reasoning: "Research" };
+  const oldBaseline = { revision: 1 };
+  const newBaseline = { revision: 2 };
+  act(() => first.result.current.value.setDraft("a", original, oldBaseline));
+  await waitFor(() => expect(second.result.current.value.drafts.a?.value).toEqual(original));
+
+  act(() => {
+    second.result.current.value.setDraft(
+      "a",
+      { ...original, reasoning: "Training" },
+      newBaseline,
+      true,
+    );
+    first.result.current.value.setDraft("a", { ...original, amount: "2000" }, oldBaseline);
+  });
+  const mixed = {
+    value: { amount: "2000", reasoning: "Training" },
+    baseline: oldBaseline,
+    mixedBasis: true,
+  };
+  await waitFor(() => expect(first.result.current.value.drafts.a).toEqual(mixed));
+
+  act(() =>
+    first.result.current.value.setDraft("a", { ...mixed.value, amount: "3000" }, oldBaseline),
+  );
+  await waitFor(() =>
+    expect(first.result.current.value.drafts.a).toEqual({
+      ...mixed,
+      value: { amount: "3000", reasoning: "Training" },
+    }),
+  );
+});
+
 it("retains edits made after a failed seed while another tab saves a different field", async () => {
   const notes = createKeyedDrafts(
     "shared-notes",

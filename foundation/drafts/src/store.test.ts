@@ -405,6 +405,41 @@ it("keeps an incompatible stored draft unavailable when resolving with use_store
   });
 });
 
+it("marks a key unavailable when a live observation reports it incompatible", async () => {
+  const storage = persistence();
+  const store = new DraftStore(storage);
+  store.start();
+  await store.whenIdle();
+  store.update(() => ({ record: "Local edit" }));
+  await store.whenIdle();
+
+  store.observe({ ...recovered(), incompatible: new Set(["record"]) });
+
+  expect(store.getSnapshot()).toMatchObject({
+    status: "unavailable",
+    storageUnavailable: true,
+    drafts: { record: "Local edit" },
+  });
+});
+
+it("writes the next edit to an incompatible key after the person discards it", async () => {
+  const storage = persistence();
+  const store = new DraftStore(storage);
+  store.start();
+  await store.whenIdle();
+  store.observe({ ...recovered(), incompatible: new Set(["record"]) });
+
+  store.update(() => ({ record: undefined }));
+  await store.whenIdle();
+  store.update(() => ({ record: "Fresh edit" }));
+  await store.whenIdle();
+
+  expect(storage.write).toHaveBeenLastCalledWith(
+    "account-session",
+    expect.arrayContaining([expect.objectContaining({ key: "record", value: "Fresh edit" })]),
+  );
+});
+
 it("preserves newer local edits entered while loading the stored draft", async () => {
   const storage = persistence();
   storage.write.mockResolvedValueOnce({
