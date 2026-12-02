@@ -89,10 +89,7 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
       ...tools,
       async execute(preview) {
         ticket = undefined;
-        const result = await tools.execute(preview);
-        return ticket && result.kind === "completed"
-          ? { ...result, kind: "delivering", delivery: ticket }
-          : result;
+        return tools.execute(preview, () => ticket);
       },
       // The retry's own transaction, so the reset commits with the action returning to delivering.
       retryDelivery: async (pending) => {

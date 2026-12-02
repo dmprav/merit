@@ -265,7 +265,7 @@ it("uses the version supplied by the source for material and assessment citation
   });
 });
 
-it("binds an invitation to its exact recipient and refuses a changed contact", async () => {
+const invitationSetup = () => {
   const { ops, catalog } = setup();
   vi.mocked(ops.grantmaking.readApplication).mockImplementation(
     vi.fn().mockResolvedValue({
@@ -293,6 +293,46 @@ it("binds an invitation to its exact recipient and refuses a changed contact", a
   };
   vi.mocked(ops.contacts.getContact).mockResolvedValue({ status: "ok", contact });
   const input = { applicationId, requestId, commandId, dueDate: null };
+  return { ops, catalog, contact, input };
+};
+
+it("preserves the original delivery ticket when replaying an invitation whose email failed", async () => {
+  const { ops, catalog, input } = invitationSetup();
+  const { preview } = await catalog.preview("invite_reviewer", input);
+  assert(preview);
+  const ticket = { assignmentId: commandId, messageId: requestId, kind: "invitation" } as const;
+  vi.mocked(ops.reviewer.invite).mockResolvedValue({
+    status: "ok",
+    value: {
+      ...reviewerAssignment(commandId, "invited", false),
+      endedAt: null,
+      delivery: "failed",
+    },
+  });
+  vi.mocked(ops.reviewer.forApplication).mockResolvedValue({ status: "ok", value: [] });
+  const result = await catalog.execute(preview, () => ticket);
+  expect(result).toMatchObject({ kind: "delivering", delivery: ticket });
+  expect(ops.reviewer.forApplication).not.toHaveBeenCalled();
+});
+
+it("leaves a failed approved read without a write retry when it disappears from the catalog", async () => {
+  const { ops, catalog } = setup();
+  expect((await catalog.list()).some((tool) => tool.name === "get_application")).toBe(true);
+  ops.readWorkspace.mockResolvedValue({ ...workspace, canWorkOnGrants: false });
+  expect((await catalog.list()).some((tool) => tool.name === "get_application")).toBe(false);
+  const result = await catalog.execute({
+    name: "get_application",
+    input: { applicationId },
+    effects: [],
+    targets: [],
+  });
+  expect(result.kind).toBe("failed");
+  expect(result).not.toHaveProperty("retry", expect.anything());
+  expect(ops.grantmaking.readApplication).not.toHaveBeenCalled();
+});
+
+it("binds an invitation to its exact recipient and refuses a changed contact", async () => {
+  const { ops, catalog, contact, input } = invitationSetup();
   const { preview } = await catalog.preview("invite_reviewer", input);
   assert(preview);
   expect(preview.effects).toEqual(["Send invitation email to jo@example.test."]);

@@ -9,6 +9,7 @@ import {
   type AssistantPreviewSource,
   type AssistantReceipt,
   type AssistantReviewOutcome,
+  type DeliveryTicket,
 } from "@merit/assistant/tools";
 import type { WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
 
@@ -182,7 +183,11 @@ export const register = <Name extends WorkspaceToolName>(
   const execute = async (
     approved: AssistantPreview,
     propose: AssistantCatalog["preview"],
+    capturedDelivery?: () => DeliveryTicket | undefined,
   ): Promise<AssistantExecution> => {
+    if (!policy.preview) {
+      return executionReceipt(receipt("invalid_input"));
+    }
     const { resolved, observation: current } = await prepare(
       ctx,
       tool,
@@ -203,8 +208,15 @@ export const register = <Name extends WorkspaceToolName>(
     }
     const { result, observation } = await observe(ctx, tool, policy, resolved);
     observation.dependencies.push(...current.dependencies);
-    if (result.status === "ok" && policy.onSuccess) {
-      return policy.onSuccess(resolved.parsed, result, observation, propose);
+    if (result.status === "ok") {
+      // A replay can report the previous email failure while returning its original message ticket.
+      const ticket = capturedDelivery?.();
+      if (ticket) {
+        return { ...observation, kind: "delivering", delivery: ticket };
+      }
+      if (policy.onSuccess) {
+        return policy.onSuccess(resolved.parsed, result, observation, propose);
+      }
     }
     return executionReceipt(observation, approved);
   };
