@@ -31,6 +31,17 @@ if (env.MERIT_LOCAL_WORKER === "1" && !env.APP_ORIGIN && env.MERIT_DEV_PORT) {
   env.APP_ORIGIN = `http://localhost:${env.MERIT_DEV_PORT}`;
 }
 
+const workerForceMs = 190_000;
+const cleanupMs = 5_000;
+let exitCode = 0;
+
+const exitAtDeadline = () => {
+  logger.warn("Worker shutdown reached its deadline.");
+  process.exit(exitCode);
+};
+
+let signalDeadline: NodeJS.Timeout | undefined;
+
 const stop = new AbortController();
 const received = new Set<string>();
 const exitCodes = { SIGINT: 130, SIGTERM: 143 } as const;
@@ -44,6 +55,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     // A different signal while stopping, such as the dev runner's SIGTERM after Ctrl+C, adds nothing.
     if (received.size === 0) {
       logger.info("Stopping after work in flight finishes.");
+      signalDeadline = setTimeout(exitAtDeadline, workerForceMs + cleanupMs);
       stop.abort();
     }
     received.add(signal);
@@ -53,7 +65,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 /** How long one attempt to ensure the Schedule may take before it is retried. */
 const scheduleRequestDeadlineMs = 10_000;
 
-let exitCode = 0;
 let runtime: ReturnType<typeof createWorkerRuntime> | undefined;
 try {
   const tracing = readTracingConfig(env, "worker");
@@ -76,7 +87,7 @@ try {
       activityQueues,
       // Allow the full review activity deadline, then ten seconds for cancellation.
       shutdownGraceTime: "3 minutes",
-      shutdownForceTime: "190 seconds",
+      shutdownForceTime: workerForceMs,
     },
     {
       logger,
@@ -115,14 +126,18 @@ try {
   reportError(error, { surface: "server", operation: "worker.run" });
   exitCode = 1;
 } finally {
-  try {
-    await runtime?.close();
-  } catch (error) {
-    reportError(error, { surface: "server", operation: "worker.close" });
-    exitCode = 1;
-  }
-  // Draining a rejected telemetry batch must preserve the worker's exit status.
-  await shutdownServerTelemetry().catch(() => logger.warn("Trace export failed during shutdown."));
+  // An abandoned activity can still own a pool checkout. Flush telemetry even if that
+  // checkout never returns, and keep both closes inside the container's stop window.
+  const cleanupDeadline = setTimeout(exitAtDeadline, cleanupMs);
+  await Promise.all([
+    runtime?.close().catch((error: unknown) => {
+      reportError(error, { surface: "server", operation: "worker.close" });
+      exitCode = 1;
+    }),
+    shutdownServerTelemetry().catch(() => logger.warn("Trace export failed during shutdown.")),
+  ]);
+  clearTimeout(cleanupDeadline);
+  clearTimeout(signalDeadline);
 }
 // The SDK's native runtime keeps the process alive after the worker is done, so end it here.
 process.exit(exitCode);

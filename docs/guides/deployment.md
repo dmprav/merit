@@ -94,8 +94,10 @@ and retains both slots. The next invocation keeps that release serving while
 it drains the old workers before reusing their slot.
 When the old nginx workers exit,
 the driver sends SIGTERM to each retiring process. The worker allows 190 seconds for
-in-flight work (a review attempt has a three-minute deadline). Docker terminates any
-process still running after 200 seconds so release and rollback can complete.
+in-flight work (a review attempt has a three-minute deadline), then up to five seconds
+to close database and Temporal connections and flush telemetry. The standalone worker
+exits with its recorded status by 195 seconds after the signal. Docker terminates any
+remaining process at 200 seconds so release and rollback can complete.
 The active release continues serving if candidate readiness fails. If the new
 route fails verification after the switch, the driver restores the last confirmed
 configuration before removing the candidate. Rerun with
