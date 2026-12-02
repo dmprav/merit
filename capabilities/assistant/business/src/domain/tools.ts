@@ -55,6 +55,47 @@ export type AssistantReceipt = {
   citations: AssistantCitation[];
 };
 
+export const deliveryTicketSchema = z.object({
+  assignmentId: z.string(),
+  kind: z.enum(["invitation", "submission"]),
+  messageId: z.string(),
+});
+
+export type DeliveryTicket = z.infer<typeof deliveryTicketSchema>;
+
+/** The receipt is business evidence. The kind tells the turn how to proceed with its approval. */
+export type AssistantExecution = AssistantReceipt &
+  (
+    | { kind: "completed" }
+    | { kind: "failed"; retry?: AssistantPreview }
+    | { kind: "stale"; retry?: AssistantPreview }
+    | { kind: "stopped" }
+    | { kind: "reviewing" }
+    | { kind: "delivering"; delivery: DeliveryTicket }
+  );
+
+export type AssistantReviewOutcome =
+  | Extract<AssistantExecution, { kind: "completed" | "stopped" | "failed" }>
+  | (AssistantReceipt & { kind: "pending" });
+
+/** For an ordinary failed write, Retry needs a new approval. A failed read has no retry preview. */
+export const executionReceipt = (
+  observation: AssistantReceipt,
+  approved?: AssistantPreview,
+): AssistantExecution => {
+  switch (observation.result.status) {
+    case "ok":
+      return { ...observation, kind: "completed" };
+    case "stale":
+    case "conflict":
+      return { ...observation, kind: "stale" };
+    default:
+      return { ...observation, kind: "failed", retry: approved };
+  }
+};
+
+export type AssistantPreviewSource = "model" | "refresh" | "retry";
+
 export type AssistantCatalog = {
   list(): Promise<
     { name: string; description: string; inputSchema: Record<string, unknown>; write: boolean }[]
@@ -62,15 +103,15 @@ export type AssistantCatalog = {
   permits(dependencies: AssistantDependency[]): Promise<boolean>;
   read(name: string, input: Record<string, unknown>): Promise<AssistantReceipt>;
   /**
-   * `stored` marks input taken from an approved action (a retry or a stale refresh), whose run
-   * identity is kept. Input a model supplied never is.
+   * A stale refresh preserves the approved identity. Retrying failed work requests a fresh
+   * approval. Model input may never choose the identity of a review run.
    */
   preview(
     name: string,
     input: Record<string, unknown>,
-    stored?: boolean,
+    source?: AssistantPreviewSource,
   ): Promise<AssistantReceipt & { preview?: AssistantPreview }>;
-  execute(preview: AssistantPreview): Promise<AssistantReceipt & { retry?: AssistantPreview }>;
+  execute(preview: AssistantPreview): Promise<AssistantExecution>;
   /**
    * Observe the exact review requested by this approval, optionally cancelling it first.
    * Only an observed run state is a receipt. An inaccessible run leaves the outcome unknown.
@@ -78,5 +119,5 @@ export type AssistantCatalog = {
   reviewOutcome(
     approved: AssistantPreview,
     cancel?: boolean,
-  ): Promise<AssistantReceipt | undefined>;
+  ): Promise<AssistantReviewOutcome | undefined>;
 };

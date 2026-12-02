@@ -9,19 +9,11 @@ import {
 } from "@merit/organizations/provider-admission";
 
 import type { AssistantModel } from "../../api/model";
-import {
-  publicState,
-  recordReceipt,
-  type ConversationState,
-  type DeliveryTicket,
-} from "../../domain/state";
-import type { AssistantCatalog, AssistantPreview, AssistantReceipt } from "../../domain/tools";
+import { publicState, recordReceipt, type ConversationState } from "../../domain/state";
+import type { AssistantCatalog, AssistantExecution, DeliveryTicket } from "../../domain/tools";
 import type { createAssistantStore } from "../persistence/commands/store";
 
-export type AssistantRuntimeCatalog = Omit<AssistantCatalog, "execute"> & {
-  execute: (
-    preview: AssistantPreview,
-  ) => Promise<AssistantReceipt & { retry?: AssistantPreview; delivery?: DeliveryTicket }>;
+export type AssistantRuntimeCatalog = AssistantCatalog & {
   /**
    * Put the failed message of a saved ticket back to `pending`, in the retry's own transaction,
    * so its workflow sends it again. Nothing else makes a failed message deliverable.
@@ -32,8 +24,8 @@ export type AssistantRuntimeCatalog = Omit<AssistantCatalog, "execute"> & {
 };
 
 class RejectedWrite extends Error {
-  readonly receipt: Awaited<ReturnType<AssistantRuntimeCatalog["execute"]>>;
-  constructor(receipt: Awaited<ReturnType<AssistantRuntimeCatalog["execute"]>>) {
+  readonly receipt: AssistantExecution;
+  constructor(receipt: AssistantExecution) {
     super("The business operation rejected this change.");
     this.receipt = receipt;
   }
@@ -48,7 +40,7 @@ const transactionalCatalog = (
     try {
       return await db.transaction(async (savepoint) => {
         const receipt = await create(savepoint).execute(preview);
-        if (receipt.result.status !== "ok") {
+        if (receipt.kind === "failed" || receipt.kind === "stale" || receipt.kind === "stopped") {
           throw new RejectedWrite(receipt);
         }
         return receipt;
@@ -126,10 +118,10 @@ export const settleReviewActions = async (
       continue;
     }
     const outcome = await tools.reviewOutcome(action.preview, cancel);
-    if (!outcome || outcome.result.status === "pending") {
+    if (!outcome || outcome.kind === "pending") {
       throw new Error("Could not settle the stopped review.");
     }
-    if (outcome.result.status === "ok") {
+    if (outcome.kind === "completed") {
       recordReceipt(state, action.preview.name, action.preview.input, outcome, action.id);
       action.result = outcome.result;
       action.status = "succeeded";

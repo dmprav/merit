@@ -232,7 +232,7 @@ const step = async (
   }
   if (next.action.status === "reviewing") {
     const receipt = await access.catalog().reviewOutcome(next.action.preview);
-    if (!receipt || receipt.result.status === "pending") {
+    if (!receipt || receipt.kind === "pending") {
       return false;
     }
     return Boolean(

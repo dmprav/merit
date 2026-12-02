@@ -126,9 +126,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
         return conflict();
       }
       const { name, input } = action.retry;
-      // A failed durable run retains its final outcome. A new approval authorizes a new run.
-      const nextInput = name === "run_ai_review" ? { ...input, runId: crypto.randomUUID() } : input;
-      const fresh = await tools.preview(name, nextInput, true);
+      const fresh = await tools.preview(name, input, "retry");
       recordReceipt(state, name, input, fresh);
       if (!fresh.preview) {
         return change(state, row.status);
