@@ -64,8 +64,6 @@ try {
   const reconcileIntervalMs = readReconcileIntervalMs(env);
   // The development and preview commands set MERIT_LOCAL_WORKER; a deployed worker must not.
   const { config, client, activities, activityQueues, queues } = createWorkerRuntime(env);
-  // Set by each successful onConnected; afterConnected runs only after one succeeds.
-  let scheduleActive = false;
   await runWorker(
     {
       config,
@@ -82,25 +80,28 @@ try {
       // Idempotent: every worker start leaves exactly one reconciliation Schedule.
       // A server that stops answering fails the attempt after a deadline, so it is retried.
       onConnected: async () => {
-        scheduleActive = await client.connection.withDeadline(
-          Date.now() + scheduleRequestDeadlineMs,
-          () =>
-            ensureSchedule(client, {
-              scheduleId: queues.reconcileScheduleId,
-              workflowType: "reconcile",
-              taskQueue: queues.taskQueue,
-              everyMs: reconcileIntervalMs,
-              workflowId: queues.reconcileScheduleId,
-            }),
+        await client.connection.withDeadline(Date.now() + scheduleRequestDeadlineMs, () =>
+          ensureSchedule(client, {
+            scheduleId: queues.reconcileScheduleId,
+            workflowType: "reconcile",
+            taskQueue: queues.taskQueue,
+            everyMs: reconcileIntervalMs,
+            workflowId: queues.reconcileScheduleId,
+          }),
         );
         if (env.MERIT_WORKER_READINESS_PORT && !stop.signal.aborted) {
           await listenForWorkerReadiness(Number(env.MERIT_WORKER_READINESS_PORT), stop.signal);
         }
       },
       // After readiness opens, so unreadable saved work cannot keep a polling worker not ready.
-      // It runs only while the Schedule is active and is retried without ensuring it again.
+      // It is retried without ensuring the Schedule again, and each attempt reads its paused
+      // state, so pausing the Schedule for maintenance also stops startup recovery retries.
       afterConnected: async () => {
-        if (scheduleActive) {
+        const { state } = await client.connection.withDeadline(
+          Date.now() + scheduleRequestDeadlineMs,
+          () => client.schedule.getHandle(queues.reconcileScheduleId).describe(),
+        );
+        if (!state.paused) {
           await Promise.all([
             activities.reconcileOrganizationInvitations(),
             activities.reconcileReviewRuns(),
