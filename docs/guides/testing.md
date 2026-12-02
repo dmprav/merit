@@ -147,7 +147,7 @@ remain routine implementation work.
 A local check catches accidental policy drift; a contributor who can edit the
 check can also weaken it. The PR workflow runs the same coverage checks, and its
 required `verify` check blocks merging as described in
-[branch protection](development.md#branch-protection). Policy changes still require
+[branch protection](repository-maintenance.md#branch-protection). Policy changes still require
 explicit owner review outside the coding agent's discretion. Passing CI does not
 authorize weakening coverage, and the explicit user-approval rule remains a review
 obligation rather than a tamper-resistant merge restriction.
