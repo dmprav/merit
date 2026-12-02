@@ -154,6 +154,7 @@ save operation checks eligibility again.
 | Review            | `request_review`, `cancel_review_request`, `record_assessment`, `correct_assessment`                                                                                    |
 | AI review         | `run_ai_review`, `cancel_ai_review_run`                                                                                                                                 |
 | Recommend         | `save_recommendation`                                                                                                                                                   |
+| Decide and close  | `record_committee_decision`, `confirm_decision_conditions`, `end_funding_round`                                                                                         |
 | Maintain contacts | `create_contact`, `update_contact`, `archive_contact`, `restore_contact`                                                                                                |
 
 Read before editing. Preserve the original preconditions for strict checks until the save succeeds:
@@ -163,6 +164,8 @@ Read before editing. Preserve the original preconditions for strict checks until
 | Round purpose, criteria, budget edit or deletion                                   | `expectedPreparationRevision` from `round.preparationRevision` (optional LWW for title, date, manager)  |
 | Intake submission edits, revisions, readiness, withdrawal, reinstatement, deletion | `expectedIntakeRevision` from `application.intakeRevision` (optional LWW for staff summary and contact) |
 | Recommendation                                                                     | `expectedRecommendationRevision` and `expectedApplicationVersion`                                       |
+| Committee decision or confirmation of conditions                                   | `expectedDecisionRevision` from the application's `decisionRevision` (0 for a first decision)           |
+| End round                                                                          | `expectedToken` from the reviewed `get_funding_round_closure` summary                                   |
 | Review request, cancellation, assessment recording, or correction                  | Target-scoped check using `expectedAssessmentVersion` or review/application/criteria preconditions      |
 | Contact profile update vs archive/restore                                          | `expectedContactRevision` required for archive/restore (optional LWW for profile update)                |
 

@@ -17,6 +17,7 @@ const pageRoutes = [
   "/docs",
   "/docs/applications",
   "/docs/contacts",
+  "/docs/decisions",
   "/docs/mcp",
   "/docs/quickstart",
   "/docs/recommendations",

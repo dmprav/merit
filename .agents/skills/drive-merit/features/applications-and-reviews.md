@@ -7,7 +7,7 @@ Reference workflows: [Record applications](../../../../docs/workflows/record-app
 ## Sub-features
 
 - Workspace applications table with round filtering, sorting, and scroll-restoration return
-- Creating, editing, revising, marking ready for review, and deleting applications
+- Creating, editing, revising, marking ready for review, withdrawing, reinstating, and deleting applications
 - Reference material switching between applicant submission and reviewer assessments
 - Requesting reviews from contacts, recording staff-entered assessments, and managing reviewer
   participation invitations
@@ -40,6 +40,11 @@ Reference workflows: [Record applications](../../../../docs/workflows/record-app
   - Header & menu: `button[name="Mark ready for review"]`,
     `button[name="Application actions"]` -> `menuitem[name="Delete application"]` -> confirm in
     `dialog[name="Delete application"]`
+  - Withdrawal: open **Application actions → Withdraw application**. For **Workshop Saturdays**,
+    enter the withdrawal date and reason, confirm, then verify the **Withdrawn** status and the
+    closure of outstanding review requests. **Reinstate application** requires a reason and
+    leaves those requests closed. On the seeded **Neighbour Table**, withdrawal explains the
+    funding commitment and offers **Close**.
   - Details & submission editors: `button[name="Edit application details"]` ->
     `form[name="Edit application details"]` (`textbox[name="Applicant"]`,
     `textbox[name="Requested amount"]`, `button[name=/Applicant contact/]`, `button[name="Save"]`);

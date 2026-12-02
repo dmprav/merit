@@ -12,7 +12,7 @@ export const RecommendationGuide = () => {
   return (
     <DocsArticle
       page="recommendations"
-      next="rounds"
+      next="decisions"
       sections={[
         {
           id: "application",

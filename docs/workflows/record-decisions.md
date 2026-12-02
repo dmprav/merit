@@ -4,18 +4,20 @@ A committee decides outside Merit. A program manager records what it decided for
 application through web and MCP, so authorized commitments stay distinct from the
 manager's [recommendation](recommend-funding.md) and the round's budget accounts for
 the funding already committed. Recording a decision does not notify the applicant,
-publish anything, or create an award agreement or payment.
+publish anything, or create an award agreement or payment. The isolated demo supports
+the same recording task. Neighbour Table starts with a €24,000 commitment in the
+€60,000 Local Connections 2027 round.
 
 ## What a decision records
 
 Each application has one decision, kept as numbered versions that are never deleted.
 
-| Outcome              | Amount     | Conditions               |
-| -------------------- | ---------- | ------------------------ |
-| Fund                 | Above €0   | None                     |
-| Fund with conditions | Above €0   | Required; counts in full |
-| Defer                | Exactly €0 | None                     |
-| Decline              | Exactly €0 | None                     |
+| Outcome              | Amount     | Conditions                       |
+| -------------------- | ---------- | -------------------------------- |
+| Fund                 | Above €0   | None                             |
+| Fund with conditions | Above €0   | Required, up to 5,000 characters |
+| Defer                | Exactly €0 | None                             |
+| Decline              | Exactly €0 | None                             |
 
 Every version also carries:
 
@@ -122,8 +124,8 @@ the completed rounds.
 
 `record_committee_decision` takes the application, outcome, amount, conditions, reason,
 `decidedBy`, `decisionDate`, `changeExplanation` when amending, and
-`expectedDecisionRevision` (0 for the first). `get_application` returns the current decision
-with its revision and recorder. Round reads return committed and available totals wherever
+`expectedDecisionRevision` from the application's `decisionRevision` (0 for the first).
+`get_application` returns the current decision with its revision and recorder. Round reads return committed and available totals wherever
 they return proposed totals. Sections `decision` and `decision_change` and history `decision`
 read the versions.
 

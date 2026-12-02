@@ -9,6 +9,7 @@ Reference workflow: [Prepare a round](../../../../docs/workflows/prepare-round.m
 - Creating, renaming (inline with Undo), and deleting empty funding rounds
 - Editing round purpose, budget, schedule, and review criteria
 - Round tabs (`Overview` and `Applications`)
+- Recording and amending committee decisions, checking committed and available funding, and ending a round
 - Workspace activity audit log with round filtering and links back to rounds/applications
 
 ## How to reach it (user POV)
@@ -41,6 +42,16 @@ Reference workflow: [Prepare a round](../../../../docs/workflows/prepare-round.m
       `button[name="Add criterion"]`, `textbox[name="Title"]`,
       `textbox[name="Reviewer guidance"]`, `button[name="Save changes"]`
   - Add application inside `Applications` tab: `button[name="Add application"]`
+- **Committee decisions:** in the demo round, open **Neighbour Table**. The saved
+  **Fund** decision commits €24,000. Use `button[name="Change decision for Neighbour Table"]`
+  to open the editor. On an undecided application use **Record decision**. Choose
+  **Fund with conditions** to show the conditions field and inspect **Budget preview**.
+  **Save decision** records a version and requires an explanation for an amendment.
+- **Round closure:** from the round overview choose `button[name="End round"]`.
+  Inspect `dialog[name="End round"]` for unsettled outcomes and outstanding reviews.
+  **Confirm conditions met** applies to the current award version. For a closure check,
+  create a disposable round and confirm **End round permanently**. Find it under
+  **Funding rounds → Ended** and verify its editing controls have disappeared.
 - **Navigation & Activity:**
   - Main navigation (desktop sidebar `complementary`, mobile drawer `dialog` via
     `button[name="Open navigation"]`): `link[name="Funding rounds"]`,
