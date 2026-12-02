@@ -111,9 +111,11 @@ contains the file identifier, filename, and byte length. Open or upload files in
 the browser. A retained version without attachments returns an empty list.
 For criteria, read the `criteria` section with the `criteriaVersion` from a review
 or round to retrieve just that version. Omitting it retrieves the current criteria.
-For a specific assessment or review request, supply `entryId`. Use the history
-listings to find revisions, then fetch an `intake_change`, `recommendation_change`,
-or `preparation_change` with that `revision`. Intake and preparation history remain
+For a specific assessment or review request, supply `entryId`.
+Use `list_application_history` to find the revision for an `intake_change` or
+`recommendation_change`, then pass that revision to `get_application_content`.
+For a round, find the revision with `list_funding_round_history` and fetch
+`preparation_change` with `get_funding_round_content`. Intake and preparation history remain
 readable after an eligible record is deleted. Intake changes contain application
 material, intake facts, and the working revision; review and recommendation
 histories remain separate.
@@ -126,8 +128,10 @@ JSON. A changed fingerprint returns `conflict`; restart from offset zero. An
 absent optional source is the JSON value `null`. Invalid offsets or a missing
 required source identifier return `invalid_range`. No content is silently truncated.
 
-`get_contact` returns the current profile. `list_contact_applications` shows
+Use `list_contacts` to find a shared contact and `get_contact` to read the current
+profile. `list_contact_applications` shows
 applicant and reviewer associations, including historical review use.
+
 Filter `list_funding_rounds` by `lifecycle` (`in_progress` or `ended`), or omit the filter for all rounds.
 Use `get_funding_round_closure` to see the final totals, unresolved applications,
 and outstanding reviews. For a current conditional award, `confirm_decision_conditions`
