@@ -51,30 +51,11 @@ export const createContactTools = (actor: Actor, contacts: ContactOperations) =>
 ];
 
 const createContactWrites = (actor: Actor, contacts: ContactOperations) => {
-  return (
-    [
-      [
-        "create_contact",
-        "Create a shared contact. Supply a new contactId UUID and reuse it on retry.",
-        contactCommands.create,
-      ],
-      [
-        "update_contact",
-        "Update a shared contact. Include only the fields to change; omitted fields keep their saved values.",
-        contactCommands.update,
-      ],
-      [
-        "archive_contact",
-        "Archive a contact using expectedContactRevision. Outstanding review requests prevent archiving. Preserves current contact details.",
-        contactCommands.archive,
-      ],
-      [
-        "restore_contact",
-        "Restore an archived contact using expectedContactRevision, preserving its current details.",
-        contactCommands.restore,
-      ],
-    ] as const
-  ).map(([name, description, command]) => {
+  const tool = <Name extends string, Shape extends z.ZodRawShape>(
+    name: Name,
+    description: string,
+    command: { shape: Shape & { action: z.ZodLiteral<string> } },
+  ) => {
     const { action, ...fieldsSchema } = command.shape;
     return defineActorTool(
       actor,
@@ -115,7 +96,30 @@ const createContactWrites = (actor: Actor, contacts: ContactOperations) => {
           : result;
       },
     );
-  });
+  };
+
+  return [
+    tool(
+      "create_contact",
+      "Create a shared contact. Supply a new contactId UUID and reuse it on retry.",
+      contactCommands.create,
+    ),
+    tool(
+      "update_contact",
+      "Update a shared contact. Include only the fields to change; omitted fields keep their saved values.",
+      contactCommands.update,
+    ),
+    tool(
+      "archive_contact",
+      "Archive a contact using expectedContactRevision. Outstanding review requests prevent archiving. Preserves current contact details.",
+      contactCommands.archive,
+    ),
+    tool(
+      "restore_contact",
+      "Restore an archived contact using expectedContactRevision, preserving its current details.",
+      contactCommands.restore,
+    ),
+  ];
 };
 
 export type { ContactOperations } from "./operations";

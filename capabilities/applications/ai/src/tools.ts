@@ -20,52 +20,6 @@ const textChange = intakeContentSchema
   .partial()
   .refine((value) => Object.keys(value).length > 0, "Choose an intake field to change.");
 
-const lifecycle = [
-  [
-    "start_application_revision",
-    "Start a correction or revision of application intake.",
-    intakeChanges.startRevision,
-  ],
-  [
-    "save_application_revision",
-    "Save edits to the open correction or revision as a draft. The existing recorded material stays current. A request to save the draft is complete after this call. Use the intakeRevision the edits were based on. Include the user's reason for the change and retain the existing explanation if none is supplied. Preserve questionId for existing sections and assign new UUIDs only to new sections.",
-    intakeChanges.saveRevision.extend({
-      draft: intakeChanges.saveRevision.shape.draft.extend({ content: textChange }),
-    }),
-    "draft_saved",
-  ],
-  [
-    "publish_application_revision",
-    "Replace the current recorded material with the saved draft. Use this to make a correction or revision current when requested. Keeping the recorded version current means keeping the existing material in place: stop after saving the draft. If the intended version is unclear, ask before replacing it. Earlier versions remain available as evidence. Publication is internal to application intake.",
-    intakeChanges.publishRevision,
-  ],
-  [
-    "discard_application_revision",
-    "Discard the working revision only when requested. Published intake remains unchanged.",
-    intakeChanges.discardRevision,
-  ],
-  [
-    "mark_application_ready",
-    "Mark complete application intake ready for review.",
-    intakeChanges.markReady,
-  ],
-  [
-    "withdraw_application",
-    "Record that the applicant withdrew the application, with the withdrawal date (a calendar date that is not in the future anywhere) and a reason. Withdrawal is the applicant stepping back; it is not a rejection or a deletion. The application, its material, reviews, recommendation, and committee decision are kept, but it stops counting as active work or funding demand, becomes read-only, and every outstanding review request closes and ends reviewer access. An application whose committee decision commits funding cannot be withdrawn and is rejected with application_has_commitment; first supersede the decision with a new decision version that commits no funding. The application can be reinstated.",
-    intakeChanges.withdraw,
-  ],
-  [
-    "reinstate_application",
-    "Reinstate a withdrawn application with a reason, returning it to its earlier intake status and working revision. Review requests closed by the withdrawal stay closed; create new requests or reinstate reviewer assignments.",
-    intakeChanges.reinstate,
-  ],
-  [
-    "delete_application",
-    "Delete an eligible unused application only when deletion is requested. An application with any committee decision cannot be deleted. Intake history is retained.",
-    intakeChanges.delete,
-  ],
-] as const;
-
 const applicationReadInput = createApplicationRequestSchema
   .pick({ workspaceSlug: true })
   .extend({ applicationId: publicIdSchema });
@@ -149,19 +103,22 @@ export const createApplicationTools = (actor: Actor, applications: ApplicationsS
   ),
 ];
 
-const createIntakeLifecycleTools = (
-  actor: Actor,
-  applications: Pick<ApplicationsService, "editApplication">,
-) => {
-  return lifecycle.map(([name, description, change, materialEffect]) => {
-    const { action, ...fieldsSchema } = change.shape;
+const intakeLifecycleTool =
+  (actor: Actor, applications: Pick<ApplicationsService, "editApplication">) =>
+  <Name extends string, Input extends z.output<typeof intakeBase>>(
+    name: Name,
+    description: string,
+    action: string,
+    inputSchema: z.ZodType<Input>,
+    materialEffect?: "draft_saved",
+  ) => {
     return defineActorTool(
       actor,
       name,
       {
         errorSchema: writeErrorSchema,
         description,
-        inputSchema: intakeBase.extend(fieldsSchema),
+        inputSchema,
         outputSchema: materialEffect
           ? applicationSavedSchema.extend({ materialEffect: z.literal(materialEffect) })
           : applicationSavedSchema,
@@ -171,7 +128,7 @@ const createIntakeLifecycleTools = (
           workspaceSlug,
           publicId: applicationId,
           expectedRevision: expectedIntakeRevision,
-          change: { ...fields, action: action.value },
+          change: { ...fields, action },
         });
         const result = await applications.editApplication(actor, command);
         return result.status === "ok"
@@ -184,5 +141,64 @@ const createIntakeLifecycleTools = (
           : result;
       },
     );
-  });
+  };
+
+const createIntakeLifecycleTools = (
+  actor: Actor,
+  applications: Pick<ApplicationsService, "editApplication">,
+) => {
+  const tool = intakeLifecycleTool(actor, applications);
+  return [
+    tool(
+      "start_application_revision",
+      "Start a correction or revision of application intake.",
+      intakeChanges.startRevision.shape.action.value,
+      intakeBase.extend(intakeChanges.startRevision.omit({ action: true }).shape),
+    ),
+    tool(
+      "save_application_revision",
+      "Save edits to the open correction or revision as a draft. The existing recorded material stays current. A request to save the draft is complete after this call. Use the intakeRevision the edits were based on. Include the user's reason for the change and retain the existing explanation if none is supplied. Preserve questionId for existing sections and assign new UUIDs only to new sections.",
+      intakeChanges.saveRevision.shape.action.value,
+      intakeBase
+        .extend(intakeChanges.saveRevision.omit({ action: true }).shape)
+        .extend({ draft: intakeChanges.saveRevision.shape.draft.extend({ content: textChange }) }),
+      "draft_saved",
+    ),
+    tool(
+      "publish_application_revision",
+      "Replace the current recorded material with the saved draft. Use this to make a correction or revision current when requested. Keeping the recorded version current means keeping the existing material in place: stop after saving the draft. If the intended version is unclear, ask before replacing it. Earlier versions remain available as evidence. Publication is internal to application intake.",
+      intakeChanges.publishRevision.shape.action.value,
+      intakeBase.extend(intakeChanges.publishRevision.omit({ action: true }).shape),
+    ),
+    tool(
+      "discard_application_revision",
+      "Discard the working revision only when requested. Published intake remains unchanged.",
+      intakeChanges.discardRevision.shape.action.value,
+      intakeBase.extend(intakeChanges.discardRevision.omit({ action: true }).shape),
+    ),
+    tool(
+      "mark_application_ready",
+      "Mark complete application intake ready for review.",
+      intakeChanges.markReady.shape.action.value,
+      intakeBase.extend(intakeChanges.markReady.omit({ action: true }).shape),
+    ),
+    tool(
+      "withdraw_application",
+      "Record that the applicant withdrew the application, with the withdrawal date (a calendar date that is not in the future anywhere) and a reason. Withdrawal is the applicant stepping back; it is not a rejection or a deletion. The application, its material, reviews, recommendation, and committee decision are kept, but it stops counting as active work or funding demand, becomes read-only, and every outstanding review request closes and ends reviewer access. An application whose committee decision commits funding cannot be withdrawn and is rejected with application_has_commitment; first supersede the decision with a new decision version that commits no funding. The application can be reinstated.",
+      intakeChanges.withdraw.shape.action.value,
+      intakeBase.extend(intakeChanges.withdraw.omit({ action: true }).shape),
+    ),
+    tool(
+      "reinstate_application",
+      "Reinstate a withdrawn application with a reason, returning it to its earlier intake status and working revision. Review requests closed by the withdrawal stay closed; create new requests or reinstate reviewer assignments.",
+      intakeChanges.reinstate.shape.action.value,
+      intakeBase.extend(intakeChanges.reinstate.omit({ action: true }).shape),
+    ),
+    tool(
+      "delete_application",
+      "Delete an eligible unused application only when deletion is requested. An application with any committee decision cannot be deleted. Intake history is retained.",
+      intakeChanges.delete.shape.action.value,
+      intakeBase.extend(intakeChanges.delete.omit({ action: true }).shape),
+    ),
+  ];
 };
