@@ -93,7 +93,7 @@ Autodocs remains sufficient for simple components.
 
 The [documentation index](../README.md) is the starting map. Area indexes and
 guides link to relevant local documentation, which can link back to project-wide
-principles. Readers should be able to follow their task across these locations.
+principles. Link each sibling Markdown document from its area index. Readers should be able to follow their task across these locations.
 
 The [project README](../../README.md) introduces Merit and summarizes what readers
 can try; workflow pages own the detailed rules. Strategy owns product direction;
@@ -104,9 +104,11 @@ Maintain each detailed explanation in one primary place, with links and short
 summaries where they help orientation. Incorporate research findings into the
 concepts or decisions they support, keeping the relevant evidence and uncertainty.
 
-Decision records explain the choice, reasons, and consequences, with a date and
-status. As choices evolve, update current guidance and connect earlier decisions
-to their replacements so the rationale remains available.
+Decision records open with an H1 title. Begin the following paragraph with the
+status (Proposed, Accepted, Rejected, Deprecated, or Superseded) and date, for
+example “Accepted 7 November 2026.” Explain the choice, reasons, and consequences.
+As choices evolve, update current guidance and connect earlier decisions to their
+replacements so the rationale remains available.
 
 ## Edit and review the whole explanation
 
@@ -126,7 +128,9 @@ understanding to use it in their next decision or task.
 Run `vp run check:docs` after changing documentation, moving a linked file, or
 renaming a heading. Remark checks Markdown links and images in `.md` and `.mdx`
 files against local files and heading anchors, including links between documents.
-The command scans the repository, respects `.gitignore`, and fails with the
+In the root README and practical guides it checks concrete `vp run` task names
+and local `vpx` script paths in inline code and shell blocks. It also checks
+area indexes and decision record openings. The command scans the repository, respects `.gitignore`, and fails with the
 source location of each broken link. It runs offline and is included in
 `vp run ready`.
 
