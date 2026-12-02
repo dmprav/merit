@@ -218,13 +218,13 @@ export const savedEvidence = (state: ConversationState, key: string) => {
   return { citation, observations };
 };
 
-export const publicState = (state: ConversationState) => ({
+export const publicState = (state: ConversationState, allowRetry: boolean) => ({
   messages: state.messages.filter((entry) => entry.role !== "tool"),
   groups: state.groups.map((item) => ({
     id: item.id,
     actions: item.actions.map(({ retry, delivery, deliveryAttempt: _attempt, ...action }) => ({
       ...action,
-      canRetry: action.status === "failed" && Boolean(retry || delivery),
+      canRetry: allowRetry && action.status === "failed" && Boolean(retry || delivery),
     })),
   })),
   progress: state.messages

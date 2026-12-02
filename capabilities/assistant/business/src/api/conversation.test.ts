@@ -9,11 +9,14 @@ it("decodes the public checkpoint and preserves when a spending refusal can be r
     id: "chat",
     status: "failed",
     revision: 3,
-    ...publicState({
-      ...initialState(),
-      error: "Merit AI has reached its spending limit.",
-      retryAt,
-    }),
+    ...publicState(
+      {
+        ...initialState(),
+        error: "Merit AI has reached its spending limit.",
+        retryAt,
+      },
+      true,
+    ),
   };
   expect(conversationSnapshot.parse(snapshot)).toEqual(snapshot);
 });

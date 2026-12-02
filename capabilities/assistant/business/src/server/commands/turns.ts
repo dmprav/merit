@@ -16,6 +16,7 @@ import {
   conversationAccess,
   observeStoppedReviews,
   settleReviewActions,
+  turnPending,
   view,
   type Access,
   type AssistantRuntimeCatalog,
@@ -32,9 +33,6 @@ export {
 } from "./access";
 
 type Address = [actor: Actor, workspace: string, id: string];
-
-const pending = (status: Stored["status"]) =>
-  status === "running" || status === "awaiting_approval";
 
 const conflict = () => {
   throw new AssistantTurnConflict();
@@ -88,7 +86,7 @@ type TurnInput = { message: string; page?: string };
 const beginTurn =
   (input: TurnInput, admission: Access["admission"]): LockedUpdate =>
   async (state, _tools, _prepare, row, scope) => {
-    if (pending(row.status) || !input.message.trim()) {
+    if (turnPending(row.status) || !input.message.trim()) {
       return conflict();
     }
     if (!scope || (await admission.busy(scope.tx, scope.userId))) {
@@ -145,7 +143,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
     update("workspace", async (state, tools, _prepare, row) => {
       const group = state.groups.find((item) => item.id === previewId);
       const action = group?.actions.find((item) => item.id === actionId);
-      if (pending(row.status) || !action || action.status !== "failed") {
+      if (turnPending(row.status) || !action || action.status !== "failed") {
         return conflict();
       }
       if (action.delivery) {
@@ -186,7 +184,7 @@ const stopOutstandingActions = async (state: ConversationState, tools: Assistant
 };
 
 const stopCurrent: LockedUpdate = (state, tools, prepare, current) =>
-  pending(current.status)
+  turnPending(current.status)
     ? stopOutstandingActions(state, tools)
     : observeStoppedReviews(state, tools, prepare, current);
 

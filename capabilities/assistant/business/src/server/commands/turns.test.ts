@@ -741,9 +741,14 @@ it("settles a delivery Stop left unconfirmed after a new turn starts, without re
   expect(await ctx.turns.advance(...address)).toBe("progressed");
   const chat = await ctx.open();
   expect(chat?.status).toBe("running");
-  expect(chat?.groups[0]?.actions[0]).toMatchObject({ status: "failed", canRetry: true });
+  expect(chat?.groups[0]?.actions[0]).toMatchObject({ status: "failed", canRetry: false });
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
   expect(ctx.model).toHaveBeenCalledTimes(1);
+  ctx.model.mockResolvedValueOnce(calls("invite", "second"));
+  await ctx.run();
+  const waiting = await ctx.open();
+  expect(waiting?.status).toBe("awaiting_approval");
+  expect(waiting?.groups[0]?.actions[0]?.canRetry).toBe(false);
 });
 
 it("keeps settling an unconfirmed delivery after the new turn completes", async () => {
@@ -912,7 +917,7 @@ it("records a retried delivery that fails after a new turn started without takin
   expect(chat?.groups).toHaveLength(1);
   expect(chat?.groups[0]).toMatchObject({
     id: group.id,
-    actions: [{ id: action.id, status: "failed", canRetry: true }],
+    actions: [{ id: action.id, status: "failed", canRetry: false }],
   });
 });
 
@@ -937,8 +942,10 @@ it("records a failed delivery when its message cannot be read repeatedly, withou
   expect(await ctx.turns.advance(...address)).toBe("progressed");
   expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
     status: "failed",
-    canRetry: true,
+    canRetry: false,
   });
+  await ctx.turns.stop(...address);
+  expect((await ctx.open())?.groups[0]?.actions[0]?.canRetry).toBe(true);
 });
 
 it("counts only consecutive read errors toward giving up on a delivery", async () => {
