@@ -150,7 +150,8 @@ Otherwise make one `list_sessions` call with `mine: true` and `tags` set to `clo
 and archive with `archive_session` each
 listed session that is not archived, whose `status_bucket` is `completed` or
 `review_ready` (never `working`, `blocked`, or `failed`, which the maintainer should
-still see), and whose tags intersect `closedTags`. Do no per-session lookups: the
+still see), whose tags include `merit-agent`, and whose tags intersect `closedTags`.
+Never archive a session without `merit-agent`: it is not the loop's. Do no per-session lookups: the
 command already read GitHub.
 
 A work session waits idle, subscribed to its pull request, until the pull request is clean
