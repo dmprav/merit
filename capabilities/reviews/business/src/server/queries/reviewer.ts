@@ -9,6 +9,7 @@ import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { reviewerHistoryInput } from "../../api/reviewer";
 import type { ReviewerDisclosure, ReviewerService } from "../../api/reviewer";
 import { compareReviewBasis, decideReviewerWork, reviewCriteriaSchema } from "../../domain";
+import { readAssignmentPermissions } from "../persistence/reviewer-authority";
 import {
   activeReviewer,
   reviewerIdentityCurrent,
@@ -116,6 +117,10 @@ const authorizedReviewerRecord = async (
   }
   return record;
 };
+
+/** Recheck every assignment that supplied evidence without opening its draft or application. */
+export const readAssignmentAuthority = (db: Database, actor: Actor, slug: string, ids: string[]) =>
+  readWorkspace(db, actor.userId, slug, (tx) => readAssignmentPermissions(tx, actor.userId, ids));
 
 export const readReviewerApplicationPdf = (
   db: Database,

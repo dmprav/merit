@@ -80,7 +80,9 @@ export const assistantConversations = pgTable(
     index("assistant_conversations_owner_idx").on(
       table.organizationId,
       table.userId,
+      table.membershipId,
       table.updatedAt,
+      table.id,
     ),
     index("assistant_conversations_user_idx").on(table.userId),
     index("assistant_conversations_running_idx")
@@ -137,5 +139,8 @@ export const assistantActions = pgTable(
     nonNegativeCheck("assistant_actions_group_position_check", table.groupPosition),
     nonNegativeCheck("assistant_actions_position_check", table.position),
     enumCheck("assistant_actions_status_check", table.status, actionStatuses),
+    index("assistant_actions_recovery_idx").on(table.conversationId)
+      .where(sql`${table.status} = 'reviewing' OR (${table.delivery} IS NOT NULL AND
+        (${table.status} = 'delivering' OR (${table.status} = 'stopped' AND ${table.deliveryAttempt} IS NOT NULL)))`),
   ],
 );

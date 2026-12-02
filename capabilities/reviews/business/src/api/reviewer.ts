@@ -124,6 +124,12 @@ export const reviewerHistoryInput = reviewerApplicationSchema.extend({
 });
 
 export interface ReviewerService {
+  assignmentAuthority(
+    actor: Actor,
+    slug: string,
+    ids: string[],
+  ): Promise<Pick<ReviewerDisclosure, "id" | "status" | "evidenceAvailable">[]>;
+
   history: (
     actor: Actor,
     input: z.input<typeof reviewerHistoryInput>,

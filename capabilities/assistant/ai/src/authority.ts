@@ -30,24 +30,20 @@ export const permitsAll = async (
   if (!workspace || workspace.slug !== workspaceSlug) {
     return false;
   }
-  for (const dependency of dependencies) {
-    if (!workspacePermits(workspace, dependency.kind)) {
-      return false;
-    }
-    if (dependency.kind === "assignment") {
-      const read = await ops.reviewer.read(actor, {
-        workspaceSlug,
-        assignmentId: dependency.assignmentId,
-      });
-      if (
-        read.status !== "ok" ||
-        read.value.assignment.workspaceSlug !== workspaceSlug ||
-        (dependency.active && !activeAssignment(read.value.assignment.status)) ||
-        (dependency.evidence && !read.value.assignment.evidenceAvailable)
-      ) {
-        return false;
-      }
-    }
+  if (!dependencies.every((dependency) => workspacePermits(workspace, dependency.kind))) {
+    return false;
   }
-  return true;
+  const assignments = dependencies.filter((dependency) => dependency.kind === "assignment");
+  if (!assignments.length) {
+    return true;
+  }
+  const ids = [...new Set(assignments.map((dependency) => dependency.assignmentId))];
+  const rows = await ops.readAssignmentAuthority(ids);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return assignments.every(({ assignmentId, active, evidence }) => {
+    const row = byId.get(assignmentId);
+    return (
+      !!row && (!active || activeAssignment(row.status)) && (!evidence || row.evidenceAvailable)
+    );
+  });
 };

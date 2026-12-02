@@ -115,7 +115,11 @@ const setup = () => {
     status: "ok",
     value: { assignment, material: {}, draft: { revision: 10 }, assessment: null },
   });
-  return createAssistantCatalog({ userId: "manager" }, workspaceSlug, { ...ops, readWorkspace });
+  return createAssistantCatalog({ userId: "manager" }, workspaceSlug, {
+    ...ops,
+    readWorkspace,
+    readAssignmentAuthority: vi.fn(),
+  });
 };
 
 const record = (kind: string, id: string, version: string) => ({ kind, id, version });

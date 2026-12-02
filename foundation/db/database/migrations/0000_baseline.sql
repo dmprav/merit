@@ -1522,7 +1522,7 @@ ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_case_id_appl
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_case_id_application_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","application_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_round_id_criteria_version_criteria_versions_round_id_version_fk" FOREIGN KEY ("round_id","criteria_version") REFERENCES "public"."criteria_versions"("round_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "assistant_conversations_owner_idx" ON "assistant_conversations" USING btree ("organization_id","user_id","updated_at");--> statement-breakpoint
+CREATE INDEX "assistant_conversations_owner_idx" ON "assistant_conversations" USING btree ("organization_id","user_id","membership_id","updated_at","id");--> statement-breakpoint
 CREATE INDEX "assistant_conversations_user_idx" ON "assistant_conversations" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "assistant_conversations_running_idx" ON "assistant_conversations" USING btree ("id") WHERE "assistant_conversations"."status" = 'running';
 CREATE INDEX "ai_review_citations_claim_idx" ON "ai_review_citations" USING btree ("organization_id","ai_review_id","section_ordinal","kind","item_ordinal");
@@ -1561,6 +1561,10 @@ CREATE TABLE "assistant_actions" (
 	CONSTRAINT "assistant_actions_group_position_check" CHECK ("assistant_actions"."group_position" >= 0),
 	CONSTRAINT "assistant_actions_position_check" CHECK ("assistant_actions"."position" >= 0)
 );
+--> statement-breakpoint
+CREATE INDEX "assistant_actions_recovery_idx" ON assistant_actions (conversation_id)
+  WHERE status = 'reviewing' OR (delivery IS NOT NULL AND
+    (status = 'delivering' OR (status = 'stopped' AND delivery_attempt IS NOT NULL)));
 --> statement-breakpoint
 CREATE TABLE "assistant_dependencies" (
 	"conversation_id" text NOT NULL,
@@ -1604,21 +1608,24 @@ CREATE POLICY private_actions ON assistant_actions USING (
 CREATE FUNCTION merit_assistant_conversations_needing_work(batch_size integer, after_id text)
 RETURNS TABLE ("userId" text, "workspaceSlug" text, id text, revision integer)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT c.user_id, o.slug, c.id, c.revision FROM public.assistant_conversations c
+  WITH candidates AS (
+    SELECT id FROM public.assistant_conversations WHERE status = 'running' AND id > after_id
+    UNION
+    SELECT a.conversation_id FROM public.assistant_actions a
+    JOIN public.assistant_conversations c ON c.id = a.conversation_id
+    WHERE a.conversation_id > after_id AND c.status <> 'unavailable'
+      AND (a.status = 'reviewing' OR (a.delivery IS NOT NULL AND
+        (a.status = 'delivering' OR (a.status = 'stopped' AND a.delivery_attempt IS NOT NULL))))
+      AND ((a.status = 'reviewing' AND c.status = 'stopped')
+        OR a.status = 'stopped' OR (a.status = 'delivering' AND c.stopped_by_consent))
+  )
+  SELECT c.user_id, o.slug, c.id, c.revision FROM candidates
+  JOIN public.assistant_conversations c ON c.id = candidates.id
   JOIN public.assistant_consents consent ON consent.organization_id = c.organization_id
   JOIN public.organizations o ON o.id = c.organization_id
   JOIN public.memberships m ON m.id = c.membership_id AND m.user_id = c.user_id AND m.organization_id = c.organization_id
   JOIN public.app_users u ON u.id = c.user_id
-  WHERE (c.status = 'running' OR (c.status <> 'unavailable' AND EXISTS (
-    SELECT 1 FROM public.assistant_actions a WHERE a.conversation_id = c.id AND (
-      (c.status = 'stopped' AND a.status = 'reviewing')
-      OR (a.delivery IS NOT NULL AND (
-        (a.status = 'stopped' AND a.delivery_attempt IS NOT NULL)
-        OR (c.stopped_by_consent AND a.status = 'delivering')
-      ))
-    )
-  )))
-    AND c.id > after_id AND u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
+  WHERE u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
   ORDER BY c.id LIMIT greatest(0, least(batch_size, 100))
 $$;
 REVOKE ALL ON FUNCTION merit_assistant_conversations_needing_work(integer, text) FROM PUBLIC;

@@ -27,6 +27,7 @@ import { getAiReviewRun } from "./queries/ai-review-runs";
 import { readApplicationAiReviews } from "./queries/ai-reviews";
 import {
   listReviewerAssignments,
+  readAssignmentAuthority,
   readReviewerAssignment,
   managerReviewerAssignments,
   managerReviewerHistory,
@@ -80,6 +81,8 @@ export const createReviewerService = (dependencies: ReviewerDependencies): Revie
 
   return {
     history: (actor, input) => database((db) => managerReviewerHistory(db, actor, input)),
+    assignmentAuthority: (actor, slug, ids) =>
+      database((db) => readAssignmentAuthority(db, actor, slug, ids)),
     read,
     forApplication,
     list,
