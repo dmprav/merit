@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  MERIT_CACHE_LOCKFILE_VERIFICATION: "true"
+
 concurrency:
   group: verify-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

@@ -214,6 +214,11 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
     }
   }
   expect(setupWorkspaceAction).toContain("download-build:");
+  expect(setupWorkspaceAction).toMatch(
+    /- name: Look up pnpm lockfile verification\n\s+if: env\.MERIT_CACHE_LOCKFILE_VERIFICATION == 'true'/,
+  );
+  expect(workflow).toContain('MERIT_CACHE_LOCKFILE_VERIFICATION: "true"');
+  expect(reviewPacketWorkflow).not.toContain("MERIT_CACHE_LOCKFILE_VERIFICATION");
   expect(forwardPortsAction).toContain("forwards:");
   const storybookImage = /browser-storybook:[\s\S]*?^\s+container:\s+(\S+)/m.exec(workflow)?.[1];
   assert(storybookImage);
