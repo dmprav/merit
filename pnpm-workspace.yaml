@@ -74,8 +74,8 @@ catalog:
   drizzle-orm: ^0.45.4
   jsdom: ^31.0.0
   pg: ^8.23.1
-  react-email: 6.11.16
-  "@react-email/ui": 6.11.16
+  react-email: 6.11.17
+  "@react-email/ui": 6.11.17
   react: ^19.3.1
   react-aria-components: ^1.22.1
   react-dom: ^19.3.1
