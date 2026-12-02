@@ -48,7 +48,7 @@ open state last until the tab reloads; only its width is remembered in the brows
 Pages that name a record, such as an application, attach it as a removable
 context chip.
 
-Merit AI is a preview of the design, not a model: it answers two suggested
+The demo panel answers two suggested
 questions about the Workshop Saturdays example with recorded replies, shows the
 steps it took, and proposes one message to the applicant for the visitor to
 approve or decline. The proposal says beside its actions that nothing is sent in
@@ -69,7 +69,13 @@ Anonymous progress is not transferred, and signing out leaves a signed-out visit
 
 Demo work uses the application's ordinary operations, database records, permissions,
 and draft recovery. Visitors can prepare rounds, add and revise applications, maintain
-contacts, record reviews, and edit recommendations. Guidance describes the authored
+contacts, attach sample PDFs, withdraw or reinstate an application, record assessments
+received elsewhere, edit recommendations,
+and record or amend a committee decision. Neighbour Table starts with €24,000 committed.
+Search finds records and Activity shows changes made in this copy. Applications include
+[prepared AI reviews](review-applications.md#ask-merit-ai-for-another-perspective);
+live runs and the [assistant backend](../guides/merit-ai.md) require a configured
+standard workspace and workspace consent. Guidance describes the authored
 starting situation and does not restrict or repair the visitor's changes. Prepared
 history remains attributed to fictional authors or explicitly unknown sources;
 visitor changes record the current user and interface.

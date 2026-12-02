@@ -83,21 +83,21 @@ show each state.
 Activity, after Applications in the workspace navigation, lists who changed shared
 grant work, newest first, so a program manager can catch up without visiting every
 record. Only current program managers can read it, through web and through MCP with
-the grant read scope. Other members are sent to Members & access.
+the `workspace:read` scope. Other members are sent to Members & access.
 
 Each entry shows when in the viewer’s local time, who (the name recorded at the
 time, or "Unknown person", with the web, assistant or MCP-client provenance), what changed,
 and the record's current title with a link to its default page. A record that has
 since been deleted shows the name recorded with the entry, without a link, or "No
 longer available" when no name was recorded. Actions this page does not recognize
-read "Changed".
+read "Changed". Open a withdrawal or reinstatement entry to read its reason.
 
 | Shown                                                                                                                                                                                  | Not shown here                                             |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | Application created, material, staff summary, or contact changed, marked ready, revised, corrected, withdrawn, reinstated, or deleted; working revision started, updated, or discarded | Team changes and contact profile edits                     |
 | Round created, details, budget, criteria, or manager changed, ended, or deleted                                                                                                        | Reviewer drafts and email delivery, which are not recorded |
 | Review requested or cancelled; reviewer invited, renewed, accepted, declined, withdrew, reported or cleared a conflict, ended, or reinstated                                           |                                                            |
-| Assessment recorded, corrected, submitted, or amended                                                                                                                                  |                                                            |
+| Assessment recorded, corrected, submitted, or amended; AI review recorded                                                                                                              |                                                            |
 | Recommendation saved; committee decision recorded or amended, with the amendment's explanation                                                                                         |                                                            |
 
 Members & access shows team changes. Merit writes each Activity entry in the
@@ -137,7 +137,7 @@ ownership and cross-capability coordination.
 
 ## Beyond recorded decisions
 
-Applicant-facing submission, OCR, live AI processing, reviewer discussions,
+Applicant-facing submission, OCR, reviewer discussions,
 committee briefs, publication, voting, award terms, and payments are not implemented.
 [Ending the funding round](record-decisions.md#end-a-funding-round) completes the decision cycle.
 [Future committee design](committee-decisions.md) preserves the agreed direction

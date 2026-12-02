@@ -31,7 +31,7 @@ export const docs = {
         "Follow a changed application from its evidence to a funding recommendation. No account required.",
       open: {
         title: "Open Workshop Saturdays",
-        body: "The guided demo opens a fictional application in Alder Foundation’s Local Connections 2027 round. Use the Demo guide for prompts as you explore.",
+        body: "The guided demo opens a fictional application in Alder Foundation’s Local Connections 2027 round. Use the Demo guide for prompts as you explore. To try the recorded conversation, choose Ask Merit AI, then select the suggested question about what changed in version 2.",
       },
       evidence: {
         title: "Find what changed",
@@ -65,8 +65,10 @@ export const docs = {
       },
       navigation: {
         title: "Find and pin your work",
-        body: "Funding rounds opens all rounds in your workspace. Applications opens applications across those rounds. Activity lists who changed shared grant work, newest first. Search, at the top of navigation or with Ctrl+K (⌘K on Apple devices) from anywhere in the workspace, finds a funding round or application by name or applicant, opens workspace pages, and starts the funding-round creation form. Choose a result to continue; opening creation resumes any unfinished draft. My work opens your own review assignments in the current workspace. Your responsibilities determine which destinations are available.",
+        body: "Funding rounds opens all rounds in your workspace. Applications opens applications across those rounds. In Activity, choose Filter to narrow recent changes by Round or Person. Search, at the top of navigation or with Ctrl+K (⌘K on Apple devices) from anywhere in the workspace, finds a funding round or application by name or applicant, opens workspace pages, and starts the funding-round creation form. Choose a result to continue; opening creation resumes any unfinished draft. My work opens your own review assignments in the current workspace. Your responsibilities determine which destinations are available.",
         pins: "Open a round, application, or review assignment and select the pin beside its breadcrumb name. A filled pin means it is saved. The Pinned section in the sidebar lists every saved shortcut, grouped by type. Select its heading to collapse or expand the list. Drag a shortcut to reorder it, or open its context menu with right-click, Control+Enter on macOS, Shift+F10 on Windows/Linux, or a long-press on touch screens, then choose Move up or Move down. Choose the X beside any shortcut to unpin it. The sidebar reveals X on hover or keyboard focus and keeps it visible on touch screens. Pins are personal and follow your account across devices.",
+        demoAssistant:
+          "In a demo workspace, Ask Merit AI opens a panel beside the page (⌘J on Mac, Ctrl+J elsewhere). Its suggested questions play a recorded Workshop Saturdays walkthrough.",
         settings:
           "Contacts is a secondary workspace directory for program managers. Owners and administrators use Workspace settings → Members & access to manage membership. Reviewers use the same workspace navigation with access to their own assignments.",
       },
@@ -135,7 +137,7 @@ export const docs = {
           save: "Choose Add application to save and open the record. Its status is In preparation.",
         },
         access:
-          "Program managers can record applications, including in the demo. Applicants need no Merit account. Enter the applicant’s answers and optionally attach up to five PDFs received with the application. The public demo provides sample PDFs.",
+          "Program managers can record applications, including in the demo. Applicants need no Merit account. Enter the applicant’s answers and optionally attach up to five PDFs received with the application. Choose static, unencrypted files up to 25 MB each. The demo provides sample PDFs.",
       },
       prepare: {
         title: "Complete the material",
@@ -152,7 +154,7 @@ export const docs = {
       },
       ready: {
         title: "Mark ready for review",
-        body: "Complete the title, applicant, requested amount, and at least one submitted section. Every section needs a heading and response. Save or discard unsaved application edits, leave the editor, then choose Mark ready for review.",
+        body: "Complete the title, applicant, requested amount, and at least one submitted section. Every section needs a heading and response, even when you attach a PDF. Save or discard unsaved application edits, leave the editor, then choose Mark ready for review.",
         consequence:
           "Readiness enables funding recommendations. It does not establish eligibility, assign reviewers, or send messages. You can record an explained deferral while the application is still in preparation.",
       },
@@ -170,7 +172,7 @@ export const docs = {
         consequence:
           "Earlier reviews and manager recommendations become outdated, keeping their content and proposed allocations until reconsidered. Contact and staff-summary edits do not make judgments outdated. During a working revision, saving a contact change takes effect immediately; material changes wait until Record revision.",
         history:
-          "View version history compares recorded versions. Application history retains changes and who recorded them. Discard working revision in Application actions removes the shared preparation after confirmation, preserving the current and earlier recorded versions.",
+          "To add, replace, or remove a PDF after readiness, record a revision. Earlier versions retain their files. View version history compares recorded versions. Application history retains changes and who recorded them. Discard working revision in Application actions removes the shared preparation after confirmation, preserving the current and earlier recorded versions.",
       },
       saving: {
         title: "Save and recover your work",
@@ -259,7 +261,7 @@ export const docs = {
       drafting: {
         title: "Read and write privately",
         material:
-          "Use Reference to switch between Application material and Assessment criteria. Your assignment keeps the versions you were asked to review. If a change warning appears, contact the requesting manager to discuss whether a follow-up is needed.",
+          "Use Reference to read Application material or Assessment criteria. If the assigned version includes attachments, choose a filename under Submitted PDFs to read it beside your draft. Your assignment keeps the versions you were asked to review. If a change warning appears, contact the requesting manager to discuss whether a follow-up is needed.",
         saving:
           "Writing autosaves to the server. Wait for Draft saved before leaving; you can then resume on another device. Managers cannot read your draft. If saving fails, keep the page open and retry. If two devices have different drafts, compare both versions before choosing which text to continue with.",
       },
@@ -342,11 +344,17 @@ export const docs = {
         scope:
           "To invite an independent assessment, ask a workspace owner or administrator to invite the person as a Reviewer through Members & access. Once they join, add a review request and choose Invite reviewer under Reviewer participation. Use their membership email for the contact; your own email must be verified. Reviewers write private drafts and submit their own judgments; managers cannot edit those submissions. End access revokes the assignment while preserving its records.",
       },
+      aiReview: {
+        title: "Read or run an AI review",
+        read: "As a program manager, open an application and look under AI review. Select the Merit AI entry. The Reference menu now shows AI review. Read the reasoning, quoted evidence, and questions for the applicant beside your work. Check the submission and criteria versions before relying on it. Reading or running an AI review leaves the reviewer assessment count and round totals unchanged.",
+        run: "In a standard workspace with Merit AI enabled, choose Run AI review or Run again. Check the provider and model shown beside the button. The run sends the current application’s entered fields and the round criteria. PDFs, filenames, staff notes, and reviewer assessments stay in Merit. You can leave the page and return for the result.",
+        demo: "In the demo, open the prepared review to explore its evidence. New reviews require a configured provider and consent from a workspace owner or administrator.",
+      },
       reviewerGuide: "Instructions for invited reviewers",
       recommendation: {
         title: "Write a recommendation",
         reference:
-          "While editing, use the Reference menu to consult Applicant submission, Reviewer assessments, Version history, or Application details. Your draft stays in place. On smaller screens, Browse reference material and Go to recommendation move between the two areas.",
+          "While editing, use Reference to consult Applicant submission, Reviewer assessments, Version history, or Application details. Select a filename under Submitted PDFs to read it beside your draft. On smaller screens, Browse reference material and Go to recommendation move between the two areas.",
         steps: {
           edit: "In the application overview, choose Add recommendation or the pencil beside the manager’s name to edit their recommendation.",
           position:
@@ -470,7 +478,7 @@ export const docs = {
           "Your client starts with <tool>list_my_reviews</tool>, then <tool>get_reviewer_assignment</tool>. You need reviews:read, current reviewer or program-manager membership, and your own assignment. Application material becomes available after you accept the review.",
         prompt:
           "Find my workspaces and funding rounds. Open the round I choose, explain which reviews need attention, and show its remaining proposed budget. Do not save changes yet.",
-        tool: "With workspace:read, your client starts with <tool>list_workspaces</tool>, then <tool>list_funding_rounds</tool>. It uses the returned identifiers to read a round or application.",
+        tool: "With workspace:read, your client starts with <tool>list_workspaces</tool>, then <tool>list_funding_rounds</tool>. Use <tool>search_workspace</tool> to find a round or application and <tool>list_workspace_activity</tool> to see what changed. For an application, <tool>read_ai_reviews</tool> retrieves saved reviews. Starting a new one with <tool>run_ai_review</tool> requires grants:write and sends the entered material and criteria to the configured provider.",
       },
       result: {
         title: "Read, prepare, and save",

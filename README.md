@@ -30,9 +30,14 @@ visitor's isolated workspace.
   for saved progress and limits.
 - **Grant work:** program managers prepare rounds, record and revise applications,
   maintain contacts, track review requests, record assessments received elsewhere,
-  save funding recommendations, and record committee decisions. Once the funding outcomes are settled,
+  attach submitted PDFs, save funding recommendations, and record committee decisions. Once the funding outcomes are settled,
   a manager can end the round and keep its applications, reviews, and decisions as a read-only record.
+  Search finds rounds and applications, and Activity shows who changed them.
   [Grantmaking workflows](docs/workflows/review-and-decide.md) explain each task.
+- **Merit AI:** program managers in configured, opted-in workspaces can request a
+  [cited AI review](docs/workflows/review-applications.md#ask-merit-ai-for-another-perspective).
+  The [assistant backend](docs/guides/merit-ai.md) uses the same workspace consent.
+  The demo offers prepared AI reviews and a recorded assistant walkthrough.
 - **Reviewer participation:** invite reviewers into a workspace, where My work
   lists their assigned applications, with private autosaved drafts, attributable
   submissions, and amendments. See the
@@ -49,7 +54,7 @@ visitor's isolated workspace.
   attribution.
 
 Demo submissions, evidence, and AI examples are hand-authored fiction.
-Applicant-facing submission, OCR, live AI processing, reviewer discussions,
+Applicant-facing submission, OCR, reviewer discussions,
 committee briefs and publication are not implemented.
 [Future committee design](docs/workflows/committee-decisions.md) records the intended
 behavior; GitHub issues and milestones track delivery.
