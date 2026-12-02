@@ -26,12 +26,7 @@ it("refuses a write when its preview builder produces no targets", async () => {
       demoExpiresAt: null,
     }),
   };
-  const catalog = createAssistantCatalog(
-    { userId: "reviewer" },
-    "alder",
-    ops,
-    "https://merit.test",
-  );
+  const catalog = createAssistantCatalog({ userId: "reviewer" }, "alder", ops);
   const receipt = await catalog.preview("respond_to_review", {
     assignmentId: "00000000-0000-4000-a000-000000000001",
     commandId: "00000000-0000-4000-a000-000000000002",

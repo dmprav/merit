@@ -49,7 +49,7 @@ export const handleWorkspaceMcp = async (
   }
 
   // Each request closes over its own verified identity; it is never shared between clients.
-  const server = createWorkspaceServer(actor, dependencies, url.origin);
+  const server = createWorkspaceServer(actor, dependencies);
   const response = await server.handle(request, {
     authInfo: {
       token: request.headers.get("Authorization")?.replace(/^Bearer /i, "") ?? "",

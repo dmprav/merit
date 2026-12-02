@@ -40,9 +40,9 @@ const withClientScopes = (tool: WorkspaceListing, scopes: readonly string[]) => 
   };
 };
 
-export const createMcpCatalog = (actor: McpActor, ops: McpOperations, origin: string) =>
+export const createMcpCatalog = (actor: McpActor, ops: McpOperations) =>
   [
-    ...workspaceCatalog(actor, ops, origin),
+    ...workspaceCatalog(actor, ops),
     ...createAiReviewRunTools(actor, ops.reviews),
     ...createDemoTools(actor, ops.demo, ops.organizations.workspaceHomeUrl),
   ].map((definition) => {

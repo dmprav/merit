@@ -28,9 +28,9 @@ export type WorkspaceToolOperations = {
   organizations: WorkspaceOperations;
 };
 
-export const workspaceCatalog = (actor: Actor, ops: WorkspaceToolOperations, origin: string) => [
+export const workspaceCatalog = (actor: Actor, ops: WorkspaceToolOperations) => [
   ...createWorkspaceTools(actor, ops.organizations),
-  ...createGrantmakingTools(actor, ops.grantmaking, origin),
+  ...createGrantmakingTools(actor, ops.grantmaking),
   ...createRoundTools(actor, ops.rounds),
   ...createApplicationTools(actor, ops.applications),
   ...createManagerTools(actor, ops.reviews, ops.reviewer),
