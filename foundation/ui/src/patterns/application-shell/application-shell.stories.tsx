@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, waitFor, within } from "storybook/test";
 
@@ -180,16 +180,17 @@ const ShellExample = ({ name, loading, signedIn, companion }: ShellExampleProps)
 
 const meta = {
   title: "Patterns/Application shell",
+  component: ApplicationShell,
   tags: ["!autodocs"],
-  parameters: { layout: "fullscreen" },
+  parameters: { layout: "fullscreen", controls: { include: ["name", "loading", "signedIn"] } },
   args: { name: "Alder Foundation", loading: false, signedIn: false },
   argTypes: { companion: { control: false } },
-  render: (args) => <ShellExample {...args} />,
-} satisfies Meta<ShellExampleProps>;
+  render: (args: ShellExampleProps) => <ShellExample {...args} />,
+};
 
 export default meta;
 
-type Story = StoryObj<typeof meta>;
+type Story = StoryObj<ShellExampleProps>;
 
 export const Workspace: Story = {};
 export const LongWorkspaceName: Story = {
