@@ -54,7 +54,7 @@ it.each([
   ["app/src/worker/assistant-activities.ts", "assistant-conversations", "composes"],
   ["capabilities/reviews/business/src/domain/ai-review.ts", "ai-review", "extends"],
   ["capabilities/organizations/business/src/server/ai-consent.ts", "ai-provider-access", "extends"],
-  ["app/src/server/openai-request.server.ts", "ai-provider-access", "extends"],
+  ["app/src/server/provider-request.server.ts", "ai-provider-access", "extends"],
   ["app/src/server/ai-reviewer.server.ts", "ai-provider-access", "composes"],
   ["foundation/storage/src/storage.server.ts", "application-pdf-storage", "extends"],
   [

@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { assert, expect } from "vite-plus/test";
+import { assert, expect, vi } from "vite-plus/test";
 
 import { withDatabase } from "@merit/db";
 import { memberships, organizations } from "@merit/organizations/schema";
@@ -110,6 +110,29 @@ it("requires administrator consent for the specific workspace", async ({
   expect(await store.setConsent(actor, workspaceSlug, false)).toEqual({
     enabled: false,
     ending: [],
+  });
+});
+
+it("lets only the demo participant enable live AI for their isolated copy", async ({
+  db,
+  store,
+}) => {
+  await db
+    .update(organizations)
+    .set({ kind: "demo", demoExpiresAt: new Date(Date.now() + 86400000), demoSeedVersion: 1 })
+    .where(eq(organizations.slug, workspaceSlug));
+  await expect(store.setConsent(admin, workspaceSlug, true)).rejects.toMatchObject({
+    code: "forbidden",
+  });
+  await store.setConsent(actor, workspaceSlug, true);
+  expect(await store.getConsent(actor, workspaceSlug)).toBe(true);
+  const chat = await store.create(actor, workspaceSlug, {
+    status: "running",
+    state: initialState(),
+  });
+  expect(await store.setConsent(actor, workspaceSlug, false)).toMatchObject({
+    enabled: false,
+    ending: [chat.id],
   });
 });
 
@@ -552,6 +575,52 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
   ).toBeNull();
 });
 
+it("resumes authorized unfinished work before the most recent user interaction", async ({
+  store,
+  database,
+}) => {
+  const now = Date.parse("2026-02-01T12:00:00Z");
+  using clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  await store.setConsent(admin, "birch", true);
+  await store.create(admin, "birch");
+
+  const create = (status: "running" | "completed" | "awaiting_approval", minutesAgo: number) =>
+    store.create(admin, "birch", {
+      status,
+      state: {
+        ...initialState(),
+        lastInteractionAt: new Date(now - minutesAgo * 60_000).toISOString(),
+        messages: [{ role: "user", text: "Question" }],
+      },
+    });
+
+  // An inaccessible unfinished chat must not win the selection or disclose its ID.
+  await store.create(admin, "birch", {
+    status: "running",
+    state: {
+      ...initialState(),
+      dependencies: [{ kind: "assignment", assignmentId: crypto.randomUUID(), evidence: false }],
+    },
+  });
+  expect(await store.resume(admin, "birch")).toBeNull();
+  const boundary = await create("completed", 60);
+  expect(await store.resume(admin, "birch")).toBe(boundary.id);
+  clock.mockReturnValue(now + 1);
+  expect(await store.resume(admin, "birch")).toBeNull();
+  clock.mockReturnValue(now);
+  const recent = await create("completed", 5);
+  await create("completed", 15);
+  expect(await store.resume(admin, "birch")).toBe(recent.id);
+  const active = await create("awaiting_approval", 180);
+  await database.client.query("UPDATE assistant_conversations SET updated_at = $1 WHERE id = $2", [
+    new Date(now - 7_200_000).toISOString(),
+    active.id,
+  ]);
+  expect(await store.resume(admin, "birch")).toBe(active.id);
+  const running = await create("running", 200);
+  expect(await store.resume(admin, "birch")).toBe(running.id);
+});
+
 it("pages authorized summaries across timestamp ties without returning the transcript", async ({
   store,
   database,
@@ -587,6 +656,7 @@ it("pages authorized summaries across timestamp ties without returning the trans
       status: "idle",
       updatedAt,
       title: row.id === first.id ? title : null,
+      lastInteractionAt: row.id === first.id ? updatedAt : null,
     }))
     .sort((a, b) => (a.id < b.id ? 1 : -1));
   const page = await store.list(admin, "birch", { limit: 1 });

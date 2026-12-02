@@ -143,11 +143,11 @@ test.describe("Merit AI conversation scrolling", () => {
   });
 
   test("follows what appears when a run settles", async ({ page }) => {
-    await open(page, "features-merit-ai-conversation--multi-turn-with-suggestions");
+    await open(page, "features-merit-ai-conversation--multi-turn-with-evidence");
     const scroller = panelOf(page);
 
-    const suggestion = page.getByRole("button", { name: /Draft a question to the applicant/ });
+    const citation = page.getByRole("button", { name: /E1 · Workshop Saturdays/ }).last();
     expect(await hasOverflow(scroller)).toBe(true);
-    await expect.poll(() => isInView(suggestion, scroller)).toBe(true);
+    await expect.poll(() => isInView(citation, scroller)).toBe(true);
   });
 });

@@ -14,9 +14,19 @@ workspace.
 ## Enable the model
 
 Apply the [database migrations and runtime grants](deployment.md#prepare-the-database).
-Set `OPENAI_API_KEY` and `MERIT_AI_MODEL` on the server and worker. Select a model
-available to that account that supports Chat Completions function calling for the
-assistant and strict JSON Schema output for AI reviews. Restart
+Set `MERIT_ANTHROPIC_API_KEY` on the server and worker to use Claude Haiku
+(`claude-haiku-5-5`) for chat and saved reviews. For an organization-scoped
+Anthropic key, also set `MERIT_ANTHROPIC_WORKSPACE_ID` to the billing workspace
+listed in the Claude Console. Keep credentials in the server environment.
+
+Merit selects each feature's provider independently. Set
+`MERIT_AI_CHAT_PROVIDER` or `MERIT_AI_REVIEW_PROVIDER` to `anthropic` or
+`openai`, and the corresponding `MERIT_AI_CHAT_MODEL` or
+`MERIT_AI_REVIEW_MODEL` to its model ID. OpenAI requires `OPENAI_API_KEY`
+and a model supporting tool calls for chat or strict structured outputs for
+reviews. An existing OpenAI-only configuration can continue to set
+`MERIT_AI_MODEL` as its default model. Use a model with a registered price
+so the worker can reserve its request cost before dispatch. Restart
 the app server and the worker. Keep the [worker process](../../app/src/worker/main.ts) running
 beside the server to process queued work: each conversation with work to do runs as a Temporal
 workflow, `assistant-conversation:<id>`. Each worker process has four slots shared by
@@ -70,9 +80,7 @@ after opt-in. Set it to false to turn off provider access for that workspace.
 Turning consent off stops in-flight conversation turns, cancels outstanding
 [AI review runs](#run-ai-reviews), and blocks new turns and reviews. A conversation
 waiting for approval stays waiting. Saved conversations and reviews stay readable.
-The product has no consent settings
-screen yet, so `set_consent` is how an owner or administrator changes it.
-The public demo panel continues to use recorded conversations.
+Owners and administrators can also change this setting in **Workspace settings**. The first live chat or review request in a demo asks its visitor to opt in to both features. The chat panel uses the same backend in both environments.
 
 ## Provider accounting
 
@@ -115,14 +123,28 @@ as `merit.review.queue_age_ms`. Group `merit.review.admission` by `in_flight`,
 `hourly`, and `daily` to distinguish temporary slot pressure from spent budgets.
 `claimed`, `in_progress`, and `lease_conflict` describe lease outcomes.
 
+### Spending limits
+
+Before each chat or review request, the worker reserves an upper estimate of its
+cost. Reservations across both providers and all workspaces share a $6 rolling
+24-hour allowance and a $90 UTC calendar-month allowance. Each individual demo
+also has a $2 rolling 24-hour limit. The booking operation serializes competing
+requests. Known usage settles the reservation, and an unknown charge keeps the
+reserved amount through the applicable windows. A demo reset cannot refund the
+shared allowance. Historical conversations and saved reviews remain readable
+when a new request has to wait.
+
+Set a provider and a priced model for each feature. The initial rate table
+covers Claude Haiku 5.5, Claude Sonnet 5.5, GPT-4.1, GPT-4.1 mini and GPT-5.4.
+Add and verify a model's rate in [provider spending](../../capabilities/organizations/business/src/domain/provider-spend.ts)
+before assigning a different model. Usage charged elsewhere on the same API key
+is outside Merit's accounting.
+
 ## Run AI reviews
 
-The same server settings, `OPENAI_API_KEY` and `MERIT_AI_MODEL`, and the same
-workspace consent enable an
-[AI review](../workflows/review-applications.md#ask-merit-ai-for-another-perspective)
-of an application. It is a single request rather than a conversation: the server
-asks Chat Completions for a strict JSON schema reply (`response_format` with
-`json_schema` and `strict: true`), with provider storage disabled and a 90 second
+Workspace opt-in covers [AI reviews](../workflows/review-applications.md#ask-merit-ai-for-another-perspective)
+of applications. For each review the worker makes one request with the review
+provider's strict JSON schema format and a 90 second
 limit. The request carries only the entered fields (title, applicant, requested amount, project
 period, submitted date and answers) and the criteria; attached PDFs and their filenames are
 not sent, so a review never reads or cites them. The requested and proposed
@@ -192,6 +214,7 @@ const conversation = await response.json();
 | `settings`       |                                  | Configured provider, model, and workspace consent                                |
 | `set_consent`    | `enabled`                        | Updated settings                                                                 |
 | `create`         |                                  | New private conversation                                                         |
+| `resume`         | None                             | Preferred authorized chat ID, or null                                            |
 | `list`           | Optional `limit`, `after`        | A page of authorized conversation summaries                                      |
 | `start`          | `id`, `message`, optional `page` | Accepted turn. The optional page is a path inside the same workspace.            |
 | `open`, `watch`  | `id`                             | Current snapshot or a stream of committed snapshots                              |
@@ -202,7 +225,7 @@ const conversation = await response.json();
 | `stop`, `delete` | `id`                             | Stop further work or delete the conversation                                     |
 
 `list` returns `{ entries, next }` in descending order of update time and then ID.
-Each entry contains `id`, `status`, `revision`, `updatedAt`, and `title`. The
+Each entry contains `id`, `status`, `revision`, `updatedAt`, and `title`, plus `lastInteractionAt`, the timestamp of the last message or approval decision. The
 title is the first 80 characters of the first user message, or `null` in a new
 conversation. The default page size is 25 and `limit` accepts 1 through 100.
 Pass the returned `next` object as `after` for the next page, preserving its
@@ -226,8 +249,11 @@ that confirmation. A turn reads at most 32 such records.
 `watch` responds with `text/event-stream`. The first event is a full snapshot. After
 that the stream reads only that conversation's revision and status, and sends another
 full snapshot when the revision changes. An `unavailable` event ends observation when
-a fresh snapshot cannot be returned. Ten minutes after the stream starts it sends
-`reconnect` with empty data and closes, even if the conversation is still running.
+a fresh snapshot cannot be returned. A `pendingDelivery` flag means a committed
+message can still receive a delivery receipt, even after the turn stops. The stream
+can observe that receipt without starting a turn. After ten minutes a running turn
+sends `reconnect` with empty data. A stream observing only an outstanding delivery
+sends `paused` and closes. Reopening the chat checks the delivery again.
 Closing the stream detaches the reader. Reopen the conversation to see progress or
 results later. A `stop` request ends further assistant work. Already committed grant
 changes retain their ordinary history.

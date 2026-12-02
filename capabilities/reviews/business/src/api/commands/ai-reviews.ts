@@ -57,6 +57,7 @@ export const aiReviewRunSchema = z.union([
   z.object({
     runId: z.uuid(),
     state: z.enum(["queued", "running", "cancelled", "failed", "unconfirmed"]),
+    retryAt: z.iso.datetime().optional(),
   }),
   z.object({ runId: z.uuid(), state: z.literal("saved"), review: aiReviewEntrySchema }),
 ]);

@@ -23,11 +23,11 @@ export const en = {
     round_ended: "This funding round has ended.",
     provider_unconfigured: "Merit AI isn't set up on this server.",
     withdrawn: "Withdrawn applications can't be reviewed.",
-    demo: "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",
     rate_limited:
       "This workspace has reached its Merit AI limit. Nothing was sent. A later request can run again.",
     too_large: "This application is too long to review in one pass. Nothing was sent.",
   },
+  spendLimit: "Merit AI has reached its spending limit. Try again at {{time}}.",
   failed: "The AI review couldn't be completed. Nothing was saved.",
   unconfirmed: "Merit couldn't confirm the AI review. Refresh to check its status.",
   accessLost: "This application is no longer available to you.",

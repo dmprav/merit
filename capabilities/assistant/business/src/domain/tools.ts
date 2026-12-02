@@ -27,6 +27,7 @@ const targetSchema = z.strictObject({
   version: z.string(),
 });
 export const assistantPreviewSchema = z.strictObject({
+  deliveryMode: z.literal("simulated").optional(),
   name: z.string(),
   input: z.record(z.string(), z.unknown()),
   targets: z.array(

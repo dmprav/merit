@@ -338,14 +338,13 @@ export const aiReviewAvailabilitySchema = z.enum([
   "consent_required",
   "provider_unconfigured",
   "withdrawn",
-  "demo",
   "rate_limited",
   "too_large",
 ]);
 
 export type AiReviewAvailability = z.infer<typeof aiReviewAvailabilitySchema>;
 
-/** One policy for web, MCP and the assistant. A public demo never calls a provider. */
+/** Web, MCP and chat share the same workspace opt-in for every live review. */
 export const aiReviewAvailability = (facts: {
   workspaceKind: "standard" | "demo";
   withdrawn: boolean;
@@ -355,9 +354,6 @@ export const aiReviewAvailability = (facts: {
 }): AiReviewAvailability => {
   if (facts.roundEnded) {
     return "round_ended";
-  }
-  if (facts.workspaceKind === "demo") {
-    return "demo";
   }
   if (facts.withdrawn) {
     return "withdrawn";

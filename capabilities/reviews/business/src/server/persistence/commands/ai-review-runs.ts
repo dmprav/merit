@@ -30,11 +30,12 @@ export const transitionRun = async (
   work: AiReviewRunWork,
   from: StoredRun["state"][],
   to: StoredRun["state"],
+  retryAt?: string,
 ) =>
   (
     await tx
       .update(aiReviewRuns)
-      .set({ state: to })
+      .set({ state: to, retryAt: retryAt ? new Date(retryAt) : null })
       .where(and(runAddressFilter(work), inArray(aiReviewRuns.state, from)))
       .returning({
         ...getTableColumns(aiReviewRuns),

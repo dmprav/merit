@@ -90,6 +90,32 @@ describe("AI review section", () => {
     expect(screen.getByRole("button", { name: "Run AI review" })).toBeEnabled();
   });
 
+  it("requests demo consent before starting a review and continues the approved request", async () => {
+    const review = aiReviewFixture();
+    const run = vi.fn<AiReviewData["run"]>(async (runId) => ({
+      status: "ok",
+      run: { runId, state: "saved", review },
+    }));
+    const requestConsent = vi.fn<(start: () => Promise<void>) => void>();
+    const user = userEvent.setup();
+    const data = aiReviewDataFixture({ availability: "consent_required", requestConsent, run });
+    render(
+      <ReloadingHarness data={data} reloaded={{ reviews: [review], availability: "available" }} />,
+      {
+        wrapper: GrantmakingMessagesProvider,
+      },
+    );
+    await user.click(screen.getByRole("button", { name: "Run AI review" }));
+    expect(requestConsent).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
+    await act(async () => {
+      await requestConsent.mock.calls[0]?.[0]();
+    });
+    expect(await screen.findByText("AI review saved")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: /Merit AI/ }));
+    expect(section().getByText("€24,000 proposed")).toBeVisible();
+  });
+
   it.each([
     [
       "consent_required",
@@ -97,10 +123,6 @@ describe("AI review section", () => {
     ],
     ["provider_unconfigured", "Merit AI isn't set up on this server."],
     ["withdrawn", "Withdrawn applications can't be reviewed."],
-    [
-      "demo",
-      "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",
-    ],
     [
       "rate_limited",
       "This workspace has reached its Merit AI limit. Nothing was sent. A later request can run again.",

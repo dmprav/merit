@@ -19,11 +19,12 @@ import {
 } from "@merit/reviews/server/delivery";
 import { reportError } from "@merit/telemetry/errors";
 
-import { prepareOpenAiAttempt } from "../ai-provider-attempt.server";
+import { prepareAiAttempt } from "../ai-provider-attempt.server";
+import type { AiProviderConfig } from "../runtime-config.server";
 import { createApplicationServices, toolIdentity, toolOperations } from "../services.server";
 import type { AssistantWork } from "./conversation-work";
 import { assistantJson, type AssistantCommand } from "./http.server";
-import { createOpenAiAssistantModel } from "./openai.server";
+import { createAssistantModel } from "./model.server";
 import { watchAssistant } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */
@@ -47,8 +48,6 @@ type Dependencies = AssistantRuntimeDependencies & {
    */
   notifyConversationStopped: (conversationId: string) => Promise<void>;
 };
-
-type Config = { apiKey: string; model: string };
 
 const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
   const delivery = {
@@ -109,6 +108,8 @@ type Backend = {
   wake: Dependencies["wakeConversation"];
   notifyStopped: Dependencies["notifyConversationStopped"];
   stopReviewWork: Dependencies["stopReviewWork"];
+  provider: string;
+  reviewConfigured: boolean;
   model: string;
   configured: boolean;
 };
@@ -124,17 +125,17 @@ const unavailable = () => assistantJson({ status: "provider_unconfigured" }, 503
 const show = (value: unknown) => (value == null ? missing() : assistantJson(value));
 
 const settings = async (
-  { configured, model, store, notifyStopped, stopReviewWork }: Backend,
+  { configured, reviewConfigured, provider, model, store, notifyStopped, stopReviewWork }: Backend,
   actor: Actor,
   workspace: string,
   input: Settings,
 ) => {
-  if (input.action === "set_consent" && input.enabled && !configured) {
+  if (input.action === "set_consent" && input.enabled && !configured && !reviewConfigured) {
     return unavailable();
   }
   if (input.action === "settings") {
     const enabled = await store.getConsent(actor, workspace);
-    return assistantJson({ provider: "OpenAI", model: model || null, configured, enabled });
+    return assistantJson({ provider, model: model || null, configured, reviewConfigured, enabled });
   }
   // Withdrawn consent ends every member's running chats in the workspace. The administrator's
   // own authorized change reports which ones, so no caller can list them without authority.
@@ -147,7 +148,7 @@ const settings = async (
     ...ending.map(notifyStopped),
     ...endingReviews.map((run) => stopReviewWork?.(run)),
   ]);
-  return assistantJson({ provider: "OpenAI", model: model || null, configured, enabled });
+  return assistantJson({ provider, model: model || null, configured, reviewConfigured, enabled });
 };
 
 const enqueue = async (
@@ -186,6 +187,8 @@ const dispatch = async (
       return settings(backend, actor, workspace, input);
     case "evidence":
       return show(await turns.evidence(actor, workspace, input.id, input.key));
+    case "resume":
+      return assistantJson({ id: await turns.resume(actor, workspace) });
     case "list":
       return assistantJson(
         await turns.list(actor, workspace, { limit: input.limit, after: input.after }),
@@ -251,30 +254,37 @@ const dispatch = async (
 /** The store and turns of Merit AI, built the same way for requests and for the turn worker. */
 export const createAssistantRuntime = (
   dependencies: AssistantRuntimeDependencies,
-  config: Config,
+  config: AiProviderConfig,
 ) => {
   const store = createAssistantStore(dependencies.database);
   const turns = createAssistantTurns({
     store,
     catalog: catalogFor(dependencies),
-    model: createOpenAiAssistantModel(config),
+    model: createAssistantModel(config),
     prepareAttempt: (tx, organizationId, attemptId, conversationId, turnNumber) =>
-      prepareOpenAiAttempt(dependencies.database, tx, {
-        organizationId,
-        attemptId,
-        conversationId,
-        turnNumber,
-        feature: "assistant",
-        requestedModel: config.model,
-      }),
+      prepareAiAttempt(
+        dependencies.database,
+        tx,
+        {
+          organizationId,
+          attemptId,
+          conversationId,
+          turnNumber,
+          feature: "assistant",
+          requestedModel: config.model,
+        },
+        config.provider,
+      ),
   });
   return { store, turns, configured: Boolean(config.model && config.apiKey) };
 };
 
-export const createAssistantHost = (dependencies: Dependencies, config: Config) => {
+export const createAssistantHost = (dependencies: Dependencies, config: AiProviderConfig) => {
   const { store, turns, configured } = createAssistantRuntime(dependencies, config);
   const backend = {
     configured,
+    provider: config.provider,
+    reviewConfigured: Boolean(dependencies.aiReviewProvider),
     model: config.model,
     store,
     turns,

@@ -8,7 +8,7 @@ import {
 import { setErrorReporter, type ErrorReport } from "@merit/telemetry/errors";
 
 import { observeProviderAttempt } from "./ai-provider-attempt.server";
-import { createOpenAiReviewer } from "./ai-reviewer.server";
+import { createAiReviewer } from "./ai-reviewer.server";
 
 let reports: ErrorReport[] = [];
 
@@ -60,9 +60,11 @@ const completion = (content: string, finish = "stop") =>
   Response.json({ choices: [{ finish_reason: finish, message: { content } }] });
 
 it("is unavailable without both a key and a model", () => {
-  expect(createOpenAiReviewer({ apiKey: "", model: "merit-test" })).toBeUndefined();
-  expect(createOpenAiReviewer({ apiKey: "test-only", model: "" })).toBeUndefined();
-  expect(createOpenAiReviewer({ apiKey: "test-only", model: "merit-test" })).toMatchObject({
+  expect(createAiReviewer({ provider: "OpenAI", apiKey: "", model: "merit-test" })).toBeUndefined();
+  expect(createAiReviewer({ provider: "OpenAI", apiKey: "test-only", model: "" })).toBeUndefined();
+  expect(
+    createAiReviewer({ provider: "OpenAI", apiKey: "test-only", model: "merit-test" }),
+  ).toMatchObject({
     provider: "OpenAI",
     model: "merit-test",
   });
@@ -73,7 +75,11 @@ it("sends one strict structured-output request with storage disabled and returns
     .fn<typeof globalThis.fetch>()
     .mockResolvedValue(completion(JSON.stringify({ position: "Defer" })));
   vi.stubGlobal("fetch", fetch);
-  const reviewer = createOpenAiReviewer({ apiKey: "test-only", model: "merit-test" });
+  const reviewer = createAiReviewer({
+    provider: "OpenAI",
+    apiKey: "test-only",
+    model: "merit-test",
+  });
   assert(reviewer);
 
   await expect(reviewer.review({ ...request, attempt: attempt() })).resolves.toEqual({
@@ -90,6 +96,7 @@ it("sends one strict structured-output request with storage disabled and returns
   expect(JSON.parse(body)).toEqual({
     model: "merit-test",
     store: false,
+    service_tier: "default",
     max_completion_tokens: 16384,
     response_format: {
       type: "json_schema",
@@ -154,7 +161,11 @@ it("fails on a provider error, a truncated reply, a refusal, invalid JSON and an
     .mockResolvedValueOnce(completion("not json secret-reply"))
     .mockResolvedValueOnce(new Response(" ".repeat(1_048_577)));
   vi.stubGlobal("fetch", fetch);
-  const reviewer = createOpenAiReviewer({ apiKey: "test-only", model: "merit-test" });
+  const reviewer = createAiReviewer({
+    provider: "OpenAI",
+    apiKey: "test-only",
+    model: "merit-test",
+  });
   assert(reviewer);
   for (let index = 0; index < 5; index += 1) {
     await expect(reviewer.review({ ...request, attempt: attempt() })).rejects.toThrow();
@@ -185,7 +196,11 @@ it("abandons the provider request when the run is stopped", async () => {
       }),
   );
   vi.stubGlobal("fetch", fetch);
-  const reviewer = createOpenAiReviewer({ apiKey: "test-only", model: "merit-test" });
+  const reviewer = createAiReviewer({
+    provider: "OpenAI",
+    apiKey: "test-only",
+    model: "merit-test",
+  });
   assert(reviewer);
   const stop = new AbortController();
 
@@ -194,4 +209,40 @@ it("abandons the provider request when the run is stopped", async () => {
 
   await expect(running).rejects.toThrow("aborted");
   expect(reports).toEqual([]);
+});
+
+it("requests Claude's structured review with the same source material and rejects truncation", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: '{"criteria":[]}' }],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        stop_reason: "max_tokens",
+        content: [{ type: "text", text: '{"criteria":[]}' }],
+      }),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const reviewer = createAiReviewer({
+    provider: "Anthropic",
+    apiKey: "test-only",
+    model: "claude-haiku-5-5",
+  });
+  assert(reviewer);
+  await expect(reviewer.review({ ...request, attempt: attempt() })).resolves.toEqual({
+    criteria: [],
+  });
+  const body = fetch.mock.calls[0]?.[1]?.body;
+  assert(typeof body === "string");
+  expect(JSON.parse(body)).toMatchObject({
+    system: expect.stringContaining("Community benefit") as unknown,
+    messages: [{ role: "user", content: JSON.stringify(request.input.application) }],
+    max_tokens: 16384,
+    output_config: { format: { type: "json_schema", schema: aiReviewOutputJsonSchema } },
+  });
+  await expect(reviewer.review({ ...request, attempt: attempt() })).rejects.toThrow();
 });

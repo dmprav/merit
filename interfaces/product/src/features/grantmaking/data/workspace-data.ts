@@ -132,7 +132,12 @@ export const useWorkspaceApplicationData = (workspaceSlug: string, publicId: str
       ),
     };
 
-    return { status: "ok" as const, data, workspaceSlug: current.workspaceSlug };
+    return {
+      status: "ok" as const,
+      data,
+      workspaceSlug: current.workspaceSlug,
+      demoConsentWorkspace: kind === "demo" ? workspaceSlug : undefined,
+    };
   }, [current, client, workspaceSlug, publicId, save, saveDecision, inviteReviewers, kind]);
 };
 

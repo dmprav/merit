@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { realpathSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -199,7 +199,6 @@ const check = async (files: Record<string, string>, message?: string, viaVp = fa
       );
     }
     for (const [dependency, owner] of [
-      ["@tanstack/ai", "interfaces/product"],
       ["@tanstack/ai-mcp", "interfaces/mcp"],
       ["@tanstack/react-query", "interfaces/admin"],
       ["@tanstack/react-router", "interfaces/product"],
@@ -215,6 +214,15 @@ const check = async (files: Record<string, string>, message?: string, viaVp = fa
       mkdirSync(dirname(target), { recursive: true });
       symlinkSync(dependencyDirectory, target, "dir");
     }
+    // The MCP adapter now owns the installation of its underlying AI library.
+    const mcpPackage = fileURLToPath(
+      new URL("../../../interfaces/mcp/node_modules/@tanstack/ai-mcp", import.meta.url),
+    );
+    symlinkSync(
+      join(dirname(realpathSync(mcpPackage)), "ai"),
+      join(root, "node_modules/@tanstack/ai"),
+      "dir",
+    );
     for (const [path, text] of Object.entries(contents)) {
       if (path.endsWith("/package.json")) {
         const { name } = z.object({ name: z.string() }).parse(JSON.parse(text));

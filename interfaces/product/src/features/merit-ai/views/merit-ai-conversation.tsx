@@ -1,170 +1,37 @@
-import { useState, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@merit/ui/button";
 import { Conversation, ConversationMessage } from "@merit/ui/conversation";
-import { Icon } from "@merit/ui/icon";
+import { Inline, Stack } from "@merit/ui/layout";
 import { MessageBox } from "@merit/ui/message-box";
 import { Notice } from "@merit/ui/notice";
 import { StatusMessage } from "@merit/ui/status-message";
 import { Text } from "@merit/ui/text";
 
-import { scriptIds } from "../contracts";
-import type { Turn } from "../controllers/turns";
-import type { useMeritAiChat } from "../controllers/use-merit-ai-chat";
+import { unfinished } from "../contracts";
+import type { MeritAiChat } from "../controllers/use-merit-ai-chat";
 import styles from "./merit-ai.module.css";
-import { Suggestions } from "./suggestions";
-import { TurnContent, type TurnActions } from "./turn-content";
+import { Proposal } from "./proposal";
+import { RecordValue, readableName } from "./record-fields";
 
-export type MeritAiChat = ReturnType<typeof useMeritAiChat>;
-
-type Chip = { title: string; onRemove: () => void };
-
-const answerText = (turn: Turn | undefined) =>
-  turn?.author === "assistant"
-    ? turn.parts.map((part) => (part.type === "text" ? part.content : "")).join("")
-    : "";
-
-/** What to say aloud for an announcement, or nothing. */
-const useSpokenText = (chat: MeritAiChat) => {
-  const { t } = useTranslation("meritAi");
-  // What was announced before this panel mounted is not said again when it remounts.
-  const [heard] = useState(chat.announcement?.sequence ?? 0);
-  const { announcement } = chat;
-  if (!announcement || announcement.sequence <= heard) {
-    return null;
-  }
-  if (announcement.kind === "answer") {
-    return answerText(chat.turns.find((turn) => turn.id === announcement.turnId)) || null;
-  }
-  if (announcement.kind === "stopped") {
-    return t("stopped");
-  }
-  return announcement.kind === "approved"
-    ? `${t("proposal.approved")}. ${t("proposal.demoNotice")}`
-    : t("proposal.declined");
-};
-
-const Notices = ({
-  isStopped,
-  hasFailed,
-  onRetry,
-}: {
-  isStopped: boolean;
-  hasFailed: boolean;
-  onRetry: () => void;
-}) => {
-  const { t } = useTranslation("meritAi");
-
-  return (
-    <>
-      {isStopped && (
-        <Notice tone="neutral" appearance="inline">
-          {t("stopped")}
-        </Notice>
-      )}
-      {hasFailed && (
-        <Notice
-          tone="danger"
-          appearance="inline"
-          role="alert"
-          actions={
-            <Button variant="quiet" onPress={onRetry}>
-              {t("retry")}
-            </Button>
-          }
-        >
-          {t("failed")}
-        </Notice>
-      )}
-    </>
-  );
-};
-
-const Thread = ({
-  chat,
-  actions,
-  followKey,
-  onRetry,
-}: {
-  chat: MeritAiChat;
-  actions: TurnActions;
-  followKey: string | undefined;
-  onRetry: () => void;
-}) => {
-  const { t } = useTranslation("meritAi");
-  const last = chat.turns.at(-1);
-  const isStopped = !chat.isBusy && chat.stoppedAt !== null && chat.stoppedAt === last?.id;
-  const hasFailed = !chat.isBusy && chat.failed && !isStopped;
-  const notices = <Notices isStopped={isStopped} hasFailed={hasFailed} onRetry={onRetry} />;
-
-  return (
-    <Conversation label={t("conversation")} followKey={followKey}>
-      {chat.turns.map((turn) => (
-        <ConversationMessage
-          key={turn.id}
-          author={turn.author}
-          authorLabel={t(`authors.${turn.author}`)}
-        >
-          {turn.author === "person" ? (
-            turn.parts.map((part) =>
-              part.type === "text" ? <p key={part.content}>{part.content}</p> : null,
-            )
-          ) : (
-            <>
-              <TurnContent
-                turn={turn}
-                actions={{
-                  ...actions,
-                  isLive: actions.isLive && turn === last,
-                  isSettled: actions.isSettled && turn === last,
-                }}
-              />
-              {turn === last && notices}
-            </>
-          )}
-        </ConversationMessage>
-      ))}
-      {/* A question stopped or failed before any answer began still gets its notice. */}
-      {(isStopped || hasFailed) && last?.author === "person" && (
-        <ConversationMessage author="assistant" authorLabel={t("authors.assistant")}>
-          {notices}
-        </ConversationMessage>
-      )}
-    </Conversation>
-  );
-};
-
-const Greeting = () => {
-  const { t } = useTranslation("meritAi");
-
-  return (
-    <div className={styles.greeting}>
-      <Text variant="supporting">
-        <Icon name="assistant" />
-      </Text>
-      <Text as="p" variant="supporting">
-        {t("empty")}
-      </Text>
-    </div>
-  );
-};
-
-/** The panel's footer: the box to ask in, with the page attached as context. */
 export const MeritAiComposer = ({
   chat,
   chip,
   onSend,
   boxRef,
+  checking,
 }: {
   chat: MeritAiChat;
-  chip: Chip | undefined;
+  chip: { title: string; onRemove: () => void } | undefined;
   onSend: (text: string) => void;
-  /** Wraps the box, so the conversation can return focus to it. */
   boxRef: RefObject<HTMLDivElement | null>;
+  checking: boolean;
 }) => {
   const { t } = useTranslation("meritAi");
-
+  if (chat.history) {
+    return null;
+  }
   return (
     <div ref={boxRef}>
       <MessageBox
@@ -175,12 +42,16 @@ export const MeritAiComposer = ({
         onChange={chat.setDraft}
         sendLabel={t("message.send")}
         onSend={onSend}
-        // Stop is for an answer being written; a decision being recorded cannot be stopped.
-        isBusy={chat.isAnswering}
-        isSendDisabled={chat.isBusy}
+        isBusy={chat.snapshot?.status === "running"}
+        isSendDisabled={
+          chat.busy ||
+          checking ||
+          Boolean(chat.snapshot && unfinished(chat.snapshot.status)) ||
+          chat.draft.length > 16000
+        }
         placeholder={t("message.placeholder")}
         stopLabel={t("message.stop")}
-        onStop={chat.stop}
+        onStop={() => void chat.change({ action: "stop" })}
         chips={
           chip && [
             {
@@ -197,45 +68,291 @@ export const MeritAiComposer = ({
   );
 };
 
-/**
- * The panel's content: the thread and the suggestions that apply. The panel's body scrolls it, so
- * the box to ask in can stay below in the footer. Before the first question a short greeting sits
- * in the middle and the suggestions wait at the bottom, just above the box.
- */
-export const MeritAiConversation = ({
+const ErrorNotice = ({ chat }: { chat: MeritAiChat }) => {
+  const { t } = useTranslation("meritAi");
+  const { error } = chat;
+  if (!error) {
+    return null;
+  }
+  let message: string = t("unavailable");
+  switch (error.status) {
+    case "not_found":
+    case "forbidden":
+    case "signed_out":
+      message = t("forbidden");
+      break;
+    case "consent_required":
+      message = t("disabled");
+      break;
+    case "provider_unconfigured":
+      message = t("unconfigured");
+      break;
+    case "rate_limited":
+      message = t(error.reason === "conversation" ? "concurrent" : "limited");
+      break;
+    case "conflict":
+      message = t("conflict");
+      break;
+  }
+  return (
+    <Notice
+      tone="danger"
+      appearance="inline"
+      role="alert"
+      actions={
+        <Button variant="quiet" isDisabled={chat.busy} onPress={chat.recover}>
+          {t("reopen")}
+        </Button>
+      }
+    >
+      {message} {error.retryAt && t("retryAt", { time: new Date(error.retryAt).toLocaleString() })}
+    </Notice>
+  );
+};
+
+const Messages = ({
   chat,
-  canSuggest,
-  onAsk,
-  onRetry,
+  disabled,
+  prefix,
+  onCitation,
 }: {
   chat: MeritAiChat;
-  /** The Workshop Saturdays page is open with its chip attached, so recorded questions apply. */
-  canSuggest: boolean;
-  /** Asks a question and returns focus to the box, as typing it there would. */
-  onAsk: (question: string) => void;
-  /** Tries the failed answer again and returns focus to the box, as asking does. */
-  onRetry: () => void;
+  disabled: boolean;
+  prefix: string;
+  onCitation: (key: string, id: string) => void;
 }) => {
-  const lastQuestion = chat.turns.findLast((turn) => turn.author === "person");
-  const actions: TurnActions = {
-    isLive: chat.isBusy,
-    isSettled: !chat.isBusy,
-    openProposal: chat.openProposal,
-    recording: chat.recording,
-    decisionFailed: chat.decisionFailed,
-    onApprove: chat.approve,
-    onDecline: chat.decline,
-    onChoose: onAsk,
-  };
-  const spoken = useSpokenText(chat);
-  const isEmpty = chat.turns.length === 0;
-
+  const { t } = useTranslation("meritAi");
+  const { snapshot } = chat;
   return (
-    <div className={styles.thread} data-empty={isEmpty || undefined}>
-      <Thread chat={chat} actions={actions} followKey={lastQuestion?.id} onRetry={onRetry} />
-      {isEmpty && <Greeting />}
-      {isEmpty && canSuggest && <Suggestions scripts={scriptIds} onChoose={onAsk} />}
-      <StatusMessage message={spoken} eventId={chat.announcement?.sequence ?? 0} />
+    <Conversation
+      label={t("conversation")}
+      followKey={
+        (snapshot &&
+          String(snapshot.messages.findLastIndex((message) => message.role === "user"))) ||
+        undefined
+      }
+    >
+      {snapshot?.messages.map((message, index) => (
+        <ConversationMessage
+          key={index}
+          author={message.role === "user" ? "person" : "assistant"}
+          authorLabel={t(message.role === "user" ? "authors.person" : "authors.assistant")}
+        >
+          {message.text.split(/\n\s*\n/).map((text, paragraph) => (
+            <p key={paragraph}>{text}</p>
+          ))}
+          {message.role === "assistant" &&
+            message.citations.map((source) => (
+              <Button
+                key={source.key}
+                id={`${prefix}-${index}-${source.key}`}
+                variant="quiet"
+                isDisabled={disabled}
+                onPress={(event) => onCitation(source.key, event.target.id)}
+              >
+                {source.key} · {source.label}
+              </Button>
+            ))}
+        </ConversationMessage>
+      ))}
+    </Conversation>
+  );
+};
+
+const ConversationWork = ({ chat, isDemo }: { chat: MeritAiChat; isDemo: boolean }) => {
+  const { t } = useTranslation("meritAi");
+  const { snapshot } = chat;
+  const working = snapshot?.status === "running";
+  const failed = snapshot?.status === "failed";
+  return (
+    <>
+      {" "}
+      {Boolean(snapshot?.progress.length) && (
+        <details>
+          <summary>{t("progress")}</summary>
+          <ul>
+            {snapshot?.progress.map((step, i) => (
+              <li key={i}>{readableName(step.name)}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {snapshot?.groups.map((group) => (
+        <Proposal key={group.id} group={group} chat={chat} isDemo={isDemo} />
+      ))}
+      {snapshot?.status === "awaiting_approval" && (
+        <Button
+          variant="quiet"
+          isDisabled={chat.busy}
+          onPress={() => void chat.change({ action: "stop" })}
+        >
+          {t("message.stop")}
+        </Button>
+      )}
+      {working && <Text variant="supporting">{t("working")}</Text>}
+      {snapshot?.status === "stopped" && (
+        <Notice appearance="inline" tone="neutral">
+          {t("stopped")}
+        </Notice>
+      )}
+      {failed && (
+        <Notice appearance="inline" tone="danger" role="alert">
+          {snapshot.error || t("failed")}{" "}
+          {snapshot.retryAt && t("retryAt", { time: new Date(snapshot.retryAt).toLocaleString() })}
+        </Notice>
+      )}
+    </>
+  );
+};
+
+const Suggestions = ({
+  attached,
+  onAsk,
+  disabled,
+}: {
+  attached: boolean;
+  onAsk: (text: string) => void;
+  disabled: boolean;
+}) => {
+  const { t } = useTranslation("meritAi");
+  return (
+    <>
+      <div className={styles.greeting}>
+        <Text variant="supporting">{t("empty")}</Text>
+      </div>
+      <ul className={styles.suggestions} aria-label={t("suggestions.label")}>
+        {(attached ? (["changes", "reviews"] as const) : (["reviews"] as const)).map((kind) => (
+          <li key={kind}>
+            <Button
+              variant="quiet"
+              alignment="fill"
+              isDisabled={disabled}
+              onPress={() => onAsk(t(`suggestions.${kind}`))}
+            >
+              {t(`suggestions.${kind}`)}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+};
+
+export const ChatNavigation = ({ chat, checking }: { chat: MeritAiChat; checking: boolean }) => {
+  const { t } = useTranslation("meritAi");
+  const disabled = chat.busy || checking;
+  return (
+    <Inline gap={2}>
+      <Button variant="quiet" isDisabled={disabled} onPress={chat.fresh}>
+        {t("fresh")}
+      </Button>
+      <Button variant="quiet" isDisabled={disabled} onPress={() => void chat.showHistory()}>
+        {t("recent")}
+      </Button>
+    </Inline>
+  );
+};
+
+const useEvidenceFocus = ({ evidence, cite, clearEvidence }: MeritAiChat) => {
+  const prefix = useId();
+  const back = useRef<HTMLButtonElement>(null);
+  const citation = useRef<string | null>(null);
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) {
+      if (evidence) {
+        back.current?.focus();
+      } else if (returning.current && citation.current) {
+        document.getElementById(citation.current)?.focus();
+      }
+    }
+    returning.current = false;
+  }, [evidence]);
+
+  const openEvidence = (key: string, id: string) => {
+    citation.current = id;
+    void cite(key);
+  };
+
+  const returnToCitation = () => {
+    returning.current = true;
+    clearEvidence();
+  };
+
+  return { prefix, back, openEvidence, returnToCitation };
+};
+
+export const MeritAiConversation = ({
+  chat,
+  isDemo,
+  attached,
+  onAsk,
+  checking,
+}: {
+  chat: MeritAiChat;
+  isDemo: boolean;
+  attached: boolean;
+  onAsk: (text: string) => void;
+  checking: boolean;
+}) => {
+  const { t } = useTranslation("meritAi");
+  const { snapshot, history, evidence } = chat;
+  const { prefix, back, openEvidence, returnToCitation } = useEvidenceFocus(chat);
+  const disabled = chat.busy || checking;
+  return (
+    <div className={styles.thread} data-empty={!snapshot?.messages.length || undefined}>
+      <ErrorNotice chat={chat} />
+      {history ? (
+        <Stack gap={2}>
+          <Text as="strong" variant="emphasis">
+            {t("recent")}
+          </Text>
+          {history.length === 0 && <p>{t("noHistory")}</p>}
+          {history.map((item) => (
+            <Button
+              key={item.id}
+              variant="quiet"
+              isDisabled={disabled}
+              onPress={() => void chat.select(item.id)}
+            >
+              {item.title || t("untitled")}
+            </Button>
+          ))}
+          <Button variant="secondary" onPress={chat.closeHistory}>
+            {t("back")}
+          </Button>
+        </Stack>
+      ) : evidence ? (
+        <Stack gap={2}>
+          <Text as="strong" variant="emphasis">
+            {evidence.citation.label}
+          </Text>
+          <Text variant="supporting">
+            {evidence.citation.key} · {t("version", { version: evidence.citation.version })}
+          </Text>
+          {evidence.observations.map((observation, index) => (
+            <details key={index} open={index === 0}>
+              <summary>{readableName(observation.name)}</summary>
+              <RecordValue value={observation.result} />
+            </details>
+          ))}
+          <Button ref={back} variant="secondary" onPress={returnToCitation}>
+            {t("back")}
+          </Button>
+        </Stack>
+      ) : (
+        <>
+          <Messages chat={chat} disabled={disabled} prefix={prefix} onCitation={openEvidence} />
+          {!snapshot?.messages.length && !chat.error && (
+            <Suggestions attached={attached} onAsk={onAsk} disabled={disabled} />
+          )}
+          <ConversationWork chat={chat} isDemo={isDemo} />
+          <StatusMessage
+            message={chat.announcement?.text ?? null}
+            eventId={chat.announcement?.id ?? ""}
+          />
+        </>
+      )}
     </div>
   );
 };

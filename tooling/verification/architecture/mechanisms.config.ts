@@ -190,11 +190,11 @@ export const MECHANISMS: readonly Mechanism[] = [
       "capabilities/organizations/business/src/server/persistence/commands/ai-consent.ts",
       "capabilities/organizations/business/src/server/persistence/provider-*.ts",
       "capabilities/organizations/business/src/server/persistence/commands/provider-attempts.ts",
-      "app/src/server/openai-request.server.ts",
+      "app/src/server/provider-request.server.ts",
     ],
     adapters: [
       "app/src/server/ai-provider-attempt.server.ts",
-      "app/src/server/assistant/openai.server.ts",
+      "app/src/server/assistant/model.server.ts",
       "app/src/server/ai-reviewer.server.ts",
     ],
     docs: ["docs/guides/merit-ai.md#provider-accounting"],

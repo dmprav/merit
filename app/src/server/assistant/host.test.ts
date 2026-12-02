@@ -17,7 +17,7 @@ const host = (apiKey: string) => {
       notifyConversationStopped: async () => {},
       wakeConversation,
     },
-    { apiKey, model: "scripted" },
+    { provider: "OpenAI", apiKey, model: "gpt-4.1-mini" },
   );
 
   const command = (input: AssistantCommand) =>

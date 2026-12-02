@@ -53,7 +53,7 @@ export const useMeritAiPanel = ({
     /** The title shown on the chip; none on pages without a record. */
     chipTitle: attached ? page.title : undefined,
     detach: () => setDetachedFrom(page.pathname),
-    /** The application the attached page is about, if it is one. */
-    attachedApplicationRef: attached ? page.applicationRef : undefined,
+    attachedPage: attached ? page.pathname : undefined,
+    applicationAttached: attached && Boolean(page.applicationRef),
   };
 };

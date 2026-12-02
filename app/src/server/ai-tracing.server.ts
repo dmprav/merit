@@ -25,7 +25,7 @@ export const observeAiGeneration = (start: AiProviderStart) => {
       : opaqueId("review", start.runId);
   const span = startGeneration(traceId, start.startedAt);
   setSpanAttributes(span, {
-    "gen_ai.provider.name": "openai",
+    "gen_ai.provider.name": start.provider.toLowerCase(),
     "gen_ai.request.model": modelId(start.requestedModel),
     "gen_ai.conversation.id": sessionId,
     "merit.ai.feature": start.feature,

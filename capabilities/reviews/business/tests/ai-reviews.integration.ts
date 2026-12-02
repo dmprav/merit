@@ -9,6 +9,7 @@ import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
 import type { Database, DatabaseRunner } from "@merit/db";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
+import { ProviderSpendLimitError } from "@merit/organizations/domain/provider-attempt";
 import { setWorkspaceAiConsent } from "@merit/organizations/server/ai-consent";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
@@ -203,6 +204,17 @@ it("reviews an application with no submitted answers and reports the gaps", asyn
   expect(await rows()).toBe(1);
 });
 
+it("runs a cited review in an opted-in demo workspace", async ({ aiReviewSetup, database }) => {
+  const { run, rows } = await aiReviewSetup();
+  await database.client.query(
+    "UPDATE organizations SET kind = 'demo', demo_expires_at = now() + interval '1 day', demo_seed_version = 1",
+  );
+  const { reviewer } = stub();
+  expect(await run(reviewer)).toMatchObject({ status: "ok" });
+  expect(reviewer.review).toHaveBeenCalledOnce();
+  expect(await rows()).toBe(1);
+});
+
 it.for([
   ["consent_required", "DELETE FROM assistant_consents"],
   ["provider_unconfigured", null],
@@ -210,10 +222,6 @@ it.for([
   [
     "withdrawn",
     null, // The application is withdrawn through the intake command below.
-  ],
-  [
-    "demo",
-    "UPDATE organizations SET kind = 'demo', demo_expires_at = now() + interval '1 day', demo_seed_version = 1",
   ],
 ] as const)(
   "refuses a run that is %s without calling the provider or saving",
@@ -1586,3 +1594,21 @@ it(
     expect(result.review.criteria[99]?.claims[0]?.citations).toHaveLength(6);
   },
 );
+
+it("restores a spend-limited review's retry time after the page reopens", async ({
+  aiReviewSetup,
+}) => {
+  const { address, rows, run, runtime } = await aiReviewSetup();
+  const retryAt = "2026-12-03T08:30:00.000Z";
+  const { reviewer } = stub(() => {
+    throw new ProviderSpendLimitError(retryAt);
+  });
+  const runId = randomUUID();
+  expect(await run(reviewer, { runId })).toEqual({ status: "failed" });
+  const service = createReviewService({ database: runtime, reviewer });
+  expect(await service.getAiReviewRun(actor, { ...address, runId })).toEqual({
+    status: "ok",
+    run: { runId, state: "failed", retryAt },
+  });
+  expect(await rows()).toBe(0);
+});

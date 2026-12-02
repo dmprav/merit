@@ -1,4 +1,9 @@
-import { recordReceipt, type Action, type ConversationState } from "../../domain/state";
+import {
+  recordReceipt,
+  unsettledDelivery,
+  type Action,
+  type ConversationState,
+} from "../../domain/state";
 import type { DeliveryTicket } from "../../domain/tools";
 import { change, type Access, type AssistantRuntimeCatalog, type Stored } from "./access";
 import { disposition, nextAction } from "./dispatch";
@@ -33,15 +38,6 @@ const deliveryOutcome = (
 const failedReadLimit = 10;
 
 type Settlement = "unchanged" | "saved" | "recorded";
-
-/**
- * The action Stop left with a started delivery and no recorded outcome. Stop keeps its ticket and
- * attempt, so the conversation can still record whether the email was sent.
- */
-export const unsettledDelivery = (state: ConversationState) =>
-  state.groups
-    .flatMap((group) => group.actions)
-    .find((action) => action.status === "stopped" && action.delivery && action.deliveryAttempt);
 
 const ask = (access: Access, ticket: DeliveryTicket) =>
   access

@@ -1,4 +1,6 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, type LinkOptions } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApplicationDecision } from "@merit/decisions-web/work";
@@ -6,7 +8,11 @@ import { ApplicationView } from "@merit/grantmaking-web/applications";
 import type { ApplicationData } from "@merit/grantmaking-web/contracts/pages";
 import { ApplicationRecommendation } from "@merit/recommendations-web/recommendations";
 
+import { setMeritAiConsent } from "../workspace/data/merit-ai-settings";
+import { MeritAiConsentDialog } from "../workspace/merit-ai-consent";
+
 type ApplicationWorkProps = {
+  demoConsentWorkspace?: string;
   data: ApplicationData;
   roundLocation: LinkOptions;
   returnLocation?: LinkOptions;
@@ -14,8 +20,51 @@ type ApplicationWorkProps = {
   onTabChange: (tab: "evidence" | "reviews") => void | Promise<void>;
 };
 
+const useDemoReviewConsent = (
+  review: ApplicationData["aiReview"],
+  demoConsentWorkspace?: string,
+) => {
+  const client = useQueryClient();
+  const nextRun = useRef<(() => Promise<void>) | null>(null);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const consent = useMutation({
+    mutationFn: (slug: string) => setMeritAiConsent(client, slug, true),
+  });
+  const aiReview =
+    review && demoConsentWorkspace
+      ? {
+          ...review,
+          requestConsent: (start: () => Promise<void>) => {
+            consent.reset();
+            nextRun.current = start;
+            setConsentOpen(true);
+          },
+        }
+      : review;
+  const dialog = demoConsentWorkspace && (
+    <MeritAiConsentDialog
+      open={consentOpen}
+      onOpenChange={setConsentOpen}
+      onAccept={() =>
+        consent.mutate(demoConsentWorkspace, {
+          onSuccess: () => {
+            setConsentOpen(false);
+            const start = nextRun.current;
+            nextRun.current = null;
+            void start?.();
+          },
+        })
+      }
+      pending={consent.isPending}
+      error={consent.isError}
+    />
+  );
+  return { aiReview, dialog };
+};
+
 export const ApplicationWork = ({
   data,
+  demoConsentWorkspace,
   roundLocation,
   returnLocation,
   tab,
@@ -23,57 +72,61 @@ export const ApplicationWork = ({
 }: ApplicationWorkProps) => {
   const navigate = useNavigate();
   const { t } = useTranslation("committeeDecisions");
+  const { aiReview, dialog } = useDemoReviewConsent(data.aiReview, demoConsentWorkspace);
   const ended = Boolean(data.round.endedAt);
   return (
-    <ApplicationDecision
-      key={`${data.key}/${Boolean(data.intake)}/${ended}/decision`}
-      applicationKey={data.key}
-      application={data.application}
-      round={data.round}
-      data={data.decision}
-    >
-      {(decision) => (
-        <ApplicationRecommendation
-          key={`${data.key}/${Boolean(data.intake)}`}
-          applicationKey={data.key}
-          application={data.application}
-          round={data.round}
-          data={data.recommendation}
-        >
-          {(recommendation) => (
-            <ApplicationView
-              readOnly={ended}
-              round={data.round}
-              application={data.application}
-              intake={
-                data.intake
-                  ? {
-                      data: data.intake,
-                      onDeleted: () => navigate(returnLocation ?? roundLocation),
-                    }
-                  : undefined
-              }
-              reviewData={data.reviews}
-              aiReviewData={data.aiReview}
-              tab={tab}
-              onTabChange={onTabChange}
-              recommendationAction={recommendation.action}
-              decisionVersions={data.decision.versions}
-              decisionAction={decision.action}
-              recoveryActions={{
-                decision: decision.recoveryAction,
-                recommendation: recommendation.recoveryAction,
-              }}
-              editor={decision.editor ?? recommendation.editor}
-              editorTitle={decision.editor ? t("section.title") : undefined}
-              editorJumpLabel={decision.editor ? t("editor.jumpTo") : undefined}
-              editorCloseAction={
-                decision.editor ? decision.closeAction : recommendation.closeAction
-              }
-            />
-          )}
-        </ApplicationRecommendation>
-      )}
-    </ApplicationDecision>
+    <>
+      <ApplicationDecision
+        key={`${data.key}/${Boolean(data.intake)}/${ended}/decision`}
+        applicationKey={data.key}
+        application={data.application}
+        round={data.round}
+        data={data.decision}
+      >
+        {(decision) => (
+          <ApplicationRecommendation
+            key={`${data.key}/${Boolean(data.intake)}`}
+            applicationKey={data.key}
+            application={data.application}
+            round={data.round}
+            data={data.recommendation}
+          >
+            {(recommendation) => (
+              <ApplicationView
+                readOnly={ended}
+                round={data.round}
+                application={data.application}
+                intake={
+                  data.intake
+                    ? {
+                        data: data.intake,
+                        onDeleted: () => navigate(returnLocation ?? roundLocation),
+                      }
+                    : undefined
+                }
+                reviewData={data.reviews}
+                aiReviewData={aiReview}
+                tab={tab}
+                onTabChange={onTabChange}
+                recommendationAction={recommendation.action}
+                decisionVersions={data.decision.versions}
+                decisionAction={decision.action}
+                recoveryActions={{
+                  decision: decision.recoveryAction,
+                  recommendation: recommendation.recoveryAction,
+                }}
+                editor={decision.editor ?? recommendation.editor}
+                editorTitle={decision.editor ? t("section.title") : undefined}
+                editorJumpLabel={decision.editor ? t("editor.jumpTo") : undefined}
+                editorCloseAction={
+                  decision.editor ? decision.closeAction : recommendation.closeAction
+                }
+              />
+            )}
+          </ApplicationRecommendation>
+        )}
+      </ApplicationDecision>
+      {dialog}
+    </>
   );
 };

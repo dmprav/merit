@@ -177,7 +177,17 @@ export const invitationPreview = async (
     target("review_request", requestId, contact.name, request.fingerprint),
     target("contact", contactId, contact.name, contact.contactRevision),
   );
-  effects.push(`Send invitation email to ${contact.email.trim().toLowerCase()}.`);
+  const recipient = contact.email.trim().toLowerCase();
+  const workspace = await ctx.ops.readWorkspace(ctx.actor, ctx.workspaceSlug);
+  if (!workspace) {
+    throw new PreviewProblem("forbidden");
+  }
+  if (workspace.kind === "demo") {
+    preview.deliveryMode = "simulated";
+    effects.push(`Simulate an invitation email to ${recipient}. No email will be sent.`);
+    return;
+  }
+  effects.push(`Send invitation email to ${recipient}.`);
 
   targets.push(target("assignment", commandId, contact.name, "new"));
 };

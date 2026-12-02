@@ -18,7 +18,7 @@ export const aiProviderAttempts = pgTable(
     conversationId: text("conversation_id"),
     turnNumber: integer("turn_number"),
     runId: uuid("run_id"),
-    provider: text({ enum: ["openai"] })
+    provider: text({ enum: ["openai", "anthropic"] })
       .notNull()
       .default("openai"),
     requestedModel: text("requested_model").notNull(),
@@ -37,7 +37,7 @@ export const aiProviderAttempts = pgTable(
   (t) => [
     index("ai_provider_attempts_workspace_time_idx").on(t.organizationId, t.startedAt),
     enumCheck("ai_provider_attempts_feature_check", t.feature, providerAttemptFeatures),
-    enumCheck("ai_provider_attempts_provider_check", t.provider, ["openai"]),
+    enumCheck("ai_provider_attempts_provider_check", t.provider, ["openai", "anthropic"]),
     enumCheck("ai_provider_attempts_outcome_check", t.outcome, providerAttemptOutcomes),
     check(
       "ai_provider_attempts_origin_check",
@@ -67,5 +67,24 @@ export const aiProviderAttempts = pgTable(
       "ai_provider_attempts_cached_input_check",
       sql`${t.cachedInputTokens} <= ${t.inputTokens}`,
     ),
+  ],
+);
+
+// A demo can expire or be reset before the spending window ends. Only its attribution is
+// cleared on deletion; its charge continues to count toward the deployment's budget.
+export const aiProviderSpend = pgTable(
+  "ai_provider_spend",
+  {
+    attemptId: uuid("attempt_id").primaryKey(),
+    demoOrganizationId: text("demo_organization_id").references(() => organizations.id, {
+      onDelete: "set null",
+    }),
+    reservedAt: recordedAt("reserved_at"),
+    amountMicros: integer("amount_micros").notNull(),
+  },
+  (t) => [
+    index("ai_provider_spend_time_idx").on(t.reservedAt),
+    index("ai_provider_spend_demo_time_idx").on(t.demoOrganizationId, t.reservedAt),
+    nonNegativeCheck("ai_provider_spend_amount_check", t.amountMicros),
   ],
 );

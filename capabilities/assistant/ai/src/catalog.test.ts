@@ -308,6 +308,21 @@ const invitationSetup = () => {
   return { ops, catalog, contact, input };
 };
 
+it("simulates an approved demo invitation without invoking delivery", async () => {
+  const { ops, catalog, input } = invitationSetup();
+  ops.readWorkspace.mockResolvedValue({ ...workspace, kind: "demo" });
+  const { preview } = await catalog.preview("invite_reviewer", input);
+  assert(preview);
+  expect(preview.effects).toEqual([
+    "Simulate an invitation email to jo@example.test. No email will be sent.",
+  ]);
+  expect(await catalog.execute(preview)).toMatchObject({
+    kind: "completed",
+    result: { delivery: "simulated" },
+  });
+  expect(ops.reviewer.invite).not.toHaveBeenCalled();
+});
+
 it("preserves the original delivery ticket when replaying an invitation whose email failed", async () => {
   const { ops, catalog, input } = invitationSetup();
   const { preview } = await catalog.preview("invite_reviewer", input);

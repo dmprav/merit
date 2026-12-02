@@ -5,6 +5,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "exports": {
+    "./conversation": "./src/api/conversation.ts",
     "./domain": "./src/domain/state.ts",
     "./tools": "./src/domain/tools.ts",
     "./model": "./src/api/model.ts",

@@ -12,9 +12,14 @@ export type AiReviewTransport = (runId: string) => Promise<AiReviewRunResponse>;
 export type AiReviewData = {
   reviews: readonly AiReviewEntry[];
   activeRuns: readonly AiReviewRun[];
-  latestReviewOutcome: { runId: string; state: "failed" | "unconfirmed" | "cancelled" } | null;
+  latestReviewOutcome: {
+    runId: string;
+    state: "failed" | "unconfirmed" | "cancelled";
+    retryAt?: string;
+  } | null;
   availability: AiReviewAvailability;
   provider: AiReviewProvider | null;
+  requestConsent?: (start: () => Promise<void>) => void;
   run: AiReviewTransport;
   read: AiReviewTransport;
   cancel: AiReviewTransport;

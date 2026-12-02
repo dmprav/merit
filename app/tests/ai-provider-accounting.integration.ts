@@ -9,16 +9,18 @@ import { aiReviewTest as it, questionId } from "@merit/reviews/testing/ai-review
 import { setErrorReporter } from "@merit/telemetry/errors";
 import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
 
-import {
-  prepareOpenAiAttempt,
-  setAiProviderObserver,
-} from "../src/server/ai-provider-attempt.server";
-import { createOpenAiReviewer } from "../src/server/ai-reviewer.server";
+import { prepareAiAttempt, setAiProviderObserver } from "../src/server/ai-provider-attempt.server";
+import { createAiReviewer } from "../src/server/ai-reviewer.server";
 import { observeAiGeneration } from "../src/server/ai-tracing.server";
 import { createAssistantRuntime } from "../src/server/assistant/host.server";
+import type { AiProviderConfig } from "../src/server/runtime-config.server";
 import { readTracingConfig } from "../src/server/tracing-config.server";
 
-const config = { apiKey: "test-only-private-key", model: "test-model" };
+const config = {
+  provider: "OpenAI",
+  apiKey: "test-only-private-key",
+  model: "gpt-4.1-mini",
+} as const;
 const usage = {
   prompt_tokens: 3200,
   completion_tokens: 800,
@@ -35,7 +37,7 @@ const completion = (content: string) =>
     { headers: { "x-request-id": "req_test" } },
   );
 
-const assistant = async (runtime: DatabaseRunner) => {
+const assistant = async (runtime: DatabaseRunner, provider: AiProviderConfig = config) => {
   const { turns, store } = createAssistantRuntime(
     {
       database: runtime,
@@ -43,7 +45,7 @@ const assistant = async (runtime: DatabaseRunner) => {
       startReviewerMessage: async () => true,
       startOrganizationInvitation: async () => true,
     },
-    config,
+    provider,
   );
   const chat = await turns.create(actor, workspaceSlug);
   return { turns, store, chat };
@@ -106,7 +108,7 @@ const rejectedTraceExport = async () => {
     expect(attributes).toMatchObject({
       "gen_ai.operation.name": "chat",
       "gen_ai.provider.name": "openai",
-      "gen_ai.request.model": "test-model",
+      "gen_ai.request.model": "gpt-4.1-mini",
       "gen_ai.response.model": "returned-model",
       "gen_ai.usage.input_tokens": 3200,
       "gen_ai.usage.output_tokens": 800,
@@ -131,7 +133,7 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
   database,
 }) => {
   const { address, runtime, rows } = await aiReviewSetup({ withCriteria: false });
-  const reviewer = createOpenAiReviewer(config);
+  const reviewer = createAiReviewer(config);
   assert(reviewer);
   const service = createReviewService({ database: runtime, reviewer });
   const runId = randomUUID();
@@ -190,7 +192,7 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
       { organizationId: "alder", runId },
       {
         reviewer,
-        prepareAttempt: (tx, identity) => prepareOpenAiAttempt(runtime, tx, identity),
+        prepareAttempt: (tx, identity) => prepareAiAttempt(runtime, tx, identity, config.provider),
       },
     );
 
@@ -214,7 +216,7 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
       input_tokens: 3200,
       output_tokens: 800,
       cached_input_tokens: 200,
-      requested_model: "test-model",
+      requested_model: "gpt-4.1-mini",
       returned_model: "returned-model",
     }),
   ]);
@@ -236,6 +238,56 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
   expect(JSON.stringify([attempts, finished.mock.calls, report.mock.calls])).not.toMatch(
     /private fabricated|test-only-private|Repair workshops|participant numbers/,
   );
+});
+
+it("settles Claude's reported cache, geography and token counts on the chat attempt", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { runtime } = await aiReviewSetup();
+  const model = "claude-haiku-5-5";
+  const { turns, chat } = await assistant(runtime, {
+    provider: "Anthropic",
+    apiKey: "test-only",
+    model,
+  });
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      {
+        model,
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: "Hello." }],
+        usage: {
+          input_tokens: 40,
+          cache_read_input_tokens: 10,
+          cache_creation_input_tokens: 5,
+          inference_geo: "global",
+          output_tokens: 8,
+        },
+      },
+      { headers: { "request-id": "req_claude" } },
+    ),
+  );
+  const address = [actor, workspaceSlug, chat.id] as const;
+  await turns.start(...address, { message: "Say hello." });
+  await turns.advance(...address);
+  const { rows } = await database.client.query(
+    `SELECT p.request_id, p.returned_model, p.input_tokens, p.cached_input_tokens, p.output_tokens,
+            p.outcome, s.amount_micros FROM ai_provider_attempts p
+       JOIN ai_provider_spend s USING (attempt_id) WHERE p.conversation_id = $1`,
+    [chat.id],
+  );
+  expect(rows).toEqual([
+    {
+      request_id: "req_claude",
+      returned_model: model,
+      input_tokens: 55,
+      cached_input_tokens: 10,
+      output_tokens: 8,
+      outcome: "succeeded",
+      amount_micros: 10,
+    },
+  ]);
 });
 
 it("accounts for the live assistant attempt after consent withdrawal discards its reply", async ({
@@ -297,7 +349,7 @@ it("settles the provider response even when the dispatch transaction rolls back"
   database,
 }) => {
   const { address, runtime } = await aiReviewSetup({ withCriteria: false });
-  const reviewer = createOpenAiReviewer(config);
+  const reviewer = createAiReviewer(config);
   assert(reviewer);
   const runId = randomUUID();
   await createReviewService({ database: runtime, reviewer }).startAiReviewRun(actor, {
@@ -326,7 +378,7 @@ it("settles the provider response even when the dispatch transaction rolls back"
       { organizationId: "alder", runId },
       {
         reviewer,
-        prepareAttempt: (tx, identity) => prepareOpenAiAttempt(runtime, tx, identity),
+        prepareAttempt: (tx, identity) => prepareAiAttempt(runtime, tx, identity, config.provider),
       },
     ),
   ).rejects.toThrow("Handoff commit failed");
