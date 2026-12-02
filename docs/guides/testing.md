@@ -111,13 +111,8 @@ database queries and writes, UI, and application wiring remain verified by their
 existing suites without coverage thresholds. Keep the V8 coverage provider version aligned with Vite+'s
 Vitest version when upgrading the toolchain.
 
-The [verification tests](../../tooling/verification/checks.test.ts) temporarily add an unimported
-executable file to each measured source area. They group probes by package, assert
-that all four thresholds remain at 100%, and run the package's normal test command
-once without caching. The command must fail for uncovered code and report every
-probe file with zero coverage. This checks the enforcement mechanism as well as
-the configured scope. The applications probe also checks that both named history
-files appear in the report. The probe files and their reports are removed afterward.
+When changing how the thresholds or measured files are enforced, follow the
+[lint and coverage probe instructions](verification-tooling.md#check-lint-and-coverage-enforcement).
 
 When coverage fails, inspect the uncovered behavior and add a focused test at the
 owning boundary. Failure injection is appropriate when it establishes a meaningful

@@ -12,20 +12,9 @@ point of view. Pair this skill with [UI verification](../../../docs/guides/ui-ve
 
 Choose the smallest surface that proves the changed behavior:
 
-- **Storybook stories (default, Postgres-free):** `vp run ui:verify` builds the cached static
-  Storybook bundle (`@merit/storybook#build`), starts an isolated preview server on an
-  ephemeral port, runs the curated visual targets across desktop (`1440x1000`) and mobile
-  (`390x844`), and tears down the server automatically.
-- **Targeted stories:** `vp run ui:verify --story <pattern>` filters `index.json` by
-  substring or glob (`components-button*`, `*--with-context`). Pass `--story` multiple
-  times or comma-separated.
-- **Live app routes:** Start local services first (`vp run services:start`), then run
-  `vp run ui:verify --route <path>`. `ui:verify` provisions an ephemeral PostgreSQL database,
-  applies migrations, seeds example workspaces when in `workspace` mode, launches an isolated
-  app server on a free port, and tears both down on exit.
-  - Mode auto-inference: `/app*` and `/admin*` default to `workspace` (local fixture identity,
-    no Clerk keys required); `/`, `/demo*`, `/docs*`, and `/privacy` default to `demo`.
-    Override explicitly with `--mode demo|workspace`.
+- **Storybook:** Use a story to check a component in a specific state.
+- **Live routes:** Start services with `vp run services:start` and check the route
+  when navigation, access, or persistence matters. The runner provisions an isolated database.
 - **Interactive multi-step exploration:** When a workflow requires multi-step interaction
   (creating records, switching personas, checking Mailpit), work inside an isolated worktree
   created from the branch or commit under verification (`vp run worktree:create <slug> --base <rev>`,
@@ -38,45 +27,25 @@ Choose the smallest surface that proves the changed behavior:
 
 Before debugging an unexpected failure, confirm the runtime environment is healthy:
 
-1. **Playwright Chromium installed:**
-   `pnpm --filter @merit/test-support exec playwright install chromium`
-   (include `firefox webkit` when running `:all` cross-browser suites).
-2. **Local services running (for `--route` or live app driving):**
-   `vp run services:start` starts PostgreSQL (`127.0.0.1:55432`), Mailpit
-   (`http://127.0.0.1:8025`), and SeaweedFS via `compose.yaml`.
-3. **Database clean (interactive workspace only):**
-   Run `vp run @merit/db#db:migrate && vp run @merit/app#db:seed`, or `vp run db:reset`
-   for a fresh Alder and Birch workspace. (`vp run ui:verify --route ...` creates its own
-   ephemeral database and never touches your local database.)
-   **Warning:** Running `vp run db:reset` from the primary checkout removes the shared Compose
-   PostgreSQL and SeaweedFS volumes (including sibling worktree databases). Run `vp run db:reset`
-   inside the isolated worktree (with any exported shell `DATABASE_URL` unset) so it resets only
-   that worktree's database, and confirm before resetting shared primary-checkout data.
+1. **Playwright engines:** Follow the [browser installation instructions](../../../docs/guides/verification.md#browser-compatibility)
+   if Playwright reports a missing browser.
+2. **Local services:** For live routes or interactive work, start the services
+   with `vp run services:start`. Open Mailpit on `http://127.0.0.1:8025` when
+   checking delivery.
+3. **Interactive workspace data:** Follow [worktree database initialization](../../../docs/guides/development.md#initialize-the-worktree-database).
+   A live `ui:verify` route creates its own database. For an interactive reset,
+   use the isolated worktree with any exported `DATABASE_URL` unset. Confirm
+   before resetting shared primary-checkout data: its default reset removes
+   PostgreSQL and SeaweedFS volumes, including sibling worktree databases.
 4. **Fresh Storybook build:** `vp run ui:verify` automatically runs the cached
    `vp run @merit/storybook#build`. Set `MERIT_STORYBOOK_PREBUILT=1` only when reusing a
    just-built `tooling/storybook/dist`.
 
 ## 3. Drive
 
-Use `vp run ui:verify` for deterministic checks and proof capture:
-
-```sh
-# Curated default Storybook sweep (desktop + mobile)
-vp run ui:verify
-
-# Targeted stories into a custom proof directory
-vp run ui:verify --story patterns-form-dialog--with-context --out /tmp/ui-proof
-
-# Live demo route with structured JSON output (auto-infers demo mode)
-vp run ui:verify --route /demo --viewport both --json
-
-# Live workspace route with structured JSON output (auto-infers workspace mode)
-vp run ui:verify --route /app/alder/rounds --viewport both --json
-
-# Pixel-exact Linux visual baseline comparison or update in Docker Playwright
-vp run ui:verify --container
-vp run ui:verify --container --update
-```
+Select the story or route in the [CLI examples and output guide](../../../docs/guides/ui-verification.md#deterministic-cli-verification-uiverify).
+Use separate output directories when runs overlap. For a pixel comparison, follow
+the [visual baseline procedure](../../../docs/guides/ui-verification.md#review-visual-changes).
 
 When driving interactive flows in Playwright or a browser:
 
@@ -107,33 +76,15 @@ Read the matching map before driving an area so routes, ARIA handles, and gotcha
 
 ## 4. Evidence
 
-Every host `vp run ui:verify` run (without `--container`) writes deterministic proof artifacts
-(even on failure) to `--out` (default `.tmp/ui-verify/`):
-
-- `<out>/report.md` — human-readable pass/fail summary, per-target table, and failure details
-- `<out>/results.json` — Zod-validated structured results (axe WCAG 2 A/AA/2.1AA violations,
-  horizontal overflow, console/page errors, keyboard Tab focus stops and failures)
-- `<out>/screenshots/<target>-<viewport>.png` — full-page captures (or viewport capture for
-  fixed modal dialogs such as `patterns-form-dialog--with-context`); `<target>` is the story ID,
-  or for a route its sanitized path and a hash of the full route, such as
-  `route-app-alder-rounds-<hash>`
-
-`vp run ui:verify --container` (and `--container --update`) writes only a delegation
-`<out>/report.md` and `<out>/results.json` (with `containerExitCode`) and does **not** write
-host `screenshots/*.png` under `--out`. Any files already present in `<out>/screenshots/` are
-from earlier host runs, not the container run; Linux visual baselines and container diffs live
-under `tooling/storybook/snapshots/` and Playwright's container output.
-
-Always inspect the captured screenshots visually beside the named precedent before claiming
-a UI change is verified. For pixel-exact Linux visual baselines in
-`tooling/storybook/snapshots`, run `vp run ui:verify --container` (and `--update` only for
-intentional visual changes). With `--container`, `--story` selects among the curated visual
-targets only and fails when a filter matches none of them.
+Open the current report, confirm the destination and checks completed for each
+target, and inspect its screenshots beside the named precedent at the same viewport.
+Record the comparison and any gaps. After an interrupted run or an output lock
+failure, rerun before relying on files left in that directory. For container
+comparisons, inspect the container result and its image differences.
 
 ## 5. Cleanup
 
-- `vp run ui:verify` automatically terminates its own child preview/dev servers and drops its
-  ephemeral test database on exit, failure, `SIGINT`, or `SIGTERM`.
-- If you launched an interactive `vp run dev`, `vp run dev:workspace`, or `vp run storybook`
-  session, stop it when finished so ports remain free.
-- Remove temporary worktrees with `vp run worktree:clean <slug>` when done.
+- Check the terminal for cleanup errors from the runner.
+- Stop any interactive development servers you started.
+- Before [cleaning up a temporary worktree](../../../docs/guides/development.md#clean-up-or-recover-a-worktree),
+  preserve the changes or commits you need.
