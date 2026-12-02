@@ -24,6 +24,7 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
     aiReviewProvider: { provider: "OpenAI", model: "merit-test" },
   },
   reviewer: {
+    assignmentAuthority: vi.fn<WorkspaceToolOperations["reviewer"]["assignmentAuthority"]>(),
     list: vi.fn<WorkspaceToolOperations["reviewer"]["list"]>(),
     read: vi.fn<WorkspaceToolOperations["reviewer"]["read"]>(),
     history: vi.fn<WorkspaceToolOperations["reviewer"]["history"]>(),

@@ -38,7 +38,7 @@ export const permitsAll = async (
     return true;
   }
   const ids = [...new Set(assignments.map((dependency) => dependency.assignmentId))];
-  const rows = await ops.readAssignmentAuthority(ids);
+  const rows = await ops.reviewer.assignmentAuthority(actor, workspaceSlug, ids);
   const byId = new Map(rows.map((row) => [row.id, row]));
   return assignments.every(({ assignmentId, active, evidence }) => {
     const row = byId.get(assignmentId);

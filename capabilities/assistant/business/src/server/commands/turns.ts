@@ -29,7 +29,6 @@ import { advanceTurn, runTurn } from "./worker";
 export {
   AssistantRateLimited,
   AssistantTurnConflict,
-  type Access,
   type AssistantRuntimeCatalog,
 } from "./access";
 

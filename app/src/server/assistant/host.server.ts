@@ -84,8 +84,6 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
     const tools = createAssistantCatalog(actor, workspace, {
       ...toolOperations(services, { linkBase: dependencies.invitationOrigin }),
       readWorkspace: services.organizations.readWorkspace,
-      readAssignmentAuthority: (ids) =>
-        services.reviewer.assignmentAuthority(actor, workspace, ids),
     });
     return {
       ...tools,

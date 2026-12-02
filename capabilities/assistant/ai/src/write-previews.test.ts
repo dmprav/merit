@@ -118,7 +118,6 @@ const setup = () => {
   return createAssistantCatalog({ userId: "manager" }, workspaceSlug, {
     ...ops,
     readWorkspace,
-    readAssignmentAuthority: vi.fn(),
   });
 };
 

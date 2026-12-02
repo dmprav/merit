@@ -30,7 +30,6 @@ const commandId = "00000000-0000-4000-a000-000000000003";
 const setup = () => {
   const ops = {
     ...testWorkspaceOperations(),
-    readAssignmentAuthority: vi.fn<AssistantOperations["readAssignmentAuthority"]>(),
     readWorkspace: vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue(workspace),
   };
   vi.mocked(ops.organizations.workspaceHomeUrl).mockReturnValue("https://merit.test/app/alder");
@@ -196,12 +195,15 @@ it("checks every visible assignment in an uncited list using the evidence disclo
   ]);
   expect(observed.result.assignments).toHaveLength(2);
   expect(JSON.stringify(observed.result)).not.toContain("evidenceAvailable");
-  ops.readAssignmentAuthority.mockResolvedValue([
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
     { id: requestId, status: "invited", evidenceAvailable: false },
     { id: commandId, status: "accepted", evidenceAvailable: false },
   ]);
   expect(await catalog.permits(observed.dependencies)).toBe(false);
-  expect(ops.readAssignmentAuthority).toHaveBeenCalledExactlyOnceWith([requestId, commandId]);
+  expect(ops.reviewer.assignmentAuthority).toHaveBeenCalledExactlyOnceWith(actor, workspaceSlug, [
+    requestId,
+    commandId,
+  ]);
   expect(ops.reviewer.read).not.toHaveBeenCalled();
   ops.readWorkspace.mockResolvedValue(null);
   expect(await catalog.permits([])).toBe(false);
@@ -489,7 +491,7 @@ it("loses an active invitation dependency when the business read still returns a
     value: [reviewerAssignment(commandId, "invited", false)],
   });
   const original = await catalog.read("list_my_reviews", {});
-  ops.readAssignmentAuthority.mockResolvedValue([
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
     { id: commandId, status: "cancelled", evidenceAvailable: false },
   ]);
   expect(await catalog.permits(original.dependencies)).toBe(false);
@@ -616,7 +618,7 @@ it("keeps a refused draft operation from invalidating the reviewer's conversatio
     expectedDraftRevision: 0,
   });
   expect(refused.result.status).toBe("forbidden");
-  ops.readAssignmentAuthority.mockResolvedValue([
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
     { id: commandId, status: "invited", evidenceAvailable: false },
   ]);
   expect(await catalog.permits(refused.dependencies)).toBe(true);

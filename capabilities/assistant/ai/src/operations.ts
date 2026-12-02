@@ -11,9 +11,6 @@ export type AssistantWorkspace = Awaited<
 
 export type AssistantOperations = WorkspaceToolOperations & {
   grantmaking: ApplicationRecordOperations;
-  readAssignmentAuthority(
-    ids: string[],
-  ): Promise<{ id: string; status: string; evidenceAvailable: boolean }[]>;
   readWorkspace(actor: Actor, slug: string): Promise<AssistantWorkspace | null>;
 };
 
