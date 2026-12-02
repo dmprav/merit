@@ -356,6 +356,10 @@ users are never removed by this command.
 
 ## Configure identity and the public address
 
+Before publishing the invitation request form, set the project owner’s contact
+email in the [public privacy notice](../../interfaces/site/src/app/messages.en.ts)
+and verify that visitors can find it at `/privacy`.
+
 Use a Clerk application configured for the deployed site. Set these values in
 the Node process environment:
 

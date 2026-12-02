@@ -30,12 +30,10 @@ grant work requires starting the request again against current state. A follow-u
 request for a known reviewer can act directly. Existing request drafts remain
 resumable.
 
-Withdrawing the application closes its outstanding requests, which read **Closed:
-application withdrawn**, separately from a manager's cancellation. While it is
-withdrawn, no review work can be recorded; reinstating it does not reopen the
-closed requests, so managers request again or use **Reinstate assignment**.
-[Withdraw or reinstate an application](record-applications.md#withdraw-or-reinstate-an-application)
-explains what withdrawal keeps and which writes it refuses.
+[Withdrawing an application](record-applications.md#withdraw-or-reinstate-an-application)
+closes its outstanding requests and prevents further review changes on the case. Each
+closure records the withdrawal as its reason. After reinstatement the manager
+must request a new review or reinstate the assignment to resume that work.
 
 **Request history** keeps the reviewer, status, submission and criteria versions, and dated
 creation and closure events together, including the people and interfaces responsible.

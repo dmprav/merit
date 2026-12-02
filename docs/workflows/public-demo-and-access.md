@@ -41,12 +41,11 @@ show its task suggestions, workspace actions, and recovery states.
 
 ## Try Merit AI beside a page
 
-Demo workspaces offer **Ask Merit AI** after Search, and ⌘J (Ctrl+J elsewhere)
-opens or closes the panel beside any page. Other workspaces do not show it. The
-panel stays open as the visitor moves between pages, and its conversation and
-open state last until the tab reloads; only its width is remembered in the browser.
-Pages that name a record, such as an application, attach it as a removable
-context chip.
+Demo visitors can ask Merit AI about the page they are exploring. A page that
+names a record, such as an application, supplies that record as context, which
+the visitor can remove. The conversation remains available while navigating.
+Reloading the tab clears it. This recorded experience is available in demo
+workspaces only.
 
 The demo panel answers two suggested
 questions about the Workshop Saturdays example with recorded replies, shows the
@@ -111,8 +110,8 @@ capability's policy when introduced.
 project, not a live grant-management service. Visitors can ask to explore an
 invited workspace with sample data. A **Privacy notice** link opens `/privacy`
 in a new tab, preserving the form and any entered email. The notice explains
-what invitation requests store, their purpose, access, retention, and privacy
-choices. Configure the project owner’s privacy contact email before publishing it.
+who is responsible for invitation requests, what Merit stores and why, who can
+access it, how long it is retained, and what privacy choices visitors have.
 
 Submission saves a real request without creating an account, granting access, or
 sending email. Only Merit operators can read requests in **Administration → Access
