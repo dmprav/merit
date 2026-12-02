@@ -12,7 +12,7 @@ with [AGENTS.md](../../AGENTS.md).
    `{"sessions": [...], "notes": [...], "closedTags": [...]}`. Never use `gh issue`, `gh pr`, or
    `gh api graphql`: Claude Code cloud sessions reject GitHub GraphQL with HTTP 403.
 2. Call `create_session` once per entry in `sessions`, in this session's environment,
-   passing the entry's `title`, `prompt`, `outcome_branch`, `tags`, and `source_url`
+   passing the entry's `title`, `prompt`, `outcome_branch`, `tags`, `source_url`, and `model`
    unchanged. If a call fails, say so in the summary; the next check does not repeat a
    session it already recorded, so name its title.
 3. Print each line of `notes` for the maintainer.

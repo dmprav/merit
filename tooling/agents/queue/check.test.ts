@@ -70,6 +70,7 @@ describe("runCheck", () => {
         outcome_branch: "claude/issue-30",
         tags: ["merit-agent", "pr:130"],
         source_url: "https://github.com/dmprav/merit",
+        model: "opus",
       },
       {
         title: "Issue #12: Tidy docs",
@@ -77,6 +78,7 @@ describe("runCheck", () => {
         outcome_branch: "claude/issue-12",
         tags: ["merit-agent", "issue:12"],
         source_url: "https://github.com/dmprav/merit",
+        model: "opus",
       },
       {
         title: "Scout: area:tooling/agents",
@@ -85,6 +87,7 @@ describe("runCheck", () => {
         outcome_branch: "claude/scout-area-tooling-agents-3f9c2a1e",
         tags: ["merit-agent", "scout"],
         source_url: "https://github.com/dmprav/merit",
+        model: "opus",
       },
     ]);
   });
