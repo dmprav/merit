@@ -5,6 +5,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { assert, describe, expect } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
+import { materialVersionEvidence } from "@merit/applications/schema";
 import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
 import { roundHasApplications } from "@merit/applications/server/integrations";
 import { changeWorkspaceContact } from "@merit/contacts/server";
@@ -21,6 +22,7 @@ import { reviewRevisionSchema } from "@merit/reviews/domain";
 import { saveApplicationReview } from "@merit/reviews/server";
 import { isCurrentAssessment } from "@merit/reviews/server/integrations";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
+import { criteriaVersionItems } from "@merit/rounds/schema";
 import { createFundingRound, editFundingRound, deleteFundingRound } from "@merit/rounds/server";
 
 import { applicationWork } from "./application-work";
@@ -101,11 +103,62 @@ describe("funding-round preparation", () => {
     };
 
     await db.transaction(async (tx) => {
-      const round = await create(tx);
-      await tx.transaction((nested) => createApplication(nested, round.publicId));
+      const round = await tx.transaction(create);
+      const application = await tx.transaction((nested) =>
+        createApplication(nested, round.publicId),
+      );
+      const item = {
+        roundPublicId: round.publicId,
+        version: 1,
+        position: 0,
+        id: randomUUID(),
+        title: "Local impact",
+      };
+      expect(
+        await tx
+          .insert(criteriaVersionItems)
+          .values(item)
+          .returning({ title: criteriaVersionItems.title }),
+      ).toEqual([{ title: item.title }]);
+      const evidence = {
+        caseId: application.publicId,
+        materialVersion: 1,
+        position: 0,
+        evidenceVersion: 1,
+        passage: "Weekly shared meals.",
+      };
+      expect(
+        await tx
+          .insert(materialVersionEvidence)
+          .values(evidence)
+          .returning({ passage: materialVersionEvidence.passage }),
+      ).toEqual([{ passage: evidence.passage }]);
       expect(await recordingCount(tx)).toBe(2);
     });
     expect(await recordingCount(db)).toBe(0);
+  });
+
+  it("seals a version when its deferred recording constraint runs", async ({ db }) => {
+    await db.transaction(async (tx) => {
+      const round = await create(tx);
+      await tx.execute(sql`set constraints finish_recording immediate`);
+      await expect(
+        tx.transaction((nested) =>
+          nested.insert(criteriaVersionItems).values({
+            roundPublicId: round.publicId,
+            version: 1,
+            position: 0,
+            id: randomUUID(),
+            title: "Local impact",
+          }),
+        ),
+      ).rejects.toMatchObject({
+        cause: {
+          code: "23514",
+          message: "Recorded grantmaking versions cannot be changed while their owner exists",
+        },
+      });
+    });
   });
 
   it("supports preparation with the documented restricted runtime privileges", async ({

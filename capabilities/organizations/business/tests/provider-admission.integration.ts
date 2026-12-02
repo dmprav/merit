@@ -157,12 +157,19 @@ it("counts a person's running assistant conversations in every workspace", async
   await database.client.query(
     `INSERT INTO assistant_conversations (organization_id, user_id, membership_id, status, state)
      SELECT organization_id, user_id, id, CASE organization_id WHEN 'birch' THEN 'running' ELSE 'awaiting_approval' END, '{}'
-     FROM memberships WHERE user_id = $1`,
+     FROM memberships WHERE user_id IN ($1, 'birch-manager')`,
     [actor.userId],
   );
 
-  const counted = await withDatabase(runtimeUrl, (db) =>
-    writeWorkspace(db, actor.userId, "alder", countRunningAssistantConversations),
-  );
-  expect(counted).toBe(1);
+  await withDatabase(runtimeUrl, async (db) => {
+    expect(
+      await writeWorkspace(db, actor.userId, "alder", countRunningAssistantConversations),
+    ).toBe(1);
+    expect(
+      await writeWorkspace(db, "birch-manager", "birch", countRunningAssistantConversations),
+    ).toBe(1);
+    expect(
+      await writeWorkspace(db, "birch-manager", "alder", countRunningAssistantConversations),
+    ).toBe(0);
+  });
 });
