@@ -4,6 +4,7 @@ import {
   assistantCitationSchema,
   assistantDependencySchema,
   assistantPreviewSchema,
+  deliveryTicketSchema,
   type AssistantReceipt,
 } from "./tools";
 
@@ -21,14 +22,6 @@ const message = z.discriminatedUnion("role", [
     citations: z.array(source),
   }),
 ]);
-const deliveryTicket = z.object({
-  assignmentId: z.string(),
-  kind: z.enum(["invitation", "submission"]),
-  messageId: z.string(),
-});
-
-export type DeliveryTicket = z.infer<typeof deliveryTicket>;
-
 export const actionStatuses = [
   "waiting",
   "approved",
@@ -47,7 +40,7 @@ const action = z.object({
   status: z.enum(actionStatuses),
   result: fields.optional(),
   retry: assistantPreviewSchema.optional(),
-  delivery: deliveryTicket.optional(),
+  delivery: deliveryTicketSchema.optional(),
   deliveryAttempt: z
     .object({ id: z.string(), until: z.number().optional(), errors: z.number().optional() })
     .optional(),

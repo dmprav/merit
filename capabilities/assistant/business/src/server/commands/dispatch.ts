@@ -9,7 +9,12 @@ import {
   type Action,
   type ConversationState,
 } from "../../domain/state";
-import type { AssistantCatalog } from "../../domain/tools";
+import {
+  executionReceipt,
+  type AssistantCatalog,
+  type AssistantExecution,
+  type AssistantPreview,
+} from "../../domain/tools";
 import { change, type AssistantRuntimeCatalog } from "./access";
 
 const progress = (state: ConversationState) => {
@@ -261,16 +266,14 @@ export const nextAction = (state: ConversationState) => {
   return null;
 };
 
-export type Receipt = Awaited<ReturnType<AssistantRuntimeCatalog["execute"]>>;
-
 const replaceStaleAction = async (
   state: ConversationState,
   action: Action,
   catalog: AssistantRuntimeCatalog,
-  receipt: Receipt,
+  retry?: AssistantPreview,
 ) => {
   const { name, input } = action.preview;
-  const fresh = await catalog.preview(name, receipt.retry?.input ?? input, true);
+  const fresh = await catalog.preview(name, retry?.input ?? input, "refresh");
   recordReceipt(state, name, input, fresh);
   if (fresh.preview) {
     const replacement = newAction(fresh.preview);
@@ -287,10 +290,10 @@ export const applyReceipt = async (
   catalog: AssistantRuntimeCatalog,
   group: ConversationState["groups"][number],
   action: Action,
-  receipt: Receipt,
+  receipt: AssistantExecution,
 ) => {
   const { name, input } = action.preview;
-  if (name === "run_ai_review" && receipt.result.status === "ok" && receipt.result.run) {
+  if (receipt.kind === "reviewing") {
     // The accepted run and this action commit together. Only its terminal outcome is evidence.
     action.status = "reviewing";
     return disposition(state, group);
@@ -300,20 +303,26 @@ export const applyReceipt = async (
     result: { ...receipt.result, phase: "execution" },
   });
   action.result = receipt.result;
-  if (receipt.result.status === "stale" || receipt.result.status === "conflict") {
-    action.status = "stale";
-    await replaceStaleAction(state, action, catalog, receipt);
-  } else if (name === "run_ai_review" && receipt.result.status === "cancelled") {
-    action.status = "stopped";
-    state.partialFailure = true;
-  } else if (receipt.delivery) {
-    action.delivery = receipt.delivery;
-    action.status = "delivering";
-  } else if (receipt.result.status === "ok") {
-    action.status = "succeeded";
-  } else {
-    action.status = "failed";
-    action.retry = recoverablePreview(name, receipt.retry ?? action.preview);
+  switch (receipt.kind) {
+    case "stale":
+      action.status = "stale";
+      await replaceStaleAction(state, action, catalog, receipt.retry);
+      break;
+    case "stopped":
+      action.status = "stopped";
+      state.partialFailure = true;
+      break;
+    case "delivering":
+      action.delivery = receipt.delivery;
+      action.status = "delivering";
+      break;
+    case "completed":
+      action.status = "succeeded";
+      break;
+    case "failed":
+      action.status = "failed";
+      action.retry = receipt.retry;
+      break;
   }
   return disposition(state, group);
 };
@@ -325,11 +334,11 @@ const approvedRead = async (
   input: Record<string, unknown>,
 ) => {
   if (readGate(state, name, input) === "limit") {
-    return readLimitReceipt();
+    return executionReceipt(readLimitReceipt());
   }
   const read = await catalog.read(name, input);
   noteRead(state, name, input, read.result);
-  return read;
+  return executionReceipt(read);
 };
 
 export const executeNext = async (state: ConversationState, catalog: AssistantRuntimeCatalog) => {

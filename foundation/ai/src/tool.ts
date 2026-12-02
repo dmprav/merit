@@ -109,6 +109,8 @@ export const defineActorTool = <
 
   return {
     ...toolDefinition({ name, description, inputSchema, outputSchema }).server(execute),
+    name,
+    inputSchema,
     execute,
     successSchema,
   };

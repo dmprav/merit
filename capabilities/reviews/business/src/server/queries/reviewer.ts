@@ -7,7 +7,7 @@ import { assignmentScope, readScoped, readWorkspace } from "@merit/organizations
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import { reviewerHistoryInput } from "../../api/reviewer";
-import type { ReviewerSummary, ReviewerService } from "../../api/reviewer";
+import type { ReviewerDisclosure, ReviewerService } from "../../api/reviewer";
 import { compareReviewBasis, decideReviewerWork, reviewCriteriaSchema } from "../../domain";
 import {
   activeReviewer,
@@ -24,8 +24,8 @@ import {
   type ReviewerRecord,
 } from "../persistence/reviewer-records";
 
-const reviewerSummary = (row: ReviewerRecord): ReviewerSummary => {
-  const basisComparison: ReviewerSummary["basisComparison"] = row.evidenceAvailable
+const reviewerSummary = (row: ReviewerRecord): ReviewerDisclosure => {
+  const basisComparison: ReviewerDisclosure["basisComparison"] = row.evidenceAvailable
     ? compareReviewBasis(
         {
           applicationVersion: materialVersionSchema.parse(row.applicationVersion),
@@ -45,6 +45,7 @@ const reviewerSummary = (row: ReviewerRecord): ReviewerSummary => {
   return {
     endedAt: row.endedAt?.toISOString() ?? null,
     basisComparison,
+    evidenceAvailable: row.evidenceAvailable,
     id: row.assignment.id,
     requestId: row.assignment.requestId,
     revision: row.assignment.revision,

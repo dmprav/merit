@@ -1,3 +1,5 @@
+import type { z } from "zod";
+
 import { defineActorTool } from "@merit/ai";
 import type { Actor } from "@merit/auth";
 import {
@@ -10,6 +12,7 @@ import {
 } from "@merit/reviews/api";
 
 import {
+  disclosedSummarySchema,
   pageInput,
   pageAssignments,
   reviewerErrorSchema,
@@ -23,20 +26,47 @@ const myReviewsInput = pageInput.extend({
   workspaceSlug: reviewerApplicationSchema.shape.workspaceSlug.optional(),
 });
 
+// The assistant keeps the query's disclosure fact alongside each visible assignment until it
+// builds the receipt. Public workspace tools strip that internal field at their output boundary.
+const defineReviewerTool = <
+  Name extends string,
+  Input,
+  Public extends { status: "ok" },
+  Internal extends Public,
+>(
+  actor: Actor,
+  name: Name,
+  contract: {
+    inputSchema: z.ZodType<Input>;
+    outputSchema: z.ZodType<Public>;
+    errorSchema: typeof reviewerErrorSchema;
+    description: string;
+  },
+  assistantSchema: z.ZodType<Internal>,
+  operation: (input: Input) => Promise<NoInfer<Internal> | z.output<typeof reviewerErrorSchema>>,
+) => ({
+  ...defineActorTool(actor, name, contract, operation),
+  forAssistant: () =>
+    defineActorTool(actor, name, { ...contract, outputSchema: assistantSchema }, operation),
+});
+
+const reviewPageSchema = reviewerListSchema.extend({
+  nextPage: myReviewsInput.required({ after: true }).nullable(),
+});
+
 const reviewerReads = (actor: Actor, reviewer: Pick<ReviewerService, "list" | "read">) =>
   [
-    defineActorTool(
+    defineReviewerTool(
       actor,
       "list_my_reviews",
       {
         errorSchema: reviewerErrorSchema,
         inputSchema: myReviewsInput,
-        outputSchema: reviewerListSchema.extend({
-          nextPage: myReviewsInput.required({ after: true }).nullable(),
-        }),
+        outputSchema: reviewPageSchema,
         description:
           "List your own review assignments in current qualifying workspace memberships. Pass workspaceSlug for My work in one workspace; omit it for the existing cross-workspace listing. Pass nextPage to this tool.",
       },
+      reviewPageSchema.extend({ assignments: disclosedSummarySchema.array() }),
       async (input) => {
         const result = input.workspaceSlug
           ? await reviewer.list(actor, { workspaceSlug: input.workspaceSlug })
@@ -47,7 +77,7 @@ const reviewerReads = (actor: Actor, reviewer: Pick<ReviewerService, "list" | "r
         return { status: "ok" as const, ...pageAssignments(result.value, input) };
       },
     ),
-    defineActorTool(
+    defineReviewerTool(
       actor,
       "get_reviewer_assignment",
       {
@@ -57,6 +87,7 @@ const reviewerReads = (actor: Actor, reviewer: Pick<ReviewerService, "list" | "r
         description:
           "Read your assignment, assigned evidence, criteria, private draft, and submitted versions. Evidence is unavailable until acceptance. Preserve assignment.revision and draft.revision for writes. Draft amounts are decimal strings. Submitted assessment amounts use { minorUnits, currency } or null when unstated.",
       },
+      reviewerPageSchema.extend({ assignment: disclosedSummarySchema }),
       async (input) => {
         const result = await reviewer.read(actor, input);
         return result.status === "ok" ? { status: "ok" as const, ...result.value } : result;
@@ -69,7 +100,7 @@ const reviewerWrites = (
   reviewer: Pick<ReviewerService, "respond" | "saveDraft" | "submit">,
 ) =>
   [
-    defineActorTool(
+    defineReviewerTool(
       actor,
       "respond_to_review",
       {
@@ -79,6 +110,7 @@ const reviewerWrites = (
         description:
           "Accept or decline your assignment, withdraw before submission using decline, or report a conflict with a note. Acceptance verifies your invited email; reporting a conflict pauses access. Preserve expectedRevision and commandId on retry.",
       },
+      reviewerSavedSchema.extend({ assignment: disclosedSummarySchema }),
       async (input) => {
         const result = await reviewer.respond(actor, input);
         return result.status === "ok"

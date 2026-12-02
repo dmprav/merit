@@ -124,6 +124,7 @@ it("continues independent invitations and retries only a failed email after reop
   ctx.model.mockResolvedValueOnce(calls("invite", "first", "second", "third"));
   ctx.catalog.execute.mockImplementation(async (preview) => ({
     ...ok,
+    kind: "delivering",
     delivery: {
       assignmentId: "assignment",
       kind: "invitation",
@@ -188,7 +189,7 @@ it("requires a fresh approval after a revision changes", async () => {
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
   assert.isDefined(group);
-  ctx.catalog.execute.mockResolvedValueOnce({ ...ok, result: { status: "stale" } });
+  ctx.catalog.execute.mockResolvedValueOnce({ ...ok, kind: "stale", result: { status: "stale" } });
   ctx.catalog.preview.mockImplementationOnce(async (name, input) => ({
     ...ok,
     preview: {
@@ -469,8 +470,8 @@ it("previews follow-on work after its own prerequisite succeeds despite an unrel
     ],
   });
   ctx.catalog.execute
-    .mockResolvedValueOnce(ok)
-    .mockResolvedValueOnce({ ...ok, result: { status: "invalid" } });
+    .mockResolvedValueOnce({ ...ok, kind: "completed" })
+    .mockResolvedValueOnce({ ...ok, kind: "failed", result: { status: "invalid" } });
   await ctx.run();
   const first = (await ctx.open())?.groups[0];
   assert.isDefined(first);
@@ -511,6 +512,7 @@ it.each(["failed", "declined"] as const)(
       .mockResolvedValueOnce(answer("B's assessment is ready [E1]."));
     ctx.catalog.execute.mockResolvedValueOnce({
       ...ok,
+      kind: outcome === "declined" ? "stale" : "failed",
       result: { status: outcome === "declined" ? "stale" : "invalid" },
     });
     ctx.catalog.read.mockResolvedValue({
@@ -576,10 +578,12 @@ it("discards an unavailable delivery ticket and requires approval for a new invi
   ctx.catalog.execute
     .mockResolvedValueOnce({
       ...ok,
+      kind: "delivering",
       delivery: { kind: "invitation", assignmentId: "A", messageId: "superseded" },
     })
     .mockResolvedValueOnce({
       ...ok,
+      kind: "delivering",
       delivery: { kind: "invitation", assignmentId: "A", messageId: "replacement" },
     });
   ctx.catalog.deliver.mockResolvedValueOnce("unavailable").mockResolvedValueOnce("sent");
@@ -626,6 +630,7 @@ it("keeps an invitation delivering while its message is pending and records the 
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
   ctx.catalog.execute.mockImplementation(async () => ({
     ...ok,
+    kind: "delivering",
     delivery: { assignmentId: "assignment", kind: "invitation", messageId: "only" },
   }));
   ctx.catalog.deliver
@@ -655,6 +660,7 @@ it("records a delivery that settles after Stop, and does nothing else for the st
   ctx.model.mockResolvedValueOnce(calls("invite", "first", "second"));
   ctx.catalog.execute.mockImplementation(async (preview) => ({
     ...ok,
+    kind: "delivering",
     delivery: { kind: "invitation", assignmentId: "A", messageId: String(preview.input.to) },
   }));
   ctx.catalog.deliver.mockResolvedValueOnce("pending").mockResolvedValue("sent");
@@ -689,6 +695,7 @@ it("settles a delivery Stop left unconfirmed after a new turn starts, without re
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
   ctx.catalog.execute.mockImplementation(async () => ({
     ...ok,
+    kind: "delivering",
     delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
   }));
   ctx.catalog.deliver.mockResolvedValueOnce("pending").mockResolvedValue("failed");
@@ -714,6 +721,7 @@ it("keeps settling an unconfirmed delivery after the new turn completes", async 
   ctx.model.mockResolvedValueOnce(calls("invite", "only")).mockResolvedValueOnce(answer("Done."));
   ctx.catalog.execute.mockImplementation(async () => ({
     ...ok,
+    kind: "delivering",
     delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
   }));
   ctx.catalog.deliver.mockResolvedValue("pending");
@@ -741,6 +749,7 @@ it("advances the new turn from the saved chat when settling a stopped delivery o
   ctx.model.mockResolvedValueOnce(calls("invite", "only")).mockResolvedValueOnce(answer("Done."));
   ctx.catalog.execute.mockImplementation(async () => ({
     ...ok,
+    kind: "delivering",
     delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
   }));
   ctx.catalog.deliver.mockResolvedValueOnce("pending").mockRejectedValue(new Error("down"));
@@ -769,6 +778,7 @@ it("records a failed delivery after Stop so the invitation can be retried from t
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
   ctx.catalog.execute.mockImplementation(async () => ({
     ...ok,
+    kind: "delivering",
     delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
   }));
   ctx.catalog.deliver.mockResolvedValueOnce("pending").mockResolvedValue("failed");
@@ -789,6 +799,7 @@ const stoppedWithFailedInvitation = async (retried: "sent" | "pending" | "failed
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
   ctx.catalog.execute.mockImplementation(async () => ({
     ...ok,
+    kind: "delivering",
     delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
   }));
   ctx.catalog.deliver
@@ -880,6 +891,7 @@ it("records a failed delivery when its message cannot be read repeatedly, withou
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
   ctx.catalog.execute.mockImplementation(async () => ({
     ...ok,
+    kind: "delivering",
     delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
   }));
   ctx.catalog.deliver.mockResolvedValueOnce("pending").mockRejectedValue(new Error("down"));
@@ -904,6 +916,7 @@ it("counts only consecutive read errors toward giving up on a delivery", async (
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
   ctx.catalog.execute.mockImplementation(async () => ({
     ...ok,
+    kind: "delivering",
     delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
   }));
   ctx.catalog.deliver.mockResolvedValueOnce("pending").mockRejectedValue(new Error("down"));
@@ -949,6 +962,7 @@ it("does not write the chat while a delivery is still pending", async () => {
   ctx.model.mockResolvedValueOnce(calls("invite", "only"));
   ctx.catalog.execute.mockImplementation(async () => ({
     ...ok,
+    kind: "delivering",
     delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
   }));
   ctx.catalog.deliver.mockResolvedValue("pending");
@@ -1003,7 +1017,7 @@ const acceptedReview = async () => {
   await approve(ctx, group.id);
   ctx.catalog.execute.mockResolvedValueOnce({
     ...ok,
-    result: { status: "ok", run: { runId: acceptedRunId, state: "queued" } },
+    kind: "reviewing",
   });
   expect(await ctx.turns.advance(...address)).toBe("progressed");
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("reviewing");
@@ -1016,7 +1030,9 @@ it("accepts once and waits on the exact run across worker steps without holding 
   ctx.catalog.reviewOutcome.mockImplementation(async (preview) => {
     expect(ctx.locks.open).toBe(0);
     expect(preview).toMatchObject({ name: "run_ai_review", input: { runId: acceptedRunId } });
-    return saved ? ok : { ...ok, result: { status: "pending" } };
+    return saved
+      ? { ...ok, kind: "completed" }
+      : { ...ok, kind: "pending", result: { status: "pending" } };
   });
   expect(await ctx.turns.advance(...address)).toBe("waiting");
   saved = true;
@@ -1030,7 +1046,11 @@ it.each([
   ["cancelled", "stopped"],
 ])("records %s atomically when Stop races a review", async (outcome, actionStatus) => {
   const ctx = await acceptedReview();
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, result: { status: outcome } });
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({
+    ...ok,
+    kind: outcome === "ok" ? "completed" : "stopped",
+    result: { status: outcome },
+  });
   expect(await ctx.turns.stop(...address)).toMatchObject({
     status: "stopped",
     groups: [{ actions: [{ status: actionStatus, canRetry: false }] }],
@@ -1051,7 +1071,7 @@ it("preserves a reviewing action when cancellation cannot confirm the run, then 
     status: "running",
     groups: [{ actions: [{ status: "reviewing", canRetry: false }] }],
   });
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce(ok);
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, kind: "completed" });
   expect(await ctx.turns.advance(...address)).toBe("progressed");
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
@@ -1059,11 +1079,23 @@ it("preserves a reviewing action when cancellation cannot confirm the run, then 
 
 it("requires fresh approval and a fresh identity after an interrupted provider attempt", async () => {
   const ctx = await acceptedReview();
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, result: { status: "unconfirmed" } });
+  ctx.catalog.reviewOutcome.mockImplementationOnce(async (approved) => ({
+    ...ok,
+    kind: "failed",
+    result: { status: "unconfirmed" },
+    retry: approved,
+  }));
   await ctx.run();
   const action = (await ctx.open())?.groups[0]?.actions[0];
   assert(action);
   expect(action).toMatchObject({ status: "failed", canRetry: true });
+  ctx.catalog.preview.mockImplementationOnce(async (name, input, source) => ({
+    ...ok,
+    preview: proposal(name, {
+      ...input,
+      runId: source === "retry" ? crypto.randomUUID() : input.runId,
+    }),
+  }));
   const retried = await ctx.turns.retry(...address, {
     previewId: ctx.group.id,
     actionId: action.id,
@@ -1072,7 +1104,11 @@ it("requires fresh approval and a fresh identity after an interrupted provider a
   const replacement = retried?.groups.at(-1)?.actions[0]?.preview;
   expect(replacement?.name).toBe("run_ai_review");
   expect(z.uuid().parse(replacement?.input.runId)).not.toBe(acceptedRunId);
-  expect(ctx.catalog.preview).toHaveBeenLastCalledWith("run_ai_review", replacement?.input, true);
+  expect(ctx.catalog.preview).toHaveBeenLastCalledWith(
+    "run_ai_review",
+    action.preview.input,
+    "retry",
+  );
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
@@ -1080,7 +1116,7 @@ it("retains an accepted run when reading its status fails and recovers the saved
   const ctx = await acceptedReview();
   ctx.catalog.reviewOutcome.mockRejectedValueOnce(new Error("Database unavailable"));
   await expect(ctx.turns.advance(...address)).rejects.toThrow("Database unavailable");
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce(ok);
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, kind: "completed" });
   await ctx.run();
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
@@ -1088,7 +1124,11 @@ it("retains an accepted run when reading its status fails and recovers the saved
 
 it("observes a review cancelled from another interface as stopped without offering a retry", async () => {
   const ctx = await acceptedReview();
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, result: { status: "cancelled" } });
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({
+    ...ok,
+    kind: "stopped",
+    result: { status: "cancelled" },
+  });
   await ctx.run();
   expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
     status: "stopped",
@@ -1158,26 +1198,33 @@ it("holds a record read the person did not name until they approve that action",
   expect((await ctx.open())?.status).toBe("completed");
 });
 
-it("does not offer retry when an approved record read fails", async () => {
-  const ctx = await fixture();
-  const applicationId = "abcdefgh1234";
-  ctx.model.mockResolvedValueOnce({
-    kind: "calls",
-    calls: [{ name: "get_application", input: { applicationId } }],
-  });
-  await ctx.run();
-  ctx.catalog.read.mockResolvedValueOnce({
-    result: { status: "unavailable" },
-    dependencies: [],
-    citations: [],
-  });
-  ctx.model.mockResolvedValueOnce(answer("Done."));
-  const group = (await ctx.open())?.groups[0];
-  assert.isDefined(group);
-  await approve(ctx, group.id);
-  await ctx.run();
-  expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
-    status: "failed",
-    canRetry: false,
-  });
-});
+it.each(["unavailable", "throws"])(
+  "does not offer retry when an approved record read %s",
+  async (failure) => {
+    const ctx = await fixture();
+    const applicationId = "abcdefgh1234";
+    ctx.model.mockResolvedValueOnce({
+      kind: "calls",
+      calls: [{ name: "get_application", input: { applicationId } }],
+    });
+    await ctx.run();
+    if (failure === "throws") {
+      ctx.catalog.read.mockRejectedValueOnce(new Error("Read failed"));
+    } else {
+      ctx.catalog.read.mockResolvedValueOnce({
+        result: { status: "unavailable" },
+        dependencies: [],
+        citations: [],
+      });
+    }
+    ctx.model.mockResolvedValueOnce(answer("Done."));
+    const group = (await ctx.open())?.groups[0];
+    assert.isDefined(group);
+    await approve(ctx, group.id);
+    await ctx.run();
+    expect((await ctx.open())?.groups[0]?.actions[0]).toMatchObject({
+      status: "failed",
+      canRetry: false,
+    });
+  },
+);

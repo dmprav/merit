@@ -1,26 +1,32 @@
-import { z } from "zod";
-
 import type { AssistantDependency, AssistantPreview } from "@merit/assistant/tools";
 
 import { activeAssignment } from "./authority";
 import {
-  applicationContent,
+  recordValue,
   bindRevision,
   PreviewProblem,
   readContact,
   target,
   type PreviewContext,
 } from "./preview-records";
-import { fields } from "./receipt";
+import type { ToolInput } from "./tool-types";
+
+const reviewRequest = async (
+  { ops, actor, workspaceSlug }: PreviewContext,
+  applicationId: string,
+  requestId: string,
+) =>
+  recordValue(
+    await ops.grantmaking.readReviewRequest(actor, { workspaceSlug, applicationId, requestId }),
+  );
 
 export const managerAssignmentPreview = async (
   ctx: PreviewContext,
   preview: AssistantPreview,
-  applicationId: string,
+  input: ToolInput<"manage_reviewer_assignment">,
 ) => {
-  const assignmentId = z.string().parse(preview.input.assignmentId);
+  const { applicationId, assignmentId } = input;
   const { ops, actor, workspaceSlug } = ctx;
-  const { input } = preview;
   const found = await ops.reviewer.forApplication(actor, {
     workspaceSlug,
     publicId: applicationId,
@@ -35,7 +41,7 @@ export const managerAssignmentPreview = async (
   preview.targets.push(
     target("assignment", assignment.id, assignment.reviewer, assignment.revision),
   );
-  bindRevision(ctx, input, "expectedRevision", assignment.revision);
+  bindRevision(ctx, preview, "expectedRevision", input.expectedRevision, assignment.revision);
   if (input.action === "resend") {
     preview.effects.push(`Send invitation email to ${assignment.email}.`);
   }
@@ -46,65 +52,83 @@ export const managerAssignmentPreview = async (
     preview.effects.push(`Retry submission email to ${assignment.managerEmail}.`);
   }
   if (input.action !== "resend" && input.action !== "retry_notification") {
-    const request = await applicationContent(
-      ctx,
-      applicationId,
-      "review_request",
-      assignment.requestId,
-    );
+    const request = await reviewRequest(ctx, applicationId, assignment.requestId);
     preview.targets.push(
-      target("review_request", assignment.requestId, assignment.reviewer, request.version),
+      target("review_request", assignment.requestId, assignment.reviewer, request.fingerprint),
     );
   }
 };
 
-export const assignmentPreview =
-  (action: "respond" | "save_draft" | "submit") =>
-  async (ctx: PreviewContext, preview: AssistantPreview, dependencies: AssistantDependency[]) => {
-    const { ops, actor, workspaceSlug } = ctx;
-    const { input } = preview;
-    const assignmentId = z.string().parse(input.assignmentId);
-    const page = await ops.reviewer.read(actor, { workspaceSlug, assignmentId });
-    if (page.status !== "ok" || page.value.assignment.workspaceSlug !== workspaceSlug) {
-      throw new PreviewProblem("not_found");
-    }
-    const { assignment, draft, material, assessment } = page.value;
-    const usesEvidence = action !== "respond";
-    if (usesEvidence && (!draft || !material)) {
+const ownAssignment = async (
+  { ops, actor, workspaceSlug }: PreviewContext,
+  assignmentId: string,
+) => {
+  const page = await ops.reviewer.read(actor, { workspaceSlug, assignmentId });
+  if (page.status !== "ok" || page.value.assignment.workspaceSlug !== workspaceSlug) {
+    throw new PreviewProblem("not_found");
+  }
+  return page.value;
+};
+
+const assignmentDependency = (
+  assignment: { id: string; status: string },
+  evidence: boolean,
+): AssistantDependency => ({
+  kind: "assignment",
+  assignmentId: assignment.id,
+  evidence,
+  ...(activeAssignment(assignment.status) && { active: true }),
+});
+
+const respondToReview = async (
+  ctx: PreviewContext,
+  preview: AssistantPreview,
+  dependencies: AssistantDependency[],
+  { assignmentId, expectedRevision, action }: ToolInput<"respond_to_review">,
+) => {
+  const { assignment } = await ownAssignment(ctx, assignmentId);
+  dependencies.push(assignmentDependency(assignment, false));
+  bindRevision(ctx, preview, "expectedRevision", expectedRevision, assignment.revision);
+  if (action === "decline") {
+    preview.targets.push(
+      target(
+        "review_request",
+        assignment.requestId,
+        assignment.applicationTitle,
+        `assignment revision ${assignment.revision}`,
+      ),
+    );
+    preview.effects.push(
+      "Cancel the linked review request and update the application's review revision.",
+    );
+  }
+  preview.targets.push(
+    target("assignment", assignmentId, assignment.applicationTitle, assignment.revision),
+  );
+};
+
+const reviewerDraft =
+  (submit: boolean) =>
+  async (
+    ctx: PreviewContext,
+    preview: AssistantPreview,
+    dependencies: AssistantDependency[],
+    {
+      assignmentId,
+      expectedDraftRevision,
+    }: ToolInput<"save_reviewer_draft" | "submit_reviewer_assessment">,
+  ) => {
+    const { assignment, draft, material, assessment } = await ownAssignment(ctx, assignmentId);
+    if (!draft || !material) {
       throw new PreviewProblem("forbidden");
     }
-    dependencies.push({
-      kind: "assignment",
-      assignmentId,
-      evidence: usesEvidence,
-      ...(activeAssignment(assignment.status) && { active: true }),
-    });
-    if (draft && usesEvidence) {
-      bindRevision(ctx, input, "expectedDraftRevision", draft.revision);
-      preview.targets.push(
-        target("reviewer_draft", assignmentId, assignment.applicationTitle, draft.revision),
-      );
-    }
-    if (action === "respond") {
-      bindRevision(ctx, input, "expectedRevision", assignment.revision);
-      if (input.action === "decline") {
-        preview.targets.push(
-          target(
-            "review_request",
-            assignment.requestId,
-            assignment.applicationTitle,
-            `assignment revision ${assignment.revision}`,
-          ),
-        );
-        preview.effects.push(
-          "Cancel the linked review request and update the application's review revision.",
-        );
-      }
-    }
+    dependencies.push(assignmentDependency(assignment, true));
+    bindRevision(ctx, preview, "expectedDraftRevision", expectedDraftRevision, draft.revision);
     preview.targets.push(
+      target("reviewer_draft", assignmentId, assignment.applicationTitle, draft.revision),
       target("assignment", assignmentId, assignment.applicationTitle, assignment.revision),
     );
-    if (action === "submit") {
+    if (submit) {
       preview.targets.push(
         target(
           "assessment",
@@ -114,7 +138,7 @@ export const assignmentPreview =
         ),
       );
       preview.changes = {
-        assessment: draft?.content,
+        assessment: draft.content,
         applicationVersion: assignment.applicationVersion,
         criteriaVersion: assignment.criteriaVersion,
         requestId: assignment.requestId,
@@ -125,16 +149,24 @@ export const assignmentPreview =
     }
   };
 
+const assignmentPreviews = {
+  respond: respondToReview,
+  save_draft: reviewerDraft(false),
+  submit: reviewerDraft(true),
+};
+
+export const assignmentPreview = <Action extends keyof typeof assignmentPreviews>(action: Action) =>
+  assignmentPreviews[action];
+
 export const invitationPreview = async (
   ctx: PreviewContext,
   preview: AssistantPreview,
-  applicationId: string,
+  { applicationId, requestId, commandId }: ToolInput<"invite_reviewer">,
 ) => {
-  const { input, targets, effects } = preview;
-  const requestId = z.string().parse(input.requestId);
-  const request = await applicationContent(ctx, applicationId, "review_request", requestId);
-  const { contactId, status } = fields(request.value);
-  if (status !== "outstanding" || typeof contactId !== "string") {
+  const { targets, effects } = preview;
+  const request = await reviewRequest(ctx, applicationId, requestId);
+  const { contactId, status } = request;
+  if (status !== "outstanding") {
     throw new PreviewProblem("conflict");
   }
   const contact = await readContact(ctx, contactId);
@@ -142,45 +174,29 @@ export const invitationPreview = async (
     throw new PreviewProblem("invalid");
   }
   targets.push(
-    target("review_request", requestId, contact.name, request.version),
+    target("review_request", requestId, contact.name, request.fingerprint),
     target("contact", contactId, contact.name, contact.contactRevision),
   );
   effects.push(`Send invitation email to ${contact.email.trim().toLowerCase()}.`);
 
-  targets.push(target("assignment", z.string().parse(input.commandId), contact.name, "new"));
+  targets.push(target("assignment", commandId, contact.name, "new"));
 };
 
 export const withdrawalPreview = async (
   { actor, workspaceSlug, ops }: PreviewContext,
   preview: AssistantPreview,
-  applicationId: string,
+  { applicationId }: ToolInput<"withdraw_application">,
 ) => {
-  const requests = new Set<string>();
-  let after: string | undefined;
-  do {
-    const result = await ops.grantmaking.listReviews(actor, {
+  const { requests, assignments } = recordValue(
+    await ops.grantmaking.readWithdrawalReviews(actor, {
       workspaceSlug,
       applicationId,
-      after,
-      limit: 50,
-    });
-    if (result.status !== "ok") {
-      throw new PreviewProblem(result.status);
-    }
-    for (const row of result.reviews.filter((row) => row.kind === "request")) {
-      requests.add(row.id);
-      preview.targets.push(target("review_request", row.id, row.reviewer, row.reviewRevision));
-    }
-    after = result.nextCursor ?? undefined;
-  } while (after);
-  const assigned = await ops.reviewer.forApplication(actor, {
-    workspaceSlug,
-    publicId: applicationId,
-  });
-  if (assigned.status !== "ok") {
-    throw new PreviewProblem(assigned.status);
+    }),
+  );
+  for (const request of requests) {
+    preview.targets.push(target("review_request", request.id, request.reviewer, request.revision));
   }
-  for (const assignment of assigned.value.filter((row) => requests.has(row.requestId))) {
+  for (const assignment of assignments) {
     preview.targets.push(
       target("assignment", assignment.id, assignment.reviewer, assignment.revision),
     );
@@ -188,18 +204,30 @@ export const withdrawalPreview = async (
   preview.effects.push("Close every outstanding review request and end access for its reviewers.");
 };
 
-const reviewRecordTarget = async (
+const requestTarget = async (
   ctx: PreviewContext,
   preview: AssistantPreview,
   applicationId: string,
-  section: "review_request" | "assessment",
-  id: string,
+  requestId: string,
 ) => {
-  const current = await applicationContent(ctx, applicationId, section, id);
-  const row = fields(current.value);
-  const version =
-    section === "assessment" && Array.isArray(row.versions) ? row.versions.length : current.version;
-  preview.targets.push(target(section, id, z.string().safeParse(row.reviewer).data ?? id, version));
+  const request = await reviewRequest(ctx, applicationId, requestId);
+  preview.targets.push(target("review_request", request.id, request.reviewer, request.fingerprint));
+};
+
+const assessmentTarget = async (
+  { ops, workspaceSlug, actor }: PreviewContext,
+  preview: AssistantPreview,
+  applicationId: string,
+  assessmentId: string,
+) => {
+  const { reviewer, version } = recordValue(
+    await ops.grantmaking.readAssessmentVersion(actor, {
+      workspaceSlug,
+      applicationId,
+      assessmentId,
+    }),
+  );
+  preview.targets.push(target("assessment", assessmentId, reviewer, version));
   return version;
 };
 
@@ -228,76 +256,60 @@ const cancelledAssignment = async (
 export const requestReviewPreview = async (
   ctx: PreviewContext,
   preview: AssistantPreview,
-  applicationId: string,
+  { applicationId, id, replacesId }: ToolInput<"request_review">,
 ) => {
-  const { input, targets } = preview;
-  targets.push(target("review_request", z.string().parse(input.id), "New review request", "new"));
-  if (typeof input.replacesId === "string") {
-    await reviewRecordTarget(ctx, preview, applicationId, "review_request", input.replacesId);
-    await cancelledAssignment(ctx, preview, applicationId, input.replacesId);
+  preview.targets.push(target("review_request", id, "New review request", "new"));
+  if (replacesId) {
+    await requestTarget(ctx, preview, applicationId, replacesId);
+    await cancelledAssignment(ctx, preview, applicationId, replacesId);
   }
 };
 
 export const cancelReviewPreview = async (
   ctx: PreviewContext,
   preview: AssistantPreview,
-  applicationId: string,
+  { applicationId, id }: ToolInput<"cancel_review_request">,
 ) => {
-  const { input } = preview;
-  const id = z.string().parse(input.id);
-  await reviewRecordTarget(ctx, preview, applicationId, "review_request", id);
+  await requestTarget(ctx, preview, applicationId, id);
   await cancelledAssignment(ctx, preview, applicationId, id);
 };
 
 export const recordAssessmentPreview = async (
   ctx: PreviewContext,
   preview: AssistantPreview,
-  applicationId: string,
+  { applicationId, id, requestId, previousId }: ToolInput<"record_assessment">,
 ) => {
-  const { input, targets } = preview;
-  targets.push(target("assessment", z.string().parse(input.id), "New assessment", "new"));
-  if (typeof input.requestId === "string") {
-    await reviewRecordTarget(ctx, preview, applicationId, "review_request", input.requestId);
+  preview.targets.push(target("assessment", id, "New assessment", "new"));
+  if (requestId) {
+    await requestTarget(ctx, preview, applicationId, requestId);
   }
-  if (typeof input.previousId === "string") {
-    await reviewRecordTarget(ctx, preview, applicationId, "assessment", input.previousId);
+  if (previousId) {
+    await assessmentTarget(ctx, preview, applicationId, previousId);
   }
 };
 
 export const correctAssessmentPreview = async (
   ctx: PreviewContext,
   preview: AssistantPreview,
-  applicationId: string,
+  { applicationId, id, expectedAssessmentVersion }: ToolInput<"correct_assessment">,
 ) => {
-  const { input } = preview;
-  const version = await reviewRecordTarget(
-    ctx,
-    preview,
-    applicationId,
-    "assessment",
-    z.string().parse(input.id),
-  );
-  if (typeof version === "number") {
-    bindRevision(ctx, input, "expectedAssessmentVersion", version);
-  }
+  const version = await assessmentTarget(ctx, preview, applicationId, id);
+  bindRevision(ctx, preview, "expectedAssessmentVersion", expectedAssessmentVersion, version);
 };
 
 export const recommendationPreview = async (
   ctx: PreviewContext,
   preview: AssistantPreview,
-  applicationId: string,
+  { applicationId, expectedCurrentAssessment }: ToolInput<"save_recommendation">,
 ) => {
-  const { input } = preview;
-  const selected = fields(input.expectedCurrentAssessment);
-  if (typeof selected.id === "string") {
-    const version = await reviewRecordTarget(
+  if (expectedCurrentAssessment) {
+    const version = await assessmentTarget(
       ctx,
       preview,
       applicationId,
-      "assessment",
-      selected.id,
+      expectedCurrentAssessment.id,
     );
-    if (selected.version !== version) {
+    if (expectedCurrentAssessment.version !== version) {
       throw new PreviewProblem("conflict");
     }
   }

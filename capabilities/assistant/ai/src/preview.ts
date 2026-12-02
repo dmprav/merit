@@ -2,38 +2,32 @@ import type { AssistantDependency, AssistantPreview } from "@merit/assistant/too
 import type { WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
 
 import type { AssistantContext } from "./operations";
-import { assistantPolicy } from "./policy";
 import { PreviewProblem } from "./preview-records";
 import { receipt } from "./receipt";
+import type { Access, WritePreview } from "./registration";
 
-export const prepareWrite = async (
+export const prepareWrite = async <Input>(
   context: AssistantContext,
   name: WorkspaceToolName,
+  access: Access,
+  steps: WritePreview<Input>,
   input: Record<string, unknown>,
-  refresh = false,
-  stored = refresh,
+  parsed: Input,
+  refresh: boolean,
 ) => {
-  const ctx = { ...context, refresh, stored };
+  const ctx = { ...context, refresh };
   const preview: AssistantPreview = { name, input: { ...input }, targets: [], effects: [] };
-  const policy = assistantPolicy[name];
-  const dependencies: AssistantDependency[] = [{ kind: policy.access }];
-  if (!policy.preview) {
-    return { ...receipt("invalid_input"), dependencies };
-  }
+  const dependencies: AssistantDependency[] = [{ kind: access }];
   try {
-    for (const build of policy.preview) {
-      await build(ctx, preview, dependencies);
+    for (const build of steps) {
+      await build(ctx, preview, dependencies, parsed);
     }
     if (!preview.targets.length) {
       throw new PreviewProblem("unavailable");
     }
     if (preview.effects.length === 0) {
       const labels = preview.targets.map((target) => target.label);
-      const outcome =
-        name === "record_committee_decision" && typeof preview.input.outcome === "string"
-          ? ` (${preview.input.outcome})`
-          : "";
-      preview.effects.push(`${name.replaceAll("_", " ")}${outcome}: ${labels.join(", ")}`);
+      preview.effects.push(`${name.replaceAll("_", " ")}: ${labels.join(", ")}`);
     }
     return { ...receipt("ok"), dependencies, preview };
   } catch (error) {

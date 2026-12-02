@@ -59,6 +59,16 @@ const queries: [string, Query, unknown][] = [
       service.readApplicationPage(actor, { workspaceSlug, publicId: applicationId }),
     null,
   ],
+  [
+    "working revision",
+    (service, ids) => service.readWorkingRevision(actor, application(ids)),
+    notFound,
+  ],
+  [
+    "withdrawal reviews",
+    (service, ids) => service.readWithdrawalReviews(actor, application(ids)),
+    notFound,
+  ],
   ["round summaries", (service) => service.listRoundSummaries(actor, { workspaceSlug }), forbidden],
   ["round overview", (service, ids) => service.readRound(actor, round(ids)), notFound],
   ["applications", (service, ids) => service.listApplications(actor, round(ids)), notFound],

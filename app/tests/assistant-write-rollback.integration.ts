@@ -40,7 +40,12 @@ it("rolls back the catalog write and saves its business rejection on the approve
           sql`update organizations set name = ${marker} where id = ${workspace} and name = ${original} returning name`,
         );
         expect(changed.rows).toEqual([{ name: marker }]);
-        return { result: rejected, citations: [citation], dependencies: [{ kind: "membership" }] };
+        return {
+          kind: "failed",
+          result: rejected,
+          citations: [citation],
+          dependencies: [{ kind: "membership" }],
+        };
       },
       read: vi.fn(),
       deliver: vi.fn(),

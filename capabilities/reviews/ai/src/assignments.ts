@@ -46,6 +46,10 @@ const reviewerSummarySchema = z.object({
   notification: z.enum(["pending", "sent", "failed"]).nullable(),
   expiresAt: z.string(),
 });
+export const disclosedSummarySchema = reviewerSummarySchema.extend({
+  evidenceAvailable: z.boolean(),
+});
+
 export const reviewerSavedSchema = z.object({
   status: z.literal("ok"),
   assignment: reviewerSummarySchema,

@@ -1,0 +1,252 @@
+import { z } from "zod";
+
+import {
+  executionReceipt,
+  type AssistantCatalog,
+  type AssistantDependency,
+  type AssistantExecution,
+  type AssistantPreview,
+  type AssistantPreviewSource,
+  type AssistantReceipt,
+  type AssistantReviewOutcome,
+  type DeliveryTicket,
+} from "@merit/assistant/tools";
+import type { WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
+
+import { permitsAll } from "./authority";
+import { canonicalJson } from "./canonical-json";
+import { describeSuccess, type ProjectEvidence } from "./evidence";
+import type { AssistantContext } from "./operations";
+import { prepareWrite } from "./preview";
+import type { PreviewContext } from "./preview-records";
+import { receipt } from "./receipt";
+import type { ToolInput, ToolResult, ToolSuccess } from "./tool-types";
+
+export type Access = Exclude<AssistantDependency["kind"], "assignment">;
+
+export type PreviewStep<Input> = (
+  ctx: PreviewContext,
+  preview: AssistantPreview,
+  dependencies: AssistantDependency[],
+  input: Input,
+) => void | Promise<void>;
+
+export type WritePreview<Input> = readonly [PreviewStep<Input>, ...PreviewStep<Input>[]];
+
+export type AssistantPolicy<Name extends WorkspaceToolName> = {
+  access: Access;
+  project: ProjectEvidence<Name>;
+  preview: WritePreview<ToolInput<Name>> | null;
+  description?: string;
+  workspaceDiscovery?: true;
+  generatedId?: keyof ToolInput<Name> & string;
+  observeRun?: (
+    ctx: AssistantContext,
+    input: ToolInput<Name>,
+    approved: AssistantPreview,
+    cancel?: boolean,
+  ) => Promise<AssistantReviewOutcome | undefined>;
+  onSuccess?: (
+    input: ToolInput<Name>,
+    result: ToolSuccess<Name>,
+    observation: AssistantReceipt,
+    preview: AssistantCatalog["preview"],
+  ) => AssistantExecution | Promise<AssistantExecution>;
+};
+
+type ToolFailure = Exclude<ToolResult<WorkspaceToolName>, { status: "ok" }>;
+
+type ActorTool<Name extends WorkspaceToolName> = {
+  name: Name;
+  description: string;
+  inputSchema: z.ZodType<ToolInput<Name>>;
+  execute(input: unknown): Promise<ToolSuccess<Name> | ToolFailure>;
+};
+
+const providerDefinition = <Name extends WorkspaceToolName>(
+  tool: ActorTool<Name>,
+  policy: AssistantPolicy<Name>,
+) => {
+  const { generatedId } = policy;
+  const schema = z.toJSONSchema(tool.inputSchema, { io: "input", unrepresentable: "any" });
+  const properties = { ...schema.properties };
+  delete properties.workspaceSlug;
+  if (generatedId) {
+    delete properties[generatedId];
+  }
+  return {
+    name: tool.name,
+    description: policy.description ?? tool.description,
+    inputSchema: {
+      ...schema,
+      properties,
+      required: schema.required?.filter((key) => key !== "workspaceSlug" && key !== generatedId),
+    },
+    write: policy.preview !== null,
+  };
+};
+
+const resolveInput = async <Name extends WorkspaceToolName>(
+  ctx: AssistantContext,
+  tool: ActorTool<Name>,
+  policy: AssistantPolicy<Name>,
+  input: Record<string, unknown>,
+  source: AssistantPreviewSource | "observe",
+) => {
+  const { access, generatedId } = policy;
+  if (!(await permitsAll(ctx, [{ kind: access }]))) {
+    return { error: "forbidden" } as const;
+  }
+  if (input.workspaceSlug !== undefined && input.workspaceSlug !== ctx.workspaceSlug) {
+    return { error: "invalid_input" } as const;
+  }
+  const bound: Record<string, unknown> = policy.workspaceDiscovery
+    ? { ...input }
+    : { ...input, workspaceSlug: ctx.workspaceSlug };
+  if (
+    source !== "observe" &&
+    generatedId &&
+    (source !== "refresh" || bound[generatedId] === undefined)
+  ) {
+    bound[generatedId] = crypto.randomUUID();
+  }
+  const parsed = tool.inputSchema.safeParse(bound);
+  if (!parsed.success) {
+    return { error: "invalid_input" } as const;
+  }
+  return { bound, parsed: parsed.data };
+};
+
+const observe = async <Name extends WorkspaceToolName>(
+  ctx: AssistantContext,
+  tool: ActorTool<Name>,
+  policy: AssistantPolicy<Name>,
+  { parsed, bound }: { parsed: ToolInput<Name>; bound: Record<string, unknown> },
+) => {
+  const { access } = policy;
+  const result = await tool.execute(bound);
+  if (result.status !== "ok") {
+    const observation: AssistantReceipt = {
+      result,
+      dependencies: [{ kind: access }],
+      citations: [],
+    };
+    return { result, observation };
+  }
+  const observation = await describeSuccess(
+    tool.name,
+    access,
+    parsed,
+    result,
+    ctx.workspaceSlug,
+    policy.project,
+    bound,
+  );
+  return { result, observation };
+};
+
+const prepare = async <Name extends WorkspaceToolName>(
+  ctx: AssistantContext,
+  tool: ActorTool<Name>,
+  policy: AssistantPolicy<Name>,
+  input: Record<string, unknown>,
+  source: AssistantPreviewSource,
+) => {
+  if (!policy.preview) {
+    return { observation: receipt("invalid_input") };
+  }
+  const resolved = await resolveInput(ctx, tool, policy, input, source);
+  if (resolved.error) {
+    return { observation: receipt(resolved.error) };
+  }
+  const observation = await prepareWrite(
+    ctx,
+    tool.name,
+    policy.access,
+    policy.preview,
+    resolved.bound,
+    resolved.parsed,
+    source !== "model",
+  );
+  return { resolved, observation };
+};
+
+// Bind argument validation, execution and projection while the tool's input and result are known.
+// The conversation dispatches uniform methods on the resulting registration by name.
+export const register = <Name extends WorkspaceToolName>(
+  ctx: AssistantContext,
+  tool: ActorTool<Name>,
+  policy: AssistantPolicy<Name>,
+) => {
+  const { name } = tool;
+
+  const execute = async (
+    approved: AssistantPreview,
+    propose: AssistantCatalog["preview"],
+    capturedDelivery?: () => DeliveryTicket | undefined,
+  ): Promise<AssistantExecution> => {
+    if (!policy.preview) {
+      return executionReceipt(receipt("invalid_input"));
+    }
+    const { resolved, observation: current } = await prepare(
+      ctx,
+      tool,
+      policy,
+      approved.input,
+      "refresh",
+    );
+    if (!resolved || !("preview" in current) || !current.preview) {
+      return executionReceipt(current, approved);
+    }
+    if (canonicalJson(approved) !== canonicalJson(current.preview)) {
+      return {
+        ...receipt("stale"),
+        kind: "stale",
+        dependencies: current.dependencies,
+        retry: current.preview,
+      };
+    }
+    const { result, observation } = await observe(ctx, tool, policy, resolved);
+    observation.dependencies.push(...current.dependencies);
+    if (result.status === "ok") {
+      // A replay can report the previous email failure while returning its original message ticket.
+      const ticket = capturedDelivery?.();
+      if (ticket) {
+        return { ...observation, kind: "delivering", delivery: ticket };
+      }
+      if (policy.onSuccess) {
+        return policy.onSuccess(resolved.parsed, result, observation, propose);
+      }
+    }
+    return executionReceipt(observation, approved);
+  };
+
+  const read = async (input: Record<string, unknown>) => {
+    if (policy.preview) {
+      return receipt("invalid_input");
+    }
+    const resolved = await resolveInput(ctx, tool, policy, input, "model");
+    if (resolved.error) {
+      return receipt(resolved.error);
+    }
+    return (await observe(ctx, tool, policy, resolved)).observation;
+  };
+
+  const reviewOutcome = async (approved: AssistantPreview, cancel?: boolean) => {
+    if (!policy.observeRun) {
+      return undefined;
+    }
+    const resolved = await resolveInput(ctx, tool, policy, approved.input, "observe");
+    return resolved.error ? undefined : policy.observeRun(ctx, resolved.parsed, approved, cancel);
+  };
+
+  return {
+    name,
+    definition: () => providerDefinition(tool, policy),
+    preview: async (input: Record<string, unknown>, source: AssistantPreviewSource) =>
+      (await prepare(ctx, tool, policy, input, source)).observation,
+    execute,
+    read,
+    reviewOutcome,
+  };
+};

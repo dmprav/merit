@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
 import { decodeProvenanceColumns } from "@merit/auth";
@@ -272,6 +272,24 @@ export const readReviewRequestRecord = async (
   return assembleRequest(request, criteriaMap);
 };
 
+/** The current version of one assessment, including an assessment that has since been replaced. */
+export const readAssessmentVersion = async (db: Database, caseId: string, assessmentId: string) =>
+  (
+    await db
+      .select({ reviewer: assessments.reviewer, version: assessmentVersions.version })
+      .from(assessments)
+      .innerJoin(
+        assessmentVersions,
+        and(
+          eq(assessmentVersions.caseId, assessments.caseId),
+          eq(assessmentVersions.assessmentId, assessments.id),
+        ),
+      )
+      .where(and(eq(assessments.caseId, caseId), eq(assessments.id, assessmentId)))
+      .orderBy(desc(assessmentVersions.version))
+      .limit(1)
+  )[0];
+
 export const readAssessmentRecord = async (
   db: Database,
   caseId: string,
@@ -328,3 +346,5 @@ export { readReviewSummaryPage, reviewAssignmentMatch } from "./summary-entries"
 export { readAiReviewRecords } from "./ai-reviews";
 
 export { readCaseReviewRuns } from "./ai-review-runs";
+
+export { readOutstandingCaseReviews } from "./outstanding-reviews";

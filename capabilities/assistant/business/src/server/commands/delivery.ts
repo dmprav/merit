@@ -1,9 +1,5 @@
-import {
-  recordReceipt,
-  type Action,
-  type ConversationState,
-  type DeliveryTicket,
-} from "../../domain/state";
+import { recordReceipt, type Action, type ConversationState } from "../../domain/state";
+import type { DeliveryTicket } from "../../domain/tools";
 import { change, type Access, type AssistantRuntimeCatalog, type Stored } from "./access";
 import { disposition, nextAction } from "./dispatch";
 

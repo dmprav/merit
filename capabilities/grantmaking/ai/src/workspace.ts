@@ -16,6 +16,8 @@ import type { RoundsService } from "@merit/rounds/api";
 import type { GrantmakingOperations } from "./operations";
 import { createGrantmakingTools } from "./tools";
 
+export type { ApplicationRecordOperations } from "./operations";
+
 export type WorkspaceToolOperations = {
   rounds: RoundsService;
   applications: ApplicationsService;
@@ -28,17 +30,33 @@ export type WorkspaceToolOperations = {
   organizations: WorkspaceOperations;
 };
 
-export const workspaceCatalog = (actor: Actor, ops: WorkspaceToolOperations) => [
+const collectWorkspaceTools = <ReviewerTool>(
+  actor: Actor,
+  ops: WorkspaceToolOperations,
+  reviewerTools: ReviewerTool[],
+) => [
   ...createWorkspaceTools(actor, ops.organizations),
   ...createGrantmakingTools(actor, ops.grantmaking),
   ...createRoundTools(actor, ops.rounds),
   ...createApplicationTools(actor, ops.applications),
   ...createManagerTools(actor, ops.reviews, ops.reviewer),
-  ...createReviewerTools(actor, ops.reviewer),
+  ...reviewerTools,
   ...createRecommendationTools(actor, ops.recommendations),
   ...createDecisionTools(actor, ops.decisions),
   ...createContactTools(actor, ops.contacts),
 ];
+
+export const workspaceCatalog = (actor: Actor, ops: WorkspaceToolOperations) =>
+  collectWorkspaceTools(actor, ops, createReviewerTools(actor, ops.reviewer));
+
+export const assistantWorkspaceCatalog = (actor: Actor, ops: WorkspaceToolOperations) =>
+  collectWorkspaceTools(
+    actor,
+    ops,
+    createReviewerTools(actor, ops.reviewer).map((tool) =>
+      "forAssistant" in tool ? tool.forAssistant() : tool,
+    ),
+  );
 
 export type WorkspaceToolName = ReturnType<typeof workspaceCatalog>[number]["name"];
 

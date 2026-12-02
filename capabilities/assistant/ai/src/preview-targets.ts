@@ -1,16 +1,14 @@
-import { z } from "zod";
-
-import type { AssistantPreview } from "@merit/assistant/tools";
+import type { AssistantDependency, AssistantPreview } from "@merit/assistant/tools";
 
 import {
-  applicationContent,
+  recordValue,
   bindRevision,
   PreviewProblem,
   readContact,
   target,
   type PreviewContext,
 } from "./preview-records";
-import { fields } from "./receipt";
+import type { ToolInput } from "./tool-types";
 
 const revisionInputs = {
   intakeRevision: "expectedIntakeRevision",
@@ -19,15 +17,20 @@ const revisionInputs = {
   decisionRevision: "expectedDecisionRevision",
 } as const;
 
-type ApplicationChanges = (
+type ApplicationInput = {
+  applicationId: string;
+  expectedApplicationVersion?: number;
+  expectedCriteriaVersion?: number;
+} & Partial<Record<(typeof revisionInputs)[keyof typeof revisionInputs], number>>;
+
+type ApplicationChanges<Input extends ApplicationInput> = (
   ctx: PreviewContext,
   preview: AssistantPreview,
-  applicationId: string,
+  input: Input,
   title: string,
 ) => void | Promise<void>;
 
-const loadApplication = async (ctx: PreviewContext, preview: AssistantPreview) => {
-  const applicationId = z.string().parse(preview.input.applicationId);
+const loadApplication = async (ctx: PreviewContext, applicationId: string) => {
   const loaded = await ctx.ops.grantmaking.readApplication(ctx.actor, {
     workspaceSlug: ctx.workspaceSlug,
     applicationId,
@@ -38,28 +41,58 @@ const loadApplication = async (ctx: PreviewContext, preview: AssistantPreview) =
   return loaded.application;
 };
 
-export const confirmConditions = async (ctx: PreviewContext, preview: AssistantPreview) => {
-  const app = await loadApplication(ctx, preview);
+export const confirmConditions = async (
+  ctx: PreviewContext,
+  preview: AssistantPreview,
+  _dependencies: AssistantDependency[],
+  input: ToolInput<"confirm_decision_conditions">,
+) => {
+  const app = await loadApplication(ctx, input.applicationId);
   const current = app.decision;
   if (app.withdrawn || app.roundEndedAt || current?.decision.outcome !== "Fund with conditions") {
     throw new PreviewProblem("unavailable");
   }
-  bindRevision(ctx, preview.input, "expectedDecisionRevision", current.revision);
+  bindRevision(
+    ctx,
+    preview,
+    "expectedDecisionRevision",
+    input.expectedDecisionRevision,
+    current.revision,
+  );
   preview.targets.push(target("application", app.applicationId, app.title, current.revision));
   preview.changes = { conditionsMet: current.decision.conditions, amount: current.decision.amount };
 };
 
 export const application =
-  (revision: keyof typeof revisionInputs | "context" | "material", changes?: ApplicationChanges) =>
-  async (ctx: PreviewContext, preview: AssistantPreview) => {
-    const app = await loadApplication(ctx, preview);
-    const { input } = preview;
+  <Input extends ApplicationInput = ApplicationInput>(
+    revision: keyof typeof revisionInputs | "context" | "material",
+    changes?: ApplicationChanges<Input>,
+  ) =>
+  async (
+    ctx: PreviewContext,
+    preview: AssistantPreview,
+    _dependencies: AssistantDependency[],
+    input: Input,
+  ) => {
+    const app = await loadApplication(ctx, input.applicationId);
     const { applicationId } = app;
     if (revision === "material") {
       // The material a person approves sending is the application and criteria versions shown;
       // the run refuses when either has moved on. A refresh rebases them like any other revision.
-      bindRevision(ctx, input, "expectedApplicationVersion", app.applicationVersion);
-      bindRevision(ctx, input, "expectedCriteriaVersion", app.criteriaVersion);
+      bindRevision(
+        ctx,
+        preview,
+        "expectedApplicationVersion",
+        input.expectedApplicationVersion,
+        app.applicationVersion,
+      );
+      bindRevision(
+        ctx,
+        preview,
+        "expectedCriteriaVersion",
+        input.expectedCriteriaVersion,
+        app.criteriaVersion,
+      );
     } else if (
       (input.expectedApplicationVersion !== undefined &&
         input.expectedApplicationVersion !== app.applicationVersion) ||
@@ -75,25 +108,41 @@ export const application =
           ? `application version ${app.applicationVersion}, criteria version ${app.criteriaVersion}`
           : app[revision];
     if (revision !== "context" && revision !== "material") {
-      bindRevision(ctx, input, revisionInputs[revision], app[revision]);
+      const key = revisionInputs[revision];
+      bindRevision(ctx, preview, key, input[key], app[revision]);
     }
     preview.targets.push(target("application", applicationId, app.title, version));
-    await changes?.(ctx, preview, applicationId, app.title);
+    await changes?.(ctx, preview, input, app.title);
   };
 
-export const workingRevision: ApplicationChanges = async (ctx, preview, applicationId, title) => {
-  const draft = await applicationContent(ctx, applicationId, "working_revision");
-  if (draft.value == null) {
+export const workingRevision: ApplicationChanges<ApplicationInput> = async (
+  { ops, workspaceSlug, actor },
+  preview,
+  { applicationId },
+  title,
+) => {
+  const { draft, fingerprint } = recordValue(
+    await ops.grantmaking.readWorkingRevision(actor, { workspaceSlug, applicationId }),
+  );
+  if (!draft) {
     throw new PreviewProblem("conflict");
   }
-  preview.changes = { workingRevision: draft.value };
-  preview.targets.push(target("working_revision", applicationId, title, draft.version));
+  preview.changes = { workingRevision: draft };
+  preview.targets.push(target("working_revision", applicationId, title, fingerprint));
 };
 
 export const round =
-  (bindPreparation: boolean) => async (ctx: PreviewContext, preview: AssistantPreview) => {
+  (bindPreparation: boolean) =>
+  async (
+    ctx: PreviewContext,
+    preview: AssistantPreview,
+    _dependencies: AssistantDependency[],
+    {
+      roundId,
+      expectedPreparationRevision,
+    }: { roundId: string; expectedPreparationRevision?: number },
+  ) => {
     const { ops, actor, workspaceSlug } = ctx;
-    const roundId = z.string().parse(preview.input.roundId);
     const current = await ops.grantmaking.readRound(actor, { workspaceSlug, roundId });
     if (current.status !== "ok") {
       throw new PreviewProblem(current.status);
@@ -101,12 +150,22 @@ export const round =
     const { title, preparationRevision } = current.round;
     preview.targets.push(target("round", current.round.roundId, title, preparationRevision));
     if (bindPreparation) {
-      bindRevision(ctx, preview.input, "expectedPreparationRevision", preparationRevision);
+      bindRevision(
+        ctx,
+        preview,
+        "expectedPreparationRevision",
+        expectedPreparationRevision,
+        preparationRevision,
+      );
     }
   };
 
-export const roundClosure = async (ctx: PreviewContext, preview: AssistantPreview) => {
-  const publicId = z.string().parse(preview.input.roundId);
+export const roundClosure = async (
+  ctx: PreviewContext,
+  preview: AssistantPreview,
+  _dependencies: AssistantDependency[],
+  { roundId: publicId, expectedToken }: ToolInput<"end_funding_round">,
+) => {
   const result = await ctx.ops.grantmaking.readRoundClosure(ctx.actor, {
     workspaceSlug: ctx.workspaceSlug,
     publicId,
@@ -122,43 +181,74 @@ export const roundClosure = async (ctx: PreviewContext, preview: AssistantPrevie
   if (unresolved.length) {
     throw new PreviewProblem("unresolved");
   }
-  bindRevision(ctx, preview.input, "expectedToken", token);
+  bindRevision(ctx, preview, "expectedToken", expectedToken, token);
   preview.changes = { funded, declined, committed, outstandingReviews };
   preview.effects.push("Permanently freeze the round and close all outstanding review requests.");
 };
 
 export const proposed =
-  (kind: "application" | "round") => (_ctx: PreviewContext, preview: AssistantPreview) => {
-    preview.targets.push({
-      kind,
-      requestId: z.string().parse(preview.input.requestId),
-      label: z.string().parse(preview.input.title),
-      version: "proposed",
-    });
+  (kind: "application" | "round") =>
+  (
+    _ctx: PreviewContext,
+    preview: AssistantPreview,
+    _dependencies: AssistantDependency[],
+    { requestId, title }: { requestId: string; title: string },
+  ) => {
+    preview.targets.push({ kind, requestId, label: title, version: "proposed" });
   };
 
-export const newContact = (_ctx: PreviewContext, preview: AssistantPreview) => {
-  const { input } = preview;
-  preview.targets.push(
-    target(
-      "contact",
-      z.string().parse(input.contactId),
-      z.string().parse(fields(input.details).name),
-      "new",
-    ),
-  );
+export const newContact = (
+  _ctx: PreviewContext,
+  preview: AssistantPreview,
+  _dependencies: AssistantDependency[],
+  input: ToolInput<"create_contact">,
+) => {
+  preview.targets.push(target("contact", input.contactId, input.details.name, "new"));
 };
 
-export const contact =
-  (source: "contactId" | "change.contactId", bindContact = false) =>
-  async (ctx: PreviewContext, preview: AssistantPreview) => {
-    const { input } = preview;
-    const id = source === "contactId" ? input.contactId : fields(input.change).contactId;
-    if (typeof id === "string") {
-      const current = await readContact(ctx, id);
-      if (bindContact) {
-        bindRevision(ctx, input, "expectedContactRevision", current.contactRevision);
-      }
-      preview.targets.push(target("contact", id, current.name, current.contactRevision));
-    }
-  };
+const existingContact = async (
+  ctx: PreviewContext,
+  preview: AssistantPreview,
+  id?: string | null,
+) => {
+  if (!id) {
+    return;
+  }
+  const current = await readContact(ctx, id);
+  preview.targets.push(target("contact", id, current.name, current.contactRevision));
+};
+
+export const linkedContact = (
+  ctx: PreviewContext,
+  preview: AssistantPreview,
+  _dependencies: AssistantDependency[],
+  { contactId }: { contactId?: string | null },
+) => existingContact(ctx, preview, contactId);
+
+export const editedContact = async (
+  ctx: PreviewContext,
+  preview: AssistantPreview,
+  _dependencies: AssistantDependency[],
+  { change }: ToolInput<"edit_application">,
+) => {
+  if (change.action === "save_content") {
+    await existingContact(ctx, preview, change.contactId);
+  }
+};
+
+export const contactStatus = async (
+  ctx: PreviewContext,
+  preview: AssistantPreview,
+  _dependencies: AssistantDependency[],
+  { contactId, expectedContactRevision }: ToolInput<"archive_contact" | "restore_contact">,
+) => {
+  const current = await readContact(ctx, contactId);
+  bindRevision(
+    ctx,
+    preview,
+    "expectedContactRevision",
+    expectedContactRevision,
+    current.contactRevision,
+  );
+  preview.targets.push(target("contact", contactId, current.name, current.contactRevision));
+};

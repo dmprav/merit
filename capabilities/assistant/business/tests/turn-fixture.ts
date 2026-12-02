@@ -126,7 +126,10 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
       ...ok,
       preview: proposal(name, input),
     })),
-    execute: vi.fn<ReturnType<TurnDependencies["catalog"]>["execute"]>(async () => ok),
+    execute: vi.fn<ReturnType<TurnDependencies["catalog"]>["execute"]>(async () => ({
+      ...ok,
+      kind: "completed",
+    })),
     reviewOutcome: vi.fn<ReturnType<TurnDependencies["catalog"]>["reviewOutcome"]>(
       async () => undefined,
     ),

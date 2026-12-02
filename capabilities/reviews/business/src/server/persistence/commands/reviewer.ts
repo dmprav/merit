@@ -422,9 +422,17 @@ export const cancelParticipatingRequest = async (
   name: string,
 ) => {
   const assignment = await assignmentForRequest(tx, caseId, requestId);
-  if (!assignment || assignment.status === "cancelled") {
-    return;
+  if (assignment && assignment.status !== "cancelled") {
+    await cancelReviewerAssignment(tx, assignment, actor, name);
   }
+};
+
+export const cancelReviewerAssignment = async (
+  tx: Transaction,
+  assignment: { id: string; revision: number },
+  actor: Actor,
+  name: string,
+) => {
   await updateReviewerAssignment(tx, assignment.id, {
     status: "cancelled",
     revision: assignment.revision + 1,
