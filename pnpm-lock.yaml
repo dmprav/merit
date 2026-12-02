@@ -1980,6 +1980,9 @@ importers:
       '@merit/rounds':
         specifier: workspace:*
         version: link:../../rounds/business
+      '@merit/telemetry':
+        specifier: workspace:*
+        version: link:../../../foundation/telemetry
       '@merit/workflows':
         specifier: workspace:*
         version: link:../../../foundation/workflows

@@ -33,6 +33,7 @@
     "@merit/money": "workspace:*",
     "@merit/organizations": "workspace:*",
     "@merit/rounds": "workspace:*",
+    "@merit/telemetry": "workspace:*",
     "@merit/workflows": "workspace:*",
     "@temporalio/workflow": "catalog:",
     "drizzle-orm": "catalog:",

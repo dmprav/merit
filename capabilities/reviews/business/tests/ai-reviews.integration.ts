@@ -8,6 +8,7 @@ import { createFundingApplication, editFundingApplication } from "@merit/applica
 import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
 import type { Database, DatabaseRunner } from "@merit/db";
+import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { setWorkspaceAiConsent } from "@merit/organizations/server/ai-consent";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
@@ -19,6 +20,7 @@ import {
   readApplicationAiReviews,
 } from "@merit/reviews/server";
 import { applicationReviewWork } from "@merit/reviews/server/integrations";
+import * as telemetry from "@merit/telemetry";
 
 import {
   aiReviewTest as it,
@@ -944,6 +946,44 @@ it.for(["queued", "running"] as const)(
     expect(await service.getAiReviewRun(actor, request)).toMatchObject({
       run: { state: interruptAt === "queued" ? "failed" : "unconfirmed" },
     });
+  },
+);
+
+it.for(["in_flight", "hourly", "daily"] as const)(
+  "reports the age and %s refusal of a queued review at claim",
+  async (reason, { aiReviewSetup, database }) => {
+    const { address, runtime } = await aiReviewSetup();
+    const work = { organizationId: "alder", runId: randomUUID() };
+    const request = { ...address, runId: work.runId };
+    const { reviewer, calls } = stub();
+    const service = createReviewService({ database: runtime, reviewer });
+    await service.startAiReviewRun(actor, request);
+    await database.client.query(
+      "update ai_review_runs set recorded_at = clock_timestamp() - interval '30 seconds' where run_id = $1",
+      [work.runId],
+    );
+    const caps = providerAdmissionLimits;
+    const count = reason === "in_flight" ? caps.inFlight : caps[reason];
+    const age = reason === "daily" ? "2 hours" : "0 seconds";
+    await database.client.query(
+      `insert into provider_admissions (organization_id, user_id, kind, started_at, finished_at)
+       select $1, $2, 'ai_review', statement_timestamp() - $3::interval,
+         case when $4 then null else statement_timestamp() end
+       from generate_series(1, $5::int)`,
+      [work.organizationId, actor.userId, age, reason === "in_flight", count],
+    );
+
+    using observed = vi.spyOn(telemetry, "setSpanAttributes");
+    await executeAiReviewRun(runtime, work, { reviewer });
+    const claims = observed.mock.calls
+      .map(([, attributes]) => attributes)
+      .filter((attributes) => "merit.review.admission" in attributes);
+    expect(claims.map((attributes) => attributes["merit.review.admission"])).toEqual([reason]);
+    expect(claims[0]?.["merit.review.queue_age_ms"]).toBeGreaterThanOrEqual(30_000);
+    expect(await service.getAiReviewRun(actor, request)).toMatchObject({
+      run: { state: "failed" },
+    });
+    expect(calls).toHaveLength(0);
   },
 );
 
