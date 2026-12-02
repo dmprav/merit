@@ -8,7 +8,6 @@ import { Icon } from "@merit/ui/icon";
 import { WorkspaceState } from "../components/workspace-state";
 import { WorkspaceNavigationContext } from "../features/workspace/workspace-navigation";
 import { workspaceHomeLocation } from "../shared/workspace-location";
-import { AppPage } from "./app-shell";
 import { WorkspaceAccount } from "./workspace-account";
 
 const workspaceRecoveryLocation = (
@@ -61,9 +60,4 @@ export const WorkspaceRecovery = (props: ComponentProps<typeof WorkspaceState>) 
   );
 };
 
-/** Shows a page's loading, denied, or failed read inside the workspace shell. */
-export const WorkspaceStatusPage = (props: ComponentProps<typeof WorkspaceState>) => (
-  <AppPage centered breadcrumb={null}>
-    <WorkspaceState {...props} />
-  </AppPage>
-);
+export { WorkspaceStatusPage } from "./workspace-status-page";

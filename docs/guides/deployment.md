@@ -93,7 +93,11 @@ driver records the verified candidate as the confirmed route, exits with an erro
 and retains both slots. The next invocation keeps that release serving while
 it drains the old workers before reusing their slot.
 When the old nginx workers exit,
-the driver sends SIGTERM to the retired processes and waits for them to exit.
+the driver sends SIGTERM to each retiring process. The worker allows 190 seconds for
+in-flight work (a review attempt has a three-minute deadline), then up to five seconds
+to close database and Temporal connections and flush telemetry. The standalone worker
+exits with its recorded status by 195 seconds after the signal. Docker terminates any
+remaining process at 200 seconds so release and rollback can complete.
 The active release continues serving if candidate readiness fails. If the new
 route fails verification after the switch, the driver restores the last confirmed
 configuration before removing the candidate. Rerun with
@@ -231,7 +235,8 @@ runtime privileges using the steps below.
 Set the Node server's `DATABASE_URL` to the application credential. The server
 shares a PostgreSQL connection pool across requests. Each web process and each worker has a
 pool capped at 10 connections. Budget up to 20 connections for the two main pools in one slot
-and 40 during release overlap, with additional room for startup probes, migrations, and operations.
+and 40 during release overlap, with additional room for migrations and operations.
+The startup database probe uses the web process’s pool.
 On sampled traces, `db.connect` measures acquisition time, `merit.db.pool.waiting` records
 the number already waiting before checkout, and `db.pool.use` measures operation time holding the client.
 Keep the migration credential separate.

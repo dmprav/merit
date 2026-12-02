@@ -16,6 +16,7 @@
     "@merit/organizations": "workspace:*",
     "@merit/query": "workspace:*",
     "@merit/tables": "workspace:*",
+    "@merit/telemetry": "workspace:*",
     "@merit/ui": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",

@@ -72,7 +72,12 @@ describe("reportError and setErrorReporter", () => {
     reportError(new TypeError("private"), {
       surface: "server",
       operation: "server.fetch",
-      tags: { method: "private", provider: "private", providerOutcome: "private raw output" },
+      tags: {
+        diagnosticId: "private",
+        method: "private",
+        provider: "private",
+        providerOutcome: "private raw output",
+      },
     });
     expect(reporter).toHaveBeenLastCalledWith({
       surface: "server",
@@ -99,13 +104,19 @@ describe("reportError and setErrorReporter", () => {
     });
 
     const original = new Error("Client crash");
-    reportError(original, { surface: "web", operation: "root.errorBoundary" });
+    const diagnosticId = crypto.randomUUID();
+    reportError(original, {
+      surface: "web",
+      operation: "root.errorBoundary",
+      tags: { diagnosticId },
+    });
 
     expect(received).toHaveLength(1);
     expect(received[0]).toEqual({
       errorType: "Error",
       surface: "web",
       operation: "root.errorBoundary",
+      tags: { diagnosticId },
     });
     setErrorReporter(null);
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

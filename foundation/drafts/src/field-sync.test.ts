@@ -54,7 +54,11 @@ it("does not recreate a discarded draft or replace data written in an incompatib
   expect((await restoreDrafts("me", "notes", format)).drafts).toEqual({});
 
   await database.drafts.update(["me", "notes", "note"], { version: 2, value: original });
-  await expect(write(edited, original, firstToken)).rejects.toThrow("Unsupported draft format");
+  await expect(write(edited, original, firstToken)).resolves.toMatchObject({
+    status: "saved",
+    incompatible: new Set(["note"]),
+    tokens: new Map(),
+  });
   expect((await database.drafts.get(["me", "notes", "note"]))?.version).toBe(2);
 });
 

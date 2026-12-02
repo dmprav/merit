@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, afterEach, expect, it, vi } from "vite-plus/test";
 
@@ -122,4 +122,20 @@ it("warns when unsaved organization details depend on memory after restoration f
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Resume organization" }));
   expect(screen.getByRole("textbox", { name: "Organization name" })).toHaveValue("Memory draft");
+});
+
+it("removes the empty recovery record after its last organization field is discarded", async () => {
+  const user = userEvent.setup();
+  render(<Wrapper scope={scope}>{details}</Wrapper>);
+  await act(() => recovery.resume("admin-edits"));
+  await user.click(await screen.findByRole("button", { name: "Resume name" }));
+  await user.keyboard("{Escape}");
+  await waitFor(async () =>
+    expect(await readDraftStorage(scope, "admin-edits")).toEqual({
+      "org-1": { email: edits["org-1"].email },
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Resume invitation" }));
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  await waitFor(async () => expect(await readDraftStorage(scope, "admin-edits")).toEqual({}));
 });

@@ -39,7 +39,8 @@ export const createWorkerRuntime = (
 ) => {
   const config: TemporalConfig = readTemporalConfig(env, { local });
   const invitationOrigin = readAppOrigin(undefined, env);
-  const database = createDatabasePool(readWorkerDatabaseUrl(env, local));
+  const pool = createDatabasePool(readWorkerDatabaseUrl(env, local));
+  const database = pool.run;
   const client = createWorkflowClient(config);
   const sendEmail = workerEmailSender(env, local);
   const queues = readWorkSettings(env);
@@ -73,6 +74,7 @@ export const createWorkerRuntime = (
     },
     modelProvider,
   );
+  const delivery = { database, invitationOrigin, sendEmail };
   const { activities, executeReviewRun } = createActivities({
     database,
     aiReviews: {
@@ -88,16 +90,8 @@ export const createWorkerRuntime = (
       needingWork: assistant.store.needingWork,
       wake: background.wakeAssistantConversation,
     },
-    reviewerMessages: reviewerMessageDelivery({
-      database,
-      invitationOrigin,
-      sendEmail,
-    }),
-    invitations: organizationInvitationDelivery({
-      database,
-      invitationOrigin,
-      sendEmail,
-    }),
+    reviewerMessages: reviewerMessageDelivery(delivery),
+    invitations: organizationInvitationDelivery(delivery),
     invitationDispatch: { invitationKey, start: background.startOrganizationInvitation },
     reconcileReviewerMessage: background.reconcileReviewerMessage,
   });
@@ -110,6 +104,9 @@ export const createWorkerRuntime = (
   ];
   return {
     config,
+    close: async () => {
+      await Promise.all([pool.close(), client.connection.close()]);
+    },
     client,
     activities,
     activityQueues,

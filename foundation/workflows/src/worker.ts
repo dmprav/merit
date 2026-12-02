@@ -18,7 +18,6 @@ import { writeSafeLogEntry } from "./runtime-logger.ts";
 export type WorkerLogger = {
   info(message: string): void;
   warn(message: string): void;
-  error(message: string): void;
 };
 
 /** Workflow code is bundled from a source file, or supplied as an already built bundle. */
@@ -44,30 +43,29 @@ export type WorkerSettings = {
    * rejects with `GracefulShutdownPeriodExpiredError`. Unset, it waits for them without limit.
    */
   shutdownForceTime?: WorkerOptions["shutdownForceTime"];
+  shutdownGraceTime?: WorkerOptions["shutdownGraceTime"];
 };
 
-const messageLimit = 200;
-
-/** A short, single-line description that is safe to log: never includes connection options. */
-export const describeError = (error: unknown) =>
-  (error instanceof Error ? error.message : "unknown error")
-    .replaceAll(/\s+/gu, " ")
-    .slice(0, messageLimit);
-
 const connect = (config: TemporalConfig) => NativeConnection.connect(connectionOptions(config));
+
+const workerOptions = (
+  connection: NativeConnection,
+  { config, shutdownGraceTime, shutdownForceTime }: WorkerSettings,
+) => ({
+  connection,
+  namespace: config.namespace,
+  dataConverter: createDataConverter(config.payloadKeyring),
+  ...(shutdownGraceTime === undefined ? {} : { shutdownGraceTime }),
+  ...(shutdownForceTime === undefined ? {} : { shutdownForceTime }),
+});
 
 /** Create a worker over an open connection. The caller owns the connection. */
 export const createWorker = (connection: NativeConnection, settings: WorkerSettings) =>
   Worker.create({
-    connection,
-    namespace: settings.config.namespace,
+    ...workerOptions(connection, settings),
     taskQueue: settings.taskQueue,
-    dataConverter: createDataConverter(settings.config.payloadKeyring),
     ...settings.workflows,
     ...(settings.activities === undefined ? {} : { activities: settings.activities }),
-    ...(settings.shutdownForceTime === undefined
-      ? {}
-      : { shutdownForceTime: settings.shutdownForceTime }),
   });
 
 /** Ask every worker to stop after its work in flight. A worker that is not running is skipped. */
@@ -99,15 +97,10 @@ export const createWorkers = async (connection: NativeConnection, settings: Work
     for (const queue of settings.activityQueues ?? []) {
       workers.push(
         await Worker.create({
-          connection,
-          namespace: settings.config.namespace,
+          ...workerOptions(connection, settings),
           taskQueue: queue.taskQueue,
-          dataConverter: createDataConverter(settings.config.payloadKeyring),
           activities: queue.activities,
           maxConcurrentActivityTaskExecutions: queue.maxConcurrentActivities,
-          ...(settings.shutdownForceTime === undefined
-            ? {}
-            : { shutdownForceTime: settings.shutdownForceTime }),
         }),
       );
     }
@@ -173,6 +166,12 @@ export type RunOptions = {
    * the work should bound its own requests so a server that stops answering is retried.
    */
   onConnected?: () => Promise<void>;
+  /**
+   * Further start-up work that runs once `onConnected` has succeeded, with the same retry and
+   * logging, so its failures are retried alone and never repeat `onConnected`. Use it for work
+   * that must not delay what `onConnected` opens, such as recovery that can fail on its own data.
+   */
+  afterConnected?: () => Promise<void>;
 };
 
 /** Run start-up work until it succeeds, pausing with doubling backoff, or until stopped. */
@@ -195,10 +194,8 @@ const retryStartup = async (
       attempt.catch(() => undefined);
       await Promise.race([attempt, stopped]);
       return;
-    } catch (error) {
-      logger.warn(
-        `Worker start-up work failed (${describeError(error)}). Retrying in ${Math.round(wait / 1000)}s.`,
-      );
+    } catch {
+      logger.warn(`Worker start-up work failed. Retrying in ${Math.round(wait / 1000)}s.`);
       await delay(wait, undefined, { signal }).catch(() => undefined);
       wait = Math.min(wait * 2, maxMs);
     }
@@ -221,9 +218,9 @@ export const runWorker = async (settings: WorkerSettings, options: RunOptions) =
     try {
       connection = await connect(settings.config);
       break;
-    } catch (error) {
+    } catch {
       logger.warn(
-        `Temporal at ${settings.config.address} is unreachable (${describeError(error)}). Retrying in ${Math.round(wait / 1000)}s.`,
+        `Temporal at ${settings.config.address} is unreachable. Retrying in ${Math.round(wait / 1000)}s.`,
       );
       await delay(wait, undefined, signal ? { signal } : undefined).catch(() => undefined);
       wait = Math.min(wait * 2, maxMs);
@@ -243,13 +240,18 @@ export const runWorker = async (settings: WorkerSettings, options: RunOptions) =
       stop();
     }
     const startup = new AbortController();
-    const startingUp = options.onConnected
-      ? retryStartup(options.onConnected, {
-          logger,
-          backoff: { initialMs, maxMs },
-          signal: signal ? AbortSignal.any([signal, startup.signal]) : startup.signal,
-        })
-      : undefined;
+    const startupSignal = signal ? AbortSignal.any([signal, startup.signal]) : startup.signal;
+    const startingUp = (async () => {
+      for (const work of [options.onConnected, options.afterConnected]) {
+        if (work && !startupSignal.aborted) {
+          await retryStartup(work, {
+            logger,
+            backoff: { initialMs, maxMs },
+            signal: startupSignal,
+          });
+        }
+      }
+    })();
     const queues = [settings.taskQueue, ...(settings.activityQueues ?? []).map((q) => q.taskQueue)];
     logger.info(
       `Worker polling task queue ${queues.join(", ")} in namespace ${settings.config.namespace}.`,

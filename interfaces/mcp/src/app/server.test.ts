@@ -539,11 +539,15 @@ describe("workspace MCP contracts", () => {
         .object({ status: z.literal("unavailable"), diagnosticId: z.uuid() })
         .parse(result.structuredContent);
       expect(result.isError).toBe(true);
-      expect(log).toHaveBeenCalledExactlyOnceWith("Workspace tool failed.", {
-        tool: "create_funding_round",
-        stage: "response",
-        diagnosticId: diagnostic.diagnosticId,
-      });
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        "[merit:error]",
+        JSON.stringify({
+          surface: "server",
+          operation: "tool.create_funding_round.response",
+          errorType: "Error",
+          tags: { diagnosticId: diagnostic.diagnosticId },
+        }),
+      );
       expect(JSON.stringify([result, log.mock.calls])).not.toContain("private detail");
     } finally {
       log.mockRestore();

@@ -8,8 +8,9 @@ import { createApplicationServices } from "../../src/server/services.server";
 
 const databaseUrl = process.env.DATABASE_URL;
 assert(databaseUrl);
+const pool = createDatabasePool(databaseUrl);
 const { organizations } = createApplicationServices({
-  database: createDatabasePool(databaseUrl),
+  database: pool.run,
   identity: {
     isOperator: async (actor) => actor.userId === "operator",
     verifiedEmails: async (actor) => [`${actor.userId}@example.test`],
@@ -37,5 +38,6 @@ if (process.argv[2] === "issue") {
     { userId: "recipient" },
     { token: await text(process.stdin) },
   );
+  await pool.close();
   assert.equal(accepted.status, "ok");
 }

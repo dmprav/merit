@@ -123,8 +123,22 @@ export default defineConfig({
         // The virtual tree scans only the explicitly mounted app route directories.
         routesDirectory: "../..",
         virtualRouteConfig: routes,
-        // Loading and recovery must remain available when the next request cannot reach the server.
-        codeSplittingOptions: { defaultBehavior: [["component"]] },
+        codeSplittingOptions: {
+          defaultBehavior: [["component"]],
+          splitBehavior: ({ routeId }) => {
+            // Resource recovery must render even when an unvisited screen cannot download.
+            if (
+              routeId.startsWith("/_product/app/$workspaceSlug/") ||
+              routeId.startsWith("/_administration/")
+            ) {
+              return [["component", "loader"]];
+            }
+            if (routeId.startsWith("/_product") || routeId === "/_administration") {
+              return [["component", "pendingComponent", "errorComponent", "loader"]];
+            }
+            return undefined;
+          },
+        },
       },
       importProtection: {
         behavior: "error",

@@ -46,7 +46,10 @@ describe("authenticated request boundary", () => {
           throw error;
         }),
       ).toEqual({ status: "unavailable" });
-      expect(log).toHaveBeenCalledExactlyOnceWith("Authenticated request failed.");
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        "[merit:error]",
+        JSON.stringify({ surface: "auth", operation: "auth.withActor", errorType: "Error" }),
+      );
     },
   );
 });

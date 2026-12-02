@@ -1,6 +1,8 @@
 import {
   hostHeaderValidationResponse,
   originValidationResponse,
+  readRequestBody,
+  DEFAULT_MAX_REQUEST_BODY_SIZE,
 } from "@modelcontextprotocol/server";
 
 import { AuthenticationError } from "@merit/auth";
@@ -50,7 +52,34 @@ export const handleWorkspaceMcp = async (
 
   // Each request closes over its own verified identity; it is never shared between clients.
   const server = createWorkspaceServer(actor, dependencies);
-  const response = await server.handle(request, {
+  let input = request;
+  if (request.method === "POST") {
+    // Bound the bytes before the transport adapter can clone or parse the body.
+    const body = await readRequestBody(request, DEFAULT_MAX_REQUEST_BODY_SIZE).catch(
+      () => undefined,
+    );
+    if (!body) {
+      return Response.json(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32700, message: "Parse error: the request body could not be read" },
+        },
+        { status: 400, headers },
+      );
+    }
+    if (body.tooLarge) {
+      void request.body?.cancel().catch(() => undefined);
+      return Response.json({ error: "Request body too large" }, { status: 413, headers });
+    }
+    input = new Request(request.url, {
+      method: request.method,
+      headers: request.headers,
+      signal: request.signal,
+      body: body.text,
+    });
+  }
+  const response = await server.handle(input, {
     authInfo: {
       token: request.headers.get("Authorization")?.replace(/^Bearer /i, "") ?? "",
       clientId: actor.provenance.clientId,

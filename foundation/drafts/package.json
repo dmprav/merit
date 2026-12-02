@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./editor": "./src/use-draft-editor.ts",
     "./testing": "./testing.ts"
   },
   "dependencies": {

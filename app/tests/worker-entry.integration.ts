@@ -29,9 +29,13 @@ const runEntry = (environment: Record<string, string>, timeoutMs: number) =>
 
 // Runs against the Compose Temporal service: `docker compose up -d --wait`.
 it("exits non-zero within a bounded time when the namespace does not exist", async () => {
-  const result = await runEntry({ TEMPORAL_NAMESPACE: uniqueName("missing-namespace") }, 30_000);
+  const namespace = uniqueName("missing-namespace");
+  const result = await runEntry({ TEMPORAL_NAMESPACE: namespace }, 30_000);
 
   expect(result.timedOut).toBe(false);
   expect(result.code).toBe(1);
-  expect(result.output).toContain("[worker] The worker stopped:");
+  expect(result.output).toContain(
+    '[merit:error] {"surface":"server","operation":"worker.run","errorType":"Error"}',
+  );
+  expect(result.output).not.toContain(namespace);
 }, 40_000);

@@ -9,7 +9,7 @@ import {
   providerAdmissionRefusal,
 } from "@merit/organizations/provider-admission";
 
-import { aiReviewRunLeases } from "./schema";
+import { aiReviewRunLeases } from "../schema";
 
 const leaseWindow = sql`(${providerAdmissionLimits.leaseWindowMs}::int * interval '1 millisecond')`;
 

@@ -4,6 +4,36 @@
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.version_recordings": {
+      "name": "version_recordings",
+      "schema": "",
+      "columns": {
+        "parent_table": {
+          "name": "parent_table",
+          "type": "oid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parent_row": {
+          "name": "parent_row",
+          "type": "tid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "version_recordings_parent_table_parent_row_pk": {
+          "name": "version_recordings_parent_table_parent_row_pk",
+          "columns": ["parent_table", "parent_row"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
     "public.application_cases": {
       "name": "application_cases",
       "schema": "",

@@ -416,3 +416,40 @@ test("a review label change reruns only the agent policy, loaded from the base r
     'git show "${PR_BASE_SHA}:tooling/verification/agent-policy.ts" > "$trusted_dir/agent-policy.ts"',
   );
 });
+
+test("browser jobs scope PR runs to Chromium projects and dynamic shards while preserving full cross-browser runs", async () => {
+  const workflow = await readWorkflow();
+  const changesJob = jobBlock(workflow, "changes");
+  expect(changesJob).toContain("run_cross_browser: ${{ steps.filter.outputs.run_cross_browser }}");
+  expect(changesJob).toContain("storybook_shards: ${{ steps.filter.outputs.storybook_shards }}");
+  expect(changesJob).toContain("demo_shards: ${{ steps.filter.outputs.demo_shards }}");
+  expect(changesJob).toContain("workspace_shards: ${{ steps.filter.outputs.workspace_shards }}");
+
+  const classifyStep = changesJob.split("      - name: Classify changes")[1] ?? "";
+  expect(classifyStep).toContain(
+    "PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}",
+  );
+
+  const toolingJob = jobBlock(workflow, "browser-tooling");
+  expect(toolingJob).toContain("RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}");
+  expect(toolingJob).toContain(
+    "project_args=(--project=desktop --project=mobile --project=ui-verify)",
+  );
+
+  for (const [job, shardsOutput] of [
+    ["browser-storybook", "storybook_shards"],
+    ["browser-demo", "demo_shards"],
+    ["browser-workspace", "workspace_shards"],
+  ] as const) {
+    const block = jobBlock(workflow, job);
+    expect(block).toContain(`shard: \${{ fromJson(needs.changes.outputs.${shardsOutput}) }}`);
+    expect(block).toContain("RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}");
+    expect(block).toContain("project_args=(--project=desktop --project=mobile)");
+  }
+
+  // Devtools must run on shard 1/ so it executes under both the 2-shard PR and 3-shard full matrices.
+  const demoJob = jobBlock(workflow, "browser-demo");
+  expect(demoJob).toContain("if: startsWith(matrix.shard, '1/')");
+  expect(demoJob).toContain("if: always() && startsWith(matrix.shard, '1/')");
+  expect(demoJob).not.toContain("matrix.shard == '3/3'");
+});

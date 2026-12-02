@@ -47,6 +47,7 @@ vi.mock("pg", () => {
       const client = {
         connectionString: this.connectionString,
         release: vi.fn(),
+        getTransactionStatus: () => "I",
         on: vi.fn(),
         off: vi.fn(),
       };
@@ -131,6 +132,7 @@ it("checks out and releases a pooled client per database call without holding co
 });
 
 it("waits for in-flight database calls and releases their pooled clients before reporting a web handler failure", async () => {
+  using diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
   let releaseConnection!: () => void;
   connectGate.current = new Promise<void>((resolve) => {
     releaseConnection = resolve;
@@ -151,7 +153,14 @@ it("waits for in-flight database calls and releases their pooled clients before 
 
   releaseConnection();
 
-  await expect(response).rejects.toThrow("handler boom");
+  const failure = await response;
+  expect(failure.status).toBe(500);
+  expect(await failure.text()).toBe("Internal Server Error");
+  expect(failure.headers.get("Cache-Control")).toBe("no-store");
+  expect(failure.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  expect(diagnostic).toHaveBeenCalledOnce();
+  expect(diagnostic.mock.calls.flat().join(" ")).toContain('"operation":"server.fetch"');
+  expect(diagnostic.mock.calls.flat().join(" ")).not.toContain("handler boom");
   expect(clients[0]!.release).toHaveBeenCalledOnce();
 });
 
@@ -167,7 +176,8 @@ it.each([
     respond: async () => {
       throw new Error("mcp boom");
     },
-    settle: (response: Promise<Response>) => expect(response).rejects.toThrow("mcp boom"),
+    settle: (response: Promise<Response>) =>
+      expect(response).resolves.toHaveProperty("status", 500),
   },
 ])(
   "gives MCP the request database and releases its pooled client when MCP $outcome",

@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { ApplicationScreen } from "../../../../app/funding-round-screens";
 import { webTranslator } from "../../../../app/messages";
-import { WorkspaceStatusPage } from "../../../../app/workspace-page";
+import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import {
   applicationsSearch,
   workspaceApplicationsLocation,

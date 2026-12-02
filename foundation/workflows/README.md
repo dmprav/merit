@@ -118,7 +118,9 @@ reconcilers, one activity each, that list committed unfinished work in Postgres 
 workflows that are missing. Add a reconciler to
 [`reconcile.workflow.ts`](../../app/src/worker/reconcile.workflow.ts) and its activity to
 [`activities.ts`](../../app/src/worker/activities.ts). The `conversations` reconciler signals
-(signal-with-start) the workflow of every running Merit AI conversation. The worker also checks for pending organization invitations on startup while the schedule is active.
+(signal-with-start) the workflow of every running Merit AI conversation. After it opens readiness,
+the worker triggers the same four-part sweep on its active Schedule. A retry reads the paused
+state again. The trigger skips overlap, and each reconciler records its own result.
 Organization invitations save an encrypted token until Temporal confirms the start. The reconciler
 can recover a lost handoff using that token and the original workflow ID.
 
@@ -191,8 +193,11 @@ duration). Failure messages, stack traces and task tokens are never printed, bec
 carry what the encrypted history protects. `runWorker` accepts `onConnected` for start-up work that
 needs a reachable server, such as `ensureSchedule`. It runs beside polling and is retried with
 backoff until it succeeds or the worker stops, so a Schedule that could not be created at start
-is created once Temporal answers. When the worker stops, shutdown waits for every worker of the
-process to finish before the connection closes, and a failing worker's error is the one reported.
+is created once Temporal answers. `afterConnected` is further start-up work that runs, with the
+same retry, once `onConnected` has succeeded; the application uses it for startup recovery so a
+failure there never delays readiness or repeats `ensureSchedule`. When the worker stops, shutdown
+waits for every worker of the process to finish before the connection closes, and a failing
+worker's error is the one reported.
 
 ## Telemetry
 

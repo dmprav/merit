@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useLocaleSettings } from "@merit/i18n";
-import { administratorInvitationState, type OrganizationSummary } from "@merit/organizations/api";
+import type { OrganizationSummary } from "@merit/organizations/api";
 import { DataTable, type TableColumn } from "@merit/tables";
 import { StateMessage } from "@merit/ui/state-message";
 import { Text } from "@merit/ui/text";
@@ -10,7 +10,7 @@ import { Timestamp } from "@merit/ui/timestamp";
 
 import type { OrganizationListView } from "../controllers/drafts";
 import styles from "./organization.module.css";
-import { InvitationBadge } from "./owner-invitation";
+import { InvitationBadge, useInvitationState } from "./owner-invitation";
 
 type OrganizationsTableProps = {
   organizations: OrganizationSummary[];
@@ -90,15 +90,17 @@ const useOrganizationColumns = (renderLink: OrganizationsTableProps["renderLink"
       id: "expires",
       header: t("expiresLabel"),
       layout: { width: "12rem" },
-      cell: (org) => {
-        const state = administratorInvitationState(org.invitation, new Date(), org.hasOwner);
-        return org.invitation && (state === "pending" || state === "expired") ? (
-          <Timestamp value={new Date(org.invitation.expiresAt).toISOString()} />
-        ) : (
-          <Text variant="missing">—</Text>
-        );
-      },
+      cell: (org) => <InvitationExpiry organization={org} />,
     },
   ];
   return columns;
+};
+
+const InvitationExpiry = ({ organization }: { organization: OrganizationSummary }) => {
+  const state = useInvitationState(organization.invitation, organization.hasOwner);
+  return organization.invitation && (state === "pending" || state === "expired") ? (
+    <Timestamp value={new Date(organization.invitation.expiresAt).toISOString()} />
+  ) : (
+    <Text variant="missing">—</Text>
+  );
 };

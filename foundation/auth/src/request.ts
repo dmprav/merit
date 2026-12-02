@@ -1,3 +1,5 @@
+import { reportError } from "@merit/telemetry/errors";
+
 import type { Actor, Identity } from "./index";
 
 /** Authenticate at the interface boundary and keep unexpected failures private. */
@@ -11,9 +13,8 @@ export const withActor = async <T>(
       return { status: identity.status };
     }
     return await operation(identity.actor);
-  } catch {
-    // Do not log invitation tokens, email content, or provider response bodies.
-    console.error("Authenticated request failed.");
+  } catch (error) {
+    reportError(error, { surface: "auth", operation: "auth.withActor" });
     return { status: "unavailable" };
   }
 };

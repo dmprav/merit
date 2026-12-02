@@ -14,7 +14,7 @@ vi.mock("@tanstack/react-start/server-entry", () => ({
 vi.mock("./server/mcp.server", () => ({ handleMcp: vi.fn() }));
 vi.mock("@merit/db", async (original) => ({
   ...(await original<typeof DbModule>()),
-  createDatabasePool: () => async () => "saved",
+  createDatabasePool: () => ({ run: async () => "saved", close: vi.fn() }),
 }));
 
 it("lets an MCP tool submit a database operation after the transport has returned its stream", async () => {

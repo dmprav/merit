@@ -1,10 +1,13 @@
+import { randomUUID } from "node:crypto";
+
 import { sql } from "drizzle-orm";
 import { expect } from "vite-plus/test";
 
-import type { Database } from "@merit/db";
+import { withDatabase, type Database } from "@merit/db";
 
 import type { OrganizationService } from "../src/api/service";
 import { getWorkspace } from "../src/server/index";
+import { readScoped, writeScoped } from "../src/server/persistence/member-transactions";
 import { createInlineOrganizationService } from "../src/server/testing";
 import { actor, workspaceTest as it, workspaceSlug } from "./workspace-test";
 
@@ -83,4 +86,35 @@ it("organization queries see caller-owned changes without committing them", asyn
   ).rejects.toBe(rollback);
 
   expect(await getWorkspace(db, actor, workspaceSlug)).toMatchObject({ name: "Alder Foundation" });
+});
+
+it("retains the actor and assignment when member scopes borrow a transaction", async ({
+  database,
+}) => {
+  const assignment = {
+    kind: "assignment",
+    userId: actor.userId,
+    assignmentId: randomUUID(),
+  } as const;
+  const discovery = { kind: "discovery", userId: actor.userId } as const;
+
+  const marker = async () => "same operation";
+
+  const runtimeUrl = await database.createRuntimeConnection();
+  await withDatabase(runtimeUrl, async (db) => {
+    await writeScoped(db, assignment, async (tx) => {
+      expect(await readScoped(tx, assignment, marker)).toBe("same operation");
+      await expect(readScoped(tx, discovery, marker)).rejects.toThrow("cannot change");
+      await expect(
+        readScoped(tx, { ...assignment, assignmentId: randomUUID() }, marker),
+      ).rejects.toThrow("cannot change");
+    });
+    await writeScoped(db, discovery, async (tx) => {
+      expect(await readScoped(tx, discovery, marker)).toBe("same operation");
+      await expect(readScoped(tx, { ...discovery, userId: "another" }, marker)).rejects.toThrow(
+        "cannot change",
+      );
+      await expect(readScoped(tx, assignment, marker)).rejects.toThrow("cannot change");
+    });
+  });
 });

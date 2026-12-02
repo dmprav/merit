@@ -21,7 +21,11 @@ import type { OrganizationData } from "../contracts";
 import { useOrganization, type OrganizationController } from "../controllers/organization";
 import { NameEditor, OwnerEditor } from "./organization-editors";
 import styles from "./organization.module.css";
-import { InvitationBadge, InvitationSummary, invitationNeedsAttention } from "./owner-invitation";
+import {
+  InvitationBadge,
+  InvitationSummary,
+  useInvitationNeedsAttention,
+} from "./owner-invitation";
 
 export const OrganizationDetailsView = ({ data }: { data: OrganizationData }) => {
   const { t } = useTranslation("administration");
@@ -323,6 +327,7 @@ const InvitationActions = ({
   actionRef: Ref<HTMLButtonElement>;
 }) => {
   const { t } = useTranslation("administration");
+  const needsAttention = useInvitationNeedsAttention(work.record);
   const actionError = work.error ? t(`errors.${work.error.status}`) : null;
 
   return (
@@ -337,7 +342,7 @@ const InvitationActions = ({
           <>
             <Button
               ref={actionRef}
-              variant={invitationNeedsAttention(work.record, false) ? "primary" : "secondary"}
+              variant={needsAttention ? "primary" : "secondary"}
               isDisabled={disabled || !work.ready}
               isPending={work.sending}
               onPress={work.resend}
@@ -355,19 +360,19 @@ const InvitationActions = ({
         )}
       </div>
       {work.active && (
-        <Text as="p" variant="caption">
-          {t("invitationHelp")}
-        </Text>
-      )}
-      {work.active && (
-        <Stack gap={4}>
-          <Divider spacing={4} />
-          <div>
-            <Button variant="quiet" isDisabled={disabled} onPress={work.requestRevoke}>
-              {t("revoke")}
-            </Button>
-          </div>
-        </Stack>
+        <>
+          <Text as="p" variant="caption">
+            {t("invitationHelp")}
+          </Text>
+          <Stack gap={4}>
+            <Divider spacing={4} />
+            <div>
+              <Button variant="quiet" isDisabled={disabled} onPress={work.requestRevoke}>
+                {t("revoke")}
+              </Button>
+            </div>
+          </Stack>
+        </>
       )}
     </div>
   );

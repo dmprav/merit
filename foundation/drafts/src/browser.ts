@@ -27,10 +27,14 @@ export const createBrowserDraftSession = <T>(
   );
 
   const mount = () => {
-    const observation = readCurrent ? observeDrafts(readCurrent, store.observe) : undefined;
+    const observation = readCurrent
+      ? observeDrafts(readCurrent, store.observe, store.noteObservationFailure)
+      : undefined;
     // Field sync already follows the epoch. Other editors still have to drop a cleared scope.
     const epochWatch =
-      scope && !format.syncFields ? observeScopeEpoch(scope, store.noteScopeEpoch) : undefined;
+      scope && !format.syncFields
+        ? observeScopeEpoch(scope, store.noteScopeEpoch, store.noteObservationFailure)
+        : undefined;
     const unregister = sessions.register(scope, kind, store);
 
     const beforeUnload = (event: BeforeUnloadEvent) => {

@@ -19,7 +19,12 @@ export type DraftWrite = {
 
 export type DraftWriteResult =
   | { status: "cleared" }
-  | { status: "saved"; tokens: Map<string, string>; conflicts: Set<string> };
+  | {
+      status: "saved";
+      tokens: Map<string, string>;
+      conflicts: Set<string>;
+      incompatible?: Set<string>;
+    };
 
 /** Bound to one scope, workflow, and payload format by the persistence adapter. */
 export type DraftPersistence<T> = {

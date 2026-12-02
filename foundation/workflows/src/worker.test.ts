@@ -11,7 +11,7 @@ const unreachable = {
   apiKey: "secret-api-key",
 };
 
-const logger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) satisfies WorkerLogger;
+const logger = () => ({ info: vi.fn(), warn: vi.fn() }) satisfies WorkerLogger;
 
 describe("an unreachable Temporal service", () => {
   it("retries with growing backoff and logs without credentials until stopped", async () => {

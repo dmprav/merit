@@ -1,5 +1,6 @@
 import { withActor } from "@merit/auth/request";
 import type { OrganizationService } from "@merit/organizations/api";
+import { reportError } from "@merit/telemetry/errors";
 
 import type { AdminRequestContext } from "../../../../app/context";
 
@@ -24,8 +25,8 @@ export const loadOrganization = (
       return result;
     }
 
-    const workspaces = await organizations.workspaces(actor).catch(() => {
-      console.error("Organization workspace discovery failed.");
+    const workspaces = await organizations.workspaces(actor).catch((error: unknown) => {
+      reportError(error, { surface: "admin", operation: "organization.discoverWorkspaces" });
       return null;
     });
 
