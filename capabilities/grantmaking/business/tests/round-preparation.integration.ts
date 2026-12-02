@@ -92,6 +92,22 @@ const createReadyApplication = async (db: NodePgDatabase, roundId: string) => {
 };
 
 describe("funding-round preparation", () => {
+  it("keeps new versions open across savepoints and seals them at commit", async ({ db }) => {
+    const recordingCount = async (connection: NodePgDatabase) => {
+      const { rows } = await connection.execute<{ count: number }>(
+        sql`select count(*)::int as count from version_recordings`,
+      );
+      return rows[0]?.count;
+    };
+
+    await db.transaction(async (tx) => {
+      const round = await create(tx);
+      await tx.transaction((nested) => createApplication(nested, round.publicId));
+      expect(await recordingCount(tx)).toBe(2);
+    });
+    expect(await recordingCount(db)).toBe(0);
+  });
+
   it("supports preparation with the documented restricted runtime privileges", async ({
     db,
     database,
@@ -108,6 +124,9 @@ describe("funding-round preparation", () => {
           ),
         );
         await tx.execute(sql.raw(`GRANT USAGE ON SCHEMA public TO ${role}`));
+        await tx.execute(
+          sql.raw(`GRANT EXECUTE ON FUNCTION merit_version_is_recording(oid, tid) TO ${role}`),
+        );
         await tx.execute(
           sql.raw(
             `GRANT SELECT ON app_users, memberships, organizations, funding_rounds, criteria_versions, criteria_version_items, application_cases, committee_decision_versions TO ${role}`,

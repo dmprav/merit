@@ -826,32 +826,59 @@ ALTER TABLE assessments ADD CONSTRAINT assessments_previous_fk
   FOREIGN KEY (case_id, previous_id) REFERENCES assessments(case_id, id);
 CREATE UNIQUE INDEX review_requests_outstanding_key ON review_requests(case_id, contact_id) WHERE status = 'outstanding';
 --> statement-breakpoint
-CREATE FUNCTION grantmaking_preserve_version() RETURNS trigger LANGUAGE plpgsql AS $$
+-- Only the inserting transaction can see a recording marker. Its deferred trigger removes it
+-- before commit. No transaction identifier survives to collide after wraparound or restore.
+-- A version's tuple location is stable for the transaction: its parent is immutable and the
+-- insert holds a relation lock that prevents rewrites. Application roles have no table grants.
+CREATE TABLE version_recordings (
+  parent_table oid NOT NULL,
+  parent_row tid NOT NULL,
+  CONSTRAINT version_recordings_parent_table_parent_row_pk PRIMARY KEY (parent_table, parent_row)
+);
+ALTER TABLE version_recordings ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION merit_begin_version_recording() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.version_recordings VALUES (TG_RELID, NEW.ctid);
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION merit_begin_version_recording() FROM PUBLIC;
+CREATE FUNCTION merit_finish_version_recording() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  DELETE FROM public.version_recordings WHERE parent_table = NEW.parent_table AND parent_row = NEW.parent_row;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION merit_finish_version_recording() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER finish_recording AFTER INSERT ON version_recordings
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION merit_finish_version_recording();
+CREATE FUNCTION merit_version_is_recording(parent oid, row_location tid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.version_recordings WHERE parent_table = parent AND parent_row = row_location)
+$$;
+REVOKE ALL ON FUNCTION merit_version_is_recording(oid, tid) FROM PUBLIC;
+CREATE TRIGGER begin_recording AFTER INSERT ON criteria_versions FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
+CREATE TRIGGER begin_recording AFTER INSERT ON material_versions FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
+CREATE TRIGGER begin_recording AFTER INSERT ON assessment_versions FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
+CREATE TRIGGER begin_recording AFTER INSERT ON ai_reviews FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
+--> statement-breakpoint
+CREATE FUNCTION grantmaking_preserve_version() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   owner_exists boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF TG_TABLE_NAME = 'criteria_version_items' THEN
-      IF EXISTS (
-        SELECT 1 FROM criteria_versions
-        WHERE round_id = NEW.round_id AND version = NEW.version AND age(xmin) > 0
-      ) THEN
-        RAISE EXCEPTION 'Recorded grantmaking versions cannot be changed while their owner exists' USING ERRCODE = '23514';
-      END IF;
+      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM criteria_versions
+        WHERE round_id = NEW.round_id AND version = NEW.version;
     ELSIF TG_TABLE_NAME IN ('material_version_answers', 'material_version_evidence') THEN
-      IF EXISTS (
-        SELECT 1 FROM material_versions
-        WHERE case_id = NEW.case_id AND version = NEW.material_version AND age(xmin) > 0
-      ) THEN
-        RAISE EXCEPTION 'Recorded grantmaking versions cannot be changed while their owner exists' USING ERRCODE = '23514';
-      END IF;
+      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM material_versions
+        WHERE case_id = NEW.case_id AND version = NEW.material_version;
     ELSIF TG_TABLE_NAME = 'assessment_version_observations' THEN
-      IF EXISTS (
-        SELECT 1 FROM assessment_versions
-        WHERE case_id = NEW.case_id AND assessment_id = NEW.assessment_id AND version = NEW.version AND age(xmin) > 0
-      ) THEN
-        RAISE EXCEPTION 'Recorded grantmaking versions cannot be changed while their owner exists' USING ERRCODE = '23514';
-      END IF;
+      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM assessment_versions
+        WHERE case_id = NEW.case_id AND assessment_id = NEW.assessment_id AND version = NEW.version;
+    END IF;
+    IF owner_exists IS NOT TRUE THEN
+      RAISE EXCEPTION 'Recorded grantmaking versions cannot be changed while their owner exists' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
   END IF;
@@ -1917,19 +1944,13 @@ REVOKE ALL ON FUNCTION merit_acknowledge_invitation_dispatch(text, text) FROM PU
 -- A saved run and everything under it is immutable while its application exists. Children are
 -- written with their run and never later; removal happens only with their application (an
 -- in-preparation application deleted) or their workspace.
-CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   owner_exists boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    -- Only the transaction that inserted the run may add children. A run visible to this statement
-    -- whose inserting transaction (or savepoint) is still in progress was inserted by this one; a
-    -- run committed by anyone else, however recently, is sealed. (age(xmin) cannot tell: an older
-    -- writer sees a newer commit with a negative age.)
     IF NOT EXISTS (
-      SELECT 1 FROM ai_reviews WHERE id = NEW.ai_review_id
-        AND pg_xact_status((((pg_current_xact_id()::text::bigint >> 32) << 32)
-          | xmin::text::bigint)::text::xid8) = 'in progress'
+      SELECT 1 FROM ai_reviews WHERE id = NEW.ai_review_id AND merit_version_is_recording(tableoid, ctid)
     ) THEN
       RAISE EXCEPTION 'Recorded AI reviews cannot be changed while their application exists' USING ERRCODE = '23514';
     END IF;
@@ -1995,27 +2016,30 @@ CREATE POLICY member_write ON provider_admissions FOR ALL USING (
 --> statement-breakpoint
 -- Row security hides another workspace's conversations, so one person could otherwise start a
 -- running turn in each workspace. The count sees every workspace.
-CREATE FUNCTION merit_user_running_assistant_conversations(user_id text)
+CREATE FUNCTION merit_user_running_assistant_conversations()
 RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT count(*)::integer FROM public.assistant_conversations c
-  WHERE c.user_id = merit_user_running_assistant_conversations.user_id
+  WHERE public.merit_scope()->>'kind' = 'workspace'
+    AND EXISTS (SELECT 1 FROM public.merit_workspace_ids())
+    AND c.user_id = public.merit_scope()->>'userId'
     AND c.status = 'running'
 $$;
-REVOKE ALL ON FUNCTION merit_user_running_assistant_conversations(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION merit_user_running_assistant_conversations() FROM PUBLIC;
 --> statement-breakpoint
 -- The runtime role may insert a call and finish it, not delete the log. Pruning a day-old row
 -- is the one delete, and it runs as the table owner.
-CREATE FUNCTION merit_prune_provider_admissions(organization_id text)
+CREATE FUNCTION merit_prune_provider_admissions()
 RETURNS void
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
   DELETE FROM public.provider_admissions
-  WHERE organization_id = merit_prune_provider_admissions.organization_id
+  WHERE public.merit_scope()->>'kind' = 'workspace'
+    AND organization_id IN (SELECT public.merit_workspace_ids())
     AND started_at < statement_timestamp() - interval '24 hours'
 $$;
-REVOKE ALL ON FUNCTION merit_prune_provider_admissions(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION merit_prune_provider_admissions() FROM PUBLIC;
 --> statement-breakpoint
 CREATE TABLE "ai_review_run_leases" (
 	"organization_id" text NOT NULL,

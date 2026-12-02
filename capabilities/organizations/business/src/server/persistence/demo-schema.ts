@@ -2,6 +2,8 @@ import { integer, pgTable, text, timestamp, index } from "drizzle-orm/pg-core";
 
 import { positiveCheck } from "@merit/db/schema";
 
+export const demoWorkspaceSlug = (id: string) => `demo-${id}`;
+
 // Short-lived, hashed network buckets bound anonymous provisioning across server instances.
 export const demoEntryLimits = pgTable(
   "demo_entry_limits",

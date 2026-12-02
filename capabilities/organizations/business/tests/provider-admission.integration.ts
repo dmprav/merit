@@ -45,6 +45,13 @@ const fill = async (
   );
 };
 
+it("derives both admission helper identities from the transaction", async ({ database }) => {
+  const { rows } = await database.client.query<{ pronargs: number }>(`
+    select pronargs from pg_proc where pronamespace = 'public'::regnamespace
+    and proname in ('merit_prune_provider_admissions', 'merit_user_running_assistant_conversations')`);
+  expect(rows.map((row) => row.pronargs)).toEqual([0, 0]);
+});
+
 it("admits one call and finishes it once", async ({ runtimeUrl }) => {
   const admitted = await admit(runtimeUrl, actor.userId, "alder");
   expect(admitted.ok).toBe(true);
@@ -109,12 +116,15 @@ it("drops admissions older than a day before counting the budget", async ({
   runtimeUrl,
 }) => {
   await fill(database, providerAdmissionLimits.hourly, "25 hours", true);
+  await database.client
+    .query(`insert into provider_admissions (organization_id, user_id, kind, started_at)
+    values ('birch', 'birch-manager', 'ai_review', statement_timestamp() - interval '25 hours')`);
   const admitted = await admit(runtimeUrl, actor.userId, "alder");
   expect(admitted.ok).toBe(true);
-  const remaining = await database.client.query<{ count: string }>(
-    "select count(*) from provider_admissions where organization_id = 'alder' and started_at < statement_timestamp() - interval '24 hours'",
+  const remaining = await database.client.query<{ organization_id: string }>(
+    "select organization_id from provider_admissions where started_at < statement_timestamp() - interval '24 hours'",
   );
-  expect(remaining.rows[0]?.count).toBe("0");
+  expect(remaining.rows).toEqual([{ organization_id: "birch" }]);
 });
 
 it("lets a reviewer admit a step", async ({ db, database, runtimeUrl }) => {
@@ -152,9 +162,7 @@ it("counts a person's running assistant conversations in every workspace", async
   );
 
   const counted = await withDatabase(runtimeUrl, (db) =>
-    writeWorkspace(db, actor.userId, "alder", (tx) =>
-      countRunningAssistantConversations(tx, actor.userId),
-    ),
+    writeWorkspace(db, actor.userId, "alder", countRunningAssistantConversations),
   );
   expect(counted).toBe(1);
 });

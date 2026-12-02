@@ -10,13 +10,13 @@ import {
   claimAiReviewRun,
   releaseAiReviewLease,
   reviewLeaseRemainingMs,
-} from "../persistence/ai-review-leases";
+} from "../persistence/commands/ai-review-leases";
 import {
   lockRun,
   readPinnedRunBasis,
   reviewRunAddress,
   transitionRun,
-} from "../persistence/ai-review-runs";
+} from "../persistence/commands/ai-review-runs";
 import { askProvider, runAvailability, saveRun, type AiReviewDependencies } from "./ai-reviews";
 
 /** Commit the one allowed claim before any external side effect. */

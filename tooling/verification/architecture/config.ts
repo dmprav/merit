@@ -266,7 +266,7 @@ const serverImports: DependenciesPolicy[] = [
     business("organizations", "shared-persistence"),
   ),
   permitServer(
-    business("reviews", "shared-persistence"),
+    business("reviews", "command-persistence"),
     "@merit/organizations/provider-admission",
     business("organizations", "shared-persistence"),
   ),
