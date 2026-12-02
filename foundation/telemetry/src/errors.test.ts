@@ -104,13 +104,19 @@ describe("reportError and setErrorReporter", () => {
     });
 
     const original = new Error("Client crash");
-    reportError(original, { surface: "web", operation: "root.errorBoundary" });
+    const diagnosticId = crypto.randomUUID();
+    reportError(original, {
+      surface: "web",
+      operation: "root.errorBoundary",
+      tags: { diagnosticId },
+    });
 
     expect(received).toHaveLength(1);
     expect(received[0]).toEqual({
       errorType: "Error",
       surface: "web",
       operation: "root.errorBoundary",
+      tags: { diagnosticId },
     });
     setErrorReporter(null);
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
