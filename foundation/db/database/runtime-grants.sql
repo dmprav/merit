@@ -47,5 +47,7 @@ GRANT UPDATE (state) ON ai_review_runs TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_workspace_active_ai_review_runs() TO :"runtime_role";
 GRANT INSERT (organization_id, attempt_id, feature, conversation_id, turn_number, run_id, requested_model)
   ON ai_provider_attempts TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_enqueue_file_deletion() TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION public.merit_discard_staged_pdf(uuid) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_reviewer_assessment_placement(uuid) TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION public.merit_reviewer_submission_limited(uuid) TO :"runtime_role";

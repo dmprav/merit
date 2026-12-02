@@ -33,11 +33,10 @@ export type WorkspaceToolOperations = {
 const collectWorkspaceTools = <ReviewerTool>(
   actor: Actor,
   ops: WorkspaceToolOperations,
-  origin: string,
   reviewerTools: ReviewerTool[],
 ) => [
   ...createWorkspaceTools(actor, ops.organizations),
-  ...createGrantmakingTools(actor, ops.grantmaking, origin),
+  ...createGrantmakingTools(actor, ops.grantmaking),
   ...createRoundTools(actor, ops.rounds),
   ...createApplicationTools(actor, ops.applications),
   ...createManagerTools(actor, ops.reviews, ops.reviewer),
@@ -47,18 +46,13 @@ const collectWorkspaceTools = <ReviewerTool>(
   ...createContactTools(actor, ops.contacts),
 ];
 
-export const workspaceCatalog = (actor: Actor, ops: WorkspaceToolOperations, origin: string) =>
-  collectWorkspaceTools(actor, ops, origin, createReviewerTools(actor, ops.reviewer));
+export const workspaceCatalog = (actor: Actor, ops: WorkspaceToolOperations) =>
+  collectWorkspaceTools(actor, ops, createReviewerTools(actor, ops.reviewer));
 
-export const assistantWorkspaceCatalog = (
-  actor: Actor,
-  ops: WorkspaceToolOperations,
-  origin: string,
-) =>
+export const assistantWorkspaceCatalog = (actor: Actor, ops: WorkspaceToolOperations) =>
   collectWorkspaceTools(
     actor,
     ops,
-    origin,
     createReviewerTools(actor, ops.reviewer).map((tool) =>
       "forAssistant" in tool ? tool.forAssistant() : tool,
     ),

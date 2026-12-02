@@ -129,6 +129,55 @@ it("only offers Resume for changed drafts and explicitly discards them", async (
   expect(screen.getByRole("textbox", { name: "Purpose" })).toHaveValue(round.purpose);
 });
 
+it("keeps another tab's open editor working when an untouched editor closes", async () => {
+  const scope = "two-tabs";
+  const first = renderPreparation({ scope });
+  const second = renderPreparation({ scope });
+  const user = userEvent.setup();
+  await user.click(within(first.container).getByRole("button", { name: "Edit purpose" }));
+  // The first editor is modal, so the second tab's page is reached without pointer events.
+  fireEvent.click(
+    within(second.container).getByRole("button", { name: "Edit purpose", hidden: true }),
+  );
+  await waitFor(() =>
+    expect(screen.getAllByRole("textbox", { name: "Purpose", hidden: true })).toHaveLength(2),
+  );
+
+  await user.click(screen.getAllByRole("button", { name: "Close", hidden: true }).at(-1)!);
+  await waitFor(() =>
+    expect(screen.getAllByRole("textbox", { name: "Purpose", hidden: true })).toHaveLength(1),
+  );
+
+  const other = screen.getByRole("textbox", { name: "Purpose" });
+  await user.type(other, " Still here.");
+  expect(other).toHaveValue(`${round.purpose} Still here.`);
+  expect(screen.getByRole("button", { name: "Discard changes" })).toBeVisible();
+  // The other tab's writing is still saved, not rejected as a conflict with the closed editor.
+  await waitFor(async () =>
+    expect(JSON.stringify(await readDraftStorage(scope, "rounds"))).toContain("Still here."),
+  );
+});
+
+it("shows the latest saved purpose after an untouched editor was closed and the page reloaded", async () => {
+  const scope = "clean-close-reload";
+  const user = userEvent.setup();
+  const first = renderPreparation({ scope });
+  await user.click(screen.getByRole("button", { name: "Edit purpose" }));
+  await screen.findByRole("textbox", { name: "Purpose" });
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(async () =>
+    expect(await readDraftStorage(scope, "rounds")).not.toHaveProperty(
+      "alder/k7m2p9x4n6rt/purpose",
+    ),
+  );
+  first.unmount();
+
+  renderPreparation({ scope, current: { ...round, purpose: "Updated elsewhere" }, revision: 1 });
+  await user.click(screen.getByRole("button", { name: "Edit purpose" }));
+
+  expect(await screen.findByRole("textbox", { name: "Purpose" })).toHaveValue("Updated elsewhere");
+});
+
 afterEach(() => vi.useRealTimers());
 
 /** Fake timers that keep running, so a failed refresh can exhaust its quiet retries on demand. */

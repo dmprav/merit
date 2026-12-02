@@ -76,17 +76,17 @@ it("lists only the public PDF metadata for the requested material version", asyn
     title: "PDF intake",
   });
   assert(round.status === "ok");
-  const pdf = await registerApplicationPdf(
+  const registered = await registerApplicationPdf(
     db,
     actor,
     { workspaceSlug, roundId: round.publicId },
     {
       filename: "Budget.pdf",
       reference: { objectKey: "files/" + randomUUID(), byteLength: 99, sha256: "a".repeat(64) },
-      sample: false,
     },
   );
-  assert(pdf);
+  assert(registered.status === "saved");
+  const pdf = registered.pdf;
   const created = await createFundingApplication(db, actor, {
     workspaceSlug,
     publicId: round.publicId,

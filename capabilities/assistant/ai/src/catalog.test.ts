@@ -33,7 +33,7 @@ const setup = () => {
     readWorkspace: vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue(workspace),
   };
   vi.mocked(ops.organizations.workspaceHomeUrl).mockReturnValue("https://merit.test/app/alder");
-  const catalog = createAssistantCatalog(actor, workspaceSlug, ops, "https://merit.test");
+  const catalog = createAssistantCatalog(actor, workspaceSlug, ops);
   return { ops, catalog };
 };
 
@@ -41,7 +41,7 @@ it("advertises every workspace tool with the provider's input schema and filters
   const { ops, catalog } = setup();
   const tools = await catalog.list();
   expect(tools.map((tool) => tool.name).sort()).toEqual(
-    workspaceCatalog(actor, ops, "https://merit.test")
+    workspaceCatalog(actor, ops)
       .map(({ name }) => name)
       .sort(),
   );

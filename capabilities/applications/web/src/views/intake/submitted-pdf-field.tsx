@@ -163,9 +163,7 @@ const usePdfSelection = ({ upload, value = [], onChange, onPendingChange }: PdfF
         problems.add(t(`pdfs.${result.status}`, { name }));
         continue;
       }
-      next = replaceId
-        ? next.map((pdf) => (pdf.id === replaceId ? result.pdf : pdf))
-        : [...next, result.pdf];
+      next = placeStagedPdf(next, result.pdf, replaceId);
       onChange(next);
     }
     active.current = null;
@@ -175,6 +173,22 @@ const usePdfSelection = ({ upload, value = [], onChange, onPendingChange }: PdfF
   };
 
   return { select, pending, errors };
+};
+
+/** One staged id occupies one row. Replacing with a file already listed drops the other copy. */
+const placeStagedPdf = (
+  current: readonly ApplicationPdf[],
+  staged: ApplicationPdf,
+  replaceId?: string,
+) => {
+  if (!replaceId) {
+    return current.some((pdf) => pdf.id === staged.id)
+      ? current.map((pdf) => (pdf.id === staged.id ? staged : pdf))
+      : [...current, staged];
+  }
+  return current
+    .filter((pdf) => pdf.id !== staged.id || pdf.id === replaceId)
+    .map((pdf) => (pdf.id === replaceId ? staged : pdf));
 };
 
 const stagePdf = async (upload: PdfUpload, source: File | SamplePdf, signal: AbortSignal) => {

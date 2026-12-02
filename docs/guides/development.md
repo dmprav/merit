@@ -380,8 +380,9 @@ policies, the invitation organization lock, the organization-kind trigger that
 limits provisioning and demo bootstrap to their own kind, the reviewer
 delivery, retry, and pending-message functions, the invitation outbox functions
 and cleanup trigger, the assistant conversation functions and access triggers,
-the AI review run discovery functions and cancellation triggers, and the
-provider-attempt settlement function and policy with their restricted privileges.
+the AI review run discovery functions and cancellation triggers, the
+provider-attempt settlement function and policy with their restricted privileges,
+and the application PDF deletion trigger and `merit_discard_staged_pdf`.
 Once deployed, keep applied migrations unchanged and add a migration for each change.
 `vp run @merit/db#db:check` checks migration metadata.
 
@@ -737,7 +738,8 @@ reset retries, expiry, rollback, and cleanup. Identity tests cover account mappi
 and hashed guest sessions. No Clerk credentials are needed for these checks.
 
 Run `vp run @merit/app#demo:cleanup` to remove expired demo content and unused
-expired guest identities. It uses `DATABASE_URL` (the local database by default).
+expired guest identities, then delete queued and unreferenced application files.
+It uses `DATABASE_URL` (the local database by default) and the file-storage settings.
 The command only removes expired demo workspaces; standard workspaces and signed-in
 users remain. Use an operator database credential for this command, not the web
 runtime credential, because deletion includes the disposable demo's audit history.

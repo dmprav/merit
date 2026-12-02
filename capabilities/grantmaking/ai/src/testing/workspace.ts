@@ -61,6 +61,10 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
     applicationHistory: vi.fn<WorkspaceToolOperations["grantmaking"]["applicationHistory"]>(),
     listWorkspaceActivity: vi.fn<WorkspaceToolOperations["grantmaking"]["listWorkspaceActivity"]>(),
     searchWorkspace: vi.fn<WorkspaceToolOperations["grantmaking"]["searchWorkspace"]>(),
+    recordUrl: vi.fn<WorkspaceToolOperations["grantmaking"]["recordUrl"]>(
+      (workspaceSlug, kind, id) =>
+        `http://localhost:3000/app/${workspaceSlug}/${kind === "round" ? "rounds" : "applications"}/${id}`,
+    ),
     listContactApplications:
       vi.fn<WorkspaceToolOperations["grantmaking"]["listContactApplications"]>(),
   },

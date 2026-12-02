@@ -2,6 +2,7 @@ import type { GrantOutcome, ServerAnalytics } from "@merit/analytics/server";
 import {
   applicationPdfUploadAccess,
   createApplicationsService,
+  discardStagedApplicationPdf,
   readManagerApplicationPdf,
   registerApplicationPdf,
 } from "@merit/applications/server";
@@ -108,6 +109,7 @@ const query =
 export const createPdfRepository = (database: DatabaseRunner) => ({
   uploadAccess: query(database, applicationPdfUploadAccess),
   register: query(database, registerApplicationPdf),
+  discard: query(database, discardStagedApplicationPdf),
   forManager: query(database, readManagerApplicationPdf),
   forReviewer: query(database, readReviewerApplicationPdf),
 });
@@ -294,7 +296,16 @@ export const toolOperations = (
   reviewer: services.reviewer,
   recommendations: services.recommendations,
   decisions: services.decisions,
-  grantmaking: services.grantmaking,
+  grantmaking: {
+    ...services.grantmaking,
+    recordUrl: (workspaceSlug: string, kind: "application" | "round", id: string) =>
+      new URL(
+        kind === "round"
+          ? productLinks.round(workspaceSlug, id)
+          : productLinks.application(workspaceSlug, id),
+        linkBase,
+      ).href,
+  },
   contacts: services.contacts,
   organizations: {
     workspacesPage: services.organizations.workspacesPage,

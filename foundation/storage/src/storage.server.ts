@@ -22,20 +22,67 @@ export type FileReference = z.infer<typeof fileReference>;
 export type FileObjects = {
   put(key: string, bytes: Uint8Array<ArrayBuffer>, sha256: string): Promise<void>;
   get(key: string, byteLength: number): Promise<Uint8Array<ArrayBuffer>>;
+  delete(key: string): Promise<void>;
 };
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
+/** Objects with no attachment row, old enough that an in-flight upload has finished or been reserved. */
+export const orphanedFileMinAgeMs = 24 * 60 * 60 * 1000;
+
+export const orphanedFileKeys = (
+  listed: readonly { key: string; modifiedAt: Date }[],
+  retained: ReadonlySet<string>,
+  now: Date,
+  minAgeMs = orphanedFileMinAgeMs,
+) =>
+  listed.flatMap((object) =>
+    fileObjectKey.safeParse(object.key).success &&
+    !retained.has(object.key) &&
+    now.getTime() - object.modifiedAt.getTime() >= minAgeMs
+      ? [object.key]
+      : [],
+  );
+
+const describedFile = (bytes: Uint8Array) => {
+  const body = new Uint8Array(fileBytes.parse(bytes));
+  return { body, byteLength: body.byteLength, sha256: digest(body) };
+};
+
 export const createFileStorage = (objects: FileObjects) => ({
-  /** Creates an immutable object. Its owner persists the returned reference with the attachment. */
+  /** Names an immutable object without writing it. Persist the reference, then call `putFile`. */
+  prepareFile(bytes: Uint8Array): FileReference {
+    const described = describedFile(bytes);
+    return {
+      objectKey: `files/${randomUUID()}`,
+      byteLength: described.byteLength,
+      sha256: described.sha256,
+    };
+  },
+
+  /** Writes bytes that match a reference already reserved by the attachment owner. */
+  async putFile(reference: FileReference, bytes: Uint8Array) {
+    const reserved = fileReference.parse(reference);
+    const described = describedFile(bytes);
+    if (described.byteLength !== reserved.byteLength || described.sha256 !== reserved.sha256) {
+      throw new Error("File bytes do not match the reserved reference.");
+    }
+    await objects.put(reserved.objectKey, described.body, reserved.sha256);
+  },
+
+  async deleteFile(objectKey: string) {
+    await objects.delete(fileObjectKey.parse(objectKey));
+  },
+
+  /** Creates an immutable object. Prefer `prepareFile` when the reference must exist before the write. */
   async writeFile(bytes: Uint8Array): Promise<FileReference> {
-    const body = new Uint8Array(fileBytes.parse(bytes));
+    const described = describedFile(bytes);
     const reference = {
       objectKey: `files/${randomUUID()}`,
-      byteLength: body.byteLength,
-      sha256: digest(body),
+      byteLength: described.byteLength,
+      sha256: described.sha256,
     };
-    await objects.put(reference.objectKey, body, reference.sha256);
+    await objects.put(reference.objectKey, described.body, reference.sha256);
     return reference;
   },
 

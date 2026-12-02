@@ -5,8 +5,8 @@ Reference workflow: [Recommend funding](../../../../docs/workflows/recommend-fun
 ## Sub-features
 
 - Viewing saved funding recommendations alongside application material and reviewer assessments
-- Editing or resuming a draft recommendation (`Fund`, `Defer`, `Decline`), proposed allocation,
-  and reasoning
+- Editing or resuming a draft recommendation (`Fund`, `Fund with a condition`, `Defer`), proposed
+  allocation, and reasoning
 - Live round budget preview (`Remaining with draft` / `Remaining if approved`)
 - IndexedDB draft persistence across reloads, tab closure, and opening central Docs
 - Editing and saving a shared browser draft from two tabs
@@ -28,8 +28,8 @@ Reference workflow: [Recommend funding](../../../../docs/workflows/recommend-fun
     `button[name="Resume editing recommendation for <Application title>"]`
 - **Recommendation form fields:**
   - Position select: `button[name=/Recommendation$/]` -> options `option[name="Fund"]`,
-    `option[name="Defer"]`, `option[name="Decline"]`
-  - Proposed amount (shown only when position is `Fund`): `textbox[name="Proposed allocation"]`
+    `option[name="Fund with a condition"]`, `option[name="Defer"]`
+  - Proposed amount (shown unless position is `Defer`): `textbox[name="Proposed allocation"]`
   - Reasoning: `textbox[name="Reasoning"]`
   - Live budget status: `status[name="Budget preview"]` (contains `term` such as
     `Remaining with draft` and formatted EUR `definition`)
@@ -40,8 +40,8 @@ Reference workflow: [Recommend funding](../../../../docs/workflows/recommend-fun
 
 ## Gotchas
 
-- Selecting `Defer` or `Decline` removes the `Proposed allocation` field and updates the
-  `Budget preview` immediately without saving.
+- Selecting `Defer` removes the `Proposed allocation` field and updates the `Budget preview`
+  immediately without saving.
 - Drafts are stored in IndexedDB database `merit-drafts` (object store `drafts`). Switching
   accounts, signing out, or clicking **Reset demo** clears stored drafts; opening `/docs` in a
   new tab preserves the draft untouched.

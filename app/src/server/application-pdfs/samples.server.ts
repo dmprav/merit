@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import { z } from "zod";
+import { pdfSampleSchema } from "@merit/applications/domain";
 
 import budget from "./samples/budget.pdf?inline";
 import proposal from "./samples/proposal.pdf?inline";
@@ -12,13 +12,15 @@ const samples = {
   "revised-budget": { filename: "Workshop Saturdays revised budget.pdf", data: revisedBudget },
 } as const;
 
-const sampleKey = z.enum(["proposal", "budget", "revised-budget"]);
-
 export const readDemoPdf = (name: string | null) => {
-  const key = sampleKey.safeParse(name);
+  const key = pdfSampleSchema.safeParse(name);
   if (!key.success) {
     return null;
   }
   const { filename, data } = samples[key.data];
-  return { filename, bytes: Buffer.from(data.slice(data.indexOf(",") + 1), "base64") };
+  return {
+    sample: key.data,
+    filename,
+    bytes: Buffer.from(data.slice(data.indexOf(",") + 1), "base64"),
+  };
 };

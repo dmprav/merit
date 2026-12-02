@@ -190,6 +190,12 @@ const serverImports: DependenciesPolicy[] = [
     "@merit/*/server",
     anyBusiness("assembly"),
   ),
+  // Cleanup drains the application file-deletion queue. It does not assemble request services.
+  permitServer(
+    { file: { path: "app/src/server/application-pdfs/reclaim.server.ts" } },
+    "@merit/applications/server",
+    business("applications", "assembly"),
+  ),
   permitServer(
     {
       file: {

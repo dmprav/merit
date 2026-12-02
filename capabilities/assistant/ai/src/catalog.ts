@@ -10,28 +10,24 @@ import { register, type AssistantPolicy } from "./registration";
 
 export type { AssistantOperations } from "./operations";
 
-const scopedDefinitions = ({ actor, ops, workspaceSlug }: AssistantContext, origin: string) => {
-  return assistantWorkspaceCatalog(
-    actor,
-    {
-      ...ops,
-      organizations: {
-        ...ops.organizations,
-        workspacesPage: async (_, input) => {
-          const workspace = await ops.readWorkspace(actor, workspaceSlug);
-          return {
-            status: "ok",
-            value:
-              workspace?.slug === workspaceSlug && (!input.after || workspace.id > input.after)
-                ? [workspace]
-                : [],
-            nextCursor: null,
-          };
-        },
+const scopedDefinitions = ({ actor, ops, workspaceSlug }: AssistantContext) => {
+  return assistantWorkspaceCatalog(actor, {
+    ...ops,
+    organizations: {
+      ...ops.organizations,
+      workspacesPage: async (_, input) => {
+        const workspace = await ops.readWorkspace(actor, workspaceSlug);
+        return {
+          status: "ok",
+          value:
+            workspace?.slug === workspaceSlug && (!input.after || workspace.id > input.after)
+              ? [workspace]
+              : [],
+          nextCursor: null,
+        };
       },
     },
-    origin,
-  );
+  });
 };
 
 type Registration = ReturnType<typeof register>;
@@ -49,7 +45,6 @@ export const createAssistantCatalog = (
   actor: Actor,
   workspaceSlug: string,
   ops: AssistantOperations,
-  origin: string,
 ): AssistantCatalog => {
   const ctx = { actor, workspaceSlug, ops };
   let bound: Map<string, Registration> | undefined;
@@ -57,10 +52,7 @@ export const createAssistantCatalog = (
   const registrations = () => {
     if (!bound) {
       bound = new Map(
-        scopedDefinitions(ctx, origin).map((tool) => [
-          tool.name,
-          register(ctx, tool, policies[tool.name]),
-        ]),
+        scopedDefinitions(ctx).map((tool) => [tool.name, register(ctx, tool, policies[tool.name])]),
       );
     }
     return bound;

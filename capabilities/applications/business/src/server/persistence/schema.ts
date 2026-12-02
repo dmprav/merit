@@ -29,7 +29,7 @@ import {
 import { organizations } from "@merit/organizations/schema";
 import { fundingRounds } from "@merit/rounds/schema";
 
-import type { ApplicationPdf } from "../../domain/pdf";
+import { pdfSampleNames, type ApplicationPdf } from "../../domain/pdf";
 
 export const applicationCases = pgTable(
   "application_cases",
@@ -240,6 +240,8 @@ export const applicationCreationReceipts = pgTable(
 
 // File identity and bytes stay immutable. A creation-stage file acquires its case when
 // intake commits; snapshots retain only the filename, size, and stable document ID.
+// A demo sample names one bundled file and has no object. A missing object key is NULL,
+// and the unique constraint allows more than one NULL.
 export const applicationPdfs = pgTable(
   "application_pdfs",
   {
@@ -251,9 +253,10 @@ export const applicationPdfs = pgTable(
       .notNull()
       .references(() => appUsers.id),
     filename: text().notNull(),
-    objectKey: text("object_key").notNull().unique(),
+    objectKey: text("object_key").unique(),
     byteLength: integer("byte_length").notNull(),
-    sha256: text().notNull(),
+    sha256: text(),
+    sample: text("sample"),
     createdAt: recordedAt("created_at"),
     attachedAt: timestamp("attached_at", { withTimezone: true }),
   },
@@ -275,6 +278,27 @@ export const applicationPdfs = pgTable(
     check(
       "application_pdfs_attachment_check",
       sql`${t.attachedAt} IS NULL OR ${t.caseId} IS NOT NULL`,
+    ),
+    enumCheck("application_pdfs_sample_check", t.sample, pdfSampleNames),
+    check(
+      "application_pdfs_bytes_check",
+      sql`((${t.sample} IS NOT NULL AND ${t.objectKey} IS NULL AND ${t.sha256} IS NULL) OR (${t.sample} IS NULL AND ${t.objectKey} IS NOT NULL AND ${t.sha256} IS NOT NULL)) IS TRUE`,
+    ),
+  ],
+);
+
+// Keys removed from application_pdfs, including cascade from a round, case, or demo.
+// The operator cleanup command deletes the objects and then these rows.
+export const pendingFileDeletions = pgTable(
+  "pending_file_deletions",
+  {
+    objectKey: text("object_key").primaryKey(),
+    enqueuedAt: recordedAt("enqueued_at"),
+  },
+  (t) => [
+    check(
+      "pending_file_deletions_key_check",
+      sql`${t.objectKey} ~ '^files/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'`,
     ),
   ],
 );
