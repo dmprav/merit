@@ -15,6 +15,23 @@ export const MeritAiSettings = ({ slug }: { slug: string }) => {
   const consent = useMutation({
     mutationFn: (enabled: boolean) => setMeritAiConsent(client, slug, enabled),
   });
+  const configured = settings.data?.configured || settings.data?.reviewConfigured;
+  const enabled = settings.data?.enabled;
+  const unavailable = !configured && !enabled;
+  const status = unavailable
+    ? "aiSettings.unconfigured"
+    : enabled
+      ? "aiSettings.on"
+      : "aiSettings.off";
+  const fallback = settings.isError ? (
+    <Button variant="quiet" onPress={() => void settings.refetch()}>
+      {t("aiSettings.reload")}
+    </Button>
+  ) : (
+    <Text as="p" variant="supporting">
+      {t("aiSettings.loading")}
+    </Text>
+  );
   return (
     <PanelSection title={t("aiSettings.title")}>
       <Stack gap={3}>
@@ -24,35 +41,18 @@ export const MeritAiSettings = ({ slug }: { slug: string }) => {
         {settings.data ? (
           <>
             <Text as="p" variant="supporting">
-              {t(
-                settings.data.enabled
-                  ? "aiSettings.on"
-                  : settings.data.configured || settings.data.reviewConfigured
-                    ? "aiSettings.off"
-                    : "aiSettings.unconfigured",
-              )}
+              {t(status)}
             </Text>
             <Button
               variant="secondary"
-              isDisabled={
-                consent.isPending ||
-                (!settings.data.enabled &&
-                  !settings.data.configured &&
-                  !settings.data.reviewConfigured)
-              }
-              onPress={() => consent.mutate(!settings.data.enabled)}
+              isDisabled={consent.isPending || unavailable}
+              onPress={() => consent.mutate(!enabled)}
             >
-              {t(settings.data.enabled ? "aiSettings.disable" : "aiSettings.enable")}
+              {t(enabled ? "aiSettings.disable" : "aiSettings.enable")}
             </Button>
           </>
-        ) : settings.isError ? (
-          <Button variant="quiet" onPress={() => void settings.refetch()}>
-            {t("aiSettings.reload")}
-          </Button>
         ) : (
-          <Text as="p" variant="supporting">
-            {t("aiSettings.loading")}
-          </Text>
+          fallback
         )}
         {consent.isError && <p role="alert">{t("aiSettings.saveError")}</p>}
       </Stack>
