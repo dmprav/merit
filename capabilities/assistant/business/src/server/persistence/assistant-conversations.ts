@@ -87,6 +87,9 @@ export const hasCurrentModelAttempt = async (
   return !!match;
 };
 
+/** Workspace effects and new evidence dependencies must serialize with grant edits and revocation. */
+export type CheckpointIntent = "conversation" | "workspace" | "stop";
+
 export type CheckpointOperation = (
   tx: Transaction,
   conversation: StoredConversation,

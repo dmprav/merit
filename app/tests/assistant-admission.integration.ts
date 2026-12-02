@@ -123,6 +123,34 @@ const turnsFor = (runtimeUrl: string, model: () => Promise<{ kind: "answer"; tex
   return { store, turns };
 };
 
+it("starts and completes a conversation while a grant command holds the workspace shared lock", async ({
+  database,
+  runtime,
+}) => {
+  await reset(database);
+  const connection = new URL(runtime);
+  connection.searchParams.set("options", "-c lock_timeout=500ms");
+  const { store, turns } = turnsFor(connection.toString(), async () => ({
+    kind: "answer",
+    text: "Done.",
+  }));
+  await store.setConsent(owner, workspace, true);
+  const chat = await turns.create(owner, workspace);
+  const address = [owner, workspace, chat.id] as const;
+
+  await database.client.query("begin");
+  try {
+    await database.client.query("select id from organizations where id = $1 for share", [
+      workspace,
+    ]);
+    await turns.start(...address, { message: "Hello" });
+    expect(await turns.advance(...address)).toBe("progressed");
+    expect(await turns.open(...address)).toMatchObject({ status: "completed" });
+  } finally {
+    await database.client.query("rollback");
+  }
+});
+
 it("returns 429 when in-flight calls and the hourly cap are both full", async ({
   database,
   runtime,

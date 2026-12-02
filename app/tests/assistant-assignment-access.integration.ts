@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { assert, expect } from "vite-plus/test";
+import { sql } from "drizzle-orm";
+import { assert, expect, vi } from "vite-plus/test";
 
 import { initialState } from "@merit/assistant/domain";
 import { createAssistantStore } from "@merit/assistant/server/store";
@@ -111,6 +112,52 @@ it("keeps an evidence chat unavailable after a conflict is cleared and the revie
     status: "ok",
     value: { status: "accepted" },
   });
+  expect(await s.store.read(reviewer, workspaceSlug, chat.id)).toMatchObject({
+    status: "unavailable",
+  });
+});
+
+it("invalidates the chat when revocation races its first saved assignment dependency", async ({
+  database,
+  scenario: s,
+}) => {
+  const chat = await s.store.create(reviewer, workspaceSlug);
+  let cancellation: ReturnType<typeof s.manage> | undefined;
+  try {
+    await s.store.runLocked(
+      reviewer,
+      workspaceSlug,
+      chat.id,
+      chat.revision,
+      async (tx, current) => {
+        const session = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+        const pid = session.rows[0]?.pid;
+        assert(pid);
+        cancellation = s.manage("cancel", 0);
+        // The manager has started revoking this assignment while the first receipt is still private.
+        await vi.waitFor(async () => {
+          const waiting = await database.client.query<{ blocked: boolean }>(
+            "select exists(select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))) as blocked",
+            [pid],
+          );
+          expect(waiting.rows[0]?.blocked).toBe(true);
+        });
+        return {
+          status: "completed",
+          state: {
+            ...current.state,
+            dependencies: [
+              { kind: "assignment", assignmentId: s.assignmentId, active: true, evidence: false },
+            ],
+          },
+        };
+      },
+      "workspace",
+    );
+  } finally {
+    expect(await cancellation).toMatchObject({ status: "ok" });
+  }
+  expect(await s.manage("reinstate", 1)).toMatchObject({ status: "ok" });
   expect(await s.store.read(reviewer, workspaceSlug, chat.id)).toMatchObject({
     status: "unavailable",
   });

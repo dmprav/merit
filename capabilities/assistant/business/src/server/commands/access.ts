@@ -11,6 +11,7 @@ import {
 import type { AssistantModel } from "../../api/model";
 import { publicState, recordReceipt, type ConversationState } from "../../domain/state";
 import type { AssistantCatalog, AssistantExecution, DeliveryTicket } from "../../domain/tools";
+import type { CheckpointIntent } from "../persistence/assistant-conversations";
 import type { createAssistantStore } from "../persistence/commands/store";
 
 export type AssistantRuntimeCatalog = AssistantCatalog & {
@@ -248,7 +249,7 @@ export const conversationAccess = (
     return result;
   };
 
-  const locked = async (row: Stored | "latest", update: LockedUpdate, intent?: "stop") => {
+  const locked = async (row: Stored | "latest", intent: CheckpointIntent, update: LockedUpdate) => {
     const revision = row === "latest" ? row : row.revision;
     const result = await commit(update, (operation) =>
       store.runLocked(actor, workspace, id, revision, operation, intent),
@@ -264,7 +265,7 @@ export const conversationAccess = (
     if (row?.status !== "stopped" || !hasReviewingAction(row.state)) {
       return row;
     }
-    return locked("latest", observeStoppedReviews, "stop");
+    return locked("latest", "stop", observeStoppedReviews);
   };
 
   return {

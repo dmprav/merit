@@ -18,6 +18,7 @@ import {
   observeStoppedReviews,
   settleReviewActions,
   view,
+  type Access,
   type AssistantRuntimeCatalog,
   type Stored,
   type LockedUpdate,
@@ -28,6 +29,7 @@ import { advanceTurn, runTurn } from "./worker";
 export {
   AssistantRateLimited,
   AssistantTurnConflict,
+  type Access,
   type AssistantRuntimeCatalog,
 } from "./access";
 
@@ -82,30 +84,64 @@ const decideGroup = (
   return change(state, approved || state.deferred.length ? "running" : "completed");
 };
 
+type TurnInput = { message: string; page?: string };
+
+const beginTurn =
+  (input: TurnInput, admission: Access["admission"]): LockedUpdate =>
+  async (state, _tools, _prepare, row, scope) => {
+    if (pending(row.status) || !input.message.trim()) {
+      return conflict();
+    }
+    if (!scope || (await admission.busy(scope.tx, scope.userId))) {
+      throw new AssistantRateLimited("conversation");
+    }
+    const refusal = await admission.refusal(scope.tx, scope.organizationId);
+    if (refusal === "hourly" || refusal === "daily") {
+      throw new AssistantRateLimited("budget");
+    }
+    state.steps = 0;
+    state.bodyReads = 0;
+    state.partialFailure = false;
+    state.deferred = [];
+    delete state.error;
+    delete state.modelAttempt;
+    for (const id of seedIds(input.message, input.page)) {
+      if (!state.scope.includes(id)) {
+        state.scope.push(id);
+      }
+    }
+    state.messages.push({ role: "user", text: input.message, page: input.page });
+    return change(state, "running");
+  };
+
 const commands = (deps: TurnDependencies, args: Address) => {
   const access = conversationAccess(deps, ...args);
 
-  const update = async (operation: LockedUpdate) => {
+  const update = async (intent: "conversation" | "workspace", operation: LockedUpdate) => {
     const row = await access.read();
     if (!row) {
       return null;
     }
-    const result = await access.locked("latest", (state, tools, prepare, current, scope) => {
-      if (current.revision !== row.revision) {
-        return conflict();
-      }
-      return operation(state, tools, prepare, current, scope);
-    });
+    const result = await access.locked(
+      "latest",
+      intent,
+      (state, tools, prepare, current, scope) => {
+        if (current.revision !== row.revision) {
+          return conflict();
+        }
+        return operation(state, tools, prepare, current, scope);
+      },
+    );
     return result ? view(result) : null;
   };
 
   const decide = (previewId: string, actionIds: readonly string[], approved: boolean) =>
-    update((state, _tools, _prepare, row) =>
+    update("conversation", (state, _tools, _prepare, row) =>
       decideGroup(state, row, previewId, actionIds, approved),
     );
 
   const retry = (previewId: string, actionId: string) =>
-    update(async (state, tools, _prepare, row) => {
+    update("workspace", async (state, tools, _prepare, row) => {
       const group = state.groups.find((item) => item.id === previewId);
       const action = group?.actions.find((item) => item.id === actionId);
       if (pending(row.status) || !action || action.status !== "failed") {
@@ -137,7 +173,9 @@ const commands = (deps: TurnDependencies, args: Address) => {
       return change(state, "awaiting_approval");
     });
 
-  return { update, decide, retry };
+  const start = (input: TurnInput) => update("conversation", beginTurn(input, access.admission));
+
+  return { start, decide, retry };
 };
 
 const stopOutstandingActions = async (state: ConversationState, tools: AssistantRuntimeCatalog) => {
@@ -152,7 +190,7 @@ const stopCurrent: LockedUpdate = (state, tools, prepare, current) =>
     : observeStoppedReviews(state, tools, prepare, current);
 
 const stopTurn = async (deps: TurnDependencies, args: Address) => {
-  const stopped = await conversationAccess(deps, ...args).locked("latest", stopCurrent, "stop");
+  const stopped = await conversationAccess(deps, ...args).locked("latest", "stop", stopCurrent);
   return stopped ? view(stopped) : null;
 };
 
@@ -189,38 +227,8 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
     /** One step; `cancellation` is the worker activity's signal, which aborts the model request. */
     advance: (actor: Actor, workspace: string, id: string, cancellation?: AbortSignal) =>
       advanceTurn(executionAccess(actor, workspace, id), deps.model, cancellation),
-    start: (
-      actor: Actor,
-      workspace: string,
-      id: string,
-      input: { message: string; page?: string },
-    ) =>
-      commands(deps, [actor, workspace, id]).update(async (state, _tools, _prepare, row, scope) => {
-        if (pending(row.status) || !input.message.trim()) {
-          return conflict();
-        }
-        const { admission } = conversationAccess(deps, actor, workspace, id);
-        if (!scope || (await admission.busy(scope.tx, scope.userId))) {
-          throw new AssistantRateLimited("conversation");
-        }
-        const refusal = await admission.refusal(scope.tx, scope.organizationId);
-        if (refusal === "hourly" || refusal === "daily") {
-          throw new AssistantRateLimited("budget");
-        }
-        state.steps = 0;
-        state.bodyReads = 0;
-        state.partialFailure = false;
-        state.deferred = [];
-        delete state.error;
-        delete state.modelAttempt;
-        for (const id of seedIds(input.message, input.page)) {
-          if (!state.scope.includes(id)) {
-            state.scope.push(id);
-          }
-        }
-        state.messages.push({ role: "user", text: input.message, page: input.page });
-        return change(state, "running");
-      }),
+    start: (actor: Actor, workspace: string, id: string, input: TurnInput) =>
+      commands(deps, [actor, workspace, id]).start(input),
     approve: (
       actor: Actor,
       workspace: string,

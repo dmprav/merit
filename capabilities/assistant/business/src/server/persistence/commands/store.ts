@@ -17,6 +17,7 @@ import {
   listConversations,
   readConversation,
   type AssistantCheckpoint,
+  type CheckpointIntent,
   type CheckpointOperation,
 } from "../assistant-conversations";
 import { createConversation, deleteConversation, updateConversation } from "./assistant";
@@ -68,7 +69,7 @@ export const createAssistantStore = (database: DatabaseRunner) => {
       id: string,
       revision: number | "latest",
       change: CheckpointOperation,
-      intent?: "stop",
+      intent?: CheckpointIntent,
     ) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
         updateConversation(tx, owner, id, revision, change, intent),

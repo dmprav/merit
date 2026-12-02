@@ -16,6 +16,7 @@ import { conversationState } from "../../../domain/state";
 import {
   ownedConversation,
   type AssistantCheckpoint,
+  type CheckpointIntent,
   type CheckpointOperation,
 } from "../assistant-conversations";
 import { assistantConversations as conversations } from "../assistant-schema";
@@ -78,13 +79,13 @@ export const updateConversation = async (
   id: string,
   revision: number | "latest",
   change: AssistantCheckpoint | CheckpointOperation,
-  intent?: "stop",
+  intent?: CheckpointIntent,
 ) => {
   const member = await lockAssistantOwner(
     tx,
     owner,
     "read_workspace",
-    typeof change === "function" ? "update" : "share",
+    typeof change === "function" && intent !== "conversation" ? "update" : "share",
   );
   if (!member) {
     return null;
