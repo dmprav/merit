@@ -3,6 +3,7 @@ import { createFileRoute, Link, Outlet, useParams, useRouterState } from "@tanst
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
+import { useRetainDraftPrincipal } from "@merit/drafts";
 import type { Workspace } from "@merit/organizations/api";
 import {
   ApplicationPage,
@@ -171,11 +172,12 @@ const adminBreadcrumb = (
 const DraftLayout = () => {
   const { t } = useTranslation("administration");
   const { data, isPending } = useQuery(adminContextOptions());
+  const principal = data?.status === "ok" ? data.draftScope : undefined;
+  useRetainDraftPrincipal(principal);
+  const scope = data?.status === "ok" && data.canAdminister ? data.draftScope : undefined;
   if (isPending) {
     return <StateMessage title={t("loading")} role="status" />;
   }
-
-  const scope = data?.status === "ok" && data.canAdminister ? data.draftScope : undefined;
 
   return (
     <AdminDrafts key={scope} scope={scope}>

@@ -70,10 +70,11 @@ redefining local builders inside each capability.**
 
 Use relational columns for attributes used to filter, sort, join, or constrain
 queries. Audit event payloads, including their provenance, use `jsonb` backed by
-domain schemas. A private assistant conversation also stores its runtime checkpoint in
-`jsonb` so its ordered turns, permission receipts, and pending approvals can
-advance in one revision. Workspace, owner, membership lifetime, status, and
-revision are indexed or constrained relational columns.
+domain schemas. Assistant stores messages, evidence and tool payloads in versioned
+JSON. Access dependencies, action status and the current model claim have relational
+fields that revocation and worker discovery can query. The conversation store
+reads these parts as one revision and commits them together with any approved
+grant change.
 
 Automated schema checks in
 [database schema tests](../../app/tests/database-schema.integration.ts) inspect a

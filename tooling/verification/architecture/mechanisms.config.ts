@@ -124,6 +124,7 @@ export const MECHANISMS: readonly Mechanism[] = [
     summary: "OAuth-scoped MCP tools enforcing capability preconditions and web parity.",
     contracts: [
       "foundation/ai/src/**",
+      "capabilities/grantmaking/ai/src/workspace.ts",
       "interfaces/mcp/src/app/**",
       "interfaces/mcp/src/contracts.ts",
     ],
@@ -139,6 +140,73 @@ export const MECHANISMS: readonly Mechanism[] = [
     ],
     invariants: [
       "Enforce the same capability preconditions, tenant scope, and error containment in MCP tools as on web.",
+    ],
+  },
+  {
+    id: "assistant-conversations",
+    summary:
+      "Private workspace conversations bind evidence and approvals to authorized, recoverable actions.",
+    contracts: ["capabilities/assistant/business/src/**", "capabilities/assistant/ai/src/**"],
+    adapters: ["app/src/server/assistant/**", "app/src/worker/assistant*.ts"],
+    docs: ["docs/guides/merit-ai.md"],
+    decisions: ["docs/decisions/0015-merit-ai-assistant.md"],
+    invariants: [
+      "Bind approval to the named actions and their exact previews, including record reads that need permission to send.",
+      "Commit each grant write with its receipt and retain the evidence versions used by the conversation.",
+      "Invalidate chats at access loss, including uncited dependencies, so reinstatement cannot reopen them.",
+    ],
+  },
+  {
+    id: "ai-review",
+    summary:
+      "A durable review run pins application material and criteria and verifies citations before saving.",
+    contracts: [
+      "capabilities/reviews/business/src/domain/ai-review.ts",
+      "capabilities/reviews/business/src/api/commands/ai-reviews.ts",
+      "capabilities/reviews/business/src/server/**/ai-review*.ts",
+      "capabilities/reviews/business/src/server/commands/execute-ai-review-run.ts",
+    ],
+    adapters: [
+      "app/src/server/ai-reviewer.server.ts",
+      "app/src/worker/ai-review.workflow.ts",
+      "capabilities/reviews/ai/src/ai-reviews.ts",
+      "capabilities/reviews/web/src/**/ai-review/**",
+    ],
+    docs: ["docs/guides/merit-ai.md#run-ai-reviews"],
+    decisions: ["docs/decisions/0018-ai-review.md"],
+    invariants: [
+      "Send only the pinned application material and criteria. Verify every cited quote before committing the review.",
+      "Preserve the accepted run identity across retries and report an unknown provider outcome after an interrupted claim.",
+    ],
+  },
+  {
+    id: "ai-provider-access",
+    summary:
+      "Assistant and Review share workspace consent, provider admission limits, transport and accounting.",
+    contracts: [
+      "capabilities/organizations/business/src/domain/provider-*.ts",
+      "capabilities/organizations/business/src/server/ai-consent.ts",
+      "capabilities/organizations/business/src/server/persistence/assistant-schema.ts",
+      "capabilities/organizations/business/src/server/persistence/commands/ai-consent.ts",
+      "capabilities/organizations/business/src/server/persistence/provider-*.ts",
+      "capabilities/organizations/business/src/server/persistence/commands/provider-attempts.ts",
+      "app/src/server/openai-request.server.ts",
+    ],
+    adapters: [
+      "app/src/server/ai-provider-attempt.server.ts",
+      "app/src/server/assistant/openai.server.ts",
+      "app/src/server/ai-reviewer.server.ts",
+    ],
+    docs: ["docs/guides/merit-ai.md#provider-accounting"],
+    decisions: [
+      "docs/decisions/0015-merit-ai-assistant.md",
+      "docs/decisions/0018-ai-review.md",
+      "docs/decisions/0019-provider-admission.md",
+    ],
+    invariants: [
+      "Check workspace consent, current authority and shared admission limits before sending provider requests.",
+      "Withdraw consent and end affected work atomically. Re-enabling consent never resumes the stopped turn.",
+      "Commit the attempt before dispatch and settle it independently of permission to save the provider output.",
     ],
   },
   {

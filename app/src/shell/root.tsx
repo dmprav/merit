@@ -24,6 +24,10 @@ import { appMessages } from "./messages";
 import localStyles from "./root.module.css";
 import stylesheet from "./style.css?url";
 
+// Zod's browser JIT calls `new Function`. This classic script runs before module scripts,
+// so the enforced nonce policy can omit 'unsafe-eval'.
+const zodJitless = "globalThis.__zod_globalConfig={jitless:true}";
+
 const DevelopmentTools = import.meta.env.DEV
   ? lazy(() => import("../development/development-tools"))
   : null;
@@ -121,6 +125,7 @@ export const Route = createRootRouteWithContext<{
       { rel: "stylesheet", href: stylesheet },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
     ],
+    scripts: [{ children: zodJitless }],
   }),
   shellComponent: Root,
   component: Outlet,

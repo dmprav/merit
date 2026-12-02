@@ -8,7 +8,7 @@ import { createFundingApplication, editFundingApplication } from "@merit/applica
 import { noApplicationWork } from "@merit/applications/testing";
 import { recordedEvents } from "@merit/audit/testing";
 import type { Database, DatabaseRunner } from "@merit/db";
-import { createAssistantStore } from "@merit/organizations/server/assistant";
+import { setWorkspaceAiConsent } from "@merit/organizations/server/ai-consent";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
 import {
@@ -106,7 +106,12 @@ it("saves a verified run with its basis, provenance, audit event and analytics o
     {
       text: "The workshops use a free venue.",
       citations: [
-        { source: questionId, quote: "Repair workshops with a free venue", label: "Plan" },
+        {
+          source: questionId,
+          part: "response",
+          quote: "Repair workshops with a free venue",
+          label: "Plan",
+        },
       ],
     },
   ]);
@@ -142,7 +147,7 @@ const wholeApplicationReply = (request: AiReviewerRequest) => ({
       claims: [
         {
           text: "The project is named.",
-          citations: [{ source: "title", quote: "Workshop Saturdays" }],
+          citations: [{ source: "title", part: null, quote: "Workshop Saturdays" }],
         },
       ],
       gaps: ["No criteria."],
@@ -173,7 +178,10 @@ it("reviews an application with no submitted answers and reports the gaps", asyn
     criteria: request.input.criteria.map(({ id }) => ({
       criterionId: id,
       claims: [
-        { text: "The project is named.", citations: [{ source: "title", quote: "Workshop" }] },
+        {
+          text: "The project is named.",
+          citations: [{ source: "title", part: null, quote: "Workshop Saturdays" }],
+        },
       ],
       gaps: ["The application has no answers."],
       strengths: [],
@@ -240,7 +248,10 @@ it.for([
         criteria: reply.criteria.map((section) => ({
           ...section,
           claims: [
-            { text: "Invented", citations: [{ source: questionId, quote: "A grand hall" }] },
+            {
+              text: "Invented",
+              citations: [{ source: questionId, part: "response", quote: "A grand hall" }],
+            },
           ],
         })),
       };
@@ -945,7 +956,7 @@ it("withholds the pinned material when consent is revoked after claim and before
   const request = { ...address, runId: work.runId };
   const { reviewer, calls } = stub();
   const service = createReviewService({ database: runtime, reviewer });
-  const store = createAssistantStore(runtime);
+
   await database.client.query(
     "UPDATE memberships SET administration='administrator' WHERE user_id='dana'",
   );
@@ -955,7 +966,7 @@ it("withholds the pinned material when consent is revoked after claim and before
     const result = await runtime(operation);
     const observed = await service.getAiReviewRun(actor, request);
     if (observed.status === "ok" && observed.run.state === "running") {
-      await store.setConsent(actor, workspaceSlug, false);
+      await setWorkspaceAiConsent(runtime, actor, workspaceSlug, false);
     }
     return result;
   };
@@ -1012,7 +1023,7 @@ it("reserves the run identity for the first application even before its provider
     requestId: randomUUID(),
     title: "Another project",
     applicant: "Another Collective",
-    requested: "1000",
+    requested: "18000",
     answers: [{ questionId, question: "Plan", response: "Repair workshops with a free venue." }],
   });
   assert(other.status === "ok");
@@ -1048,6 +1059,32 @@ it("reserves the run identity for the first application even before its provider
   expect(await first).toEqual({ status: "failed" });
   const saved = await database.client.query<{ case_id: string }>("SELECT case_id FROM ai_reviews");
   expect(saved.rows).toEqual([]);
+});
+
+it("does not send a review when its lease has less than the provider timeout left", async ({
+  aiReviewSetup,
+  database,
+}) => {
+  const { runtime, run } = await aiReviewSetup();
+  let aged = false;
+
+  const runner: DatabaseRunner = async (operation) => {
+    const result = await runtime(operation);
+    if (!aged) {
+      const updated = await database.client.query(
+        `update ai_review_run_leases
+         set claimed_at = statement_timestamp() - interval '61 seconds'
+         where organization_id = 'alder'`,
+      );
+      aged = (updated.rowCount ?? 0) > 0;
+    }
+    return result;
+  };
+
+  const provider = stub(validReply);
+  const result = await run(provider.reviewer, { runner });
+  expect(provider.calls).toEqual([]);
+  expect(result).toEqual({ status: "failed" });
 });
 
 it("reports a failed run when nothing was saved under its identity", async ({ aiReviewSetup }) => {
@@ -1136,8 +1173,9 @@ it.for([
     const result = await run({ ...reviewer, signal: stopped.signal }, { onSaved });
 
     expect(result).toEqual({ status: "unconfirmed" });
-    // The provider request carried the run's signal, so a stop could end it.
-    expect(calls[0]?.signal).toBe(stopped.signal);
+    // The provider request follows the run's signal, including the lease deadline composed with it.
+    expect(stopped.signal.aborted).toBe(true);
+    expect(calls[0]?.signal?.aborted).toBe(true);
     expect(await rows()).toBe(0);
     expect(onSaved).not.toHaveBeenCalled();
   },
@@ -1232,7 +1270,7 @@ it("serializes acceptance with workspace revocation and never revives the queued
   const { address, runtime, rows } = await aiReviewSetup();
   const { reviewer, calls } = stub();
   const service = createReviewService({ database: runtime, reviewer });
-  const store = createAssistantStore(runtime);
+
   const runId = randomUUID();
   const work = { organizationId: "alder", runId };
   const request = { ...address, runId };
@@ -1244,7 +1282,7 @@ it("serializes acceptance with workspace revocation and never revives the queued
     address.publicId,
   ]);
   const accepted = service.startAiReviewRun(actor, request);
-  let revoke: ReturnType<typeof store.setConsent> | undefined;
+  let revoke: ReturnType<typeof setWorkspaceAiConsent> | undefined;
   try {
     const blockedBehind = async (pid: number) => {
       await holder.query("SELECT pg_stat_clear_snapshot()");
@@ -1261,7 +1299,7 @@ it("serializes acceptance with workspace revocation and never revives the queued
     } = await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
     assert(backend);
     const acceptingPid = await vi.waitFor(() => blockedBehind(backend.pid), { timeout: 3000 });
-    revoke = store.setConsent(actor, workspaceSlug, false);
+    revoke = setWorkspaceAiConsent(runtime, actor, workspaceSlug, false);
     await vi.waitFor(() => blockedBehind(acceptingPid), { timeout: 3000 });
   } finally {
     await holder.query("ROLLBACK");
@@ -1269,7 +1307,7 @@ it("serializes acceptance with workspace revocation and never revives the queued
   }
   expect(await accepted).toEqual({ status: "ok", run: { runId, state: "queued" } });
   expect(await revoke).toMatchObject({ endingReviews: [work] });
-  await store.setConsent(actor, workspaceSlug, true);
+  await setWorkspaceAiConsent(runtime, actor, workspaceSlug, true);
   await executeAiReviewRun(runtime, work, { reviewer });
   expect(await service.getAiReviewRun(actor, request)).toEqual({
     status: "ok",
@@ -1307,14 +1345,13 @@ it.for(["cancel", "withdraw consent", "remove manager role"] as const)(
         });
         expect(stopReviewWork).toHaveBeenCalledWith(work);
       } else if (action === "withdraw consent") {
-        const store = createAssistantStore(runtime);
         await database.client.query(
           "UPDATE memberships SET administration='administrator' WHERE user_id='dana'",
         );
-        expect(await store.setConsent(actor, workspaceSlug, false)).toMatchObject({
+        expect(await setWorkspaceAiConsent(runtime, actor, workspaceSlug, false)).toMatchObject({
           endingReviews: [work],
         });
-        await store.setConsent(actor, workspaceSlug, true);
+        await setWorkspaceAiConsent(runtime, actor, workspaceSlug, true);
       } else {
         await database.client.query("UPDATE memberships SET role='reviewer' WHERE user_id='dana'");
         expect(await service.getAiReviewRun(actor, request)).toEqual({ status: "not_found" });
@@ -1459,6 +1496,7 @@ it(
       text: "Claim",
       citations: Array.from({ length: citationsPerReview / sections }, () => ({
         source: questionId,
+        part: "response" as const,
         quote,
       })),
     };

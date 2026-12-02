@@ -1,12 +1,11 @@
 import { sql } from "drizzle-orm";
 import { assert, expect, vi } from "vite-plus/test";
 
+import { conversationState } from "@merit/assistant/domain";
+import { createAssistantTurns } from "@merit/assistant/server";
+import { createAssistantStore } from "@merit/assistant/server/store";
 import { withDatabase } from "@merit/db";
-import { createAssistantStore } from "@merit/organizations/server/assistant";
 import { workspaceTest as it } from "@merit/organizations/testing/workspace";
-
-import { conversationState } from "../src/server/assistant/state";
-import { createAssistantTurns } from "../src/server/assistant/turns.server";
 
 it("rolls back the catalog write and saves its business rejection on the approved action", async ({
   database,
@@ -55,7 +54,10 @@ it("rolls back the catalog write and saves its business rejection on the approve
   await turns.advance(...address);
   const group = (await turns.open(...address))?.groups[0];
   assert.isDefined(group);
-  await turns.approve(...address, { previewId: group.id });
+  await turns.approve(...address, {
+    previewId: group.id,
+    actionIds: group.actions.map((action) => action.id),
+  });
   await turns.advance(...address);
 
   const saved = await turns.open(...address);

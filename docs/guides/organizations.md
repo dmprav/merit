@@ -79,7 +79,8 @@ operator’s original provisioning invitation.
 To check administration without grant access, invite Dana as an administrator
 with **No grant-work access**. Acceptance should open Team and omit grant navigation.
 An administrator can explicitly grant themselves program-manager access through
-**Edit access**. Removing membership preserves work and displays the current
+**Edit access**, and cannot change the owner's or another administrator's grant
+role. Removing membership preserves work and displays the current
 handover limitation; see [Manage a team](../workflows/manage-team.md).
 
 ## Check real Clerk authentication locally
@@ -104,7 +105,7 @@ Use the same Clerk application as the deployed site, then configure:
 | `MERIT_OPERATOR_USER_IDS` | Comma-separated stable Clerk user IDs authorized to use the operator app. Empty means no operators. |
 | `APP_ORIGIN`              | Canonical HTTPS origin used in production invitation links.                                         |
 | `EMAIL_FROM`              | Bare sender email address on your verified Resend domain.                                           |
-| `RESEND_API_KEY`          | Resend sending credential, supplied through the server environment.                                 |
+| `RESEND_API_KEY`          | Resend sending credential, supplied to the worker through its runtime env file.                     |
 | `MAILPIT_URL`             | Local HTTP inbox URL; only used by the development server. Ignored in production builds.            |
 
 Create/sign in to the intended Clerk account first and copy its ID from Clerk.

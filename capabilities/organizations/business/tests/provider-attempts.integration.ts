@@ -1,11 +1,11 @@
 import { eq, sql } from "drizzle-orm";
-import { expect } from "vite-plus/test";
+import { assert, expect } from "vite-plus/test";
 
 import { removeDemoAudit } from "@merit/audit/server/demo";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
 
 import type { ProviderAttemptIdentity } from "../src/domain/provider-attempt";
-import { createAssistantStore } from "../src/server/assistant";
+import { setWorkspaceAiConsent } from "../src/server/ai-consent";
 import { removeExpiredDemos } from "../src/server/demo";
 import {
   prepareProviderAttempt,
@@ -25,15 +25,21 @@ const it = workspaceTest
 
     return run;
   })
-  .extend("identity", async ({ runtime }) => {
-    const store = createAssistantStore(runtime);
-    await store.setConsent(admin, "birch", true);
-    const chat = await store.create(admin, "birch", { status: "running", state: {} });
+  .extend("identity", async ({ runtime, database }) => {
+    await setWorkspaceAiConsent(runtime, admin, "birch", true);
+    const chat = await database.client.query<{ id: string }>(
+      `INSERT INTO assistant_conversations (organization_id, user_id, membership_id, status, state)
+       SELECT organization_id, user_id, id, 'running', '{}' FROM memberships
+       WHERE user_id = $1 AND organization_id = 'birch' RETURNING id`,
+      [admin.userId],
+    );
+    const [conversation] = chat.rows;
+    assert(conversation);
     return {
       feature: "assistant",
       attemptId: crypto.randomUUID(),
       organizationId: "birch",
-      conversationId: chat.id,
+      conversationId: conversation.id,
       turnNumber: 1,
       requestedModel: "gpt-4.1",
     } satisfies ProviderAttemptIdentity;
@@ -79,7 +85,7 @@ it("settles after the conversation and the owner's membership are removed", asyn
   identity,
 }) => {
   await prepare(runtime, identity);
-  await createAssistantStore(runtime).remove(admin, "birch", identity.conversationId);
+  await db.execute(sql`delete from assistant_conversations where id = ${identity.conversationId}`);
   await db.delete(memberships).where(eq(memberships.userId, admin.userId));
 
   await settleProviderAttempt(runtime, identity, result);
@@ -131,7 +137,7 @@ it("prepares only under the owning actor and workspace with consent, without rea
   await expect(prepare(runtime, { ...identity, organizationId: "alder" })).rejects.toMatchObject({
     cause: { code: "42501" },
   });
-  await createAssistantStore(runtime).setConsent(admin, "birch", false);
+  await setWorkspaceAiConsent(runtime, admin, "birch", false);
   await expect(prepare(runtime, identity)).rejects.toMatchObject({ cause: { code: "42501" } });
   for (const statement of [
     sql`SELECT * FROM ai_provider_attempts`,

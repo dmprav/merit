@@ -1,8 +1,7 @@
+import type { createAssistantTurns, TurnStep } from "@merit/assistant/server";
 import { withHeartbeat } from "@merit/workflows";
 
 import type { AssistantWork } from "../server/assistant/conversation-work";
-import type { createAssistantTurns } from "../server/assistant/turns.server";
-import type { TurnStep } from "../server/assistant/worker.server";
 import { reported } from "./reported";
 
 export type AssistantActivityDependencies = {

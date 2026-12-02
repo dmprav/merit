@@ -22,7 +22,10 @@ const mailpitMessage = z.object({
 });
 
 const test = databaseTest
-  .extend("runtime", { scope: "file" }, async ({ database }) => database.createRuntimeConnection())
+  .extend("runtime", { scope: "file" }, async ({ database }) => ({
+    web: await database.createRuntimeConnection("web"),
+    worker: await database.createRuntimeConnection("worker"),
+  }))
   .extend("scenario", async ({ database, runtime }, { onCleanup }) => {
     const cleanup = new AsyncDisposableStack();
     onCleanup(() => cleanup.disposeAsync());
@@ -49,7 +52,6 @@ const test = databaseTest
     const env = {
       ...process.env,
       APP_ORIGIN: "https://merit.example",
-      DATABASE_URL: runtime,
       MERIT_LOCAL_WORKER: "1",
       MERIT_RECONCILE_INTERVAL_SECONDS: "2",
       MAILPIT_URL: `http://127.0.0.1:${address.port}`,
@@ -64,7 +66,7 @@ const test = databaseTest
     const runCommand = (action: string, input?: string) =>
       spawnSync(vpx, [command, action], {
         cwd: app,
-        env,
+        env: { ...env, DATABASE_URL: runtime.web },
         input,
         encoding: "utf8",
         timeout: 15_000,
@@ -102,7 +104,10 @@ const test = databaseTest
       cleanup.defer(() =>
         client.connection.withDeadline(Date.now() + 5000, () => schedule.delete()),
       );
-      const worker = spawn(vpx, ["src/worker/main.ts"], { cwd: app, env });
+      const worker = spawn(vpx, ["src/worker/main.ts"], {
+        cwd: app,
+        env: { ...env, WORKER_DATABASE_URL: runtime.worker },
+      });
       const closed = once(worker, "close");
       let output = "";
       worker.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));

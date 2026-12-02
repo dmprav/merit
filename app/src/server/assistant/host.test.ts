@@ -32,7 +32,7 @@ it.each([
   { action: "set_consent", enabled: true },
   { action: "create" },
   { action: "start", id, message: "Compare requests" },
-  { action: "approve", id, previewId: "preview" },
+  { action: "approve", id, previewId: "preview", actionIds: ["action"] },
   { action: "retry", id, previewId: "preview", actionId: "action" },
 ] satisfies AssistantCommand[])(
   "returns provider_unconfigured for $action without starting work",

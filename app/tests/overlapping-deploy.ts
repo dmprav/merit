@@ -3,9 +3,12 @@ import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { request as httpRequest, type IncomingMessage } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -34,13 +37,15 @@ cleanup.defer(() => rm(directory, { recursive: true, force: true }));
 const database = await createTestDatabase();
 cleanup.defer(() => database.dispose());
 await database.migrate();
-const hostDatabase = await database.createRuntimeConnection();
-const containerDatabase = new URL(hostDatabase);
-containerDatabase.host = "postgres:5432";
+const hostDatabase = await database.createRuntimeConnection("web");
 
-const composeId = (service: string) => docker("compose", "ps", "-q", service);
+const containerDatabase = (connection: string) => {
+  const url = new URL(connection);
+  url.host = "postgres:5432";
+  return url.href;
+};
 
-const postgres = await composeId("postgres");
+const postgres = await docker("compose", "ps", "-q", "postgres");
 const servicesNetwork = await docker(
   "inspect",
   "-f",
@@ -61,17 +66,15 @@ await docker(
   network,
 );
 cleanup.defer(() => docker("network", "rm", network).then(() => {}));
-const mailImage = await docker("inspect", "-f", "{{.Config.Image}}", await composeId("mailpit"));
+const mailImage = await docker("compose", "config", "--images", "mailpit");
 const socket = createServer().listen(0, "127.0.0.1");
 await once(socket, "listening");
 const address = socket.address();
 assert(address && typeof address === "object");
 const port = address.port;
 await new Promise<void>((done) => socket.close(() => done()));
-const origin = `http://127.0.0.1:${port}`;
 const common = {
   APP_ORIGIN: appOrigin,
-  DATABASE_URL: containerDatabase.href,
   TEMPORAL_ADDRESS: "temporal:7233",
   // The Compose development server has no TLS. The release image is not local mode,
   // and this address is the Docker network name, so plaintext has to be opted in.
@@ -81,6 +84,8 @@ const common = {
   MERIT_TASK_QUEUE: name,
   MERIT_TURN_TASK_QUEUE: `${name}-turns`,
   MERIT_RECONCILE_SCHEDULE_ID: name,
+  RESEND_API_KEY: "rehearsal-resend",
+  FILE_STORAGE_SECRET_ACCESS_KEY: "merit-local-storage",
 };
 const client = createWorkflowClient(
   readTestTemporalConfig({ ...common, TEMPORAL_ADDRESS: "127.0.0.1:7233" }),
@@ -104,10 +109,10 @@ cleanup.defer(async () => {
   }
 });
 
-const deploy = async (image: string, filename: string, extra: Record<string, string> = {}) => {
+const deploy = async (image: string, workerEnvFile: string, extra: Record<string, string> = {}) => {
   const result = await run(
     resolve(root, "tooling/deploy/release.py"),
-    [image, join(directory, filename)],
+    [image, join(directory, "web.env"), join(directory, workerEnvFile)],
     {
       env: {
         ...process.env,
@@ -133,13 +138,18 @@ const saveEnv = (filename: string, settings: Record<string, string>) =>
     { mode: 0o600 },
   );
 
-await saveEnv("web.env", common);
-await saveEnv("capture.env", {
+const workerEnv = {
   ...common,
+  WORKER_DATABASE_URL: containerDatabase(await database.createRuntimeConnection("worker")),
+};
+await saveEnv("web.env", { ...common, DATABASE_URL: containerDatabase(hostDatabase) });
+await saveEnv("worker.env", workerEnv);
+await saveEnv("capture.env", {
+  ...workerEnv,
   MERIT_LOCAL_WORKER: "1",
   EMAIL_FROM: "rehearsal@merit.local",
 });
-await saveEnv("broken.env", { ...common, TEMPORAL_PAYLOAD_KEY: "invalid" });
+await saveEnv("broken.env", { ...workerEnv, TEMPORAL_PAYLOAD_KEY: "invalid" });
 await docker("image", "inspect", baseImage, "-f", "{{.Id}}");
 const context = join(directory, "image");
 await mkdir(context);
@@ -176,8 +186,96 @@ cleanup.defer(async () => {
 const captured = async (path: string) =>
   docker("exec", mail, "wget", "-qO-", `http://127.0.0.1:8025${path}`);
 
+const publicHost = new URL(appOrigin).host;
+
+// Node's fetch replaces Host with the URL host. The release listener accepts
+// only APP_ORIGIN, so the rehearsal has to name that host itself.
+const exchange = (
+  path: string,
+  init: {
+    method?: string;
+    body?: Buffer | ReadableStream<Uint8Array>;
+    signal?: AbortSignal;
+  } = {},
+) =>
+  new Promise<{
+    status: number;
+    bodyUsed: boolean;
+    body: { cancel: () => Promise<void> };
+    text: () => Promise<string>;
+    arrayBuffer: () => Promise<Uint8Array>;
+  }>((resolve, reject) => {
+    let settled = false;
+
+    const fail = (error: Error) => {
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    };
+
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port,
+        path,
+        method: init.method ?? "GET",
+        headers: { host: publicHost },
+        signal: init.signal,
+      },
+      (incoming) => {
+        settled = true;
+        let bodyUsed = false;
+
+        const drain = async (incomingBody: IncomingMessage) => {
+          if (bodyUsed) {
+            throw new Error("The response body was already consumed.");
+          }
+          bodyUsed = true;
+          const chunks: Uint8Array[] = [];
+          for await (const chunk of incomingBody) {
+            if (typeof chunk === "string") {
+              chunks.push(Buffer.from(chunk));
+            } else if (chunk instanceof Uint8Array) {
+              chunks.push(chunk);
+            } else {
+              throw new Error("Unexpected response chunk.");
+            }
+          }
+          return Buffer.concat(chunks);
+        };
+
+        resolve({
+          status: incoming.statusCode ?? 0,
+          get bodyUsed() {
+            return bodyUsed;
+          },
+          body: {
+            cancel: async () => {
+              bodyUsed = true;
+              incoming.destroy();
+            },
+          },
+          text: async () => (await drain(incoming)).toString("utf8"),
+          arrayBuffer: async () => new Uint8Array(await drain(incoming)),
+        });
+      },
+    );
+    req.on("error", fail);
+    const payload = init.body;
+    if (!payload) {
+      req.end();
+    } else if (Buffer.isBuffer(payload)) {
+      req.end(payload);
+    } else {
+      Readable.fromWeb(payload as WebReadableStream)
+        .on("error", fail)
+        .pipe(req);
+    }
+  });
+
 const read = async (path: string) => {
-  const response = await fetch(origin + path, { signal: AbortSignal.timeout(5000) });
+  const response = await exchange(path, { signal: AbortSignal.timeout(5000) });
   assert.equal(response.status, 200, path);
   return response.text();
 };
@@ -195,7 +293,23 @@ const workerHealth = async () => {
   );
 };
 
-await deploy(`${name}:a`, "web.env");
+const checkDatabaseCredentials = async (slot: string) => {
+  for (const [role, own, other] of [
+    ["web", "DATABASE_URL", "WORKER_DATABASE_URL"],
+    ["worker", "WORKER_DATABASE_URL", "DATABASE_URL"],
+  ] as const) {
+    await docker(
+      "exec",
+      `${name}-${slot}-${role}`,
+      "node",
+      "-e",
+      `process.exit(process.env.${own} && !("${other}" in process.env) ? 0 : 1)`,
+    );
+  }
+};
+
+await deploy(`${name}:a`, "worker.env");
+await checkDatabaseCredentials("blue");
 await docker("restart", `${name}-proxy`);
 assert.equal(
   await docker(
@@ -207,6 +321,24 @@ assert.equal(
   proxyIp,
 );
 assert.equal(await docker("exec", `${name}-blue-web`, "printenv", "TRUSTED_PROXY_IP"), proxyIp);
+const webProcessEnv = await docker("exec", `${name}-blue-web`, "printenv");
+const workerProcessEnv = await docker("exec", `${name}-blue-worker`, "printenv");
+assert.match(webProcessEnv, /^FILE_STORAGE_SECRET_ACCESS_KEY=merit-local-storage$/m);
+assert.doesNotMatch(webProcessEnv, /^RESEND_API_KEY=/m);
+assert.match(workerProcessEnv, /^RESEND_API_KEY=rehearsal-resend$/m);
+assert.doesNotMatch(workerProcessEnv, /^FILE_STORAGE_SECRET_ACCESS_KEY=/m);
+assert.equal(
+  await docker("inspect", "-f", "{{.HostConfig.ReadonlyRootfs}}", `${name}-blue-web`),
+  "true",
+);
+assert.equal(
+  await docker("inspect", "-f", "{{.HostConfig.ReadonlyRootfs}}", `${name}-blue-worker`),
+  "true",
+);
+assert.equal(await docker("inspect", "-f", "{{.HostConfig.CapDrop}}", `${name}-proxy`), "[ALL]");
+assert.equal(await docker("inspect", "-f", "{{.Config.User}}", `${name}-proxy`), "101");
+await assert.rejects(readFile(join(directory, "state/web.env")));
+await assert.rejects(readFile(join(directory, "state/worker.env")));
 // Docker returns from restart as soon as the process starts. Wait for nginx to listen
 // before measuring uninterrupted service through the subsequent release switches.
 const proxyDeadline = Date.now() + 15_000;
@@ -228,12 +360,11 @@ const body = Buffer.alloc(requestLimit + 1);
 for (const bytes of [requestLimit, requestLimit + 1]) {
   for (const payload of [body.subarray(0, bytes), new Blob([body.subarray(0, bytes)]).stream()]) {
     const options = {
-      method: "POST",
+      method: "POST" as const,
       body: payload,
-      duplex: "half",
       signal: AbortSignal.timeout(15_000),
     };
-    const response = await fetch(origin + "/_ready", options);
+    const response = await exchange("/_ready", options);
     assert.equal(response.status, bytes <= requestLimit ? 204 : 413);
     await response.arrayBuffer();
   }
@@ -293,7 +424,7 @@ assert.deepEqual(
   [{ delivery: "pending" }],
 );
 // Leave an old-slot response under backpressure while new connections switch slots.
-const transfer = await fetch(origin + "/transfer.bin", { signal: AbortSignal.timeout(150_000) });
+const transfer = await exchange("/transfer.bin", { signal: AbortSignal.timeout(150_000) });
 assert.equal(transfer.status, 200);
 
 const finishTransfer = async () => {
@@ -331,6 +462,7 @@ for (const result of cutover) {
     throw result.reason instanceof Error ? result.reason : new Error(String(result.reason));
   }
 }
+await checkDatabaseCredentials("green");
 assert.equal(await read("/release.txt"), "b");
 assert.equal(await read(`/assets/rehearsal-a-${name}.js`), "// release a\n");
 await workerHealth();
@@ -374,14 +506,15 @@ const accepted = invitation("accept", token);
 assert.equal(accepted.status, 0, accepted.stderr);
 await docker("rm", "-f", mail);
 // Green's longer shutdown budget keeps this response open beyond the new driver's deadline.
-const held = await fetch(origin + "/transfer.bin", { signal: AbortSignal.timeout(150_000) });
+const held = await exchange("/transfer.bin", { signal: AbortSignal.timeout(150_000) });
 try {
   assert.equal(held.status, 200);
   await assert.rejects(
-    deploy(`${name}:a`, "web.env", { MERIT_DEPLOY_DRAIN_SECONDS: "1" }),
+    deploy(`${name}:a`, "worker.env", { MERIT_DEPLOY_DRAIN_SECONDS: "1" }),
     /blue is serving; nginx drain expired, both releases retained/,
   );
   assert.equal(await read("/release.txt"), "a");
+  await checkDatabaseCredentials("blue");
   for (const slot of ["blue", "green"]) {
     for (const role of ["web", "worker"]) {
       assert.equal(

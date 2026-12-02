@@ -16,7 +16,7 @@ An organization administrator must opt in before Merit sends workspace material
 to the configured provider. Merit supplies the provider account. Start with one
 model integration. Provider and model selection remain open.
 
-Support the full [existing AI tool catalog](../../interfaces/mcp/src/app/tools.ts)
+Support the full [workspace AI tool catalog](../../capabilities/grantmaking/ai/src/workspace.ts)
 by reusing the capability-owned tools with the current actor. Business
 capabilities enforce permissions, revisions, and committed changes. The assistant
 backend owns the turn, tool execution, evidence references, approval, and recovery.
@@ -32,8 +32,18 @@ revisions at execution. When a change makes the preview stale, obtain approval
 for an updated preview.
 
 A single confirmation can cover several writes when every action can be previewed
-up front. If a later action depends on information an earlier one will produce,
-preview it separately once its details are known. Report outcomes individually.
+up front. The confirmation names the action ids it covers, and any waiting action
+it leaves out is declined. Actions of different tools are separate groups. A
+delete, committee decision, withdrawal, reinstatement, revision publish or
+discard, submitted assessment, or AI review is always its own group; other writes
+of one tool share a group of at most eight. If a later action depends on
+information an earlier one will produce, preview it separately once its details
+are known. Report outcomes individually.
+
+Reading a record the person did not name, and that is not a singular link on a
+record already read in the conversation, is previewed the same way before its
+contents are sent to the provider. Lists and search are not. A turn reads at most
+32 such records.
 On partial failure, continue independent actions and stop dependent ones. Retrying
 failed work must preserve already completed changes and deliveries.
 

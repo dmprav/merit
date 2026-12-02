@@ -184,6 +184,8 @@ type ReviewChangeContext = {
   criteriaHistory: { version: CriteriaVersion; criteria: z.infer<typeof reviewCriteriaSchema> }[];
   recorder: z.infer<typeof recorderSchema>;
   authorUserId?: string;
+  // Reviewer submission can read predecessor metadata independently of the private assessments.
+  latestAssessmentId?: string | null;
 };
 
 type ReviewUpdate = { ok: true; changed: boolean } | { ok: false; error: ReviewChangeError };
@@ -286,11 +288,11 @@ const recordAssessment = (
   }
 
   const previous = state.assessments.find((value) => value.id === change.previousId);
-  const latest = state.assessments.filter((value) => value.contactId === contact.id).at(-1);
-  if (
-    (latest?.id ?? null) !== change.previousId ||
-    (previous && previous.contactId !== contact.id)
-  ) {
+  const latestId =
+    context.latestAssessmentId === undefined
+      ? (state.assessments.filter((value) => value.contactId === contact.id).at(-1)?.id ?? null)
+      : context.latestAssessmentId;
+  if (latestId !== change.previousId || (previous && previous.contactId !== contact.id)) {
     return invalid("follow_up_required");
   }
 

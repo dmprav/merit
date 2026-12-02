@@ -3,6 +3,7 @@ import { afterAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import type * as Services from "../src/server/services.server";
 
 const { clients, connectGate, handlerFetch, handleMcpMock } = vi.hoisted(() => {
+  vi.stubEnv("APP_ORIGIN", "https://merit.example");
   vi.stubEnv("CLERK_ISSUER", "https://clerk.merit.example");
 
   type ClientRecord = {
@@ -187,7 +188,7 @@ it.each([
     expect(handleMcpMock).toHaveBeenCalledOnce();
     expect(clients).toHaveLength(1);
     expect(clients[0]!.connectionString).toBe(
-      process.env.DATABASE_URL ?? "postgres://merit_runtime:merit@127.0.0.1:55432/merit",
+      process.env.DATABASE_URL ?? "postgres://merit_web:merit@127.0.0.1:55432/merit",
     );
     expect(clients[0]!.release).toHaveBeenCalledOnce();
   },

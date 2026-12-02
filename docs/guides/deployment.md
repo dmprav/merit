@@ -13,10 +13,11 @@ dependencies installed, run these commands from the repository root:
 ```sh
 docker compose up -d --wait
 docker build -t merit:local .
+python3 -B tooling/deploy/test_release_origin.py
 vpx app/tests/overlapping-deploy.ts merit:local
 ```
 
-The rehearsal creates an isolated PostgreSQL database and restricted login, uses
+The rehearsal creates an isolated PostgreSQL database and distinct web and worker logins, uses
 unique Temporal queues and a Schedule, and captures invitation email in Mailpit. Only the email-capture release uses the
 local worker setting.
 It derives two images with different public files from the supplied release.
@@ -27,7 +28,7 @@ holds a 32 MiB response open across the switch, and checks that an old client
 asset still loads. An invitation saved before dispatch must arrive once and its
 link must work. During rollback, a second download holds the old generation past
 the drain deadline. The restored release stays live through a failed redeploy
-and executes a workflow. The command removes its containers, test images, database, login,
+and executes a workflow. The command removes its containers, test images, database, logins,
 Schedule, and release state on exit.
 
 ## Run overlapping releases on one host
@@ -35,7 +36,13 @@ Schedule, and release state on exit.
 Build an image for the host's architecture and keep a tag or digest for each
 release. Supply public client settings such as `VITE_CLERK_PUBLISHABLE_KEY` at
 build time with Docker build arguments. Keep database credentials, Temporal and
-provider secrets in a mode-0600 Docker env file outside the build context.
+provider secrets in two mode-0600 Docker env files outside the build context.
+Put `DATABASE_URL` in the web file and `WORKER_DATABASE_URL` in the worker file.
+The release command copies each file down to the settings that process reads.
+The web process does not receive `RESEND_API_KEY` or `WORKER_DATABASE_URL`. The worker
+does not receive Clerk, object-storage secrets, or `DATABASE_URL`. A name the command
+does not know is omitted, and its name is printed. A web file containing
+`WORKER_DATABASE_URL`, or a worker file containing `DATABASE_URL`, is rejected.
 Use the same `APP_ORIGIN`, payload key, invitation key, namespace, and task queues in both slots.
 
 Apply any schema changes with the migration credential before switching. The
@@ -51,10 +58,10 @@ export MERIT_DEPLOY_NETWORK=merit-services
 export MERIT_DEPLOY_PROXY_IP=10.81.0.2
 export MERIT_DEPLOY_STATE=/var/lib/merit/release
 export MERIT_DEPLOY_PORT=8080
-tooling/deploy/release.py merit:release-a /etc/merit/runtime.env
-tooling/deploy/release.py merit:release-b /etc/merit/runtime.env
+tooling/deploy/release.py merit:release-a /etc/merit/web.env /etc/merit/worker.env
+tooling/deploy/release.py merit:release-b /etc/merit/web.env /etc/merit/worker.env
 # Roll back using the retained image and its compatible configuration.
-tooling/deploy/release.py merit:release-a /etc/merit/runtime.env
+tooling/deploy/release.py merit:release-a /etc/merit/web.env /etc/merit/worker.env
 ```
 
 If the database and Temporal run on a second Docker network, set
@@ -63,7 +70,21 @@ then reach those services while nginx stays on the release network.
 
 The [release command](../../tooling/deploy/release.py) starts the new web and
 worker, checks each container's readiness, and validates the nginx configuration
-before switching new requests. Retiring nginx workers use the `MERIT_DEPLOY_DRAIN_SECONDS`
+before switching new requests. The proxy, web, and worker run with every
+capability dropped, no new privileges, a read-only root, and a `/tmp` tmpfs.
+The proxy is [nginxinc/nginx-unprivileged](https://hub.docker.com/r/nginxinc/nginx-unprivileged)
+1.30.6, pinned by digest, and its master is not root. A proxy created by an
+older command does not match this runtime. Remove that container once
+(`docker rm -f <name>-proxy`) and rerun. The rerun rewrites the saved listener
+config for the confirmed slot before starting the replacement. Until that
+container is removed, the command leaves the current listener in place and
+reports the mismatch. Web and worker memory limits default to
+1536m and 1g, the proxy to 256m, and each process is limited to 256 tasks.
+`MERIT_DEPLOY_WEB_MEMORY`, `MERIT_DEPLOY_WORKER_MEMORY`, `MERIT_DEPLOY_PROXY_MEMORY`,
+and `MERIT_DEPLOY_PIDS_LIMIT` override those ceilings. The role tmpfs defaults
+to 64m (`MERIT_DEPLOY_TMP_SIZE`). The proxy tmpfs defaults to 128m
+(`MERIT_DEPLOY_PROXY_TMP_SIZE`) and must stay smaller than the proxy memory limit.
+Retiring nginx workers use the `MERIT_DEPLOY_DRAIN_SECONDS`
 from their own generation (30 seconds by default), then close remaining connections.
 A disconnected assistant watch can reopen and read the latest committed snapshot.
 The driver waits for the current deployment's `MERIT_DEPLOY_DRAIN_SECONDS` plus 15 seconds.
@@ -101,14 +122,25 @@ allowances at the TLS boundary. This rehearsal exercises deploys while the
 single host and its dependencies stay available. It does not place a TLS proxy
 in front of the listener.
 
+nginx accepts only the host in `APP_ORIGIN`. Any other `Host` gets 421 and is
+not proxied, and the upstream `Host` is that public host. The application
+checks the same host and discards `X-Forwarded-Host`, `Forwarded`, and forwarded
+scheme headers before authentication, so a Clerk handshake redirect uses the
+configured origin. The release driver reads that origin using the candidate
+image and the same Docker env file as the web container. Pass the public host
+through the TLS proxy.
+
 The release nginx buffers incoming requests and enforces the same 26 MiB
-body ceiling as the Node listener. Budget up to 26 MiB per concurrent upload
-on the storage backing nginx's client-body temporary directory. Buffering can
-use that space before the application checks access and route-specific limits.
+body ceiling as the Node listener. Client bodies land on the proxy's `/tmp`
+tmpfs, so `MERIT_DEPLOY_PROXY_TMP_SIZE` is the concurrent upload budget.
+Buffering can use that space before the application checks access and route-specific limits.
 PDF uploads, assistant commands, and MCP retain their smaller limits.
 Allow large intake submissions at the TLS ingress as well.
 The assistant route allows an hour between upstream reads for quiet
 conversation watches. Other proxied routes use the nginx default of 60 seconds.
+nginx writes errors to stderr at error level and does not write an access log.
+A failed request can include its path, so an invitation URL can appear in the
+proxy container log. Treat those logs as secret.
 
 ## Build and preview
 
@@ -179,7 +211,8 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   same two deploys. A list writes `v2:<keyId>:<base64>`. An unprefixed envelope opens with
   key id `1`.
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
-  with the same environment as the web server, without `MERIT_LOCAL_WORKER`. It needs outbound
+  with its own environment file, the shared Temporal settings, and
+  `WORKER_DATABASE_URL` set to the worker login described below. Keep `MERIT_LOCAL_WORKER` unset. It needs outbound
   access to Temporal, the database, and the email (Resend) and AI (OpenAI) providers its
   activities use. Stop it with `SIGTERM` so it finishes work in flight.
 - **Recovery interval.** Invitation requests hand off to Temporal immediately after commit.
@@ -233,23 +266,36 @@ every role.
 
 ### Check runtime privileges
 
-Use a dedicated login with `NOSUPERUSER` and `NOBYPASSRLS`. The migration
-credential owns the tables and policy functions. Keep the runtime outside the
-owner role and grant it database `CONNECT`. Apply the
-[runtime grants](../../foundation/db/database/runtime-grants.sql) after migration
-using the actual runtime role name, for example:
+Use dedicated logins with `NOSUPERUSER` and `NOBYPASSRLS`. The migration
+credential owns the tables and policy functions. Keep the web and worker outside the
+owner role and grant them database `CONNECT`. `merit_app` is a `NOLOGIN` group that
+holds the shared table grants. `merit_web` is the web server's `DATABASE_URL`.
+`merit_worker` is the worker's `WORKER_DATABASE_URL`; it is the only login that can
+execute the cross-tenant reconciliation functions. Apply the
+[runtime grants](../../foundation/db/database/runtime-grants.sql) and
+[worker grants](../../foundation/db/database/worker-grants.sql) after migration:
 
 ```sh
-psql "$MIGRATION_DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -v runtime_role=merit_runtime -f foundation/db/database/runtime-grants.sql
+psql "$MIGRATION_DATABASE_URL" <<'SQL'
+CREATE ROLE merit_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE merit_web LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE merit_worker LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;
+GRANT merit_app TO merit_web, merit_worker;
+SQL
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_app -f foundation/db/database/runtime-grants.sql
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f foundation/db/database/worker-grants.sql
 ```
 
-Apply these grants before starting the worker. It needs permission to insert
-provider-attempt claim fields and execute `merit_settle_ai_provider_attempt` to
-record the outcome.
+Re-applying the runtime grant file revokes `UPDATE` on `app_users.id` and
+`memberships.user_id`, and revokes the worker functions, from that role. The web
+process reads `DATABASE_URL` only. `WORKER_DATABASE_URL` is the worker
+container's login. Apply both grant files before starting the worker. Its grant
+file includes `merit_settle_ai_provider_attempt`, which records a provider
+attempt after the worker holds its receipt.
 
 New application pool connections verify that row security applies to every public
 table except the global identity, access-request and rate-limit tables. The local
-Compose migration provisions the separate `merit_runtime` login automatically.
+Compose migration provisions `merit_web` and `merit_worker` automatically.
 The [access contract](../../capabilities/access/README.md#isolate-a-workspace-operation)
 explains transaction scope, action checks and the isolation tests.
 
@@ -285,10 +331,11 @@ owns deletion of disposable demo history.
 Contacts require profile reads and writes. The [contact and review integration tests](../../capabilities/grantmaking/business/tests/reviews.integration.ts)
 exercise those operations with restricted runtime grants.
 
-PostgreSQL row locks also require `UPDATE` privileges on the locked round, case,
-organization, user, and membership rows. Retain the listed identifier-column
-privileges when using narrower update grants. A lock does not itself change those
-identifiers, but the grants are actual update privileges, not lock-only permissions.
+PostgreSQL row locks also require `UPDATE` privilege on at least one column of the
+locked round, case, organization, user, and membership rows. The runtime grant uses
+a column the application already updates (`name` on users, `version` on memberships)
+so a lock does not also grant `UPDATE` on `app_users.id` or `memberships.user_id`.
+Those identifier grants would be real update privileges, not lock-only permissions.
 The [recommendation tests](../../capabilities/recommendations/business/tests/recommendations.integration.ts)
 verify these locks and append-only recommendation writes. The
 [round preparation tests](../../capabilities/rounds/business/tests/round-preparation.integration.ts)
@@ -340,7 +387,8 @@ the Node process environment:
 | `CLERK_PUBLISHABLE_KEY` | The Clerk application's publishable key. |
 | `CLERK_ISSUER`          | Its HTTPS Frontend API URL.              |
 
-Supply `CLERK_SECRET_KEY` and `RESEND_API_KEY` through the server environment.
+Supply `CLERK_SECRET_KEY` for the web process and `RESEND_API_KEY` for the worker
+through the runtime env file.
 Use the same publishable key as `VITE_CLERK_PUBLISHABLE_KEY` when building the web
 application. Configure the deployed `/mcp/workspace` URL in Clerk using the
 [MCP authentication setup](mcp-operations.md#configure-workspace-authentication).
@@ -384,26 +432,41 @@ the deployed server's runtime credentials.
 
 The server applies MIME sniffing protection, a default referrer policy, and
 browser restrictions for camera, microphone, and geolocation. Invitation and
-reviewer links keep their stricter `no-referrer` policy. The enforced Content
-Security Policy (CSP) disallows framing, plugins, and document base URLs.
+reviewer links keep their stricter `no-referrer` policy.
+
+HTTPS HTML carries an enforced nonce-based Content Security Policy. Scripts may
+come from the document, the configured Clerk issuer, and Cloudflare challenges.
+Connections may go to the app, Clerk, and the configured analytics host. Frames
+may load the app, Clerk protection, and Cloudflare challenges. Images may load
+from the app, `data:` URLs, and Clerk. Styles may be inline. Workers may use
+same-origin and blob URLs. Forms may submit to the app and, when Clerk is
+configured, its issuer. The policy disallows framing the HTML document, plugins,
+and document base URLs.
+
+The server generates a fresh nonce for TanStack's scripts and for one classic
+script that sets Zod's `jitless` mode before any module runs. Zod's browser JIT
+compiles parsers with `new Function`, which this policy blocks. Browser schema
+validation uses Zod's interpreter. The server process keeps the JIT.
+
+Set `MERIT_CSP_REPORT_URI` to an https URL to deliver reports. The HTML response
+then includes `Reporting-Endpoints: merit-csp="…"` and `report-to merit-csp`.
+Reports can include page URLs. Leave the variable unset to keep violations in
+the browser developer tools only.
+
+An inline PDF response sends its own Content Security Policy: no default
+source, scripts, connections, or form submissions, and framing only by the app.
+A downloaded PDF response disallows framing. Chromium's built-in viewer does
+not apply those script, connection, and form directives to PDF content. Upload
+inspection is what keeps active content out. qpdf rejects JavaScript, including
+a 3D instantiation script, automatic actions, launches, form submissions, rich
+media, embedded files (including a file specification outside the EmbeddedFiles
+name tree), and XFA.
 
 When the public origin uses HTTPS, the application sends one year of HSTS.
 Configure the TLS ingress to serve HSTS on all HTTPS responses, including
 static assets, redirects, and errors that bypass the application. Preserve the
 application's route-specific headers and serve each nonce-bearing HTML response
 without shared caching.
-
-HTTPS HTML also carries a report-only CSP. The server generates a fresh nonce
-for TanStack's hydration scripts and includes the configured Clerk and analytics
-origins in the relevant directives. Before enforcing this policy, inspect
-browser CSP violations while loading a public page, completing Clerk sign-in,
-navigating a workspace, and delivering a staging PostHog event. Chromium reports
-string evaluation in the client schema bundle under this policy. Verify schema
-validation and its CSP-compatible fallback before enforcement. Use the browser
-developer tools or configure the `merit-csp` Reporting API group at ingress to
-send reports to an approved destination. Reports can include sensitive page URLs.
-Once those checks pass on the deployed origin, promote the verified candidate
-to the enforced header while retaining the per-response nonce.
 
 ## Configure tracing and synthetic checks
 

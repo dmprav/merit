@@ -15,6 +15,7 @@ it("keeps historical provider receipts classifiable by feature and terminal outc
       "invalid_output",
       "criteria_mismatch",
       "unverifiable_citation",
+      "amount_exceeds_request",
       "not_sent",
     ]),
   );

@@ -19,7 +19,7 @@ FROM manifests AS dependencies
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm --filter @merit/app... install --prod --frozen-lockfile --ignore-scripts
 
 FROM base
-RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils util-linux && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils qpdf util-linux && rm -rf /var/lib/apt/lists/*
 COPY app app
 COPY capabilities capabilities
 COPY foundation foundation

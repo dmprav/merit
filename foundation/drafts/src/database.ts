@@ -30,7 +30,23 @@ database.version(1).stores({
   scopes: "scope",
 });
 
+let deletingDatabase = false;
+
+/** Remove every local draft when a scoped cleanup transaction cannot finish. */
+export const deleteDraftDatabase = async () => {
+  deletingDatabase = true;
+  try {
+    // Keep the singleton able to reopen. The default delete disables auto-open for the page.
+    await database.delete({ disableAutoOpen: false });
+  } finally {
+    deletingDatabase = false;
+  }
+};
+
 database.on("versionchange", () => {
+  if (deletingDatabase) {
+    return;
+  }
   // Keep writing in memory instead of reloading a page that may contain unsaved work.
   database.close();
   return false;

@@ -45,6 +45,7 @@ const providerFailures = new Set([
   "invalid_output",
   "criteria_mismatch",
   "unverifiable_citation",
+  "amount_exceeds_request",
 ]);
 const httpMethods = new Set([
   "GET",
