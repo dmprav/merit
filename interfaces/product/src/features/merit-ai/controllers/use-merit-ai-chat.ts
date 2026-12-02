@@ -209,9 +209,9 @@ const turnCommands = (
 
   return {
     change,
-    send: (message: string, page?: string) =>
+    send: (message: string, page?: string, authorize?: () => Promise<boolean>) =>
       run(async (active) => {
-        if (!message.trim()) {
+        if (!message.trim() || (authorize && !(await authorize()))) {
           return;
         }
         const chat = snapshot ?? (await client.create());
@@ -246,7 +246,6 @@ export const useMeritAiChat = (client: ConversationClient, isOpen: boolean) => {
     setEvidence,
     error,
     setError,
-    problem,
     draft,
     setDraft,
   } = view;
@@ -263,7 +262,6 @@ export const useMeritAiChat = (client: ConversationClient, isOpen: boolean) => {
     ...turnCommands(client, view, run),
     announcement,
     recover,
-    report: problem,
     clearEvidence: () => setEvidence(null),
     closeHistory: () => setHistory(null),
     fresh: () => {

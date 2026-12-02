@@ -406,6 +406,88 @@ describe("live conversation", () => {
     ).toHaveLength(1);
   });
 
+  it.each([true, false])(
+    "preserves the submitted chat while reopening during the settings check (enabled %s)",
+    async (enabled) => {
+      let finishSettings!: (value: Response) => void;
+      const settings = new Promise<Response>((resolve) => {
+        finishSettings = resolve;
+      });
+      const fetch = vi
+        .fn()
+        .mockReturnValueOnce(settings)
+        .mockImplementation(async () =>
+          Response.json({ configured: true, enabled: true, provider: "Anthropic", model: "haiku" }),
+        );
+      vi.stubGlobal("fetch", fetch);
+      const original = answeredConversation();
+      const client = assistantFixture(original);
+      const list = client.list.bind(client);
+      let finishRestore!: (value: Awaited<ReturnType<typeof list>>) => void;
+      const restore = new Promise<Awaited<ReturnType<typeof list>>>((resolve) => {
+        finishRestore = resolve;
+      });
+      vi.spyOn(client, "list").mockImplementationOnce(list).mockReturnValueOnce(restore);
+      const change = vi.spyOn(client, "change");
+      const { user } = await show({ open: true, client });
+      await screen.findByText(assistantAnswer);
+      await user.type(await messageBox(), "Pending check{Enter}");
+      await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+      await user.click(screen.getByRole("button", { name: "Close Merit AI" }));
+      await user.click(screen.getByRole("button", { name: "Ask Merit AI" }));
+      await act(async () =>
+        finishSettings(
+          Response.json({
+            configured: true,
+            enabled,
+            provider: "Anthropic",
+            model: "haiku",
+          }),
+        ),
+      );
+      if (!enabled) {
+        const dialog = await screen.findByRole("dialog", {
+          name: "Enable Merit AI in this workspace?",
+        });
+        expect(change).not.toHaveBeenCalled();
+        await user.click(within(dialog).getByRole("button", { name: "Enable Merit AI" }));
+      }
+      await waitFor(() =>
+        expect(change).toHaveBeenCalledExactlyOnceWith(original.id, {
+          action: "start",
+          message: "Pending check",
+          page: exampleHome,
+        }),
+      );
+      await act(async () => finishRestore([]));
+      expect(await screen.findByText("Pending check", { selector: "p" })).toBeVisible();
+      expect(await messageBox()).toHaveValue("");
+    },
+  );
+
+  it("returns a cancelled consent request to the draft for a later send", async () => {
+    const client = assistantFixture();
+    const change = vi.spyOn(client, "change");
+    const settings = { configured: true, provider: "Anthropic", model: "haiku" };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementationOnce(async () => Response.json({ ...settings, enabled: false }))
+        .mockImplementation(async () => Response.json({ ...settings, enabled: true })),
+    );
+    const { user } = await show({ open: true, client });
+    await user.type(await messageBox(), "Try again{Enter}");
+    const dialog = await screen.findByRole("dialog", {
+      name: "Enable Merit AI in this workspace?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(change).not.toHaveBeenCalled();
+    expect(await messageBox()).toHaveValue("Try again");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    expect(await screen.findByText("Try again", { selector: "p" })).toBeVisible();
+  });
+
   it("sends a free-form question and the attached path, then opens the cited evidence", async () => {
     const client = assistantFixture();
     const change = vi.spyOn(client, "change");

@@ -51,39 +51,35 @@ const useFirstUse = (
 ) => {
   const queries = useQueryClient();
   const box = useRef<HTMLDivElement>(null);
-  const [pending, setPending] = useState<{ message: string; page?: string } | null>(null);
+  const [pending, setPending] = useState<{ finish: (enabled: boolean) => void } | null>(null);
   const [checking, setChecking] = useState(false);
   const [consentError, setConsentError] = useState(false);
   const checkingRef = useRef(false);
 
+  const authorize = async () => {
+    const settings = await queries.fetchQuery({
+      ...meritAiSettingsOptions(workspaceSlug),
+      staleTime: 0,
+    });
+    if (!settings.configured) {
+      throw new AssistantRequestError("provider_unconfigured");
+    }
+    if (settings.enabled) {
+      return true;
+    }
+    if (!isDemo) {
+      throw new AssistantRequestError("consent_required");
+    }
+    setConsentError(false);
+    return new Promise<boolean>((finish) => setPending({ finish }));
+  };
+
   const ask = async (message: string) => {
-    if (checkingRef.current || chat.busy || !message.trim() || message.length > 16000) {
+    if (chat.busy || !message.trim() || message.length > 16000) {
       return;
     }
-    checkingRef.current = true;
-    setChecking(true);
-    const page = attachedPage;
     const trigger = document.activeElement;
-    try {
-      const settings = await queries.fetchQuery({
-        ...meritAiSettingsOptions(workspaceSlug),
-        staleTime: 0,
-      });
-      if (!settings.configured) {
-        chat.report(new AssistantRequestError("provider_unconfigured"));
-      } else if (settings.enabled) {
-        await chat.send(message, page);
-      } else if (isDemo) {
-        setPending({ message, page });
-        setConsentError(false);
-      } else {
-        chat.report(new AssistantRequestError("consent_required"));
-      }
-    } catch (error) {
-      chat.report(error);
-    }
-    checkingRef.current = false;
-    setChecking(false);
+    await chat.send(message, attachedPage, authorize);
     if (
       document.activeElement === trigger ||
       (document.activeElement === document.body && !trigger?.isConnected)
@@ -101,7 +97,7 @@ const useFirstUse = (
     try {
       await setMeritAiConsent(queries, workspaceSlug, true);
       setPending(null);
-      await chat.send(pending.message, pending.page);
+      pending.finish(true);
     } catch {
       setConsentError(true);
     }
@@ -109,7 +105,14 @@ const useFirstUse = (
     setChecking(false);
   };
 
-  return { box, pending, setPending, checking, consentError, ask, accept };
+  const cancel = () => {
+    if (!checkingRef.current) {
+      pending?.finish(false);
+      setPending(null);
+    }
+  };
+
+  return { box, pending, cancel, checking, consentError, ask, accept };
 };
 
 /** Refresh ordinary workspace screens when a committed assistant action becomes visible,
@@ -156,7 +159,7 @@ export const MeritAi = ({
   const chat = useMeritAiChat(client, panel.isOpen);
   useRefreshGrantWork(workspaceSlug, chat.snapshot);
   useShortcut("j", panel.toggle);
-  const { box, pending, setPending, checking, consentError, ask, accept } = useFirstUse(
+  const { box, pending, cancel, checking, consentError, ask, accept } = useFirstUse(
     workspaceSlug,
     isDemo,
     chat,
@@ -196,8 +199,8 @@ export const MeritAi = ({
       <MeritAiConsentDialog
         open={pending !== null}
         onOpenChange={(open) => {
-          if (!open && !checking) {
-            setPending(null);
+          if (!open) {
+            cancel();
           }
         }}
         onAccept={() => void accept()}
