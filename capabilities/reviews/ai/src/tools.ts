@@ -29,7 +29,6 @@ const defineReviewerTool = <
   Public extends { status: "ok" },
   Internal extends Public,
 >(
-  actor: Actor,
   name: Name,
   contract: {
     inputSchema: z.ZodType<Input>;
@@ -40,9 +39,9 @@ const defineReviewerTool = <
   assistantSchema: z.ZodType<Internal>,
   operation: (input: Input) => Promise<NoInfer<Internal> | z.output<typeof reviewerErrorSchema>>,
 ) => ({
-  ...defineActorTool(actor, name, contract, operation),
+  ...defineActorTool(name, contract, operation),
   forAssistant: () =>
-    defineActorTool(actor, name, { ...contract, outputSchema: assistantSchema }, operation),
+    defineActorTool(name, { ...contract, outputSchema: assistantSchema }, operation),
 });
 
 const reviewPageSchema = reviewerListSchema.extend({
@@ -52,7 +51,6 @@ const reviewPageSchema = reviewerListSchema.extend({
 const reviewerReads = (actor: Actor, reviewer: Pick<ReviewerService, "listPage" | "read">) =>
   [
     defineReviewerTool(
-      actor,
       "list_my_reviews",
       {
         errorSchema: reviewerErrorSchema,
@@ -70,7 +68,6 @@ const reviewerReads = (actor: Actor, reviewer: Pick<ReviewerService, "listPage" 
       },
     ),
     defineReviewerTool(
-      actor,
       "get_reviewer_assignment",
       {
         errorSchema: reviewerErrorSchema,
@@ -93,7 +90,6 @@ const reviewerWrites = (
 ) =>
   [
     defineReviewerTool(
-      actor,
       "respond_to_review",
       {
         errorSchema: reviewerErrorSchema,
@@ -111,7 +107,6 @@ const reviewerWrites = (
       },
     ),
     defineActorTool(
-      actor,
       "save_reviewer_draft",
       {
         errorSchema: reviewerErrorSchema,
@@ -128,7 +123,6 @@ const reviewerWrites = (
       },
     ),
     defineActorTool(
-      actor,
       "submit_reviewer_assessment",
       {
         errorSchema: reviewerErrorSchema,

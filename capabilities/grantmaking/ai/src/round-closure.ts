@@ -16,7 +16,6 @@ const saved = z.object({ status: z.literal("ok") });
 
 export const createRoundClosureTools = (actor: Actor, operations: GrantmakingOperations) => [
   defineActorTool(
-    actor,
     "get_funding_round_closure",
     {
       description:
@@ -29,7 +28,6 @@ export const createRoundClosureTools = (actor: Actor, operations: GrantmakingOpe
       operations.readRoundClosure(actor, { workspaceSlug, publicId: roundId }),
   ),
   defineActorTool(
-    actor,
     "end_funding_round",
     {
       description:
@@ -42,7 +40,6 @@ export const createRoundClosureTools = (actor: Actor, operations: GrantmakingOpe
       operations.endRound(actor, { workspaceSlug, publicId: roundId, expectedToken }),
   ),
   defineActorTool(
-    actor,
     "confirm_decision_conditions",
     {
       description:

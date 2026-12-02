@@ -24,7 +24,6 @@ export const createManagerReviewTools = (
     inputSchema: z.ZodType<Input>,
   ) => {
     return defineActorTool(
-      actor,
       name,
       {
         errorSchema: writeErrorSchema,

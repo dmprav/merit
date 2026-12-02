@@ -13,7 +13,6 @@ const decisionFields = recordDecisionRequestSchema.shape.decision.shape;
 
 export const createDecisionTools = (actor: Actor, decisions: DecisionsService) => [
   defineActorTool(
-    actor,
     "record_committee_decision",
     {
       errorSchema: z.union([budgetFailureSchema, writeErrorSchema]),

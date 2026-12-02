@@ -27,7 +27,6 @@ const reviewersInput = applicationReviewersPageInput
 
 const createManagerReviewerReads = (actor: Actor, reviewer: ManagerAssignmentOperations) => [
   defineActorTool(
-    actor,
     "list_reviewer_history",
     {
       errorSchema: reviewerErrorSchema,
@@ -47,7 +46,6 @@ const createManagerReviewerReads = (actor: Actor, reviewer: ManagerAssignmentOpe
     },
   ),
   defineActorTool(
-    actor,
     "list_application_reviewers",
     {
       errorSchema: reviewerErrorSchema,
@@ -73,7 +71,6 @@ const createManagerReviewerReads = (actor: Actor, reviewer: ManagerAssignmentOpe
 
 const createManagerAssignments = (actor: Actor, reviewer: ManagerAssignmentOperations) => [
   defineActorTool(
-    actor,
     "invite_reviewer",
     {
       errorSchema: reviewerErrorSchema,
@@ -90,7 +87,6 @@ const createManagerAssignments = (actor: Actor, reviewer: ManagerAssignmentOpera
     },
   ),
   defineActorTool(
-    actor,
     "manage_reviewer_assignment",
     {
       errorSchema: reviewerErrorSchema,

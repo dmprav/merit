@@ -1,55 +1,71 @@
 import { z } from "zod";
 
-import type { defineActorTool } from "@merit/ai";
-import { workspaceCatalog, type WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
+import { workspaceCatalog } from "@merit/grantmaking-ai/workspace";
 import { createDemoTools } from "@merit/organizations-ai/demo";
 import { createAiReviewRunTools } from "@merit/reviews-ai/manager";
 
 import type { McpActor } from "../contracts";
 import type { McpOperations } from "./operations";
-import { publication } from "./publication";
 
-export type McpToolName =
-  | WorkspaceToolName
-  | ReturnType<typeof createAiReviewRunTools>[number]["name"]
-  | "start_demo";
+type PublishedTool =
+  | ReturnType<typeof workspaceCatalog>[number]
+  | ReturnType<typeof createAiReviewRunTools>[number]
+  | ReturnType<typeof createDemoTools>[number];
 
-type WorkspaceListing = Extract<
-  ReturnType<typeof workspaceCatalog>[number],
-  { name: "list_workspaces" }
->;
+export type McpToolName = PublishedTool["name"];
+
+type WorkspaceListing = Extract<PublishedTool, { name: "list_workspaces" }>;
 
 const withClientScopes = (tool: WorkspaceListing, scopes: readonly string[]) => {
   const successSchema = tool.successSchema.extend({
     grantedScopes: z.array(z.string()).optional(),
   });
 
-  const execute = async (input: unknown) => {
-    const result = await tool.execute(input);
-    return result.status === "ok" ? { ...result, grantedScopes: [...scopes] } : result;
-  };
-
   return {
     ...tool,
     successSchema,
-    outputSchema: z.union([
-      successSchema,
-      tool.outputSchema.refine((result) => result.status !== "ok"),
-    ]),
-    execute,
+    executeParsed: async (...args: Parameters<typeof tool.executeParsed>) => {
+      const result = await tool.executeParsed(...args);
+      return result.status === "ok" ? { ...result, grantedScopes: [...scopes] } : result;
+    },
   };
 };
+
+type ToolInputs = { [Tool in PublishedTool as Tool["name"]]: z.output<Tool["inputSchema"]> };
+
+// Keep the SDK callback paired with its own schema as heterogeneous tools are registered.
+export type McpTool<Name extends McpToolName> = {
+  [K in Name]: {
+    name: K;
+    description: string;
+    inputSchema: z.ZodType<ToolInputs[K]>;
+    successSchema: z.ZodType<{ status: "ok" }>;
+    executeParsed: (
+      input: ToolInputs[K],
+      attributes: { "mcp.client.id": string },
+    ) => Promise<{ status: string }>;
+  };
+}[Name];
+
+const forMcp = <Name extends McpToolName>({
+  name,
+  description,
+  inputSchema,
+  successSchema,
+  executeParsed,
+}: McpTool<Name>): McpTool<Name> => ({
+  name,
+  description,
+  inputSchema,
+  successSchema,
+  executeParsed,
+});
 
 export const createMcpCatalog = (actor: McpActor, ops: McpOperations) =>
   [
     ...workspaceCatalog(actor, ops),
     ...createAiReviewRunTools(actor, ops.reviews),
     ...createDemoTools(actor, ops.demo, ops.organizations.workspaceHomeUrl),
-  ].map((definition) => {
-    const { scope, annotations } = publication[definition.name];
-    const tool: ReturnType<typeof defineActorTool> =
-      definition.name === "list_workspaces"
-        ? withClientScopes(definition, actor.scopes)
-        : definition;
-    return { ...tool, scope, metadata: { annotations } };
-  });
+  ].map((tool) =>
+    forMcp(tool.name === "list_workspaces" ? withClientScopes(tool, actor.scopes) : tool),
+  );

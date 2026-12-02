@@ -17,7 +17,6 @@ const resultSchema = z.object({ status: z.literal("ok"), contact: contactSchema 
 
 export const createContactTools = (actor: Actor, contacts: ContactOperations) => [
   defineActorTool(
-    actor,
     "list_contacts",
     {
       errorSchema: contactReadErrorSchema,
@@ -36,7 +35,6 @@ export const createContactTools = (actor: Actor, contacts: ContactOperations) =>
     },
   ),
   defineActorTool(
-    actor,
     "get_contact",
     {
       errorSchema: contactReadErrorSchema,
@@ -58,7 +56,6 @@ const createContactWrites = (actor: Actor, contacts: ContactOperations) => {
   ) => {
     const { action, ...fieldsSchema } = command.shape;
     return defineActorTool(
-      actor,
       name,
       {
         description,

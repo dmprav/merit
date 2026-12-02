@@ -40,7 +40,6 @@ export type AiReviewRunOperations = Pick<ReviewService, "getAiReviewRun" | "canc
 
 export const createAiReviewRunTools = (actor: Actor, reviews: AiReviewRunOperations) => [
   defineActorTool(
-    actor,
     "get_ai_review_run",
     {
       inputSchema: lookup,
@@ -53,7 +52,6 @@ export const createAiReviewRunTools = (actor: Actor, reviews: AiReviewRunOperati
       reviews.getAiReviewRun(actor, { ...request, publicId: applicationId }),
   ),
   defineActorTool(
-    actor,
     "cancel_ai_review_run",
     {
       inputSchema: lookup,
@@ -72,7 +70,6 @@ export const createAiReviewTools = (
   reviews: Pick<ReviewService, "startAiReviewRun" | "readAiReviews">,
 ) => [
   defineActorTool(
-    actor,
     "run_ai_review",
     {
       inputSchema: runInput,
@@ -85,7 +82,6 @@ export const createAiReviewTools = (
       reviews.startAiReviewRun(actor, { ...request, publicId: applicationId }),
   ),
   defineActorTool(
-    actor,
     "read_ai_reviews",
     {
       errorSchema: notFound,
