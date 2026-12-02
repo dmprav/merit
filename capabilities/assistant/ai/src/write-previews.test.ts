@@ -25,7 +25,7 @@ const reviewerDraft = { ...reasoning, note: "" };
 const assessmentContent = { ...reasoning, applicationVersion: 8, criteriaVersion: 9, date: null };
 const amount = { currency: "EUR", minorUnits: "4000" };
 
-const setup = () => {
+const setup = (withoutDraft = false) => {
   const ops = testAssistantOperations();
   const readWorkspace = vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue({
     id: "alder-id",
@@ -79,7 +79,7 @@ const setup = () => {
   });
   vi.mocked(ops.grantmaking.readWorkingRevision, partial).mockResolvedValue({
     status: "ok",
-    value: { draft: { ...draft, kind: "revision" }, fingerprint },
+    value: { draft: withoutDraft ? null : { ...draft, kind: "revision" }, fingerprint },
   });
   vi.mocked(ops.grantmaking.readReviewRequest).mockResolvedValue({
     status: "ok",
@@ -295,5 +295,14 @@ it.each(Object.entries(writes))(
         expect(stale.preview).toBeUndefined();
       }
     }
+  },
+);
+
+it.each(["publish_application_revision", "discard_application_revision"])(
+  "refuses to preview %s when the application has no working revision",
+  async (name) => {
+    const { result, preview } = await setup(true).preview(name, intakeInput);
+    expect(result.status).toBe("conflict");
+    expect(preview).toBeUndefined();
   },
 );
