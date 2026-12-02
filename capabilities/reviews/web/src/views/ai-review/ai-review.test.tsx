@@ -111,6 +111,7 @@ describe("AI review section", () => {
     await act(async () => {
       await requestConsent.mock.calls[0]?.[0]();
     });
+    expect(await screen.findByText("AI review saved")).toBeVisible();
     await user.click(await screen.findByRole("button", { name: /Merit AI/ }));
     expect(section().getByText("€24,000 proposed")).toBeVisible();
   });
