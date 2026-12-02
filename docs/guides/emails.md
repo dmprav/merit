@@ -14,7 +14,7 @@ Mailpit, or sending credentials. Preview links are examples and cannot be accept
 
 ## Change an invitation
 
-Edit the [invitation catalog](../../interfaces/emails/src/features/organizations/messages.en.ts)
+Edit the [organization invitation catalog](../../interfaces/emails/src/features/organizations/messages.en.ts)
 for the subject and wording, and the
 [invitation template](../../interfaces/emails/src/features/organizations/invitation.tsx)
 for responsibilities and expiry presentation. Edit the
@@ -46,6 +46,15 @@ Subject and body use the same instance; concurrent renders keep their catalogs
 and formatting settings independent. Use `useLocaleSettings` from this entry
 inside templates. The preview provider creates an instance using the same catalog
 and defaults.
+
+## Change a reviewer invitation or submission notice
+
+Edit the [reviewer message catalog](../../interfaces/emails/src/features/reviews/messages.en.ts)
+for wording and the [reviewer email template](../../interfaces/emails/src/features/reviews/reviewer-email.tsx)
+for layout. Both message kinds render in English with the default locale. The preview
+sidebar shows organization invitations. Use the
+[reviewer renderer tests](../../interfaces/emails/src/features/reviews/reviewer-email.test.tsx)
+to check each kind of reviewer message and inspect a delivered example in Mailpit.
 
 ## Ownership and delivery
 
@@ -104,7 +113,7 @@ credentials do not prevent unrelated requests from running.
 ```sh
 vp run @merit/emails#test
 vp run @merit/app#build
-vp check
+vp run check:code
 ```
 
 Renderer tests cover fixtures, independent responsibilities, escaping, links,
@@ -112,8 +121,8 @@ catalog use, regional formatting, and plain-text content. The application build 
 For actual delivery and acceptance, follow the
 [local invitation workflow](organizations.md#try-the-complete-flow-locally) and
 inspect HTML and text in [Mailpit](http://127.0.0.1:8025).
-With PostgreSQL and Mailpit running, `vp run @merit/app#test:workspace` exercises
-the renderer in Node.js through invitation delivery and acceptance.
+Start the local services with `vp run services:start`, then run
+`vp run @merit/app#test:workspace` to exercise invitation delivery and acceptance.
 
 The preview is a browser rendering, not an inbox compatibility test. Before
 publishing substantial design changes, inspect a delivered message in the email

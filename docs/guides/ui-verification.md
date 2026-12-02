@@ -51,29 +51,30 @@ help preserves unfinished work.
 
 Choose checks for the behavior you changed:
 
-| Change                                                  | Check                                               |
-| ------------------------------------------------------- | --------------------------------------------------- |
-| Shared controls                                         | `vp run @merit/ui#test`                             |
-| Grantmaking components and controllers                  | `vp run @merit/grantmaking-web#test --project ui`   |
-| Rounds components and controllers                       | `vp run @merit/rounds-web#test`                     |
-| Applications components and controllers                 | `vp run @merit/applications-web#test`               |
-| Reviews components and controllers                      | `vp run @merit/reviews-web#test`                    |
-| Recommendations components and controllers              | `vp run @merit/recommendations-web#test`            |
-| Committee decision components and controllers           | `vp run @merit/decisions-web#test`                  |
-| Contact components and controllers                      | `vp run @merit/contacts-web#test --project ui`      |
-| Team components and controllers                         | `vp run @merit/organizations-web#test --project ui` |
-| Product routes and connected feature composition        | `vp run @merit/product#test --project ui`           |
-| Organization administration behavior                    | `vp run @merit/admin#test`                          |
-| Shared table behavior                                   | `vp run @merit/tables#test`                         |
-| Shared form behavior                                    | `vp run @merit/forms#test`                          |
-| Story rendering, interaction, accessibility             | `vp run test:stories`                               |
-| Story tests while editing                               | `vp run test:stories:watch`                         |
-| Storybook layout, docs, and interactions                | `vp run test:browser:stories`                       |
-| Storybook visual regression                             | `vp run test:browser:stories:container`             |
-| Application navigation and browser behavior             | `vp run test:browser:app`                           |
-| Shared browser checks, Storybook, and application flows | `vp run test:browser`                               |
-| Deterministic UI sweep, a11y, focus, and screenshots    | `vp run ui:verify`                                  |
-| Storybook configuration or packaging                    | `vp run @merit/storybook#build`                     |
+| Change                                                  | Check                                    |
+| ------------------------------------------------------- | ---------------------------------------- |
+| Shared controls                                         | `vp run @merit/ui#test`                  |
+| Grantmaking components and controllers                  | `vp run @merit/grantmaking-web#test`     |
+| Rounds components and controllers                       | `vp run @merit/rounds-web#test`          |
+| Applications components and controllers                 | `vp run @merit/applications-web#test`    |
+| Reviews components and controllers                      | `vp run @merit/reviews-web#test`         |
+| Recommendations components and controllers              | `vp run @merit/recommendations-web#test` |
+| Committee decision components and controllers           | `vp run @merit/decisions-web#test`       |
+| Contact components and controllers                      | `vp run @merit/contacts-web#test`        |
+| Team components and controllers                         | `vp run @merit/organizations-web#test`   |
+| Product routes and connected feature composition        | `vp run @merit/product#test`             |
+| Organization administration behavior                    | `vp run @merit/admin#test`               |
+| Public landing page preview data                        | `vp run @merit/site#test`                |
+| Shared table behavior                                   | `vp run @merit/tables#test`              |
+| Shared form behavior                                    | `vp run @merit/forms#test`               |
+| Story rendering, interaction, accessibility             | `vp run test:stories`                    |
+| Story tests while editing                               | `vp run test:stories:watch`              |
+| Storybook layout, docs, and interactions                | `vp run test:browser:stories`            |
+| Storybook visual regression                             | `vp run test:browser:stories:container`  |
+| Application navigation and browser behavior             | `vp run test:browser:app`                |
+| Shared browser checks, Storybook, and application flows | `vp run test:browser`                    |
+| Deterministic UI sweep, a11y, focus, and screenshots    | `vp run ui:verify`                       |
+| Storybook configuration or packaging                    | `vp run @merit/storybook#build`          |
 
 `visual.spec.ts` failures in a host `vp run test:browser:stories` run are expected and are not
 signal; every other test must pass. Check visual changes with the container row, per
@@ -81,8 +82,10 @@ signal; every other test must pass. Check visual changes with the container row,
 
 Run the suite belonging to the changed code. Capability component tests and
 product integration tests cover different boundaries; the product command does
-not run capability suites. Omit `--project ui` when pure controllers, command
-builders, or data logic also changed, so the package's unit tests run too.
+not run capability suites. For a component-only change in a capability web package, product, or admin, append
+`--project ui` to select its component suites. Run the package command as shown for
+changes that also touch controllers or data logic. To verify public guides in the
+browser, follow the [site guide checks](../../interfaces/site/src/features/docs/README.md#illustrate-and-verify).
 
 Query visible behavior by role, label, and text. Story tests discover every story
 and run its rendering, `play` assertions, and accessibility checks in Chromium.
