@@ -1,6 +1,4 @@
-import { recordSchema, type AssistantReceipt } from "@merit/assistant/tools";
-
-export const fields = (value: unknown) => recordSchema.safeParse(value).data ?? {};
+import type { AssistantReceipt } from "@merit/assistant/tools";
 
 export const receipt = (status: string): AssistantReceipt => ({
   result: { status },

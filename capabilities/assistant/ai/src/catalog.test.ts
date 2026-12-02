@@ -5,7 +5,7 @@ import { workspaceCatalog } from "@merit/grantmaking-ai/workspace";
 import { aiReviewEntrySchema, reviewRevisionSchema } from "@merit/reviews/domain";
 
 import { createAssistantCatalog, type AssistantOperations } from "./catalog";
-import { describeSuccess } from "./evidence";
+import { describeSuccess, roundRecord } from "./evidence";
 import type { ToolSuccess } from "./tool-types";
 
 const actor = { userId: "manager" };
@@ -52,6 +52,12 @@ it("advertises every workspace tool with the provider's input schema and filters
   for (const tool of tools) {
     expect(tool.inputSchema.properties).not.toHaveProperty("workspaceSlug");
   }
+  expect(tools.find((tool) => tool.name === "list_my_reviews")?.description).toContain(
+    "in this workspace",
+  );
+  expect(tools.find((tool) => tool.name === "list_workspaces")?.description).toContain(
+    "this conversation",
+  );
   ops.readWorkspace.mockResolvedValue({
     ...workspace,
     role: "reviewer",
@@ -347,7 +353,7 @@ it("returns the new revision for a separate approval before archiving a changed 
   });
   const stale = await catalog.execute(original.preview);
   expect(stale.result.status).toBe("stale");
-  assert(stale.retry);
+  assert(stale.kind === "stale" && stale.retry);
   expect(stale.retry.input.expectedContactRevision).toBe(3);
   expect(ops.contacts.changeContact).not.toHaveBeenCalled();
   vi.mocked(ops.contacts.changeContact).mockResolvedValue({
@@ -435,6 +441,7 @@ it("shows the review requests and assignments that an application withdrawal wil
   });
   const execution = await catalog.execute(preview);
   expect(execution.result.status).toBe("stale");
+  assert(execution.kind === "stale");
   expect(execution.retry?.targets).toContainEqual({
     kind: "review_request",
     id: addedRequest.id,
@@ -473,6 +480,7 @@ it("gives changed aggregate facts a new evidence reference while preserving the 
         { workspaceSlug, roundId: applicationId },
         { status: "ok", round, url: "https://merit.test/round" },
         workspaceSlug,
+        roundRecord,
       )
     ).citations;
 
@@ -701,9 +709,12 @@ it("generates a run identity for the approved action, keeps it for a stored retr
   expect(listed?.inputSchema.properties).toHaveProperty("applicationId");
   expect(listed?.inputSchema.properties).not.toHaveProperty("runId");
   // Previewing the same input again, as a retry does, keeps the identity.
-  expect((await catalog.preview("run_ai_review", preview.input, true)).preview?.input.runId).toBe(
-    runId,
-  );
+  expect(
+    (await catalog.preview("run_ai_review", preview.input, "refresh")).preview?.input.runId,
+  ).toBe(runId);
+  const retry = await catalog.preview("run_ai_review", preview.input, "retry");
+  expect(retry.preview?.input.runId).toBeDefined();
+  expect(retry.preview?.input.runId).not.toBe(runId);
   // A run ID the model supplies, for instance copied from an earlier action, is replaced.
   const supplied = (await catalog.preview("run_ai_review", { applicationId, runId })).preview;
   expect(supplied?.input.runId).toMatch(/^[0-9a-f-]{36}$/);
@@ -748,6 +759,7 @@ it.each([
   const executed = await catalog.execute(preview);
 
   expect(executed.result.status).toBe("stale");
+  assert(executed.kind === "stale");
   expect(executed.retry?.targets[0]?.version).toBe(
     `application version ${now.applicationVersion}, criteria version ${now.criteriaVersion}`,
   );

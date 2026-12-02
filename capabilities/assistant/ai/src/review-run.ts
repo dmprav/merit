@@ -1,0 +1,35 @@
+import type { AssistantPreview, AssistantReviewOutcome } from "@merit/assistant/tools";
+
+import { savedReviewReceipt } from "./evidence";
+import type { AssistantContext } from "./operations";
+import { receipt } from "./receipt";
+import type { ToolInput } from "./tool-types";
+
+/** Observe the exact accepted run, including when its save races with Stop. */
+export const reviewOutcome = async (
+  { actor, workspaceSlug, ops }: AssistantContext,
+  { applicationId, runId }: ToolInput<"run_ai_review">,
+  approved: AssistantPreview,
+  cancel = false,
+): Promise<AssistantReviewOutcome | undefined> => {
+  const address = { workspaceSlug, publicId: applicationId, runId };
+  const found = cancel
+    ? await ops.reviews.cancelAiReviewRun(actor, address)
+    : await ops.reviews.getAiReviewRun(actor, address);
+  if (found.status !== "ok") {
+    // Losing access leaves the durable outcome unknown. A later observation can still settle it.
+    return undefined;
+  }
+  switch (found.run.state) {
+    case "saved":
+      return { ...savedReviewReceipt(applicationId, found.run.review), kind: "completed" };
+    case "queued":
+    case "running":
+      return { ...receipt("pending"), kind: "pending" };
+    case "cancelled":
+      return { ...receipt("cancelled"), kind: "stopped" };
+    case "unconfirmed":
+    case "failed":
+      return { ...receipt(found.run.state), kind: "failed", retry: approved };
+  }
+};

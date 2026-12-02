@@ -23,7 +23,10 @@ and returns safe diagnostics when an operation fails.
 
 For a workspace tool shared with Assistant, include its capability factory in the
 [workspace catalog](../../capabilities/grantmaking/ai/src/workspace.ts) and register
-its access and preview rules in the [assistant policy](../../capabilities/assistant/ai/src/policy.ts).
+its assistant access, typed preview steps, and any description or server-bound
+argument in the [assistant policy](../../capabilities/assistant/ai/src/policy.ts).
+Describe the records and permissions used by a successful tool in its
+[typed receipt projection](../../capabilities/assistant/ai/src/evidence.ts).
 The [MCP catalog](src/app/tools.ts) also publishes tools specific to external clients.
 Assign each published tool its OAuth scope and client hints in the [publication policy](src/app/publication.ts).
 The [MCP server](src/app/server.ts) enforces the scope and formats protocol

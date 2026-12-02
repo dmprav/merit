@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-export const recordSchema = z.record(z.string(), z.unknown());
-
 export const workspaceDependencyKinds = ["membership", "grants", "reviewer", "team"] as const;
 
 export const assistantDependencySchema = z.union([
@@ -27,7 +25,7 @@ const targetSchema = z.strictObject({
 });
 export const assistantPreviewSchema = z.strictObject({
   name: z.string(),
-  input: recordSchema,
+  input: z.record(z.string(), z.unknown()),
   targets: z.array(
     z.union([
       targetSchema,

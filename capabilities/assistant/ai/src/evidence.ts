@@ -16,12 +16,10 @@ type Evidence = {
   result?: AssistantReceipt["result"];
 };
 
-type Projections = {
-  [Name in WorkspaceToolName]: (
-    input: ToolInput<Name>,
-    result: ToolSuccess<Name>,
-  ) => Evidence | Promise<Evidence>;
-};
+export type ProjectEvidence<Name extends WorkspaceToolName> = (
+  input: ToolInput<Name>,
+  result: ToolSuccess<Name>,
+) => Evidence | Promise<Evidence>;
 
 const snapshot = (value: unknown) => sha256Hex(canonicalJson(value));
 
@@ -37,7 +35,7 @@ const citation = (
   label,
 });
 
-const observationOnly = () => ({ citations: [] });
+export const observationOnly = () => ({ citations: [] });
 
 const application = (row: ToolSuccess<"list_applications">["applications"][number]) => [
   citation("application", row.applicationId, row.intakeRevision, row.title),
@@ -50,7 +48,7 @@ const round = (row: ToolSuccess<"list_funding_rounds">["rounds"][number]) =>
 const contact = (row: ToolSuccess<"get_contact">["contact"]) =>
   citation("contact", row.contactId, row.contactRevision, row.name);
 
-const contactResult: Projections["get_contact"] = (_, result) => ({
+export const contactResult = (_input: unknown, result: ToolSuccess<"get_contact">) => ({
   citations: [contact(result.contact)],
 });
 
@@ -69,7 +67,7 @@ export const savedReviewReceipt = (applicationId: string, review: Review): Assis
 const assignment = (row: ToolSuccess<"invite_reviewer">["assignment"]) =>
   citation("assignment", row.id, row.revision, row.applicationTitle);
 
-const managerAssignment = (_: unknown, result: ToolSuccess<"invite_reviewer">) => ({
+export const managerAssignment = (_: unknown, result: ToolSuccess<"invite_reviewer">) => ({
   citations: [assignment(result.assignment)],
 });
 
@@ -84,7 +82,7 @@ const dependency = (row: DisclosedAssignment): AssistantDependency => ({
 
 const publicAssignment = ({ evidenceAvailable: _disclosure, ...row }: DisclosedAssignment) => row;
 
-const reviewerPage: Projections["get_reviewer_assignment"] = (_, result) => {
+export const reviewerPage: ProjectEvidence<"get_reviewer_assignment"> = (_, result) => {
   const { assignment: row, material, criteria, draft, assessment } = result;
   const citations = [assignment(row)];
   if (material !== null) {
@@ -110,7 +108,7 @@ const reviewerPage: Projections["get_reviewer_assignment"] = (_, result) => {
   };
 };
 
-const applicationContent: Projections["get_application_content"] = (input, result) => {
+export const applicationContent: ProjectEvidence<"get_application_content"> = (input, result) => {
   const { section, applicationId, materialVersion, revision, entryId } = input;
   const id = section === "assessment" || section === "review_request" ? entryId : applicationId;
   let version: string | number | undefined = result.fingerprint;
@@ -129,7 +127,7 @@ const applicationContent: Projections["get_application_content"] = (input, resul
   };
 };
 
-const roundContent: Projections["get_funding_round_content"] = (input, result) => {
+export const roundContent: ProjectEvidence<"get_funding_round_content"> = (input, result) => {
   const { section, roundId, criteriaVersion, revision } = input;
   let version: string | number | undefined = result.fingerprint;
   if (section === "criteria") {
@@ -143,111 +141,104 @@ const roundContent: Projections["get_funding_round_content"] = (input, result) =
 const hashedCitation = async (kind: string, row: { id: string }, label: string) =>
   citation(kind, row.id, await snapshot(row), label);
 
-const evidenceProjections: Projections = {
-  archive_contact: contactResult,
-  cancel_review_request: observationOnly,
-  confirm_decision_conditions: observationOnly,
-  correct_assessment: observationOnly,
-  create_application: observationOnly,
-  create_contact: contactResult,
-  create_funding_round: observationOnly,
-  delete_application: observationOnly,
-  delete_funding_round: observationOnly,
-  discard_application_revision: observationOnly,
-  edit_application: observationOnly,
-  edit_funding_round: observationOnly,
-  end_funding_round: observationOnly,
-  get_application: (_, result) => ({ citations: application(result.application) }),
-  get_application_content: applicationContent,
-  get_contact: contactResult,
-  get_funding_round: (_, result) => ({ citations: [round(result.round)] }),
-  get_funding_round_closure: observationOnly,
-  get_funding_round_content: roundContent,
-  get_reviewer_assignment: reviewerPage,
-  invite_reviewer: managerAssignment,
-  list_application_history: (input, result) => ({
-    citations: result.entries.map((row) =>
-      citation(input.history, input.applicationId, row.revision, row.action),
+export const applicationRecord: ProjectEvidence<"get_application"> = (_, result) => ({
+  citations: application(result.application),
+});
+
+export const roundRecord: ProjectEvidence<"get_funding_round"> = (_, result) => ({
+  citations: [round(result.round)],
+});
+
+export const applicationHistory: ProjectEvidence<"list_application_history"> = (input, result) => ({
+  citations: result.entries.map((row) =>
+    citation(input.history, input.applicationId, row.revision, row.action),
+  ),
+});
+
+export const assignments: ProjectEvidence<"list_application_reviewers"> = (_, result) => ({
+  citations: result.assignments.map(assignment),
+});
+
+export const reviews: ProjectEvidence<"list_application_reviews"> = (_, result) => ({
+  citations: result.reviews.map((row) =>
+    citation(row.kind, row.id, row.assessmentVersion ?? row.reviewRevision, row.reviewer),
+  ),
+});
+
+export const applications: ProjectEvidence<"list_applications"> = (_, result) => ({
+  citations: result.applications.flatMap(application),
+});
+
+export const contactApplications: ProjectEvidence<"list_contact_applications"> = (_, result) => ({
+  citations: result.applications.flatMap(application),
+});
+
+export const contacts: ProjectEvidence<"list_contacts"> = (_, result) => ({
+  citations: result.contacts.map(contact),
+});
+
+export const roundHistory: ProjectEvidence<"list_funding_round_history"> = (input, result) => ({
+  citations: result.entries.map((row) =>
+    citation("round_preparation", input.roundId, row.revision, row.action),
+  ),
+});
+
+export const rounds: ProjectEvidence<"list_funding_rounds"> = (_, result) => ({
+  citations: result.rounds.map(round),
+});
+
+export const ownAssignments: ProjectEvidence<"list_my_reviews"> = (_, result) => ({
+  citations: result.assignments.map(assignment),
+  dependencies: result.assignments.map(dependency),
+  result: { ...result, assignments: result.assignments.map(publicAssignment) },
+});
+
+export const reviewerHistory: ProjectEvidence<"list_reviewer_history"> = async (input, result) => ({
+  citations: await Promise.all(
+    result.entries.map(async (row) =>
+      citation("reviewer_event", input.assignmentId, await snapshot(row), row.action),
     ),
-  }),
-  list_application_reviewers: (_, result) => ({ citations: result.assignments.map(assignment) }),
-  list_application_reviews: (_, result) => ({
-    citations: result.reviews.map((row) =>
-      citation(row.kind, row.id, row.assessmentVersion ?? row.reviewRevision, row.reviewer),
+  ),
+});
+
+export const members: ProjectEvidence<"list_team_members"> = (_, result) => ({
+  citations: result.members.map((row) =>
+    citation("member", row.membershipId, row.version, row.name ?? row.membershipId),
+  ),
+});
+
+export const activity: ProjectEvidence<"list_workspace_activity"> = (_, result) => ({
+  citations: result.entries.map((row) => citation("activity", row.id, row.recordedAt, row.action)),
+});
+
+export const workspaces: ProjectEvidence<"list_workspaces"> = async (_, result) => ({
+  citations: await Promise.all(
+    result.workspaces.map((row) => hashedCitation("workspace", row, row.name)),
+  ),
+});
+
+export const aiReviews: ProjectEvidence<"read_ai_reviews"> = (_, result) => ({
+  citations: result.aiReviews.map(aiReview),
+});
+
+export const reviewerResponse: ProjectEvidence<"respond_to_review"> = (_, result) => ({
+  citations: [assignment(result.assignment)],
+  dependencies: [dependency(result.assignment)],
+  result: { ...result, assignment: publicAssignment(result.assignment) },
+});
+
+export const acceptedRun: ProjectEvidence<"run_ai_review"> = (_, { run }) => ({
+  citations: run.state === "saved" ? [aiReview(run.review)] : [],
+});
+
+export const searchMatches: ProjectEvidence<"search_workspace"> = async (_, result) => ({
+  citations: await Promise.all([
+    ...result.rounds.results.map((row) => hashedCitation("round_search", row, row.title)),
+    ...result.applications.results.map((row) =>
+      hashedCitation("application_search", row, row.title),
     ),
-  }),
-  list_applications: (_, result) => ({ citations: result.applications.flatMap(application) }),
-  list_contact_applications: (_, result) => ({
-    citations: result.applications.flatMap(application),
-  }),
-  list_contacts: (_, result) => ({ citations: result.contacts.map(contact) }),
-  list_funding_round_history: (input, result) => ({
-    citations: result.entries.map((row) =>
-      citation("round_preparation", input.roundId, row.revision, row.action),
-    ),
-  }),
-  list_funding_rounds: (_, result) => ({ citations: result.rounds.map(round) }),
-  list_my_reviews: (_, result) => ({
-    citations: result.assignments.map(assignment),
-    dependencies: result.assignments.map(dependency),
-    result: { ...result, assignments: result.assignments.map(publicAssignment) },
-  }),
-  list_reviewer_history: async (input, result) => ({
-    citations: await Promise.all(
-      result.entries.map(async (row) =>
-        citation("reviewer_event", input.assignmentId, await snapshot(row), row.action),
-      ),
-    ),
-  }),
-  list_team_members: (_, result) => ({
-    citations: result.members.map((row) =>
-      citation("member", row.membershipId, row.version, row.name ?? row.membershipId),
-    ),
-  }),
-  list_workspace_activity: (_, result) => ({
-    citations: result.entries.map((row) =>
-      citation("activity", row.id, row.recordedAt, row.action),
-    ),
-  }),
-  list_workspaces: async (_, result) => ({
-    citations: await Promise.all(
-      result.workspaces.map((row) => hashedCitation("workspace", row, row.name)),
-    ),
-  }),
-  manage_reviewer_assignment: managerAssignment,
-  mark_application_ready: observationOnly,
-  publish_application_revision: observationOnly,
-  read_ai_reviews: (_, result) => ({ citations: result.aiReviews.map(aiReview) }),
-  record_assessment: observationOnly,
-  record_committee_decision: observationOnly,
-  reinstate_application: observationOnly,
-  request_review: observationOnly,
-  respond_to_review: (_, result) => ({
-    citations: [assignment(result.assignment)],
-    dependencies: [dependency(result.assignment)],
-    result: { ...result, assignment: publicAssignment(result.assignment) },
-  }),
-  restore_contact: contactResult,
-  run_ai_review: (_, { run }) => ({
-    citations: run.state === "saved" ? [aiReview(run.review)] : [],
-  }),
-  save_application_revision: observationOnly,
-  save_recommendation: observationOnly,
-  save_reviewer_draft: observationOnly,
-  search_workspace: async (_, result) => ({
-    citations: await Promise.all([
-      ...result.rounds.results.map((row) => hashedCitation("round_search", row, row.title)),
-      ...result.applications.results.map((row) =>
-        hashedCitation("application_search", row, row.title),
-      ),
-    ]),
-  }),
-  select_application_contact: observationOnly,
-  start_application_revision: observationOnly,
-  submit_reviewer_assessment: observationOnly,
-  update_contact: contactResult,
-  withdraw_application: observationOnly,
-};
+  ]),
+});
 
 type Address = {
   assignmentId?: string;
@@ -263,13 +254,10 @@ export const describeSuccess = async <Name extends WorkspaceToolName>(
   input: ToolInput<Name>,
   success: ToolSuccess<Name>,
   workspaceSlug: string,
+  project: ProjectEvidence<Name>,
   sourceInput: Record<string, unknown> = input,
 ): Promise<AssistantReceipt> => {
-  const {
-    citations,
-    dependencies = [],
-    result = success,
-  } = await evidenceProjections[name](input, success);
+  const { citations, dependencies = [], result = success } = await project(input, success);
   const address: Address = { ...input, workspaceSlug };
   const recordId =
     address.assignmentId ??
