@@ -1,8 +1,23 @@
 import { spawnSync } from "node:child_process";
 
-import { expect, it, vi } from "vite-plus/test";
+import { serve as listen } from "srvx/node";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 const database = "postgres://db.example/merit";
+
+const checkTransportFailure = async (options: Parameters<typeof listen>[0]) => {
+  using diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+  const server = listen({ ...options, hostname: "127.0.0.1", port: 0 });
+  onTestFinished(() => server.close(true));
+  await server.ready();
+  const response = await fetch(new URL("/test-request", server.url));
+  expect(response.status).toBe(500);
+  expect(await response.text()).toBe("Internal Server Error");
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(diagnostic.mock.calls).toEqual([
+    ["[merit:error]", '{"surface":"server","operation":"server.transport","errorType":"Error"}'],
+  ]);
+};
 
 it("starts the Node listener with the release request body ceiling", async () => {
   let finishDrain = () => {};
@@ -15,7 +30,10 @@ it("starts the Node listener with the release request body ceiling", async () =>
   );
   const closeApplication = vi.fn(async () => {});
   const shutdownTelemetry = vi.fn(async () => {});
-  const serve = vi.fn(() => ({ close: stopListener }));
+  const serve = vi.fn((_options: Parameters<typeof listen>[0]) => ({
+    close: stopListener,
+    ready: async () => {},
+  }));
   const verifyDatabase = vi.fn(async () => {});
   vi.doMock("srvx/node", () => ({ serve }));
   vi.doMock("@merit/telemetry/server", () => ({ shutdownServerTelemetry: shutdownTelemetry }));
@@ -23,7 +41,12 @@ it("starts the Node listener with the release request body ceiling", async () =>
     default: {
       verifyDatabase,
       close: closeApplication,
-      fetch: () => new Response("", { headers: { "Content-Type": "text/html" } }),
+      fetch: (request: Request) => {
+        if (new URL(request.url).pathname === "/test-request") {
+          throw new Error("private-request-details");
+        }
+        return new Response("", { headers: { "Content-Type": "text/html" } });
+      },
     },
   }));
   const signals = vi.spyOn(process, "once");
@@ -35,6 +58,7 @@ it("starts the Node listener with the release request body ceiling", async () =>
     expect(serve).toHaveBeenCalledWith(
       expect.objectContaining({ maxRequestBodySize: 26 * 1024 * 1024 }),
     );
+    await checkTransportFailure(serve.mock.calls[0]![0]);
     const registered = signals.mock.calls.filter(
       ([name]) => name === "SIGINT" || name === "SIGTERM",
     );
@@ -81,3 +105,23 @@ it.each([
     expect(run.stderr).toContain(missing);
   },
 );
+
+it.each([
+  { APP_ORIGIN: "https://merit.example/private-startup-marker", DATABASE_URL: database },
+  {
+    APP_ORIGIN: "https://merit.example",
+    DATABASE_URL: "postgres://private-startup-marker@127.0.0.1:1/merit",
+  },
+])("reports standalone startup failures once and exits", (settings) => {
+  const run = spawnSync(process.execPath, ["--import", "tsx", "scripts/serve.ts"], {
+    cwd: new URL("..", import.meta.url),
+    env: { ...process.env, MERIT_LOCAL_PREVIEW: "", ...settings },
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  expect(run.status).toBe(1);
+  expect(run.stderr.trim()).toBe(
+    '[merit:error] {"surface":"server","operation":"server.startup","errorType":"Error"}',
+  );
+  expect(run.stdout).not.toContain("private-startup-marker");
+});

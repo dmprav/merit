@@ -1,4 +1,5 @@
 import { createMCPClient } from "@tanstack/ai-mcp";
+import { serve } from "srvx/node";
 import { afterEach, expect, vi } from "vite-plus/test";
 
 import { verifyClerkOAuth } from "@merit/auth/clerk-oauth";
@@ -29,6 +30,7 @@ const dependencies = (db: Database) => ({
 
 it("assembles real MCP services with each bearer's workspace and scopes despite browser cookies", async ({
   db,
+  onTestFinished,
 }) => {
   vi.mocked(verifyClerkOAuth).mockImplementation(async (request) => ({
     clerkUserId: request.headers.get("Authorization")!.slice("Bearer ".length),
@@ -36,20 +38,25 @@ it("assembles real MCP services with each bearer's workspace and scopes despite 
     scopes: ["workspace:read"],
   }));
 
+  const server = serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    silent: true,
+    fetch: (request) => handleMcp(request, { ...config, resource: request.url }, dependencies(db)),
+  });
+  onTestFinished(() => server.close(true));
+  await server.ready();
+  const resource = new URL(endpoint.pathname, server.url);
+
   const discover = async (subject: string) => {
     const client = await createMCPClient({
       name: "assembly-test",
       transport: {
         type: "http",
-        url: endpoint.href,
+        url: resource.href,
         headers: {
           Authorization: `Bearer ${subject}`,
           Cookie: "__session=another-account; merit-demo-session=guest",
-        },
-        fetch: (url, init) => {
-          const request = new Request(url, init);
-          request.headers.set("Host", endpoint.host);
-          return handleMcp(request, config, dependencies(db));
         },
       },
     });
@@ -62,7 +69,7 @@ it("assembles real MCP services with each bearer's workspace and scopes despite 
 
   expect(await discover("seed_alder")).toMatchObject({
     status: "ok",
-    workspaces: [{ slug: "alder", url: "https://merit.example/app/alder/rounds" }],
+    workspaces: [{ slug: "alder", url: `${resource.origin}/app/alder/rounds` }],
     grantedScopes: ["workspace:read"],
   });
   expect(await discover("seed_birch")).toMatchObject({

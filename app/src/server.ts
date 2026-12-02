@@ -149,12 +149,18 @@ const server = createServerEntry({
           await requestDatabase.close();
         }
       } catch (error) {
+        if (error instanceof Response) {
+          return error;
+        }
         reportError(error, {
           surface: "server",
           operation: "server.fetch",
           tags: { route: url.pathname, method: accepted.method },
         });
-        throw error;
+        return new Response("Internal Server Error", {
+          status: 500,
+          headers: { "Cache-Control": "no-store" },
+        });
       }
     });
     return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
