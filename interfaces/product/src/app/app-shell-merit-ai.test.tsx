@@ -10,9 +10,12 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vite-plus/test";
 
+import type { Conversation } from "@merit/assistant/conversation";
 import { createQueryClient } from "@merit/query";
 
 import {
+  answeredConversation,
+  applicationCitation,
   assistantAnswer,
   assistantFixture,
   assistantQuestion,
@@ -388,7 +391,12 @@ describe("live conversation", () => {
     });
     expect(change).not.toHaveBeenCalled();
     await user.click(within(consent).getByRole("button", { name: "Enable Merit AI" }));
-    await waitFor(() => expect(change).toHaveBeenCalledOnce());
+    expect(await screen.findByText("What changed?")).toBeVisible();
+    expect(change).toHaveBeenNthCalledWith(1, expect.any(String), {
+      action: "start",
+      message: "What changed?",
+      page: exampleHome,
+    });
     await user.type(await messageBox(), "What changed next?{Enter}");
     await waitFor(() => expect(change).toHaveBeenCalledTimes(2));
     expect(
@@ -478,13 +486,96 @@ describe("live conversation", () => {
     },
   );
 
-  it("opens a saved chat after starting fresh", async () => {
-    const { user } = await show({ open: true, client: assistantFixture(offeredConversation()) });
-    await screen.findByText(assistantAnswer);
+  it("returns to the selected saved chat when reopening after an evidence error", async () => {
+    const newest = answeredConversation();
+    const older: Conversation = {
+      ...newest,
+      id: "older-chat",
+      messages: [
+        { role: "user", text: "Older question" },
+        { role: "assistant", text: "Older answer", citations: [applicationCitation] },
+      ],
+    };
+    const saved = [newest, older];
+    const client = assistantFixture();
+    client.list = async () =>
+      saved.map((chat, index) => ({
+        id: chat.id,
+        revision: chat.revision,
+        status: chat.status,
+        title: chat.messages[0]?.text ?? null,
+        updatedAt: new Date(Date.now() - index * 1000).toISOString(),
+      }));
+    client.open = async (id) => {
+      const match = saved.find((chat) => chat.id === id);
+      if (!match) {
+        throw new Error("Unknown conversation");
+      }
+      return match;
+    };
+    vi.spyOn(client, "evidence").mockRejectedValueOnce(new Error("Disconnected"));
+    const { user } = await show({ open: true, client });
+    expect(await screen.findByText(assistantAnswer)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "New chat" }));
     expect(screen.queryByText(assistantAnswer)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Recent chats" }));
-    await user.click(await screen.findByRole("button", { name: assistantQuestion }));
-    expect(await screen.findByText(assistantAnswer)).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Older question" }));
+    expect(await screen.findByText("Older answer")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "E1 · Workshop Saturdays" }));
+    await user.click(await screen.findByRole("button", { name: "Reopen chat" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Reopen chat" })).toBeNull());
+    expect(screen.getByText("Older answer")).toBeVisible();
+  });
+
+  it("shows a committed send and clears its draft after the panel reopens during submission", async () => {
+    const client = assistantFixture(answeredConversation());
+    let finish!: () => void;
+    const pending = new Promise<void>((done) => {
+      finish = done;
+    });
+    const send = client.change.bind(client);
+    const change = vi.spyOn(client, "change").mockImplementation(async (id, command) => {
+      await pending;
+      return send(id, command);
+    });
+    const { user } = await show({ open: true, client });
+    await screen.findByText(assistantAnswer);
+    await user.type(await messageBox(), "Pending question{Enter}");
+    await waitFor(() => expect(change).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "Close Merit AI" }));
+    await user.click(screen.getByRole("button", { name: "Ask Merit AI" }));
+    await act(async () => finish());
+    expect(await screen.findByText("Pending question", { selector: "p" })).toBeVisible();
+    expect(await messageBox()).toHaveValue("");
+  });
+
+  it("keeps a newer running turn when an earlier Stop response arrives", async () => {
+    const running: Conversation = { ...answeredConversation(), status: "running" };
+    const client = assistantFixture(running);
+    let finish!: (chat: Conversation) => void;
+    const response = new Promise<Conversation>((done) => {
+      finish = done;
+    });
+    const change = vi.spyOn(client, "change").mockReturnValue(response);
+    let publish!: (chat: Conversation) => void;
+    const watch = client.watch.bind(client);
+    client.watch = (id, signal, next) => {
+      publish = next;
+      return watch(id, signal, next);
+    };
+    const { user } = await show({ open: true, client });
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(change).toHaveBeenCalledOnce());
+    await act(async () =>
+      publish({
+        ...running,
+        revision: 4,
+        messages: [...running.messages, { role: "user", text: "Restarted turn" }],
+      }),
+    );
+    expect(screen.getByText("Restarted turn")).toBeVisible();
+    await act(async () => finish({ ...running, revision: 3, status: "stopped" }));
+    expect(screen.getByText("Restarted turn")).toBeVisible();
+    expect(screen.getByText("Working…")).toBeVisible();
   });
 });

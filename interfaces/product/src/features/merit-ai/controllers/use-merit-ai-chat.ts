@@ -15,6 +15,11 @@ const useConversationState = () => {
       setAnnouncement({ id: `${next.id}-${next.revision}`, text: last.text });
     }
   }, []);
+  const updateSnapshot = useCallback((next: Conversation) => {
+    setSnapshot((previous) =>
+      previous?.id === next.id && previous.revision <= next.revision ? next : previous,
+    );
+  }, []);
   const [history, setHistory] = useState<Summary[] | null>(null);
   const [evidence, setEvidence] = useState<Evidence | null>(null);
   const [error, setError] = useState<AssistantRequestError | null>(null);
@@ -43,6 +48,7 @@ const useConversationState = () => {
   return {
     snapshot,
     setSnapshot,
+    updateSnapshot,
     announcement,
     setAnnouncement,
     announce,
@@ -62,21 +68,25 @@ type View = ReturnType<typeof useConversationState>;
 
 const useConversationRequest = ({ problem, setError }: View) => {
   const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  const generation = useRef(0);
-  const invalidate = useCallback(() => {
-    generation.current += 1;
-    lock.current = false;
+  const pending = useRef<{ kind: "read" | "write" } | null>(null);
+  const cancelRead = useCallback(() => {
+    if (pending.current?.kind === "read") {
+      pending.current = null;
+      setBusy(false);
+    }
   }, []);
   const run = useCallback(
-    async (operation: (active: () => boolean) => Promise<void>) => {
-      if (lock.current) {
+    async (
+      operation: (active: () => boolean) => Promise<void>,
+      kind: "read" | "write" = "read",
+    ) => {
+      if (pending.current) {
         return;
       }
-      lock.current = true;
-      const token = generation.current;
+      const request = { kind };
+      pending.current = request;
 
-      const active = () => token === generation.current;
+      const active = () => pending.current === request;
 
       setBusy(true);
       setError(null);
@@ -88,14 +98,14 @@ const useConversationRequest = ({ problem, setError }: View) => {
         }
       }
       if (active()) {
-        lock.current = false;
+        pending.current = null;
         setBusy(false);
       }
     },
     [problem, setError],
   );
 
-  return { busy, run, invalidate };
+  return { busy, run, cancelRead };
 };
 
 const useObserveConversation = (
@@ -104,32 +114,34 @@ const useObserveConversation = (
   {
     snapshot,
     setSnapshot,
+    updateSnapshot,
     setAnnouncement,
     announce,
     setHistory,
     setEvidence,
-    setError,
     problem,
   }: View,
-  { run, invalidate }: ReturnType<typeof useConversationRequest>,
+  { run, cancelRead }: ReturnType<typeof useConversationRequest>,
 ) => {
   const [refresh, setRefresh] = useState(0);
+  const retryId = useRef<string | null>(null);
   useEffect(() => {
     if (!isOpen) {
       return;
     }
     const reader = new AbortController();
 
-    setError(null);
-    setEvidence(null);
-    setHistory(null);
-    setSnapshot(null);
-    setAnnouncement(null);
-
     const restore = async () => {
-      const entries = await client.list(reader.signal);
-      const recent = resumeConversation(entries, Date.now());
-      const chat = recent ? await client.open(recent.id, reader.signal) : null;
+      const selectedId = retryId.current;
+      retryId.current = null;
+      setEvidence(null);
+      setHistory(null);
+      if (!selectedId) {
+        setSnapshot(null);
+      }
+      setAnnouncement(null);
+      const id = selectedId ?? resumeConversation(await client.list(reader.signal), Date.now())?.id;
+      const chat = id ? await client.open(id, reader.signal) : null;
       if (!reader.signal.aborted) {
         setSnapshot(chat);
       }
@@ -137,7 +149,7 @@ const useObserveConversation = (
 
     void run(restore);
     return () => {
-      invalidate();
+      cancelRead();
       reader.abort();
     };
   }, [
@@ -145,8 +157,7 @@ const useObserveConversation = (
     isOpen,
     refresh,
     run,
-    invalidate,
-    setError,
+    cancelRead,
     setEvidence,
     setHistory,
     setSnapshot,
@@ -163,9 +174,7 @@ const useObserveConversation = (
       .watch(runningId, reader.signal, (next) => {
         if (!reader.signal.aborted) {
           announce(next);
-          setSnapshot((previous) =>
-            previous?.id === next.id && previous.revision <= next.revision ? next : previous,
-          );
+          updateSnapshot(next);
         }
       })
       .catch((cause) => {
@@ -174,14 +183,17 @@ const useObserveConversation = (
         }
       });
     return () => reader.abort();
-  }, [client, isOpen, runningId, problem, refresh, announce, setSnapshot]);
+  }, [client, isOpen, runningId, problem, refresh, announce, updateSnapshot]);
 
-  return () => setRefresh((n) => n + 1);
+  return () => {
+    retryId.current = snapshot?.id ?? null;
+    setRefresh((n) => n + 1);
+  };
 };
 
 const turnCommands = (
   client: ConversationClient,
-  { snapshot, setSnapshot, setHistory, setEvidence, setDraft, announce }: View,
+  { snapshot, setSnapshot, updateSnapshot, setHistory, setEvidence, setDraft, announce }: View,
   run: ReturnType<typeof useConversationRequest>["run"],
 ) => {
   const change = (decision: Decision) =>
@@ -191,9 +203,9 @@ const turnCommands = (
       }
       const next = await client.change(snapshot.id, decision);
       if (active()) {
-        setSnapshot(next);
+        updateSnapshot(next);
       }
-    });
+    }, "write");
 
   return {
     change,
@@ -203,19 +215,19 @@ const turnCommands = (
           return;
         }
         const chat = snapshot ?? (await client.create());
-        if (active()) {
+        if (!snapshot && active()) {
           setSnapshot(chat);
         }
         // Closing the panel detaches its reader; the submitted turn still goes to the worker.
         const next = await client.change(chat.id, { action: "start", message, page });
         if (active()) {
           announce(next);
-          setSnapshot(next);
+          updateSnapshot(next);
           setDraft((current) => (current.trim() === message.trim() ? "" : current));
           setHistory(null);
           setEvidence(null);
         }
-      }),
+      }, "write"),
   };
 };
 
