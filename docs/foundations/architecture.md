@@ -18,10 +18,6 @@ trade-offs, and reasons to reconsider them.
 **Use domain-driven design (DDD) to keep grant-work concepts, rules, and code aligned
 as coding agents develop Merit.**
 
-In this [portfolio and learning project](strategy.md#current-purpose-and-working-context),
-a coherent model makes product and engineering decisions inspectable through the
-demo and its implementation.
-
 Start changes to business behavior from the [domain concepts](../domain/concepts.md)
 and the relevant [workflow](../workflows/README.md). Identify the facts, judgments,
 and commitments an operation changes, the conditions that must remain true, and
@@ -97,14 +93,12 @@ behavior. Verify those outcomes at the affected boundaries before replacing an
 established implementation. The [UI guide](../guides/ui.md#compose-and-style-a-feature)
 applies these principles to shared components.
 
-### Performance
+### Bound the work for the next interaction
 
 **Design loading, navigation, interaction feedback, and collection rendering around
 representative grant work and data volumes.**
 
-Application assembly owns code loading and routing; capability web packages own
-data needs and rendering work; business
-capabilities own query cost. Keep the work required for the next useful screen or
+Keep the work required for the next useful screen or
 interaction bounded, and account for growth when choosing data-loading and
 rendering contracts. Shared infrastructure should support those owners without
 duplicating their caches or lifecycle rules.
@@ -132,8 +126,7 @@ Define who approves, what they approve, and how that approval is
 established according to the action's consequences. A committee decides outside
 Merit. A program manager [records its decision](../workflows/record-decisions.md),
 and a funding outcome commits the amount against the round budget. The manager's
-recommendation remains a proposal. [Committee preparation and publication](../workflows/committee-decisions.md)
-remain future work.
+recommendation remains a proposal.
 
 The [current access behavior](#data-and-access-boundaries) describes authentication,
 delegated access, and edits that save directly today.
@@ -144,11 +137,9 @@ delegated access, and edits that save directly today.
 earlier judgments, and make failures recoverable without duplicating changes.**
 
 Operations check current authority and caller-supplied revisions before committing.
-Rejected operations roll back their
-writes. Cross-capability writes follow the shared
-[grant-work lock order](../../capabilities/organizations/business/src/server/persistence/commands/locks.ts),
-so access revocation cannot race past an authorized save. Revision checks also
-protect drafts when writes do not overlap in time.
+Rejected operations roll back their writes. Coordinate cross-capability changes
+so a save cannot race past access revocation. Revision checks also protect drafts
+when writes do not overlap in time.
 
 Audit records preserve the actor, interface, and verified MCP client when present.
 Unknown historical provenance stays unknown; attribution does not prove human
@@ -249,7 +240,8 @@ Audit, Contacts, and Access sit outside this view. The
 describes how capabilities may use them.
 
 Assembly wires lifecycle collaborators so callers can pass their transaction and
-locked resource IDs. Round deletion checks application usage,
+locked resource IDs in the shared
+[grant-work lock order](../../capabilities/organizations/business/src/server/persistence/commands/locks.ts). Round deletion checks application usage,
 and application deletion checks downstream work. Full intake history is composed
 under the same case lock. These contracts preserve atomicity without reverse package
 dependencies. The [grant-work ownership map](../../capabilities/grantmaking/business/README.md)
@@ -262,6 +254,9 @@ outcomes. Unexpected failures reach the interface boundary, which records a safe
 diagnostic and reports unavailability without exposing confidential details.
 
 ### Application structure
+
+Application assembly owns code loading and routing. Capability web packages own data
+needs and rendering work, and business capabilities own query cost.
 
 The application keeps its server, Start, and router entry points in `app/src/`.
 `shell/` owns the root document, account-session lifecycle, styles, and messages.
@@ -337,19 +332,11 @@ and one Node.js process. [Application assembly](../../app/src/server.ts)
 creates services per request and supplies identity and external-service adapters.
 Browser and MCP transports call the same business operations. A separate
 [worker process](../../app/src/worker/main.ts) runs [Temporal](../decisions/0016-temporal-background-work.md)
-workflows. After a business change commits, the web server starts the workflow for that work with
-an ID derived from the committed record; the worker also runs a reconciliation Schedule that starts
-workflows for committed work that has none. Reviewer invitation and submission emails,
-organization invitation emails, and Merit AI turns run this way today. Merit AI runs one workflow per
-conversation, woken by each request that changes it and by reconciliation of running
-conversations. Its worker runs each step on a dedicated activity queue shared with AI review
-execution. The queue runs up to four turns or reviews per worker process, including saving a
-review and observing it on the next assistant turn. Email delivery and settlement of interrupted
-review runs use the main queue. Emails retry for about fifteen minutes before the
-message is recorded as failed. Organization invitations save their hash and encrypted token together.
-Worker startup and periodic reconciliation recover a lost start under the original invitation ID.
-Acknowledging the start clears the encrypted token from Postgres. A request waits
-about five seconds, polling Postgres, for the first outcome and returns what it finds.
+workflows for committed email deliveries, assistant turns, and AI reviews.
+PostgreSQL holds the work and its outcome. Each workflow has a stable identity
+derived from the committed record so the worker can recover a missed handoff
+without duplicating its effect. For recovery settings and worker operation, see
+[deployment](../guides/deployment.md) and the [workflows package](../../foundation/workflows/README.md).
 
 ```mermaid
 flowchart LR
@@ -470,20 +457,13 @@ Audit snapshots actor names, provenance, target names, and historical context so
 history remains intelligible after renames and eligible deletion. Authorized views
 select only their permitted subjects; sharing storage does not broaden access.
 
-Reviewer messages, organization invitation emails, and Merit AI turns run as Temporal
-workflows after the business change and its audit record commit, so a sending failure
-leaves recoverable work and never fails the committed request. Postgres stays the source of
-truth: a workflow's ID is derived from the record, and each activity rereads current state
-and access before it acts. Temporal history holds identifiers, statuses, and timings, with one
-exception: the raw organization invitation token, which the payload codec encrypts and nothing
-else carries. History is ciphertext in the Temporal UI, and the namespace's retention period
-bounds how long it is kept; Postgres, not history, is the record. A failed email send is retried
-with backoff for about fifteen minutes while the message or invitation stays `pending`, then
-recorded as `failed`; the manager's resend, retry, or the assistant's own retry is the way to
-try again. A reconciliation Schedule runs hourly by default and restarts committed work that has no
-running workflow, including organization invitations that still await handoff. The
-[email guide](../guides/emails.md#ownership-and-delivery) defines the delivery integration and
-the [workflows package](../../foundation/workflows/README.md) the runtime.
+A delivery failure leaves the committed business change and its audit record intact.
+An activity rereads the current state and authority before acting. Temporal history
+retains identifiers, statuses, and timings for the namespace’s retention period.
+Organization invitations also carry an encrypted token. The
+[email guide](../guides/emails.md#ownership-and-delivery) explains what a sender
+can retry, and the [workflows package](../../foundation/workflows/README.md)
+documents encryption and key retention.
 
 Demo deletion is a deliberate exception to retention for disposable data: lifecycle
 operations verify workspace kind and expiry before cleanup. See the

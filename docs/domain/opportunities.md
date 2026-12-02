@@ -1,6 +1,8 @@
 # Opportunities to investigate
 
-These questions identify problems to investigate across the grant lifecycle.
+Use these questions to plan interviews and inspect examples of grant work. The linked
+journeys describe the practices behind each question. How often teams encounter a
+problem, and whether Merit could help, remain open.
 
 | Area                                                       | Questions to investigate                                                                                             |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -10,7 +12,7 @@ These questions identify problems to investigate across the grant lifecycle.
 | [Changing commitments](journeys/deliver-and-manage.md)     | How do delivery and finance teams learn that plans, payments, or obligations have changed?                           |
 | [Learning from funded work](journeys/learn-and-improve.md) | What changes after a report or evaluation? Whose experience is missing?                                              |
 
-CEP's [2023 grantee survey comparison](https://cep.org/wp-content/uploads/2023/07/Before_and_After_2020.pdf)
+The question about reporting effort has a measured starting point. CEP's [2023 grantee survey comparison](https://cep.org/wp-content/uploads/2023/07/Before_and_After_2020.pdf)
 covered 61 US funders surveyed before 2020 and again in 2021 or 2022. Median
 proposal time fell from 20 to 15 hours; annual monitoring, reporting, and evaluation
 time fell from eight to six hours. The findings show reduced effort among grantees

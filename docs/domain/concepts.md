@@ -26,7 +26,7 @@ organizational home for work through another organization. **Matching funding**
 depends on other contributions.
 ([Candid glossary](https://candid.org/resources/glossary-nonprofit-terms/))
 
-An ended funding round is the permanent record of a completed decision cycle. Its applications, awards, and reviews remain readable.
+In Merit, [ending a funding round](../workflows/record-decisions.md#end-a-funding-round) preserves the completed decision cycle for later reading.
 
 A funding opportunity describes the route to support; a round organizes a bounded
 cycle of work. A funder may also organize received applications for committee
@@ -41,19 +41,15 @@ later recording or correction of it.
 
 ## People and attribution
 
-A **contact** represents a person a workspace works with, independently of whether
-they have an account. **Reviewer** describes that person's role in assessing an
-application; it is not a separate kind of person. A **Merit account** identifies
-someone who can sign in. **Workspace membership** establishes participation and
-responsibilities in a foundation's workspace. A reviewer member can enter that
-workspace, but only a **review assignment** grants access to the application
-material they are asked to assess.
+A **contact** is someone involved in the work. **Reviewer** describes the role of
+assessing an application. The **applicant contact** is the person to approach about
+a request. The **recorder** is the person who entered information on the applicant’s
+behalf. A person can serve in more than one of these roles.
 
-An applicant need not have an account in Merit. The **applicant contact** is the
-person to approach about a request; the **recorder** is the person who entered
-information on the applicant’s behalf. Neither being named as a contact nor
-recording a request changes who is seeking funding. Permission to access an
-application is separate from these facts.
+In Merit, an account identifies someone who can sign in. Workspace membership
+establishes their responsibilities. A [review assignment](../workflows/participate-in-review.md)
+grants a reviewer access to the application they are asked to assess. An applicant
+can be named as a contact without having an account.
 
 Applicant and funder describe roles in a funding relationship. One organization
 may seek funding and distribute funding in different relationships. Neither role
@@ -107,27 +103,19 @@ judges it against criteria. **Due diligence** examines the proposed recipient an
 the risks of proceeding.
 
 A **review request** records work requested from a reviewer for an application.
-For work completed in Merit, a **review assignment** connects that request to the
-invited account and its current workspace membership, with explicit acceptance,
-conflict handling, and access revocation.
 An **assessment** records the judgment received; it may fulfil a request or arrive
 without one. Its **review basis** is the application material and criteria assessed,
 which may differ from what is current when the assessment is recorded. Receiving
 an assessment, knowing its basis, and having all its conclusions stated are
 separate facts. In Merit, **review freshness** compares that basis with current
 material and criteria; it does not establish the judgment's quality or require a
-new review. Criteria revision identity and criteria content equality remain
-separate comparisons under the [review basis policy](../workflows/review-applications.md#review-basis-and-freshness-policy).
+new review. The [review basis policy](../workflows/review-applications.md#review-basis-and-freshness-policy)
+explains how Merit compares versions.
 
-An **AI review** is Merit AI's interpretation of one application's material
-against its round's criteria: cited evidence, gaps, strengths, weaknesses and
-concerns for each criterion, questions for the applicant, and an overall funding
-position with a proposed amount. It is its own record, never an assessment by a
-reviewer, a review request or a recommendation, and it never counts in review
-status or budget totals. It has a review basis and freshness like an assessment.
-An **AI review run** records a manager’s request for a review of particular material
-and criteria versions. The run can be observed and cancelled. A successful run
-produces one immutable review. See the [decision](../decisions/0018-ai-review.md).
+An **AI review** is Merit AI’s interpretation of application material against the
+round’s criteria. It has its own source attribution and review basis. The
+[AI review workflow](../workflows/review-applications.md#ask-merit-ai-for-another-perspective)
+explains what a manager can request and how to read the result.
 
 A **recommendation** proposes an action; a **decision** records the authorized
 choice. At [Wellcome](https://wellcome.org/research-funding/guidance/how-wellcome-makes-funding-decisions/how-wellcome-assesses-funding-applications),
@@ -144,8 +132,8 @@ spent amounts represent different stages of the funding relationship.
 A **committed amount** is the funding a funder has authorized for an award, such as the
 amount of a recorded decision to fund, including a conditional one. It differs from a
 **proposed** amount, which is a recommendation that reserves nothing, and from a **paid**
-amount. In Merit, a round's committed amount is the sum of its current funding decisions;
-what remains of its budget is **available**. See [recording committee decisions](../workflows/record-decisions.md).
+amount. Merit's [decision workflow](../workflows/record-decisions.md#committed-funding-and-the-round-budget)
+explains how conditional awards, amendments, and withdrawals affect the available budget.
 
 **Closeout** settles final administrative and financial requirements. It can finish
 while longer-term results remain uncertain. See [delivery and closure](journeys/deliver-and-manage.md).

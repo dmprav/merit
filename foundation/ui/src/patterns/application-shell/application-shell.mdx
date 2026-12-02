@@ -1,4 +1,5 @@
-import { Canvas, Meta } from "@storybook/addon-docs/blocks";
+import { ArgTypes, Canvas, Meta } from "@storybook/addon-docs/blocks";
+import { ApplicationShell } from "./application-shell";
 import * as Shell from "./application-shell.stories";
 
 <Meta of={Shell} />
@@ -80,9 +81,7 @@ loading, available actions, and sign-out recovery.
 ## Keep a companion beside the work
 
 Use the shell's `companion` for a task that runs alongside the page, such as an
-assistant, when the person needs to keep reading the page while they use it. Supply a
-`label`, which names the panel and is its visible title, whether it is open, and what
-closing does. Without a companion, or while it is closed, the shell is unchanged.
+assistant, when the person needs to keep reading the page while they use it. Give the panel a visible title that identifies the task.
 
 <Canvas of={Shell.AssistantPanel} story={{ inline: false, height: "540px" }} />
 
@@ -97,11 +96,9 @@ and Escape, the close button, or a click outside closes it. The sheet is as wide
 or the full width of a narrower screen. Crossing 1400 pixels while it is open changes
 the presentation and keeps it open.
 
-In the pushed presentation a separator on the panel's left edge resizes it between 400
-and 560 pixels, starting at `width` (448 by default). Dragging, or the arrow keys on the focused
-separator (16 pixels a step, Home and End for the limits), reports each committed width
-through `onWidthChange`. Pointer dragging has a non-drag path: pressing the separator
-without dragging toggles between the default 448 pixels and the 560 widest. The shell does not save it; the caller decides whether to.
+On a wide screen, the separator supports dragging, arrow keys, Home and End.
+Pressing it cycles between the default and widest settings. The caller decides
+whether to remember a chosen width across visits.
 
 <Canvas of={Shell.AssistantPanelWidest} story={{ inline: false, height: "540px" }} />
 
@@ -128,3 +125,7 @@ controls and a useful return link. The [feedback pattern](?path=/docs/patterns-f
 explains placement and recovery behavior; the interface determines accessible destinations.
 
 <Canvas of={Shell.InaccessibleWorkspace} story={{ inline: false, height: "460px" }} />
+
+## Shell API
+
+<ArgTypes of={ApplicationShell} />

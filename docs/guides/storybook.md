@@ -6,6 +6,12 @@ a reader should be able to see, try, or choose.
 
 ## Develop states in Storybook
 
+From the repository root, run `vp run storybook` and open the local URL it
+prints. Keep the target story open while editing. Run
+`vp run test:stories dialog.stories.tsx` to check the dialog stories, or pass
+the filename of the story you changed. See [UI verification](ui-verification.md)
+for browser setup and visual checks.
+
 - **Write a story for an observable state or interaction.** Use the real component
   with realistic content. Someone should be able to try a choice, inspect its
   effect, or see what recovery looks like. Compare simple visual variants in one
