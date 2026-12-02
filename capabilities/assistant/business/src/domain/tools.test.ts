@@ -10,6 +10,10 @@ it.each(["stale", "conflict"])(
       dependencies: [{ kind: "grants" }],
       citations: [{ kind: "application", recordId: "A", version: "3", label: "Garden" }],
     };
-    expect(executionReceipt(observed)).toEqual({ ...observed, kind: "stale" });
+    expect(executionReceipt(observed)).toEqual({
+      ...observed,
+      kind: "stale",
+      result: { status: "stale", currentRevision: 3 },
+    });
   },
 );

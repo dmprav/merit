@@ -88,7 +88,7 @@ export const executionReceipt = (
       return { ...observation, kind: "completed" };
     case "stale":
     case "conflict":
-      return { ...observation, kind: "stale" };
+      return { ...observation, result: { ...observation.result, status: "stale" }, kind: "stale" };
     default:
       return { ...observation, kind: "failed", retry: approved };
   }

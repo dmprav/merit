@@ -40,10 +40,14 @@ const transactionalCatalog = (
     try {
       return await db.transaction(async (savepoint) => {
         const receipt = await create(savepoint).execute(preview);
-        if (receipt.kind === "failed" || receipt.kind === "stale" || receipt.kind === "stopped") {
-          throw new RejectedWrite(receipt);
+        if (
+          receipt.kind === "completed" ||
+          receipt.kind === "reviewing" ||
+          receipt.kind === "delivering"
+        ) {
+          return receipt;
         }
-        return receipt;
+        throw new RejectedWrite(receipt);
       });
     } catch (error) {
       if (error instanceof RejectedWrite) {
