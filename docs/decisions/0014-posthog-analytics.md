@@ -9,6 +9,11 @@ Opt-in server and worker traces use the [telemetry foundation](0012-opentelemetr
 and regional OTLP endpoints. Provider-attempt metadata explains latency, token
 use and rejected output without sampling grant material.
 
+Merit first chose PostHog to evaluate how visitors used the public site, guides,
+and demo. It could record those events without tracking cookies or building
+person profiles. The trial therefore gave up cross-visit attribution. Isolating
+the SDK in one adapter let features report events through a vendor-neutral contract. [Original analytics decision](https://github.com/dmprav/merit/pull/109)
+
 Link a person's activity across visits only when the question depends on knowing
 they returned. Sample workspace content only when answering the question requires
 reading the work itself. Grant material and judgments can remain confidential

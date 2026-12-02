@@ -1,6 +1,6 @@
 # Keep monetary values exact
 
-Accepted 8 November 2026.
+Accepted 8 November 2026. Revised 12 November 2026 to use native arithmetic.
 
 Preserve every cent through calculations, storage, editing, and display. Use
 integer cents and exact arithmetic so precision does not depend on the size of
@@ -16,7 +16,7 @@ Assume euros for now. Currency settings and conversion can wait until they are
 needed. Keep assumptions about units and decimal places in one place so other
 currencies can be supported later without rewriting grant workflows.
 
-[`@merit/money`](../../foundation/money/README.md) provides this foundation using
-`bigint`. Updated 12 November 2026: fixed EUR cents need only integer addition,
-subtraction, and comparison, so the wrapper now uses native arithmetic instead of
-Dinero.js. Its validation, serialization, and exact-formatting contracts are unchanged.
+[`@merit/money`](../../foundation/money/README.md) uses native `bigint`
+arithmetic because fixed EUR cents need only integer addition, subtraction, and
+comparison. This replaced Dinero.js while preserving validation, serialization,
+and exact formatting.
