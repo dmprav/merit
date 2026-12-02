@@ -3,7 +3,12 @@ import { defineConfig } from "vite-plus";
 import { componentTestTimeout } from "../../tooling/testing/component-tests";
 import { typecheckTask } from "../../tooling/verification/typecheck";
 
-const policyTests = ["src/store.test.ts", "src/sessions.test.ts", "src/format.test.ts"];
+const policyTests = [
+  "src/store.test.ts",
+  "src/sessions.test.ts",
+  "src/format.test.ts",
+  "src/same-draft-value.test.ts",
+];
 
 export default defineConfig({
   run: { tasks: { test: "vp test", typecheck: typecheckTask } },
