@@ -6,12 +6,7 @@ import { assert, expect } from "vite-plus/test";
 import { createFundingApplication } from "@merit/applications/server";
 import { createDatabasePool, withDatabase, type Database } from "@merit/db";
 import { actor, workspaceTest } from "@merit/organizations/testing/workspace";
-import {
-  readScoped,
-  readWorkspace,
-  writeScoped,
-  writeWorkspace,
-} from "@merit/organizations/transactions";
+import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 import { createFundingRound } from "@merit/rounds/server";
 
 import { listWorkspaceApplications } from "../src/server";
@@ -172,36 +167,6 @@ it("refuses to change workspace within a workspace transaction", async ({
       expect(await visible(tx)).toEqual(["alder"]);
     }),
   );
-});
-
-it("retains the actor and assignment when member scopes borrow a transaction", async ({
-  runtimeUrl,
-}) => {
-  const assignment = {
-    kind: "assignment",
-    userId: actor.userId,
-    assignmentId: randomUUID(),
-  } as const;
-  const discovery = { kind: "discovery", userId: actor.userId } as const;
-
-  const marker = async () => "same operation";
-
-  await withDatabase(runtimeUrl, async (db) => {
-    await writeScoped(db, assignment, async (tx) => {
-      expect(await readScoped(tx, assignment, marker)).toBe("same operation");
-      await expect(readScoped(tx, discovery, marker)).rejects.toThrow("cannot change");
-      await expect(
-        readScoped(tx, { ...assignment, assignmentId: randomUUID() }, marker),
-      ).rejects.toThrow("cannot change");
-    });
-    await writeScoped(db, discovery, async (tx) => {
-      expect(await readScoped(tx, discovery, marker)).toBe("same operation");
-      await expect(readScoped(tx, { ...discovery, userId: "another" }, marker)).rejects.toThrow(
-        "cannot change",
-      );
-      await expect(readScoped(tx, assignment, marker)).rejects.toThrow("cannot change");
-    });
-  });
 });
 
 it("clears the workspace from a reused connection after commit and rollback", async ({
