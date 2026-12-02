@@ -1,8 +1,10 @@
 import { vi } from "vite-plus/test";
 
-import type { WorkspaceToolOperations } from "../workspace";
+import type { ApplicationRecordOperations, WorkspaceToolOperations } from "../workspace";
 
-export const testWorkspaceOperations = (): WorkspaceToolOperations => ({
+export const testWorkspaceOperations = (): WorkspaceToolOperations & {
+  grantmaking: ApplicationRecordOperations;
+} => ({
   rounds: {
     createRound: vi.fn<WorkspaceToolOperations["rounds"]["createRound"]>(),
     editRound: vi.fn<WorkspaceToolOperations["rounds"]["editRound"]>(),
@@ -39,6 +41,10 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations => ({
     recordDecision: vi.fn<WorkspaceToolOperations["decisions"]["recordDecision"]>(),
   },
   grantmaking: {
+    readWorkingRevision: vi.fn<ApplicationRecordOperations["readWorkingRevision"]>(),
+    readReviewRequest: vi.fn<ApplicationRecordOperations["readReviewRequest"]>(),
+    readAssessmentVersion: vi.fn<ApplicationRecordOperations["readAssessmentVersion"]>(),
+    readWithdrawalReviews: vi.fn<ApplicationRecordOperations["readWithdrawalReviews"]>(),
     readRoundClosure: vi.fn<WorkspaceToolOperations["grantmaking"]["readRoundClosure"]>(),
     endRound: vi.fn<WorkspaceToolOperations["grantmaking"]["endRound"]>(),
     confirmDecisionConditions:

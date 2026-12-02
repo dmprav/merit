@@ -5,6 +5,12 @@ import type { GrantmakingQueries } from "../api/service";
 import { changeNavigationPin } from "./commands/navigation";
 import { listWorkspaceActivity } from "./queries/activity";
 import { listWorkspaceApplications } from "./queries/application-overview";
+import {
+  getWorkingRevision,
+  getReviewRequest,
+  getAssessmentVersion,
+  getWithdrawalReviews,
+} from "./queries/application-records";
 import { applicationAuditHistory, roundBudgetHistory } from "./queries/history";
 import { readNavigationPins } from "./queries/navigation";
 import { getFundingApplicationPage, getFundingRoundPage, listFundingRounds } from "./queries/pages";
@@ -41,6 +47,10 @@ export const createGrantmakingService = ({
   database,
   aiReviewProvider = null,
 }: QueryDependencies): Omit<GrantmakingQueries, "endRound" | "confirmDecisionConditions"> => ({
+  readWorkingRevision: (actor, input) => database((db) => getWorkingRevision(db, actor, input)),
+  readReviewRequest: (actor, input) => database((db) => getReviewRequest(db, actor, input)),
+  readAssessmentVersion: (actor, input) => database((db) => getAssessmentVersion(db, actor, input)),
+  readWithdrawalReviews: (actor, input) => database((db) => getWithdrawalReviews(db, actor, input)),
   readRoundClosure: (actor, input) => database((db) => readRoundClosure(db, actor, input)),
   applicationAuditHistory: (actor, input) =>
     database((db) => applicationAuditHistory(db, actor, input)),

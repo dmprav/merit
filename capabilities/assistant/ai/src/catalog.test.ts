@@ -267,15 +267,15 @@ it("binds an invitation to its exact recipient and refuses a changed contact", a
       application: { applicationId, title: "Community garden", intakeRevision: 2 },
     }),
   );
-  const content = JSON.stringify({ id: requestId, contactId, status: "outstanding" });
-  vi.mocked(ops.grantmaking.applicationContent).mockResolvedValue({
+  vi.mocked(ops.grantmaking.readReviewRequest).mockResolvedValue({
     status: "ok",
-    format: "json",
-    fingerprint: "0".repeat(32),
-    content,
-    totalCharacters: content.length,
-    offset: 0,
-    nextOffset: null,
+    value: {
+      id: requestId,
+      contactId,
+      status: "outstanding",
+      reviewer: "Jo",
+      fingerprint: "0".repeat(32),
+    },
   });
   const contact = {
     contactId,
@@ -404,19 +404,14 @@ it("shows the review requests and assignments that an application withdrawal wil
       application: { applicationId, title: "Meals", intakeRevision: 5 },
     }),
   );
-  vi.mocked(ops.grantmaking.listReviews).mockImplementation(
-    vi.fn().mockResolvedValue({
-      status: "ok",
-      reviews: [{ kind: "request", id: requestId, reviewer: "Jo", reviewRevision: 2 }],
-      nextCursor: null,
-    }),
-  );
-  vi.mocked(ops.reviewer.forApplication).mockImplementation(
-    vi.fn().mockResolvedValue({
-      status: "ok",
-      value: [{ id: commandId, requestId, reviewer: "Jo", revision: 4 }],
-    }),
-  );
+  const affected = {
+    requests: [{ id: requestId, reviewer: "Jo", revision: 2 }],
+    assignments: [{ id: commandId, reviewer: "Jo", revision: 4 }],
+  };
+  vi.mocked(ops.grantmaking.readWithdrawalReviews).mockResolvedValue({
+    status: "ok",
+    value: affected,
+  });
   const { preview } = await catalog.preview("withdraw_application", {
     applicationId,
     expectedIntakeRevision: 5,
@@ -432,6 +427,20 @@ it("shows the review requests and assignments that an application withdrawal wil
   expect(preview.effects).toContain(
     "Close every outstanding review request and end access for its reviewers.",
   );
+  // The application intake revision stays at five while a second request is created.
+  const addedRequest = { id: contactId, reviewer: "Sam", revision: 3 };
+  vi.mocked(ops.grantmaking.readWithdrawalReviews).mockResolvedValue({
+    status: "ok",
+    value: { ...affected, requests: [...affected.requests, addedRequest] },
+  });
+  const execution = await catalog.execute(preview);
+  expect(execution.result.status).toBe("stale");
+  expect(execution.retry?.targets).toContainEqual({
+    kind: "review_request",
+    id: addedRequest.id,
+    label: "Sam",
+    version: "3",
+  });
   expect(ops.applications.editApplication).not.toHaveBeenCalled();
 });
 

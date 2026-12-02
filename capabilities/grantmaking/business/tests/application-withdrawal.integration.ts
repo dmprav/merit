@@ -16,6 +16,7 @@ import { createInlineReviewerService } from "@merit/reviews/testing";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import {
+  createGrantmakingService,
   getFundingApplicationContent,
   getFundingApplicationPage,
   getFundingRoundOverview,
@@ -247,6 +248,7 @@ it("records the withdrawal beside the retained case and keeps all of its work", 
 });
 
 it("closes outstanding review requests and ends reviewer access without touching finished work", async ({
+  db,
   database,
   scenario: s,
 }) => {
@@ -261,6 +263,43 @@ it("closes outstanding review requests and ends reviewer access without touching
   ).toMatchObject({ status: "ok" });
   const before = await s.read();
   expect(before.intake.workingRevision?.content.title).toBe("Revised venue");
+
+  const reads = createGrantmakingService({ database: (use) => use(db) });
+  const address = { workspaceSlug: s.address.workspaceSlug, applicationId: s.address.publicId };
+  const request = await reads.applicationContent(actor, {
+    ...address,
+    section: "review_request",
+    entryId: s.requestId,
+  });
+  const draft = await reads.applicationContent(actor, { ...address, section: "working_revision" });
+  assert(request.status === "ok" && draft.status === "ok");
+  expect(await reads.readWorkingRevision(actor, address)).toEqual({
+    status: "ok",
+    value: { draft: before.intake.workingRevision, fingerprint: draft.fingerprint },
+  });
+  expect(await reads.readReviewRequest(actor, { ...address, requestId: s.requestId })).toEqual({
+    status: "ok",
+    value: {
+      id: s.requestId,
+      reviewer: s.reviewer.name,
+      contactId: s.reviewer.id,
+      status: "outstanding",
+      fingerprint: request.fingerprint,
+    },
+  });
+  expect(
+    await reads.readAssessmentVersion(actor, { ...address, assessmentId: s.assessmentId }),
+  ).toEqual({
+    status: "ok",
+    value: { reviewer: "Rae Received", version: 1 },
+  });
+  const member = { userId: "birch-manager" };
+  expect(await reads.readReviewRequest(member, { ...address, requestId: s.requestId })).toEqual({
+    status: "not_found",
+  });
+  expect(
+    await reads.readAssessmentVersion(member, { ...address, assessmentId: s.assessmentId }),
+  ).toEqual({ status: "not_found" });
 
   const draftContent = async () =>
     (
@@ -386,8 +425,25 @@ it("closes every outstanding request, including those without a reviewer invitat
     }),
   ).toMatchObject({ status: "ok" });
 
+  const reads = createGrantmakingService({ database: (use) => use(db) });
+  const address = { workspaceSlug: s.address.workspaceSlug, applicationId: s.address.publicId };
+  const affected = await reads.readWithdrawalReviews(actor, address);
+  assert(affected.status === "ok");
+  expect(affected.value.requests.map(({ id }) => id)).toEqual([s.requestId, requestId].sort());
+  expect(affected.value.assignments).toEqual([
+    {
+      id: s.assignmentId,
+      reviewer: s.reviewer.name,
+      revision: (await s.reviewerPage()).assignment.revision,
+    },
+  ]);
+
   expect(await s.edit(withdrawal())).toMatchObject({ status: "ok" });
 
+  expect(await reads.readWithdrawalReviews(actor, address)).toEqual({
+    status: "ok",
+    value: { requests: [], assignments: [] },
+  });
   const requests = (await s.read()).application.reviews.requests;
   expect(requests.filter((request) => request.status === "outstanding")).toEqual([]);
   // Each closed request records the same event a manager's cancellation does, with its cause.

@@ -1,5 +1,8 @@
 import type { Actor } from "@merit/auth";
-import type { WorkspaceToolOperations } from "@merit/grantmaking-ai/workspace";
+import type {
+  ApplicationRecordOperations,
+  WorkspaceToolOperations,
+} from "@merit/grantmaking-ai/workspace";
 import type { WorkspaceOperations } from "@merit/organizations-ai";
 
 export type AssistantWorkspace = Awaited<
@@ -7,6 +10,7 @@ export type AssistantWorkspace = Awaited<
 >["value"][number];
 
 export type AssistantOperations = WorkspaceToolOperations & {
+  grantmaking: ApplicationRecordOperations;
   readWorkspace(actor: Actor, slug: string): Promise<AssistantWorkspace | null>;
 };
 

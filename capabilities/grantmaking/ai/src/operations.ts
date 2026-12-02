@@ -18,3 +18,8 @@ export type GrantmakingOperations = Pick<
   | "listWorkspaceActivity"
   | "searchWorkspace"
 >;
+
+export type ApplicationRecordOperations = Pick<
+  GrantmakingQueries,
+  "readWorkingRevision" | "readReviewRequest" | "readAssessmentVersion" | "readWithdrawalReviews"
+>;

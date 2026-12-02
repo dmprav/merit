@@ -310,9 +310,11 @@ export const readApplicationContext = async (
 
 // Slicing serialized sections by Unicode code points bounds payloads at the server boundary,
 // with a content fingerprint binding every subsequent chunk to the same snapshot.
+export const contentFingerprint = async (json: string) => (await sha256Hex(json)).slice(0, 32);
+
 const sliceJsonValue = async (value: unknown, offset: number, length: number) => {
   const json = JSON.stringify(value);
-  const fingerprint = (await sha256Hex(json)).slice(0, 32);
+  const fingerprint = await contentFingerprint(json);
   // JSON.stringify escapes lone surrogates. Each low surrogate left in the text is
   // the second UTF-16 unit of one code point, including when a chunk ends on it.
   let start = offset;
@@ -609,20 +611,12 @@ const resolveApplicationSection = async (
   return reader ? reader(db, caseRow, input) : { found: false };
 };
 
-export const readApplicationContent = async (
+export const readAuthorizedApplicationCase = async (
   db: Database,
   actor: string,
-  input: ApplicationContentInput,
+  input: { workspaceSlug: string; applicationId: string },
 ) => {
   const workspace = authorizedWorkspaces(db, actor, "work_on_grants", input.workspaceSlug);
-  if (input.section === "intake_change") {
-    return readIntakeOrPreparationChange(
-      db,
-      actor,
-      { ...input, recordId: input.applicationId, revision: input.revision ?? -1 },
-      "intake",
-    );
-  }
   const [authorized] = await db
     .select({ caseRow: applicationCases })
     .from(applicationCases)
@@ -635,11 +629,28 @@ export const readApplicationContent = async (
     )
     .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
     .where(eq(applicationCases.id, input.applicationId));
-  if (!authorized) {
+  return authorized?.caseRow;
+};
+
+export const readApplicationContent = async (
+  db: Database,
+  actor: string,
+  input: ApplicationContentInput,
+) => {
+  if (input.section === "intake_change") {
+    return readIntakeOrPreparationChange(
+      db,
+      actor,
+      { ...input, recordId: input.applicationId, revision: input.revision ?? -1 },
+      "intake",
+    );
+  }
+  const caseRow = await readAuthorizedApplicationCase(db, actor, input);
+  if (!caseRow) {
     return undefined;
   }
 
-  const resolved = await resolveApplicationSection(db, authorized.caseRow, input);
+  const resolved = await resolveApplicationSection(db, caseRow, input);
   if (!resolved.found) {
     return undefined;
   }

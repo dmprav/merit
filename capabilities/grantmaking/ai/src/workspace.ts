@@ -16,6 +16,8 @@ import type { RoundsService } from "@merit/rounds/api";
 import type { GrantmakingOperations } from "./operations";
 import { createGrantmakingTools } from "./tools";
 
+export type { ApplicationRecordOperations } from "./operations";
+
 export type WorkspaceToolOperations = {
   rounds: RoundsService;
   applications: ApplicationsService;

@@ -78,25 +78,17 @@ const setup = () => {
       criteriaVersion: 9,
     },
   });
-  vi.mocked(ops.grantmaking.applicationContent).mockImplementation(async (_, { section }) => {
-    const records = {
-      working_revision: draft,
-      review_request: { contactId, status: "outstanding", reviewer: details.name },
-      assessment: { versions: [assessmentContent], reviewer: details.name },
-    };
-    assert(
-      section === "working_revision" || section === "review_request" || section === "assessment",
-    );
-    const content = JSON.stringify(records[section]);
-    return {
-      status: "ok",
-      format: "json",
-      content,
-      fingerprint,
-      offset: 0,
-      nextOffset: null,
-      totalCharacters: content.length,
-    };
+  vi.mocked(ops.grantmaking.readWorkingRevision, partial).mockResolvedValue({
+    status: "ok",
+    value: { draft: { ...draft, kind: "revision" }, fingerprint },
+  });
+  vi.mocked(ops.grantmaking.readReviewRequest).mockResolvedValue({
+    status: "ok",
+    value: { id: requestId, contactId, status: "outstanding", reviewer: details.name, fingerprint },
+  });
+  vi.mocked(ops.grantmaking.readAssessmentVersion).mockResolvedValue({
+    status: "ok",
+    value: { reviewer: details.name, version: 1 },
   });
   vi.mocked(ops.contacts.getContact).mockResolvedValue({
     status: "ok",
@@ -115,10 +107,9 @@ const setup = () => {
     status: "ok",
     value: [assignment],
   });
-  vi.mocked(ops.grantmaking.listReviews, partial).mockResolvedValue({
+  vi.mocked(ops.grantmaking.readWithdrawalReviews).mockResolvedValue({
     status: "ok",
-    reviews: [],
-    nextCursor: null,
+    value: { requests: [], assignments: [] },
   });
   vi.mocked(ops.reviewer.read, partial).mockResolvedValue({
     status: "ok",

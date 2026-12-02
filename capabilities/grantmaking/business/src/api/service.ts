@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type { IntakeState } from "@merit/applications/api";
 import type { Actor } from "@merit/auth";
 import type { DecisionStateData } from "@merit/decisions/api";
-import type { AiReviewAvailability, AiReviewEntry } from "@merit/reviews/domain";
+import type { AiReviewAvailability, AiReviewEntry, ReviewState } from "@merit/reviews/domain";
 import type { PreparationState } from "@merit/rounds/api";
 
 import type { ApplicationRequest, PublicRoundRequest } from "./queries";
@@ -67,8 +67,42 @@ type ApplicationListResult =
     }
   | NotFound;
 
+type ApplicationAddress = z.input<typeof applicationReadInput>;
+
+type RecordRead<Input, Value> = (
+  actor: Actor,
+  input: Input,
+) => Promise<{ status: "ok"; value: Value } | NotFound>;
+
 /** Authorized business operations shared by transports; each call supplies its current actor. */
 export interface GrantmakingQueries extends RoundClosureService {
+  readWorkingRevision: RecordRead<
+    ApplicationAddress,
+    {
+      draft: IntakeState["workingRevision"];
+      fingerprint: string;
+    }
+  >;
+  readReviewRequest: RecordRead<
+    ApplicationAddress & { requestId: string },
+    Pick<ReviewState["requests"][number], "id" | "reviewer" | "contactId" | "status"> & {
+      fingerprint: string;
+    }
+  >;
+  readAssessmentVersion: RecordRead<
+    ApplicationAddress & { assessmentId: string },
+    {
+      reviewer: string;
+      version: number;
+    }
+  >;
+  readWithdrawalReviews: RecordRead<
+    ApplicationAddress,
+    {
+      requests: { id: string; reviewer: string; revision: number }[];
+      assignments: { id: string; reviewer: string; revision: number }[];
+    }
+  >;
   applicationAuditHistory: (
     actor: Actor,
     input: z.input<typeof applicationAuditInput>,
