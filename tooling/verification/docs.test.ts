@@ -154,7 +154,8 @@ const contributorDocuments = {
     "vp run illustrative-command",
     "```",
   ].join("\n"),
-  "docs/decisions/README.md": "[Decision](0020-example.md)",
+  "docs/decisions/README.md": "[Decision](0020-example.md), [prior decision](0021-prior.md)",
+  "docs/decisions/0021-prior.md": "# Prior decision\n\nSuperseded 28 November 2026.",
   "docs/decisions/0020-example.md": "# An example\n\n\nAccepted 29 February 2024. More detail.",
 };
 
@@ -166,6 +167,7 @@ it("checks contributor docs against their area, decision, and workspace contract
     ...contributorDocuments,
     "docs/guides/README.md": "[unused]: ./use%20commands.md",
     "docs/decisions/0020-example.md": "## An example\n\nAccepted 30 February 2024.",
+    "docs/decisions/0021-prior.md": "# Prior decision\n\nBananas 7 November 2026.",
     "README.md": "`vp run missing-root`",
     "docs/guides/use commands.md": [
       "`vp run @merit/example#missing-task`, `vp run @merit/missing#test`.",
@@ -186,6 +188,7 @@ it("checks contributor docs against their area, decision, and workspace contract
   ]) {
     expect(invalid.output).toContain(diagnostic);
   }
+  expect(invalid.output.match(/Start the first paragraph with a status and date/g)).toHaveLength(2);
 }, 30_000);
 
 it("keeps AGENTS.md within its concise routing-map budget", () => {

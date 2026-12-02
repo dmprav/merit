@@ -105,9 +105,10 @@ summaries where they help orientation. Incorporate research findings into the
 concepts or decisions they support, keeping the relevant evidence and uncertainty.
 
 Decision records open with an H1 title. Begin the following paragraph with the
-status and date (for example, “Accepted 7 November 2026.”), then explain the
-choice, reasons, and consequences. As choices evolve, update current guidance and connect earlier decisions
-to their replacements so the rationale remains available.
+status (Proposed, Accepted, Rejected, Deprecated, or Superseded) and date, for
+example “Accepted 7 November 2026.” Explain the choice, reasons, and consequences.
+As choices evolve, update current guidance and connect earlier decisions to their
+replacements so the rationale remains available.
 
 ## Edit and review the whole explanation
 

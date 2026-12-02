@@ -56,7 +56,10 @@ const missingIndexLinks = (tree: Document, path: string) => {
 const decisionDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
 
 const hasDecisionMetadata = (text: string) => {
-  const date = /^[A-Z][a-z]+ (\d{1,2} [A-Z][a-z]+ \d{4})(?:\.|$)/.exec(text)?.[1];
+  const date =
+    /^(?:Proposed|Accepted|Rejected|Deprecated|Superseded) (\d{1,2} [A-Z][a-z]+ \d{4})(?:\.|$)/.exec(
+      text,
+    )?.[1];
   if (!date) {
     return false;
   }
