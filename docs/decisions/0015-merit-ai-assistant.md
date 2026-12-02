@@ -1,8 +1,7 @@
 # Build a workspace-scoped Merit AI assistant
 
 Accepted 23 November 2026. This brief describes the first backend milestone.
-The [current demo](../workflows/public-demo-and-access.md#try-merit-ai-beside-a-page)
-uses recorded examples. For a live client, the [backend guide](../guides/merit-ai.md)
+The [public demo](../workflows/public-demo-and-access.md#try-merit-ai-beside-a-page) now shares the live workspace chat. For a live client, the [backend guide](../guides/merit-ai.md)
 covers configuration and consent. The decisions on [Temporal](0016-temporal-background-work.md),
 [AI reviews](0018-ai-review.md), and [provider admission](0019-provider-admission.md)
 describe how the worker runs assistant turns and reviews under a shared workspace limit.

@@ -153,14 +153,14 @@ test("creates independent complete examples and resumes concurrent starts", asyn
   expect(detail?.intake.history).toHaveLength(1);
   expect(detail?.intake.history[0]?.actor).toBe("Dana Reed");
   expect(detail?.application.reviews.requests).toHaveLength(2);
-  // Each example carries one prepared AI review; the demo never runs a new one.
+  // Prepared reviews remain readable before the visitor opts into live work.
   for (const applicationId of Object.values(ids.applications)) {
     const prepared = await getFundingApplicationPage(
       db,
       { userId: "alice" },
       { workspaceSlug: first.workspace.slug, publicId: applicationId },
     );
-    expect(prepared?.aiReviewAvailability).toBe("demo");
+    expect(prepared?.aiReviewAvailability).toBe("provider_unconfigured");
     expect(prepared?.aiReviews).toMatchObject([
       {
         provider: "Example",

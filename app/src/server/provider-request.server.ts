@@ -6,14 +6,14 @@ import type {
 } from "@merit/organizations/domain/provider-attempt";
 
 import { readBoundedBody } from "./bounded-body.server";
-
-export { openAiProvider } from "./ai-provider-attempt.server";
+import type { AiProviderConfig } from "./runtime-config.server";
 
 const timeoutMs = 90_000;
 const replyLimit = 1_048_576;
-const tokenCount = z.number().int().min(0).max(2_147_483_647).optional().catch(undefined);
+const receiptCount = z.number().int().min(0).max(2_147_483_647).optional();
+const tokenCount = receiptCount.catch(undefined);
 const identifier = /^[a-zA-Z0-9._:-]{1,200}$/;
-const replyMetadata = z.object({
+const openAiMetadata = z.object({
   model: z.string().regex(identifier).optional().catch(undefined),
   usage: z
     .object({
@@ -49,8 +49,12 @@ const retryAfterMs = (header: string | null) => {
   return Number.isFinite(ms) ? Math.min(86_400_000, Math.max(0, ms)) : undefined;
 };
 
-const recordHeaders = (attempt: ProviderAttempt, response: Response) => {
-  const requestId = response.headers.get("x-request-id");
+const recordHeaders = (
+  attempt: ProviderAttempt,
+  response: Response,
+  provider: AiProviderConfig["provider"],
+) => {
+  const requestId = response.headers.get(provider === "Anthropic" ? "request-id" : "x-request-id");
   attempt.record({
     httpStatus: response.status,
     requestId: requestId && identifier.test(requestId) ? requestId : undefined,
@@ -58,8 +62,47 @@ const recordHeaders = (attempt: ProviderAttempt, response: Response) => {
   });
 };
 
-const recordReplyMetadata = (attempt: ProviderAttempt, reply: unknown) => {
-  const parsed = replyMetadata.safeParse(reply);
+const anthropicMetadata = z.object({
+  model: z.string().regex(identifier).optional().catch(undefined),
+  usage: z
+    .object({
+      input_tokens: tokenCount,
+      inference_geo: z.enum(["us", "global"]).optional().catch(undefined),
+      cache_creation_input_tokens: receiptCount,
+      cache_read_input_tokens: receiptCount,
+      output_tokens: tokenCount,
+    })
+    .optional()
+    .catch(undefined),
+});
+
+const recordReplyMetadata = (
+  attempt: ProviderAttempt,
+  reply: unknown,
+  provider: AiProviderConfig["provider"],
+) => {
+  if (provider === "Anthropic") {
+    const parsed = anthropicMetadata.safeParse(reply);
+    if (!parsed.success) {
+      return;
+    }
+    const { model, usage } = parsed.data;
+    const total =
+      usage?.input_tokens === undefined
+        ? undefined
+        : usage.input_tokens +
+          (usage.cache_creation_input_tokens ?? 0) +
+          (usage.cache_read_input_tokens ?? 0);
+    attempt.record({
+      returnedModel: model,
+      inputTokens: total === undefined || total > 2_147_483_647 ? undefined : total,
+      cachedInputTokens: usage?.cache_read_input_tokens,
+      ...(usage?.inference_geo && { inferenceGeo: usage.inference_geo }),
+      outputTokens: usage?.output_tokens,
+    });
+    return;
+  }
+  const parsed = openAiMetadata.safeParse(reply);
   if (parsed.success) {
     const { model, usage } = parsed.data;
     const cached = usage?.prompt_tokens_details?.cached_tokens;
@@ -76,20 +119,25 @@ const recordReplyMetadata = (attempt: ProviderAttempt, reply: unknown) => {
   }
 };
 
-const recordErrorMetadata = async (attempt: ProviderAttempt, response: Response) => {
+const recordErrorMetadata = async (
+  attempt: ProviderAttempt,
+  response: Response,
+  provider: AiProviderConfig["provider"],
+) => {
   try {
-    recordReplyMetadata(attempt, await readReply(response, 16_384));
+    recordReplyMetadata(attempt, await readReply(response, 16_384), provider);
   } catch {
     // A malformed or oversized error body does not replace the known HTTP outcome.
   }
 };
 
 /** One call. The handle was committed before this dispatch, which still runs under the consent lock. */
-export const requestChatCompletion = async (
-  config: { apiKey: string; model: string },
+export const requestAiProvider = async (
+  config: AiProviderConfig,
   body: Record<string, unknown>,
   signal: AbortSignal | undefined,
   attempt: ProviderAttempt | undefined,
+  maxOutputTokens = 8192,
 ): Promise<unknown> => {
   if (!attempt || !config.apiKey || !config.model) {
     throw new Error("Provider is unavailable.");
@@ -100,27 +148,45 @@ export const requestChatCompletion = async (
   let sent = false;
   let failure: ProviderAttemptResult["outcome"] = "network_error";
   try {
-    const payload = JSON.stringify({ model: config.model, store: false, ...body });
+    const anthropic = config.provider === "Anthropic";
+    const payload = JSON.stringify({
+      ...body,
+      model: config.model,
+      ...(anthropic
+        ? { max_tokens: maxOutputTokens, service_tier: "standard_only" }
+        : { store: false, max_completion_tokens: maxOutputTokens, service_tier: "default" }),
+    });
+    const url = anthropic
+      ? "https://api.anthropic.com/v1/messages"
+      : "https://api.openai.com/v1/chat/completions";
+    const headers: Record<string, string> = anthropic
+      ? { "x-api-key": config.apiKey, "anthropic-version": "2023-06-01" }
+      : { Authorization: `Bearer ${config.apiKey}` };
+    if (anthropic && config.anthropicWorkspaceId) {
+      headers["anthropic-workspace-id"] = config.anthropicWorkspaceId;
+    }
+    requestSignal.throwIfAborted();
+    await attempt.reserve({ inputBytes: Buffer.byteLength(payload), maxOutputTokens });
     requestSignal.throwIfAborted();
     attempt.start();
     sent = true;
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    const response = await fetch(url, {
       method: "POST",
       redirect: "error",
       signal: requestSignal,
-      headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
+      headers: { ...headers, "Content-Type": "application/json" },
       body: payload,
     });
-    recordHeaders(attempt, response);
+    recordHeaders(attempt, response, config.provider);
     if (!response.ok) {
       failure = "http_error";
-      await recordErrorMetadata(attempt, response);
+      await recordErrorMetadata(attempt, response, config.provider);
       throw new Error("Provider request failed.");
     }
     failure = "invalid_response";
     const reply = await readReply(response);
     attempt.record({ elapsedMs: Math.round(performance.now() - started) });
-    recordReplyMetadata(attempt, reply);
+    recordReplyMetadata(attempt, reply, config.provider);
     return reply;
   } catch (error) {
     if (failure !== "http_error" && requestSignal.aborted) {

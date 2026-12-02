@@ -128,7 +128,11 @@ export interface GrantmakingQueries extends RoundClosureService {
     /** Saved AI reviews, newest first, each with its freshness. */
     aiReviews: AiReviewEntry[];
     activeAiReviewRuns: { runId: string; state: "queued" | "running" }[];
-    latestReviewOutcome: { runId: string; state: "failed" | "unconfirmed" | "cancelled" } | null;
+    latestReviewOutcome: {
+      runId: string;
+      state: "failed" | "unconfirmed" | "cancelled";
+      retryAt?: string;
+    } | null;
     aiReviewAvailability: AiReviewAvailability;
     /** The provider and model a new run would use; null when the server has none. */
     aiReviewProvider: { provider: string; model: string } | null;

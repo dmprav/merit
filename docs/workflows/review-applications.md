@@ -130,7 +130,6 @@ tool returns `not_available` with the reason:
 | `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace.           |
 | `provider_unconfigured` | The server has no model provider.                                                              |
 | `withdrawn`             | Withdrawn applications are not reviewed.                                                       |
-| `demo`                  | A public demo shows a prepared example for each application and runs no new review.            |
 | `rate_limited`          | The workspace has reached its Merit AI limit. Nothing was sent. A later request can run again. |
 | `too_large`             | The application is too long to review in one pass. Nothing was sent.                           |
 
@@ -145,9 +144,7 @@ records the application and criteria versions selected when the run was accepted
 provider and model, who ran it and through which interface. Saved reviews are
 immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace.
 
-Owners and administrators use the
-[assistant API’s `set_consent` action](../guides/merit-ai.md#enable-the-model) to enable or disable
-both assistant conversations and AI reviews. Consent is currently managed through the API.
+Owners and administrators enable or disable assistant conversations and AI reviews together in **Workspace settings**. Demo visitors see the same disclosure on their first request. The [assistant API](../guides/merit-ai.md#enable-the-model) exposes the same consent.
 The grant records who gave consent and when. Granting or withdrawing consent records an organization audit
 event. Turning consent off cancels outstanding runs and blocks new ones. Saved
 reviews stay readable.

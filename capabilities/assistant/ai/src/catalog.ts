@@ -73,7 +73,17 @@ export const createAssistantCatalog = (
       }
       providerTools ??= [...registrations().values()].map((tool) => tool.definition());
       return structuredClone(
-        providerTools.filter((tool) => workspacePermits(workspace, policies[tool.name].access)),
+        providerTools
+          .filter((tool) => workspacePermits(workspace, policies[tool.name].access))
+          .map((tool) =>
+            workspace.kind === "demo" && tool.name === "invite_reviewer"
+              ? {
+                  ...tool,
+                  description:
+                    "Preview and simulate a reviewer invitation in this demo workspace. Approval records a simulated delivery. No email is sent.",
+                }
+              : tool,
+          ),
       );
     },
     permits: (dependencies) => permitsAll(ctx, dependencies),

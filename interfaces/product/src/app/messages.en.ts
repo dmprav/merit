@@ -1,4 +1,19 @@
 export const en = {
+  aiSettings: {
+    title: "Merit AI",
+    consentTitle: "Enable Merit AI in this workspace?",
+    disclosure:
+      "Merit can send your messages, relevant workspace records, application answers, and review criteria to Anthropic or OpenAI for chat and saved AI reviews. Merit chooses the provider for each feature.",
+    enable: "Enable Merit AI",
+    disable: "Turn off Merit AI",
+    cancel: "Cancel",
+    on: "Chat and AI reviews are enabled.",
+    off: "Chat and AI reviews are off.",
+    unconfigured: "A model provider has yet to be configured.",
+    loading: "Loading Merit AI settings…",
+    reload: "Retry loading Merit AI settings",
+    saveError: "Merit couldn’t save the setting. Try again.",
+  },
   pins: {
     pin: "Pin to sidebar",
     pinName: "Pin {{title}} to sidebar",

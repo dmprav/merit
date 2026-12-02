@@ -1,198 +1,150 @@
-import { useEffect, useId, useLayoutEffect, useRef, type Ref } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Badge } from "@merit/ui/badge";
+import type { Conversation } from "@merit/assistant/conversation";
 import { Button } from "@merit/ui/button";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
-import { Inline, Reading, Stack } from "@merit/ui/layout";
-import { Notice } from "@merit/ui/notice";
+import { Inline, Stack } from "@merit/ui/layout";
 import { Panel } from "@merit/ui/panel";
-import { StatusMessage } from "@merit/ui/status-message";
 import { Text } from "@merit/ui/text";
 
-import type { AskApplicantInput } from "../contracts";
-import styles from "./merit-ai.module.css";
+import type { MeritAiChat } from "../controllers/use-merit-ai-chat";
+import { readableName, RecordValue } from "./record-fields";
 
-export type ProposalDecision = "awaiting" | "approved" | "declined";
+type Action = Conversation["groups"][number]["actions"][number];
 
-type Recording = "approved" | "declined" | null;
-
-/** Once decided, the card folds to its title and the outcome as a quiet status line. */
-const Decided = ({
-  proposal,
-  decision,
-  ref,
-}: {
-  proposal: AskApplicantInput;
-  decision: "approved" | "declined";
-  ref: Ref<HTMLDivElement>;
-}) => {
+const PreviewDetails = ({
+  preview,
+  result,
+  ready,
+  isDemo,
+}: Pick<Action, "preview" | "result"> & { ready: boolean; isDemo: boolean }) => {
   const { t } = useTranslation("meritAi");
-
-  return (
-    <div ref={ref} tabIndex={-1} className={styles.decided}>
-      <Stack gap={1}>
-        <Text as="strong" variant="emphasis">
-          {t("proposal.title", proposal.recipient)}
-        </Text>
-        <Notice appearance="inline" tone={decision === "approved" ? "success" : "neutral"}>
-          {decision === "approved" ? t("proposal.approved") : t("proposal.declined")}
-        </Notice>
-        {decision === "approved" && (
-          <Text as="p" variant="supporting">
-            {t("proposal.demoNotice")}
-          </Text>
-        )}
-      </Stack>
-    </div>
-  );
-};
-
-const Choices = ({
-  recording,
-  onApprove,
-  onDecline,
-  onFold,
-}: {
-  recording: Recording;
-  onApprove: () => void;
-  onDecline: () => void;
-  /** The choices are folding away, and whether one of them held the focus as they went. */
-  onFold: (hadFocus: boolean) => void;
-}) => {
-  const { t } = useTranslation("meritAi");
-  const approve = useRef<HTMLButtonElement>(null);
-  const decline = useRef<HTMLButtonElement>(null);
-  const fold = useRef(onFold);
-  useLayoutEffect(() => {
-    fold.current = onFold;
-  });
-  // The layout cleanup runs before the buttons leave the page, while the focus is still known.
-  useLayoutEffect(
-    () => () => {
-      const focused = document.activeElement;
-      fold.current(
-        focused !== null && (focused === approve.current || focused === decline.current),
-      );
-    },
-    [],
-  );
-  const pendingLabel =
-    recording === null
-      ? null
-      : t(recording === "approved" ? "proposal.approving" : "proposal.declining");
-
   return (
     <>
-      {/* Declining comes first and approving, which commits, closes the row, as in a confirmation. */}
-      <Inline gap={2} justify="end">
-        <Button
-          ref={decline}
-          variant="secondary"
-          aria-busy={recording === "declined"}
-          aria-disabled={recording !== null}
-          onPress={onDecline}
-        >
-          {recording === "declined" ? pendingLabel : t("proposal.decline")}
-        </Button>
-        <Button
-          ref={approve}
-          variant="primary"
-          aria-busy={recording === "approved"}
-          aria-disabled={recording !== null}
-          onPress={onApprove}
-        >
-          {recording === "approved" ? pendingLabel : t("proposal.approve")}
-        </Button>
-      </Inline>
-      {/* A local announcement goes with the buttons when they fold away, as in a confirmation. */}
-      <StatusMessage message={pendingLabel} eventId={recording ?? "none"} />
+      {" "}
+      {preview.targets.map((target, index) => (
+        <p key={index}>
+          {target.label} · {t("version", { version: target.version })}
+        </p>
+      ))}
+      <details open={ready}>
+        <summary>{t("proposal.input")}</summary>
+        <RecordValue value={preview.input} />
+        {preview.changes && (
+          <>
+            <strong>{t("proposal.changes")}</strong>
+            <RecordValue value={preview.changes} />
+          </>
+        )}
+        {preview.effects.map((effect, index) => (
+          <p key={index}>{effect}</p>
+        ))}
+        {isDemo && preview.effects.some((effect) => /email|mail|invitation/i.test(effect)) && (
+          <p>{t("proposal.demoNotice")}</p>
+        )}
+      </details>
+      {result && (
+        <details>
+          <summary>{t("proposal.result")}</summary>
+          <RecordValue value={result} />
+        </details>
+      )}
     </>
   );
 };
 
-/**
- * A change Merit AI proposes, for the person to decide: what it does, who it concerns, and what
- * happens if it goes ahead. It follows the confirmation pattern's decision contract: while a
- * decision is recorded its button stays focusable and busy and the other waits, and a failure shows
- * beside both choices, which stay available to try again. Once decided it folds to one line and
- * takes the focus the choice held.
- */
 export const Proposal = ({
-  proposal,
-  decision,
-  recording,
-  hasFailed,
-  onApprove,
-  onDecline,
+  group,
+  chat,
+  isDemo,
 }: {
-  proposal: AskApplicantInput;
-  decision: ProposalDecision;
-  /** The choice being recorded, while it is. */
-  recording: Recording;
-  hasFailed: boolean;
-  onApprove: () => void;
-  onDecline: () => void;
+  group: Conversation["groups"][number];
+  chat: MeritAiChat;
+  isDemo: boolean;
 }) => {
   const { t } = useTranslation("meritAi");
-  const titleId = useId();
-  const decided = useRef<HTMLDivElement>(null);
-  const choiceHadFocus = useRef(false);
-
-  // The choice that was focused is gone once the proposal folds; its outcome takes the focus, but
-  // not from where the person moved it while the decision was being recorded.
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const waiting = group.actions.filter((action) => action.status === "waiting");
+  const selected = waiting.map((action) => action.id).filter((id) => !excluded.includes(id));
+  const ready = waiting.length > 0 && chat.snapshot?.status === "awaiting_approval";
+  const statusRef = useRef<HTMLDivElement>(null);
+  const choiceRef = useRef(false);
   useEffect(() => {
-    if (decision !== "awaiting" && choiceHadFocus.current) {
-      choiceHadFocus.current = false;
-      decided.current?.focus();
+    if (!ready && choiceRef.current && document.activeElement === document.body) {
+      statusRef.current?.focus();
     }
-  }, [decision]);
-
-  const choose = (choice: () => void) => () => {
-    if (recording === null) {
-      choice();
-    }
-  };
-
-  if (decision !== "awaiting") {
-    return <Decided proposal={proposal} decision={decision} ref={decided} />;
-  }
-
+    choiceRef.current = false;
+  }, [ready]);
   return (
-    <Panel as="section" aria-labelledby={titleId}>
+    <Panel as="section" aria-label={readableName(group.actions[0]?.preview.name ?? "")}>
       <Stack gap={3}>
-        <Inline gap={2} justify="between" align="start">
-          <Text as="strong" variant="emphasis" id={titleId}>
-            {t("proposal.title", proposal.recipient)}
-          </Text>
-          <Badge tone="warning">{t("proposal.needsApproval")}</Badge>
-        </Inline>
-        <DescriptionList>
-          <DescriptionListItem label={t("proposal.recipient")}>
-            {t("proposal.recipientValue", proposal.recipient)}
-          </DescriptionListItem>
-          <DescriptionListItem label={t("proposal.message")}>
-            <Reading as="p" prose={false}>
-              {proposal.message}
-            </Reading>
-          </DescriptionListItem>
-        </DescriptionList>
-        <Text as="p" variant="supporting">
-          {t("proposal.consequence", proposal.recipient)}
-        </Text>
-        {hasFailed && recording === null && (
-          <Notice appearance="inline" tone="danger" role="alert">
-            {t("proposal.error")}
-          </Notice>
+        {group.actions.map(({ id, preview, status, result, canRetry }) => (
+          <Stack gap={2} key={id}>
+            <Text as="strong" variant="emphasis">
+              {readableName(preview.name)}
+            </Text>
+            <div ref={statusRef} tabIndex={-1}>
+              {t(`proposal.${status}`)}
+            </div>
+            <PreviewDetails preview={preview} result={result} ready={ready} isDemo={isDemo} />
+            {ready && status === "waiting" && waiting.length > 1 && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(id)}
+                  disabled={chat.busy}
+                  onChange={(event) =>
+                    setExcluded(
+                      event.target.checked
+                        ? excluded.filter((item) => item !== id)
+                        : [...excluded, id],
+                    )
+                  }
+                />
+                {preview.targets.map((target) => target.label).join(", ") ||
+                  readableName(preview.name)}
+              </label>
+            )}
+            {canRetry && (
+              <Button
+                variant="secondary"
+                isDisabled={chat.busy}
+                onPress={() =>
+                  void chat.change({ action: "retry", previewId: group.id, actionId: id })
+                }
+              >
+                {t("proposal.retry")}
+              </Button>
+            )}
+          </Stack>
+        ))}
+        {ready && (
+          <Inline gap={2} justify="end">
+            <Button
+              variant="secondary"
+              aria-disabled={chat.busy}
+              onPress={() => {
+                choiceRef.current = true;
+                void chat.change({ action: "decline", previewId: group.id });
+              }}
+            >
+              {t("proposal.decline")}
+            </Button>
+            <Button
+              variant="primary"
+              aria-disabled={chat.busy || !selected.length}
+              onPress={() => {
+                if (!selected.length) {
+                  return;
+                }
+                choiceRef.current = true;
+                void chat.change({ action: "approve", previewId: group.id, actionIds: selected });
+              }}
+            >
+              {t("proposal.approve")}
+            </Button>
+          </Inline>
         )}
-        <Choices
-          recording={recording}
-          onApprove={choose(onApprove)}
-          onDecline={choose(onDecline)}
-          onFold={(hadFocus) => {
-            choiceHadFocus.current = hadFocus;
-          }}
-        />
       </Stack>
     </Panel>
   );

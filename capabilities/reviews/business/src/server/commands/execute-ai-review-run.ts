@@ -2,6 +2,7 @@ import { lockApplicationCase } from "@merit/applications/locks";
 import { decodeProvenanceColumns, type Actor } from "@merit/auth";
 import type { DatabaseRunner } from "@merit/db";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
+import { ProviderSpendLimitError } from "@merit/organizations/domain/provider-attempt";
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 import { setSpanAttributes, withSpan } from "@merit/telemetry";
 
@@ -151,7 +152,10 @@ const sendClaimedRun = async (
         const deadline = reviewLeaseDeadline(remaining, signal);
         stopLease = deadline.stop;
         response = askProvider(reviewer, basis, deadline.signal, claim.attempt);
-        void response.catch(() => undefined);
+        const completed = response.catch(() => undefined);
+        if (claim.attempt?.dispatched) {
+          await Promise.race([claim.attempt.dispatched, completed]);
+        }
         return { basis, reviewer, signal: deadline.signal, response };
       }),
     );
@@ -208,6 +212,10 @@ export const executeAiReviewRun = async (
         }
         const run = await lockRun(tx, work);
         if (run?.state !== "running") {
+          return;
+        }
+        if (output instanceof ProviderSpendLimitError) {
+          await transitionRun(tx, work, ["running"], "failed", output.retryAt);
           return;
         }
         if (

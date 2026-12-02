@@ -90,6 +90,20 @@ describe("AI review section", () => {
     expect(screen.getByRole("button", { name: "Run AI review" })).toBeEnabled();
   });
 
+  it("requests demo consent before starting a review and continues the approved request", async () => {
+    const run = vi.fn().mockResolvedValue({ status: "unavailable" });
+    const requestConsent = vi.fn<(start: () => Promise<void>) => void>();
+    const user = userEvent.setup();
+    show(aiReviewDataFixture({ availability: "consent_required", requestConsent, run }));
+    await user.click(screen.getByRole("button", { name: "Run AI review" }));
+    expect(requestConsent).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
+    await act(async () => {
+      await requestConsent.mock.calls[0]?.[0]();
+    });
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it.each([
     [
       "consent_required",
@@ -97,10 +111,6 @@ describe("AI review section", () => {
     ],
     ["provider_unconfigured", "Merit AI isn't set up on this server."],
     ["withdrawn", "Withdrawn applications can't be reviewed."],
-    [
-      "demo",
-      "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",
-    ],
     [
       "rate_limited",
       "This workspace has reached its Merit AI limit. Nothing was sent. A later request can run again.",

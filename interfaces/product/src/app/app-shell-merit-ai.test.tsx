@@ -1,5 +1,3 @@
-import type { ConnectConnectionAdapter } from "@tanstack/ai-client";
-import { EventType } from "@tanstack/ai/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -14,10 +12,17 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 
 import { createQueryClient } from "@merit/query";
 
+import {
+  assistantAnswer,
+  assistantFixture,
+  assistantQuestion,
+  offeredConversation,
+} from "../../tests/assistant-fixture";
 import { readDemo } from "../features/demo/data/server/demo.functions";
-import { createScriptedConnection, type Pace } from "../features/merit-ai/data/scripts";
+import type { ConversationClient } from "../features/merit-ai/contracts";
 import { MeritAiSetup } from "../features/merit-ai/merit-ai";
 import { WorkspaceNavigationContext } from "../features/workspace/workspace-navigation";
+import { grantWorkQueryKey } from "../shared/grant-work-query-key";
 import { AppShell, type ShellContext, type ShellWorkspace } from "./app-shell";
 import { WebMessagesProvider } from "./messages";
 
@@ -36,70 +41,21 @@ const demo: ShellWorkspace = {
 };
 const standard: ShellWorkspace = { ...demo, kind: "standard", canViewTeam: true };
 
-const instant: Pace = { start: 0, word: 0, step: 0 };
-// Real references: the demo hands out the bare public ID, and the application page's own
-// reference is the canonical `<slug>-<id>`.
 const workshopId = "k3m9p2x7t4wq";
 const exampleHome = `/app/alder/applications/workshop-saturdays-${workshopId}`;
-const question = "What changed in version 2, and do the reviews cover it?";
-
-const failingOnce = (inner: ConnectConnectionAdapter): ConnectConnectionAdapter => {
-  let failed = false;
-  return {
-    ...inner,
-    connect: async function* (messages, data, signal, input) {
-      if (failed) {
-        yield* inner.connect(messages, data, signal, input);
-        return;
-      }
-      failed = true;
-      yield {
-        type: EventType.RUN_STARTED,
-        runId: input.runId,
-        threadId: input.threadId,
-        timestamp: Date.now(),
-      };
-      yield {
-        type: EventType.RUN_ERROR,
-        message: "The connection dropped.",
-        timestamp: Date.now(),
-      };
-    },
-  };
-};
-
-/** Holds each resumed run, which records a decision, until the gate settles. */
-const holdingDecisions = (
-  inner: ConnectConnectionAdapter,
-  gate: Promise<void>,
-): ConnectConnectionAdapter => ({
-  ...inner,
-  connect: async function* (messages, data, signal, input) {
-    if (input?.resume) {
-      await gate;
-    }
-    yield* inner.connect(messages, data, signal, input);
-  },
-});
 
 const show = async ({
   workspace = demo,
   path = exampleHome,
-  pace = instant,
   open = false,
-  failDecisions = 0,
-  failFirstRun = false,
-  decisionGate,
+  client = assistantFixture(),
+  queryClient = createQueryClient(),
 }: {
   workspace?: ShellWorkspace;
   path?: string;
-  pace?: Pace;
   open?: boolean;
-  failDecisions?: number;
-  /** The first answer ends in an error; the next ones are scripted. */
-  failFirstRun?: boolean;
-  /** Recording a decision starts only once this settles. */
-  decisionGate?: Promise<void>;
+  client?: ConversationClient;
+  queryClient?: ReturnType<typeof createQueryClient>;
 } = {}) => {
   const current: ShellContext = { kind: "workspace", workspace };
   const root = createRootRoute({
@@ -133,15 +89,11 @@ const show = async ({
   render(
     <MeritAiSetup
       value={{
-        createConnection: (questions) => {
-          const scripted = createScriptedConnection({ questions, pace, failDecisions });
-          const connection = failFirstRun ? failingOnce(scripted) : scripted;
-          return decisionGate ? holdingDecisions(connection, decisionGate) : connection;
-        },
+        connect: () => client,
         isInitiallyOpen: open,
       }}
     >
-      <QueryClientProvider client={createQueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>
     </MeritAiSetup>,
@@ -174,6 +126,18 @@ beforeEach(() => {
   platform = vi.spyOn(window.navigator, "platform", "get");
   platform.mockReturnValue("Linux x86_64");
   window.localStorage.clear();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        configured: true,
+        enabled: true,
+        provider: "Anthropic",
+        model: "claude-haiku-5-5",
+      }),
+    ),
+  );
+
   vi.mocked(readDemo).mockResolvedValue({
     status: "ready",
     workspaceSlug: "alder",
@@ -185,6 +149,7 @@ beforeEach(() => {
 afterEach(() => {
   wide(false);
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const pressJ = (init: KeyboardEventInit, target: Element = document.body) => {
@@ -204,24 +169,8 @@ const panel = () => screen.findByRole("region", { name: "Merit AI" });
 /** The whole panel: its content and the footer below it, beside the page or as a sheet over it. */
 const surface = () => screen.findByRole(isWide ? "complementary" : "dialog", { name: "Merit AI" });
 
-/** Everything the panel's status regions are saying to assistive technology. */
-/** The folded proposal, which takes focus once its choices are gone. */
-const foldedProposal = (body: { getByText: (text: string) => HTMLElement }) =>
-  body.getByText("Send a message to Maya Thompson").closest<HTMLElement>("[tabindex='-1']");
-
-const spoken = (panel: { getAllByRole: (role: string) => HTMLElement[] }) =>
-  panel
-    .getAllByRole("status")
-    .map((region) => region.textContent)
-    .join("");
-
 const messageBox = async () =>
   within(await surface()).getByRole("textbox", { name: "Message to Merit AI" });
-
-/** Types a question and waits for it to be sent and answered. */
-const ask = async (user: Awaited<ReturnType<typeof show>>["user"], text: string) => {
-  await user.type(await messageBox(), `${text}{Enter}`);
-};
 
 describe("availability", () => {
   it("offers Merit AI after Search in a demo workspace, with its shortcut", async () => {
@@ -246,12 +195,11 @@ describe("availability", () => {
     expect(button).toHaveAttribute("aria-keyshortcuts", "Meta+J");
   });
 
-  it("leaves other workspaces as they are", async () => {
+  it("offers the same panel and shortcut to a standard workspace", async () => {
     await show({ workspace: standard });
-
-    expect(screen.queryByRole("button", { name: "Ask Merit AI" })).not.toBeInTheDocument();
-    expect(pressJ({ ctrlKey: true }).defaultPrevented).toBe(false);
-    expect(screen.queryByRole("region", { name: "Merit AI" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask Merit AI" })).toBeVisible();
+    expect(pressJ({ ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(await panel()).toBeVisible();
   });
 });
 
@@ -262,7 +210,7 @@ describe("opening", () => {
 
     await waitFor(async () => expect(await messageBox()).toHaveFocus());
     expect(await messageBox()).toHaveAccessibleDescription(
-      "Demo preview: answers are recorded examples.",
+      "You can remove the attached page before sending.",
     );
     expect(await messageBox()).toHaveAttribute("placeholder", "Ask about this page");
     expect(screen.getByRole("log", { name: "Conversation with Merit AI" })).toBeVisible();
@@ -329,7 +277,7 @@ describe("opening", () => {
   it("stays open, with the conversation, as the person moves between pages", async () => {
     const { user, router } = await show({ open: true });
     await user.type(await messageBox(), "Who is the applicant?{Enter}");
-    await screen.findByText(/In this demo, Merit AI answers suggested questions/);
+    await screen.findByText(assistantAnswer);
 
     await act(() =>
       router.navigate({ to: "/app/$workspaceSlug/rounds", params: { workspaceSlug: "alder" } }),
@@ -337,7 +285,7 @@ describe("opening", () => {
 
     expect(await panel()).toBeVisible();
     expect(screen.getByText("Who is the applicant?")).toBeVisible();
-    expect(screen.getByText(/In this demo, Merit AI answers suggested questions/)).toBeVisible();
+    expect(screen.getByText(assistantAnswer)).toBeVisible();
   });
 });
 
@@ -393,7 +341,7 @@ describe("page context", () => {
 
     expect(body.queryByText("Workshop Saturdays")).not.toBeInTheDocument();
     expect(
-      body.queryByRole("button", { name: /What changed in version 2/ }),
+      body.queryByRole("button", { name: /What changed on this application/ }),
     ).not.toBeInTheDocument();
 
     await act(async () => {
@@ -410,221 +358,133 @@ describe("page context", () => {
 
     expect(body.queryByRole("button", { name: /Remove/ })).not.toBeInTheDocument();
     expect(
-      body.queryByRole("button", { name: /What changed in version 2/ }),
+      body.queryByRole("button", { name: /What changed on this application/ }),
     ).not.toBeInTheDocument();
   });
 });
 
-describe("the example page", () => {
-  it("is recognised by its public ID, whatever slug its reference carries", async () => {
-    const { user } = await show({ open: true });
-    const body = within(await surface());
-
-    await user.click(await body.findByRole("button", { name: question }));
-
-    expect(
-      await body.findByText(/Version 2 raises the request from €18,000 to €22,000/),
-    ).toBeVisible();
-    expect(
-      body.getByRole("button", { name: "Read 2 submissions and checked 2 review requests" }),
-    ).toHaveAttribute("aria-expanded", "false");
-    const log = within(body.getByRole("log", { name: "Conversation with Merit AI" }));
-    expect(log.getByText("You")).toBeInTheDocument();
-    expect(log.getByText("Merit AI")).toBeInTheDocument();
-  });
-
-  it("is recognised when the demo's reference is itself canonical", async () => {
-    vi.mocked(readDemo).mockResolvedValue({
-      status: "ready",
-      workspaceSlug: "alder",
-      expiresAt: "2027-01-25T12:00:00.000Z",
-      applicationRef: `workshop-saturdays-${workshopId}`,
-      roundRef: "local-connections-example",
+describe("live conversation", () => {
+  it("asks on first demo use and sends the original question only after consent", async () => {
+    const client = assistantFixture();
+    const change = vi.spyOn(client, "change");
+    let enabled = false;
+    const fetch = vi.fn(async (_url: unknown, init: RequestInit) => {
+      const cmd = JSON.parse(typeof init.body === "string" ? init.body : "") as { action: string };
+      if (cmd.action === "set_consent") {
+        enabled = true;
+      }
+      return Response.json({
+        configured: true,
+        enabled,
+        provider: "Anthropic",
+        model: "claude-haiku-5-5",
+      });
     });
-    await show({ open: true, path: `/app/alder/applications/renamed-${workshopId}` });
-
-    expect(await within(await surface()).findByRole("button", { name: question })).toBeVisible();
-  });
-
-  it("is not another application, even one whose reference ends alike", async () => {
-    await show({
-      open: true,
-      path: "/app/alder/applications/boat-repairs-b8d5f1h6j2nr",
+    vi.stubGlobal("fetch", fetch);
+    const { user } = await show({ open: true, client });
+    await user.type(await messageBox(), "What changed?{Enter}");
+    const consent = await screen.findByRole("dialog", {
+      name: "Enable Merit AI in this workspace?",
     });
-    const body = within(await surface());
-    await body.findByText("Workshop Saturdays");
-
+    expect(change).not.toHaveBeenCalled();
+    await user.click(within(consent).getByRole("button", { name: "Enable Merit AI" }));
+    await waitFor(() => expect(change).toHaveBeenCalledOnce());
+    await user.type(await messageBox(), "What changed next?{Enter}");
+    await waitFor(() => expect(change).toHaveBeenCalledTimes(2));
     expect(
-      body.queryByRole("button", { name: /What changed in version 2/ }),
-    ).not.toBeInTheDocument();
+      fetch.mock.calls.filter(([, init]) =>
+        (typeof init.body === "string" ? init.body : "").includes("set_consent"),
+      ),
+    ).toHaveLength(1);
   });
 
-  it("is not recognised from a reference without a public ID", async () => {
-    await show({ open: true, path: "/app/alder/applications/workshop-example" });
-    const body = within(await surface());
-    await body.findByText("Workshop Saturdays");
-
-    expect(
-      body.queryByRole("button", { name: /What changed in version 2/ }),
-    ).not.toBeInTheDocument();
+  it("sends a free-form question and the attached path, then opens the cited evidence", async () => {
+    const client = assistantFixture();
+    const change = vi.spyOn(client, "change");
+    const { user } = await show({ open: true, client });
+    await user.click(await screen.findByRole("button", { name: assistantQuestion }));
+    expect(await screen.findByText(assistantAnswer)).toBeVisible();
+    expect(change).toHaveBeenCalledWith(expect.any(String), {
+      action: "start",
+      message: assistantQuestion,
+      page: exampleHome,
+    });
+    await user.click(screen.getByRole("button", { name: "E1 · Workshop Saturdays" }));
+    expect(await screen.findByText("€22,000")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back to conversation" }));
+    expect(screen.getByText(assistantAnswer)).toBeVisible();
   });
 
-  it("says where to find the recorded examples when the page is not the example", async () => {
-    const { user } = await show({ open: true, path: "/app/alder/rounds" });
-    await ask(user, question);
-    const body = within(await surface());
-
-    expect(
-      await body.findByText(/Open the Workshop Saturdays application to try them\./),
-    ).toBeVisible();
-    expect(body.queryByRole("button", { name: question })).not.toBeInTheDocument();
-  });
-});
-
-describe.each([
-  { name: "pushed beside the page", pushed: true },
-  { name: "as a sheet over the page", pushed: false },
-])("focus and announcements $name", ({ pushed }) => {
-  beforeEach(() => wide(pushed));
-
-  it("keeps focus in the message box when a suggestion is chosen", async () => {
-    const { user } = await show({ open: true });
-    const body = within(await surface());
-
-    await user.click(await body.findByRole("button", { name: question }));
-    await body.findByText(/Version 2 raises the request/);
-
-    expect(body.getByRole("textbox", { name: "Message to Merit AI" })).toHaveFocus();
+  it("sends the next question without a detached page", async () => {
+    const client = assistantFixture();
+    const change = vi.spyOn(client, "change");
+    const { user } = await show({ open: true, client });
+    await user.click(
+      screen.getByRole("button", { name: "Remove Workshop Saturdays from the question" }),
+    );
+    await user.type(await messageBox(), "Who needs review?{Enter}");
+    await screen.findByText(assistantAnswer);
+    expect(change).toHaveBeenCalledWith(expect.any(String), {
+      action: "start",
+      message: "Who needs review?",
+      page: undefined,
+    });
   });
 
   it.each([
-    { choice: "Approve", result: "Approved", spoken: "Approved. Demo preview: nothing was sent." },
-    { choice: "Decline", result: "Declined", spoken: "Declined. Nothing was changed." },
-  ])("moves focus to the folded proposal after $choice and says the outcome", async (step) => {
-    const { user } = await show({ open: true });
-    const body = within(await surface());
-    await user.click(
-      await body.findByRole("button", { name: /Draft a question to the applicant/ }),
+    ["Approve selected", "approve"],
+    ["Decline all", "decline"],
+  ] as const)("records the server's preview ID for %s", async (label, action) => {
+    const client = assistantFixture(offeredConversation());
+    const change = vi.spyOn(client, "change");
+    const { user } = await show({ open: true, client });
+    expect(await screen.findByText("Send a reviewer invitation by email.")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: label }));
+    expect(change).toHaveBeenCalledWith(
+      expect.any(String),
+      action === "approve"
+        ? { action, previewId: "offer", actionIds: ["invitation"] }
+        : { action, previewId: "offer" },
     );
-    await user.click(await body.findByRole("button", { name: step.choice }));
-
-    await body.findByText(new RegExp(step.result));
-    await waitFor(() => expect(foldedProposal(body)).toHaveFocus());
-    await waitFor(() => expect(spoken(body)).toContain(step.spoken));
-  });
-});
-
-describe("focus once a decision is recorded", () => {
-  beforeEach(() => wide(true));
-
-  const decideHeld = async (move: boolean) => {
-    let release = () => {};
-
-    const decisionGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const { user } = await show({ open: true, decisionGate });
-    const body = within(await surface());
-    await user.click(
-      await body.findByRole("button", { name: /Draft a question to the applicant/ }),
-    );
-    await user.click(await body.findByRole("button", { name: "Approve" }));
-    await waitFor(() =>
-      expect(body.getByRole("button", { name: /Approving/ })).toHaveAttribute("aria-busy", "true"),
-    );
-    const box = body.getByRole("textbox", { name: "Message to Merit AI" });
-    if (move) {
-      box.focus();
-    }
-    expect(body.queryByText("Approved")).not.toBeInTheDocument();
-    release();
-    await body.findByText("Approved");
-    await act(async () => {});
-    return box;
-  };
-
-  it("leaves the focus in the message box when the person moved there meanwhile", async () => {
-    const box = await decideHeld(true);
-
-    expect(box).toHaveFocus();
+    expect(await screen.findByText(action === "approve" ? "Completed" : "Declined")).toBeVisible();
   });
 
-  it("gives the focus to the outcome when the person stayed on the choice", async () => {
-    await decideHeld(false);
+  it.each(["live", "reopened"] as const)(
+    "refreshes existing grant-work cache entries after a %s successful action",
+    async (mode) => {
+      const queries = createQueryClient();
+      const key = [...grantWorkQueryKey("alder"), "application", "workshop"];
+      queries.setQueryData(key, { title: "Before the change" });
+      const conversation = offeredConversation();
+      if (mode === "reopened") {
+        conversation.status = "completed";
+        for (const group of conversation.groups) {
+          for (const action of group.actions) {
+            action.status = "succeeded";
+          }
+        }
+      }
+      const { user } = await show({
+        open: true,
+        client: assistantFixture(conversation),
+        queryClient: queries,
+      });
+      if (mode === "live") {
+        const approve = await screen.findByRole("button", { name: "Approve selected" });
+        expect(queries.getQueryState(key)?.isInvalidated).toBe(false);
+        await user.click(approve);
+      }
+      await waitFor(() => expect(queries.getQueryState(key)?.isInvalidated).toBe(true));
+    },
+  );
 
-    expect(foldedProposal(within(await surface()))).toHaveFocus();
-  });
-});
-
-describe("a decision that cannot be recorded", () => {
-  it("shows the failure beside both choices, and records the next one chosen", async () => {
-    const { user } = await show({ open: true, failDecisions: 1 });
-    const body = within(await surface());
-    await user.click(
-      await body.findByRole("button", { name: /Draft a question to the applicant/ }),
-    );
-    await user.click(await body.findByRole("button", { name: "Approve" }));
-
-    expect(await body.findByText("Couldn't record your decision. Try again.")).toBeVisible();
-    expect(body.getByRole("button", { name: "Approve" })).not.toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    expect(body.getByRole("button", { name: "Decline" })).not.toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-
-    await user.click(body.getByRole("button", { name: "Decline" }));
-
-    expect(await body.findByText("Declined. Nothing was changed.")).toBeVisible();
-    expect(body.queryByText("Couldn't record your decision. Try again.")).not.toBeInTheDocument();
-  });
-});
-
-describe("a failed answer", () => {
-  // Beside the page nothing contains focus, so what the button leaves behind is lost to the body.
-  beforeEach(() => wide(true));
-
-  it("keeps focus in the message box when it is tried again", async () => {
-    const { user } = await show({ open: true, failFirstRun: true });
-    const body = within(await surface());
-    await ask(user, question);
-    // The person reached the button from the keyboard, so it holds the focus that must not be lost.
-    (await body.findByRole("button", { name: "Try again" })).focus();
-    await user.keyboard("{Enter}");
-
-    await body.findByText(/Version 2 raises the request/);
-    expect(body.queryByText("Couldn't finish this answer.")).not.toBeInTheDocument();
-    expect(body.getByRole("textbox", { name: "Message to Merit AI" })).toHaveFocus();
-  });
-});
-
-describe("announcements", () => {
-  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
-  afterEach(() => vi.useRealTimers());
-
-  const proposalAnswer =
-    "The replacement venue isn't booked yet. Here's a question for Maya Thompson:";
-
-  it("says each finished answer once, not again when the panel is reopened", async () => {
-    const { user } = await show({ open: true });
-    const body = within(await surface());
-    await user.click(
-      await body.findByRole("button", { name: /Draft a question to the applicant/ }),
-    );
-    await waitFor(() => expect(spoken(body)).toContain(proposalAnswer));
-
-    await user.keyboard("{Control>}j{/Control}");
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Merit AI" })).toBeNull());
-    await user.keyboard("{Control>}j{/Control}");
-    const reopened = within(await surface());
-    await reopened.findByText(proposalAnswer);
-
-    // The panel's own announcement takes 100 milliseconds to arrive.
-    act(() => {
-      vi.advanceTimersByTime(300);
-    });
-    expect(spoken(reopened)).toBe("");
+  it("opens a saved chat after starting fresh", async () => {
+    const { user } = await show({ open: true, client: assistantFixture(offeredConversation()) });
+    await screen.findByText(assistantAnswer);
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.queryByText(assistantAnswer)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Recent chats" }));
+    await user.click(await screen.findByRole("button", { name: assistantQuestion }));
+    expect(await screen.findByText(assistantAnswer)).toBeVisible();
   });
 });

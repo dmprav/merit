@@ -63,7 +63,7 @@ const AiReviewRun = ({ work }: { work: AiReviewWork }) => {
   // Held here because the button and the explanation never exist together: whether the button had
   // focus as it left decides whether the explanation that replaces it takes it.
   const buttonHadFocus = useRef(false);
-  return work.availability === "available" || work.cancel ? (
+  return work.availability === "available" || work.canEnable || work.cancel ? (
     <RunControl
       work={work}
       onLeave={(hadFocus) => {
@@ -133,7 +133,9 @@ const RunFailure = ({ work }: { work: AiReviewWork }) => {
         ) : undefined
       }
     >
-      {t(failure.kind)}
+      {failure.kind === "spendLimit"
+        ? t("spendLimit", { time: new Date(failure.retryAt).toLocaleString() })
+        : t(failure.kind)}
     </Notice>
   );
 };

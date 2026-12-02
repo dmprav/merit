@@ -520,7 +520,7 @@ it("treats a funding position as a positive amount and deferral as zero", () => 
   ]).toEqual([true, true, true, true, false, false]);
 });
 
-it("reports why a run is unavailable, with a demo taking precedence", () => {
+it("applies the same consent and availability rules in a demo and a standard workspace", () => {
   const facts = {
     workspaceKind: "standard",
     withdrawn: false,
@@ -541,7 +541,11 @@ it("reports why a run is unavailable, with a demo taking precedence", () => {
       providerConfigured: false,
       consent: false,
     }),
-  ).toBe("demo");
+  ).toBe("withdrawn");
+  expect(aiReviewAvailability({ ...facts, workspaceKind: "demo" })).toBe("available");
+  expect(aiReviewAvailability({ ...facts, workspaceKind: "demo", consent: false })).toBe(
+    "consent_required",
+  );
 });
 
 it("ages an AI review with the same freshness policy as an assessment", () => {

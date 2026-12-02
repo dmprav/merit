@@ -9,16 +9,17 @@ import { aiReviewTest as it, questionId } from "@merit/reviews/testing/ai-review
 import { setErrorReporter } from "@merit/telemetry/errors";
 import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
 
-import {
-  prepareOpenAiAttempt,
-  setAiProviderObserver,
-} from "../src/server/ai-provider-attempt.server";
-import { createOpenAiReviewer } from "../src/server/ai-reviewer.server";
+import { prepareAiAttempt, setAiProviderObserver } from "../src/server/ai-provider-attempt.server";
+import { createAiReviewer } from "../src/server/ai-reviewer.server";
 import { observeAiGeneration } from "../src/server/ai-tracing.server";
 import { createAssistantRuntime } from "../src/server/assistant/host.server";
 import { readTracingConfig } from "../src/server/tracing-config.server";
 
-const config = { apiKey: "test-only-private-key", model: "test-model" };
+const config = {
+  provider: "OpenAI",
+  apiKey: "test-only-private-key",
+  model: "gpt-4.1-mini",
+} as const;
 const usage = {
   prompt_tokens: 3200,
   completion_tokens: 800,
@@ -106,7 +107,7 @@ const rejectedTraceExport = async () => {
     expect(attributes).toMatchObject({
       "gen_ai.operation.name": "chat",
       "gen_ai.provider.name": "openai",
-      "gen_ai.request.model": "test-model",
+      "gen_ai.request.model": "gpt-4.1-mini",
       "gen_ai.response.model": "returned-model",
       "gen_ai.usage.input_tokens": 3200,
       "gen_ai.usage.output_tokens": 800,
@@ -131,7 +132,7 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
   database,
 }) => {
   const { address, runtime, rows } = await aiReviewSetup({ withCriteria: false });
-  const reviewer = createOpenAiReviewer(config);
+  const reviewer = createAiReviewer(config);
   assert(reviewer);
   const service = createReviewService({ database: runtime, reviewer });
   const runId = randomUUID();
@@ -190,7 +191,7 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
       { organizationId: "alder", runId },
       {
         reviewer,
-        prepareAttempt: (tx, identity) => prepareOpenAiAttempt(runtime, tx, identity),
+        prepareAttempt: (tx, identity) => prepareAiAttempt(runtime, tx, identity, config.provider),
       },
     );
 
@@ -214,7 +215,7 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
       input_tokens: 3200,
       output_tokens: 800,
       cached_input_tokens: 200,
-      requested_model: "test-model",
+      requested_model: "gpt-4.1-mini",
       returned_model: "returned-model",
     }),
   ]);
@@ -297,7 +298,7 @@ it("settles the provider response even when the dispatch transaction rolls back"
   database,
 }) => {
   const { address, runtime } = await aiReviewSetup({ withCriteria: false });
-  const reviewer = createOpenAiReviewer(config);
+  const reviewer = createAiReviewer(config);
   assert(reviewer);
   const runId = randomUUID();
   await createReviewService({ database: runtime, reviewer }).startAiReviewRun(actor, {
@@ -326,7 +327,7 @@ it("settles the provider response even when the dispatch transaction rolls back"
       { organizationId: "alder", runId },
       {
         reviewer,
-        prepareAttempt: (tx, identity) => prepareOpenAiAttempt(runtime, tx, identity),
+        prepareAttempt: (tx, identity) => prepareAiAttempt(runtime, tx, identity, config.provider),
       },
     ),
   ).rejects.toThrow("Handoff commit failed");

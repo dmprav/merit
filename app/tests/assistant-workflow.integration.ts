@@ -225,7 +225,7 @@ const harness = (
     startReviewerMessage: deliverInline,
     startOrganizationInvitation: async () => true,
   };
-  const model = { apiKey: "test", model: "scripted" };
+  const model = { provider: "OpenAI", apiKey: "test", model: "gpt-4.1-mini" } as const;
   // The workflow's own tests cover Temporal; here a wake drives the same turns in process.
   const driver = createAssistantRuntime(dependencies, model);
 

@@ -36,8 +36,7 @@ visitor's isolated workspace.
   [Grantmaking workflows](docs/workflows/review-and-decide.md) explain each task.
 - **Merit AI:** program managers in configured, opted-in workspaces can request a
   [cited AI review](docs/workflows/review-applications.md#ask-merit-ai-for-another-perspective).
-  The [assistant backend](docs/guides/merit-ai.md) uses the same workspace consent.
-  The demo offers prepared AI reviews and a recorded assistant walkthrough.
+  The [live chat](docs/guides/merit-ai.md) answers questions about workspace records with citations and previews proposed changes. Demo visitors can enable the same chat and reviews on first use.
 - **Reviewer participation:** invite reviewers into a workspace, where My work
   lists their assigned applications, with private autosaved drafts, attributable
   submissions, and amendments. See the

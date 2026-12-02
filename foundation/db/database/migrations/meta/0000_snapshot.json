@@ -2888,7 +2888,7 @@
         },
         "ai_provider_attempts_provider_check": {
           "name": "ai_provider_attempts_provider_check",
-          "value": "\"ai_provider_attempts\".\"provider\" IN ('openai')"
+          "value": "\"ai_provider_attempts\".\"provider\" IN ('openai', 'anthropic')"
         },
         "ai_provider_attempts_outcome_check": {
           "name": "ai_provider_attempts_outcome_check",
@@ -4574,6 +4574,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "retry_at": {
+          "name": "retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "recorded_at": {
           "name": "recorded_at",
@@ -7051,6 +7057,96 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ai_provider_spend": {
+      "name": "ai_provider_spend",
+      "schema": "",
+      "columns": {
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "demo_organization_id": {
+          "name": "demo_organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reserved_at": {
+          "name": "reserved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "amount_micros": {
+          "name": "amount_micros",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "ai_provider_spend_time_idx": {
+          "name": "ai_provider_spend_time_idx",
+          "columns": [
+            {
+              "expression": "reserved_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_provider_spend_demo_time_idx": {
+          "name": "ai_provider_spend_demo_time_idx",
+          "columns": [
+            {
+              "expression": "demo_organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "reserved_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_provider_spend_demo_organization_id_organizations_id_fk": {
+          "name": "ai_provider_spend_demo_organization_id_organizations_id_fk",
+          "tableFrom": "ai_provider_spend",
+          "tableTo": "organizations",
+          "columnsFrom": ["demo_organization_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_provider_spend_amount_check": {
+          "name": "ai_provider_spend_amount_check",
+          "value": "\"ai_provider_spend\".\"amount_micros\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     }
   },

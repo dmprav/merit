@@ -113,6 +113,29 @@ it("requires administrator consent for the specific workspace", async ({
   });
 });
 
+it("lets only the demo participant enable live AI for their isolated copy", async ({
+  db,
+  store,
+}) => {
+  await db
+    .update(organizations)
+    .set({ kind: "demo", demoExpiresAt: new Date(Date.now() + 86400000), demoSeedVersion: 1 })
+    .where(eq(organizations.slug, workspaceSlug));
+  await expect(store.setConsent(admin, workspaceSlug, true)).rejects.toMatchObject({
+    code: "forbidden",
+  });
+  await store.setConsent(actor, workspaceSlug, true);
+  expect(await store.getConsent(actor, workspaceSlug)).toBe(true);
+  const chat = await store.create(actor, workspaceSlug, {
+    status: "running",
+    state: initialState(),
+  });
+  expect(await store.setConsent(actor, workspaceSlug, false)).toMatchObject({
+    enabled: false,
+    ending: [chat.id],
+  });
+});
+
 it("audits each effective consent change with the administrator and the workspace AI scope", async ({
   store,
   database,
@@ -587,6 +610,7 @@ it("pages authorized summaries across timestamp ties without returning the trans
       status: "idle",
       updatedAt,
       title: row.id === first.id ? title : null,
+      lastInteractionAt: row.id === first.id ? updatedAt : null,
     }))
     .sort((a, b) => (a.id < b.id ? 1 : -1));
   const page = await store.list(admin, "birch", { limit: 1 });

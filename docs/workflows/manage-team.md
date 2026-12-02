@@ -29,9 +29,7 @@ access to an ordinary member or to themselves. This is trusted access
 administration, not a confidentiality boundary against administrators granting
 themselves access.
 
-An owner or administrator can grant or withdraw workspace consent for Merit AI through
-the [assistant API](../guides/merit-ai.md#enable-the-model) using `set_consent`.
-This setting is currently API-only.
+An owner or administrator can grant or withdraw workspace consent for Merit AI in **Workspace settings**. One setting covers chats and saved AI reviews. The [assistant API](../guides/merit-ai.md#enable-the-model) exposes the same operation.
 
 Every organization has one owner after initial onboarding. The first recipient
 explicitly accepts both ownership and program-manager access. The owner cannot be

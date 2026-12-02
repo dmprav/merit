@@ -60,6 +60,7 @@ const decideGroup = (
   ) {
     return conflict();
   }
+  state.lastInteractionAt = new Date().toISOString();
   for (const item of waiting) {
     if (approved && chosen.has(item.id)) {
       item.status = "approved";
@@ -97,11 +98,13 @@ const beginTurn =
     if (refusal === "hourly" || refusal === "daily") {
       throw new AssistantRateLimited("budget");
     }
+    state.lastInteractionAt = new Date().toISOString();
     state.steps = 0;
     state.bodyReads = 0;
     state.partialFailure = false;
     state.deferred = [];
     delete state.error;
+    delete state.retryAt;
     delete state.modelAttempt;
     for (const id of seedIds(input.message, input.page)) {
       if (!state.scope.includes(id)) {

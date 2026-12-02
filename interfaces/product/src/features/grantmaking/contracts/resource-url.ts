@@ -1,4 +1,4 @@
-import { publicIdSchema } from "@merit/db/identifiers";
+export { publicIdFromRef } from "@merit/db/identifiers";
 
 export const resourceRef = (title: string, publicId: string) => {
   const slug =
@@ -11,9 +11,4 @@ export const resourceRef = (title: string, publicId: string) => {
       .replace(/^-+|-+$/g, "") || "item";
 
   return `${slug}-${publicId}`;
-};
-
-export const publicIdFromRef = (ref: string) => {
-  const id = ref.slice(ref.lastIndexOf("-") + 1);
-  return publicIdSchema.safeParse(id).success ? id : null;
 };

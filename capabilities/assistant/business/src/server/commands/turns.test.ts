@@ -1,6 +1,7 @@
 import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { ProviderSpendLimitError } from "@merit/organizations/domain/provider-attempt";
 import { setErrorReporter } from "@merit/telemetry/errors";
 
 import { address, answer, calls, fixture, ok, proposal } from "../../../tests/turn-fixture";
@@ -27,9 +28,19 @@ const holdModelReply = (ctx: Awaited<ReturnType<typeof fixture>>) => {
 
 it("lists the running conversation with its first message as the title", async () => {
   const ctx = await fixture();
-  expect(await ctx.turns.list(address[0], address[1])).toEqual({
+  const list = await ctx.turns.list(address[0], address[1]);
+  const lastInteractionAt = list.entries[0]?.lastInteractionAt;
+  expect(lastInteractionAt).toMatch(/^\d{4}-/);
+  expect(list).toEqual({
     entries: [
-      { id: "chat", status: "running", title: "What needs attention?", revision: 1, updatedAt: "" },
+      {
+        id: "chat",
+        status: "running",
+        title: "What needs attention?",
+        revision: 1,
+        updatedAt: "",
+        lastInteractionAt,
+      },
     ],
     next: null,
   });
@@ -1298,4 +1309,14 @@ it("marks a group with a settled stale action as a partial failure", () => {
     settled: [{ id: "outdated", status: "stale" as const, position: 0 }],
   };
   expect(disposition(initialState(), group).state.partialFailure).toBe(true);
+});
+
+it("publishes the budget retry time on a failed turn and clears it on a new question", async () => {
+  const ctx = await fixture();
+  const retryAt = "2026-12-03T08:30:00.000Z";
+  ctx.model.mockRejectedValueOnce(new ProviderSpendLimitError(retryAt));
+  await ctx.run();
+  expect(await ctx.open()).toMatchObject({ status: "failed", retryAt });
+  await ctx.turns.start(...address, { message: "What changed?" });
+  expect(await ctx.open()).not.toHaveProperty("retryAt");
 });

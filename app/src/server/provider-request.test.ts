@@ -3,9 +3,9 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { setErrorReporter, type ErrorReporter } from "@merit/telemetry/errors";
 
 import { observeProviderAttempt, setAiProviderObserver } from "./ai-provider-attempt.server";
-import { requestChatCompletion } from "./openai-request.server";
+import { requestAiProvider } from "./provider-request.server";
 
-const config = { apiKey: "test-only-private", model: "test-model" };
+const config = { provider: "OpenAI", apiKey: "test-only-private", model: "test-model" } as const;
 const elapsedMs: unknown = expect.any(Number);
 
 const identity = {
@@ -43,7 +43,7 @@ it("settles a 429 exactly once with its bounded retry metadata and unknown usage
   );
   vi.stubGlobal("fetch", fetch);
   await expect(
-    requestChatCompletion(config, { messages: ["private input"] }, undefined, attempt),
+    requestAiProvider(config, { messages: ["private input"] }, undefined, attempt),
   ).rejects.toThrow("Provider request failed");
   await attempt.finish("invalid_response");
   expect(fetch).toHaveBeenCalledOnce();
@@ -95,7 +95,7 @@ it("retains reported zero and discards malformed optional metadata without losin
       { headers: { "x-request-id": "untrusted long description", "retry-after": "garbage" } },
     ),
   );
-  await requestChatCompletion(config, {}, undefined, attempt);
+  await requestAiProvider(config, {}, undefined, attempt);
   await attempt.finish("succeeded");
   expect(persist).toHaveBeenCalledExactlyOnceWith({
     outcome: "succeeded",
@@ -117,7 +117,7 @@ it("keeps a successful response usable if an observer fails", async () => {
     throw new Error("observer failed");
   });
   vi.stubGlobal("fetch", async () => Response.json({ choices: [] }));
-  await expect(requestChatCompletion(config, {}, undefined, attempt)).resolves.toEqual({
+  await expect(requestAiProvider(config, {}, undefined, attempt)).resolves.toEqual({
     choices: [],
   });
   await attempt.finish("succeeded");
@@ -139,7 +139,7 @@ it.each([false, true])(
     setErrorReporter(report);
     const fetch = vi.fn(async () => Response.json({ usage: { prompt_tokens: 120 } }));
     vi.stubGlobal("fetch", fetch);
-    await requestChatCompletion(config, {}, undefined, attempt);
+    await requestAiProvider(config, {}, undefined, attempt);
     await Promise.all([attempt.finish("succeeded"), attempt.finish("invalid_response")]);
     expect(fetch).toHaveBeenCalledOnce();
     expect(persist).toHaveBeenCalledTimes(2);
@@ -167,7 +167,7 @@ it("retains reported usage on an unsuccessful HTTP response", async () => {
       { status: 422 },
     ),
   );
-  await expect(requestChatCompletion(config, {}, undefined, attempt)).rejects.toThrow(
+  await expect(requestAiProvider(config, {}, undefined, attempt)).rejects.toThrow(
     "Provider request failed",
   );
   expect(persist).toHaveBeenCalledExactlyOnceWith(
@@ -203,9 +203,7 @@ it.each(["network_error", "timeout", "cancelled"] as const)(
     });
     vi.stubGlobal("fetch", fetch);
     try {
-      await expect(
-        requestChatCompletion(config, {}, cancellation.signal, attempt),
-      ).rejects.toThrow();
+      await expect(requestAiProvider(config, {}, cancellation.signal, attempt)).rejects.toThrow();
       expect(persist).toHaveBeenCalledExactlyOnceWith({ outcome, elapsedMs });
       expect(report).toHaveBeenCalledTimes(outcome === "cancelled" ? 0 : 1);
       expect(fetch).toHaveBeenCalledOnce();
@@ -222,14 +220,36 @@ it("settles a prepared intent without starting a request when cancellation alrea
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   await expect(
-    requestChatCompletion(
-      config,
-      {},
-      AbortSignal.abort(),
-      observeProviderAttempt(identity, persist),
-    ),
+    requestAiProvider(config, {}, AbortSignal.abort(), observeProviderAttempt(identity, persist)),
   ).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
   expect(observer).not.toHaveBeenCalled();
   expect(persist).toHaveBeenCalledExactlyOnceWith({ outcome: "not_sent", elapsedMs: 0 });
+});
+
+it("keeps a denied reservation or a stop during reservation from dispatching", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const cancellation = new AbortController();
+  const reserve = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("budget"))
+    .mockImplementationOnce(async () => cancellation.abort());
+  const persist = vi.fn(async () => {});
+  await expect(
+    requestAiProvider(config, {}, undefined, observeProviderAttempt(identity, persist, reserve)),
+  ).rejects.toThrow("budget");
+  await expect(
+    requestAiProvider(
+      config,
+      {},
+      cancellation.signal,
+      observeProviderAttempt(identity, persist, reserve),
+    ),
+  ).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(persist.mock.calls).toEqual([
+    [{ outcome: "not_sent", elapsedMs: 0 }],
+    [{ outcome: "not_sent", elapsedMs: 0 }],
+  ]);
 });

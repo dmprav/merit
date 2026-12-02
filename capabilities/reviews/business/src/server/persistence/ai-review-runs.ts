@@ -40,11 +40,12 @@ export const transitionRun = async (
   work: AiReviewRunWork,
   from: StoredRun["state"][],
   to: StoredRun["state"],
+  retryAt?: string,
 ) =>
   (
     await tx
       .update(aiReviewRuns)
-      .set({ state: to })
+      .set({ state: to, retryAt: retryAt ? new Date(retryAt) : null })
       .where(and(address(work), inArray(aiReviewRuns.state, from)))
       .returning({
         ...getTableColumns(aiReviewRuns),
@@ -59,7 +60,11 @@ export const readCaseReviewRuns = async (db: Database, organizationId: string, c
     eq(aiReviewRuns.caseId, caseId),
   );
   const newest = [desc(aiReviewRuns.recordedAt), aiReviewRuns.runId];
-  const summary = { runId: aiReviewRuns.runId, state: aiReviewRuns.state };
+  const summary = {
+    runId: aiReviewRuns.runId,
+    state: aiReviewRuns.state,
+    retryAt: aiReviewRuns.retryAt,
+  };
   const [activeRows, [latest]] = await Promise.all([
     db
       .select(summary)
@@ -80,7 +85,11 @@ export const readCaseReviewRuns = async (db: Database, organizationId: string, c
     latestReviewOutcome:
       latest &&
       (latest.state === "failed" || latest.state === "cancelled" || latest.state === "unconfirmed")
-        ? { runId: latest.runId, state: latest.state }
+        ? {
+            runId: latest.runId,
+            state: latest.state,
+            ...(latest.retryAt && { retryAt: latest.retryAt.toISOString() }),
+          }
         : null,
   };
 };
@@ -131,7 +140,14 @@ export const readRunResult = async (
     return { status: "not_found" } as const;
   }
   if (run && run.state !== "saved") {
-    return { status: "ok", run: { runId: run.runId, state: run.state } } as const;
+    return {
+      status: "ok",
+      run: {
+        runId: run.runId,
+        state: run.state,
+        ...(run.retryAt && { retryAt: run.retryAt.toISOString() }),
+      },
+    } as const;
   }
   // Seeded and historical reviews are also recoverable by identity.
   return (await readSavedRun(tx, organizationId, request)) ?? ({ status: "not_found" } as const);

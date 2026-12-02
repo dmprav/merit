@@ -2,9 +2,10 @@ import type { lockApplicationCase } from "@merit/applications/locks";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
-import type {
-  ProviderAttempt,
-  ProviderAttemptIdentity,
+import {
+  ProviderSpendLimitError,
+  type ProviderAttempt,
+  type ProviderAttemptIdentity,
 } from "@merit/organizations/domain/provider-attempt";
 
 import type { AiReviewRunRequest } from "../../api/commands/ai-reviews";
@@ -77,7 +78,10 @@ export const askProvider = async (
       outputSchema: aiReviewOutputJsonSchema,
       signal,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ProviderSpendLimitError) {
+      return error;
+    }
     await attempt?.finish("invalid_response");
     return undefined;
   }

@@ -4,8 +4,8 @@ import { createServerAnalytics } from "@merit/analytics/server";
 import { createDatabasePool } from "@merit/db";
 import { createWorkflowClient, readTemporalConfig, type TemporalConfig } from "@merit/workflows";
 
-import { prepareOpenAiAttempt } from "../server/ai-provider-attempt.server";
-import { createOpenAiReviewer } from "../server/ai-reviewer.server";
+import { prepareAiAttempt } from "../server/ai-provider-attempt.server";
+import { createAiReviewer } from "../server/ai-reviewer.server";
 import { createAssistantRuntime } from "../server/assistant/host.server";
 import { createBackgroundWork } from "../server/background-work.server";
 import { createEmailSender } from "../server/email-delivery.server";
@@ -56,7 +56,8 @@ export const createWorkerRuntime = (
     apiKey: env.VITE_POSTHOG_KEY,
     host: env.VITE_POSTHOG_HOST,
   });
-  const reviewer = createOpenAiReviewer(modelProvider);
+  const reviewConfig = readAiProviderConfig(env, "ai_review");
+  const reviewer = createAiReviewer(reviewConfig);
   // Turns run here, so this process owns what a turn's grant changes report and deliver.
   const assistant = createAssistantRuntime(
     {
@@ -76,7 +77,8 @@ export const createWorkerRuntime = (
     database,
     aiReviews: {
       reviewer,
-      prepareAttempt: (tx, identity) => prepareOpenAiAttempt(database, tx, identity),
+      prepareAttempt: (tx, identity) =>
+        prepareAiAttempt(database, tx, identity, reviewConfig.provider),
       start: background.startReviewWork,
       onSaved: (workspace) =>
         analytics?.captureGrantOutcome({ event: "ai_review_saved", ...workspace }),

@@ -20,7 +20,7 @@ export const lockAssistantOwner = async (
   mode: "share" | "update",
 ) => {
   const [org] = await tx
-    .select({ id: organizations.id })
+    .select({ id: organizations.id, kind: organizations.kind })
     .from(organizations)
     .where(and(eq(organizations.slug, slug), activeOrganization))
     .for(mode);
@@ -35,7 +35,7 @@ export const lockAssistantOwner = async (
       and(
         eq(memberships.userId, userId),
         eq(memberships.organizationId, org.id),
-        membershipScope(action, org.id),
+        membershipScope(org.kind === "demo" ? "read_workspace" : action, org.id),
       ),
     )
     .for("share", { of: [memberships, appUsers] });

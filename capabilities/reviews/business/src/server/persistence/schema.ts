@@ -288,6 +288,7 @@ export const aiReviewRuns = pgTable(
     state: text({
       enum: ["queued", "running", "saved", "failed", "cancelled", "unconfirmed"],
     }).notNull(),
+    retryAt: timestamp("retry_at", { withTimezone: true }),
     recordedAt: recordedAt(),
   },
   (t) => [

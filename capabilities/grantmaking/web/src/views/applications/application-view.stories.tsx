@@ -352,7 +352,11 @@ export const AiReviewConsentRequired = aiReviewStory(
   },
 );
 export const AiReviewDemo = aiReviewStory(
-  aiReviewDataFixture({ availability: "demo", provider: null, reviews: [aiReviewFixture()] }),
+  aiReviewDataFixture({
+    availability: "provider_unconfigured",
+    provider: null,
+    reviews: [aiReviewFixture()],
+  }),
 );
 export const AiReviewCurrent = aiReviewStory(aiReviewDataFixture({ reviews: [aiReviewFixture()] }));
 export const AiReviewOutdated = aiReviewStory(

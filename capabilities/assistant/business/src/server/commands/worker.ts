@@ -1,4 +1,7 @@
-import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
+import {
+  ProviderSpendLimitError,
+  type ProviderAttempt,
+} from "@merit/organizations/domain/provider-attempt";
 import { reportError } from "@merit/telemetry/errors";
 
 import type { AssistantDecision, AssistantModel } from "../../api/model";
@@ -47,6 +50,7 @@ const settleDecision = async (
   access: Access,
   id: string,
   decision: Awaited<ReturnType<AssistantModel>>,
+  provider?: ProviderAttempt["provider"],
 ) => {
   let rejectedCitation = false;
   const intent = decision.kind === "calls" ? lockForCalls(decision.calls) : "conversation";
@@ -59,15 +63,20 @@ const settleDecision = async (
     reportError(new Error(), {
       surface: "server",
       operation: "assistant.verifyAnswer",
-      tags: { provider: "OpenAI", providerOutcome: "unverifiable_citation" },
+      tags: { provider: provider ?? "OpenAI", providerOutcome: "unverifiable_citation" },
     });
   }
   return settled;
 };
 
-const failModelAttempt = (state: ConversationState) => {
+const failModelAttempt = (state: ConversationState, error: unknown) => {
   delete state.modelAttempt;
-  state.error = "The assistant could not complete this step. Ask again to continue.";
+  if (error instanceof ProviderSpendLimitError) {
+    state.error = error.message;
+    state.retryAt = error.retryAt;
+  } else {
+    state.error = "The assistant could not complete this step. Ask again to continue.";
+  }
   return change(state, "failed");
 };
 
@@ -188,7 +197,11 @@ const runModel = async (
         state.historyWindow,
       );
       reply = accountForReply(response, held.attempt, authority, cancellation);
-      void reply.catch(() => undefined);
+      const settled = reply.catch(() => undefined);
+      if (held.attempt?.dispatched) {
+        // Keep consent locked until the reservation commits and the HTTP dispatch begins.
+        await Promise.race([held.attempt.dispatched, settled]);
+      }
       if (state.modelAttempt) {
         state.modelAttempt.sent = messagePosition(state.messages.length, state.historyWindow);
       }
@@ -205,9 +218,11 @@ const runModel = async (
           return change(current, "running");
         });
       }
-      return await settleDecision(access, id, decision);
-    } catch {
-      await settleAttempt(access, id, "conversation", failModelAttempt);
+      return await settleDecision(access, id, decision, held.attempt?.provider);
+    } catch (error) {
+      await settleAttempt(access, id, "conversation", (current) =>
+        failModelAttempt(current, error),
+      );
       return false;
     }
   } finally {

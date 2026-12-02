@@ -32,7 +32,9 @@ const ApplicationPage = () => {
 
   return (
     <ApplicationScreen
+      key={result.data.key}
       data={result.data}
+      demoConsentWorkspace={result.demoConsentWorkspace}
       roundsLocation={roundsLocation}
       applicationsLocation={
         search.from === "applications"

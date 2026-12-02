@@ -655,17 +655,13 @@ test("recommendation amount rejects invalid native clipboard content without rep
   await expect(page.getByText("Amount unchanged. Use up to two decimal places.")).toBeVisible();
 });
 
-test("demo shows a prepared AI review and explains why a new one cannot be run", async ({
+test("demo keeps prepared AI reviews readable when the provider is unconfigured", async ({
   page,
 }, testInfo) => {
   await openDemoApplication(page, "Neighbour Table", true);
   const section = page.getByRole("region", { name: "AI review", exact: true });
 
-  await expect(
-    section.getByText(
-      "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",
-    ),
-  ).toBeVisible();
+  await expect(section.getByText("Merit AI isn't set up on this server.")).toBeVisible();
   await expect(section.getByRole("button", { name: /^Run/ })).toHaveCount(0);
 
   await section.getByRole("button", { name: /Merit AI/ }).click();

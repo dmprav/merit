@@ -27,7 +27,6 @@ import { retireGuestBearer } from "./server/guest-retirement.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./server/http-headers.server";
 import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
-import { openAiProvider } from "./server/openai-request.server";
 import { acceptPublicHost } from "./server/request-host.server";
 import {
   readAiProviderConfig,
@@ -83,9 +82,10 @@ const {
 });
 
 const modelProvider = readAiProviderConfig(env);
+const reviewConfig = readAiProviderConfig(env, "ai_review");
 const aiReviewProvider =
-  modelProvider.apiKey && modelProvider.model
-    ? { provider: openAiProvider, model: modelProvider.model }
+  reviewConfig.apiKey && reviewConfig.model
+    ? { provider: reviewConfig.provider, model: reviewConfig.model }
     : undefined;
 
 // Requests wake a conversation's workflow; the worker process runs its turns.

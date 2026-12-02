@@ -1,50 +1,49 @@
-import { z } from "zod";
+import type { Conversation, Evidence, Summary } from "@merit/assistant/conversation";
 
-/** What a scripted run tells the conversation, shared by the recorded data and the views. */
-
-/** Each activity step is one `ACTIVITY_SNAPSHOT` that updates in place as the step finishes. */
-export const stepActivity = "step";
-/** Suggested questions that follow a reply, as one `ACTIVITY_SNAPSHOT`. */
-export const suggestionsActivity = "suggestions";
-
-export const scriptIds = ["changes", "venue"] as const;
-
-export type ScriptId = (typeof scriptIds)[number];
-
-export type StepContent = {
-  /** What Merit AI is doing, as one line. */
-  label: string;
-  /** The step as a lower-case phrase for the summary line, such as "read 2 submissions". */
-  summary: string;
-  status: "running" | "done";
-};
-
-export type SuggestionsContent = { scripts: ScriptId[] };
-
-/** What the page the person has open tells Merit AI; sent with each question. */
-export const pageContextSchema = z.object({
-  applicationRef: z.string(),
-  /** The page is the Workshop Saturdays example, whose scripts were recorded. */
-  isExample: z.boolean(),
-});
-
-export type PageContext = z.infer<typeof pageContextSchema>;
-
-export const askApplicantName = "ask_applicant";
-
-/**
- * What the model supplies for the proposal: who it is for and what it says. The title and the
- * consequence of approving are the feature's own copy, never the model's.
- */
-export const askApplicantInput = z.object({
-  recipient: z.object({ name: z.string(), organization: z.string() }),
-  message: z.string(),
-});
-
-export type AskApplicantInput = z.infer<typeof askApplicantInput>;
-
-/** Where the panel's width is kept between visits; neither call may fail the panel. */
+/** Where the panel's width is kept between visits. */
 export type PanelWidthStorage = {
   read: () => number | undefined;
   save: (width: number) => void;
+};
+
+type Decision =
+  | { action: "start"; message: string; page?: string }
+  | { action: "stop" }
+  | { action: "approve"; previewId: string; actionIds: string[] }
+  | { action: "decline"; previewId: string }
+  | { action: "retry"; previewId: string; actionId: string };
+
+export const unfinished = (status: Conversation["status"]) =>
+  status === "running" || status === "awaiting_approval";
+
+const lastInteraction = (chat: Summary) => Date.parse(chat.lastInteractionAt ?? chat.updatedAt);
+
+export const resumeConversation = (entries: Summary[], now: number) => {
+  const active = entries.find((chat) => unfinished(chat.status));
+  if (active) {
+    return active;
+  }
+  const recent = entries.filter((chat) => chat.title && now - lastInteraction(chat) <= 3_600_000);
+  return recent.sort((a, b) => lastInteraction(b) - lastInteraction(a))[0];
+};
+
+export class AssistantRequestError extends Error {
+  readonly status: string;
+  readonly reason?: string;
+  readonly retryAt?: string;
+  constructor(status: string, reason?: string, retryAt?: string) {
+    super(status);
+    this.status = status;
+    this.reason = reason;
+    this.retryAt = retryAt;
+  }
+}
+
+export type ConversationClient = {
+  list(signal?: AbortSignal): Promise<Summary[]>;
+  open(id: string, signal?: AbortSignal): Promise<Conversation>;
+  create(): Promise<Conversation>;
+  change(id: string, decision: Decision): Promise<Conversation>;
+  evidence(id: string, key: string, signal?: AbortSignal): Promise<Evidence>;
+  watch(id: string, signal: AbortSignal, publish: (chat: Conversation) => void): Promise<void>;
 };

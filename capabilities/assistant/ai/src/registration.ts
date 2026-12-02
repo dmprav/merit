@@ -171,6 +171,17 @@ const prepare = async <Name extends WorkspaceToolName>(
   return { resolved, observation };
 };
 
+const simulatedInvitation = (dependencies: AssistantDependency[]): AssistantExecution => ({
+  kind: "completed",
+  dependencies,
+  citations: [],
+  result: {
+    status: "ok",
+    delivery: "simulated",
+    message: "Demo invitation simulated. No email was sent.",
+  },
+});
+
 // Bind argument validation, execution and projection while the tool's input and result are known.
 // The conversation dispatches uniform methods on the resulting registration by name.
 export const register = <Name extends WorkspaceToolName>(
@@ -205,6 +216,9 @@ export const register = <Name extends WorkspaceToolName>(
         dependencies: current.dependencies,
         retry: current.preview,
       };
+    }
+    if (current.preview.deliveryMode === "simulated") {
+      return simulatedInvitation(current.dependencies);
     }
     const { result, observation } = await observe(ctx, tool, policy, resolved);
     observation.dependencies.push(...current.dependencies);

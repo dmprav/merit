@@ -215,7 +215,7 @@ it("presents availability and provider with the application page, keeping saved 
     "UPDATE organizations SET kind = 'demo', demo_expires_at = now() + interval '1 day', demo_seed_version = 1",
   );
   expect(await read()).toMatchObject({
-    aiReviewAvailability: "demo",
+    aiReviewAvailability: "withdrawn",
     aiReviews: [{ id: saved.review.id }],
   });
 });

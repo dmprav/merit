@@ -82,13 +82,10 @@ export type ShellContext = { kind: "workspace"; workspace: ShellWorkspace };
 export const AppShell = (props: { current: ShellContext; children: ReactNode }) => {
   const { workspace } = props.current;
 
-  // Merit AI is only offered in demo workspaces, where its answers are recorded examples.
-  return workspace.kind === "demo" ? (
-    <MeritAi key={workspace.id} workspaceSlug={workspace.slug}>
+  return (
+    <MeritAi key={workspace.id} workspaceSlug={workspace.slug} isDemo={workspace.kind === "demo"}>
       <Shell {...props} />
     </MeritAi>
-  ) : (
-    <Shell {...props} />
   );
 };
 

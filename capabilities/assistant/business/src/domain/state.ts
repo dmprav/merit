@@ -84,8 +84,10 @@ export const conversationState = z.object({
   scope: z.array(z.string()).default([]),
   /** Record-body reads already performed in the current turn. */
   bodyReads: z.number().int().nonnegative().default(0),
+  lastInteractionAt: z.iso.datetime().optional(),
   steps: z.number().int().nonnegative(),
   error: z.string().optional(),
+  retryAt: z.iso.datetime().optional(),
   modelAttempt: z
     .object({
       id: z.string(),
@@ -199,6 +201,7 @@ export const recordAnswer = (
     return false;
   }
   state.messages.push({ role: "assistant", text, citations });
+  state.lastInteractionAt = new Date().toISOString();
   return true;
 };
 
@@ -228,6 +231,7 @@ export const publicState = (state: ConversationState) => ({
     .filter((entry) => entry.role === "tool")
     .map(({ name, result, citations }) => ({ name, status: result.status, citations })),
   error: state.error,
+  ...(state.retryAt && { retryAt: state.retryAt }),
 });
 
 /**

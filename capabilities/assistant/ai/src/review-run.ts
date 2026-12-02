@@ -30,6 +30,14 @@ export const reviewOutcome = async (
       return { ...receipt("cancelled"), kind: "stopped" };
     case "unconfirmed":
     case "failed":
-      return { ...receipt(found.run.state), kind: "failed", retry: approved };
+      return {
+        ...receipt(found.run.state),
+        result: {
+          status: found.run.state,
+          ...(found.run.retryAt && { retryAt: found.run.retryAt }),
+        },
+        kind: "failed",
+        retry: approved,
+      };
   }
 };

@@ -15,7 +15,13 @@ const setup = () => {
   const data = createAiReviewData(
     client,
     { run, read: vi.fn(), cancel: vi.fn(), grantWorkScope },
-    { reviews, activeRuns: [], latestReviewOutcome: null, availability: "demo", provider: null },
+    {
+      reviews,
+      activeRuns: [],
+      latestReviewOutcome: null,
+      availability: "provider_unconfigured",
+      provider: null,
+    },
   );
   return { client, run, reviews, data };
 };
@@ -27,7 +33,7 @@ it("carries the page's AI reviews with a run that goes to the transport", async 
     reviews,
     activeRuns: [],
     latestReviewOutcome: null,
-    availability: "demo",
+    availability: "provider_unconfigured",
     provider: null,
   });
   await data.run("run-1");

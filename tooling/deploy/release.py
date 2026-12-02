@@ -27,9 +27,15 @@ SIZE = re.compile(r"[1-9]\d{0,8}[kmgKMG]?")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Each process receives only names it reads. A name absent from both stays out of both.
 SHARED_ENV = frozenset({
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_WORKSPACE_ID",
     "APP_ORIGIN",
     "INVITATION_TOKEN_KEY",
+    "MERIT_AI_CHAT_MODEL",
+    "MERIT_AI_CHAT_PROVIDER",
     "MERIT_AI_MODEL",
+    "MERIT_AI_REVIEW_MODEL",
+    "MERIT_AI_REVIEW_PROVIDER",
     "MERIT_POSTHOG_TRACING",
     "MERIT_RECONCILE_SCHEDULE_ID",
     "MERIT_TASK_QUEUE",

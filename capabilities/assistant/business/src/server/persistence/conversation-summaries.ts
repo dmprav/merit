@@ -24,6 +24,9 @@ export const listConversations = async (
       revision: conversations.revision,
       // Preserve PostgreSQL's microseconds in the cursor across the JSON boundary.
       updatedAt: sql<string>`to_char(${conversations.updatedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      lastInteractionAt: sql<
+        string | null
+      >`coalesce(${conversations.state}->>'lastInteractionAt', CASE WHEN (${conversations.state}->>'turns')::integer > 0 THEN to_char(${conversations.updatedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END)`,
       title: sql<string | null>`(SELECT left(${assistantMessages.message}->>'text', 80)
       FROM ${assistantMessages} WHERE ${assistantMessages.conversationId} = ${conversations.id}
         AND ${assistantMessages.message}->>'role' = 'user' ORDER BY ${assistantMessages.position} LIMIT 1)`,

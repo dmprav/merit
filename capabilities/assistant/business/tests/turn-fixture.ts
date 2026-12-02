@@ -82,6 +82,7 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
                 status: row.status,
                 revision: row.revision,
                 updatedAt: row.updatedAt,
+                lastInteractionAt: row.state.lastInteractionAt ?? null,
                 title: row.state.messages.find((item) => item.role === "user")?.text ?? null,
               },
             ]

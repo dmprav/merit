@@ -26,7 +26,7 @@ const hostFor = (runtimeUrl: string) =>
       notifyConversationStopped: async () => {},
       wakeConversation: async () => true,
     },
-    { apiKey: "test", model: "scripted" },
+    { provider: "OpenAI", apiKey: "test", model: "gpt-4.1-mini" } as const,
   );
 
 const fill = (
