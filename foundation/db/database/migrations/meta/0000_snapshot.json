@@ -6616,6 +6616,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "action_id": {
+          "name": "action_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -6911,9 +6917,47 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "citation_key": {
+          "name": "citation_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "generated": {
+            "as": "source->>'key'",
+            "type": "stored"
+          }
         }
       },
-      "indexes": {},
+      "indexes": {
+        "assistant_sources_key_idx": {
+          "name": "assistant_sources_key_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "citation_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "assistant_sources_conversation_id_assistant_conversations_id_fk": {
           "name": "assistant_sources_conversation_id_assistant_conversations_id_fk",
@@ -6939,6 +6983,74 @@
           "value": "\"assistant_sources\".\"position\" >= 0"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.assistant_message_citations": {
+      "name": "assistant_message_citations",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "assistant_message_citations_message_idx": {
+          "name": "assistant_message_citations_message_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "assistant_message_citations_message_fk": {
+          "name": "assistant_message_citations_message_fk",
+          "tableFrom": "assistant_message_citations",
+          "tableTo": "assistant_messages",
+          "columnsFrom": ["conversation_id", "position"],
+          "columnsTo": ["conversation_id", "position"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assistant_message_citations_conversation_id_key_position_pk": {
+          "name": "assistant_message_citations_conversation_id_key_position_pk",
+          "columns": ["conversation_id", "key", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },
