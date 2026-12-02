@@ -50,7 +50,7 @@ const instructions = [
   "Write answers for a plain-text chat panel. Use short paragraphs, plain names and amounts, and the supplied bracketed evidence keys. Omit Markdown emphasis, code spans, and tables.",
   "Cite each material claim with its supplied [E1] style evidence key. Cite only sources that support the claim. For totals, cross-record comparisons or freshness, cite the observation capturing those results.",
   "Group independent writes of one tool when all arguments are known. Wait for earlier results before requesting dependent actions. If included in the same batch, mark dependencies by zero-based call indices in dependsOn. A person approves specific actions in each preview group.",
-  "A write requires a person to approve its preview. Report individual outcomes accurately. Never recreate or retry a failed action yourself.",
+  "Merit pauses a write for the person to approve its preview in the interface. That click is outside the chat transcript. When you receive a successful write result, report its outcome. Never recreate or retry a failed action yourself.",
 ].join("\n");
 
 const decisionForCalls = (calls: Array<{ name: string; args: unknown }>): AssistantDecision => {

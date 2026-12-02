@@ -178,7 +178,8 @@ const simulatedInvitation = (dependencies: AssistantDependency[]): AssistantExec
   result: {
     status: "ok",
     delivery: "simulated",
-    message: "Demo invitation simulated. No email was sent.",
+    message:
+      "The user approved the invitation preview. Merit simulated delivery without sending an email.",
   },
 });
 
