@@ -67,8 +67,13 @@
         "ignoreDependencies": ["@react-email/ui"],
       },
       "tooling/storybook": {
-        // The design-system export bundles these packages from an entry file it generates at build time.
-        "ignoreDependencies": ["@merit/forms", "@merit/tables"],
+        "ignoreDependencies": [
+          // The design-system export bundles these packages from an entry file it generates at build time.
+          "@merit/forms",
+          "@merit/tables",
+          // This alias provides the tsc binary while Storybook loads the TS6 API from typescript.
+          "@typescript/native",
+        ],
       },
       "capabilities/*/ai": {
         "includeEntryExports": true,
