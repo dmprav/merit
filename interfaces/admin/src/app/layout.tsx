@@ -24,12 +24,7 @@ import { AdminAccount } from "./account";
 import { adminContextOptions } from "./data/queries";
 import { AdminMessages, AdminReadTime } from "./messages";
 
-const Layout = ({ contextFailed = false }: { contextFailed?: boolean }) => {
-  const { t } = useTranslation(["administration", "common"]);
-  // Move focus after the previous route's dialog has released its focus scope.
-  const pathname = useRouterState({
-    select: (state) => (state.resolvedLocation ?? state.location).pathname,
-  });
+const useAdminAccess = (contextFailed: boolean) => {
   const { organizationId } = useParams({ strict: false });
 
   const organization = useQuery({
@@ -40,14 +35,31 @@ const Layout = ({ contextFailed = false }: { contextFailed?: boolean }) => {
   const admin = context.data;
   const workspaces = admin?.status === "ok" ? admin.workspaces : [];
   const signedOut = admin?.status === "signed_out" || organization?.status === "signed_out";
+  const unavailable = contextFailed || context.isError || admin?.status === "unavailable";
   const canAdminister =
-    !contextFailed &&
-    !context.isError &&
+    !unavailable &&
     admin?.status === "ok" &&
     admin.canAdminister &&
     organization?.status !== "forbidden" &&
     organization?.status !== "signed_out";
 
+  return {
+    workspaces,
+    signedOut,
+    canAdminister,
+    unavailable,
+    organizationName: organization?.status === "ok" ? organization.value.name : undefined,
+  };
+};
+
+const Layout = ({ contextFailed = false }: { contextFailed?: boolean }) => {
+  const { t } = useTranslation(["administration", "common"]);
+  // Move focus after the previous route's dialog has released its focus scope.
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
+  const { workspaces, signedOut, canAdminister, unavailable, organizationName } =
+    useAdminAccess(contextFailed);
   const workspaceLinks = workspaces.map(workspaceLink);
   const pagePath = pathname.replace(/\/$/, "");
   const isRequests = pagePath === "/admin/access-requests";
@@ -65,11 +77,7 @@ const Layout = ({ contextFailed = false }: { contextFailed?: boolean }) => {
           </Link>
         }
       >
-        {contextFailed || context.isError || admin?.status === "unavailable" ? (
-          <AdminPageState status="unavailable" returnTo={pathname} />
-        ) : (
-          <Outlet />
-        )}
+        {unavailable ? <AdminPageState status="unavailable" returnTo={pathname} /> : <Outlet />}
       </ApplicationRecovery>
     );
   }
@@ -111,11 +119,7 @@ const Layout = ({ contextFailed = false }: { contextFailed?: boolean }) => {
         width={adminPageWidth(pagePath)}
         locationKey={pathname}
         breadcrumbLabel={t("breadcrumb")}
-        breadcrumb={adminBreadcrumb(
-          pagePath,
-          organization?.status === "ok" ? organization.value.name : undefined,
-          t,
-        )}
+        breadcrumb={adminBreadcrumb(pagePath, organizationName, t)}
       >
         <Outlet />
       </ApplicationPage>

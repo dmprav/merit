@@ -119,45 +119,57 @@ const writeReviewedToken = (
   return { value: change.value, token };
 };
 
+const mergeStoredFields = <T>(
+  current: StoredDraft,
+  stored: T,
+  change: DraftWrite,
+  format: DraftFormat<T>,
+) => {
+  if (draftLifetime(current.token) !== draftLifetime(change.token)) {
+    return "skip";
+  }
+  const previous = change.previous === undefined ? undefined : format.schema.parse(change.previous);
+  const merged = mergeDraftFields(
+    previous,
+    format.schema.parse(change.value),
+    stored,
+    current.mixedBasis,
+    change.editedFields,
+  );
+  return {
+    value: format.schema.parse(merged.value),
+    mixedBasis: merged.mixedBasis,
+    token: nextToken(current),
+  };
+};
+
 const prepareWrite = <T>(
   current: StoredDraft | undefined,
   change: DraftWrite,
   format: DraftFormat<T>,
 ) => {
-  if (!("previous" in change)) {
-    return writeReviewedToken(current, change, format.syncFields);
-  }
   let stored: T | undefined;
-  if (current?.value !== undefined) {
+  // An unchanged synchronized seed may retry using only its token. Preserve unreadable writing there too.
+  if (
+    current?.value !== undefined &&
+    ("previous" in change || (format.syncFields && change.value !== undefined))
+  ) {
     try {
       stored = decodeDraft(current, format);
     } catch {
       return "incompatible";
     }
   }
+  if (!("previous" in change)) {
+    return writeReviewedToken(current, change, format.syncFields);
+  }
   if (change.value === undefined) {
     return clearReviewedCopy(current, change, format, stored);
   }
-  const sameLifetime = draftLifetime(current?.token) === draftLifetime(change.token);
   if (current && stored !== undefined) {
-    if (!sameLifetime) {
-      return "skip";
-    }
-    const previous =
-      change.previous === undefined ? undefined : format.schema.parse(change.previous);
-    const merged = mergeDraftFields(
-      previous,
-      format.schema.parse(change.value),
-      stored,
-      current.mixedBasis,
-      change.editedFields,
-    );
-    return {
-      value: format.schema.parse(merged.value),
-      mixedBasis: merged.mixedBasis,
-      token: nextToken(current),
-    };
+    return mergeStoredFields(current, stored, change, format);
   }
+  const sameLifetime = draftLifetime(current?.token) === draftLifetime(change.token);
   if (current?.cleanClose ? !sameLifetime : current?.token !== change.token) {
     return "skip";
   }

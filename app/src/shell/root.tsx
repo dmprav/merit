@@ -31,6 +31,9 @@ const DevelopmentTools = import.meta.env.DEV
   ? lazy(() => import("../development/development-tools"))
   : null;
 
+const clerkKey: unknown = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+const publishableKey =
+  !import.meta.env.MERIT_LOCAL_WORKSPACE && typeof clerkKey === "string" && clerkKey;
 const AccountProvider = lazy(() =>
   import("./account-provider").then(({ AccountProvider }) => ({ default: AccountProvider })),
 );
@@ -100,9 +103,9 @@ const Root = ({ children }: { children: ReactNode }) => {
       <body>
         <MessagesProvider messages={appMessages} locale={locale}>
           <ShellAnalyticsProvider>
-            {productTheme || visitedPrivate ? (
+            {publishableKey && (productTheme || visitedPrivate) ? (
               <Suspense>
-                <AccountProvider>{children}</AccountProvider>
+                <AccountProvider publishableKey={publishableKey}>{children}</AccountProvider>
               </Suspense>
             ) : (
               children

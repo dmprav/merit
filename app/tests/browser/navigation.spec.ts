@@ -386,6 +386,7 @@ test(
 
     await expect(page.getByRole("heading", { name: "Funding rounds", exact: true })).toBeVisible();
 
+    await expect(page.getByRole("main")).toBeFocused();
     await context.addCookies([
       { name: "merit-local-person", value: "operator", url: workspaceOrigin },
     ]);
@@ -400,6 +401,7 @@ test(
       page.getByRole("banner").getByText("Merit operator", { exact: true }),
     ).toBeVisible();
 
+    await expect(page.getByRole("main")).toBeFocused();
     await page.screenshot({ path: testInfo.outputPath("operator-workspace-denied.png") });
 
     expect(
@@ -411,6 +413,7 @@ test(
 
     await expect(page.getByRole("heading", { name: "Organizations", exact: true })).toBeVisible();
 
+    await expect(page.getByRole("main")).toBeFocused();
     await context.addCookies([
       { name: "merit-local-person", value: "manager", url: workspaceOrigin },
     ]);

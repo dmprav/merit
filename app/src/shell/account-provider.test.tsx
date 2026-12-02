@@ -26,14 +26,11 @@ beforeEach(() => {
   auth.isLoaded = true;
   auth.userId = "account-a";
   reload.mockReset();
-  vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "test-key");
-  vi.stubEnv("MERIT_LOCAL_WORKSPACE", "");
   vi.stubGlobal("location", { reload });
 });
 afterEach(() => {
   setErrorReporter(null);
   vi.restoreAllMocks();
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -52,7 +49,7 @@ it.each(["account-b", null])(
     const view = () => (
       <AnalyticsProvider client={analytics}>
         <QueryClientProvider client={client}>
-          <AccountProvider>
+          <AccountProvider publishableKey="test-key">
             <p>Private workspace</p>
           </AccountProvider>
         </QueryClientProvider>
@@ -82,7 +79,7 @@ it("waits for initial authentication without reloading in a loop", async () => {
 
   const view = () => (
     <QueryClientProvider client={client}>
-      <AccountProvider>
+      <AccountProvider publishableKey="test-key">
         <p>Workspace</p>
       </AccountProvider>
     </QueryClientProvider>
@@ -118,7 +115,7 @@ it.each(["rejected", "unavailable"] as const)(
 
     const view = () => (
       <QueryClientProvider client={client}>
-        <AccountProvider>
+        <AccountProvider publishableKey="test-key">
           <p>Private workspace</p>
         </AccountProvider>
       </QueryClientProvider>

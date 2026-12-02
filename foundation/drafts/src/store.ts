@@ -166,6 +166,11 @@ export class DraftStore<T> {
   };
 
   observe = (latest: DraftRecovery<T> | undefined) => {
+    this.observationFailed = false;
+    this.applyObservedDrafts(latest);
+  };
+
+  private applyObservedDrafts(latest: DraftRecovery<T> | undefined) {
     if (this.lifecycle !== "ready" || !this.recovery.epoch) {
       return;
     }
@@ -205,7 +210,7 @@ export class DraftStore<T> {
     this.recovery.incompatible = latest.incompatible;
     this.recovery.tokens = tokens;
     this.publish(drafts);
-  };
+  }
 
   update = (change: (previous: DraftValues<T>) => DraftValues<T>, pristine = false) => {
     if (this.isCleared()) {
@@ -287,6 +292,14 @@ export class DraftStore<T> {
     }
     const { failures, incompatible, tokens } = this.recovery;
     for (const change of changes) {
+      if (result.incompatible?.has(change.key)) {
+        incompatible.add(change.key);
+        this.retainFailedWrites([change]);
+        if (change.value === undefined && !change.cleanClose) {
+          this.failedRemovals.add(change.key);
+        }
+        continue;
+      }
       failures.delete(change.key);
       this.failedRemovals.delete(change.key);
       this.failedEdits.delete(change.key);
@@ -297,10 +310,6 @@ export class DraftStore<T> {
     }
     for (const [key, token] of result.tokens) {
       tokens.set(key, token);
-    }
-    for (const key of result.incompatible ?? []) {
-      incompatible.add(key);
-      failures.set(key, "unavailable");
     }
     for (const key of result.conflicts) {
       failures.set(key, "conflict");
@@ -317,7 +326,10 @@ export class DraftStore<T> {
         return;
       }
       const writable = changes.filter(
-        ({ key, value }) => !this.recovery.incompatible.has(key) || value === undefined,
+        (change) =>
+          !this.recovery.incompatible.has(change.key) ||
+          change.value === undefined ||
+          "previous" in change,
       );
       await this.retryFailedClears(this.persistence, writable);
       if (this.isCleared()) {
@@ -462,7 +474,7 @@ export class DraftStore<T> {
         const latest = await this.persistence.readCurrent();
         // A live observation or a new edit may have already published a more recent snapshot.
         if (this.snapshot === beforeRead) {
-          this.observe(latest);
+          this.applyObservedDrafts(latest);
         }
       } catch {
         // Persistence handles write failures; a later observation can retry this refresh.
@@ -561,11 +573,15 @@ export class DraftStore<T> {
   };
 
   noteScopeEpoch = (epoch: string | undefined) => {
+    const recovered = this.observationFailed;
+    this.observationFailed = false;
     if (this.lifecycle !== "ready" || !this.recovery.epoch) {
       return;
     }
     if (epoch !== this.recovery.epoch) {
       this.invalidate();
+    } else if (recovered) {
+      this.publish();
     }
   };
 }

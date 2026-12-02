@@ -900,33 +900,65 @@ it("keeps a field edited after a discard when the retried discard commits and th
   expect(await storedMember()).toMatchObject({ value: { administration: "admin" } });
 });
 
-it("commits sibling field edits when an unseen recovery row has an incompatible format", async () => {
-  await storage.restoreDrafts("account", "team", fieldSyncFormat);
+it.each(["field delta", "token retry"] as const)(
+  "commits sibling edits when a %s encounters an incompatible row",
+  async (mode) => {
+    await storage.restoreDrafts("account", "team", fieldSyncFormat);
+    const local = { value: { role: "member", administration: "none" }, baseline: 1 };
+    await database.drafts.put({
+      scope: "account",
+      kind: "team",
+      key: "bad",
+      version: 2,
+      value: local,
+      token: "former",
+    });
+    const result = await storage.writeDrafts(
+      "account",
+      "team",
+      (await database.scopes.get("account"))?.epoch,
+      fieldSyncFormat,
+      [
+        mode === "field delta"
+          ? { key: "bad", token: "former", previous: local, value: local }
+          : { key: "bad", token: "former", value: local },
+        { key: "good", previous: undefined, value: local },
+      ],
+    );
+    expect(result).toMatchObject({ status: "saved", incompatible: new Set(["bad"]) });
+    expect(await database.drafts.get(["account", "team", "bad"])).toMatchObject({
+      version: 2,
+      token: "former",
+    });
+    expect(await database.drafts.get(["account", "team", "good"])).toMatchObject({ value: local });
+  },
+);
+
+it("retains each edited field until an incompatible peer record becomes writable again", async () => {
   const local = { value: { role: "member", administration: "none" }, baseline: 1 };
-  await database.drafts.put({
-    scope: "account",
-    kind: "team",
-    key: "bad",
-    version: 2,
-    value: local,
-    token: "former",
+  const editor = renderHook(() => useDrafts("account", "team", fieldSyncFormat));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+  act(() => editor.result.current.update(() => ({ member: local })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+
+  const key: [string, string, string] = ["account", "team", "member"];
+  const write = storage.writeDrafts;
+  vi.spyOn(storage, "writeDrafts").mockImplementationOnce(async (...args) => {
+    await database.drafts.update(key, { version: 2 });
+    return write(...args);
   });
-  const result = await storage.writeDrafts(
-    "account",
-    "team",
-    (await database.scopes.get("account"))?.epoch,
-    fieldSyncFormat,
-    [
-      { key: "bad", token: "former", previous: local, value: local },
-      { key: "good", previous: undefined, value: local },
-    ],
-  );
-  expect(result).toMatchObject({ status: "saved", incompatible: new Set(["bad"]) });
-  expect(await database.drafts.get(["account", "team", "bad"])).toMatchObject({
-    version: 2,
-    token: "former",
-  });
-  expect(await database.drafts.get(["account", "team", "good"])).toMatchObject({ value: local });
+  const first = { ...local, value: { ...local.value, role: "reviewer" } };
+  act(() => editor.result.current.update(() => ({ member: first, sibling: local })));
+  await waitFor(() => expect(editor.result.current.status).toBe("unavailable"));
+  expect(await database.drafts.get(["account", "team", "sibling"])).toMatchObject({ value: local });
+  const next = { ...first, value: { ...first.value, administration: "manager" } };
+  act(() => editor.result.current.update((prior) => ({ ...prior, member: next })));
+  await waitFor(() => expect(editor.result.current.status).toBe("unavailable"));
+
+  await database.drafts.update(key, { version: 1 });
+  act(() => editor.result.current.update((prior) => ({ ...prior })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+  expect(await database.drafts.get(key)).toMatchObject({ value: next });
 });
 
 it("reports a stopped peer subscription while keeping edits available", async () => {

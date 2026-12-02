@@ -44,19 +44,18 @@ const AccountSession = ({ children }: { children: ReactNode }) => {
   return changed ? null : children;
 };
 
-export const AccountProvider = ({ children }: { children: ReactNode }) => {
-  const publishableKey: unknown =
-    !import.meta.env.MERIT_LOCAL_WORKSPACE && import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
-
-  return typeof publishableKey === "string" && publishableKey ? (
-    <ClerkProvider
-      publishableKey={publishableKey}
-      signInUrl={productLinks.signIn}
-      afterSignOutUrl="/"
-    >
-      <AccountSession>{children}</AccountSession>
-    </ClerkProvider>
-  ) : (
-    children
-  );
-};
+export const AccountProvider = ({
+  publishableKey,
+  children,
+}: {
+  publishableKey: string;
+  children: ReactNode;
+}) => (
+  <ClerkProvider
+    publishableKey={publishableKey}
+    signInUrl={productLinks.signIn}
+    afterSignOutUrl="/"
+  >
+    <AccountSession>{children}</AccountSession>
+  </ClerkProvider>
+);

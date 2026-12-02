@@ -33,6 +33,15 @@ export const useInvitationState = (
   );
 };
 
+export const useInvitationNeedsAttention = (invitation: Invitation) => {
+  const state = useInvitationState(invitation);
+  return (
+    state === "needsAdmin" ||
+    state === "expired" ||
+    (state === "pending" && invitation?.delivery !== "sent")
+  );
+};
+
 const invitationPresentation = {
   needsAdmin: { label: "needsAdmin", tone: "warning" },
   expired: { label: "expired", tone: "warning" },

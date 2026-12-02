@@ -8,13 +8,13 @@ import { Toasts } from "@merit/ui/toast";
 
 import { AdminMessages } from "../../app/messages";
 import type { Organization } from "./contracts";
-import { AdminDrafts } from "./drafts";
 import {
   inviteAdministrator,
   readOrganization,
   renameOrganization,
   revokeInvitation,
 } from "./data/server/organizations.functions";
+import { AdminDrafts } from "./drafts";
 import { OrganizationDetails } from "./screens";
 import { AdminTestRouter } from "./tests/router";
 import { Wrapper, organization } from "./tests/setup";
