@@ -535,6 +535,9 @@ it("supports contacts and reviews with the documented runtime grants and immutab
       );
       await tx.execute(sql.raw(`GRANT USAGE ON SCHEMA public TO ${role}`));
       await tx.execute(
+        sql.raw(`GRANT EXECUTE ON FUNCTION merit_version_is_recording(oid, tid) TO ${role}`),
+      );
+      await tx.execute(
         sql.raw(
           `GRANT SELECT ON app_users, memberships, organizations, funding_rounds, application_cases, material_versions, material_version_answers, material_version_evidence, material_drafts, material_draft_answers, criteria_versions, criteria_version_items, review_states, review_requests, review_assignments, assessments, assessment_versions, assessment_version_observations, recommendation_versions, committee_decision_versions, decision_condition_confirmations, assistant_consents, ai_review_runs, ai_reviews, ai_review_sections, ai_review_items, ai_review_citations, ai_review_questions TO ${role}`,
         ),

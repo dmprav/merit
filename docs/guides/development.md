@@ -342,7 +342,12 @@ initialized with an earlier revision of the baseline need
 [recreation](#local-database-recovery). When regenerating the baseline, carry forward
 the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
-triggers. Keep the search extensions and indexes, workspace row-security policies
+triggers. Immutable version parents open a database-private `version_recordings` row; a
+deferred trigger closes it before commit. One short-lived insert and delete per
+parent lets the database recognize children written in the same transaction,
+including through savepoints, without persisting transaction IDs in history or
+backups. Forcing deferred constraints to run immediately seals open versions early.
+Keep the search extensions and indexes, workspace row-security policies
 and helpers, the assignment and reviewer-draft policies (assignment reads match
 the case together with the request or assessment id), the per-kind onboarding
 policies, the invitation organization lock, the organization-kind trigger that

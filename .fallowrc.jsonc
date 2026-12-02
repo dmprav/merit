@@ -28,6 +28,8 @@
     },
   ],
   "supportEntry": [
+    // Drizzle Kit reads the private recording table from the configured schema path.
+    "foundation/db/database/recording-schema.ts",
     // The release image starts its HTTP server through app/runtime/start.
     "app/scripts/serve.ts",
     // Node resolves this worker through the application package import map.

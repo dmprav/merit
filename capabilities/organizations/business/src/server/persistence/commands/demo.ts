@@ -3,7 +3,7 @@ import { and, eq, lte, sql, lt } from "drizzle-orm";
 import { appUsers } from "@merit/auth/schema";
 import type { Transaction } from "@merit/db";
 
-import { demoEntryLimits } from "../demo-schema";
+import { demoEntryLimits, demoWorkspaceSlug } from "../demo-schema";
 import { memberships, organizations } from "../membership-schema";
 import { invitations } from "../schema";
 
@@ -28,7 +28,7 @@ export const insertDemo = async (
     .values({
       id,
       name: "Alder Foundation",
-      slug: `demo-${id}`,
+      slug: demoWorkspaceSlug(id),
       kind: "demo",
       demoExpiresAt: expiresAt,
       demoSeedVersion: seedVersion,

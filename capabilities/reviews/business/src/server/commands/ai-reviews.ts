@@ -19,14 +19,13 @@ import {
   type AiReviewOutput,
 } from "../../domain/ai-review";
 import { reviewAuditActions } from "../../domain/audit-actions";
-import type { readPinnedRunBasis } from "../persistence/ai-review-runs";
+import { readAiReviewByRun, readCurrentAiReviewBasis } from "../persistence/ai-reviews";
+import type { readPinnedRunBasis } from "../persistence/commands/ai-review-runs";
 import {
   insertAiReview,
-  readAiReviewByRun,
   readAiReviewConsent,
-  readCurrentAiReviewBasis,
   readLatestAiReviewBasis,
-} from "../persistence/ai-reviews";
+} from "../persistence/commands/ai-reviews";
 import { recordReviewAuditEvent } from "../persistence/commands/audit-events";
 
 export type AiReviewDependencies = {
