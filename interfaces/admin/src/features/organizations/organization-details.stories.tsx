@@ -6,7 +6,7 @@ import { ApplicationPage, ApplicationStage } from "@merit/ui/application-shell";
 import { StoryEnvironment } from "../../../tests/storybook";
 import { AdminPageState } from "../../shared/admin-page-state";
 import type { Organization } from "./contracts";
-import { AdminDrafts } from "./controllers/drafts";
+import { AdminDrafts } from "./drafts";
 import {
   inviteAdministrator,
   readOrganization,

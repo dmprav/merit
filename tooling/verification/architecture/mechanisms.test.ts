@@ -56,7 +56,14 @@ it.each([
   ["capabilities/organizations/business/src/server/ai-consent.ts", "ai-provider-access", "extends"],
   ["app/src/server/openai-request.server.ts", "ai-provider-access", "extends"],
   ["app/src/server/ai-reviewer.server.ts", "ai-provider-access", "composes"],
-])("identifies the AI guarantee affected by %s", (path, id, impact) => {
+  ["foundation/storage/src/storage.server.ts", "application-pdf-storage", "extends"],
+  [
+    "capabilities/applications/business/src/server/persistence/commands/pdfs.ts",
+    "application-pdf-storage",
+    "extends",
+  ],
+  ["app/src/server/application-pdfs/reclaim.server.ts", "application-pdf-storage", "composes"],
+])("identifies the mechanism affected by %s", (path, id, impact) => {
   const { matched } = classifyChangedPaths({ paths: [path] });
   expect(matched.find((entry) => entry.mechanism.id === id)?.impact).toBe(impact);
 });

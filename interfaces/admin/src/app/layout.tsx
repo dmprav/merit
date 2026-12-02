@@ -17,7 +17,7 @@ import { Brand } from "@merit/ui/brand";
 import { Icon } from "@merit/ui/icon";
 import { StateMessage } from "@merit/ui/state-message";
 
-import { AdminDrafts } from "../features/organizations/controllers/drafts";
+import { AdminDrafts } from "../features/organizations/drafts";
 import { organizationOptions } from "../features/organizations/data/queries";
 import { AdminAccount } from "./account";
 import { adminContextOptions } from "./data/queries";

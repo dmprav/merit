@@ -4,7 +4,7 @@ import { expect, waitFor, mocked, within } from "storybook/test";
 import { ApplicationPage, ApplicationStage } from "@merit/ui/application-shell";
 
 import { StoryEnvironment } from "../../../tests/storybook";
-import { AdminDrafts } from "./controllers/drafts";
+import { AdminDrafts } from "./drafts";
 import { createOrganization } from "./data/server/organizations.functions";
 import { OrganizationList } from "./screens";
 

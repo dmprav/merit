@@ -1,10 +1,8 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { useDrafts } from "@merit/drafts";
 import type { TableSort } from "@merit/tables";
-import { Notice } from "@merit/ui/notice";
 
 export type OrganizationListView = { sorting: TableSort };
 
@@ -21,6 +19,7 @@ type CreationDraft = z.infer<typeof creationSchema>;
 type OrganizationDraft = { name?: string; email?: string };
 
 type Drafts = {
+  recovery: "conflict" | "unavailable" | null;
   listView: OrganizationListView;
   setListView: (view: OrganizationListView) => void;
   creationReady: boolean;
@@ -34,8 +33,13 @@ type Drafts = {
 const Context = createContext<Drafts | null>(null);
 
 /** Scope storage to the operator; examples retain drafts only in memory. */
-export const AdminDrafts = ({ children, scope }: { children: ReactNode; scope?: string }) => {
-  const { t } = useTranslation("administration");
+export const AdminDraftProvider = ({
+  children,
+  scope,
+}: {
+  children: ReactNode;
+  scope?: string;
+}) => {
   const [listView, setListView] = useState<OrganizationListView>({
     sorting: null,
   });
@@ -69,9 +73,17 @@ export const AdminDrafts = ({ children, scope }: { children: ReactNode; scope?: 
     updateEdits((current) => ({ ...current, [id]: { ...current[id], ...draft } }));
   };
 
+  const recovery =
+    creationError || editingError
+      ? creationStatus === "conflict" || editingStatus === "conflict"
+        ? "conflict"
+        : "unavailable"
+      : null;
+
   return (
     <Context.Provider
       value={{
+        recovery,
         listView,
         setListView,
         creationReady,
@@ -82,15 +94,6 @@ export const AdminDrafts = ({ children, scope }: { children: ReactNode; scope?: 
         updateOrganization,
       }}
     >
-      {(creationError || editingError) && (
-        <Notice tone="warning">
-          {t(
-            creationStatus === "conflict" || editingStatus === "conflict"
-              ? "draftRecoveryConflict"
-              : "draftStorageUnavailable",
-          )}
-        </Notice>
-      )}
       {children}
     </Context.Provider>
   );

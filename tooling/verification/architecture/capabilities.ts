@@ -12,7 +12,8 @@ const nonProduction = [
   "capabilities/{*,*/*}/{dist,dist-ssr,coverage}",
   "capabilities/{*,*/*}/vite.config.ts",
   "**/{tests,testing,__tests__,__mocks__,__fixtures__}",
-  "**/*.{test,spec,stories,story-fixtures}.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
+  "**/testing.ts",
+  "**/*.{test,spec,stories,fixtures,story-fixtures}.{ts,tsx,js,jsx,mjs,cjs,mts,cts}",
 ];
 
 const capabilityImports = (file: string) => {

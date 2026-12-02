@@ -8,7 +8,7 @@ import { Toasts } from "@merit/ui/toast";
 
 import { AdminMessages } from "../../app/messages";
 import type { Organization } from "./contracts";
-import { AdminDrafts } from "./controllers/drafts";
+import { AdminDrafts } from "./drafts";
 import {
   inviteAdministrator,
   readOrganization,

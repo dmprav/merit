@@ -239,7 +239,7 @@ and integration tests.
 Shared concerns that cut across capabilities and surfaces (authorization, audit
 trails, locks and transactions, drafts and recovery, exact money, delegated MCP,
 demo lifecycles, telemetry and analytics, background work, assistant conversations,
-AI reviews, provider access, and shared UI patterns) live in the
+AI reviews, provider access, private PDF storage, and shared UI patterns) live in the
 [cross-cutting mechanisms registry](../../tooling/verification/architecture/mechanisms.config.ts).
 Each entry maps a mechanism's contract and adapter patterns to its owning
 documentation, active decision records, and up to three single-line review

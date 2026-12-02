@@ -71,7 +71,7 @@ const anyBusiness = (role: string, excludedCapability?: string) => ({
 });
 
 const pureBusiness = {
-  element: { path: "capabilities/*/business" },
+  element: { type: "business" },
   ...category("pure", ["test"]),
 };
 const serverImplementation = category("server", ["pure"]);
@@ -495,6 +495,13 @@ const policies = [
   },
 ];
 
+const testFiles = [
+  "**/*.{test,stories,fixtures,story-fixtures}.{ts,tsx}",
+  "**/testing.ts",
+  "**/{tests,testing,__mocks__}/**",
+  "interfaces/emails/src/features/*/previews/**",
+];
+
 // Package exports own public APIs; these policies protect dependency direction and runtime roles.
 export default defineConfig({
   lint: {
@@ -532,9 +539,11 @@ export default defineConfig({
             "interfaces/*/routing.ts",
             "**/*.d.ts",
           ],
-          test: ["**/*.{test,stories}.{ts,tsx}", "**/{tests,testing,__mocks__}/**"],
+          test: testFiles,
           "composition-test": ["**/{tests,testing}/**"],
           pure: [
+            "app/src/{request-context,analytics-config}.ts",
+            "foundation/analytics/src/posthog-host.ts",
             "capabilities/**/src/{domain,contracts}/**",
             "capabilities/*/business/src/{api,examples}/**",
             "**/src/**/contracts{.ts,/**}",
@@ -549,6 +558,7 @@ export default defineConfig({
           ],
           server: [
             "app/src/server/**",
+            "foundation/analytics/src/{server,server-events}.ts",
             "capabilities/*/ai/src/**",
             "foundation/ai/src/**",
             "capabilities/*/business/src/**",
@@ -568,7 +578,8 @@ export default defineConfig({
             "app/src/development/**/*.tsx",
             "capabilities/*/web/src/**",
             "interfaces/{product,admin,site}/src/**",
-            "foundation/{analytics,ui,forms,drafts,tables,query,i18n}/src/**",
+            "foundation/analytics/src/{index.tsx,posthog.ts}",
+            "foundation/{ui,forms,drafts,tables,query,i18n}/src/**",
           ],
           "web-view": ["capabilities/*/web/src/views/**", "interfaces/*/src/**/views/**"],
           "web-controller": [
@@ -613,7 +624,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["**/*.{test,stories}.{ts,tsx}", "**/{tests,testing,__mocks__}/**"],
+        files: testFiles,
         rules: { "no-restricted-globals": "off" },
       },
     ],

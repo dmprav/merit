@@ -210,6 +210,23 @@ export const MECHANISMS: readonly Mechanism[] = [
     ],
   },
   {
+    id: "application-pdf-storage",
+    summary:
+      "Private file storage, application attachment registration, PDF validation and object reclamation.",
+    contracts: [
+      "foundation/storage/src/**",
+      "capabilities/applications/business/src/domain/pdf.ts",
+      "capabilities/applications/business/src/server/{commands,persistence/commands}/pdfs.ts",
+    ],
+    adapters: ["app/src/server/application-pdfs/**", "app/src/server/file-objects.server.ts"],
+    docs: ["foundation/storage/README.md"],
+    decisions: ["docs/decisions/0006-postgresql-and-drizzle.md"],
+    invariants: [
+      "Authorize access through the application registry and verify stored length and digest before returning private bytes.",
+      "Reserve a reference before uploading. Preserve objects referenced by staged uploads and historical material.",
+    ],
+  },
+  {
     id: "demo-lifecycle",
     summary:
       "Isolated disposable PostgreSQL demo workspaces built from capability example builders.",
