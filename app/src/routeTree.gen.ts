@@ -17,6 +17,7 @@ import { Route as DemoRouteImport } from './../../interfaces/product/src/routes/
 import { Route as DocsDotindexRouteImport } from './../../interfaces/site/src/routes/docs.index'
 import { Route as DocsDotapplicationsRouteImport } from './../../interfaces/site/src/routes/docs.applications'
 import { Route as DocsDotcontactsRouteImport } from './../../interfaces/site/src/routes/docs.contacts'
+import { Route as DocsDotdecisionsRouteImport } from './../../interfaces/site/src/routes/docs.decisions'
 import { Route as DocsDotmcpRouteImport } from './../../interfaces/site/src/routes/docs.mcp'
 import { Route as DocsDotquickstartRouteImport } from './../../interfaces/site/src/routes/docs.quickstart'
 import { Route as DocsDotrecommendationsRouteImport } from './../../interfaces/site/src/routes/docs.recommendations'
@@ -84,6 +85,11 @@ const DocsDotapplicationsRoute = DocsDotapplicationsRouteImport.update({
 const DocsDotcontactsRoute = DocsDotcontactsRouteImport.update({
   id: '/docs/contacts',
   path: '/docs/contacts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsDotdecisionsRoute = DocsDotdecisionsRouteImport.update({
+  id: '/docs/decisions',
+  path: '/docs/decisions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsDotmcpRoute = DocsDotmcpRouteImport.update({
@@ -246,6 +252,7 @@ export interface FileRoutesByFullPath {
   '/demo': typeof DemoRoute
   '/docs/applications': typeof DocsDotapplicationsRoute
   '/docs/contacts': typeof DocsDotcontactsRoute
+  '/docs/decisions': typeof DocsDotdecisionsRoute
   '/docs/mcp': typeof DocsDotmcpRoute
   '/docs/quickstart': typeof DocsDotquickstartRoute
   '/docs/recommendations': typeof DocsDotrecommendationsRoute
@@ -282,6 +289,7 @@ export interface FileRoutesByTo {
   '/demo': typeof DemoRoute
   '/docs/applications': typeof DocsDotapplicationsRoute
   '/docs/contacts': typeof DocsDotcontactsRoute
+  '/docs/decisions': typeof DocsDotdecisionsRoute
   '/docs/mcp': typeof DocsDotmcpRoute
   '/docs/quickstart': typeof DocsDotquickstartRoute
   '/docs/recommendations': typeof DocsDotrecommendationsRoute
@@ -321,6 +329,7 @@ export interface FileRoutesById {
   '/_product/demo': typeof DemoRoute
   '/docs/applications': typeof DocsDotapplicationsRoute
   '/docs/contacts': typeof DocsDotcontactsRoute
+  '/docs/decisions': typeof DocsDotdecisionsRoute
   '/docs/mcp': typeof DocsDotmcpRoute
   '/docs/quickstart': typeof DocsDotquickstartRoute
   '/docs/recommendations': typeof DocsDotrecommendationsRoute
@@ -359,6 +368,7 @@ export interface FileRouteTypes {
     | '/demo'
     | '/docs/applications'
     | '/docs/contacts'
+    | '/docs/decisions'
     | '/docs/mcp'
     | '/docs/quickstart'
     | '/docs/recommendations'
@@ -395,6 +405,7 @@ export interface FileRouteTypes {
     | '/demo'
     | '/docs/applications'
     | '/docs/contacts'
+    | '/docs/decisions'
     | '/docs/mcp'
     | '/docs/quickstart'
     | '/docs/recommendations'
@@ -433,6 +444,7 @@ export interface FileRouteTypes {
     | '/_product/demo'
     | '/docs/applications'
     | '/docs/contacts'
+    | '/docs/decisions'
     | '/docs/mcp'
     | '/docs/quickstart'
     | '/docs/recommendations'
@@ -471,6 +483,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   DocsDotapplicationsRoute: typeof DocsDotapplicationsRoute
   DocsDotcontactsRoute: typeof DocsDotcontactsRoute
+  DocsDotdecisionsRoute: typeof DocsDotdecisionsRoute
   DocsDotmcpRoute: typeof DocsDotmcpRoute
   DocsDotquickstartRoute: typeof DocsDotquickstartRoute
   DocsDotrecommendationsRoute: typeof DocsDotrecommendationsRoute
@@ -539,6 +552,13 @@ declare module '@tanstack/react-router' {
       path: '/docs/contacts'
       fullPath: '/docs/contacts'
       preLoaderRoute: typeof DocsDotcontactsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs/decisions': {
+      id: '/docs/decisions'
+      path: '/docs/decisions'
+      fullPath: '/docs/decisions'
+      preLoaderRoute: typeof DocsDotdecisionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs/mcp': {
@@ -827,6 +847,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   DocsDotapplicationsRoute: DocsDotapplicationsRoute,
   DocsDotcontactsRoute: DocsDotcontactsRoute,
+  DocsDotdecisionsRoute: DocsDotdecisionsRoute,
   DocsDotmcpRoute: DocsDotmcpRoute,
   DocsDotquickstartRoute: DocsDotquickstartRoute,
   DocsDotrecommendationsRoute: DocsDotrecommendationsRoute,

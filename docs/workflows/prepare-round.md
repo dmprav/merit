@@ -86,8 +86,10 @@ error handling takes over; deletion is never repeated.
 The rounds list opens on **In progress**. The **Ended** tab holds permanently
 [completed funding rounds](record-decisions.md#end-a-funding-round). Within a round, Overview explains its
 purpose and assessment criteria; Applications supports checking details and comparing
-review progress and manager recommendations. Keep requested and proposed totals
-available while comparing applications, including the remaining amount if approved.
+review progress, manager recommendations, and the current committee outcome in the
+**Decision** column. Alongside requested and proposed totals, **Committed** sums the
+current funded decisions and **Available** shows the budget left to commit. Remaining
+if approved instead uses the proposed allocations. See [recorded decisions](record-decisions.md#committed-funding-and-the-round-budget).
 Outdated assessments and awaiting reviews remain distinct; unknown requests and an
 unset budget remain explicit.
 Search matches application and applicant names. Filters narrow the list by readiness

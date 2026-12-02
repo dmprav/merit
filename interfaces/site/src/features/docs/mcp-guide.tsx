@@ -85,6 +85,12 @@ export const McpGuide = () => {
           children: (
             <>
               <p>{t("docs.pages.mcp.result.body")}</p>
+              <Trans
+                parent="p"
+                t={t}
+                i18nKey="docs.pages.mcp.result.committee"
+                components={{ tool: <code /> }}
+              />
               <p>{t("docs.pages.mcp.result.money")}</p>
               <p className={styles.note} data-tone="warning">
                 {t("docs.pages.mcp.result.saving")}

@@ -29,7 +29,14 @@ export const RoundGuide = () => {
         {
           id: "criteria-budget",
           title: t("docs.pages.rounds.criteriaBudget.title"),
-          children: <p>{t("docs.pages.rounds.criteriaBudget.body")}</p>,
+          children: (
+            <>
+              <p>{t("docs.pages.rounds.criteriaBudget.body")}</p>
+              <Link to="/docs/decisions" hash="budget">
+                {t("docs.pages.decisions.budget.title")}
+              </Link>
+            </>
+          ),
         },
         {
           id: "applications",
@@ -54,6 +61,11 @@ export const RoundGuide = () => {
               </Link>
             </>
           ),
+        },
+        {
+          id: "delete",
+          title: t("docs.pages.rounds.delete.title"),
+          children: <p>{t("docs.pages.rounds.delete.body")}</p>,
         },
         {
           id: "saving",

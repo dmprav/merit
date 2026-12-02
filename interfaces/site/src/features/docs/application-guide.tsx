@@ -83,6 +83,9 @@ export const ApplicationGuide = () => {
             <>
               <p>{t("docs.pages.applications.withdraw.body")}</p>
               <p>{t("docs.pages.applications.withdraw.reinstate")}</p>
+              <Link to="/docs/decisions" hash="amend">
+                {t("docs.pages.decisions.amend.title")}
+              </Link>
             </>
           ),
         },

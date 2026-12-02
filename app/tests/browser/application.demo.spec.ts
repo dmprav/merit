@@ -1285,6 +1285,7 @@ const guideTitles = {
   "/docs/rounds": "Prepare a funding round",
   "/docs/applications": "Record and revise applications",
   "/docs/contacts": "Manage contacts",
+  "/docs/decisions": "Record committee decisions",
   "/docs/recommendations": "Review and recommend",
   "/docs/reviews": "Complete a review",
   "/docs/team": "Manage your team",

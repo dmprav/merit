@@ -93,6 +93,7 @@ const labelsByRoute = {
   "/docs/": "/docs",
   "/docs/applications": "/docs/applications",
   "/docs/contacts": "/docs/contacts",
+  "/docs/decisions": "/docs/decisions",
   "/docs/mcp": "/docs/mcp",
   "/docs/quickstart": "/docs/quickstart",
   "/docs/recommendations": "/docs/recommendations",

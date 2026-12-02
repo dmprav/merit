@@ -106,9 +106,13 @@ export const docs = {
         body: "A shared working revision lets colleagues prepare changed material while readers continue to see the recorded version. Recording the revision preserves earlier material and judgments.",
         action: "Follow the correction and revision steps",
       },
+      delete: {
+        title: "Delete an empty round",
+        body: "In an in-progress round with no applications, choose More actions, then Delete round. Check the round name before confirming. This permanently deletes its preparation details and keeps its change history.",
+      },
       criteriaBudget: {
         title: "Set criteria and budget",
-        body: "Give criteria short titles and guidance, and put them in the order reviewers should consider them. Later edits preserve earlier criteria and flag affected reviews and requests. A blank budget means not set; €0 means zero budget. Applications can be prepared before the round budget is known. Changes to an existing budget require a reason and record who changed it and when.",
+        body: "Give criteria short titles and guidance, and put them in the order reviewers should consider them. Later edits preserve earlier criteria and flag affected reviews and requests. A blank budget means not set; €0 means zero budget. Applications can be prepared before the round budget is known. Changes to an existing budget require a reason and record who changed it and when. The budget must cover all committed funding. You can clear it only when the committed total is zero.",
       },
       saving: {
         title: "Save and resume edits",
@@ -188,11 +192,11 @@ export const docs = {
       },
       delete: {
         title: "Delete unused preparation",
-        body: "Delete application is available in Application actions only for an application never marked ready and with no review requests, assessments, or manager recommendation. Confirming deletes its preparation details while keeping audit history. Archiving and moving applications between rounds are not available.",
+        body: "Delete application is available in Application actions only for an application never marked ready and with no review requests, assessments, manager recommendation, or committee decision. Confirming deletes its preparation details while keeping audit history. Archiving and moving applications between rounds are not available.",
       },
       withdraw: {
         title: "Withdraw or reinstate an application",
-        body: "When an applicant steps back, choose Withdraw application in Application actions and enter the date they withdrew and the reason. The application, its material, reviews, and recommendation are kept; withdrawal is not a rejection or a deletion. The application becomes read-only, stops counting toward the round's requested and proposed totals, and closes its outstanding review requests, which ends reviewer access.",
+        body: "When an applicant steps back, choose Withdraw application in Application actions and enter the date they withdrew and the reason. A current Fund or Fund with conditions decision blocks withdrawal. Record the committee’s amended decision first if its commitment has changed. The application, its material, reviews, recommendation, and decision are kept; withdrawal is not a rejection or a deletion. The application becomes read-only, stops counting toward the round's requested and proposed totals, and closes its outstanding review requests, which ends reviewer access.",
         reinstate:
           "Choose Reinstate application and enter a reason to make the application active again with its earlier status. Review requests closed by the withdrawal stay closed: request the reviews again or reinstate the reviewer's assignment. The round list marks withdrawn applications and has a Withdrawn filter, and the totals say how many withdrawn applications they leave out.",
       },
@@ -285,7 +289,7 @@ export const docs = {
         conflict:
           "Use More actions to Report a possible conflict, including after submission. Reporting pauses your access while the manager considers it; a submitted assessment stays recorded. If the manager clears the conflict, accept the review again to continue. Before submitting, you can also Withdraw from review.",
         recovery:
-          "If the invitation expires or access ends, contact the requesting manager. Ask for an expired invitation to be resent. When access changes before writing is saved, copy the unsaved text shown on the page before leaving.",
+          "If the applicant withdraws before you submit, the outstanding request closes and its access ends. If you already submitted, you can still read your assessment and its material, but amendments close. Reinstating the application leaves closed requests closed. If the invitation expires or access ends, contact the requesting manager. Ask for an expired invitation to be resent. When access changes before writing is saved, copy the unsaved text shown on the page before leaving.",
       },
       mcpGuide: "Complete your review through an MCP client",
       managerGuide: "Requesting and recording reviews as a manager",
@@ -380,7 +384,7 @@ export const docs = {
       budget: {
         title: "Check the budget effect",
         calculation:
-          "The round’s proposed allocation is the sum of saved manager recommendations. Reviewer assessments do not count toward it. Remaining if approved is the round budget minus that proposed total. If the total exceeds the budget, Merit shows the amount over budget.",
+          "The round’s proposed allocation is the sum of saved manager recommendations. Committed counts recorded funding decisions. Available shows how much of the budget remains after those commitments. Reviewer assessments do not count toward it. Remaining if approved is the round budget minus that proposed total. If the total exceeds the budget, Merit shows the amount over budget.",
         preview:
           "While editing, the budget preview replaces this application’s saved allocation with your draft amount and keeps the other saved recommendations. Other unsaved drafts are not included. The preview changes immediately; the round totals change after you save.",
         example: "Deferring the €24,000 recommendation instead leaves €32,000 if approved.",
@@ -412,6 +416,44 @@ export const docs = {
         recovery:
           "If saving fails, Merit keeps your draft. If someone saved a newer recommendation, review it before choosing Replace saved recommendation to save your whole draft in its place. If the application material changed, review the new material before saving against the version shown on the button (for example, Save for application v2). If the latest record could not be loaded, choose Retry loading latest.",
         recoveryTitle: "If saving fails",
+      },
+    },
+    decisions: {
+      title: "Record committee decisions",
+      description:
+        "Record what a committee decided outside Merit, check the funding it commits, and end the round once its outcomes are settled.",
+      record: {
+        title: "Record the committee’s decision",
+        open: "As a program manager, open an active application in an in-progress round. Under Committee decision, choose Record decision. You can record a decision even if the manager has yet to recommend an outcome.",
+        outcome:
+          "Choose Fund or Fund with conditions for a ready application and enter a positive amount in euros. For a conditional award, enter the conditions in up to 5,000 characters. For Defer or Decline, the amount is €0 and you can record the outcome while the application is still in preparation.",
+        details:
+          "Give the reason, enter the name of the deciding body under Decided by, and enter the date it decided, up to today. Merit separately records who saved the decision and when.",
+        save: "Check the Budget preview, then choose Save decision. Funding must fit within the round’s available budget. Saving records the decision in the application and its history. Contact the applicant separately if you need to notify them.",
+      },
+      budget: {
+        title: "Read the round budget",
+        balances:
+          "Proposed allocation totals saved recommendations. Committed totals the current funded decisions, including the full amount of each conditional award. Available is the round budget less Committed. In the round’s Applications tab, the Decision column shows which outcome each application received.",
+        example:
+          "In the demo, open Neighbour Table in Local Connections 2027. Its €24,000 award leaves €36,000 available from the €60,000 budget. A further €28,000 conditional award would leave €8,000 available as soon as it is recorded.",
+      },
+      amend: {
+        title: "Amend a recorded decision",
+        version:
+          "Choose Change decision, update the details, explain why the decision changed, and save. This also applies when the committee settles a deferred application. Version history retains the earlier decision. Only the current version counts toward the budget.",
+        conflict:
+          "If another manager saves first, your draft stays open. Review their version, then choose Record amended decision if your changes still apply. Use Retry loading latest if the newer version could not be loaded.",
+      },
+      end: {
+        title: "End the funding round",
+        open: "On the round overview, choose End round. Review the outcomes, committed amount, and outstanding requests that will close. Withdrawn applications are excluded.",
+        resolve:
+          "Record a final outcome for each application listed as undecided or deferred. For a conditional award, choose Confirm conditions met once all its conditions have been fulfilled. Amending the award requires confirming the conditions on the new version.",
+        confirm:
+          "Review the updated totals and choose End round permanently. A round can finish with budget remaining or with no awards. If another manager changes the summary, review it again before confirming.",
+        effect:
+          "Ending the round permanently closes outstanding review requests and freezes its applications, reviews, and decisions. Find it again under Funding rounds → Ended.",
       },
     },
     team: {
@@ -449,7 +491,7 @@ export const docs = {
       },
       access: {
         title: "Change or remove access",
-        body: "Use a person’s actions menu to Edit access or Remove from organization. Removal ends workspace access while preserving their existing work, account, and other memberships. Removing a member or their administration also revokes outstanding invitations they issued; review those consequences before saving. Contact the Merit operator for ownership changes.",
+        body: "Use a person’s actions menu to Edit access or Remove from organization. Removal ends workspace access and the member’s review assignments while preserving their existing work, account, and other memberships. If the person rejoins with review access, a program manager must reinstate their assignment in an in-progress round. Removing a member or their administration also revokes outstanding invitations they issued; review those consequences before saving. Contact the Merit operator for ownership changes.",
       },
     },
     mcp: {
@@ -483,6 +525,8 @@ export const docs = {
       result: {
         title: "Read, prepare, and save",
         body: "Workspace staff can read evidence and history, prepare grant work, maintain contacts, and save recommendations. Reviewers can respond to invitations, save private drafts, and submit or amend their own assessments. Workspace owners and administrators invite new members on the website. A manager can then send an application review invitation through the client.",
+        committee:
+          "To record a decision made outside Merit, ask your client to read the application and use <tool>record_committee_decision</tool> with the decision revision you reviewed. Fund and Fund with conditions commit funding immediately. Review the round summary before asking the client to end the round permanently.",
         money:
           "Grant summaries and recorded assessments use an integer minorUnits string and a currency field. For example, 2200000 minor units in EUR means €22,000. Reviewer drafts accept decimal text such as 123.45. An unstated assessment amount is null.",
         saving:

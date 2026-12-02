@@ -9,6 +9,7 @@ export const docsPages = {
   contacts: { to: "/docs/contacts", group: "work" },
   reviews: { to: "/docs/reviews", group: "work" },
   recommendations: { to: "/docs/recommendations", group: "work" },
+  decisions: { to: "/docs/decisions", group: "work" },
   team: { to: "/docs/team", group: "team" },
   mcp: { to: "/docs/mcp", group: "integrations" },
 } as const satisfies Record<string, { to: string; group: (typeof docsGroups)[number] }>;
@@ -24,6 +25,7 @@ const docsPageOrder = [
   "contacts",
   "reviews",
   "recommendations",
+  "decisions",
   "team",
   "mcp",
 ] as const satisfies readonly DocsPage[];

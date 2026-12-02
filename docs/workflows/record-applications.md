@@ -238,11 +238,13 @@ Received and cancelled requests, submitted assessments, and reviewers' private
 drafts are untouched. Nothing needs cleaning up first, so an applicant-initiated
 withdrawal could use the same operation later.
 
-While withdrawn, the case is read-only. The server rejects every other write with
+While withdrawn, the case is read-only. The server rejects changes to the following records with
 `application_withdrawn` on the web and through MCP: intake content, details, readiness,
 working revisions, title corrections, contact selection, deletion, review requests,
 assessments, reviewer invitations and assignment changes, reviewer submissions, and
-recommendation saves. Reads still return the whole case, including the withdrawal's
+recommendation and committee decision saves. Starting a live [AI review](review-applications.md#ask-merit-ai-for-another-perspective)
+returns `not_available` with reason `withdrawn` on an in-progress round in a standard
+workspace. Reads still return the whole case, including the withdrawal's
 date, reason, recorder, and time. The application view shows a **Withdrawn** status
 with those facts and hides the actions the server would refuse.
 
