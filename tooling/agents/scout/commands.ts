@@ -25,6 +25,12 @@ import {
   summarizeWontfixIssue,
 } from "./tracked-issues.ts";
 
+/** Fetches the scan branch, then resolves its tip, so a clone's stale `origin/main` is never audited. */
+const readScanTip = (git: Pick<GitPort, "fetchScanRef" | "revParse">): string => {
+  git.fetchScanRef();
+  return git.revParse(SCAN_REF);
+};
+
 export type DueReport =
   | { status: "due"; scanTipSha: string; runs: DueRun[]; deferred?: number }
   | { status: "idle"; scanTipSha: string };
@@ -37,7 +43,7 @@ export type DueReport =
 export const buildDue = (ports: ScoutPorts): DueReport => {
   const state = readScoutState(ports);
   const now = ports.now();
-  const scanTipSha = ports.git.revParse(SCAN_REF);
+  const scanTipSha = readScanTip(ports.git);
   const due = computeDueRuns({ git: ports.git, state, scanTipSha, now });
   const room = Math.max(0, SCOUT_RUN_POLICY.check.maxRunsInFlight - countInFlight(state, now));
   const runs = due.slice(0, room);
@@ -146,7 +152,7 @@ const requireKnownArea = (
 export const buildContext = (ports: ScoutPorts, runId: string): ScoutContext => {
   const target = resolveRunTarget(runId);
   const state = readScoutState(ports);
-  const scanTipSha = ports.git.revParse(SCAN_REF);
+  const scanTipSha = readScanTip(ports.git);
   const trackedFiles = ports.git.trackedFiles(scanTipSha);
   requireKnownArea(target, runId, trackedFiles);
   assertCheckoutAt(ports.git, scanTipSha);
@@ -228,7 +234,7 @@ export const startRuns = (
 } => {
   const unique = [...new Set(runIds)];
   const targets = unique.map((runId) => resolveRunTarget(runId));
-  const trackedFiles = ports.git.trackedFiles(ports.git.revParse(SCAN_REF));
+  const trackedFiles = ports.git.trackedFiles(readScanTip(ports.git));
   targets.forEach((target, index) => requireKnownArea(target, unique[index] ?? "", trackedFiles));
   const startedAt = ports.now();
   const startedAtIso = startedAt.toISOString();

@@ -260,3 +260,47 @@ describe("scout git paths", () => {
     });
   });
 });
+
+describe("scout scan ref fetch", () => {
+  test("moves origin/main to the remote tip, and fails clearly when it cannot fetch", () => {
+    withScratchRepo((repo, git) => {
+      const remote = mkdtempSync(join(tmpdir(), "scout-remote-"));
+      try {
+        git(["branch", "-M", "main"]);
+        execFileSync("git", ["clone", "--bare", repo, remote], { stdio: "ignore" });
+        git(["remote", "add", "origin", remote]);
+        const port = createGitPort(repo);
+        port.fetchScanRef();
+        const stale = port.revParse("origin/main");
+
+        const work = mkdtempSync(join(tmpdir(), "scout-work-"));
+        try {
+          execFileSync("git", ["clone", remote, work], { stdio: "ignore" });
+
+          const inWork = (args: string[]) =>
+            execFileSync(
+              "git",
+              ["-C", work, "-c", "user.name=t", "-c", "user.email=t@t", ...args],
+              {
+                stdio: "ignore",
+              },
+            );
+
+          inWork(["commit", "--allow-empty", "-m", "next"]);
+          inWork(["push", "origin", "HEAD:main"]);
+        } finally {
+          rmSync(work, { recursive: true, force: true });
+        }
+
+        expect(port.revParse("origin/main")).toBe(stale);
+        port.fetchScanRef();
+        expect(port.revParse("origin/main")).not.toBe(stale);
+
+        git(["remote", "set-url", "origin", join(remote, "missing")]);
+        expect(() => port.fetchScanRef()).toThrow(/Could not fetch origin main/);
+      } finally {
+        rmSync(remote, { recursive: true, force: true });
+      }
+    });
+  });
+});

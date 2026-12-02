@@ -182,6 +182,7 @@ const createFakePorts = ({
 
   const ports: ScoutPorts = {
     git: {
+      fetchScanRef: () => record("git.fetchScanRef", undefined),
       revParse: (ref) => record(`git.revParse ${ref}`, "tip1234567"),
       verifyCommit: (revision) => record(`git.verifyCommit ${revision}`, "resolved1234567"),
       commitDate: (sha) => record(`git.commitDate ${sha}`, "2026-11-25T10:00:00Z"),
@@ -342,6 +343,22 @@ describe("listing due runs", () => {
     expect(calls).not.toContain("git.checkoutState");
   });
 
+  test("fetches the scan branch before resolving its tip", () => {
+    const { ports, calls } = createFakePorts();
+    buildDue(ports);
+    expect(calls.indexOf("git.fetchScanRef")).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf("git.fetchScanRef")).toBeLessThan(
+      calls.indexOf("git.revParse origin/main"),
+    );
+  });
+
+  test("does not list records when fewer than the threshold are unread at the fetched tip", () => {
+    const { ports } = createFakePorts();
+    ports.git.churnSince = () => [];
+    ports.git.trackedFiles = () => ["verifications/1.md", "verifications/2.md"];
+    expect(buildDue(ports)).toEqual({ status: "idle", scanTipSha: "tip1234567" });
+  });
+
   test("is idle when nothing reached a threshold", () => {
     const { ports } = createFakePorts();
     ports.git.churnSince = () => [];
@@ -460,6 +477,24 @@ describe("building scout context", () => {
       expect(calls).toEqual([]);
     },
   );
+
+  test("fetches the scan branch before resolving the scan tip", () => {
+    const { ports, calls } = createFakePorts();
+    buildContext(ports, "change-batch");
+    expect(calls.indexOf("git.fetchScanRef")).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf("git.fetchScanRef")).toBeLessThan(
+      calls.indexOf("git.revParse origin/main"),
+    );
+  });
+
+  test("fails with the fetch error instead of reading a stale ref", () => {
+    const { ports, calls } = createFakePorts();
+    ports.git.fetchScanRef = () => {
+      throw new Error("Could not fetch origin main");
+    };
+    expect(() => buildContext(ports, "change-batch")).toThrow("Could not fetch origin main");
+    expect(calls).not.toContain("git.revParse origin/main");
+  });
 
   test("refuses an area the scan tip has no files in", () => {
     const { ports } = createFakePorts();
