@@ -2,7 +2,7 @@
 
 Connect an OAuth-capable Streamable HTTP client to `/mcp/workspace` to try a
 fictional demo, carry out grant work, or complete your own review assignments.
-MCP requires a signed-in account. The browser also offers an anonymous demo.
+MCP accepts request bodies up to 4 MiB and requires a signed-in account. The browser also offers an anonymous demo.
 For Clerk configuration, live access checks, and authentication troubleshooting,
 use [MCP operations](mcp-operations.md).
 

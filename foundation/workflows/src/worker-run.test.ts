@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { readTemporalConfig } from "./config.ts";
-import { createWorker, createWorkers, describeError, runWorker, runWorkers } from "./worker.ts";
+import { createWorker, createWorkers, runWorker, runWorkers } from "./worker.ts";
 
 const sdk = vi.hoisted(() => ({
   connect: vi.fn(),
@@ -69,8 +69,8 @@ describe("connecting", () => {
       apiKey: "secret-api-key",
     });
     expect(log.warn.mock.calls.map((call) => String(call[0]))).toEqual([
-      "Temporal at 127.0.0.1:7233 is unreachable (first failure here). Retrying in 0s.",
-      "Temporal at 127.0.0.1:7233 is unreachable (unknown error). Retrying in 0s.",
+      "Temporal at 127.0.0.1:7233 is unreachable. Retrying in 0s.",
+      "Temporal at 127.0.0.1:7233 is unreachable. Retrying in 0s.",
     ]);
     expect(log.info).toHaveBeenCalledWith("Worker polling task queue queue in namespace default.");
     expect(worker.run).toHaveBeenCalledOnce();
@@ -190,10 +190,6 @@ describe("creating a worker", () => {
   });
 });
 
-it("describes errors on one short line", () => {
-  expect(describeError(new Error("a".repeat(500)))).toHaveLength(200);
-});
-
 describe("start-up work", () => {
   it("runs beside polling once the worker is connected", async () => {
     let release = () => {};
@@ -247,9 +243,7 @@ describe("start-up work", () => {
     finish();
     await done;
 
-    expect(log.warn).toHaveBeenCalledWith(
-      "Worker start-up work failed (jo@example.test stack). Retrying in 0s.",
-    );
+    expect(log.warn).toHaveBeenCalledWith("Worker start-up work failed. Retrying in 0s.");
     expect(worker.run).toHaveBeenCalledOnce();
   });
 
@@ -321,11 +315,12 @@ describe("further activity queues", () => {
       ...settings,
       activityQueues: [queue],
       shutdownForceTime: "1s",
+      shutdownGraceTime: "500ms",
     });
 
     expect(sdk.create.mock.calls.map((call) => call[0] as object)).toEqual([
-      expect.objectContaining({ shutdownForceTime: "1s" }),
-      expect.objectContaining({ shutdownForceTime: "1s" }),
+      expect.objectContaining({ shutdownForceTime: "1s", shutdownGraceTime: "500ms" }),
+      expect.objectContaining({ shutdownForceTime: "1s", shutdownGraceTime: "500ms" }),
     ]);
   });
 

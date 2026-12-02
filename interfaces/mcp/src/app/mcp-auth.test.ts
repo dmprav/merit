@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { AuthenticationError } from "@merit/auth";
 
+import { actor } from "../../tests/client";
 import { testOperations } from "../../tests/operations";
 import { mcpScopes } from "../contracts";
 import { handleWorkspaceMcp, mcpResourceMetadata } from "../index";
@@ -100,4 +101,20 @@ it("supports modern MCP preflight without authenticating the browser", async () 
   expect(response.headers.get("Access-Control-Allow-Headers")).toContain("Mcp-Method");
   expect(response.headers.get("Access-Control-Allow-Headers")).toContain("Mcp-Name");
   expect(authenticate).not.toHaveBeenCalled();
+});
+
+it("returns a private 413 for a POST beyond the workspace MCP byte budget", async () => {
+  const request = new Request(config.resource, {
+    method: "POST",
+    headers: { host: "localhost:3000", "content-length": String(4 * 1024 * 1024 + 1) },
+    body: "{}",
+  });
+  const response = await handleWorkspaceMcp(request, config.resource, {
+    ...testOperations(),
+    authenticate: async () => actor,
+  });
+  expect(response.status).toBe(413);
+  expect(await response.json()).toEqual({ error: "Request body too large" });
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3000");
 });

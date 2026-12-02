@@ -12,7 +12,6 @@ export {
   createWorkers,
   runWorkers,
   type ActivityQueue,
-  describeError,
   runWorker,
   type RunOptions,
   type WorkerLogger,

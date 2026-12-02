@@ -72,7 +72,12 @@ describe("reportError and setErrorReporter", () => {
     reportError(new TypeError("private"), {
       surface: "server",
       operation: "server.fetch",
-      tags: { method: "private", provider: "private", providerOutcome: "private raw output" },
+      tags: {
+        diagnosticId: "private",
+        method: "private",
+        provider: "private",
+        providerOutcome: "private raw output",
+      },
     });
     expect(reporter).toHaveBeenLastCalledWith({
       surface: "server",

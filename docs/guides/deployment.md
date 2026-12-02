@@ -93,7 +93,9 @@ driver records the verified candidate as the confirmed route, exits with an erro
 and retains both slots. The next invocation keeps that release serving while
 it drains the old workers before reusing their slot.
 When the old nginx workers exit,
-the driver sends SIGTERM to the retired processes and waits for them to exit.
+the driver sends SIGTERM to each retiring process. The worker allows 190 seconds for
+in-flight work (a review attempt has a three-minute deadline). Docker terminates any
+process still running after 200 seconds so release and rollback can complete.
 The active release continues serving if candidate readiness fails. If the new
 route fails verification after the switch, the driver restores the last confirmed
 configuration before removing the candidate. Rerun with

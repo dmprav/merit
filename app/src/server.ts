@@ -41,7 +41,8 @@ import { readWorkSettings } from "./worker/task-queue";
 
 const fileStorage = createFileStorage(createFileObjects(env));
 const origin = readAppOrigin();
-const database = createDatabasePool(readDatabaseUrl());
+const pool = createDatabasePool(readDatabaseUrl());
+const database = pool.run;
 const analytics = createServerAnalytics(readAnalyticsConfig());
 
 const clerkConfig = {
@@ -109,7 +110,7 @@ const assistant = createAssistantHost(
 const peerAddress = (request: Request) =>
   "ip" in request && typeof request.ip === "string" && request.ip ? request.ip : undefined;
 
-export default createServerEntry({
+const server = createServerEntry({
   async fetch(request, options) {
     const accepted = acceptPublicHost(request);
     if (accepted instanceof Response) {
@@ -159,6 +160,15 @@ export default createServerEntry({
     return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
   },
 });
+
+/** The standalone listener uses the same pool as requests and closes the resources after drain. */
+export default {
+  ...server,
+  verifyDatabase: () => database(async () => undefined),
+  close: async () => {
+    await Promise.all([pool.close(), workflowClient?.connection.close()]);
+  },
+};
 
 const handleWebRequest = async (
   request: Request,

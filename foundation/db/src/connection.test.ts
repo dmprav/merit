@@ -10,7 +10,7 @@ import {
 const openTestRequest = (connectionString: string) =>
   createRequestDatabase((operation) => withDatabase(connectionString, operation));
 
-const { clients, pooledClients, mockDrizzle, nextConnectError } = vi.hoisted(() => {
+const { clients, pooledClients, poolEnd, mockDrizzle, nextConnectError } = vi.hoisted(() => {
   type FakeClientRecord = {
     connectionString: string;
     connect: Mock<() => Promise<void>>;
@@ -20,13 +20,17 @@ const { clients, pooledClients, mockDrizzle, nextConnectError } = vi.hoisted(() 
   };
 
   const records: FakeClientRecord[] = [];
-  const checkouts: Array<{ release: Mock<(destroy?: boolean) => void> }> = [];
+  const checkouts: Array<{
+    release: Mock<(destroy?: boolean) => void>;
+    getTransactionStatus: Mock<() => string | null>;
+  }> = [];
   const drizzleFn = vi.fn((client: unknown) => ({ client }));
   const connectError: { current?: Error } = {};
 
   return {
     clients: records,
     pooledClients: checkouts,
+    poolEnd: vi.fn(async () => {}),
     mockDrizzle: drizzleFn,
     nextConnectError: connectError,
   };
@@ -68,9 +72,15 @@ vi.mock("pg", () => {
   }
 
   class FakePool {
+    end = poolEnd;
     on = vi.fn();
     async connect() {
-      const client = { release: vi.fn<(destroy?: boolean) => void>(), on: vi.fn(), off: vi.fn() };
+      const client = {
+        getTransactionStatus: vi.fn<() => string | null>(() => "I"),
+        release: vi.fn<(destroy?: boolean) => void>(),
+        on: vi.fn(),
+        off: vi.fn(),
+      };
       pooledClients.push(client);
       return client;
     }
@@ -281,20 +291,24 @@ it("keeps withDatabase creating and closing one client per standalone call", asy
 it("returns a pooled client for reuse after its operation succeeds", async () => {
   const database = createDatabasePool("postgres://merit:merit@localhost/pool");
 
-  expect(await database(async () => "done")).toBe("done");
+  expect(await database.run(async () => "done")).toBe("done");
   expect(pooledClients[0]!.release).toHaveBeenCalledExactlyOnceWith(false);
 });
 
-it("discards a pooled client after its operation fails and checks out another for the next operation", async () => {
+it.each([
+  ["I", false],
+  ["E", true],
+  ["T", true],
+  [null, true],
+] as const)("releases a client in state %s after its operation throws", async (status, destroy) => {
   const database = createDatabasePool("postgres://merit:merit@localhost/pool");
-
   await expect(
-    database(async () => {
-      throw new Error("query failed");
+    database.run(async () => {
+      pooledClients[0]!.getTransactionStatus.mockReturnValue(status);
+      throw new Error("operation failed");
     }),
-  ).rejects.toThrow("query failed");
-  expect(await database(async () => "recovered")).toBe("recovered");
-
-  expect(pooledClients).toHaveLength(2);
-  expect(pooledClients[0]!.release).toHaveBeenCalledExactlyOnceWith(true);
+  ).rejects.toThrow("operation failed");
+  expect(pooledClients[0]!.release).toHaveBeenCalledExactlyOnceWith(destroy);
+  await database.close();
+  expect(poolEnd).toHaveBeenCalledOnce();
 });

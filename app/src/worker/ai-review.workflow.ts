@@ -25,6 +25,7 @@ export const aiReviewRun = async ({ work, turnTaskQueue }: AiReviewRunInput) => 
     cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
     retry: { maximumAttempts: 1 },
   });
+  // Settlement makes no provider call. Keep retrying this idempotent fence across database outages.
   const { settleInterruptedReviewRun } = proxyActivities<ReviewRunActivities>({
     startToCloseTimeout: "30 seconds",
     retry: { initialInterval: "1 second", maximumInterval: "30 seconds" },

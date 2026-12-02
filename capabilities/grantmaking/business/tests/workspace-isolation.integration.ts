@@ -56,10 +56,19 @@ it("refuses a new runtime connection if a workspace table loses row security", a
   database,
   runtimeUrl,
 }) => {
-  await expect(createDatabasePool(runtimeUrl)(visible)).resolves.toEqual([]);
+  const probe = async () => {
+    const pool = createDatabasePool(runtimeUrl);
+    try {
+      return await pool.run(visible);
+    } finally {
+      await pool.close();
+    }
+  };
+
+  await expect(probe()).resolves.toEqual([]);
   await database.client.query("ALTER TABLE contacts DISABLE ROW LEVEL SECURITY");
   try {
-    await expect(createDatabasePool(runtimeUrl)(visible)).rejects.toThrow("workspace row security");
+    await expect(probe()).rejects.toThrow("workspace row security");
   } finally {
     await database.client.query("ALTER TABLE contacts ENABLE ROW LEVEL SECURITY");
   }

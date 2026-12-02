@@ -5,26 +5,55 @@ import { expect, it, vi } from "vite-plus/test";
 const database = "postgres://db.example/merit";
 
 it("starts the Node listener with the release request body ceiling", async () => {
-  const listening = new Error("listener configured");
-  const serve = vi.fn(() => {
-    throw listening;
-  });
+  let finishDrain = () => {};
+
+  const stopListener = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finishDrain = resolve;
+      }),
+  );
+  const closeApplication = vi.fn(async () => {});
+  const shutdownTelemetry = vi.fn(async () => {});
+  const serve = vi.fn(() => ({ close: stopListener }));
+  const verifyDatabase = vi.fn(async () => {});
   vi.doMock("srvx/node", () => ({ serve }));
-  vi.doMock("@merit/db", () => ({ createDatabasePool: () => async () => {} }));
+  vi.doMock("@merit/telemetry/server", () => ({ shutdownServerTelemetry: shutdownTelemetry }));
   vi.doMock("../dist/server/server.js", () => ({
-    default: { fetch: () => new Response("", { headers: { "Content-Type": "text/html" } }) },
+    default: {
+      verifyDatabase,
+      close: closeApplication,
+      fetch: () => new Response("", { headers: { "Content-Type": "text/html" } }),
+    },
   }));
+  const signals = vi.spyOn(process, "once");
   vi.stubEnv("DATABASE_URL", database);
   vi.stubEnv("APP_ORIGIN", "https://merit.example");
   try {
-    await expect(import("../scripts/serve")).rejects.toBe(listening);
+    await import("../scripts/serve");
+    expect(verifyDatabase).toHaveBeenCalledOnce();
     expect(serve).toHaveBeenCalledWith(
       expect.objectContaining({ maxRequestBodySize: 26 * 1024 * 1024 }),
     );
+    const registered = signals.mock.calls.filter(
+      ([name]) => name === "SIGINT" || name === "SIGTERM",
+    );
+    expect(registered).toHaveLength(2);
+    for (const [name, stop] of registered) {
+      process.off(name, stop);
+      stop();
+    }
+    expect(stopListener).toHaveBeenCalledOnce();
+    expect(closeApplication).not.toHaveBeenCalled();
+    finishDrain();
+    await vi.waitFor(() => expect(shutdownTelemetry).toHaveBeenCalledOnce());
+    expect(closeApplication).toHaveBeenCalledOnce();
+    expect(closeApplication).toHaveBeenCalledBefore(shutdownTelemetry);
   } finally {
+    signals.mockRestore();
     vi.unstubAllEnvs();
     vi.doUnmock("srvx/node");
-    vi.doUnmock("@merit/db");
+    vi.doUnmock("@merit/telemetry/server");
     vi.doUnmock("../dist/server/server.js");
   }
 });

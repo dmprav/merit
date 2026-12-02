@@ -47,6 +47,7 @@ vi.mock("pg", () => {
       const client = {
         connectionString: this.connectionString,
         release: vi.fn(),
+        getTransactionStatus: () => "I",
         on: vi.fn(),
         off: vi.fn(),
       };
