@@ -9,7 +9,10 @@ import { reviewChanges } from "@merit/reviews/domain";
 
 import { reviewSavedSchema } from "./responses";
 
-export const createManagerReviewTools = (actor: Actor, reviews: ReviewService) => {
+export const createManagerReviewTools = (
+  actor: Actor,
+  reviews: Pick<ReviewService, "saveReview">,
+) => {
   const reviewBase = saveReviewRequestSchema
     .omit({ publicId: true, expectedRevision: true, change: true })
     .extend({ applicationId: publicIdSchema, expectedReviewRevision: revision });

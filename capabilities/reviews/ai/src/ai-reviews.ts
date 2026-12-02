@@ -36,10 +36,9 @@ const runErrorSchema = z.union([
 
 const lookup = input.extend({ runId: z.uuid() });
 
-export const createAiReviewRunTools = (
-  actor: Actor,
-  reviews: Pick<ReviewService, "getAiReviewRun" | "cancelAiReviewRun">,
-) => [
+export type AiReviewRunOperations = Pick<ReviewService, "getAiReviewRun" | "cancelAiReviewRun">;
+
+export const createAiReviewRunTools = (actor: Actor, reviews: AiReviewRunOperations) => [
   defineActorTool(
     actor,
     "get_ai_review_run",

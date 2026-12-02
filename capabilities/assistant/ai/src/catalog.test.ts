@@ -1,9 +1,9 @@
 import { assert, expect, it, vi } from "vite-plus/test";
 
-import { testWorkspaceOperations } from "@merit/grantmaking-ai/testing/workspace";
 import { workspaceCatalog } from "@merit/grantmaking-ai/workspace";
 import { aiReviewEntrySchema, reviewRevisionSchema } from "@merit/reviews/domain";
 
+import { testAssistantOperations } from "../tests/operations";
 import { createAssistantCatalog, type AssistantOperations } from "./catalog";
 import { describeSuccess, roundRecord } from "./evidence";
 import type { ToolSuccess } from "./tool-types";
@@ -29,7 +29,7 @@ const commandId = "00000000-0000-4000-a000-000000000003";
 
 const setup = () => {
   const ops = {
-    ...testWorkspaceOperations(),
+    ...testAssistantOperations(),
     readWorkspace: vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue(workspace),
   };
   vi.mocked(ops.organizations.workspaceHomeUrl).mockReturnValue("https://merit.test/app/alder");

@@ -8,8 +8,8 @@ import { createWorkspaceTools, type WorkspaceOperations } from "@merit/organizat
 import { createRecommendationTools } from "@merit/recommendations-ai";
 import type { RecommendationsService } from "@merit/recommendations/api";
 import { createReviewerTools } from "@merit/reviews-ai";
-import { createManagerTools } from "@merit/reviews-ai/manager";
-import type { ReviewerService, ReviewService } from "@merit/reviews/api";
+import { createManagerTools, type ManagerReviewOperations } from "@merit/reviews-ai/manager";
+import type { ReviewerService } from "@merit/reviews/api";
 import { createRoundTools } from "@merit/rounds-ai";
 import type { RoundsService } from "@merit/rounds/api";
 
@@ -21,7 +21,7 @@ export type { ApplicationRecordOperations } from "./operations";
 export type WorkspaceToolOperations = {
   rounds: RoundsService;
   applications: ApplicationsService;
-  reviews: ReviewService;
+  reviews: ManagerReviewOperations;
   reviewer: ReviewerService;
   recommendations: RecommendationsService;
   decisions: DecisionsService;

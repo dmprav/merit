@@ -1,8 +1,11 @@
 import { vi } from "vite-plus/test";
 
+import type { AiReviewRunOperations } from "@merit/reviews-ai/manager";
+
 import type { ApplicationRecordOperations, WorkspaceToolOperations } from "../workspace";
 
 export const testWorkspaceOperations = (): WorkspaceToolOperations & {
+  reviews: AiReviewRunOperations;
   grantmaking: ApplicationRecordOperations;
 } => ({
   rounds: {
@@ -18,10 +21,9 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
   reviews: {
     saveReview: vi.fn<WorkspaceToolOperations["reviews"]["saveReview"]>(),
     startAiReviewRun: vi.fn<WorkspaceToolOperations["reviews"]["startAiReviewRun"]>(),
-    getAiReviewRun: vi.fn<WorkspaceToolOperations["reviews"]["getAiReviewRun"]>(),
-    cancelAiReviewRun: vi.fn<WorkspaceToolOperations["reviews"]["cancelAiReviewRun"]>(),
+    getAiReviewRun: vi.fn<AiReviewRunOperations["getAiReviewRun"]>(),
+    cancelAiReviewRun: vi.fn<AiReviewRunOperations["cancelAiReviewRun"]>(),
     readAiReviews: vi.fn<WorkspaceToolOperations["reviews"]["readAiReviews"]>(),
-    aiReviewProvider: { provider: "OpenAI", model: "merit-test" },
   },
   reviewer: {
     list: vi.fn<WorkspaceToolOperations["reviewer"]["list"]>(),

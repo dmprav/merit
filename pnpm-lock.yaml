@@ -956,13 +956,13 @@ importers:
       '@merit/organizations-ai':
         specifier: workspace:*
         version: link:../../organizations/ai
+      '@merit/reviews':
+        specifier: workspace:*
+        version: link:../../reviews/business
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@merit/reviews':
-        specifier: workspace:*
-        version: link:../../reviews/business
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
@@ -1358,9 +1358,6 @@ importers:
       '@merit/grantmaking':
         specifier: workspace:*
         version: link:../business
-      '@merit/money':
-        specifier: workspace:*
-        version: link:../../../foundation/money
       '@merit/organizations-ai':
         specifier: workspace:*
         version: link:../../organizations/ai

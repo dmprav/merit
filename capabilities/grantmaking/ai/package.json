@@ -18,7 +18,6 @@
     "@merit/decisions": "workspace:*",
     "@merit/decisions-ai": "workspace:*",
     "@merit/grantmaking": "workspace:*",
-    "@merit/money": "workspace:*",
     "@merit/organizations-ai": "workspace:*",
     "@merit/recommendations": "workspace:*",
     "@merit/recommendations-ai": "workspace:*",

@@ -13,10 +13,10 @@
     "@merit/crypto": "workspace:*",
     "@merit/grantmaking-ai": "workspace:*",
     "@merit/organizations-ai": "workspace:*",
+    "@merit/reviews": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@merit/reviews": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"

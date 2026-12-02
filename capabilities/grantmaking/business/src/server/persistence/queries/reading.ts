@@ -26,7 +26,7 @@ import {
   readDecisionChange,
   readDecisionStatesMap,
 } from "@merit/decisions/scope";
-import { decodeMoney, formatMoney, type MoneyData } from "@merit/money";
+import type { MoneyData } from "@merit/money";
 import { authorizedWorkspaces } from "@merit/organizations/scope";
 import { recommendationVersions } from "@merit/recommendations/schema";
 import {
@@ -52,14 +52,12 @@ import {
   toMoneyData,
 } from "@merit/rounds/scope";
 
+import { formatGrantAmount } from "../../../domain/encoding";
 import { roundFinancialTotals } from "./round-totals";
-
-const displayMoney = (value: MoneyData | null) =>
-  value === null ? null : formatMoney(decodeMoney(value), "en-IE");
 
 const withRequestedDisplay = <T extends { requested: MoneyData | null }>(record: T) => ({
   ...record,
-  requestedDisplay: displayMoney(record.requested),
+  requestedDisplay: formatGrantAmount(record.requested),
 });
 
 const withAssessmentAmounts = (
@@ -68,7 +66,7 @@ const withAssessmentAmounts = (
   ...assessment,
   versions: assessment.versions.map((version) => ({
     ...version,
-    proposedAmountDisplay: displayMoney(version.content.amount),
+    proposedAmountDisplay: formatGrantAmount(version.content.amount),
   })),
 });
 
