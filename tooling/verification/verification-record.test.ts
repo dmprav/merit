@@ -223,6 +223,12 @@ describe("verification record", () => {
     "The full ready suite. PR CI runs the affected checks.",
     "Browser and database suites: verified in PR CI rather than locally.",
     "Full workspace verification. The pull request workflow runs the affected checks.",
+    "Skipped the browser suite. CI runs them. Only Firefox was tried locally.",
+    "Skipped the browser suite. CI runs it.",
+    "Skipped the browser suite. CI runs this.",
+    "Skipped the browser suites. CI runs these.",
+    "Skipped the browser suites. CI runs those.",
+    "Skipped locally. CI runs browser suites.",
   ])("warns about affirmative CI coverage in a gap: %s", (entry) => {
     const record = completeRecord.replace("None.", `- ${entry}`);
     expect(findCiDeferrals("verifications/7.md", record)).toHaveLength(1);
@@ -242,6 +248,14 @@ describe("verification record", () => {
     "Browser suite: not verified in PR CI.",
     "The failure has not appeared in the CI runs checked.",
     "Live sign-in: the pull request workflow runs only offline tests.",
+    "The local repro failed, and CI runs on a newer kernel.",
+    "Live sign-in: CI runs just the offline tests.",
+    "Live sign-in: CI runs no credentialed tests.",
+    "Live sign-in: CI runs the suite, not the credentialed tests.",
+    "Live sign-in: CI runs the tests that never touch credentials.",
+    "Live sign-in: CI runs the tests without credentials.",
+    "Live sign-in: CI runs the tests unless they need credentials.",
+    "Live services: CI runs nothing beyond the unit tests.",
   ])("preserves genuine gaps that mention CI: %s", (entry) => {
     const record = completeRecord.replace("None.", `- ${entry}`);
     expect(findCiDeferrals("verifications/7.md", record)).toEqual([]);
