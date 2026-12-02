@@ -73,7 +73,10 @@ Issues are the only work queue: scout findings, follow-ups that work sessions
 file, and maintainer issues labelled `agent:ready`. One dispatcher, the
 check, starts one cloud session per issue. Its dispatch step is one command,
 `queue.ts check --apply`, that settles stale state and prints the sessions to
-start, so a small model creates them without reading the protocol. That session builds through
+start, so the dispatcher creates them without reading the protocol. Each entry names the
+model the session runs on, because a started session otherwise inherits the dispatcher's: a
+Haiku dispatcher, tried to cut its cost, started Haiku sessions and stopped for the
+maintainer's approval of each session tool call, so the dispatcher stays on Opus. Each work session builds through
 [implement-proposal](../../.agents/skills/implement-proposal/SKILL.md) with a
 fresh builder and a fresh reviewer, opens the pull request, and handles its CI
 and review activity until the pull request is clean (see Shepherd), merges, closes, or
