@@ -28,9 +28,10 @@ export const readAiProviderConfig = (
 ): AiProviderConfig => {
   const prefix = feature === "assistant" ? "MERIT_AI_CHAT" : "MERIT_AI_REVIEW";
   const anthropicKey = env.MERIT_ANTHROPIC_API_KEY?.trim() ?? "";
+  const openAiKey = env.OPENAI_API_KEY?.trim() ?? "";
   const provider =
     env[`${prefix}_PROVIDER`]?.trim().toLowerCase() ||
-    (anthropicKey || !env.OPENAI_API_KEY ? "anthropic" : "openai");
+    (anthropicKey || !openAiKey ? "anthropic" : "openai");
   const model = env[`${prefix}_MODEL`]?.trim();
   if (provider === "anthropic") {
     return {
@@ -43,7 +44,7 @@ export const readAiProviderConfig = (
   if (provider === "openai") {
     return {
       provider: "OpenAI",
-      apiKey: env.OPENAI_API_KEY?.trim() ?? "",
+      apiKey: openAiKey,
       model: model || env.MERIT_AI_MODEL?.trim() || "",
     };
   }

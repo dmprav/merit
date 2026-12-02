@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, assert, expect, it, vi } from "vite-plus/test";
 
 import { setErrorReporter, type ErrorReporter } from "@merit/telemetry/errors";
 
@@ -225,6 +225,22 @@ it("settles a prepared intent without starting a request when cancellation alrea
   expect(fetch).not.toHaveBeenCalled();
   expect(observer).not.toHaveBeenCalled();
   expect(persist).toHaveBeenCalledExactlyOnceWith({ outcome: "not_sent", elapsedMs: 0 });
+});
+
+it("reserves the serialized payload and output limit before sending", async () => {
+  const reserve = vi.fn(async () => {});
+  const attempt = observeProviderAttempt(identity, async () => {}, reserve);
+  const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+    assert(typeof init?.body === "string");
+    expect(reserve).toHaveBeenCalledExactlyOnceWith({
+      inputBytes: Buffer.byteLength(init.body),
+      maxOutputTokens: 256,
+    });
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fetch);
+  await requestAiProvider(config, { messages: ["€"] }, undefined, attempt, 256);
+  expect(fetch).toHaveBeenCalledOnce();
 });
 
 it("keeps a denied reservation or a stop during reservation from dispatching", async () => {

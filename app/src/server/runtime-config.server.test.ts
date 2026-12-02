@@ -13,6 +13,16 @@ it("reads the shared provider settings for the server and worker", () => {
   });
 });
 
+it("chooses the default provider using trimmed credentials", () => {
+  expect(
+    readAiProviderConfig({ MERIT_ANTHROPIC_API_KEY: " ", OPENAI_API_KEY: " openai " }),
+  ).toMatchObject({ provider: "OpenAI", apiKey: "openai" });
+  expect(readAiProviderConfig({ OPENAI_API_KEY: " " })).toMatchObject({
+    provider: "Anthropic",
+    apiKey: "",
+  });
+});
+
 it("keeps the Claude Code credential separate from both Merit features", () => {
   const shell = { ANTHROPIC_API_KEY: "cli-only", ANTHROPIC_WORKSPACE_ID: "cli-workspace" };
   for (const feature of ["assistant", "ai_review"] as const) {

@@ -160,8 +160,6 @@ it("keeps the current request, citations and recent action outcomes within a bou
 });
 
 it("sends a native Messages request with paired evidence, and translates Claude's tool decisions", async () => {
-  const persist = vi.fn(async () => {});
-  const reserve = vi.fn(async () => {});
   const attempt = observeProviderAttempt(
     {
       provider: "anthropic",
@@ -172,21 +170,13 @@ it("sends a native Messages request with paired evidence, and translates Claude'
       feature: "assistant",
       requestedModel: "claude-haiku-5-5",
     },
-    persist,
-    reserve,
+    async () => {},
   );
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
     Response.json(
       {
         model: "claude-haiku-5-5",
         stop_reason: "tool_use",
-        usage: {
-          input_tokens: 40,
-          cache_read_input_tokens: 10,
-          cache_creation_input_tokens: 5,
-          inference_geo: "global",
-          output_tokens: 8,
-        },
         content: [
           { type: "thinking", thinking: "private" },
           { type: "tool_use", name: "read_application", input: { input: { id: "A" } } },
@@ -229,7 +219,6 @@ it("sends a native Messages request with paired evidence, and translates Claude'
     kind: "calls",
     calls: [{ name: "read_application", input: { id: "A" } }],
   });
-  await attempt.finish("succeeded");
   const [url, options] = fetch.mock.calls[0]!;
   expect(url).toBe("https://api.anthropic.com/v1/messages");
   expect(options?.headers).toMatchObject({
@@ -238,10 +227,6 @@ it("sends a native Messages request with paired evidence, and translates Claude'
     "anthropic-version": "2023-06-01",
   });
   assert(typeof options?.body === "string");
-  expect(reserve).toHaveBeenCalledExactlyOnceWith({
-    inputBytes: Buffer.byteLength(options.body),
-    maxOutputTokens: 8192,
-  });
   const body: unknown = JSON.parse(options.body);
   expect(body).toMatchObject({
     max_tokens: 8192,
@@ -264,17 +249,6 @@ it("sends a native Messages request with paired evidence, and translates Claude'
     ],
   });
   expect(body).not.toHaveProperty("store");
-  expect(persist).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      requestId: "req_claude",
-      returnedModel: "claude-haiku-5-5",
-      inputTokens: 55,
-      cachedInputTokens: 10,
-      inferenceGeo: "global",
-      outputTokens: 8,
-      outcome: "succeeded",
-    }),
-  );
 });
 
 it("accepts a complete Claude answer or clarification and rejects partial answers", async () => {

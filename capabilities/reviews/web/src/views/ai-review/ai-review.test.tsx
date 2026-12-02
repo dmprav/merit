@@ -91,17 +91,28 @@ describe("AI review section", () => {
   });
 
   it("requests demo consent before starting a review and continues the approved request", async () => {
-    const run = vi.fn().mockResolvedValue({ status: "unavailable" });
+    const review = aiReviewFixture();
+    const run = vi.fn<AiReviewData["run"]>(async (runId) => ({
+      status: "ok",
+      run: { runId, state: "saved", review },
+    }));
     const requestConsent = vi.fn<(start: () => Promise<void>) => void>();
     const user = userEvent.setup();
-    show(aiReviewDataFixture({ availability: "consent_required", requestConsent, run }));
+    const data = aiReviewDataFixture({ availability: "consent_required", requestConsent, run });
+    render(
+      <ReloadingHarness data={data} reloaded={{ reviews: [review], availability: "available" }} />,
+      {
+        wrapper: GrantmakingMessagesProvider,
+      },
+    );
     await user.click(screen.getByRole("button", { name: "Run AI review" }));
     expect(requestConsent).toHaveBeenCalledOnce();
     expect(run).not.toHaveBeenCalled();
     await act(async () => {
       await requestConsent.mock.calls[0]?.[0]();
     });
-    expect(run).toHaveBeenCalledOnce();
+    await user.click(await screen.findByRole("button", { name: /Merit AI/ }));
+    expect(section().getByText("€24,000 proposed")).toBeVisible();
   });
 
   it.each([

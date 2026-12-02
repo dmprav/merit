@@ -13,7 +13,10 @@ import {
   settleProviderAttempt,
 } from "../src/server/persistence/commands/provider-attempts";
 import { memberships, organizations } from "../src/server/persistence/membership-schema";
-import { aiProviderAttempts } from "../src/server/persistence/provider-attempt-schema";
+import {
+  aiProviderAttempts,
+  aiProviderSpend,
+} from "../src/server/persistence/provider-attempt-schema";
 import { writeWorkspace } from "../src/server/persistence/tenant";
 import { actor, workspaceTest } from "./workspace-test";
 
@@ -259,10 +262,11 @@ it("keeps unknown charges across demo deletion and releases only confirmed savin
   await removeExpiredDemos(db, async (tx, id) => {
     await removeDemoAudit(tx, id);
   });
-  const held = await db.execute(
-    sql`SELECT amount_micros, demo_organization_id FROM ai_provider_spend WHERE attempt_id = ${b.attemptId}`,
-  );
-  expect(held.rows).toEqual([{ amount_micros: 1200000, demo_organization_id: null }]);
+  const held = await db
+    .select({ amount: aiProviderSpend.amountMicros, demo: aiProviderSpend.demoOrganizationId })
+    .from(aiProviderSpend)
+    .where(eq(aiProviderSpend.attemptId, b.attemptId));
+  expect(held).toEqual([{ amount: 1200000, demo: null }]);
 });
 
 it("combines calendar-month and rolling-day limits and returns the later release time", async ({
