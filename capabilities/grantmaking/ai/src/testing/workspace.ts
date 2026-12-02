@@ -2,11 +2,10 @@ import { vi } from "vite-plus/test";
 
 import type { AiReviewRunOperations } from "@merit/reviews-ai/manager";
 
-import type { ApplicationRecordOperations, WorkspaceToolOperations } from "../workspace";
+import type { WorkspaceToolOperations } from "../workspace";
 
 export const testWorkspaceOperations = (): WorkspaceToolOperations & {
   reviews: AiReviewRunOperations;
-  grantmaking: ApplicationRecordOperations;
 } => ({
   rounds: {
     createRound: vi.fn<WorkspaceToolOperations["rounds"]["createRound"]>(),
@@ -28,10 +27,8 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
   reviewer: {
     listPage: vi.fn<WorkspaceToolOperations["reviewer"]["listPage"]>(),
     forApplicationPage: vi.fn<WorkspaceToolOperations["reviewer"]["forApplicationPage"]>(),
-    list: vi.fn<WorkspaceToolOperations["reviewer"]["list"]>(),
     read: vi.fn<WorkspaceToolOperations["reviewer"]["read"]>(),
     history: vi.fn<WorkspaceToolOperations["reviewer"]["history"]>(),
-    forApplication: vi.fn<WorkspaceToolOperations["reviewer"]["forApplication"]>(),
     invite: vi.fn<WorkspaceToolOperations["reviewer"]["invite"]>(),
     manage: vi.fn<WorkspaceToolOperations["reviewer"]["manage"]>(),
     respond: vi.fn<WorkspaceToolOperations["reviewer"]["respond"]>(),
@@ -45,10 +42,6 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
     recordDecision: vi.fn<WorkspaceToolOperations["decisions"]["recordDecision"]>(),
   },
   grantmaking: {
-    readWorkingRevision: vi.fn<ApplicationRecordOperations["readWorkingRevision"]>(),
-    readReviewRequest: vi.fn<ApplicationRecordOperations["readReviewRequest"]>(),
-    readAssessmentVersion: vi.fn<ApplicationRecordOperations["readAssessmentVersion"]>(),
-    readWithdrawalReviews: vi.fn<ApplicationRecordOperations["readWithdrawalReviews"]>(),
     readRoundClosure: vi.fn<WorkspaceToolOperations["grantmaking"]["readRoundClosure"]>(),
     endRound: vi.fn<WorkspaceToolOperations["grantmaking"]["endRound"]>(),
     confirmDecisionConditions:

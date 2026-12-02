@@ -24,3 +24,5 @@ export const createManagerTools = (
 ];
 
 export { createAiReviewRunTools, type AiReviewRunOperations } from "./ai-reviews";
+
+export type { ManagerAssignmentOperations } from "./manager-assignments";

@@ -1367,9 +1367,6 @@ importers:
       '@merit/recommendations-ai':
         specifier: workspace:*
         version: link:../../recommendations/ai
-      '@merit/reviews':
-        specifier: workspace:*
-        version: link:../../reviews/business
       '@merit/reviews-ai':
         specifier: workspace:*
         version: link:../../reviews/ai

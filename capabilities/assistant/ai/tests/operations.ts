@@ -1,11 +1,24 @@
-import { testWorkspaceOperations as workspaceOperations } from "@merit/grantmaking-ai/testing/workspace";
-import type { ReviewService } from "@merit/reviews/api";
+import { vi } from "vite-plus/test";
 
-export const testAssistantOperations = () => {
-  const ops = workspaceOperations();
-  const reviews: ReviewService = {
-    ...ops.reviews,
-    aiReviewProvider: { provider: "OpenAI", model: "merit-test" },
+import { testWorkspaceOperations } from "@merit/grantmaking-ai/testing/workspace";
+
+import type { AssistantOperations } from "../src/operations";
+
+export const testAssistantOperations = (): Omit<AssistantOperations, "readWorkspace"> => {
+  const ops = testWorkspaceOperations();
+  return {
+    ...ops,
+    reviews: { ...ops.reviews, aiReviewProvider: { provider: "OpenAI", model: "merit-test" } },
+    reviewer: {
+      ...ops.reviewer,
+      forApplication: vi.fn<AssistantOperations["reviewer"]["forApplication"]>(),
+    },
+    grantmaking: {
+      ...ops.grantmaking,
+      readWorkingRevision: vi.fn<AssistantOperations["grantmaking"]["readWorkingRevision"]>(),
+      readReviewRequest: vi.fn<AssistantOperations["grantmaking"]["readReviewRequest"]>(),
+      readAssessmentVersion: vi.fn<AssistantOperations["grantmaking"]["readAssessmentVersion"]>(),
+      readWithdrawalReviews: vi.fn<AssistantOperations["grantmaking"]["readWithdrawalReviews"]>(),
+    },
   };
-  return { ...ops, reviews };
 };

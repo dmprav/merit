@@ -146,7 +146,12 @@ const reviewerWrites = (
     ),
   ] as const;
 
-export const createReviewerTools = (
-  actor: Actor,
-  reviewer: Pick<ReviewerService, "listPage" | "read" | "respond" | "saveDraft" | "submit">,
-) => [...reviewerReads(actor, reviewer), ...reviewerWrites(actor, reviewer)];
+export type ReviewerToolOperations = Pick<
+  ReviewerService,
+  "listPage" | "read" | "respond" | "saveDraft" | "submit"
+>;
+
+export const createReviewerTools = (actor: Actor, reviewer: ReviewerToolOperations) => [
+  ...reviewerReads(actor, reviewer),
+  ...reviewerWrites(actor, reviewer),
+];
