@@ -53,6 +53,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 /** How long one attempt to ensure the Schedule may take before it is retried. */
 const scheduleRequestDeadlineMs = 10_000;
+let scheduleActive = false;
 
 let exitCode = 0;
 try {
@@ -80,7 +81,7 @@ try {
       // Idempotent: every worker start leaves exactly one reconciliation Schedule.
       // A server that stops answering fails the attempt after a deadline, so it is retried.
       onConnected: async () => {
-        const active = await client.connection.withDeadline(
+        scheduleActive = await client.connection.withDeadline(
           Date.now() + scheduleRequestDeadlineMs,
           () =>
             ensureSchedule(client, {
@@ -91,15 +92,18 @@ try {
               workflowId: queues.reconcileScheduleId,
             }),
         );
-        // Worker polling continues independently while startup recovery runs or retries.
-        if (active) {
+        if (env.MERIT_WORKER_READINESS_PORT && !stop.signal.aborted) {
+          await listenForWorkerReadiness(Number(env.MERIT_WORKER_READINESS_PORT), stop.signal);
+        }
+      },
+      // After readiness opens, so unreadable saved work cannot keep a polling worker not ready.
+      // It runs only while the Schedule is active and is retried without ensuring it again.
+      afterConnected: async () => {
+        if (scheduleActive) {
           await Promise.all([
             activities.reconcileOrganizationInvitations(),
             activities.reconcileReviewRuns(),
           ]);
-        }
-        if (env.MERIT_WORKER_READINESS_PORT && !stop.signal.aborted) {
-          await listenForWorkerReadiness(Number(env.MERIT_WORKER_READINESS_PORT), stop.signal);
         }
       },
     },

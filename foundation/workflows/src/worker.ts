@@ -173,6 +173,12 @@ export type RunOptions = {
    * the work should bound its own requests so a server that stops answering is retried.
    */
   onConnected?: () => Promise<void>;
+  /**
+   * Further start-up work that runs once `onConnected` has succeeded, with the same retry and
+   * logging, so its failures are retried alone and never repeat `onConnected`. Use it for work
+   * that must not delay what `onConnected` opens, such as recovery that can fail on its own data.
+   */
+  afterConnected?: () => Promise<void>;
 };
 
 /** Run start-up work until it succeeds, pausing with doubling backoff, or until stopped. */
@@ -243,13 +249,18 @@ export const runWorker = async (settings: WorkerSettings, options: RunOptions) =
       stop();
     }
     const startup = new AbortController();
-    const startingUp = options.onConnected
-      ? retryStartup(options.onConnected, {
-          logger,
-          backoff: { initialMs, maxMs },
-          signal: signal ? AbortSignal.any([signal, startup.signal]) : startup.signal,
-        })
-      : undefined;
+    const startupSignal = signal ? AbortSignal.any([signal, startup.signal]) : startup.signal;
+    const startingUp = (async () => {
+      for (const work of [options.onConnected, options.afterConnected]) {
+        if (work && !startupSignal.aborted) {
+          await retryStartup(work, {
+            logger,
+            backoff: { initialMs, maxMs },
+            signal: startupSignal,
+          });
+        }
+      }
+    })();
     const queues = [settings.taskQueue, ...(settings.activityQueues ?? []).map((q) => q.taskQueue)];
     logger.info(
       `Worker polling task queue ${queues.join(", ")} in namespace ${settings.config.namespace}.`,
