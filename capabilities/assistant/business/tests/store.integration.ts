@@ -170,7 +170,7 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
     { id: chat.id, revision: 0, userId: actor.userId, workspaceSlug: "birch" },
   ]);
   expect(await store.needingWork(1, chat.id)).toEqual([]);
-  expect(await store.list(admin, "birch")).toEqual([]);
+  expect(await store.list(admin, "birch")).toEqual({ entries: [], next: null });
   expect(await store.read(actor, workspaceSlug, chat.id)).toBeNull();
   expect(await store.remove(admin, "birch", chat.id)).toBe(false);
   const raw = await withDatabase(runtimeUrl, (runtime) =>
@@ -521,23 +521,52 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
   ).toBeNull();
 });
 
-it("lists a person's conversations without another workspace's rows", async ({ store }) => {
+it("pages authorized summaries across timestamp ties without returning the transcript", async ({
+  store,
+  database,
+}) => {
   await store.setConsent(admin, "birch", true);
+  const title = "🌿".repeat(80);
   const first = await store.create(admin, "birch", {
     status: "idle",
-    state: { ...initialState(), messages: [{ role: "user", text: "What needs attention?" }] },
+    state: { ...initialState(), messages: [{ role: "user", text: title + " private details" }] },
   });
-  const second = await store.create(admin, "birch", {
-    status: "idle",
-    state: initialState(),
+  const second = await store.create(admin, "birch");
+  const denied = await store.create(admin, "birch", {
+    status: "completed",
+    state: {
+      ...initialState(),
+      dependencies: [{ kind: "assignment", assignmentId: crypto.randomUUID(), evidence: false }],
+      messages: [{ role: "user", text: "Inaccessible assignment" }],
+    },
   });
-  const listed = await store.list(admin, "birch");
-  expect(listed.map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
-  expect(listed.every((row) => row.status === "idle")).toBe(true);
-  expect(await store.head(admin, "birch", first.id)).toEqual({
-    revision: first.revision,
-    status: "idle",
+  const updatedAt = "2026-01-02T03:04:05.123456Z";
+  await database.client.query(
+    "UPDATE assistant_conversations SET updated_at = $1 WHERE id IN ($2, $3)",
+    [updatedAt, first.id, second.id],
+  );
+  await database.client.query("UPDATE assistant_conversations SET updated_at = $1 WHERE id = $2", [
+    "2026-01-02T03:04:05.123457Z",
+    denied.id,
+  ]);
+  const expected = [first, second]
+    .map((row) => ({
+      id: row.id,
+      revision: 0,
+      status: "idle",
+      updatedAt,
+      title: row.id === first.id ? title : null,
+    }))
+    .sort((a, b) => (a.id < b.id ? 1 : -1));
+  const page = await store.list(admin, "birch", { limit: 1 });
+  expect(page.entries).toEqual(expected.slice(0, 1));
+  assert.isNotNull(page.next);
+  expect(page.next).toEqual({ updatedAt, id: page.entries[0]?.id });
+  expect(await store.list(admin, "birch", { after: page.next, limit: 1 })).toEqual({
+    entries: expected.slice(1),
+    next: null,
   });
+  expect(await store.head(admin, "birch", first.id)).toEqual({ revision: 0, status: "idle" });
 });
 
 it("rejects fractional model lease deadlines before persisting a claim", async ({ store }) => {

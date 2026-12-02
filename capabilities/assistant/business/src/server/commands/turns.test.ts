@@ -24,6 +24,13 @@ const holdModelReply = (ctx: Awaited<ReturnType<typeof fixture>>) => {
   return finish;
 };
 
+it("lists authorized summaries without opening each conversation", async () => {
+  const ctx = await fixture();
+  const read = vi.spyOn(ctx.store, "read");
+  await ctx.turns.list(address[0], address[1]);
+  expect(read).not.toHaveBeenCalled();
+});
+
 it.each(["stop", "remove"] as const)(
   "finishes %s while another writer advances every read revision",
   async (command) => {
@@ -226,7 +233,7 @@ it("withholds the entire chat and pending approval after access to an uncited re
     await ctx.turns.approve(...address, { previewId: group.id, actionIds: [action.id] }),
   ).toBeNull();
   expect(await ctx.store.read(...address)).toMatchObject({ status: "unavailable" });
-  expect(await ctx.turns.list(address[0], address[1])).toEqual([]);
+  expect(await ctx.turns.list(address[0], address[1])).toEqual({ entries: [], next: null });
   ctx.catalog.permits.mockResolvedValue(true);
   expect(await ctx.open()).toBeNull();
   expect(ctx.catalog.execute).not.toHaveBeenCalled();

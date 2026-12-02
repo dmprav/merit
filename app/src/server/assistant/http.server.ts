@@ -12,7 +12,16 @@ const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("settings") }),
   z.strictObject({ action: z.literal("set_consent"), enabled: z.boolean() }),
   z.strictObject({ action: z.literal("create") }),
-  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({
+    action: z.literal("list"),
+    limit: z.number().int().min(1).max(100).optional(),
+    after: z
+      .strictObject({
+        updatedAt: z.iso.datetime({ precision: 6 }).refine((value) => !value.startsWith("0000-")),
+        id,
+      })
+      .optional(),
+  }),
   z.strictObject({ action: z.literal("open"), id }),
   z.strictObject({
     action: z.literal("evidence"),

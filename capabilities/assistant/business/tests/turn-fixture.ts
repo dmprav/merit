@@ -55,7 +55,21 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
       };
       return row;
     },
-    list: async () => (row ? [structuredClone(row)] : []),
+    list: async () => ({
+      entries:
+        row && row.status !== "unavailable"
+          ? [
+              {
+                id: row.id,
+                status: row.status,
+                revision: row.revision,
+                updatedAt: row.updatedAt,
+                title: row.state.messages.find((item) => item.role === "user")?.text ?? null,
+              },
+            ]
+          : [],
+      next: null,
+    }),
     read: async () => structuredClone(row),
     remove: async (user, slug, id, beforeDelete) => {
       if (!row || (typeof beforeDelete === "number" && row.revision !== beforeDelete)) {

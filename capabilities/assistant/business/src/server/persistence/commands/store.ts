@@ -14,12 +14,12 @@ import { initialState } from "../../../domain/state";
 import {
   hasCurrentModelAttempt,
   readConversationHead,
-  listConversations,
   readConversation,
   type AssistantCheckpoint,
   type CheckpointIntent,
   type CheckpointOperation,
 } from "../assistant-conversations";
+import { listConversations } from "../conversation-summaries";
 import { createConversation, deleteConversation, updateConversation } from "./assistant";
 
 export { AssistantStoreError } from "@merit/organizations/server/ai-consent";
@@ -58,7 +58,8 @@ export const createAssistantStore = (database: DatabaseRunner) => {
       scoped(readWorkspace, actor, slug, (tx, owner) => readConversation(tx, owner, id)),
     head: (actor: Actor, slug: string, id: string) =>
       scoped(readWorkspace, actor, slug, (tx, owner) => readConversationHead(tx, owner, id)),
-    list: (actor: Actor, slug: string) => scoped(readWorkspace, actor, slug, listConversations),
+    list: (actor: Actor, slug: string, page?: Parameters<typeof listConversations>[2]) =>
+      scoped(readWorkspace, actor, slug, (tx, owner) => listConversations(tx, owner, page)),
     save: (actor: Actor, slug: string, id: string, revision: number, change: AssistantCheckpoint) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
         updateConversation(tx, owner, id, revision, change),

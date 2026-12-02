@@ -71,11 +71,28 @@ const it = reviewerTest.extend(
 
 it("preserves an invitation chat when the reviewer accepts", async ({ scenario: s }) => {
   const chat = await s.chat(false);
+  expect((await s.store.list(reviewer, workspaceSlug)).entries.map((row) => row.id)).toEqual([
+    chat.id,
+  ]);
   expect(await s.respond("accept", 0)).toMatchObject({
     status: "ok",
     value: { status: "accepted" },
   });
   expect(await s.store.read(reviewer, workspaceSlug, chat.id)).toEqual(chat);
+});
+
+it("requires current evidence access before including an assignment chat in a summary page", async ({
+  scenario: s,
+}) => {
+  const permitted = await s.chat(false);
+  const needsEvidence = await s.chat(true);
+  expect(
+    (await s.store.list(reviewer, workspaceSlug, { limit: 1 })).entries.map((row) => row.id),
+  ).toEqual([permitted.id]);
+  expect(await s.respond("accept", 0)).toMatchObject({ status: "ok" });
+  expect((await s.store.list(reviewer, workspaceSlug)).entries.map((row) => row.id).sort()).toEqual(
+    [permitted.id, needsEvidence.id].sort(),
+  );
 });
 
 it("closes an invitation chat even when the invitation is reinstated before reopening", async ({
@@ -93,6 +110,7 @@ it("closes an invitation chat even when the invitation is reinstated before reop
   expect(await s.store.read(reviewer, workspaceSlug, chat.id)).toMatchObject({
     status: "unavailable",
   });
+  expect(await s.store.list(reviewer, workspaceSlug)).toEqual({ entries: [], next: null });
 });
 
 it("keeps an evidence chat unavailable after a conflict is cleared and the reviewer accepts again", async ({

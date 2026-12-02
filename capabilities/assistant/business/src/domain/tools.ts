@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const workspaceDependencyKinds = ["membership", "grants", "reviewer", "team"] as const;
 
+/** Assignment states that preserve an active reviewer dependency of a conversation. */
+export const activeAssignmentStatuses = ["invited", "accepted", "submitted"] as const;
+
 export const assistantDependencySchema = z.union([
   z.strictObject({ kind: z.enum(workspaceDependencyKinds) }),
   z.strictObject({

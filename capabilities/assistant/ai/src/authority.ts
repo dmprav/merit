@@ -1,4 +1,4 @@
-import type { AssistantDependency } from "@merit/assistant/tools";
+import { activeAssignmentStatuses, type AssistantDependency } from "@merit/assistant/tools";
 
 import type { AssistantContext, AssistantWorkspace } from "./operations";
 
@@ -20,7 +20,7 @@ export const workspacePermits = (
 };
 
 export const activeAssignment = (status: unknown) =>
-  status === "invited" || status === "accepted" || status === "submitted";
+  activeAssignmentStatuses.some((active) => active === status);
 
 export const permitsAll = async (
   { ops, workspaceSlug, actor }: AssistantContext,

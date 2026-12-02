@@ -189,7 +189,9 @@ const dispatch = async (
     case "evidence":
       return show(await turns.evidence(actor, workspace, input.id, input.key));
     case "list":
-      return assistantJson(await turns.list(actor, workspace));
+      return assistantJson(
+        await turns.list(actor, workspace, { limit: input.limit, after: input.after }),
+      );
     case "create":
       return backend.configured
         ? assistantJson(await turns.create(actor, workspace), 201)

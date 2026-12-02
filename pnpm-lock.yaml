@@ -984,6 +984,9 @@ importers:
       '@merit/organizations':
         specifier: workspace:*
         version: link:../../organizations/business
+      '@merit/reviews':
+        specifier: workspace:*
+        version: link:../../reviews/business
       '@merit/telemetry':
         specifier: workspace:*
         version: link:../../../foundation/telemetry

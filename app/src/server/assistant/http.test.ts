@@ -40,6 +40,8 @@ it("binds the verified user and route workspace before handing a turn to the bac
 it.each([
   [{ action: "list" }, { origin: "https://another.example" }, 403],
   [{ action: "list" }, { "Content-Type": "text/plain" }, 415],
+  [{ action: "list", limit: 101 }, {}, 400],
+  [{ action: "list", after: { id, updatedAt: "yesterday" } }, {}, 400],
   [{ action: "list", actor: { userId: "other" } }, {}, 400],
   [{ action: "approve", id, previewId: "p", toolArguments: {} }, {}, 400],
   [{ action: "start", id, message: "Read", page: "/app/alder/../birch" }, {}, 400],

@@ -206,17 +206,7 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
   return {
     create: async (actor: Actor, workspace: string) =>
       view(await deps.store.create(actor, workspace, change(initialState(), "idle"))),
-    list: async (actor: Actor, workspace: string) => {
-      const rows = await deps.store.list(actor, workspace);
-      const result = [];
-      for (const row of rows) {
-        const chat = await open(actor, workspace, row.id);
-        if (chat) {
-          result.push(chat);
-        }
-      }
-      return result;
-    },
+    list: deps.store.list,
     open,
     evidence: async (actor: Actor, workspace: string, id: string, key: string) => {
       const row = await conversationAccess(deps, actor, workspace, id).read();

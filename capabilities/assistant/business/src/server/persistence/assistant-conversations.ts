@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 import { authorizedWorkspaces, workspaceHasAiConsent } from "@merit/organizations/scope";
@@ -34,18 +34,6 @@ export const readConversation = async (tx: Transaction, owner: AssistantOwner, i
     .from(conversations)
     .where(and(ownedConversation(owner.userId, member), eq(conversations.id, id)));
   return row ? decodeCheckpoint(row, owner.slug) : null;
-};
-
-export const listConversations = async (tx: Transaction, owner: AssistantOwner) => {
-  const member = await readAssistantOwner(tx, owner);
-  if (!member) {
-    return [];
-  }
-  return tx
-    .select({ id: conversations.id, status: conversations.status })
-    .from(conversations)
-    .where(ownedConversation(owner.userId, member))
-    .orderBy(desc(conversations.updatedAt), desc(conversations.id));
 };
 
 /** Revision and status for a watch poll. The checkpoint stays on `readConversation`. */
