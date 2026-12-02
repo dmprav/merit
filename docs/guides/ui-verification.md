@@ -76,9 +76,8 @@ Choose checks for the behavior you changed:
 | Deterministic UI sweep, a11y, focus, and screenshots    | `vp run ui:verify`                       |
 | Storybook configuration or packaging                    | `vp run @merit/storybook#build`          |
 
-`visual.spec.ts` failures in a host `vp run test:browser:stories` run are expected and are not
-signal; every other test must pass. Check visual changes with the container row, per
-[Review visual changes](#review-visual-changes).
+For a host run that stops at the visual checks, [recover the skipped suites](verification.md#while-developing)
+and [compare the screenshots in the container](#review-visual-changes).
 
 Run the suite belonging to the changed code. Capability component tests and
 product integration tests cover different boundaries; the product command does
@@ -99,33 +98,15 @@ put navigation and complete tasks in [the application suite](../../app/tests/bro
 Each browser suite starts only its own server. Component tests run with Clerk
 disabled, so check live sign-in in the application when affected.
 
-Browser commands default to desktop Chromium for targeted checks. Include other
-supported browsers when the changed behavior requires them, following
-[browser compatibility verification](verification.md#browser-compatibility).
-Use the `:all` variants at the [full verification milestones](verification.md#verification);
-`vp run ready` includes that full matrix. For example,
-`vp run test:browser:stories:all` checks Storybook across all five projects.
+Browser commands default to desktop Chromium. Use the [browser matrix](verification.md#browser-compatibility)
+to select other engines and viewports. [Install the Playwright engines](verification.md#browser-compatibility)
+before the first run and after a Playwright upgrade.
 
-The Storybook browser suite uses four workers. Use
-`vp run test:browser:stories --workers 2` when other work needs the CPU.
-It runs against the static Storybook build rather than a development server, so
-the first story in each worker does not wait for modules to be transformed on demand.
-Its server first runs the cached `@merit/storybook#build`, which rebuilds only
-when stories, components, or configuration change, then serves `dist/` with
-`vp preview`. The build keeps React's development checks, so the suite still
-reports their warnings as browser errors. Use `vp run storybook` for live editing.
-
-Install the browsers once with `pnpm --filter @merit/test-support exec playwright install chromium firefox webkit`
-before running browser checks. Storybook browser artifacts are in per-port `merit-storybook-results-*` and
-application artifacts in per-run `merit-demo-browser-*` and `merit-workspace-browser-*`
-directories under the operating system's temporary directory.
-The [Storybook configuration](../../tooling/storybook/playwright.config.ts)
-and [application configuration](../../app/tests/browser/playwright.config.ts) use the
-shared [browser projects](verification.md#browser-compatibility). Chromium runs the
-full suites, and visual baselines are compared only in the pinned container or CI (see
-[Review visual changes](#review-visual-changes)); the `:all` commands also run representative
-`@cross-browser` checks in Firefox and desktop and mobile WebKit. Story test-addon
-runs remain in Chromium.
+The Storybook browser suite uses four workers. Use `vp run test:browser:stories --workers 2`
+when other work needs the CPU. The suite serves the cached static build with React's
+development checks enabled. Use `vp run storybook` for live editing. Find browser
+artifacts in the operating system's temporary directory under `merit-storybook-results-*`,
+`merit-demo-browser-*`, or `merit-workspace-browser-*`.
 
 ### Deterministic CLI verification (`ui:verify`)
 
@@ -148,36 +129,32 @@ vp run ui:verify --route /demo --viewport both --json
 vp run ui:verify --route /app/alder/rounds --viewport both --json
 ```
 
-Every host run (without `--container`) starts isolated servers on ephemeral ports, checks zero
-WCAG 2 A/AA/2.1AA violations, zero horizontal overflow, zero console/page errors, and visible
-keyboard `Tab` focus changes (each stop must be painted, with no `opacity: 0` on it or an
-ancestor, and must differ from the page with nothing focused and with the next stop focused,
-so a stop removed from the document as focus leaves it fails;
-focus that enters a cross-origin frame fails as incomplete, as does a page that navigates to a new document at any point in the focus check, which keeps the stops checked before it), then writes deterministic proof artifacts to `.tmp/ui-verify/`
-(override with `--out <dir>`): `report.md`, Zod-validated `results.json`, and
-`screenshots/*.png`. A route that redirects, such as to sign-in, is checked where it lands:
-`results.json` records that page as `url` beside the requested `requestedUrl`, and `report.md` shows it after the requested route, in full when it is on another origin.
-Each target in `results.json` (schema `version` 2) has a `status`: an `audited` target carries
-its audit and `focus` results, where `focus.traversal` is `{ "complete": true }` or names why
-traversal stopped short (`cap`, `opaqueFrame`, `siblingFocus`, or `trackerLost`). When a target fails before its
-checks run, such as on an HTTP error, it is `errored` with its `error` and no audit or focus
-results, and `report.md` marks its axe, overflow, and focus checks as not checked.
-Servers and ephemeral databases are torn down automatically on exit or
-failure, and a teardown step that fails is logged rather than ignored. Each server and each
-build or seed command runs in its own process group, and teardown stops the whole group, not
-only the process it started, even after that process exits successfully. A build or seed whose
-group survives SIGKILL fails. Pass `--update` on host runs to delete the selected targets' previous screenshots for
-the selected viewports before checking; screenshots of other targets and viewports stay. A run
-locks its output directory until its report is written, so a second concurrent run against the
-same `--out` fails immediately; give concurrent runs separate `--out` directories. The lock is the
-[shared file lock](../../tooling/agents/file-lock.ts): a run reclaims a lock left by a run that has
-exited, even when its PID now belongs to another process, and a damaged lock that names no run, so
-an interrupted run never blocks later ones. An interrupted host run releases the directory during
-teardown and does not write a report there afterwards. Running with
-`--container` (or `--container --update`) delegates pixel-exact comparison to Docker Playwright,
-writing only the delegation `report.md` and `results.json` (with `containerExitCode`) under
-`--out` rather than host `screenshots/*.png`; Linux visual baselines live in
-`tooling/storybook/snapshots/` and container diffs appear in Playwright's container output.
+Use `vp run ui:verify --help` for filters, viewports, and mode overrides. The host runner
+starts an isolated server for each surface. Live routes use a temporary database.
+An `/app` or `/admin` route selects workspace mode with local fixture identities.
+Run demo and workspace targets separately when both modes matter.
+After a redirect, check the final URL in the report to confirm the intended page was reached.
+
+An audit checks WCAG 2 A/AA and 2.1 AA violations, horizontal overflow, browser
+errors, and visible focus as Tab moves between controls. An incomplete traversal
+counts as a focus failure. If a target fails before the audit starts, the report marks
+those checks as unchecked. Consult the [result schema](../../tooling/storybook/ui-verify/results.ts)
+when consuming the JSON.
+
+Read `report.md` and `results.json` in `.tmp/ui-verify/` (or the chosen `--out`
+directory), including after a failed target. Inspect the screenshots named by the
+current run. Earlier captures can remain in the directory. On a host run, `--update`
+clears previous captures for the selected targets and viewports.
+
+Give concurrent runs separate output directories. A run that cannot acquire the output
+lock exits before reporting. An interrupt tears down the host servers and temporary
+database and releases the directory. If reporting had not finished, rerun the check
+to obtain current evidence. Check the terminal for cleanup failures.
+
+A container run writes a delegation report and JSON with the container exit code.
+With `--container`, story filters must match at least one curated baseline. Inspect
+image differences in the container's Playwright output. Host screenshots
+already in the output directory belong to earlier runs.
 
 ### Review visual changes
 

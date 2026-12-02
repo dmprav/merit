@@ -126,6 +126,7 @@ hardcoded English cannot pass as translated feedback. Cover field and whole-form
 errors, singular and plural limits, retained input, and successful validation after
 correction. Exercise longer catalog labels and feedback, inherited regional
 formatting in controls, and catalog or locale changes without remounting unfinished
-work. Unit tests establish behavior; use the [UI verification guide](ui-verification.md)
-to check wrapping and layout in the browser. The current checks do not establish
+work. Run the owning component suite from the [UI checks](ui-verification.md#verification).
+For example, use `vp run @merit/forms#test` for shared form feedback. Inspect the
+affected story at a narrow viewport to check wrapping and layout. The current checks do not establish
 translation completeness for an additional language.

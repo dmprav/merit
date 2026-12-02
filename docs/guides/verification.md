@@ -50,8 +50,7 @@ React Compiler diagnostics, independent capability types, dependency boundaries,
 unused code, and production function complexity. It also runs tests (including
 core coverage checks and all Storybook stories), checks migration metadata,
 scans for secrets and dependency advisories, and verifies representative browser
-flows. Install the browsers once with
-`pnpm --filter @merit/test-support exec playwright install chromium firefox webkit`.
+flows. [Install the Playwright engines](#browser-compatibility) before running browser checks.
 
 Every check in a full run is required, and any failed task makes `ready` fail.
 
@@ -203,15 +202,9 @@ Record facts about this change in the past tense. Future work becomes a
 [follow-up issue](development.md#file-follow-ups-as-issues) linked from the pull
 request's **Follow-ups**, or a guide change.
 
-The [Review Packet workflow](../../.github/workflows/review-packet.yml) posts one
-sticky comment on same-repo pull requests with what neither the description nor
-the diff shows a reviewer: the record's gaps and dismissed findings, deleted or
-skipped tests, added suppressions, protected paths and CI or coverage
-configuration touched, DB/schema DDL deltas, auth, MCP, email, route, dependency,
-and runtime configuration touches, changes to a shared mechanism's contract, UI
-modules changed, and desktop screenshots of affected stories. A pull request with none
-of these gets no new comment; an existing one is updated so earlier findings do
-not remain.
+The [review packet](verification-tooling.md#check-verification-records) highlights gaps,
+dismissed findings, and changes that need closer inspection. Use its sticky comment
+alongside the diff when reviewing a pull request.
 
 The `records` run of the
 [maintenance scout](../../.agents/tasks/scout.md#verification) reads new records
@@ -278,6 +271,12 @@ to browser APIs, shared interactions, or responsive layout, verify the affected
 behavior across that set, including mobile input and scrolling where relevant.
 Exercise the base behavior as well as any optional enhancement or fallback.
 
+Install the engines once, and repeat after a Playwright upgrade:
+
+```sh
+pnpm --filter @merit/test-support exec playwright install chromium firefox webkit
+```
+
 The shared [browser projects](../../tooling/testing/browser/config.ts) retain the complete
 matrix for Storybook, the public application, and persisted workspaces:
 
@@ -316,9 +315,7 @@ vp run @merit/app#test:workspace:all --grep @cross-browser
 
 Append `--project mobile`, `--project firefox`, `--project webkit`, or
 `--project webkit-mobile` to a single-suite `:all` command to focus on one additional project.
-The installed engines follow the locked Playwright version; repeat the
-installation command after upgrading it. These
-engine checks do not establish compatibility with every current branded release
+The engines follow the locked Playwright version. These checks do not establish compatibility with every current branded release
 or a physical device. Check Chrome, Edge, Firefox, and Safari releases and real
 devices where behavior depends on them, including Safari on iOS. Record the
 browsers and versions, exercised behavior, results, and any gaps in the change's
