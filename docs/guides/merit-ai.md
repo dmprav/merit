@@ -141,9 +141,10 @@ The request and validation also bound the whole review (items and citations in
 total), so the save stays a bounded size; a reply over either cap saves nothing. See `aiReviewLimits` in
 [`ai-review.ts`](../../capabilities/reviews/business/src/domain/ai-review.ts).
 
-The assistant offers `run_ai_review` as a write. Its preview names the application
-and criteria versions, the provider and model, the effect "Sends this application's current
-material and the round's criteria to the provider", and "Saves a new AI review".
+The assistant offers `run_ai_review` as a write. Its preview identifies the application
+and criteria versions, the provider and model, the fields the provider receives,
+and the new review that will be saved. Both the preview and the application page
+explain that attached PDFs and their filenames stay in Merit.
 Each saved review has an `ai_review` citation. A separate `observation`
 citation pins the list, current application version and freshness returned by
 `read_ai_reviews`, including an empty list. Reviewer members do not receive either tool.
