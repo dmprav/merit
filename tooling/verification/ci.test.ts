@@ -221,6 +221,11 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
     `${REPO_ROOT}/tooling/storybook/run-visual-container.ts`,
     "utf8",
   );
+  const workspaceImageRecipe = await readFile(
+    `${REPO_ROOT}/tooling/verification/workspace-browser/Dockerfile`,
+    "utf8",
+  );
+  expect(workspaceImageRecipe.split("\n")[0]).toBe(`FROM ${storybookImage}`);
   expect(visualContainerScript).toContain(storybookImage);
   expect(reviewPacketWorkflow).toContain(storybookImage);
   expect(reviewPacketWorkflow).toContain("cleanup-screenshots:");
@@ -321,16 +326,25 @@ test("pull request checks start only once the verification record passes", async
   const workflow = await readWorkflow();
   const jobIds = jobIdsOf(workflow);
 
-  const waitsForRecord = (job: string): boolean =>
-    needsOf(workflow, job).some((need) => need === "verification-record" || waitsForRecord(need));
+  const preflight = jobBlock(workflow, "changes");
+  const steps = preflight.split("      - name: ");
+  const policy = steps.findIndex((step) => step.startsWith("Check autonomous agent policy"));
+  const record = steps.findIndex((step) => step.startsWith("Check verification record"));
+  const classify = steps.findIndex((step) => step.startsWith("Classify changes"));
 
-  expect(needsOf(workflow, "changes")).toEqual(["verification-record"]);
-  expect(jobBlock(workflow, "changes")).toContain(
-    "if: ${{ !cancelled() && (needs.verification-record.result == 'success' || needs.verification-record.result == 'skipped') }}",
-  );
-  const waiting = jobIds.filter((id) => id !== "verification-record" && id !== "verify");
+  expect(policy).toBeGreaterThan(0);
+  expect(record).toBeGreaterThan(policy);
+  expect(classify).toBeGreaterThan(record);
+  expect(steps[policy]).toContain("if: github.event_name == 'pull_request'");
+  expect(steps[record]).toContain("if: github.event_name == 'pull_request'");
+  expect(steps[classify]).not.toContain("if:");
 
-  expect(waiting.filter((id) => !waitsForRecord(id))).toEqual([]);
+  const waitsForPreflight = (job: string): boolean =>
+    needsOf(workflow, job).some((need) => need === "changes" || waitsForPreflight(need));
+
+  expect(
+    jobIds.filter((id) => id !== "changes" && id !== "verify" && !waitsForPreflight(id)),
+  ).toEqual([]);
 });
 
 test("no job is skipped by event ahead of checks that gate on implicit success", async () => {
@@ -381,7 +395,7 @@ test("a review label change reruns only the agent policy, loaded from the base r
   ]);
   expect(workflow).toContain("persist-credentials: false");
 
-  // The same policy step as verify.yml's verification-record job, which loads it from the base.
+  // The same policy step as verify.yml's preflight, which loads it from the base.
   // Only verify.yml also runs on pushes, so only it guards the step by event.
   const step = (text: string) => {
     const start = text.indexOf("      - name: Check autonomous agent policy\n");

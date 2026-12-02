@@ -670,12 +670,11 @@ intended updates.
 
 The [Verify workflow](../../.github/workflows/verify.yml) runs on pull requests
 targeting any branch, pushes to `main`, and manual dispatch. On a pull request it
-starts with the `verification-record` job described below; every other job waits for it
-to pass, so a push without a complete record fails in seconds without taking runners.
-On pushes to `main` and manual runs the job passes without checking, since there is no
-record; it must not be skipped, or GitHub skips every check that depends on it.
-Then a `changes` job ([`ci-changes.ts`](../../tooling/verification/ci-changes.ts))
-diffs against the PR base commit to choose the checks:
+starts with the `changes` preflight job, which checks the agent policy and verification
+record before classifying changes. A failure there blocks dependent jobs. The same
+job runs the classifier on pushes and manual dispatches. On pull requests,
+[`ci-changes.ts`](../../tooling/verification/ci-changes.ts) compares the head and
+base commits to select checks.
 
 - Documentation-only pull requests (including package `README.md` files and
   verification records) route through `docs-verify` (`check:docs`, the
@@ -696,19 +695,30 @@ diffs against the PR base commit to choose the checks:
   previous commit for this decision. Other runs report advisories as a
   warning in the job summary.
 
-The container-backed Playwright suites `browser-storybook`, `browser-demo`, and
-`browser-workspace` wait on both `build` and `static-checks` so lint, type, or
-boundary failures fail fast; they run all five browser projects, sharded. A
-test that fails runs once more so the step summary separates flaky tests from
-consistent failures; a flaky test still fails the job, and the failed attempt
-keeps its trace. The workflow file defines each job's commands, shards, and services.
+The browser suites start after the build alongside static checks. The required
+`verify` job waits for both. The build always checks docs and emits the app. It
+also bundles Storybook on full runs and when a change can reach a story through
+its host package. Demo browser tests exercise the built app in loopback preview;
+the development-tools test runs separately on the dev server. Workspace browser
+tests use the local-workspace dev server and one worker per isolated database.
+Storybook and workspace distribute stable test IDs across shards to mix browser engines.
+Browser jobs retry a failure once, fail on flaky tests, and retain the failed trace.
 
-On every pull request, the `verification-record` job
+The build (or the docs-only check) verifies the frozen lockfile online. Other jobs
+can restore pnpm’s verification result for the same lockfile, toolchain and
+registry policy. A cache miss runs the usual online verification.
+
+Workspace shards use the [PDF-enabled Playwright image recipe](../../tooling/verification/workspace-browser/Dockerfile).
+BuildKit imports matching layers from the GHCR image pinned in `verify.yml`.
+A fresh runner can build the recipe when the cache is unavailable. To refresh
+the image, build for `linux/amd64` with `BUILDKIT_INLINE_CACHE=1`, publish the
+image to GHCR, and update the workflow to its published manifest digest.
+
+On every pull request, the `changes` preflight job
 ([`verification-record.ts`](../../tooling/verification/verification-record.ts)) checks
 the pull request's [verification record](verification.md#record-verification).
 The `verify` aggregator job collects all job results and publishes the required `verify`
-status check. Jobs read the existing Vite+, Node.js, and pnpm pins and cache only
-downloaded dependencies between CI runs.
+status check. Jobs use the repository’s Vite+, Node.js, and pnpm pins.
 
 New commits cancel the previous run for that PR. Vitest and Playwright emit GitHub
 annotations and structured job summaries via `ci:summary`

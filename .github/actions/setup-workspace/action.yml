@@ -6,6 +6,10 @@ inputs:
     description: Whether to download the build-outputs artifact
     required: false
     default: "false"
+  verify-lockfile:
+    description: Run a fresh supply-chain check and publish pnpm's result for other jobs
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -23,6 +27,23 @@ runs:
         cache: true
         run-install: false
 
+    # Keep pnpm's verdict outside tracked files, at the same relative path on hosts and containers.
+    # The verifying job only looks up the key so its own install always checks the registry.
+    - name: Look up pnpm lockfile verification
+      id: verification
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .git/pnpm-cache/lockfile-verified.jsonl
+        key: pnpm-verified-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', '.npmrc') }}
+        lookup-only: ${{ inputs.verify-lockfile == 'true' }}
+
     - name: Install dependencies
       shell: bash
-      run: vp install --frozen-lockfile
+      run: PNPM_CONFIG_CACHE_DIR="$PWD/.git/pnpm-cache" vp install --frozen-lockfile
+
+    - name: Save pnpm lockfile verification
+      if: inputs.verify-lockfile == 'true' && steps.verification.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .git/pnpm-cache/lockfile-verified.jsonl
+        key: ${{ steps.verification.outputs.cache-primary-key }}

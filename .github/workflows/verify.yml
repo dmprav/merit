@@ -14,13 +14,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A pull request that fails its verification record cannot merge, so its other checks wait
-  # for the record instead of taking runners; pushes and manual runs have no record to wait for.
   changes:
-    needs: verification-record
-    if: ${{ !cancelled() && (needs.verification-record.result == 'success' || needs.verification-record.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     outputs:
       renovate: ${{ steps.filter.outputs.renovate }}
       docs_only: ${{ steps.filter.outputs.docs_only }}
@@ -28,6 +28,7 @@ jobs:
       full_run: ${{ steps.filter.outputs.full_run }}
       run_app: ${{ steps.filter.outputs.run_app }}
       run_storybook: ${{ steps.filter.outputs.run_storybook }}
+      build_storybook: ${{ steps.filter.outputs.build_storybook }}
       run_tooling: ${{ steps.filter.outputs.run_tooling }}
       run_package_tests: ${{ steps.filter.outputs.run_package_tests }}
       package_filters: ${{ steps.filter.outputs.package_filters }}
@@ -40,42 +41,6 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with:
-          node-version-file: .node-version
-          cache: false
-          run-install: false
-
-      - name: Classify changes
-        id: filter
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: node tooling/verification/ci-changes.ts
-
-  # Gate the steps, not the job: a job skipped on pushes would skip every check below `changes`,
-  # whose conditions carry GitHub's implicit `success()` over all their ancestors.
-  verification-record:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - name: Check out source
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        if: github.event_name == 'pull_request'
         uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
           node-version-file: .node-version
@@ -114,6 +79,17 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node tooling/verification/verification-record.ts
 
+      - name: Classify changes
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node tooling/verification/ci-changes.ts
+
   renovate:
     needs: changes
     if: needs.changes.outputs.renovate == 'true'
@@ -147,6 +123,8 @@ jobs:
 
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          verify-lockfile: "true"
 
       - name: Run documentation, mechanism, and secret checks
         run: |
@@ -212,11 +190,20 @@ jobs:
 
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          verify-lockfile: "true"
 
       - name: Build workspace and check docs
         env:
           TMPDIR: ${{ runner.temp }}
-        run: vp run --no-cache ready:build
+          BUILD_STORYBOOK: ${{ needs.changes.outputs.build_storybook }}
+        run: |
+          if [[ "$BUILD_STORYBOOK" == 'false' ]]; then
+            vp run --no-cache check:docs
+            vp run --no-cache --filter '@merit/*' --filter '!@merit/storybook' build
+          else
+            vp run --no-cache ready:build
+          fi
 
       - name: Upload build outputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -272,6 +259,7 @@ jobs:
           download-build: "true"
 
       - name: Install PDF inspection tools
+        if: needs.changes.outputs.run_app == 'true'
         run: command -v pdfinfo && command -v qpdf || (sudo apt-get update && sudo apt-get install -y poppler-utils qpdf)
 
       - name: Run package unit and component tests
@@ -481,7 +469,7 @@ jobs:
             /tmp/ci-reports
 
   browser-storybook:
-    needs: [changes, build, static-checks]
+    needs: [changes, build]
     if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_storybook == 'true'
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
@@ -532,7 +520,7 @@ jobs:
             /tmp/ci-reports
 
   browser-demo:
-    needs: [changes, build, static-checks]
+    needs: [changes, build]
     if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
@@ -574,18 +562,35 @@ jobs:
 
       - name: Run demo browser tests
         env:
+          MERIT_DEMO_PREBUILT: "1"
           HOME: /root
           TMPDIR: ${{ runner.temp }}
           MERIT_CI_REPORT_DIR: /tmp/ci-reports
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
-          vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }}
+          vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }} --workers=3
 
       - name: Publish test summary
         if: always()
         env:
           MERIT_CI_REPORT_DIR: /tmp/ci-reports
         run: vp run --no-cache ci:summary "Demo browser (${{ matrix.shard }})"
+
+      - name: Check development tools on the dev server
+        if: matrix.shard == '3/3'
+        env:
+          HOME: /root
+          TMPDIR: ${{ runner.temp }}
+          MERIT_CI_REPORT_DIR: /tmp/ci-reports/devtools
+        run: |
+          mkdir -p "$MERIT_CI_REPORT_DIR"
+          vp run --no-cache test:browser:app:all devtools.demo.spec.ts
+
+      - name: Publish development tools summary
+        if: always() && matrix.shard == '3/3'
+        env:
+          MERIT_CI_REPORT_DIR: /tmp/ci-reports/devtools
+        run: vp run --no-cache ci:summary "Demo development tools"
 
       - name: Upload failure evidence
         if: failure()
@@ -600,7 +605,7 @@ jobs:
             /tmp/proxy.log
 
   browser-workspace:
-    needs: [changes, build, static-checks]
+    needs: [changes, build]
     if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
     # Compose on the runner starts the Temporal dev server with its arguments, which service
     # containers cannot take; the tests still run inside the pinned Playwright image.
@@ -629,17 +634,15 @@ jobs:
 
       - name: Run persisted workspace browser tests in the pinned Playwright image
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+          WORKSPACE_BROWSER_CACHE: ghcr.io/dmprav/merit-workspace-browser@sha256:8fa64c9be10ce63502d7256977755e01002170be0f930e97956a6d9ed5630f25
         run: |
           mkdir -p /tmp/ci-reports "$RUNNER_TEMP/home"
           # The image supplies browsers and their system libraries; the pinned Node.js and the
           # installed workspace come from the runner, and Compose services stay on loopback.
           node_bin="$(dirname "$(node -p process.execPath)")"
           node_root="$(dirname "$node_bin")"
-          docker build -t merit-workspace-browser - <<EOF
-          FROM ${PLAYWRIGHT_IMAGE}
-          RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils qpdf && rm -rf /var/lib/apt/lists/*
-          EOF
+          # BuildKit reuses the published PDF layer only when its pinned base and recipe match.
+          docker build --cache-from "$WORKSPACE_BROWSER_CACHE" -t merit-workspace-browser tooling/verification/workspace-browser
           docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
             -e CI -e HOME="$RUNNER_TEMP/home" -e TMPDIR="$RUNNER_TEMP" \
             -e MERIT_CI_REPORT_DIR=/tmp/ci-reports \
@@ -679,7 +682,6 @@ jobs:
     if: always()
     needs:
       - changes
-      - verification-record
       - renovate
       - docs-verify
       - security-checks
@@ -717,15 +719,10 @@ jobs:
             const ranRenovateOnly =
               needs.changes?.outputs?.renovate_only === "true" &&
               needs.renovate?.result === "success";
-            if (needs["verification-record"]?.result === "failure") {
-              failed.push("the other checks start once the verification record passes");
-            } else {
-              if (needs.changes?.result !== "success") {
-                failed.push("changes did not succeed");
-              }
-              if (!ranMain && !ranDocs && !ranRenovateOnly) {
-                failed.push("no verification path ran");
-              }
+            if (needs.changes?.result !== "success") {
+              failed.push("preflight did not succeed");
+            } else if (!ranMain && !ranDocs && !ranRenovateOnly) {
+              failed.push("no verification path ran");
             }
             const summary = `${lines.join("\n")}\n`;
             console.log(summary);

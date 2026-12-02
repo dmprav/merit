@@ -59,6 +59,7 @@ describe("ci-changes", () => {
       expect(result.docs_only).toBe(false);
       expect(result.run_app).toBe(true);
       expect(result.run_storybook).toBe(true);
+      expect(result.build_storybook).toBe(true);
       expect(result.run_tooling).toBe(true);
       expect(result.package_filters).toEqual(["@merit/*", "!@merit/storybook"]);
     }
@@ -125,20 +126,24 @@ describe("ci-changes", () => {
     expect(result.run_app).toBe(false);
   });
 
-  test("triggers full_run when root or workflow files change", () => {
-    const result = classifyChangedFiles({
-      eventName: "pull_request",
-      changedFiles: [".github/workflows/verify.yml"],
-      workspacePackages,
-    });
-    expect(result.full_run).toBe(true);
-    expect(result.renovate).toBe(false);
-    expect(result.run_app).toBe(true);
-    expect(result.run_storybook).toBe(true);
-    expect(result.run_tooling).toBe(true);
-  });
+  test.each([".github/workflows/verify.yml", "tooling/verification/workspace-browser/Dockerfile"])(
+    "triggers full_run for CI infrastructure %s",
+    (file) => {
+      const result = classifyChangedFiles({
+        eventName: "pull_request",
+        changedFiles: [file],
+        workspacePackages,
+      });
+      expect(result.full_run).toBe(true);
+      expect(result.renovate).toBe(false);
+      expect(result.run_app).toBe(true);
+      expect(result.run_storybook).toBe(true);
+      expect(result.build_storybook).toBe(true);
+      expect(result.run_tooling).toBe(true);
+    },
+  );
 
-  test("routes capability changes to transitive dependents without running storybook unnecessarily", () => {
+  test("builds stories for transitive changes to packages they import", () => {
     const result = classifyChangedFiles({
       eventName: "pull_request",
       changedFiles: ["capabilities/grantmaking/business/src/index.ts"],
@@ -147,10 +152,22 @@ describe("ci-changes", () => {
     expect(result.full_run).toBe(false);
     expect(result.run_app).toBe(true);
     expect(result.run_storybook).toBe(false);
+    expect(result.build_storybook).toBe(true);
     expect(result.run_tooling).toBe(false);
     expect(result.run_package_tests).toBe(true);
     expect(result.package_filters).toContain("@merit/grantmaking");
     expect(result.package_filters).toContain("@merit/app");
+  });
+
+  test("skips the Storybook build for an app server change", () => {
+    const result = classifyChangedFiles({
+      eventName: "pull_request",
+      changedFiles: ["app/src/server/application-pdfs/validate.server.ts"],
+      workspacePackages,
+    });
+    expect(result.run_app).toBe(true);
+    expect(result.run_storybook).toBe(false);
+    expect(result.build_storybook).toBe(false);
   });
 
   test("routes shared UI changes to both app and storybook", () => {
@@ -162,6 +179,7 @@ describe("ci-changes", () => {
     expect(result.full_run).toBe(false);
     expect(result.run_app).toBe(true);
     expect(result.run_storybook).toBe(true);
+    expect(result.build_storybook).toBe(true);
   });
 
   test("routes reviewer tool changes to the AI package and MCP consumer", () => {
@@ -190,6 +208,7 @@ describe("ci-changes", () => {
       workspacePackages,
     });
     expect(webResult.run_storybook).toBe(true);
+    expect(webResult.build_storybook).toBe(true);
     expect(webResult.run_app).toBe(true);
   });
   test.each([

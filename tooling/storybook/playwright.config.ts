@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "@playwright/test";
 
-import { browserConfig } from "@merit/test-support/browser/config";
+import { browserConfig, browserReporter } from "@merit/test-support/browser/config";
 import { loadRepoEnvLocal, readPort } from "@merit/test-support/env";
 
 loadRepoEnvLocal();
@@ -14,6 +14,7 @@ const baseURL = `http://localhost:${storybookPort}`;
 
 export default defineConfig(browserConfig, {
   testDir: "tests/browser",
+  reporter: browserReporter({ interleaveShards: true }),
   testMatch: "**/*.spec.ts",
   snapshotPathTemplate: "{testDir}/../../snapshots/{arg}-{projectName}-{platform}{ext}",
   outputDir: join(tmpdir(), `merit-storybook-results-${storybookPort}`),
