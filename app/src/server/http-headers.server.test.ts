@@ -2,10 +2,14 @@ import { expect, it } from "vite-plus/test";
 
 import { applySecurityHeaders, createDocumentPolicy } from "./http-headers.server";
 
-const policy = createDocumentPolicy("https://clerk.merit.example", {
-  apiKey: "test-analytics",
-  host: "https://analytics.merit.example/ingest",
-});
+const policy = createDocumentPolicy(
+  "https://clerk.merit.example",
+  {
+    apiKey: "test-analytics",
+    host: "https://analytics.merit.example/ingest",
+  },
+  false,
+);
 
 it("protects HTML while preserving stricter route headers", () => {
   const { headers } = applySecurityHeaders(
@@ -32,12 +36,30 @@ it("protects HTML while preserving stricter route headers", () => {
     expect(headers.get("Content-Security-Policy")).toContain(directive);
   }
   expect(headers.get("Cache-Control")).toContain("no-store");
-  const candidate = headers.get("Content-Security-Policy-Report-Only");
-  expect(candidate).toContain(
-    "script-src 'self' 'nonce-request-nonce' https://clerk.merit.example",
+  expect(headers.has("Content-Security-Policy-Report-Only")).toBe(false);
+  expect(headers.has("Reporting-Endpoints")).toBe(false);
+  const enforced = headers.get("Content-Security-Policy");
+  expect(enforced).toContain("script-src 'self' 'nonce-request-nonce' https://clerk.merit.example");
+  expect(enforced).toContain("https://analytics.merit.example");
+  expect(enforced).toContain("default-src 'self'");
+  expect(enforced).toContain("form-action 'self' https://clerk.merit.example");
+  expect(enforced).not.toContain("report-to");
+});
+
+it("reports enforced policy violations when a collector is configured", () => {
+  const reporting = createDocumentPolicy(
+    "https://clerk.merit.example",
+    { apiKey: "test-analytics", host: "https://analytics.merit.example/ingest" },
+    true,
   );
-  expect(candidate).toContain("https://analytics.merit.example");
-  expect(candidate).toContain("default-src 'self'");
+  const { headers } = applySecurityHeaders(
+    new Response("page", { headers: { "Content-Type": "text/html" } }),
+    "request-nonce",
+    reporting,
+    "https://csp.merit.example/report",
+  );
+  expect(headers.get("Content-Security-Policy")).toContain("report-to merit-csp");
+  expect(headers.get("Reporting-Endpoints")).toBe('merit-csp="https://csp.merit.example/report"');
 });
 
 it.each([
@@ -48,7 +70,10 @@ it.each([
   const response = new Response(null, {
     headers: { "Content-Type": type, "Content-Disposition": disposition },
   });
-  const { headers } = applySecurityHeaders(response, undefined, policy);
-  expect(headers.get("Content-Security-Policy")).toContain(`frame-ancestors ${ancestors}`);
+  const { headers } = applySecurityHeaders(response, "request-nonce", policy);
+  const csp = headers.get("Content-Security-Policy") ?? "";
+  expect(csp).toContain(`frame-ancestors ${ancestors}`);
+  expect(csp.includes("script-src 'none'")).toBe(type === "application/pdf");
+  expect(csp.includes("nonce-request-nonce")).toBe(type === "text/html");
   expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
 });

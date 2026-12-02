@@ -28,7 +28,8 @@ const serve = async (origin: string) => {
   vi.stubEnv("VITE_POSTHOG_HOST", "https://analytics.merit.example/ingest");
   vi.resetModules();
   const { default: entry } = await import("../src/server");
-  return () => entry.fetch(new Request("http://internal/app"), {} as never);
+  return (url = `${origin}/app`, headers?: HeadersInit) =>
+    entry.fetch(new Request(url, headers ? { headers } : undefined), {} as never);
 };
 
 it("shares a fresh nonce with the renderer and policy behind HTTPS termination", async () => {
@@ -37,13 +38,36 @@ it("shares a fresh nonce with the renderer and policy behind HTTPS termination",
   for (const response of [await fetch(), await fetch()]) {
     const nonce = /nonce="([A-Za-z0-9+/]{22}==)"/.exec(await response.text())?.[1];
     assert.isDefined(nonce, "the renderer received a fresh document nonce");
-    const policy = response.headers.get("Content-Security-Policy-Report-Only");
+    const policy = response.headers.get("Content-Security-Policy");
+    expect(response.headers.has("Content-Security-Policy-Report-Only")).toBe(false);
     expect(policy).toContain(`'nonce-${nonce}' https://clerk.merit.example`);
+    expect(policy).toContain("form-action 'self' https://clerk.merit.example");
     expect(policy).toContain("https://analytics.merit.example");
     nonces.add(nonce);
   }
   expect(nonces.size).toBe(2);
   expect(render.mock.lastCall?.[1].context.secureCookies).toBe(true);
+});
+
+it("refuses a foreign host before rendering and drops forwarded host headers", async () => {
+  const fetch = await serve("https://merit.example");
+  const calls = render.mock.calls.length;
+  const refused = await fetch("https://attacker.example/app");
+  expect(refused.status).toBe(421);
+  expect(await refused.text()).toBe("");
+  expect(refused.headers.get("cache-control")).toContain("no-store");
+  expect(render.mock.calls.length).toBe(calls);
+
+  const response = await fetch("https://merit.example/app", {
+    "x-forwarded-host": "attacker.example",
+    "x-forwarded-proto": "http",
+    forwarded: "host=attacker.example",
+  });
+  expect(response.status).toBe(200);
+  const rendered = render.mock.lastCall?.[0] as Request;
+  expect(rendered.headers.get("x-forwarded-host")).toBeNull();
+  expect(rendered.headers.get("x-forwarded-proto")).toBeNull();
+  expect(rendered.headers.get("forwarded")).toBeNull();
 });
 
 it("omits HTTPS-only protections for a loopback HTTP origin", async () => {

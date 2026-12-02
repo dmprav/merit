@@ -64,7 +64,7 @@ statically known source.
 | Server assembly              | API definitions and command/query handlers.                                 |
 | Integration entry            | Domain and private persistence functions.                                   |
 | Reading entry                | Domain, query handlers, query persistence, and shared persistence.          |
-| Assistant store              | Domain, command persistence, and shared persistence.                        |
+| AI consent entry             | Domain, command persistence, and shared persistence.                        |
 | Reviewer delivery entry      | API definitions and command handlers.                                       |
 | Demo lifecycle               | Example records, domain, command persistence, and shared persistence.       |
 | Examples                     | Domain, API definitions, and examples.                                      |
@@ -109,7 +109,7 @@ authorization, result handling, and token hashing. Commands, queries, and assemb
 may use them; support modules can use only domain, API definitions, and each other.
 They cannot introduce handler or persistence dependencies.
 
-`server/integrations.ts`, `server/read.ts`, `server/demo.ts`, `server/assistant.ts`,
+`server/integrations.ts`, `server/read.ts`, `server/demo.ts`, `server/ai-consent.ts`,
 and `server/delivery.ts` provide deliberate server-only integration entries.
 Their callers must preserve the documented authorization,
 lock, and transaction obligations. Ordinary command and query handlers cannot
@@ -128,7 +128,7 @@ packages. Test and Storybook fixtures may compose the combined views.
 application assembly by consumer role, public entry pattern, and resolved provider
 role (`business-assembly`, `business-demo`, `business-shared-persistence`,
 `business-command-persistence`, `business-query-persistence`, `business-grant-work`,
-`business-integrations`, `business-reading`, `business-assistant`, and `business-delivery`). All three must match, a leaf rule keeps `audit` isolated
+`business-integrations`, `business-reading`, `business-ai-consent`, and `business-delivery`). All three must match, a leaf rule keeps `audit` isolated
 from all foreign business packages (current and newly added), and
 `capabilityGroups` lists capabilities in dependency order. Outside composition
 tests (`tests/` and `testing/`), a capability can import from earlier groups.
@@ -149,7 +149,9 @@ store in the assignment-access integration suite.
 | Applications and Reviews integrations | The type-only `@merit/contacts/server/grant-work` interface, each implementing the part about its own records.      |
 | Grantmaking demo seeding              | Grant-work and contact demo seeding through `@merit/*/server/demo`, excluding `organizations/server/demo`.          |
 | Audit recording and history           | Write-owning commands record through `@merit/audit/server/record`; queries read through `@merit/audit/server/read`. |
-| Assistant host and access             | Organization consent and conversation storage through `@merit/organizations/server/assistant`.                      |
+| Assistant host                        | Conversation operations and storage through `@merit/assistant/server` and `@merit/assistant/server/store`.          |
+| Assistant persistence                 | Membership and consent under the workspace lock through `@merit/organizations/server/ai-consent`.                   |
+| Assistant turns and reviews           | Workspace provider admission through `@merit/organizations/provider-admission`.                                     |
 | Assistant host                        | Post-commit reviewer message delivery and retry through `@merit/reviews/server/delivery`.                           |
 | Background work and worker activities | Reviewer message reconciliation and activities through `@merit/reviews/server`.                                     |
 
@@ -240,7 +242,8 @@ and integration tests.
 
 Shared concerns that cut across capabilities and surfaces (authorization, audit
 trails, locks and transactions, drafts and recovery, exact money, delegated MCP,
-demo lifecycles, telemetry and analytics, and shared UI patterns) live in the
+demo lifecycles, telemetry and analytics, background work, assistant conversations,
+AI reviews, provider access, and shared UI patterns) live in the
 [cross-cutting mechanisms registry](../../tooling/verification/architecture/mechanisms.config.ts).
 Each entry maps a mechanism's contract and adapter patterns to its owning
 documentation, active decision records, and up to three single-line review

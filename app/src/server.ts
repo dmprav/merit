@@ -23,11 +23,13 @@ import { handleAssistantHttp } from "./server/assistant/http.server";
 import { createBackgroundWork } from "./server/background-work.server";
 import { createDemoServices, demoCookie } from "./server/demo.server";
 import { createFileObjects } from "./server/file-objects.server";
+import { retireGuestBearer } from "./server/guest-retirement.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./server/http-headers.server";
 import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
 import { openAiProvider } from "./server/openai-request.server";
-import { readAppOrigin, readDatabaseUrl } from "./server/runtime-config.server";
+import { acceptPublicHost } from "./server/request-host.server";
+import { readAppOrigin, readCspReportUri, readDatabaseUrl } from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
 import { readTracingConfig } from "./server/tracing-config.server";
 import { readWorkSettings } from "./worker/task-queue";
@@ -46,7 +48,12 @@ const clerkConfig = {
 };
 
 const publicHttps = new URL(origin).protocol === "https:";
-const documentPolicy = createDocumentPolicy(clerkConfig.issuer, readAnalyticsConfig());
+const cspReportUri = readCspReportUri();
+const documentPolicy = createDocumentPolicy(
+  clerkConfig.issuer,
+  readAnalyticsConfig(),
+  cspReportUri !== undefined,
+);
 
 // Created on first use, so a missing Temporal setting is a reported start failure, not a crash
 // that keeps requests from committing.
@@ -99,18 +106,21 @@ const peerAddress = (request: Request) =>
 
 export default createServerEntry({
   async fetch(request, options) {
+    const accepted = acceptPublicHost(request);
+    if (accepted instanceof Response) {
+      return applySecurityHeaders(accepted, undefined, documentPolicy);
+    }
     const nonce = publicHttps ? randomBytes(16).toString("base64") : undefined;
-    const response = await traceServerRequest(request, readTracingConfig(env), async () => {
-      const url = new URL(request.url);
+    const response = await traceServerRequest(accepted, readTracingConfig(env), async () => {
+      const url = new URL(accepted.url);
       try {
         if (url.pathname === "/.well-known/oauth-protected-resource/mcp/workspace") {
           return mcpResourceMetadata(clerkConfig);
         }
-
         const dependencies = {
           analytics,
           aiReviewProvider,
-          networkAddress: import.meta.env.DEV ? "local" : peerAddress(request),
+          networkAddress: import.meta.env.DEV ? "local" : peerAddress(accepted),
           startReviewerMessage,
           startOrganizationInvitation,
           startReviewWork,
@@ -119,12 +129,12 @@ export default createServerEntry({
         // An MCP response stream can open before its tool runs. Each operation releases
         // its own pool checkout, including operations submitted after the headers are sent.
         if (url.pathname === "/mcp/workspace") {
-          return await handleMcp(request, clerkConfig, { ...dependencies, database });
+          return await handleMcp(accepted, clerkConfig, { ...dependencies, database });
         }
         const requestDatabase = createRequestDatabase(database);
         try {
           return await handleWebRequest(
-            request,
+            accepted,
             options,
             { ...dependencies, database: requestDatabase.run },
             nonce,
@@ -136,12 +146,12 @@ export default createServerEntry({
         reportError(error, {
           surface: "server",
           operation: "server.fetch",
-          tags: { route: url.pathname, method: request.method },
+          tags: { route: url.pathname, method: accepted.method },
         });
         throw error;
       }
     });
-    return applySecurityHeaders(response, nonce, documentPolicy);
+    return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
   },
 });
 
@@ -212,10 +222,18 @@ const handleWebRequest = async (
     contacts: services.contacts,
   };
 
-  return handler.fetch(request, {
-    ...options,
-    context: { ...options?.context, ...context, nonce },
-  });
+  return retireGuestBearer(
+    await handler.fetch(request, {
+      ...options,
+      context: { ...options?.context, ...context, nonce },
+    }),
+    {
+      guestToken,
+      secureCookies: publicHttps,
+      identity,
+      database: dependencies.database,
+    },
+  );
 };
 
 type LocalIdentity = Pick<

@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 
 import { type Actor } from "@merit/auth";
 import { appUsers } from "@merit/auth/schema";
@@ -13,12 +13,13 @@ export const insertOrganization = async (
   tx: Transaction,
   input: { requestId: string; name: string; slug: string },
 ) => {
-  const rows = await tx
+  // RETURNING raises a row-security error when the conflicting row is a hidden
+  // demo. A conflict then reports zero rows, and the caller treats an invisible id as taken.
+  const result = await tx
     .insert(organizations)
     .values({ id: input.requestId, name: input.name, slug: input.slug })
-    .onConflictDoNothing()
-    .returning();
-  return rows.length > 0;
+    .onConflictDoNothing();
+  return (result.rowCount ?? 0) > 0;
 };
 
 export const readProvisioningRequest = async (tx: Transaction, id: string) => {
@@ -86,12 +87,12 @@ export const lockUser = async (tx: Transaction, actor: string) => {
   return user;
 };
 
-export const lockMembership = async (tx: Transaction, organizationId: string, userId: string) => {
+/** Acceptance reads the membership. A live token cannot update membership rows. */
+export const findMembership = async (tx: Transaction, organizationId: string, userId: string) => {
   const [membership] = await tx
     .select()
     .from(memberships)
-    .where(and(eq(memberships.organizationId, organizationId), eq(memberships.userId, userId)))
-    .for("update");
+    .where(and(eq(memberships.organizationId, organizationId), eq(memberships.userId, userId)));
   return membership;
 };
 
@@ -108,17 +109,31 @@ export const recordInvitationAcceptance = async (
   if (name) {
     await tx.update(appUsers).set({ name }).where(eq(appUsers.id, userId));
   }
-  await tx.insert(memberships).values({
-    organizationId: invitation.organizationId,
-    userId,
-    role: invitation.role,
-    administration: invitation.administration,
-    email: invitation.email,
-  });
-  await tx
+  // The token may expire while acquiring the user lock. Evaluate liveness in
+  // the insert itself so it uses the same statement clock as the membership policy.
+  const membership = await tx.execute(sql`
+    INSERT INTO ${memberships} (organization_id, user_id, role, administration, email)
+    SELECT ${invitations.organizationId}, ${userId}, ${invitations.role},
+           ${invitations.administration}, ${invitations.email}
+    FROM ${invitations}
+    WHERE ${invitations.id} = ${invitation.id}
+      AND ${invitations.expiresAt} > statement_timestamp()
+      AND ${invitations.acceptedAt} IS NULL AND ${invitations.revokedAt} IS NULL
+  `);
+  if (membership.rowCount !== 1) {
+    return false;
+  }
+  const accepted = await tx
     .update(invitations)
     .set({ acceptedAt: new Date(), acceptedBy: userId })
-    .where(eq(invitations.id, invitation.id));
+    .where(
+      and(eq(invitations.id, invitation.id), gt(invitations.expiresAt, sql`statement_timestamp()`)),
+    );
+  // The live-token check is the statement clock, so it can move after the membership insert.
+  // The predicate keeps an expired row out of the update, which would otherwise fail its policy.
+  if (accepted.rowCount !== 1) {
+    return false;
+  }
   await recordOrganizationEvent(tx, {
     organizationId: invitation.organizationId,
     actor,
@@ -131,4 +146,5 @@ export const recordInvitationAcceptance = async (
       administration: invitation.administration,
     },
   });
+  return true;
 };

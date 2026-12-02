@@ -162,6 +162,7 @@ const insertContent = async (
         ordinal,
         source: citation.source,
         quote: citation.quote,
+        part: citation.part,
       })),
     ),
   );
@@ -254,9 +255,10 @@ const savedSections = (
                 citation.itemOrdinal === claim.ordinal,
             )
             .toSorted((left, right) => left.ordinal - right.ordinal)
-            .map(({ source, quote }) => ({
+            .map(({ source, quote, part }) => ({
               source,
               quote,
+              part,
               label: labels?.get(source) ?? null,
             })),
         })),

@@ -63,7 +63,7 @@ type Member = Pick<OrganizationSubject, "userId" | "organizationId" | "administr
 type Access = Pick<OrganizationSubject, "administration" | "role">;
 
 export const memberActions = (actor: OrganizationSubject, target: Member) => ({
-  canEdit: permits(actor, "manage_members", target),
+  canEdit: permits(actor, "edit_member", target),
   canRemove: permits(actor, "remove_member", target),
   canChangeAdministration: permits(actor, "change_administration", target),
 });
@@ -72,15 +72,28 @@ type MemberAccess =
   | { status: "forbidden" | "owner_protected" | "self_change" }
   | { status: "ok"; value: Access | null };
 
+type ProposedAccess = Pick<TeamAccess, "administration"> & Pick<OrganizationSubject, "role">;
+
+/** edit_member governs the proposal. A change of administration still requires that separate permission. */
+const rejectsProposedAccess = (
+  allowed: ReturnType<typeof memberActions>,
+  target: Member,
+  change: ProposedAccess,
+) =>
+  !allowed.canEdit ||
+  (target.administration !== "owner" &&
+    target.administration !== change.administration &&
+    !allowed.canChangeAdministration);
+
 /** A null change removes membership; Team's administrator input preserves an existing owner. */
 export const evaluateMemberAccess = (
   actor: OrganizationSubject,
   target: Member,
   // Team can also keep a role it cannot grant, such as committee readership.
-  change: (Pick<TeamAccess, "administration"> & Pick<OrganizationSubject, "role">) | null,
+  change: ProposedAccess | null,
 ): MemberAccess => {
   const allowed = memberActions(actor, target);
-  if (!allowed.canEdit) {
+  if (!permits(actor, "manage_members", target)) {
     return { status: "forbidden" };
   }
   if (target.administration === "owner" && change?.administration !== "administrator") {
@@ -95,12 +108,7 @@ export const evaluateMemberAccess = (
   if (!change && !allowed.canRemove) {
     return { status: "forbidden" };
   }
-  if (
-    change &&
-    target.administration !== "owner" &&
-    target.administration !== change.administration &&
-    !allowed.canChangeAdministration
-  ) {
+  if (change && rejectsProposedAccess(allowed, target, change)) {
     return { status: "forbidden" };
   }
 

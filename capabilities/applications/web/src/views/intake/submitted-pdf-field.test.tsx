@@ -49,6 +49,7 @@ it("keeps valid PDFs when a selection includes a non-PDF, oversized file and six
   uploadFiles([file("letter.txt"), large, file("budget.pdf"), file("extra.pdf")]);
 
   expect(await screen.findByRole("button", { name: "Remove budget.pdf" })).toBeVisible();
+  expect(screen.getByText("Up to five static, unencrypted PDFs, 25 MB each.")).toBeVisible();
   for (const n of [1, 2, 3, 4]) {
     expect(screen.getByRole("button", { name: `Remove ${n}.pdf` })).toBeVisible();
   }

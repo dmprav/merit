@@ -15,10 +15,13 @@ import { createReviewerService } from "./service";
 export const inlineReviewerDelivery = (dependencies: ReviewerMessageActivityDependencies) => {
   const activities = createReviewerMessageActivities(dependencies);
   return async (work: ReviewerMessageWork) => {
+    const deliveryToken = await activities.reviewerDeliveryToken(work);
     try {
       await activities.sendReviewerMessage(work);
     } catch {
-      await activities.failReviewerMessage(work);
+      if (deliveryToken) {
+        await activities.failReviewerMessage({ ...work, deliveryToken });
+      }
     }
     return true;
   };

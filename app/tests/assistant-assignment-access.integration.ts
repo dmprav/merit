@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 
 import { assert, expect } from "vite-plus/test";
 
+import { initialState } from "@merit/assistant/domain";
+import { createAssistantStore } from "@merit/assistant/server/store";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
-import { createAssistantStore } from "@merit/organizations/server/assistant";
 import { actor as manager, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { createInlineReviewerService } from "@merit/reviews/testing";
 import { reviewerTest, sam as reviewer } from "@merit/reviews/testing/reviewer";
@@ -33,7 +34,10 @@ const it = reviewerTest.extend(
     const chat = (evidence: boolean) =>
       store.create(reviewer, workspaceSlug, {
         status: "awaiting_approval",
-        state: { dependencies: [{ kind: "assignment", assignmentId, active: true, evidence }] },
+        state: {
+          ...initialState(),
+          dependencies: [{ kind: "assignment", assignmentId, active: true, evidence }],
+        },
       });
 
     const manage = (action: "cancel" | "reinstate" | "clear_conflict", expectedRevision: number) =>
@@ -125,7 +129,7 @@ it("commits an authorized conflict report while closing the chat that used assig
     async (tx) => {
       const report = await s.respond("report_conflict", 1, (operation) => operation(tx));
       assert(report.status === "ok");
-      return { status: "completed", state: {} };
+      return { status: "completed", state: initialState() };
     },
   );
   expect(saved).toMatchObject({ status: "unavailable" });

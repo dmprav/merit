@@ -392,6 +392,7 @@ CREATE TABLE "reviewer_messages" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"delivery_token" uuid DEFAULT gen_random_uuid() NOT NULL,
 	"assignment_id" uuid NOT NULL,
+	"delivery_manager_user_id" text,
 	"kind" text NOT NULL,
 	"recipient" text NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
@@ -575,12 +576,20 @@ CREATE TABLE "ai_review_citations" (
 	"ordinal" integer NOT NULL,
 	"source" text NOT NULL,
 	"quote" text NOT NULL,
+	"part" text,
 	CONSTRAINT "ai_review_citations_organization_id_ai_review_id_section_ordinal_item_ordinal_ordinal_pk" PRIMARY KEY("organization_id","ai_review_id","section_ordinal","item_ordinal","ordinal"),
 	CONSTRAINT "ai_review_citations_kind_check" CHECK ("ai_review_citations"."kind" IN ('claim')),
 	CONSTRAINT "ai_review_citations_ordinal_check" CHECK ("ai_review_citations"."ordinal" >= 0),
 	CONSTRAINT "ai_review_citations_source_check" CHECK (length(btrim("ai_review_citations"."source")) > 0),
 	CONSTRAINT "ai_review_citations_quote_check" CHECK (length(btrim("ai_review_citations"."quote")) > 0),
-	CONSTRAINT "ai_review_citations_quote_length_check" CHECK (length("ai_review_citations"."quote") <= 500)
+	CONSTRAINT "ai_review_citations_quote_length_check" CHECK (length("ai_review_citations"."quote") <= 500),
+	CONSTRAINT "ai_review_citations_part_check" CHECK ((
+        "ai_review_citations"."source" in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
+        and "ai_review_citations"."part" is null
+      ) or (
+        "ai_review_citations"."source" not in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')
+        and ("ai_review_citations"."part" is null or "ai_review_citations"."part" in ('question', 'response'))
+      ))
 );
 --> statement-breakpoint
 CREATE TABLE "ai_review_items" (
@@ -716,6 +725,7 @@ ALTER TABLE "review_assignments" ADD CONSTRAINT "review_assignments_case_id_asse
 ALTER TABLE "reviewer_command_receipts" ADD CONSTRAINT "reviewer_command_receipts_assignment_id_review_assignments_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."review_assignments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reviewer_draft_observations" ADD CONSTRAINT "reviewer_draft_observations_assignment_id_reviewer_drafts_assignment_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."reviewer_drafts"("assignment_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reviewer_drafts" ADD CONSTRAINT "reviewer_drafts_assignment_id_review_assignments_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."review_assignments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reviewer_messages" ADD CONSTRAINT "reviewer_messages_delivery_manager_user_id_app_users_id_fk" FOREIGN KEY ("delivery_manager_user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reviewer_messages" ADD CONSTRAINT "reviewer_messages_assignment_id_review_assignments_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."review_assignments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_version_observations" ADD CONSTRAINT "assessment_version_observations_case_id_assessment_id_version_assessment_versions_case_id_assessment_id_version_fk" FOREIGN KEY ("case_id","assessment_id","version") REFERENCES "public"."assessment_versions"("case_id","assessment_id","version") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assessment_versions" ADD CONSTRAINT "assessment_versions_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -761,6 +771,7 @@ CREATE INDEX "grant_navigation_pins_assignment_idx" ON "grant_navigation_pins" U
 CREATE INDEX "access_request_limits_expiry_idx" ON "access_request_limits" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "access_requests_reviewed_by_idx" ON "access_requests" USING btree ("reviewed_by");--> statement-breakpoint
 CREATE INDEX "demo_entry_limits_expiry_idx" ON "demo_entry_limits" USING btree ("expires_at");--> statement-breakpoint
+CREATE INDEX "organizations_standard_name_idx" ON "organizations" USING btree ("name","id") WHERE "organizations"."kind" = 'standard';--> statement-breakpoint
 CREATE UNIQUE INDEX "memberships_owner_key" ON "memberships" USING btree ("organization_id") WHERE "memberships"."administration" = 'owner';--> statement-breakpoint
 CREATE INDEX "memberships_user_id_idx" ON "memberships" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "organization_invitations_dispatch_idx" ON "organization_invitations" USING btree ("id") WHERE "organization_invitations"."dispatch_ciphertext" IS NOT NULL;--> statement-breakpoint
@@ -776,6 +787,7 @@ CREATE INDEX "review_assignments_manager_idx" ON "review_assignments" USING btre
 CREATE INDEX "review_assignments_assessment_idx" ON "review_assignments" USING btree ("case_id","assessment_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_reviewer" ON "review_assignments" USING btree ("reviewer_user_id");--> statement-breakpoint
 CREATE INDEX "review_assignments_email" ON "review_assignments" USING btree ("email");--> statement-breakpoint
+CREATE INDEX "reviewer_messages_delivery_manager" ON "reviewer_messages" USING btree ("delivery_manager_user_id","assignment_id");--> statement-breakpoint
 CREATE INDEX "reviewer_messages_assignment" ON "reviewer_messages" USING btree ("assignment_id");--> statement-breakpoint
 CREATE INDEX "assessment_versions_case_idx" ON "assessment_versions" USING btree ("organization_id","case_id");--> statement-breakpoint
 CREATE INDEX "assessment_versions_round_idx" ON "assessment_versions" USING btree ("organization_id","criteria_round_id");--> statement-breakpoint
@@ -924,22 +936,154 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       WHEN 'workspace' THEN o.slug = scope->>'slug'
       WHEN 'discovery' THEN true
       WHEN 'assignment' THEN o.id = (
-        SELECT a.organization_id FROM public.review_assignments a WHERE a.id = (scope->>'assignmentId')::uuid
+        SELECT a.organization_id FROM public.review_assignments a
+        WHERE a.id = (scope->>'assignmentId')::uuid
+          AND (
+            (a.manager_user_id = scope->>'userId' AND m.role = 'program_manager')
+            OR (m.role = 'program_manager' AND EXISTS (
+              SELECT 1 FROM public.reviewer_messages msg
+              WHERE msg.assignment_id = a.id AND msg.delivery_manager_user_id = m.user_id
+            ))
+            OR EXISTS (
+              SELECT 1 FROM public.memberships am
+              WHERE am.id = a.membership_id
+                AND am.organization_id = a.organization_id
+                AND am.user_id = scope->>'userId'
+                AND am.role IN ('reviewer', 'program_manager')
+                AND a.access_revoked_at IS NULL
+                AND (a.reviewer_user_id IS NULL OR a.reviewer_user_id = scope->>'userId')
+            )
+          )
       )
       ELSE false END
 $$;
 --> statement-breakpoint
 -- Provisioning, invitation acceptance and demo bootstrap operate on organization
--- metadata before the recipient has ordinary workspace access.
+-- metadata before the recipient has ordinary workspace access. Demo bootstrap
+-- requires an active account. Invitation rows stay visible after expiry or
+-- revocation so the bearer can be told why the token cannot be used.
+-- Provisioning sees a new id, or an existing standard organization. A demo
+-- workspace with the same id stays hidden so creation can report the address
+-- as taken.
 CREATE FUNCTION merit_onboarding_ids() RETURNS SETOF text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH ctx AS (SELECT public.merit_scope() AS scope)
-  SELECT scope->>'organizationId' FROM ctx WHERE scope->>'kind' = 'provision'
+  SELECT scope->>'organizationId' FROM ctx
+    WHERE scope->>'kind' = 'provision'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.organizations o
+        WHERE o.id = scope->>'organizationId'
+          AND o.kind IS DISTINCT FROM 'standard'
+      )
   UNION ALL SELECT i.organization_id FROM public.organization_invitations i, ctx
     WHERE scope->>'kind' = 'invitation' AND i.token_hash = scope->>'tokenHash'
-  UNION ALL SELECT scope->>'newId' FROM ctx WHERE scope->>'kind' = 'demo'
-  UNION ALL SELECT o.id FROM public.organizations o JOIN public.memberships m ON m.organization_id = o.id, ctx
-    WHERE scope->>'kind' = 'demo' AND o.kind = 'demo' AND m.user_id = scope->>'userId'
+  UNION ALL SELECT scope->>'newId' FROM ctx
+    WHERE scope->>'kind' = 'demo' AND scope->>'newId' IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM public.app_users u WHERE u.id = scope->>'userId' AND u.active
+      )
+  UNION ALL SELECT o.id FROM public.organizations o
+    JOIN public.memberships m ON m.organization_id = o.id
+    JOIN public.app_users u ON u.id = m.user_id, ctx
+    WHERE scope->>'kind' = 'demo' AND o.kind = 'demo' AND m.user_id = scope->>'userId' AND u.active
+$$;
+--> statement-breakpoint
+-- One assignment's case, round, and request, and whether the scoped user is its reviewer.
+-- Evidence stays readable only while the assignment is accepted or submitted, matching
+-- work_on_review. Assignee stays true for the other statuses so accepting or declining
+-- can update the same row. SECURITY DEFINER so policies can read those rows without
+-- re-entering row security.
+CREATE FUNCTION merit_assignment_context()
+RETURNS TABLE (
+  assignment_id uuid,
+  case_id text,
+  round_id text,
+  request_id uuid,
+  material_version integer,
+  criteria_version integer,
+  assignee boolean,
+  evidence boolean
+)
+LANGUAGE sql STABLE ROWS 1 SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT a.id, a.case_id, c.round_id, a.request_id, r.material_version, r.criteria_version, member.assignee,
+    member.assignee AND a.status IN ('accepted', 'submitted')
+  FROM public.review_assignments a
+  JOIN public.application_cases c ON c.id = a.case_id AND c.organization_id = a.organization_id
+  JOIN public.review_requests r ON r.case_id = a.case_id AND r.id = a.request_id
+  CROSS JOIN LATERAL (
+    SELECT EXISTS (
+      SELECT 1 FROM public.memberships m
+      WHERE m.id = a.membership_id
+        AND m.organization_id = a.organization_id
+        AND m.role IN ('reviewer', 'program_manager')
+        AND a.access_revoked_at IS NULL
+        AND m.user_id = public.merit_scope()->>'userId'
+        AND (a.reviewer_user_id IS NULL OR a.reviewer_user_id = public.merit_scope()->>'userId')
+    ) AS assignee
+  ) member
+  WHERE (public.merit_scope()->>'kind') = 'assignment'
+    AND a.id = (public.merit_scope()->>'assignmentId')::uuid
+    AND a.organization_id IN (SELECT public.merit_workspace_ids())
+$$;
+--> statement-breakpoint
+-- An invitation or ended assignment displays the pinned title and applicant. A reviewer
+-- can see whether the current criteria changed without receiving their unassigned text.
+CREATE FUNCTION merit_assignment_summary()
+RETURNS TABLE (assignment_id uuid, title text, applicant text, criteria_changed boolean)
+LANGUAGE sql STABLE ROWS 1 SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT ctx.assignment_id, mv.title, mv.applicant_organization,
+    CASE WHEN ctx.evidence AND ctx.criteria_version <> f.criteria_version THEN
+      ARRAY(SELECT ARRAY[i.title, coalesce(i.description, '')] FROM public.criteria_version_items i
+            WHERE i.round_id = f.id AND i.version = ctx.criteria_version ORDER BY i.position)
+      <> ARRAY(SELECT ARRAY[i.title, coalesce(i.description, '')] FROM public.criteria_version_items i
+               WHERE i.round_id = f.id AND i.version = f.criteria_version ORDER BY i.position)
+    END
+  FROM public.merit_assignment_context() ctx
+  JOIN public.material_versions mv ON mv.case_id = ctx.case_id AND mv.version = ctx.material_version
+  JOIN public.funding_rounds f ON f.id = ctx.round_id
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.merit_assignment_summary() FROM PUBLIC;
+--> statement-breakpoint
+-- Assignments whose membership the scoped user holds. Managers are not included:
+-- they create the empty draft, and they cannot read its content afterwards.
+CREATE FUNCTION merit_reviewer_assignment_ids() RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT a.id FROM public.review_assignments a
+  JOIN public.memberships m ON m.id = a.membership_id AND m.organization_id = a.organization_id
+  WHERE (public.merit_scope()->>'kind') IN ('workspace', 'assignment')
+    AND (
+      (public.merit_scope()->>'kind') = 'workspace'
+      OR a.id = (public.merit_scope()->>'assignmentId')::uuid
+    )
+    AND m.user_id = public.merit_scope()->>'userId'
+    AND m.role IN ('reviewer', 'program_manager')
+    AND a.access_revoked_at IS NULL
+    AND a.status IN ('accepted', 'submitted')
+    AND (a.reviewer_user_id IS NULL OR a.reviewer_user_id = public.merit_scope()->>'userId')
+    AND a.organization_id IN (SELECT public.merit_workspace_ids())
+$$;
+--> statement-breakpoint
+CREATE FUNCTION merit_managed_assignment_ids() RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT a.id FROM public.review_assignments a
+  WHERE (public.merit_scope()->>'kind') = 'workspace'
+    AND a.manager_user_id = public.merit_scope()->>'userId'
+    AND a.organization_id IN (SELECT public.merit_workspace_ids())
+$$;
+--> statement-breakpoint
+-- Policy expressions are permission-checked on every branch. A role that only
+-- locks a membership must not need SELECT on organization_invitations.
+CREATE FUNCTION merit_live_invitation(target_organization_id text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.organization_invitations i
+    WHERE i.token_hash = public.merit_scope()->>'tokenHash'
+      AND i.organization_id = target_organization_id
+      AND i.revoked_at IS NULL
+      AND i.accepted_at IS NULL
+      AND i.expires_at > statement_timestamp()
+  )
 $$;
 --> statement-breakpoint
 -- Child policies follow their indexed parent keys. Reads in discovery may span
@@ -960,20 +1104,167 @@ BEGIN
     ('EXISTS (SELECT 1 FROM funding_rounds parent WHERE parent.id = round_id)', ARRAY[
       'criteria_version_items', 'criteria_versions']),
     ('EXISTS (SELECT 1 FROM review_assignments parent WHERE parent.id = assignment_id)', ARRAY[
-      'reviewer_command_receipts', 'reviewer_draft_observations', 'reviewer_drafts', 'reviewer_messages'])
+      'reviewer_command_receipts', 'reviewer_messages'])
   ) AS groups(predicate, tables) CROSS JOIN LATERAL unnest(tables) AS relation(name)
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', entry.name);
-    EXECUTE format('CREATE POLICY workspace_read ON %I FOR SELECT USING (%s)', entry.name, entry.predicate);
+    EXECUTE format('CREATE POLICY workspace_read ON %I FOR SELECT USING ((SELECT merit_scope()->>''kind'') IS DISTINCT FROM ''assignment'' AND %s)', entry.name, entry.predicate);
     EXECUTE format('CREATE POLICY workspace_write ON %I FOR ALL USING
-      ((SELECT merit_scope()->>''kind'') IN (''workspace'', ''assignment'') AND %s)', entry.name, entry.predicate);
+      ((SELECT merit_scope()->>''kind'') = ''workspace'' AND %s)', entry.name, entry.predicate);
   END LOOP;
 END $policies$;
+--> statement-breakpoint
+ALTER TABLE reviewer_drafts ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE reviewer_draft_observations ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY reviewer_draft_read ON reviewer_drafts FOR SELECT USING (
+  assignment_id IN (SELECT merit_reviewer_assignment_ids())
+);
+--> statement-breakpoint
+CREATE POLICY reviewer_draft_update ON reviewer_drafts FOR UPDATE USING (
+  assignment_id IN (SELECT merit_reviewer_assignment_ids())
+);
+--> statement-breakpoint
+CREATE POLICY reviewer_draft_insert ON reviewer_drafts FOR INSERT WITH CHECK (
+  assignment_id IN (SELECT merit_managed_assignment_ids())
+);
+--> statement-breakpoint
+CREATE POLICY reviewer_observation_read ON reviewer_draft_observations FOR SELECT USING (
+  assignment_id IN (SELECT merit_reviewer_assignment_ids())
+);
+--> statement-breakpoint
+CREATE POLICY reviewer_observation_update ON reviewer_draft_observations FOR UPDATE USING (
+  assignment_id IN (SELECT merit_reviewer_assignment_ids())
+);
+--> statement-breakpoint
+CREATE POLICY reviewer_observation_delete ON reviewer_draft_observations FOR DELETE USING (
+  assignment_id IN (SELECT merit_reviewer_assignment_ids())
+);
+--> statement-breakpoint
+CREATE POLICY reviewer_observation_insert ON reviewer_draft_observations FOR INSERT WITH CHECK (
+  assignment_id IN (SELECT merit_reviewer_assignment_ids())
+  OR assignment_id IN (SELECT merit_managed_assignment_ids())
+);
+--> statement-breakpoint
+-- Row locks check UPDATE's USING clause. An actual update must also satisfy WITH CHECK.
+CREATE POLICY assignment_read ON application_cases FOR SELECT USING (
+  id IN (SELECT case_id FROM merit_assignment_context())
+);
+--> statement-breakpoint
+CREATE POLICY assignment_lock ON application_cases FOR UPDATE USING (
+  id IN (SELECT case_id FROM merit_assignment_context() WHERE assignee)
+) WITH CHECK (false);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON funding_rounds FOR SELECT USING (
+  id IN (SELECT round_id FROM merit_assignment_context())
+);
+--> statement-breakpoint
+CREATE POLICY assignment_lock ON funding_rounds FOR UPDATE USING (
+  id IN (SELECT round_id FROM merit_assignment_context() WHERE assignee)
+) WITH CHECK (false);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON review_assignments FOR SELECT USING (
+  id IN (SELECT assignment_id FROM merit_assignment_context())
+);
+--> statement-breakpoint
+CREATE POLICY assignment_update ON review_assignments FOR UPDATE USING (
+  id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON review_requests FOR SELECT USING (
+  (case_id, id) IN (SELECT case_id, request_id FROM merit_assignment_context())
+);
+--> statement-breakpoint
+CREATE POLICY assignment_update ON review_requests FOR UPDATE USING (
+  (case_id, id) IN (SELECT case_id, request_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON review_states FOR SELECT USING (
+  case_id IN (SELECT case_id FROM merit_assignment_context())
+);
+--> statement-breakpoint
+CREATE POLICY assignment_insert ON review_states FOR INSERT WITH CHECK (
+  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_update ON review_states FOR UPDATE USING (
+  case_id IN (SELECT case_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON assessments FOR SELECT USING (
+  (case_id, id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_insert ON assessments FOR INSERT WITH CHECK (
+  (case_id, id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
+  AND (case_id, request_id) IN (SELECT case_id, request_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON assessment_versions FOR SELECT USING (
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_insert ON assessment_versions FOR INSERT WITH CHECK (
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON assessment_version_observations FOR SELECT USING (
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_insert ON assessment_version_observations FOR INSERT WITH CHECK (
+  (case_id, assessment_id) IN (SELECT case_id, assignment_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON material_versions FOR SELECT USING (
+  (case_id, version) IN (SELECT case_id, material_version FROM merit_assignment_context() WHERE evidence)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON material_version_answers FOR SELECT USING (
+  (case_id, material_version) IN (SELECT case_id, material_version FROM merit_assignment_context() WHERE evidence)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON material_version_evidence FOR SELECT USING (
+  (case_id, material_version) IN (SELECT case_id, material_version FROM merit_assignment_context() WHERE evidence)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON criteria_versions FOR SELECT USING (
+  (round_id, version) IN (SELECT round_id, criteria_version FROM merit_assignment_context() WHERE evidence)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON criteria_version_items FOR SELECT USING (
+  (round_id, version) IN (SELECT round_id, criteria_version FROM merit_assignment_context() WHERE evidence)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON reviewer_messages FOR SELECT USING (
+  assignment_id IN (SELECT assignment_id FROM merit_assignment_context())
+);
+--> statement-breakpoint
+CREATE POLICY assignment_insert ON reviewer_messages FOR INSERT WITH CHECK (
+  assignment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_read ON reviewer_command_receipts FOR SELECT USING (
+  assignment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_insert ON reviewer_command_receipts FOR INSERT WITH CHECK (
+  assignment_id IN (SELECT assignment_id FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
+CREATE POLICY assignment_insert ON audit_events FOR INSERT WITH CHECK (
+  (SELECT merit_scope()->>'kind') = 'assignment'
+  AND organization_id IN (SELECT merit_workspace_ids())
+  AND EXISTS (SELECT 1 FROM merit_assignment_context() WHERE assignee)
+);
+--> statement-breakpoint
 --> statement-breakpoint
 ALTER TABLE decision_condition_confirmations ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY workspace_read ON decision_condition_confirmations FOR SELECT USING (
-  EXISTS (SELECT 1 FROM application_cases parent WHERE parent.id = case_id)
+  (SELECT merit_scope()->>'kind') IS DISTINCT FROM 'assignment'
+  AND EXISTS (SELECT 1 FROM application_cases parent WHERE parent.id = case_id)
 );
 --> statement-breakpoint
 CREATE POLICY workspace_write ON decision_condition_confirmations FOR INSERT WITH CHECK (
@@ -983,35 +1274,166 @@ CREATE POLICY workspace_write ON decision_condition_confirmations FOR INSERT WIT
 --> statement-breakpoint
 ALTER TABLE application_pdfs ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
-CREATE POLICY workspace_read ON application_pdfs FOR SELECT USING
-  (organization_id IN (SELECT merit_workspace_ids()));
+CREATE POLICY workspace_read ON application_pdfs FOR SELECT USING (
+  (SELECT merit_scope()->>'kind') IS DISTINCT FROM 'assignment'
+  AND organization_id IN (SELECT merit_workspace_ids())
+);
 --> statement-breakpoint
 CREATE POLICY workspace_write ON application_pdfs FOR ALL USING
   ((SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids()));
 --> statement-breakpoint
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
-CREATE POLICY organization_access ON organizations USING
-  ((id IN (SELECT merit_workspace_ids()) AND (SELECT merit_scope()->>'kind') <> 'discovery')
-   OR id IN (SELECT merit_onboarding_ids()));
+CREATE POLICY organization_read ON organizations FOR SELECT USING (
+  (
+    id IN (SELECT merit_workspace_ids())
+    AND (SELECT merit_scope()->>'kind') <> 'discovery'
+  )
+  OR id IN (SELECT merit_onboarding_ids())
+);
+CREATE POLICY organization_update ON organizations FOR UPDATE USING (
+  (
+    (SELECT merit_scope()->>'kind') = 'workspace'
+    AND id IN (SELECT merit_workspace_ids())
+  )
+  OR (
+    (SELECT merit_scope()->>'kind') = 'provision'
+    AND id IN (SELECT merit_onboarding_ids())
+  )
+  OR (
+    (SELECT merit_scope()->>'kind') = 'demo'
+    AND id IN (SELECT merit_onboarding_ids())
+  )
+);
+-- Acceptance locks the organization. The invitation cannot change its columns.
+CREATE POLICY invitation_lock ON organizations FOR UPDATE USING (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND id IN (SELECT merit_onboarding_ids())
+) WITH CHECK (false);
+CREATE POLICY assignment_lock ON organizations FOR UPDATE USING (
+  (SELECT merit_scope()->>'kind') = 'assignment' AND id IN (SELECT merit_workspace_ids())
+  AND EXISTS (SELECT 1 FROM merit_assignment_context() WHERE assignee)
+) WITH CHECK (false);
+-- Inserts check the proposed row, not the hidden one. A retried id that already
+-- belongs to a demo must pass this check and then conflict, so creation can
+-- report the address as taken instead of a row-security error.
+CREATE POLICY organization_insert ON organizations FOR INSERT WITH CHECK (
+  (
+    (SELECT merit_scope()->>'kind') = 'provision'
+    AND id = (SELECT merit_scope()->>'organizationId')
+    AND kind = 'standard'
+  )
+  OR (
+    (SELECT merit_scope()->>'kind') = 'demo'
+    AND id = (SELECT merit_scope()->>'newId')
+    AND EXISTS (
+      SELECT 1 FROM app_users u
+      WHERE u.id = (SELECT merit_scope()->>'userId') AND u.active
+    )
+  )
+);
 CREATE POLICY discovery ON organizations FOR SELECT USING
   ((SELECT merit_scope()->>'kind') = 'discovery' AND id IN (SELECT merit_workspace_ids()));
 CREATE POLICY operator_directory ON organizations FOR SELECT USING
-  ((SELECT merit_scope()->>'kind') = 'organization_directory');
+  ((SELECT merit_scope()->>'kind') = 'organization_directory' AND kind = 'standard');
+--> statement-breakpoint
+-- Provisioning can create only a standard organization, and demo bootstrap only a demo.
+-- The trigger runs before the row-security check, so a mismatched kind is a check
+-- failure rather than a hidden-row error.
+CREATE FUNCTION preserve_organization_kind() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  scope_kind text := public.merit_scope()->>'kind';
+BEGIN
+  IF scope_kind = 'provision' AND NEW.kind IS DISTINCT FROM 'standard' THEN
+    RAISE EXCEPTION 'Provisioning can create only standard organizations' USING ERRCODE = '23514';
+  END IF;
+  IF scope_kind = 'demo' AND NEW.kind IS DISTINCT FROM 'demo' THEN
+    RAISE EXCEPTION 'Demo bootstrap can create only demo organizations' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER organizations_kind_matches_scope
+  BEFORE INSERT ON organizations
+  FOR EACH ROW EXECUTE FUNCTION preserve_organization_kind();
 --> statement-breakpoint
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
-CREATE POLICY membership_access ON memberships USING
-  ((organization_id IN (SELECT merit_workspace_ids()) AND (SELECT merit_scope()->>'kind') <> 'discovery')
-   OR organization_id IN (SELECT merit_onboarding_ids()));
+CREATE POLICY membership_read ON memberships FOR SELECT USING (
+  (
+    organization_id IN (SELECT merit_workspace_ids())
+    AND (SELECT merit_scope()->>'kind') <> 'discovery'
+  )
+  OR organization_id IN (SELECT merit_onboarding_ids())
+);
+-- Acceptance inserts the invitee's membership. It does not update one, so a live
+-- token has no membership update policy. The read policy still shows an existing
+-- membership, which is how acceptance reports a conflict.
+CREATE POLICY membership_update ON memberships FOR UPDATE USING (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
+);
+CREATE POLICY membership_delete ON memberships FOR DELETE USING (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
+);
+CREATE POLICY membership_insert ON memberships FOR INSERT WITH CHECK (
+  (
+    (SELECT merit_scope()->>'kind') = 'invitation'
+    AND organization_id IN (SELECT merit_onboarding_ids())
+    AND merit_live_invitation(organization_id)
+  )
+  OR (
+    (SELECT merit_scope()->>'kind') = 'demo'
+    AND user_id = (SELECT merit_scope()->>'userId')
+    AND organization_id = (SELECT merit_scope()->>'newId')
+    AND EXISTS (
+      SELECT 1 FROM app_users u
+      WHERE u.id = memberships.user_id AND u.active
+    )
+  )
+);
 CREATE POLICY discovery ON memberships FOR SELECT USING
   ((SELECT merit_scope()->>'kind') = 'discovery' AND organization_id IN (SELECT merit_workspace_ids()));
 CREATE POLICY operator_directory ON memberships FOR SELECT USING
   ((SELECT merit_scope()->>'kind') = 'organization_directory' AND administration = 'owner');
 --> statement-breakpoint
 ALTER TABLE organization_invitations ENABLE ROW LEVEL SECURITY;
-CREATE POLICY invitation_access ON organization_invitations USING (
-  (organization_id IN (SELECT merit_workspace_ids()) AND (SELECT merit_scope()->>'kind') = 'workspace') OR
-  ((SELECT merit_scope()->>'kind') = 'provision' AND organization_id IN (SELECT merit_onboarding_ids())) OR
-  ((SELECT merit_scope()->>'kind') = 'invitation' AND token_hash = (SELECT merit_scope()->>'tokenHash'))
+CREATE POLICY invitation_workspace ON organization_invitations FOR ALL USING (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
+);
+CREATE POLICY invitation_provision ON organization_invitations FOR ALL USING (
+  (SELECT merit_scope()->>'kind') = 'provision'
+  AND organization_id IN (SELECT merit_onboarding_ids())
+) WITH CHECK (
+  (SELECT merit_scope()->>'kind') = 'provision'
+  AND organization_id IN (SELECT merit_onboarding_ids())
+);
+CREATE POLICY invitation_token_read ON organization_invitations FOR SELECT USING (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND token_hash = (SELECT merit_scope()->>'tokenHash')
+);
+CREATE POLICY invitation_token_accept ON organization_invitations FOR UPDATE USING (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND token_hash = (SELECT merit_scope()->>'tokenHash')
+  AND revoked_at IS NULL
+  AND accepted_at IS NULL
+  AND expires_at > statement_timestamp()
+) WITH CHECK (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND token_hash = (SELECT merit_scope()->>'tokenHash')
+  AND expires_at > statement_timestamp()
+);
+-- Permissive checks are combined across policies, so acceptance keeps its own live-token
+-- check. A finished send records its outcome after the token expires and cannot accept it.
+CREATE POLICY invitation_token_delivery ON organization_invitations FOR UPDATE USING (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND token_hash = (SELECT merit_scope()->>'tokenHash')
+  AND revoked_at IS NULL
+  AND accepted_at IS NULL
+) WITH CHECK (
+  (SELECT merit_scope()->>'kind') = 'invitation'
+  AND token_hash = (SELECT merit_scope()->>'tokenHash')
+  AND accepted_at IS NULL
 );
 CREATE POLICY operator_directory ON organization_invitations FOR SELECT USING
   ((SELECT merit_scope()->>'kind') = 'organization_directory' AND purpose = 'provisioning');
@@ -1064,7 +1486,14 @@ CREATE TABLE "assistant_conversations" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "assistant_conversations_revision_check" CHECK ("assistant_conversations"."revision" >= 0),
 	CONSTRAINT "assistant_conversations_status_check" CHECK ("assistant_conversations"."status" IN ('idle', 'running', 'awaiting_approval', 'completed', 'stopped', 'failed', 'unavailable')),
-	CONSTRAINT "assistant_conversations_state_check" CHECK (jsonb_typeof("assistant_conversations"."state") = 'object')
+	CONSTRAINT "assistant_conversations_state_check" CHECK (jsonb_typeof("assistant_conversations"."state") = 'object'),
+	"stopped_by_consent" boolean DEFAULT false NOT NULL,
+	"model_attempt_id" text,
+	"model_attempt_until" bigint,
+	"model_attempt_sent" integer,
+	CONSTRAINT "assistant_conversations_claim_check" CHECK (("assistant_conversations"."model_attempt_id" IS NULL) = ("assistant_conversations"."model_attempt_until" IS NULL) AND ("assistant_conversations"."model_attempt_id" IS NOT NULL OR "assistant_conversations"."model_attempt_sent" IS NULL)),
+	CONSTRAINT "assistant_conversations_stop_check" CHECK (NOT "assistant_conversations"."stopped_by_consent" OR "assistant_conversations"."status" IN ('stopped','unavailable')),
+	CONSTRAINT "assistant_conversations_model_sent_check" CHECK ("assistant_conversations"."model_attempt_sent" >= 0)
 );
 --> statement-breakpoint
 ALTER TABLE "assistant_consents" ADD CONSTRAINT "assistant_consents_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1110,12 +1539,55 @@ CREATE POLICY administrator_consent_write ON assistant_consents FOR ALL USING (
     AND m.user_id = (SELECT merit_scope()->>'userId') AND m.administration IN ('administrator', 'owner'))
 );
 --> statement-breakpoint
+CREATE TABLE "assistant_actions" (
+	"conversation_id" text NOT NULL,
+	"group_position" integer NOT NULL,
+	"position" integer NOT NULL,
+	"status" text NOT NULL,
+	"details" jsonb NOT NULL,
+	"delivery" jsonb,
+	"delivery_attempt" jsonb,
+	CONSTRAINT "assistant_actions_conversation_id_group_position_position_pk" PRIMARY KEY("conversation_id","group_position","position"),
+	CONSTRAINT "assistant_actions_status_check" CHECK ("assistant_actions"."status" IN ('waiting', 'approved', 'delivering', 'reviewing', 'succeeded', 'failed', 'stale', 'declined', 'stopped')),
+	CONSTRAINT "assistant_actions_group_position_check" CHECK ("assistant_actions"."group_position" >= 0),
+	CONSTRAINT "assistant_actions_position_check" CHECK ("assistant_actions"."position" >= 0)
+);
+--> statement-breakpoint
+CREATE TABLE "assistant_dependencies" (
+	"conversation_id" text NOT NULL,
+	"position" integer NOT NULL,
+	"kind" text NOT NULL,
+	"assignment_id" uuid,
+	"evidence" boolean,
+	"active" boolean,
+	CONSTRAINT "assistant_dependencies_conversation_id_position_pk" PRIMARY KEY("conversation_id","position"),
+	CONSTRAINT "assistant_dependencies_kind_check" CHECK ("assistant_dependencies"."kind" IN ('membership', 'grants', 'reviewer', 'team', 'assignment')),
+	CONSTRAINT "assistant_dependencies_assignment_check" CHECK (("assistant_dependencies"."kind" = 'assignment') = ("assistant_dependencies"."assignment_id" IS NOT NULL) AND ("assistant_dependencies"."kind" = 'assignment') = ("assistant_dependencies"."evidence" IS NOT NULL) AND ("assistant_dependencies"."active" IS NULL OR ("assistant_dependencies"."kind" = 'assignment' AND "assistant_dependencies"."active"))),
+	CONSTRAINT "assistant_dependencies_position_check" CHECK ("assistant_dependencies"."position" >= 0)
+);
+--> statement-breakpoint
+ALTER TABLE "assistant_actions" ADD CONSTRAINT "assistant_actions_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE "assistant_dependencies" ADD CONSTRAINT "assistant_dependencies_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+CREATE INDEX "assistant_dependencies_assignment_idx" ON "assistant_dependencies" USING btree ("assignment_id") WHERE "assistant_dependencies"."assignment_id" IS NOT NULL;
+--> statement-breakpoint
 ALTER TABLE assistant_conversations ENABLE ROW LEVEL SECURITY;
 CREATE POLICY private_conversation ON assistant_conversations USING (
   (SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids())
   AND user_id = (SELECT merit_scope()->>'userId')
   AND EXISTS (SELECT 1 FROM memberships m WHERE m.id = assistant_conversations.membership_id
     AND m.organization_id = assistant_conversations.organization_id AND m.user_id = assistant_conversations.user_id)
+);
+--> statement-breakpoint
+-- Parent row security binds all transcript-related facts to their owner's membership lifetime.
+ALTER TABLE assistant_dependencies ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_dependencies ON assistant_dependencies USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_dependencies.conversation_id)
+);
+ALTER TABLE assistant_actions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_actions ON assistant_actions USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_actions.conversation_id)
 );
 --> statement-breakpoint
 -- Workers discover only current addresses. Reading content, approving or dispatching
@@ -1128,10 +1600,15 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   JOIN public.organizations o ON o.id = c.organization_id
   JOIN public.memberships m ON m.id = c.membership_id AND m.user_id = c.user_id AND m.organization_id = c.organization_id
   JOIN public.app_users u ON u.id = c.user_id
-  WHERE (c.status = 'running'
-    OR (c.status = 'stopped' AND jsonb_path_exists(c.state, '$.groups[*].actions[*] ? (@.status == "reviewing")'))
-    OR (c.status <> 'unavailable' AND jsonb_path_exists(c.state,
-      '$.groups[*].actions[*] ? (@.status == "stopped" && exists(@.delivery) && exists(@.deliveryAttempt))')))
+  WHERE (c.status = 'running' OR (c.status <> 'unavailable' AND EXISTS (
+    SELECT 1 FROM public.assistant_actions a WHERE a.conversation_id = c.id AND (
+      (c.status = 'stopped' AND a.status = 'reviewing')
+      OR (a.delivery IS NOT NULL AND (
+        (a.status = 'stopped' AND a.delivery_attempt IS NOT NULL)
+        OR (c.stopped_by_consent AND a.status = 'delivering')
+      ))
+    )
+  )))
     AND c.id > after_id AND u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
   ORDER BY c.id LIMIT greatest(0, least(batch_size, 100))
 $$;
@@ -1146,9 +1623,9 @@ BEGIN
   WHERE c.organization_id = OLD.organization_id AND c.user_id = OLD.user_id
     AND c.membership_id = OLD.id AND c.status <> 'unavailable'
     AND (TG_OP = 'DELETE'
-      OR (NEW.role <> 'program_manager' AND c.state->'dependencies' @> '[{"kind":"grants"}]')
-      OR (NEW.role NOT IN ('program_manager','reviewer') AND c.state->'dependencies' @> '[{"kind":"reviewer"}]')
-      OR (NEW.role = 'reviewer' AND NEW.administration = 'none' AND c.state->'dependencies' @> '[{"kind":"team"}]'));
+      OR (NEW.role <> 'program_manager' AND EXISTS (SELECT 1 FROM public.assistant_dependencies d WHERE d.conversation_id = c.id AND d.kind = 'grants'))
+      OR (NEW.role NOT IN ('program_manager','reviewer') AND EXISTS (SELECT 1 FROM public.assistant_dependencies d WHERE d.conversation_id = c.id AND d.kind = 'reviewer'))
+      OR (NEW.role = 'reviewer' AND NEW.administration = 'none' AND EXISTS (SELECT 1 FROM public.assistant_dependencies d WHERE d.conversation_id = c.id AND d.kind = 'team')));
   RETURN NULL;
 END
 $$;
@@ -1159,7 +1636,6 @@ FOR EACH ROW EXECUTE FUNCTION merit_invalidate_member_chats();
 CREATE FUNCTION merit_invalidate_assignment_chats() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-  dependency jsonb := jsonb_build_object('kind', 'assignment', 'assignmentId', OLD.id::text);
   loses_record boolean := true;
   loses_active boolean := false;
   loses_evidence boolean := false;
@@ -1176,10 +1652,10 @@ BEGIN
   UPDATE public.assistant_conversations c
   SET status = 'unavailable', revision = revision + 1, updated_at = clock_timestamp()
   WHERE c.organization_id = OLD.organization_id AND c.membership_id = OLD.membership_id
-    AND c.status <> 'unavailable' AND (
-      (loses_record AND c.state->'dependencies' @> jsonb_build_array(dependency)) OR
-      (loses_active AND c.state->'dependencies' @> jsonb_build_array(dependency || '{"active":true}'::jsonb)) OR
-      (loses_evidence AND c.state->'dependencies' @> jsonb_build_array(dependency || '{"evidence":true}'::jsonb))
+    AND c.status <> 'unavailable' AND EXISTS (
+      SELECT 1 FROM public.assistant_dependencies d
+      WHERE d.conversation_id = c.id AND d.assignment_id = OLD.id AND
+        (loses_record OR (loses_active AND d.active) OR (loses_evidence AND d.evidence))
     );
   RETURN NULL;
 END
@@ -1205,28 +1681,38 @@ WHEN (OLD.active AND NOT NEW.active) EXECUTE FUNCTION merit_invalidate_disabled_
 -- only while delivery could proceed: an active acting user with a membership in a workspace that
 -- is still active, and for an invitation, an assignment still invited and unexpired. Reading,
 -- sending and recording an outcome always open a new transaction scoped to the returned user.
--- An invitation is delivered for the requesting manager. A submission notice goes to that manager
--- too, and is delivered for the submitting reviewer while the reviewer is still an active member,
--- else for the manager: the notice does not depend on the reviewer's continued access.
+-- Invitations and manual retries act for the manager who queued the delivery. Initial submission
+-- notices act for the submitting reviewer while that reviewer is still active, then for the
+-- assignment's requesting manager. The recipient stays the same on every attempt.
+CREATE FUNCTION merit_reviewer_message_actor(target_message uuid) RETURNS text
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(
+    CASE WHEN m.delivery_manager_user_id IS NULL AND m.kind = 'submission'
+               AND a.access_revoked_at IS NULL THEN reviewer.user_id END,
+    manager.user_id)
+  FROM public.reviewer_messages m
+  JOIN public.review_assignments a ON a.id = m.assignment_id
+  JOIN public.organizations o ON o.id = a.organization_id
+  LEFT JOIN (
+    public.memberships reviewer JOIN public.app_users r ON r.id = reviewer.user_id AND r.active
+  ) ON reviewer.id = a.membership_id AND reviewer.organization_id = a.organization_id
+    AND reviewer.user_id = a.reviewer_user_id AND reviewer.role IN ('reviewer', 'program_manager')
+  LEFT JOIN (
+    public.memberships manager JOIN public.app_users u ON u.id = manager.user_id AND u.active
+  ) ON manager.organization_id = a.organization_id AND manager.role = 'program_manager'
+    AND manager.user_id = coalesce(m.delivery_manager_user_id, a.manager_user_id)
+  WHERE m.id = target_message AND public.merit_workspace_active(o.kind, o.demo_expires_at)
+$$;
+REVOKE ALL ON FUNCTION merit_reviewer_message_actor(uuid) FROM PUBLIC;
+--> statement-breakpoint
 CREATE FUNCTION merit_pending_reviewer_messages(batch_size integer, after_id uuid)
 RETURNS TABLE ("messageId" uuid, "assignmentId" uuid, kind text, "userId" text)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT m.id, m.assignment_id, m.kind, actor.user_id
   FROM public.reviewer_messages m
   JOIN public.review_assignments a ON a.id = m.assignment_id
-  JOIN public.organizations o ON o.id = a.organization_id
-  CROSS JOIN LATERAL (
-    SELECT CASE WHEN m.kind = 'submission' AND EXISTS (
-        SELECT 1 FROM public.app_users r
-        JOIN public.memberships rm ON rm.user_id = r.id AND rm.organization_id = a.organization_id
-        WHERE r.id = a.reviewer_user_id AND r.active)
-      THEN a.reviewer_user_id ELSE a.manager_user_id END AS user_id) actor
-  JOIN public.app_users u ON u.id = actor.user_id AND u.active
-  WHERE m.status = 'pending' AND m.id > after_id
-    AND public.merit_workspace_active(o.kind, o.demo_expires_at)
-    AND EXISTS (
-      SELECT 1 FROM public.memberships mb
-      WHERE mb.organization_id = a.organization_id AND mb.user_id = actor.user_id)
+  CROSS JOIN LATERAL public.merit_reviewer_message_actor(m.id) AS actor(user_id)
+  WHERE m.status = 'pending' AND m.id > after_id AND actor.user_id IS NOT NULL
     AND NOT EXISTS (
       SELECT 1 FROM public.reviewer_messages newer
       WHERE newer.assignment_id = m.assignment_id AND newer.kind = m.kind
@@ -1239,14 +1725,17 @@ REVOKE ALL ON FUNCTION merit_pending_reviewer_messages(integer, uuid) FROM PUBLI
 --> statement-breakpoint
 -- A retry puts a failed message back to pending with a fresh delivery token, for a manager's
 -- notice retry and for the assistant's retry of its own invitation. The message keeps its ID.
--- Only the newest message of its kind in a workspace the current member can access is revived,
--- and an invitation also needs its assignment still invited and unexpired.
+-- A current manager can also reclaim a pending submission that lost its acting member.
+-- Only the newest message is revived. An invitation must still be invited and unexpired.
 CREATE FUNCTION merit_retry_reviewer_message(message_id uuid) RETURNS boolean
 LANGUAGE sql VOLATILE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH reset AS (
     UPDATE public.reviewer_messages m
-      SET status = 'pending', delivery_token = gen_random_uuid()
-      WHERE m.id = message_id AND m.status = 'failed'
+      SET status = 'pending', delivery_token = gen_random_uuid(),
+          delivery_manager_user_id = public.merit_scope()->>'userId'
+      WHERE m.id = message_id
+        AND (m.status = 'failed' OR (m.status = 'pending' AND m.kind = 'submission'
+          AND public.merit_reviewer_message_actor(m.id) IS NULL))
         AND (public.merit_scope()->>'kind') = 'workspace'
         AND NOT EXISTS (
           SELECT 1 FROM public.reviewer_messages newer
@@ -1254,6 +1743,8 @@ LANGUAGE sql VOLATILE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_t
             AND (newer.created_at, newer.id) > (m.created_at, m.id))
         AND EXISTS (
           SELECT 1 FROM public.review_assignments a
+          JOIN public.memberships manager ON manager.organization_id = a.organization_id
+            AND manager.user_id = public.merit_scope()->>'userId' AND manager.role = 'program_manager'
           WHERE a.id = m.assignment_id AND a.organization_id IN (SELECT public.merit_workspace_ids())
             AND (m.kind = 'submission' OR (a.status = 'invited' AND a.expires_at > clock_timestamp())))
       RETURNING 1)
@@ -1263,75 +1754,6 @@ $$;
 REVOKE ALL ON FUNCTION merit_retry_reviewer_message(uuid) FROM PUBLIC;
 --> statement-breakpoint
 CREATE INDEX "reviewer_messages_pending" ON "reviewer_messages" USING btree ("id") WHERE "reviewer_messages"."status" = 'pending';
---> statement-breakpoint
--- Stop one running turn the way a person's Stop does. Pending and approved actions end, a
--- committed delivery keeps its ticket, and an accepted review keeps its identity so the
--- conversation owner can read its durable outcome. The conversation state is otherwise opaque; missing groups are left
--- alone. Only the consent function below calls this.
-CREATE FUNCTION public.merit_stop_assistant_turn(state jsonb) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE
-  result jsonb := state - 'modelAttempt';
-  groups jsonb := result -> 'groups';
-  rebuilt_groups jsonb := '[]'::jsonb;
-  group_item jsonb;
-  actions jsonb;
-  rebuilt_actions jsonb;
-  action jsonb;
-  group_index integer;
-  action_index integer;
-BEGIN
-  result := jsonb_set(result, '{deferred}', '[]'::jsonb, true);
-  IF jsonb_typeof(groups) IS DISTINCT FROM 'array' THEN
-    RETURN result;
-  END IF;
-  FOR group_index IN 0 .. jsonb_array_length(groups) - 1 LOOP
-    group_item := groups -> group_index;
-    actions := group_item -> 'actions';
-    IF jsonb_typeof(group_item) IS DISTINCT FROM 'object'
-       OR jsonb_typeof(actions) IS DISTINCT FROM 'array' THEN
-      rebuilt_groups := rebuilt_groups || jsonb_build_array(group_item);
-      CONTINUE;
-    END IF;
-    rebuilt_actions := '[]'::jsonb;
-    FOR action_index IN 0 .. jsonb_array_length(actions) - 1 LOOP
-      action := actions -> action_index;
-      IF jsonb_typeof(action) = 'object'
-         AND action ->> 'status' = 'delivering'
-         AND jsonb_typeof(action -> 'delivery') = 'object' THEN
-        IF jsonb_typeof(action -> 'deliveryAttempt') IS DISTINCT FROM 'object' THEN
-          action := jsonb_set(
-            action,
-            '{deliveryAttempt}',
-            jsonb_build_object('id', gen_random_uuid()::text),
-            true);
-        END IF;
-        action := jsonb_set(
-          action,
-          '{result}',
-          CASE
-            WHEN jsonb_typeof(action -> 'result') = 'object' THEN action -> 'result'
-            ELSE '{}'::jsonb
-          END || jsonb_build_object('delivery', 'unconfirmed'),
-          true);
-      END IF;
-      IF jsonb_typeof(action) = 'object'
-         AND action ->> 'status' IN ('approved', 'waiting', 'delivering') THEN
-        action := jsonb_set(action, '{status}', '"stopped"'::jsonb);
-      END IF;
-      rebuilt_actions := rebuilt_actions || jsonb_build_array(action);
-    END LOOP;
-    group_item := jsonb_set(group_item, '{actions}', rebuilt_actions);
-    rebuilt_groups := rebuilt_groups || jsonb_build_array(group_item);
-  END LOOP;
-  RETURN jsonb_set(result, '{groups}', rebuilt_groups);
-END
-$$;
---> statement-breakpoint
-REVOKE ALL ON FUNCTION public.merit_stop_assistant_turn(jsonb) FROM PUBLIC;
---> statement-breakpoint
--- The consent function runs as its owner and is the only caller. The runtime role never is.
-GRANT EXECUTE ON FUNCTION public.merit_stop_assistant_turn(jsonb) TO CURRENT_USER;
 --> statement-breakpoint
 -- Withdrawing consent stops every member's running chat in the workspace before the consent row
 -- is deleted, and returns only those ids so Merit can cancel their work. A member's chat is
@@ -1359,7 +1781,8 @@ BEGIN
       SET status = 'stopped',
           revision = revision + 1,
           updated_at = clock_timestamp(),
-          state = public.merit_stop_assistant_turn(state)
+          stopped_by_consent = true, model_attempt_id = NULL,
+          model_attempt_until = NULL, model_attempt_sent = NULL
       WHERE id = conversation_id;
     RETURN NEXT conversation_id;
   END LOOP;
@@ -1460,6 +1883,90 @@ CREATE TRIGGER ai_review_items_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai
 CREATE TRIGGER ai_review_citations_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_citations FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
 CREATE TRIGGER ai_review_questions_immutable BEFORE INSERT OR UPDATE OR DELETE ON ai_review_questions FOR EACH ROW EXECUTE FUNCTION ai_reviews_preserve();
 --> statement-breakpoint
+CREATE TABLE "provider_admissions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"kind" text NOT NULL,
+	"started_at" timestamp with time zone NOT NULL,
+	"finished_at" timestamp with time zone,
+	CONSTRAINT "provider_admissions_kind_check" CHECK ("provider_admissions"."kind" IN ('assistant_step', 'ai_review')),
+	CONSTRAINT "provider_admissions_finished_check" CHECK ("provider_admissions"."finished_at" IS NULL OR "provider_admissions"."finished_at" >= "provider_admissions"."started_at"),
+	CONSTRAINT "provider_admissions_owner_key" UNIQUE("organization_id","id")
+);
+--> statement-breakpoint
+ALTER TABLE "provider_admissions" ADD CONSTRAINT "provider_admissions_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "provider_admissions" ADD CONSTRAINT "provider_admissions_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "provider_admissions_started_idx" ON "provider_admissions" USING btree ("organization_id","started_at");--> statement-breakpoint
+CREATE INDEX "provider_admissions_open_idx" ON "provider_admissions" USING btree ("organization_id") WHERE "provider_admissions"."finished_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "provider_admissions_user_idx" ON "provider_admissions" USING btree ("user_id");
+--> statement-breakpoint
+-- Any current member of the workspace can admit a call, including a reviewer using the assistant.
+ALTER TABLE provider_admissions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY member_read ON provider_admissions FOR SELECT USING (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
+  AND EXISTS (
+    SELECT 1 FROM memberships m
+    WHERE m.organization_id = provider_admissions.organization_id
+      AND m.user_id = (SELECT merit_scope()->>'userId')
+  )
+);
+CREATE POLICY member_write ON provider_admissions FOR ALL USING (
+  (SELECT merit_scope()->>'kind') = 'workspace'
+  AND organization_id IN (SELECT merit_workspace_ids())
+  AND EXISTS (
+    SELECT 1 FROM memberships m
+    WHERE m.organization_id = provider_admissions.organization_id
+      AND m.user_id = (SELECT merit_scope()->>'userId')
+  )
+);
+--> statement-breakpoint
+-- Row security hides another workspace's conversations, so one person could otherwise start a
+-- running turn in each workspace. The count sees every workspace.
+CREATE FUNCTION merit_user_running_assistant_conversations(user_id text)
+RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT count(*)::integer FROM public.assistant_conversations c
+  WHERE c.user_id = merit_user_running_assistant_conversations.user_id
+    AND c.status = 'running'
+$$;
+REVOKE ALL ON FUNCTION merit_user_running_assistant_conversations(text) FROM PUBLIC;
+--> statement-breakpoint
+-- The runtime role may insert a call and finish it, not delete the log. Pruning a day-old row
+-- is the one delete, and it runs as the table owner.
+CREATE FUNCTION merit_prune_provider_admissions(organization_id text)
+RETURNS void
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $$
+  DELETE FROM public.provider_admissions
+  WHERE organization_id = merit_prune_provider_admissions.organization_id
+    AND started_at < statement_timestamp() - interval '24 hours'
+$$;
+REVOKE ALL ON FUNCTION merit_prune_provider_admissions(text) FROM PUBLIC;
+--> statement-breakpoint
+CREATE TABLE "ai_review_run_leases" (
+	"organization_id" text NOT NULL,
+	"run_id" uuid NOT NULL,
+	"case_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"claimed_at" timestamp with time zone NOT NULL,
+	"admission_id" uuid NOT NULL,
+	CONSTRAINT "ai_review_run_leases_organization_id_run_id_pk" PRIMARY KEY("organization_id","run_id")
+);
+--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_user_id_app_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_admission_id_provider_admissions_organization_id_id_fk" FOREIGN KEY ("organization_id","admission_id") REFERENCES "public"."provider_admissions"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_review_run_leases" ADD CONSTRAINT "ai_review_run_leases_organization_id_case_id_application_cases_organization_id_id_fk" FOREIGN KEY ("organization_id","case_id") REFERENCES "public"."application_cases"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_case_idx" ON "ai_review_run_leases" USING btree ("organization_id","case_id");--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_user_idx" ON "ai_review_run_leases" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "ai_review_run_leases_admission_idx" ON "ai_review_run_leases" USING btree ("organization_id","admission_id");
+--> statement-breakpoint
+-- AI reviews and a run's lease belong to program-manager work in one workspace (the work_on_grants
+-- policy). Neither discovery nor an assignment scope reaches them, and a reviewer member's
+-- connection can never read one.
+
 ALTER TABLE ai_review_runs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY manager_run ON ai_review_runs USING (
   (SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids())
@@ -1537,7 +2044,7 @@ DECLARE
   predicate text;
 BEGIN
   FOREACH relation IN ARRAY ARRAY['ai_reviews', 'ai_review_sections', 'ai_review_items',
-    'ai_review_citations', 'ai_review_questions']
+    'ai_review_citations', 'ai_review_questions', 'ai_review_run_leases']
   LOOP
     predicate := format('(SELECT merit_scope()->>''kind'') = ''workspace''
       AND organization_id IN (SELECT merit_workspace_ids())
@@ -1571,7 +2078,7 @@ CREATE TABLE "ai_provider_attempts" (
 	"returned_model" text,
 	CONSTRAINT "ai_provider_attempts_feature_check" CHECK ("ai_provider_attempts"."feature" IN ('assistant', 'ai_review')),
 	CONSTRAINT "ai_provider_attempts_provider_check" CHECK ("ai_provider_attempts"."provider" IN ('openai')),
-	CONSTRAINT "ai_provider_attempts_outcome_check" CHECK ("ai_provider_attempts"."outcome" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'not_sent')),
+	CONSTRAINT "ai_provider_attempts_outcome_check" CHECK ("ai_provider_attempts"."outcome" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'amount_exceeds_request', 'not_sent')),
 	CONSTRAINT "ai_provider_attempts_origin_check" CHECK (("ai_provider_attempts"."feature" = 'assistant' AND "ai_provider_attempts"."conversation_id" IS NOT NULL AND "ai_provider_attempts"."turn_number" IS NOT NULL AND "ai_provider_attempts"."turn_number" > 0 AND "ai_provider_attempts"."run_id" IS NULL)
         OR ("ai_provider_attempts"."feature" = 'ai_review' AND "ai_provider_attempts"."run_id" IS NOT NULL AND "ai_provider_attempts"."conversation_id" IS NULL AND "ai_provider_attempts"."turn_number" IS NULL)),
 	CONSTRAINT "ai_provider_attempts_settlement_check" CHECK (("ai_provider_attempts"."outcome" IS NULL AND "ai_provider_attempts"."completed_at" IS NULL AND "ai_provider_attempts"."elapsed_ms" IS NULL
@@ -1624,3 +2131,40 @@ CREATE FUNCTION public.merit_settle_ai_provider_attempt(
   WHERE organization_id = org AND attempt_id = receipt AND outcome IS NULL;
 $$;
 REVOKE ALL ON FUNCTION public.merit_settle_ai_provider_attempt(text,uuid,text,integer,integer,text,integer,integer,integer,integer,text) FROM PUBLIC;
+
+--> statement-breakpoint
+-- The submission holds the case lock. Read the next case-wide position and previous
+-- judgment for this request's contact without exposing the content of other reviews.
+CREATE FUNCTION merit_reviewer_assessment_placement(target_assignment uuid)
+RETURNS TABLE(previous_id uuid, next_position integer)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT (SELECT p.id FROM public.assessments p
+          WHERE p.case_id = a.case_id AND p.contact_id = r.contact_id
+          ORDER BY p.position DESC LIMIT 1),
+         (SELECT coalesce(max(p.position) + 1, 0) FROM public.assessments p WHERE p.case_id = a.case_id)
+  FROM public.review_assignments a
+  JOIN public.review_requests r ON r.case_id = a.case_id AND r.id = a.request_id
+  WHERE a.id = target_assignment AND a.status = 'accepted'
+    AND a.id IN (SELECT public.merit_reviewer_assignment_ids())
+$$;
+REVOKE ALL ON FUNCTION merit_reviewer_assessment_placement(uuid) FROM PUBLIC;
+--> statement-breakpoint
+-- Under the organization-wide advisory lock, the caller needs only whether
+-- a submission may queue one email. Other reviewers' messages stay private.
+CREATE FUNCTION merit_reviewer_submission_limited(target_assignment uuid)
+RETURNS boolean
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce((
+    SELECT (
+      SELECT count(*) FILTER (WHERE m.assignment_id = a.id AND m.created_at > statement_timestamp() - interval '1 minute') > 0
+          OR count(*) FILTER (WHERE m.created_at > statement_timestamp() - interval '1 hour') >= 100
+          OR count(*) >= 500
+      FROM public.reviewer_messages m
+      JOIN public.review_assignments other ON other.id = m.assignment_id
+      WHERE other.organization_id = a.organization_id AND m.kind = 'submission'
+        AND m.created_at > statement_timestamp() - interval '24 hours'
+    ) FROM public.review_assignments a
+    WHERE a.id = target_assignment AND a.id IN (SELECT public.merit_reviewer_assignment_ids())
+  ), true)
+$$;
+REVOKE ALL ON FUNCTION merit_reviewer_submission_limited(uuid) FROM PUBLIC;

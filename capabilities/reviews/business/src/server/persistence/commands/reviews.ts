@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import type { LockedApplicationCase } from "@merit/applications/locks";
@@ -47,6 +47,16 @@ const closureValues = (closedBy: ReviewClosure) => ({
   cause: closedBy?.cause ?? null,
 });
 
+export const readCaseReviews = async (tx: Transaction, caseId: string) =>
+  reviewStateSchema.parse((await readReviewsByCasesMap(tx, [caseId])).get(caseId));
+
+export const reviewerAssessmentPlacement = async (tx: Transaction, assignmentId: string) => {
+  const result = await tx.execute<{ previous_id: string | null; next_position: number }>(sql`
+    SELECT previous_id, next_position FROM merit_reviewer_assessment_placement(${assignmentId})
+  `);
+  return result.rows[0];
+};
+
 export const readReviewState = async (
   db: Transaction,
   organizationId: string,
@@ -75,11 +85,10 @@ export const readReviewState = async (
     return undefined;
   }
 
-  const reviewsMap = await readReviewsByCasesMap(db, [row.publicId]);
   return {
     ...row,
     applicationVersion: materialVersionSchema.parse(row.applicationVersion),
-    reviews: reviewStateSchema.parse(reviewsMap.get(row.publicId)),
+    reviews: await readCaseReviews(db, row.publicId),
   };
 };
 
@@ -109,6 +118,7 @@ type ReviewOwner = {
   organizationId: string;
   roundId: string;
   reviews: ReviewState | null;
+  placement?: { assessmentId: string; position: number };
 };
 
 const recordReviewRequests = async (
@@ -230,7 +240,8 @@ const recordAssessments = async (
         requestId: assessment.requestId,
         previousId: assessment.previousId,
         authorUserId: assessment.authorUserId ?? null,
-        position,
+        position:
+          owner.placement?.assessmentId === assessment.id ? owner.placement.position : position,
       });
     }
     const recordedVersions = previous?.versions.length ?? 0;
@@ -245,7 +256,13 @@ export const recordReviewChange = (
   { tx, caseId, organizationId, roundId }: LockedApplicationCase,
   previous: ReviewState,
   state: ReviewState,
-) => writeReviewState(tx, { publicId: caseId, organizationId, roundId, reviews: previous }, state);
+  placement?: ReviewOwner["placement"],
+) =>
+  writeReviewState(
+    tx,
+    { publicId: caseId, organizationId, roundId, reviews: previous, placement },
+    state,
+  );
 
 /** Demo seeding writes the initial reviews alongside the newly inserted case. */
 export const insertDemoReviews = (

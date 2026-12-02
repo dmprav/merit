@@ -49,6 +49,33 @@ it("validates the repository mechanism map against files, anchors, and active de
   expect(validateMechanismMap(MECHANISMS, REPO_ROOT)).toEqual([]);
 });
 
+it.each([
+  ["capabilities/assistant/business/src/domain/state.ts", "assistant-conversations", "extends"],
+  ["app/src/worker/assistant-activities.ts", "assistant-conversations", "composes"],
+  ["capabilities/reviews/business/src/domain/ai-review.ts", "ai-review", "extends"],
+  ["capabilities/organizations/business/src/server/ai-consent.ts", "ai-provider-access", "extends"],
+  ["app/src/server/openai-request.server.ts", "ai-provider-access", "extends"],
+  ["app/src/server/ai-reviewer.server.ts", "ai-provider-access", "composes"],
+])("identifies the AI guarantee affected by %s", (path, id, impact) => {
+  const { matched } = classifyChangedPaths({ paths: [path] });
+  expect(matched.find((entry) => entry.mechanism.id === id)?.impact).toBe(impact);
+});
+
+it("routes a provider admission change to the decisions for both callers and their shared budget", () => {
+  const { matched } = classifyChangedPaths({
+    paths: ["capabilities/organizations/business/src/server/persistence/provider-admission.ts"],
+  });
+  expect(
+    matched.find(({ mechanism }) => mechanism.id === "ai-provider-access")?.mechanism.decisions,
+  ).toEqual(
+    expect.arrayContaining([
+      "docs/decisions/0015-merit-ai-assistant.md",
+      "docs/decisions/0018-ai-review.md",
+      "docs/decisions/0019-provider-admission.md",
+    ]),
+  );
+});
+
 it("passes the CLI --check command on the repository", () => {
   const result = spawnSync("vpx", ["tooling/verification/architecture/mechanisms.ts", "--check"], {
     cwd: REPO_ROOT,

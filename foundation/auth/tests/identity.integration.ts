@@ -5,6 +5,7 @@ import { appUsers, guestSessions } from "@merit/auth/schema";
 import {
   createGuestSession,
   ensureInactiveUser,
+  expireGuestSession,
   removeExpiredGuestBatch,
   renewGuestSession,
   resolveAccountUser,
@@ -73,6 +74,24 @@ it("denies expired and disabled guest sessions before cleanup and never renews t
   }
 
   expect((await renewGuestSession(db, current.token))?.userId).toBe(current.userId);
+});
+
+it("expires one guest bearer without removing the guest or other sessions", async ({ db }) => {
+  const retiring = await createGuestSession(db, "Retiring guest");
+  const other = await createGuestSession(db, "Other guest");
+
+  expect(await expireGuestSession(db, "untrusted")).toBe(false);
+  expect(await expireGuestSession(db, retiring.token)).toBe(true);
+  expect(await expireGuestSession(db, retiring.token)).toBe(false);
+  expect(await resolveGuestSession(db, retiring.token)).toBeNull();
+  expect(await renewGuestSession(db, retiring.token)).toBeNull();
+  expect(await resolveGuestSession(db, other.token)).toEqual({
+    userId: other.userId,
+    expiresAt: other.expiresAt,
+  });
+
+  const [user] = await db.select().from(appUsers).where(eq(appUsers.id, retiring.userId));
+  expect(user).toMatchObject({ name: "Retiring guest", active: true, clerkUserId: null });
 });
 
 it("creates a repeatable inactive attribution identity without modifying existing accounts", async ({

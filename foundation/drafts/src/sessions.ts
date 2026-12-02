@@ -39,8 +39,12 @@ export class DraftSessions {
   }
 
   async invalidate(scope?: string) {
+    await this.invalidateWhere((candidate) => scope === undefined || candidate === scope);
+  }
+
+  async invalidateWhere(match: (scope: string | undefined) => boolean) {
     const current = [...this.sessions]
-      .filter(([, identity]) => scope === undefined || identity.scope === scope)
+      .filter(([, identity]) => match(identity.scope))
       .map(([session]) => session);
     for (const session of current) {
       session.invalidate();

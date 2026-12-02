@@ -1,0 +1,160 @@
+import { sql } from "drizzle-orm";
+import { expect } from "vite-plus/test";
+
+import { withDatabase } from "@merit/db";
+
+import { memberships } from "../src/server/persistence/membership-schema";
+import {
+  admitProviderCall,
+  countRunningAssistantConversations,
+  finishProviderCall,
+  providerAdmissionLimits,
+  providerAdmissionRefusal,
+} from "../src/server/persistence/provider-admission";
+import { writeWorkspace } from "../src/server/persistence/tenant";
+import { actor, workspaceTest } from "./workspace-test";
+
+const it = workspaceTest.extend("runtimeUrl", { scope: "file" }, async ({ database }) =>
+  database.createRuntimeConnection(),
+);
+
+const admit = (
+  runtimeUrl: string,
+  userId: string,
+  slug: string,
+  kind: "assistant_step" | "ai_review" = "assistant_step",
+) =>
+  withDatabase(runtimeUrl, (db) =>
+    writeWorkspace(db, userId, slug, (tx) =>
+      admitProviderCall(tx, { organizationId: slug === "birch" ? "birch" : "alder", userId, kind }),
+    ),
+  );
+
+const fill = async (
+  database: { client: { query: (text: string, values?: unknown[]) => Promise<unknown> } },
+  count: number,
+  started: string,
+  finished: boolean,
+) => {
+  await database.client.query(
+    `insert into provider_admissions (organization_id, user_id, kind, started_at, finished_at)
+     select 'alder', 'dana', 'ai_review', statement_timestamp() - $2::interval,
+       case when $3 then statement_timestamp() - $2::interval else null end
+     from generate_series(1, $1)`,
+    [count, started, finished],
+  );
+};
+
+it("admits one call and finishes it once", async ({ runtimeUrl }) => {
+  const admitted = await admit(runtimeUrl, actor.userId, "alder");
+  expect(admitted.ok).toBe(true);
+  if (!admitted.ok) {
+    return;
+  }
+
+  await withDatabase(runtimeUrl, (db) =>
+    writeWorkspace(db, actor.userId, "alder", async (tx) => {
+      await finishProviderCall(tx, admitted.id);
+      await finishProviderCall(tx, admitted.id);
+    }),
+  );
+
+  const finished = await withDatabase(runtimeUrl, (db) =>
+    writeWorkspace(db, actor.userId, "alder", (tx) =>
+      tx.execute<{ open: number }>(
+        sql`select count(*)::int as open from provider_admissions where id = ${admitted.id} and finished_at is null`,
+      ),
+    ),
+  );
+  expect(finished.rows[0]?.open).toBe(0);
+});
+
+it("refuses a third call in flight and releases the slot when the call finishes or ages out", async ({
+  database,
+  runtimeUrl,
+}) => {
+  await fill(database, providerAdmissionLimits.inFlight, "0 seconds", false);
+  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({
+    ok: false,
+    reason: "in_flight",
+  });
+
+  await database.client.query(
+    "update provider_admissions set finished_at = started_at where organization_id = 'alder'",
+  );
+  const admitted = await admit(runtimeUrl, actor.userId, "alder");
+  expect(admitted.ok).toBe(true);
+
+  await database.client.query("delete from provider_admissions where organization_id = 'alder'");
+  await fill(database, providerAdmissionLimits.inFlight, "151 seconds", false);
+  expect(
+    await withDatabase(runtimeUrl, (db) =>
+      writeWorkspace(db, actor.userId, "alder", (tx) => providerAdmissionRefusal(tx, "alder")),
+    ),
+  ).toBeNull();
+});
+
+it("refuses the next call once the hourly cap is reached", async ({ database, runtimeUrl }) => {
+  await fill(database, providerAdmissionLimits.hourly, "0 seconds", true);
+  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({ ok: false, reason: "hourly" });
+});
+
+it("refuses the next call once the daily cap is reached", async ({ database, runtimeUrl }) => {
+  await fill(database, providerAdmissionLimits.daily, "2 hours", true);
+  expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({ ok: false, reason: "daily" });
+});
+
+it("drops admissions older than a day before counting the budget", async ({
+  database,
+  runtimeUrl,
+}) => {
+  await fill(database, providerAdmissionLimits.hourly, "25 hours", true);
+  const admitted = await admit(runtimeUrl, actor.userId, "alder");
+  expect(admitted.ok).toBe(true);
+  const remaining = await database.client.query<{ count: string }>(
+    "select count(*) from provider_admissions where organization_id = 'alder' and started_at < statement_timestamp() - interval '24 hours'",
+  );
+  expect(remaining.rows[0]?.count).toBe("0");
+});
+
+it("lets a reviewer admit a step", async ({ db, database, runtimeUrl }) => {
+  await database.client.query(
+    "insert into app_users (id, name, clerk_user_id) values ('rita', 'Rita Reviewer', 'seed_rita') on conflict (id) do nothing",
+  );
+  await db.insert(memberships).values({
+    organizationId: "alder",
+    userId: "rita",
+    role: "reviewer",
+    email: "rita@example.test",
+  });
+  expect(await admit(runtimeUrl, "rita", "alder", "assistant_step")).toMatchObject({ ok: true });
+});
+
+it("counts a person's running assistant conversations in every workspace", async ({
+  db,
+  database,
+  runtimeUrl,
+}) => {
+  await db.insert(memberships).values({
+    organizationId: "birch",
+    userId: actor.userId,
+    role: "reviewer",
+    email: "dana@example.test",
+  });
+  await database.client.query(
+    "insert into assistant_consents (organization_id, granted_by) values ('alder', 'dana'), ('birch', 'dana')",
+  );
+  await database.client.query(
+    `INSERT INTO assistant_conversations (organization_id, user_id, membership_id, status, state)
+     SELECT organization_id, user_id, id, CASE organization_id WHEN 'birch' THEN 'running' ELSE 'awaiting_approval' END, '{}'
+     FROM memberships WHERE user_id = $1`,
+    [actor.userId],
+  );
+
+  const counted = await withDatabase(runtimeUrl, (db) =>
+    writeWorkspace(db, actor.userId, "alder", (tx) =>
+      countRunningAssistantConversations(tx, actor.userId),
+    ),
+  );
+  expect(counted).toBe(1);
+});

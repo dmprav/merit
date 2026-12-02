@@ -1,0 +1,22 @@
+# Assistant conversations
+
+Assistant owns a person's private conversation in one workspace. Its turn
+operations bind evidence to the versions the model saw, decide which record
+reads and writes need a preview, and execute only actions the person approved.
+The host supplies an actor-bound tool catalog and model. The same operations
+serve the web request and the worker that advances a turn.
+
+A tool receipt records every permission used to produce its contents, including
+uncited results. Membership or assignment loss invalidates affected conversations
+in the transaction that removes access. Reinstatement leaves them unavailable.
+Conversation reads and approved writes also check the owner's current authority.
+
+An approved grant change and its receipt commit in one transaction. Notifications
+run after commit. Stopping a turn ends pending work while preserving an accepted
+review or committed delivery that still needs a receipt. The worker discovers
+eligible conversations by address and reopens them under the owner's permissions.
+Organizations owns consent and provider admission for both Assistant and Reviews.
+
+The [backend guide](../../../docs/guides/merit-ai.md) describes the HTTP interface,
+provider calls and worker recovery. The [assistant decision](../../../docs/decisions/0015-merit-ai-assistant.md)
+records the approval and access rules.
