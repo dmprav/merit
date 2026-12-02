@@ -34,41 +34,66 @@ const it = reviewerTest.extend("restricted", async ({ runtimeUrl, reviewerScenar
   }),
 );
 
-it("pages only visible assignments by ID for reviewers and application managers", async ({
+it("pages past another reviewer's assignment without losing the next visible assignment", async ({
+  db,
   database,
   applications,
   reviewerScenario: s,
   restricted,
 }) => {
+  // A program manager can see colleagues’ assignments in the workspace, but My work is personal.
+  const other = { userId: "other" };
   await database.client.query(
-    "UPDATE reviewer_messages SET created_at = now() - interval '2 minutes' WHERE id = $1",
-    [s.invitation.commandId],
+    "INSERT INTO memberships (organization_id, user_id, email, role) VALUES ('alder', 'other', 'other@example.test', 'program_manager')",
   );
-  const address = await applications.createApplication("Second review");
-  const invitation = await s.service.invite(actor, {
-    ...s.invitation,
-    ...address,
-    requestId: await s.requestReview(address),
-    commandId: randomUUID(),
-  });
-  assert(invitation.status === "ok");
-  const [first, last] = [s.assignmentId, invitation.value.id].sort();
-  const page = await restricted.listPage(sam, { limit: 1 });
+  const contact = await changeWorkspaceContact(
+    db,
+    actor,
+    {
+      workspaceSlug: "alder",
+      action: "create",
+      contactId: randomUUID(),
+      details: { name: "Other Reviewer", email: "other@example.test", affiliation: "" },
+    },
+    noContactGrantWork,
+  );
+  assert(contact.status === "ok");
+  const first = "00000000-0000-4000-8000-000000000001";
+  const hidden = "00000000-0000-4000-8000-000000000002";
+  const last = "00000000-0000-4000-8000-000000000003";
+  for (const [commandId, contactId] of [
+    [first, contact.contact.id],
+    [hidden, s.contactId],
+    [last, contact.contact.id],
+  ] as const) {
+    // Let each recipient receive another invitation outside the delivery cooldown.
+    await database.client.query(
+      "UPDATE reviewer_messages SET created_at = now() - interval '2 minutes' WHERE kind = 'invitation'",
+    );
+    const address = await applications.createApplication(`Review ${commandId}`);
+    const requestId = await s.requestReview(address, contactId);
+    expect(
+      await s.service.invite(actor, { ...address, requestId, commandId, dueDate: null }),
+    ).toMatchObject({
+      status: "ok",
+      value: { id: commandId },
+    });
+  }
+
+  const input = { workspaceSlug: "alder", limit: 1 };
+  const page = await restricted.listPage(other, input);
   assert(page.status === "ok" && page.value.nextCursor);
   expect(page.value).toMatchObject({ assignments: [{ id: first }], nextCursor: first });
   expect(
-    await restricted.listPage(sam, {
-      workspaceSlug: "alder",
-      limit: 1,
-      after: page.value.nextCursor,
-    }),
+    await restricted.listPage(other, { ...input, after: page.value.nextCursor }),
   ).toMatchObject({
     status: "ok",
     value: { assignments: [{ id: last }], nextCursor: null },
   });
-  expect(await restricted.listPage({ userId: "other" }, { limit: 1 })).toEqual({
+  const unscoped = await restricted.listPage(other, { limit: 2 });
+  expect(unscoped).toMatchObject({
     status: "ok",
-    value: { assignments: [], nextCursor: null },
+    value: { assignments: [{ id: first }, { id: last }], nextCursor: null },
   });
   expect(await restricted.forApplicationPage(actor, { ...s.address, limit: 1 })).toMatchObject({
     status: "ok",
