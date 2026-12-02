@@ -3,7 +3,7 @@ import { reportError } from "@merit/telemetry/errors";
 
 import type { AssistantDecision, AssistantModel } from "../../api/model";
 import { observationTool } from "../../domain/observation";
-import type { ConversationState } from "../../domain/state";
+import { messagePosition, type ConversationState } from "../../domain/state";
 import { change, type Access, type AdmissionScope, type LockedUpdate, type Stored } from "./access";
 import { deliverNext, settleStopped, unsettledDelivery } from "./delivery";
 import {
@@ -26,10 +26,11 @@ import { watchModelRequest } from "./model-request";
 const settleAttempt = async (
   access: Access,
   attempt: string,
-  update: Parameters<Access["locked"]>[1],
+  intent: "conversation" | "workspace",
+  update: LockedUpdate,
 ) => {
   let matched = false;
-  const result = await access.locked("latest", (state, tools, prepare, current) => {
+  const result = await access.locked("latest", intent, (state, tools, prepare, current) => {
     if (current.status !== "running" || state.modelAttempt?.id !== attempt) {
       return null;
     }
@@ -39,13 +40,17 @@ const settleAttempt = async (
   return Boolean(result && matched);
 };
 
+const lockForCalls = (calls: { name: string }[]) =>
+  calls.every((call) => call.name === observationTool.name) ? "conversation" : "workspace";
+
 const settleDecision = async (
   access: Access,
   id: string,
   decision: Awaited<ReturnType<AssistantModel>>,
 ) => {
   let rejectedCitation = false;
-  const settled = await settleAttempt(access, id, async (current, catalog) => {
+  const intent = decision.kind === "calls" ? lockForCalls(decision.calls) : "conversation";
+  const settled = await settleAttempt(access, id, intent, async (current, catalog) => {
     const updated = await applyDecision(current, catalog, decision);
     rejectedCitation = decision.kind !== "calls" && updated.status === "running";
     return updated;
@@ -122,18 +127,26 @@ const holdModelSlot = async (
   held.admissionId = admitted.id;
   held.attempt = await prepare(id);
   state.steps++;
-  state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
+  state.modelAttempt = {
+    id,
+    until: Date.now() + 120_000,
+    sent: messagePosition(state.messages.length, state.historyWindow),
+  };
   return change(state, "running");
 };
 
 const releaseAdmission = (access: Access, admissionId: string | undefined) =>
   admissionId
-    ? access.locked("latest", async (_state, _catalog, _prepare, _current, scope) => {
-        if (scope) {
-          await access.admission.finish(scope.tx, admissionId);
-        }
-        return null;
-      })
+    ? access.locked(
+        "latest",
+        "conversation",
+        async (_state, _catalog, _prepare, _current, scope) => {
+          if (scope) {
+            await access.admission.finish(scope.tx, admissionId);
+          }
+          return null;
+        },
+      )
     : undefined;
 
 const runModel = async (
@@ -146,8 +159,11 @@ const runModel = async (
   const held: { admissionId?: string; attempt?: ProviderAttempt } = {};
   let request: ReturnType<typeof watchModelRequest> | undefined;
   let reply: ReturnType<typeof accountForReply> | undefined;
-  const claimed = await access.locked(row, (state, _catalog, prepare, _current, scope) =>
-    holdModelSlot(access, id, held, state, prepare, scope),
+  const claimed = await access.locked(
+    row,
+    "conversation",
+    (state, _catalog, prepare, _current, scope) =>
+      holdModelSlot(access, id, held, state, prepare, scope),
   );
   if (claimed?.status !== "running") {
     // A refused budget writes the failure. Waiting for an in-flight slot writes nothing.
@@ -155,7 +171,7 @@ const runModel = async (
   }
   try {
     // Recheck the live claim and consent under the lock after committing the accounting row.
-    await settleAttempt(access, id, async (state, catalog) => {
+    await settleAttempt(access, id, "conversation", async (state, catalog) => {
       const tools = state.partialFailure ? [] : await catalog.list();
       cancellation?.throwIfAborted();
       request = watchModelRequest(() => access.hasCurrentModelAttempt(id), cancellation);
@@ -169,11 +185,12 @@ const runModel = async (
             : undefined),
         signal,
         held.attempt,
+        state.historyWindow,
       );
       reply = accountForReply(response, held.attempt, authority, cancellation);
       void reply.catch(() => undefined);
       if (state.modelAttempt) {
-        state.modelAttempt.sent = state.messages.length;
+        state.modelAttempt.sent = messagePosition(state.messages.length, state.historyWindow);
       }
       return change(state, "running");
     });
@@ -183,14 +200,14 @@ const runModel = async (
     try {
       const decision = await reply;
       if (!decision) {
-        return await settleAttempt(access, id, (current) => {
+        return await settleAttempt(access, id, "conversation", (current) => {
           delete current.modelAttempt;
           return change(current, "running");
         });
       }
       return await settleDecision(access, id, decision);
     } catch {
-      await settleAttempt(access, id, failModelAttempt);
+      await settleAttempt(access, id, "conversation", failModelAttempt);
       return false;
     }
   } finally {
@@ -199,7 +216,7 @@ const runModel = async (
       await reply.catch(() => undefined);
     } else {
       await held.attempt?.finish("not_sent");
-      await settleAttempt(access, id, (current) => {
+      await settleAttempt(access, id, "conversation", (current) => {
         delete current.modelAttempt;
         current.steps--;
         return change(current, "running");
@@ -223,7 +240,7 @@ const step = async (
   const next = nextAction(state);
   if (!next) {
     if (state.deferred.length) {
-      return Boolean(await access.locked(row, prepareDeferred));
+      return Boolean(await access.locked(row, lockForCalls(state.deferred), prepareDeferred));
     }
     return runModel(access, row, model, cancellation);
   }
@@ -236,7 +253,7 @@ const step = async (
       return false;
     }
     return Boolean(
-      await access.locked(row, (current, tools) => {
+      await access.locked(row, "workspace", (current, tools) => {
         const found = nextAction(current);
         if (!found) {
           return change(current, row.status);
@@ -246,10 +263,10 @@ const step = async (
     );
   }
   try {
-    return Boolean(await access.locked(row, executeNext));
+    return Boolean(await access.locked(row, "workspace", executeNext));
   } catch {
     // The command and outcome shared a transaction. A committed delivery has its own ticket.
-    return Boolean(await access.locked(row, failNext));
+    return Boolean(await access.locked(row, "conversation", failNext));
   }
 };
 

@@ -49,6 +49,9 @@ export const setSpanAttributes = (span: Span, attributes: TelemetryAttributes): 
   span.setAttributes(compactAttributes(attributes));
 };
 
+/** Start a detached child span for a resource whose lifetime extends beyond the current call. */
+export const startSpan = (name: string) => trace.getTracer(TRACER_NAME).startSpan(name);
+
 export const withSpan = <T>(
   name: string,
   operation: (span: Span) => Promise<T> | T,

@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 import { providerAdmissionLimits } from "@merit/organizations/domain";
+import { setSpanAttributes, startSpan } from "@merit/telemetry";
 
 import { assistantJson } from "./http.server";
 
@@ -11,6 +12,37 @@ type WatchEvent = { name: "conversation" | "reconnect" | "unavailable"; data: un
 type WatchRead<Snapshot> = {
   open: () => Promise<Snapshot | null>;
   poll: () => Promise<Head | null>;
+};
+
+let activeWatches = 0;
+
+/** Record one lifetime, including readers that disconnect while the stream is backpressured. */
+const observeWatch = (signal: AbortSignal) => {
+  const span = startSpan("assistant.watch");
+  const activeAtOpen = ++activeWatches;
+  let unchangedPolls = 0;
+  let closed = false;
+
+  const close = () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    signal.removeEventListener("abort", close);
+    setSpanAttributes(span, {
+      "merit.watch.active_at_open": activeAtOpen,
+      "merit.watch.active_at_close": --activeWatches,
+      "merit.watch.unchanged_polls": unchangedPolls,
+    });
+    span.end();
+  };
+
+  if (signal.aborted) {
+    close();
+  } else {
+    signal.addEventListener("abort", close, { once: true });
+  }
+  return { close, unchanged: () => unchangedPolls++ };
 };
 
 /** Wait out one quiet interval. A lifetime, a missing head, or a finished head ends the stream. */
@@ -56,7 +88,7 @@ const followHead = async <Snapshot extends Head>(
     return { stop: true, events: [{ name: advance, data: {} }] };
   }
   if (advance !== "reload") {
-    return { stop: advance === "stop", events: [] as WatchEvent[] };
+    return { stop: advance === "stop", unchanged: true, events: [] as WatchEvent[] };
   }
   const opened = await read.open();
   return opened
@@ -107,6 +139,7 @@ export const watchAssistant = async <Snapshot extends Head>(
   const signal = AbortSignal.any([reader.signal, requestSignal]);
   const encoder = new TextEncoder();
   const started = Date.now();
+  const watch = observeWatch(signal);
 
   const event = (name: string, data: unknown) =>
     encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -129,6 +162,9 @@ export const watchAssistant = async <Snapshot extends Head>(
           return;
         }
         const next = await followHead(read, signal, started, revision);
+        if (next.unchanged) {
+          watch.unchanged();
+        }
         yield* written(next.events);
         if (next.stop) {
           return;
@@ -144,6 +180,8 @@ export const watchAssistant = async <Snapshot extends Head>(
       if (!signal.aborted) {
         yield event("unavailable", {});
       }
+    } finally {
+      watch.close();
     }
   };
 

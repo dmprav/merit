@@ -1,6 +1,6 @@
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 
-import type { Message } from "../domain/state";
+import type { Message, HistoryWindow } from "../domain/state";
 import type { AssistantCatalog } from "../domain/tools";
 
 type ModelTool = Awaited<ReturnType<AssistantCatalog["list"]>>[number];
@@ -18,4 +18,5 @@ export type AssistantModel = (
   guidance?: string,
   signal?: AbortSignal,
   attempt?: ProviderAttempt,
+  historyWindow?: HistoryWindow,
 ) => Promise<AssistantDecision>;

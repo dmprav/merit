@@ -1,6 +1,7 @@
 import { expect, vi } from "vite-plus/test";
 
 import { conversationState, initialState } from "@merit/assistant/domain";
+import type { AssistantModel } from "@merit/assistant/model";
 import { createAssistantTurns } from "@merit/assistant/server";
 import { createAssistantStore } from "@merit/assistant/server/store";
 import { withDatabase } from "@merit/db";
@@ -103,7 +104,7 @@ it("returns 429 when the workspace budget is spent and does not mark the convers
   expect(admitted.rows[0]?.count).toBe(String(providerAdmissionLimits.hourly));
 });
 
-const turnsFor = (runtimeUrl: string, model: () => Promise<{ kind: "answer"; text: string }>) => {
+const turnsFor = (runtimeUrl: string, model: AssistantModel) => {
   const store = createAssistantStore((operation) => withDatabase(runtimeUrl, operation));
   const turns = createAssistantTurns({
     store,
@@ -122,6 +123,62 @@ const turnsFor = (runtimeUrl: string, model: () => Promise<{ kind: "answer"; tex
   });
   return { store, turns };
 };
+
+it("starts and completes a conversation while a grant command holds the workspace shared lock", async ({
+  database,
+  runtime,
+}) => {
+  await reset(database);
+  const connection = new URL(runtime);
+  connection.searchParams.set("options", "-c lock_timeout=500ms");
+  const model = vi
+    .fn<AssistantModel>()
+    .mockResolvedValueOnce({
+      kind: "calls",
+      calls: [
+        {
+          name: "read_observation",
+          input: {
+            observation: 0,
+            cursor: 0,
+            section: "result",
+          },
+        },
+      ],
+    })
+    .mockResolvedValue({ kind: "answer", text: "Done." });
+  const { store, turns } = turnsFor(connection.toString(), model);
+  await store.setConsent(owner, workspace, true);
+  const state = initialState();
+  const result = { status: "ok", title: "Recorded before this turn" };
+  state.messages.push({ role: "tool", name: "inspect", input: {}, result, citations: [] });
+  const chat = await store.create(owner, workspace, { state, status: "idle" });
+  const address = [owner, workspace, chat.id] as const;
+
+  await database.client.query("begin");
+  try {
+    await database.client.query("select id from organizations where id = $1 for share", [
+      workspace,
+    ]);
+    const started = await hostFor(connection.toString()).command(
+      owner,
+      workspace,
+      { action: "start", id: chat.id, message: "Hello" },
+      new AbortController().signal,
+    );
+    expect(started.status).toBe(202);
+    expect(await turns.advance(...address)).toBe("progressed");
+    expect(await turns.advance(...address)).toBe("progressed");
+    const receipt = model.mock.calls[1]?.[0].find(
+      (message) => message.role === "tool" && message.name === "read_observation",
+    );
+    expect(receipt).toMatchObject({ role: "tool", result: { status: "ok" } });
+    expect(receipt?.role === "tool" && receipt.result.text).toContain(result.title);
+    expect(await turns.open(...address)).toMatchObject({ status: "completed" });
+  } finally {
+    await database.client.query("rollback");
+  }
+});
 
 it("returns 429 when in-flight calls and the hourly cap are both full", async ({
   database,

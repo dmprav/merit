@@ -105,6 +105,16 @@ emits `assistant.verifyAnswer` with `unverifiable_citation`. The original
 provider receipt keeps its outcome and usage. Either feature can settle a
 provider receipt even when the workspace has withdrawn consent to save the reply.
 
+On sampled application traces, each `assistant.watch` span covers one stream from
+open to close. `merit.watch.active_at_open` includes the new reader and
+`merit.watch.active_at_close` counts the readers still attached to that web
+process. Compare `merit.watch.unchanged_polls` and stream duration with
+[database checkout waits](deployment.md#first-time-provisioning) to assess polling cost.
+The worker's `ai_review.claim` span records milliseconds from enqueue to claim
+as `merit.review.queue_age_ms`. Group `merit.review.admission` by `in_flight`,
+`hourly`, and `daily` to distinguish temporary slot pressure from spent budgets.
+`claimed`, `in_progress`, and `lease_conflict` describe lease outcomes.
+
 ## Run AI reviews
 
 The same server settings, `OPENAI_API_KEY` and `MERIT_AI_MODEL`, and the same
@@ -172,18 +182,26 @@ const response = await fetch("/api/assistant/alder", {
 const conversation = await response.json();
 ```
 
-| Action           | Additional fields                | Result                                                                            |
-| ---------------- | -------------------------------- | --------------------------------------------------------------------------------- |
-| `settings`       |                                  | Configured provider, model, and workspace consent                                 |
-| `set_consent`    | `enabled`                        | Updated settings                                                                  |
-| `create`, `list` |                                  | New private conversation, or summaries: id, status, revision, updated time, title |
-| `start`          | `id`, `message`, optional `page` | Accepted turn. The optional page is a path inside the same workspace.             |
-| `open`, `watch`  | `id`                             | Current snapshot or a stream of committed snapshots                               |
-| `evidence`       | `id`, `key`                      | Saved source observations for a citation such as `E1`, subject to current access  |
-| `approve`        | `id`, `previewId`, `actionIds`   | Approve those waiting actions and decline the others in the group                 |
-| `decline`        | `id`, `previewId`                | Decline every waiting action in the preview group                                 |
-| `retry`          | `id`, `previewId`, `actionId`    | Retry one eligible failed action                                                  |
-| `stop`, `delete` | `id`                             | Stop further work or delete the conversation                                      |
+| Action           | Additional fields                | Result                                                                           |
+| ---------------- | -------------------------------- | -------------------------------------------------------------------------------- |
+| `settings`       |                                  | Configured provider, model, and workspace consent                                |
+| `set_consent`    | `enabled`                        | Updated settings                                                                 |
+| `create`         |                                  | New private conversation                                                         |
+| `list`           | Optional `limit`, `after`        | A page of authorized conversation summaries                                      |
+| `start`          | `id`, `message`, optional `page` | Accepted turn. The optional page is a path inside the same workspace.            |
+| `open`, `watch`  | `id`                             | Current snapshot or a stream of committed snapshots                              |
+| `evidence`       | `id`, `key`                      | Saved source observations for a citation such as `E1`, subject to current access |
+| `approve`        | `id`, `previewId`, `actionIds`   | Approve those waiting actions and decline the others in the group                |
+| `decline`        | `id`, `previewId`                | Decline every waiting action in the preview group                                |
+| `retry`          | `id`, `previewId`, `actionId`    | Retry one eligible failed action                                                 |
+| `stop`, `delete` | `id`                             | Stop further work or delete the conversation                                     |
+
+`list` returns `{ entries, next }` in descending order of update time and then ID.
+Each entry contains `id`, `status`, `revision`, `updatedAt`, and `title`. The
+title is the first 80 characters of the first user message, or `null` in a new
+conversation. The default page size is 25 and `limit` accepts 1 through 100.
+Pass the returned `next` object as `after` for the next page, preserving its
+timestamp precision. A final page has `next: null`.
 
 Use the server-issued group ID for `previewId` and send the action ids the person
 accepted as `actionIds`. A group holds actions of one tool. A delete, committee

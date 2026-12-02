@@ -33,6 +33,7 @@ GRANT UPDATE (revoked_at, accepted_at, accepted_by, delivery) ON organization_in
 GRANT UPDATE (reviewed_at, reviewed_by) ON access_requests TO :"runtime_role";
 GRANT DELETE ON memberships, access_request_limits, grant_navigation_pins, funding_rounds,
   application_cases, material_drafts, material_draft_answers, reviewer_draft_observations TO :"runtime_role";
+GRANT SELECT, INSERT ON assistant_messages, assistant_sources, assistant_message_citations TO :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON assistant_consents, assistant_conversations, assistant_dependencies, assistant_actions TO :"runtime_role";
 GRANT UPDATE (status, state, revision, updated_at, stopped_by_consent, model_attempt_id, model_attempt_until, model_attempt_sent) ON assistant_conversations TO :"runtime_role";
 GRANT SELECT, INSERT ON provider_admissions TO :"runtime_role";

@@ -3,6 +3,7 @@ import { decodeProvenanceColumns, type Actor } from "@merit/auth";
 import type { DatabaseRunner } from "@merit/db";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
+import { setSpanAttributes, withSpan } from "@merit/telemetry";
 
 import type { AiReviewRunWork } from "../../api/commands/ai-reviews";
 import type { AiReviewer } from "../../domain/ai-review";
@@ -40,11 +41,19 @@ const claimRun = async (
       if (!run) {
         return;
       }
-      const claimed = await claimAiReviewRun(tx, {
-        organizationId: work.organizationId,
-        caseId: run.caseId,
-        runId: run.runId,
-        userId: run.userId,
+      const claimed = await withSpan("ai_review.claim", async (span) => {
+        const result = await claimAiReviewRun(tx, {
+          organizationId: work.organizationId,
+          caseId: run.caseId,
+          runId: run.runId,
+          userId: run.userId,
+        });
+        setSpanAttributes(span, {
+          "merit.review.queue_age_ms": run.ageMs,
+          "merit.review.admission":
+            result.status === "rate_limited" ? result.reason : result.status,
+        });
+        return result;
       });
       if (claimed.status === "in_progress") {
         return;

@@ -10,6 +10,16 @@ A tool receipt records every permission used to produce its contents, including
 uncited results. Membership or assignment loss invalidates affected conversations
 in the transaction that removes access. Reinstatement leaves them unavailable.
 Conversation reads and approved writes also check the owner's current authority.
+Conversation-only checkpoints lock the chat and share the workspace lock with
+ordinary grant edits. Steps that can change grant records or register evidence
+dependencies take the exclusive workspace lock before locking the chat, so a
+concurrent revocation sees the committed dependencies.
+
+Messages and citation sources keep their positions for the life of the conversation.
+The chat list reads authorized summaries. A worker loads the current turn, up to
+128 recent messages and up to eight earlier execution or delivery outcomes.
+Settled actions contribute their identity and status so a later step can check
+prerequisites without loading old previews and results.
 
 An approved grant change and its receipt commit in one transaction. Notifications
 run after commit. Stopping a turn ends pending work while preserving an accepted

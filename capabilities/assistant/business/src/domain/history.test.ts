@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import { selectModelHistory } from "./history";
-import { initialState, recordReceipt } from "./state";
+import { initialState, recordReceipt, turnCount } from "./state";
 
 it("compacts oversized observations, preserving small input, evidence keys and committed outcomes", () => {
   const state = initialState();
@@ -60,4 +60,28 @@ it("excludes an oversized assistant message while retaining the user's question"
   state.messages.push({ role: "assistant", text: "a".repeat(160 * 1024), citations: [] });
   const history = selectModelHistory(state.messages, (item) => [item]);
   expect(history).toEqual({ shortened: true, entries: [state.messages[0]] });
+});
+
+it("keeps global positions and turn numbers when a worker appends to a partial history", () => {
+  const state = initialState();
+  state.historyWindow = { total: 130, positions: [5, 129], turns: 12 };
+  state.messages = [
+    {
+      role: "tool",
+      name: "invite",
+      input: {},
+      result: { status: "ok", delivery: "sent" },
+      citations: [],
+    },
+    { role: "user", text: "What did we send?" },
+    { role: "assistant", text: "One invitation.", citations: [] },
+    { role: "user", text: "Who received it?" },
+  ];
+  expect(turnCount(state)).toBe(13);
+  expect(
+    selectModelHistory(state.messages, (_, position) => [position], state.historyWindow),
+  ).toEqual({
+    entries: [5, 129, 130, 131],
+    shortened: true,
+  });
 });

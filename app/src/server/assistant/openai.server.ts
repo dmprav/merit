@@ -56,14 +56,14 @@ const instructions = [
 
 export const createOpenAiAssistantModel =
   (config: { apiKey: string; model: string }): AssistantModel =>
-  async (messages, tools, guidance, signal, attempt) => {
+  async (messages, tools, guidance, signal, attempt, historyWindow) => {
     const reply = await requestChatCompletion(
       config,
       {
         max_completion_tokens: 8192,
         messages: [
           { role: "system", content: instructions },
-          ...providerHistory(messages),
+          ...providerHistory(messages, historyWindow),
           ...(guidance ? [{ role: "system", content: guidance }] : []),
         ],
         tools: [

@@ -12,7 +12,7 @@ export type AssistantWorkspace = Awaited<
 
 export type AssistantOperations = WorkspaceToolOperations & {
   reviews: ReviewService;
-  reviewer: Pick<ReviewerService, "forApplication">;
+  reviewer: Pick<ReviewerService, "forApplication" | "assignmentAuthority">;
   grantmaking: ApplicationRecordOperations;
   readWorkspace(actor: Actor, slug: string): Promise<AssistantWorkspace | null>;
 };

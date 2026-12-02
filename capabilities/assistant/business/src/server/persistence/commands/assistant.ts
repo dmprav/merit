@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 import {
@@ -16,10 +16,12 @@ import { conversationState } from "../../../domain/state";
 import {
   ownedConversation,
   type AssistantCheckpoint,
+  type CheckpointIntent,
   type CheckpointOperation,
 } from "../assistant-conversations";
 import { assistantConversations as conversations } from "../assistant-schema";
 import {
+  type CheckpointView,
   applyConsentStop,
   checkpointColumns,
   readCheckpoint,
@@ -39,7 +41,7 @@ export const createConversation = async (
   if (!(await hasAssistantConsent(tx, member.organizationId))) {
     throw new AssistantStoreError("consent_required");
   }
-  const state = conversationState.parse(initial.state);
+  const state = conversationState.parse({ ...initial.state, historyWindow: undefined });
   const [row] = await tx
     .insert(conversations)
     .values({
@@ -78,13 +80,14 @@ export const updateConversation = async (
   id: string,
   revision: number | "latest",
   change: AssistantCheckpoint | CheckpointOperation,
-  intent?: "stop",
+  intent?: CheckpointIntent,
+  view: CheckpointView = "full",
 ) => {
   const member = await lockAssistantOwner(
     tx,
     owner,
     "read_workspace",
-    typeof change === "function" ? "update" : "share",
+    typeof change === "function" && intent !== "conversation" ? "update" : "share",
   );
   if (!member) {
     return null;
@@ -105,9 +108,12 @@ export const updateConversation = async (
   if (!current || current.status === "unavailable") {
     return null;
   }
-  const before = await readStoredCheckpoint(tx, current, owner.slug);
+  const before = await readStoredCheckpoint(tx, current, owner.slug, view);
   // A command may mutate its working state. Preserve the committed rows for the delta below.
   const previous = structuredClone({
+    historyWindow: before.state.historyWindow,
+    messages: before.state.messages,
+    sources: before.state.sources,
     groups: before.state.groups,
     dependencies: before.state.dependencies,
   });
@@ -115,9 +121,12 @@ export const updateConversation = async (
   const checkpoint =
     typeof change === "function" ? await change(tx, before, current.organizationId) : change;
   if (!checkpoint) {
-    return readCheckpoint(tx, current, owner.slug);
+    return readCheckpoint(tx, current, owner.slug, view, previous);
   }
-  const state = conversationState.parse(checkpoint.state);
+  const state = conversationState.parse({
+    ...checkpoint.state,
+    historyWindow: previous.historyWindow,
+  });
   // The user lock is held until this transaction commits.
   await refuseSecondRunningConversation(tx, owner.userId, current.status, checkpoint);
   // Stopping can reconcile a committed review even after consent has been withdrawn.
@@ -128,23 +137,21 @@ export const updateConversation = async (
     .update(conversations)
     .set({
       ...checkpointColumns(state),
-      status: checkpoint.status,
+      // A confirmed grant action may itself revoke access. Seal its receipt with the effect.
+      status: sql`CASE WHEN ${conversations.status} = 'unavailable' THEN 'unavailable' ELSE ${checkpoint.status} END`,
       revision: sql`${conversations.revision} + 1`,
       updatedAt: sql`clock_timestamp()`,
     })
-    .where(and(address, eq(conversations.revision, current.revision)))
+    .where(
+      and(
+        address,
+        or(eq(conversations.revision, current.revision), eq(conversations.status, "unavailable")),
+      ),
+    )
     .returning();
   if (row) {
     await writeCheckpointChildren(tx, row.id, state, previous);
-    return readCheckpoint(tx, row, owner.slug);
-  }
-  // A confirmed grant command can itself revoke the chat's access.
-  const [revoked] = await tx
-    .select()
-    .from(conversations)
-    .where(and(address, eq(conversations.status, "unavailable")));
-  if (revoked) {
-    return readCheckpoint(tx, revoked, owner.slug);
+    return readCheckpoint(tx, row, owner.slug, view, previous);
   }
   throw new Error("Lost locked assistant conversation");
 };

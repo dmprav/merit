@@ -348,3 +348,5 @@ export { readAiReviewRecords } from "./ai-reviews";
 export { readCaseReviewRuns } from "./ai-review-runs";
 
 export { readOutstandingCaseReviews } from "./outstanding-reviews";
+
+export { reviewerAssignmentAuthority } from "./reviewer-authority";

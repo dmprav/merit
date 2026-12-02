@@ -11,6 +11,7 @@ export const testAssistantOperations = (): Omit<AssistantOperations, "readWorksp
     reviews: { ...ops.reviews, aiReviewProvider: { provider: "OpenAI", model: "merit-test" } },
     reviewer: {
       ...ops.reviewer,
+      assignmentAuthority: vi.fn<AssistantOperations["reviewer"]["assignmentAuthority"]>(),
       forApplication: vi.fn<AssistantOperations["reviewer"]["forApplication"]>(),
     },
     grantmaking: {

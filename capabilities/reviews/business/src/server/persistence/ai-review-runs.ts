@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { readMaterialVersionRecord } from "@merit/applications/scope";
@@ -46,7 +46,10 @@ export const transitionRun = async (
       .update(aiReviewRuns)
       .set({ state: to })
       .where(and(address(work), inArray(aiReviewRuns.state, from)))
-      .returning()
+      .returning({
+        ...getTableColumns(aiReviewRuns),
+        ageMs: sql<number>`extract(epoch from (clock_timestamp() - ${aiReviewRuns.recordedAt}))::float8 * 1000`,
+      })
   )[0];
 
 /** Read run activity beside the application's saved reviews in the same authorized snapshot. */

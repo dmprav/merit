@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { assert, expect, it, vi } from "vite-plus/test";
 
 import { providerAdmissionLimits } from "@merit/organizations/domain";
+import * as telemetry from "@merit/telemetry";
 
 import { watchAssistant } from "./watch.server";
 
@@ -45,6 +46,35 @@ it("publishes each changed revision once until the conversation settles", async 
   // The unchanged revision is only a poll. The full snapshot is opened when it changes.
   expect(poll).toHaveBeenCalledTimes(3);
   expect(open).toHaveBeenCalledTimes(3);
+});
+
+it("reports one summary per watch, counting overlapping readers and unchanged polls", async () => {
+  using observed = vi.spyOn(telemetry, "setSpanAttributes");
+  const abort = new AbortController();
+  const first = await watchAssistant(
+    { open: async () => running, poll: async () => running },
+    abort.signal,
+  );
+  const poll = vi.fn().mockResolvedValueOnce(running).mockResolvedValueOnce(settled);
+  const open = vi.fn().mockResolvedValueOnce(running).mockResolvedValueOnce(settled);
+  await (await watch(open, poll)).text();
+  expect(observed.mock.calls.map(([, attributes]) => attributes)).toEqual([
+    {
+      "merit.watch.active_at_open": 2,
+      "merit.watch.active_at_close": 1,
+      "merit.watch.unchanged_polls": 1,
+    },
+  ]);
+
+  abort.abort();
+  await first.body?.cancel();
+  expect(observed.mock.calls.map(([, attributes]) => attributes).slice(1)).toEqual([
+    {
+      "merit.watch.active_at_open": 1,
+      "merit.watch.active_at_close": 0,
+      "merit.watch.unchanged_polls": 0,
+    },
+  ]);
 });
 
 it("returns not found when the conversation is initially unavailable", async () => {

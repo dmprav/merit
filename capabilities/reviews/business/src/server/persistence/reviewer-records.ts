@@ -1,6 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 
-import { accessScope } from "@merit/access/scope";
 import { decodeApplicationMaterial } from "@merit/applications/domain";
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import {
@@ -12,11 +11,7 @@ import { appUsers } from "@merit/auth/schema";
 import type { Database } from "@merit/db";
 import { pageOf } from "@merit/db/paging";
 import { memberships, organizations } from "@merit/organizations/schema";
-import {
-  activeOrganization,
-  authorizedWorkspaces,
-  membershipScope,
-} from "@merit/organizations/scope";
+import { authorizedWorkspaces, membershipScope } from "@merit/organizations/scope";
 import { reviewCriteriaSchema } from "@merit/rounds/domain";
 import { fundingRounds } from "@merit/rounds/schema";
 import {
@@ -28,6 +23,7 @@ import {
 import { reviewerDraftSchema } from "../../domain/reviewer";
 import { reviewStateSchema } from "../../domain/reviews";
 import { readAssessmentRecord } from "./projections";
+import { currentMembership, reviewerAssignmentAuthority } from "./reviewer-authority";
 import {
   reviewAssignments,
   reviewerDraftObservations,
@@ -177,59 +173,27 @@ export const activeReviewer = async (db: Database, userId: string) =>
 export const reviewerOwns = (record: ReviewerRecord, userId: string) =>
   record.assignment.reviewerUserId === null || record.assignment.reviewerUserId === userId;
 
-/** The assignment's membership still belongs to its reviewer and may assess grants in its workspace. */
-const currentMembership = sql<boolean>`EXISTS (SELECT 1 FROM ${memberships}
-  INNER JOIN ${appUsers} ON ${appUsers.id} = ${memberships.userId}
-  WHERE ${reviewAssignments.accessRevokedAt} IS NULL
-    AND ${memberships.id} = ${reviewAssignments.membershipId}
-    AND (${reviewAssignments.reviewerUserId} IS NULL OR ${memberships.userId} = ${reviewAssignments.reviewerUserId})
-    AND ${membershipScope("assess_grants", reviewAssignments.organizationId)})`;
+export const reviewerIdentityCurrent = async (db: Database, id: string, userId: string) => {
+  const assignments = reviewerAssignmentAuthority(db, userId);
+  const [match] = await db
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(eq(assignments.id, id));
+  return !!match;
+};
 
-export const reviewerIdentityCurrent = async (db: Database, id: string, userId: string) =>
-  Boolean(
-    (
-      await db
-        .select({ id: reviewAssignments.id })
-        .from(reviewAssignments)
-        .innerJoin(organizations, eq(organizations.id, reviewAssignments.organizationId))
-        .innerJoin(memberships, eq(memberships.id, reviewAssignments.membershipId))
-        .where(
-          and(
-            eq(reviewAssignments.id, id),
-            eq(memberships.userId, userId),
-            currentMembership,
-            activeOrganization,
-          ),
-        )
-    )[0],
-  );
-
-const permittedAssignments = (db: Database, userId: string, assignmentId?: string) =>
-  db
-    .select({ id: reviewAssignments.id })
-    .from(reviewAssignments)
-    .innerJoin(organizations, eq(organizations.id, reviewAssignments.organizationId))
-    .innerJoin(appUsers, eq(appUsers.id, userId))
-    .innerJoin(
-      memberships,
-      and(eq(memberships.organizationId, organizations.id), eq(memberships.userId, userId)),
-    )
+const permittedAssignments = (db: Database, userId: string, assignmentId?: string) => {
+  const assignments = reviewerAssignmentAuthority(db, userId);
+  return db
+    .select({ id: assignments.id })
+    .from(assignments)
     .where(
       and(
-        assignmentId === undefined ? undefined : eq(reviewAssignments.id, assignmentId),
-        activeOrganization,
-        accessScope("work_on_review", {
-          "subject.userId": appUsers.id,
-          "subject.active": appUsers.active,
-          "subject.organizationId": memberships.organizationId,
-          "subject.role": memberships.role,
-          "resource.organizationId": reviewAssignments.organizationId,
-          "resource.reviewerUserId": reviewAssignments.reviewerUserId,
-          "resource.reviewStatus": reviewAssignments.status,
-          "resource.reviewMembershipCurrent": currentMembership,
-        }),
+        assignmentId === undefined ? undefined : eq(assignments.id, assignmentId),
+        sql`${assignments.evidenceAvailable}`,
       ),
     );
+};
 
 export const permittedReviewerWork = async (db: Database, assignmentId: string, userId: string) =>
   (await permittedAssignments(db, userId, assignmentId)).length > 0;

@@ -1522,7 +1522,7 @@ ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_case_id_appl
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_organization_id_round_id_funding_rounds_organization_id_id_fk" FOREIGN KEY ("organization_id","round_id") REFERENCES "public"."funding_rounds"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_case_id_application_version_material_versions_case_id_version_fk" FOREIGN KEY ("case_id","application_version") REFERENCES "public"."material_versions"("case_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_reviews" ADD CONSTRAINT "ai_reviews_round_id_criteria_version_criteria_versions_round_id_version_fk" FOREIGN KEY ("round_id","criteria_version") REFERENCES "public"."criteria_versions"("round_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "assistant_conversations_owner_idx" ON "assistant_conversations" USING btree ("organization_id","user_id","updated_at");--> statement-breakpoint
+CREATE INDEX "assistant_conversations_owner_idx" ON "assistant_conversations" USING btree ("organization_id","user_id","membership_id","updated_at","id");--> statement-breakpoint
 CREATE INDEX "assistant_conversations_user_idx" ON "assistant_conversations" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "assistant_conversations_running_idx" ON "assistant_conversations" USING btree ("id") WHERE "assistant_conversations"."status" = 'running';
 CREATE INDEX "ai_review_citations_claim_idx" ON "ai_review_citations" USING btree ("organization_id","ai_review_id","section_ordinal","kind","item_ordinal");
@@ -1548,7 +1548,62 @@ CREATE POLICY administrator_consent_write ON assistant_consents FOR ALL USING (
     AND m.user_id = (SELECT merit_scope()->>'userId') AND m.administration IN ('administrator', 'owner'))
 );
 --> statement-breakpoint
+CREATE TABLE "assistant_sources" (
+  "conversation_id" text NOT NULL,
+  "position" integer NOT NULL,
+  "source" jsonb NOT NULL,
+  "citation_key" text GENERATED ALWAYS AS (source->>'key') STORED NOT NULL,
+  CONSTRAINT "assistant_sources_conversation_id_position_pk" PRIMARY KEY("conversation_id","position"),
+  CONSTRAINT "assistant_sources_position_check" CHECK ("assistant_sources"."position" >= 0)
+);
+--> statement-breakpoint
+CREATE INDEX "assistant_sources_key_idx" ON "assistant_sources" ("conversation_id","citation_key","position");
+--> statement-breakpoint
+ALTER TABLE "assistant_sources" ADD CONSTRAINT "assistant_sources_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE assistant_sources ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_sources ON assistant_sources USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_sources.conversation_id)
+);
+--> statement-breakpoint
+CREATE TABLE "assistant_messages" (
+  "conversation_id" text NOT NULL,
+  "position" integer NOT NULL,
+  "message" jsonb NOT NULL,
+  "observation" jsonb,
+  CONSTRAINT "assistant_messages_conversation_id_position_pk" PRIMARY KEY("conversation_id","position"),
+  CONSTRAINT "assistant_messages_position_check" CHECK ("assistant_messages"."position" >= 0)
+);
+--> statement-breakpoint
+ALTER TABLE "assistant_messages" ADD CONSTRAINT "assistant_messages_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+CREATE INDEX "assistant_messages_users_idx" ON "assistant_messages" ("conversation_id","position") WHERE "message"->>'role' = 'user';
+--> statement-breakpoint
+CREATE INDEX "assistant_messages_outcomes_idx" ON "assistant_messages" ("conversation_id","position") WHERE "message"->'result'->>'phase' = 'execution' OR "message"->'result' ? 'delivery';
+--> statement-breakpoint
+ALTER TABLE assistant_messages ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_messages ON assistant_messages USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_messages.conversation_id)
+);
+--> statement-breakpoint
+CREATE TABLE assistant_message_citations (
+  conversation_id text NOT NULL,
+  key text NOT NULL,
+  position integer NOT NULL,
+  CONSTRAINT assistant_message_citations_conversation_id_key_position_pk PRIMARY KEY (conversation_id,key,position),
+  CONSTRAINT assistant_message_citations_message_fk FOREIGN KEY (conversation_id,position)
+    REFERENCES assistant_messages (conversation_id,position) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE INDEX assistant_message_citations_message_idx ON assistant_message_citations (conversation_id,position);
+--> statement-breakpoint
+ALTER TABLE assistant_message_citations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_message_citations ON assistant_message_citations USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_message_citations.conversation_id)
+);
+--> statement-breakpoint
 CREATE TABLE "assistant_actions" (
+	"action_id" text NOT NULL,
 	"conversation_id" text NOT NULL,
 	"group_position" integer NOT NULL,
 	"position" integer NOT NULL,
@@ -1561,6 +1616,10 @@ CREATE TABLE "assistant_actions" (
 	CONSTRAINT "assistant_actions_group_position_check" CHECK ("assistant_actions"."group_position" >= 0),
 	CONSTRAINT "assistant_actions_position_check" CHECK ("assistant_actions"."position" >= 0)
 );
+--> statement-breakpoint
+CREATE INDEX "assistant_actions_recovery_idx" ON assistant_actions (conversation_id)
+  WHERE status = 'reviewing' OR (delivery IS NOT NULL AND
+    (status = 'delivering' OR (status = 'stopped' AND delivery_attempt IS NOT NULL)));
 --> statement-breakpoint
 CREATE TABLE "assistant_dependencies" (
 	"conversation_id" text NOT NULL,
@@ -1604,21 +1663,24 @@ CREATE POLICY private_actions ON assistant_actions USING (
 CREATE FUNCTION merit_assistant_conversations_needing_work(batch_size integer, after_id text)
 RETURNS TABLE ("userId" text, "workspaceSlug" text, id text, revision integer)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT c.user_id, o.slug, c.id, c.revision FROM public.assistant_conversations c
+  WITH candidates AS (
+    SELECT id FROM public.assistant_conversations WHERE status = 'running' AND id > after_id
+    UNION
+    SELECT a.conversation_id FROM public.assistant_actions a
+    JOIN public.assistant_conversations c ON c.id = a.conversation_id
+    WHERE a.conversation_id > after_id AND c.status <> 'unavailable'
+      AND (a.status = 'reviewing' OR (a.delivery IS NOT NULL AND
+        (a.status = 'delivering' OR (a.status = 'stopped' AND a.delivery_attempt IS NOT NULL))))
+      AND ((a.status = 'reviewing' AND c.status = 'stopped')
+        OR a.status = 'stopped' OR (a.status = 'delivering' AND c.stopped_by_consent))
+  )
+  SELECT c.user_id, o.slug, c.id, c.revision FROM candidates
+  JOIN public.assistant_conversations c ON c.id = candidates.id
   JOIN public.assistant_consents consent ON consent.organization_id = c.organization_id
   JOIN public.organizations o ON o.id = c.organization_id
   JOIN public.memberships m ON m.id = c.membership_id AND m.user_id = c.user_id AND m.organization_id = c.organization_id
   JOIN public.app_users u ON u.id = c.user_id
-  WHERE (c.status = 'running' OR (c.status <> 'unavailable' AND EXISTS (
-    SELECT 1 FROM public.assistant_actions a WHERE a.conversation_id = c.id AND (
-      (c.status = 'stopped' AND a.status = 'reviewing')
-      OR (a.delivery IS NOT NULL AND (
-        (a.status = 'stopped' AND a.delivery_attempt IS NOT NULL)
-        OR (c.stopped_by_consent AND a.status = 'delivering')
-      ))
-    )
-  )))
-    AND c.id > after_id AND u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
+  WHERE u.active AND public.merit_workspace_active(o.kind, o.demo_expires_at)
   ORDER BY c.id LIMIT greatest(0, least(batch_size, 100))
 $$;
 REVOKE ALL ON FUNCTION merit_assistant_conversations_needing_work(integer, text) FROM PUBLIC;

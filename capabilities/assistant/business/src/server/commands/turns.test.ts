@@ -5,7 +5,8 @@ import { setErrorReporter } from "@merit/telemetry/errors";
 
 import { address, answer, calls, fixture, ok, proposal } from "../../../tests/turn-fixture";
 import type { AssistantDecision } from "../../api/model";
-import { conversationState, recordReceipt } from "../../domain/state";
+import { conversationState, initialState, recordReceipt } from "../../domain/state";
+import { disposition, prepareDeferred } from "./dispatch";
 import { AssistantTurnConflict } from "./turns";
 
 const approve = async (ctx: Awaited<ReturnType<typeof fixture>>, previewId: string) => {
@@ -24,6 +25,16 @@ const holdModelReply = (ctx: Awaited<ReturnType<typeof fixture>>) => {
   return finish;
 };
 
+it("lists the running conversation with its first message as the title", async () => {
+  const ctx = await fixture();
+  expect(await ctx.turns.list(address[0], address[1])).toEqual({
+    entries: [
+      { id: "chat", status: "running", title: "What needs attention?", revision: 1, updatedAt: "" },
+    ],
+    next: null,
+  });
+});
+
 it.each(["stop", "remove"] as const)(
   "finishes %s while another writer advances every read revision",
   async (command) => {
@@ -34,7 +45,15 @@ it.each(["stop", "remove"] as const)(
       const row = await read(...args);
       if (row && races < 6) {
         races++;
-        await ctx.store.save(...args, row.revision, { status: row.status, state: row.state });
+        const [actor, workspace, id, projection] = args;
+        await ctx.store.save(
+          actor,
+          workspace,
+          id,
+          row.revision,
+          { status: row.status, state: row.state },
+          projection,
+        );
       }
       return row;
     });
@@ -226,7 +245,7 @@ it("withholds the entire chat and pending approval after access to an uncited re
     await ctx.turns.approve(...address, { previewId: group.id, actionIds: [action.id] }),
   ).toBeNull();
   expect(await ctx.store.read(...address)).toMatchObject({ status: "unavailable" });
-  expect(await ctx.turns.list(address[0], address[1])).toEqual([]);
+  expect(await ctx.turns.list(address[0], address[1])).toEqual({ entries: [], next: null });
   ctx.catalog.permits.mockResolvedValue(true);
   expect(await ctx.open()).toBeNull();
   expect(ctx.catalog.execute).not.toHaveBeenCalled();
@@ -1024,6 +1043,22 @@ const acceptedReview = async () => {
   return { ...ctx, group };
 };
 
+it("settles a stopped review before opening its saved evidence", async () => {
+  const ctx = await acceptedReview();
+  const running = await ctx.store.read(...address);
+  assert(running);
+  await ctx.store.save(...address, running.revision, { state: running.state, status: "stopped" });
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({
+    ...ok,
+    kind: "completed",
+    citations: [{ kind: "review", recordId: "review", label: "Review", version: "1" }],
+  });
+  expect(await ctx.turns.evidence(...address, "E1")).toMatchObject({
+    citation: { key: "E1", recordId: "review" },
+    observations: [{ name: "run_ai_review" }],
+  });
+});
+
 it("accepts once and waits on the exact run across worker steps without holding the chat lock", async () => {
   const ctx = await acceptedReview();
   let saved = false;
@@ -1228,3 +1263,39 @@ it.each(["unavailable", "throws"])(
     });
   },
 );
+
+it("records the outcomes of deferred calls that depend on settled actions", async () => {
+  const { catalog } = await fixture();
+  const state = initialState();
+  const group = {
+    id: "batch",
+    actions: [],
+    settled: [
+      { id: "saved", status: "succeeded" as const, position: 0 },
+      { id: "outdated", status: "stale" as const, position: 1 },
+    ],
+  };
+  state.groups.push(group);
+  state.deferred.push(
+    { id: "follow", name: "inspect", input: { n: 1 }, after: ["saved"] },
+    { id: "blocked", name: "inspect", input: { n: 2 }, after: ["outdated"] },
+  );
+  await prepareDeferred(state, catalog);
+  expect(state.messages).toMatchObject([
+    { callId: "follow", input: { n: 1 }, result: { status: "ok" } },
+    {
+      callId: "blocked",
+      input: { n: 2 },
+      result: { status: "blocked", prerequisites: ["outdated"] },
+    },
+  ]);
+});
+
+it("marks a group with a settled stale action as a partial failure", () => {
+  const group = {
+    id: "batch",
+    actions: [],
+    settled: [{ id: "outdated", status: "stale" as const, position: 0 }],
+  };
+  expect(disposition(initialState(), group).state.partialFailure).toBe(true);
+});

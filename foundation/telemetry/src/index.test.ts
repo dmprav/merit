@@ -15,6 +15,7 @@ import {
   instrumentService,
   recordSafeError,
   setSpanAttributes,
+  startSpan,
   withSpan,
 } from "./index";
 
@@ -70,6 +71,16 @@ describe("@merit/telemetry core helpers", () => {
       "merit.present": "yes",
     });
     expect(value).toBe(spans[0]!.spanContext().traceId);
+  });
+
+  it("keeps a resource span open after its parent request completes", async () => {
+    const resource = await withSpan("request", () => startSpan("assistant.watch"));
+    const [parent] = exporter.getFinishedSpans();
+    expect(parent?.name).toBe("request");
+    expect(resource.isRecording()).toBe(true);
+    resource.end();
+    const [, watch] = exporter.getFinishedSpans();
+    expect(watch?.parentSpanContext?.spanId).toBe(parent?.spanContext().spanId);
   });
 
   it("records safe error types without leaking exception messages or confidential values", async () => {

@@ -6,11 +6,20 @@ import { memberships, organizations } from "@merit/organizations/schema";
 import { actor, workspaceTest, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 
-import { initialState, newAction, type Action } from "../src/domain/state";
+import { selectModelHistory } from "../src/domain/history";
+import { readObservation } from "../src/domain/observation";
+import {
+  initialState,
+  newAction,
+  recordReceipt,
+  savedEvidence,
+  type Action,
+} from "../src/domain/state";
 import {
   AssistantConversationBusy,
   createAssistantStore,
 } from "../src/server/persistence/commands/store";
+import { readWorkerObservation } from "../src/server/persistence/observations";
 
 const preview = { name: "test", input: {}, targets: [], effects: [] };
 
@@ -151,20 +160,38 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
     .insert(memberships)
     .values({ organizationId: "birch", userId: actor.userId, role: "reviewer" });
   await store.setConsent(admin, "birch", true);
+  const source = {
+    kind: "assignment",
+    recordId: "private",
+    version: "1",
+    key: "E1",
+    label: "Private review",
+  };
   const chat = await store.create(actor, "birch", {
     status: "running",
     state: {
       ...initialState(),
-      messages: [{ role: "user", text: "Confidential" }],
+      messages: [
+        { role: "user", text: "Confidential" },
+        {
+          role: "tool",
+          name: "get_reviewer_assignment",
+          input: {},
+          result: { status: "ok" },
+          citations: [source],
+        },
+      ],
+      sources: [source],
       dependencies: [{ kind: "membership" }],
       groups: [{ id: "group", actions: [storedAction({ status: "approved" })] }],
     },
   });
+  expect(chat.state.sources).toEqual([source]);
   expect(await store.needingWork()).toEqual([
     { id: chat.id, revision: 0, userId: actor.userId, workspaceSlug: "birch" },
   ]);
   expect(await store.needingWork(1, chat.id)).toEqual([]);
-  expect(await store.list(admin, "birch")).toEqual([]);
+  expect(await store.list(admin, "birch")).toEqual({ entries: [], next: null });
   expect(await store.read(actor, workspaceSlug, chat.id)).toBeNull();
   expect(await store.remove(admin, "birch", chat.id)).toBe(false);
   const raw = await withDatabase(runtimeUrl, (runtime) =>
@@ -175,6 +202,8 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
   expect(raw.rows).toEqual([]);
   await withDatabase(runtimeUrl, (runtime) =>
     readWorkspace(runtime, admin.userId, "birch", async (tx) => {
+      expect((await tx.execute(sql`select * from assistant_messages`)).rows).toEqual([]);
+      expect((await tx.execute(sql`select * from assistant_sources`)).rows).toEqual([]);
       expect((await tx.execute(sql`select * from assistant_actions`)).rows).toEqual([]);
       expect((await tx.execute(sql`select * from assistant_dependencies`)).rows).toEqual([]);
     }),
@@ -185,6 +214,15 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
         tx.execute(
           sql`insert into assistant_dependencies(conversation_id, position, kind) values (${chat.id}, 1, 'grants')`,
         ),
+      ),
+    ),
+  ).rejects.toMatchObject({ cause: { code: "42501" } });
+
+  await expect(
+    withDatabase(runtimeUrl, (runtime) =>
+      writeWorkspace(runtime, admin.userId, "birch", (tx) =>
+        tx.execute(sql`insert into assistant_messages(conversation_id, position, message)
+          values (${chat.id}, 2, '{"role":"user","text":"intruder"}'::jsonb)`),
       ),
     ),
   ).rejects.toMatchObject({ cause: { code: "42501" } });
@@ -206,6 +244,7 @@ it("discovers stopped reviews and unconfirmed deliveries in available chats", as
   });
 
   const reviewing = await store.create(admin, "birch", stopped({ status: "reviewing" }));
+  expect(await store.evidence(admin, "birch", reviewing.id, "E1")).toEqual({ status: "settle" });
   const delivering = await store.create(
     admin,
     "birch",
@@ -513,23 +552,52 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
   ).toBeNull();
 });
 
-it("lists a person's conversations without another workspace's rows", async ({ store }) => {
+it("pages authorized summaries across timestamp ties without returning the transcript", async ({
+  store,
+  database,
+}) => {
   await store.setConsent(admin, "birch", true);
+  const title = "🌿".repeat(80);
   const first = await store.create(admin, "birch", {
     status: "idle",
-    state: { ...initialState(), messages: [{ role: "user", text: "What needs attention?" }] },
+    state: { ...initialState(), messages: [{ role: "user", text: title + " private details" }] },
   });
-  const second = await store.create(admin, "birch", {
-    status: "idle",
-    state: initialState(),
+  const second = await store.create(admin, "birch");
+  const denied = await store.create(admin, "birch", {
+    status: "completed",
+    state: {
+      ...initialState(),
+      dependencies: [{ kind: "assignment", assignmentId: crypto.randomUUID(), evidence: false }],
+      messages: [{ role: "user", text: "Inaccessible assignment" }],
+    },
   });
-  const listed = await store.list(admin, "birch");
-  expect(listed.map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
-  expect(listed.every((row) => row.status === "idle")).toBe(true);
-  expect(await store.head(admin, "birch", first.id)).toEqual({
-    revision: first.revision,
-    status: "idle",
+  const updatedAt = "2026-01-02T03:04:05.123456Z";
+  await database.client.query(
+    "UPDATE assistant_conversations SET updated_at = $1 WHERE id IN ($2, $3)",
+    [updatedAt, first.id, second.id],
+  );
+  await database.client.query("UPDATE assistant_conversations SET updated_at = $1 WHERE id = $2", [
+    "2026-01-02T03:04:05.123457Z",
+    denied.id,
+  ]);
+  const expected = [first, second]
+    .map((row) => ({
+      id: row.id,
+      revision: 0,
+      status: "idle",
+      updatedAt,
+      title: row.id === first.id ? title : null,
+    }))
+    .sort((a, b) => (a.id < b.id ? 1 : -1));
+  const page = await store.list(admin, "birch", { limit: 1 });
+  expect(page.entries).toEqual(expected.slice(0, 1));
+  assert.isNotNull(page.next);
+  expect(page.next).toEqual({ updatedAt, id: page.entries[0]?.id });
+  expect(await store.list(admin, "birch", { after: page.next, limit: 1 })).toEqual({
+    entries: expected.slice(1),
+    next: null,
   });
+  expect(await store.head(admin, "birch", first.id)).toEqual({ revision: 0, status: "idle" });
 });
 
 it("rejects fractional model lease deadlines before persisting a claim", async ({ store }) => {
@@ -595,4 +663,418 @@ it("publishes the new access dependencies and action receipts with their convers
     }),
   );
   expect(await store.read(admin, "birch", initial.id)).toMatchObject({ revision: 1, state: next });
+});
+
+it("appends evidence without rewriting earlier observations or growing the parent transcript", async ({
+  store,
+  database,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const state = initialState();
+  const citation = { kind: "case", recordId: "case", version: "1", label: "Case" };
+  state.messages.push({ role: "user", text: "What is new?" });
+  recordReceipt(
+    state,
+    "inspect",
+    {},
+    {
+      result: { status: "ok", text: "first" },
+      citations: [citation],
+      dependencies: [],
+    },
+  );
+  const chat = await store.create(admin, "birch", { state, status: "idle" });
+
+  const firstRows = () =>
+    database.client.query(
+      `select 'message' as kind, position, xmin::text from assistant_messages
+     where conversation_id = $1 and position < 2
+     union all select 'source', position, xmin::text from assistant_sources
+     where conversation_id = $1 and position = 0 order by kind, position`,
+      [chat.id],
+    );
+
+  const initialRows = (await firstRows()).rows;
+  expect(initialRows).toHaveLength(3);
+  const saved = await store.runLocked(
+    admin,
+    "birch",
+    chat.id,
+    chat.revision,
+    async (_tx, current) => {
+      recordReceipt(
+        current.state,
+        "reinspect",
+        {},
+        {
+          result: { status: "ok", text: "second" },
+          citations: [citation, { ...citation, version: "2" }],
+          dependencies: [],
+        },
+      );
+      return { status: "completed", state: current.state };
+    },
+  );
+  assert(saved);
+  expect(await store.read(admin, "birch", chat.id)).toStrictEqual(saved);
+  expect(saved.state.messages[2]).toMatchObject({
+    role: "tool",
+    name: "reinspect",
+    citations: [{ key: "E1" }, { key: "E2" }],
+  });
+  expect(savedEvidence(saved.state, "E1")?.observations.map((item) => item.name)).toEqual([
+    "inspect",
+    "reinspect",
+  ]);
+  expect((await firstRows()).rows).toEqual(initialRows);
+  const header = await database.client.query<{ state: unknown }>(
+    "select state from assistant_conversations where id = $1",
+    [chat.id],
+  );
+  expect(header.rows[0]?.state).not.toHaveProperty("messages");
+  expect(header.rows[0]?.state).not.toHaveProperty("sources");
+  await expect(
+    store.save(admin, "birch", chat.id, saved.revision, {
+      status: saved.status,
+      state: { ...saved.state, messages: saved.state.messages.slice(1) },
+    }),
+  ).rejects.toThrow("append");
+  expect(await store.read(admin, "birch", chat.id)).toStrictEqual(saved);
+  expect(await store.remove(admin, "birch", chat.id)).toBe(true);
+  expect((await firstRows()).rows).toEqual([]);
+});
+
+const testCitation = { kind: "case", recordId: "A", version: "2", label: "Case" };
+
+const citedHistory = () => {
+  const state = initialState();
+  for (const [position, name] of [
+    "inspect",
+    "unrelated",
+    "read_observation",
+    "inspect_again",
+  ].entries()) {
+    recordReceipt(
+      state,
+      name,
+      { position },
+      {
+        result: { status: "ok", text: name },
+        dependencies: [],
+        citations: name === "unrelated" ? [] : [testCitation, testCitation],
+      },
+    );
+  }
+  return state;
+};
+
+it("retrieves only the requested citation's observations in order", async ({ store, database }) => {
+  await store.setConsent(admin, "birch", true);
+  const state = citedHistory();
+  const chat = await store.create(admin, "birch", { state, status: "idle" });
+  // A full checkpoint read would fail schema validation on this unrelated tool body.
+  await database.client.query(
+    "UPDATE assistant_messages SET observation = $1 WHERE conversation_id = $2 AND position = 1",
+    [JSON.stringify({ input: [], result: null }), chat.id],
+  );
+  expect(await store.evidence(admin, "birch", chat.id, "E1")).toEqual({
+    status: "ready",
+    evidence: savedEvidence(state, "E1"),
+  });
+  expect(await store.evidence(admin, "birch", chat.id, "E9")).toEqual({
+    status: "ready",
+    evidence: null,
+  });
+  expect(await store.evidence(actor, "birch", chat.id, "E1")).toEqual({
+    status: "ready",
+    evidence: null,
+  });
+});
+
+it("resolves worker occurrences across committed and pending receipts", async ({
+  store,
+  runtimeUrl,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const state = citedHistory();
+  const chat = await store.create(admin, "birch", { state, status: "idle" });
+
+  const lookup = (occurrence: number) => ({
+    observation: "E1",
+    occurrence,
+    section: "result",
+    cursor: 0,
+  });
+
+  const appended = initialState();
+  recordReceipt(
+    appended,
+    "read_observation",
+    {},
+    { result: { status: "ok" }, dependencies: [], citations: [testCitation] },
+  );
+  recordReceipt(
+    appended,
+    "new_inspection",
+    {},
+    { result: { status: "ok" }, dependencies: [], citations: [testCitation] },
+  );
+  await withDatabase(runtimeUrl, (db) =>
+    readWorkspace(db, admin.userId, "birch", async (tx) => {
+      for (const occurrence of [0, 1, 2, 3]) {
+        expect(
+          await readWorkerObservation(
+            tx,
+            chat.id,
+            appended.messages,
+            { total: state.messages.length, positions: [], turns: 0 },
+            lookup(occurrence),
+          ),
+        ).toEqual(
+          readObservation([...chat.state.messages, ...appended.messages], lookup(occurrence)),
+        );
+      }
+    }),
+  );
+});
+
+it("permanently withholds evidence after an assignment dependency fails", async ({
+  store,
+  database,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const chat = await store.create(admin, "birch", { state: citedHistory(), status: "idle" });
+  // Model a dependency which current authority denies even before an invalidation trigger has run.
+  await database.client.query(
+    "INSERT INTO assistant_dependencies (conversation_id,position,kind,assignment_id,evidence) VALUES ($1,0,'assignment',$2,false)",
+    [chat.id, crypto.randomUUID()],
+  );
+  expect(await store.evidence(admin, "birch", chat.id, "E1")).toEqual({
+    status: "ready",
+    evidence: null,
+  });
+  await database.client.query("DELETE FROM assistant_dependencies WHERE conversation_id = $1", [
+    chat.id,
+  ]);
+  expect(await store.head(admin, "birch", chat.id)).toEqual({ status: "unavailable", revision: 1 });
+  expect(await store.evidence(admin, "birch", chat.id, "E1")).toEqual({
+    status: "ready",
+    evidence: null,
+  });
+});
+
+it("reads bounded worker history, projects public progress, and reopens original evidence by stable position", async ({
+  store,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const state = initialState();
+  const citation = { kind: "case", recordId: "case", version: "original", label: "Case" };
+  state.messages.push({ role: "user", text: "First turn" });
+  const result = { status: "ok", description: "original observation" };
+  recordReceipt(
+    state,
+    "inspect",
+    { key: "secret input" },
+    { result, citations: [citation], dependencies: [] },
+  );
+  for (let i = 0; i < 9; i++) {
+    recordReceipt(
+      state,
+      "save",
+      {},
+      { result: { status: "ok", phase: "execution" }, citations: [], dependencies: [] },
+    );
+  }
+  for (let i = 0; i < 150; i++) {
+    recordReceipt(
+      state,
+      "investigate",
+      {},
+      { result: { status: "ok" }, citations: [], dependencies: [] },
+    );
+  }
+  state.messages.push({ role: "user", text: "Follow up" });
+  const chat = await store.create(admin, "birch", { state, status: "running" });
+  const overview = await store.read(admin, "birch", chat.id, "public");
+  expect(overview?.state.messages[1]).toMatchObject({
+    name: "inspect",
+    input: {},
+    result: { status: "ok" },
+    citations: [{ key: "E1" }],
+  });
+  expect(overview?.state.messages[1]).not.toHaveProperty("result.description");
+
+  const saved = await store.runLocked(
+    admin,
+    "birch",
+    chat.id,
+    chat.revision,
+    async (tx, current) => {
+      const working = current.state;
+      const window = working.historyWindow;
+      assert(window);
+      expect(window).toMatchObject({ total: 162, turns: 2 });
+      expect(window.positions).toEqual([
+        ...Array.from({ length: 8 }, (_, i) => i + 3),
+        ...Array.from({ length: 128 }, (_, i) => i + 34),
+      ]);
+      const provider = selectModelHistory(
+        working.messages,
+        (item, position) => [{ item, position }],
+        window,
+      );
+      expect(provider.shortened).toBe(true);
+      expect(provider.entries[0]?.position).toBe(3);
+
+      const lookup = (observation: string | number, occurrence = 0) => ({
+        observation,
+        occurrence,
+        section: "result",
+        cursor: 0,
+      });
+
+      for (const key of [1, "E1"]) {
+        expect(
+          await readWorkerObservation(tx, chat.id, working.messages, window, lookup(key)),
+        ).toEqual(readObservation(state.messages, lookup(key)));
+      }
+      const next = {
+        result: { status: "ok", description: "new" },
+        citations: [citation],
+        dependencies: [],
+      };
+      recordReceipt(working, "inspect_again", {}, next);
+      const first = await readWorkerObservation(
+        tx,
+        chat.id,
+        working.messages,
+        window,
+        lookup("E1"),
+      );
+      const second = await readWorkerObservation(
+        tx,
+        chat.id,
+        working.messages,
+        window,
+        lookup("E1", 1),
+      );
+      expect(first.result).toMatchObject({ observation: 1, nextOccurrence: 1 });
+      expect(second.result).toMatchObject({
+        observation: 162,
+        nextOccurrence: null,
+        text: JSON.stringify(next.result),
+      });
+      for (let i = 0; i < 128; i++) {
+        recordReceipt(
+          working,
+          "follow_up",
+          {},
+          { result: { status: "ok" }, dependencies: [], citations: [] },
+        );
+      }
+      return { status: "completed", state: working };
+    },
+    undefined,
+    "worker",
+  );
+  expect(saved?.state.historyWindow).toMatchObject({ total: 291, turns: 2 });
+  const resumed = await store.read(admin, "birch", chat.id, "worker");
+  expect(resumed?.state.historyWindow?.positions).toEqual([
+    ...Array.from({ length: 8 }, (_, i) => i + 3),
+    ...Array.from({ length: 130 }, (_, i) => i + 161),
+  ]);
+  const all = await store.read(admin, "birch", chat.id);
+  expect(all?.state.messages[1]).toEqual(chat.state.messages[1]);
+  expect(all?.state.messages[162]).toMatchObject({
+    name: "inspect_again",
+    result: { description: "new" },
+  });
+});
+
+it("keeps historical action bodies out of worker reads and intact through a neighboring action change", async ({
+  store,
+  database,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const body = "Original submission text. ".repeat(6000);
+  const completed = storedAction({
+    status: "succeeded",
+    result: { status: "ok", body },
+    preview: { ...preview, input: { body }, effects: [body] },
+  });
+  const neighbor = storedAction({ status: "approved" });
+  const chat = await store.create(admin, "birch", {
+    state: { ...initialState(), groups: [{ id: "batch", actions: [completed, neighbor] }] },
+    status: "running",
+  });
+
+  const originalVersion = async () =>
+    (
+      await database.client.query<{ version: string }>(
+        "select xmin::text as version from assistant_actions where conversation_id=$1 and group_position=0 and position=0",
+        [chat.id],
+      )
+    ).rows[0]?.version;
+
+  const before = await originalVersion();
+  expect(before).toBeTypeOf("string");
+  const saved = await store.runLocked(
+    admin,
+    "birch",
+    chat.id,
+    chat.revision,
+    async (_tx, current) => {
+      const group = current.state.groups[0];
+      assert(group);
+      expect(JSON.stringify(group)).not.toContain("Original submission text.");
+      expect(group.actions.map((a) => a.id)).toEqual([neighbor.id]);
+      expect(group).toMatchObject({
+        settled: [{ id: completed.id, status: "succeeded", position: 0 }],
+      });
+      const action = group.actions[0];
+      assert(action);
+      action.status = "succeeded";
+      action.result = { status: "ok", confirmed: true };
+      return { status: "completed", state: current.state };
+    },
+    undefined,
+    "worker",
+  );
+  expect(saved?.status).toBe("completed");
+  expect(await originalVersion()).toBe(before);
+  for (const view of ["full", "public"] as const) {
+    const group = (await store.read(admin, "birch", chat.id, view))?.state.groups[0];
+    expect(group?.actions[0]).toStrictEqual(chat.state.groups[0]?.actions[0]);
+    expect(group?.actions[1]).toMatchObject({
+      id: neighbor.id,
+      status: "succeeded",
+      result: { confirmed: true },
+    });
+  }
+});
+
+it.for([
+  { label: "missing fields", body: {} },
+  { label: "invalid field types", body: { input: [], result: null } },
+])("rejects a cited observation with $label", async ({ body }, { store, database }) => {
+  await store.setConsent(admin, "birch", true);
+  const state = initialState();
+  recordReceipt(
+    state,
+    "inspect",
+    {},
+    {
+      result: { status: "ok" },
+      dependencies: [],
+      citations: [{ kind: "case", recordId: "A", version: "2", label: "Case" }],
+    },
+  );
+  const chat = await store.create(admin, "birch", { state, status: "idle" });
+  await database.client.query(
+    "UPDATE assistant_messages SET observation = $1 WHERE conversation_id = $2 AND position = 0",
+    [JSON.stringify(body), chat.id],
+  );
+  await expect(store.evidence(admin, "birch", chat.id, "E1")).rejects.toMatchObject({
+    name: "ZodError",
+  });
 });

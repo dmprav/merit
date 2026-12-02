@@ -2206,7 +2206,19 @@
               "nulls": "last"
             },
             {
+              "expression": "membership_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
               "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -6604,6 +6616,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "action_id": {
+          "name": "action_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -6629,7 +6647,24 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "assistant_actions_recovery_idx": {
+          "name": "assistant_actions_recovery_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"assistant_actions\".\"status\" = 'reviewing' OR (\"assistant_actions\".\"delivery\" IS NOT NULL AND\n        (\"assistant_actions\".\"status\" = 'delivering' OR (\"assistant_actions\".\"status\" = 'stopped' AND \"assistant_actions\".\"delivery_attempt\" IS NOT NULL)))",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "assistant_actions_conversation_id_assistant_conversations_id_fk": {
           "name": "assistant_actions_conversation_id_assistant_conversations_id_fk",
@@ -6757,6 +6792,265 @@
           "value": "(\"assistant_dependencies\".\"kind\" = 'assignment') = (\"assistant_dependencies\".\"assignment_id\" IS NOT NULL) AND (\"assistant_dependencies\".\"kind\" = 'assignment') = (\"assistant_dependencies\".\"evidence\" IS NOT NULL) AND (\"assistant_dependencies\".\"active\" IS NULL OR (\"assistant_dependencies\".\"kind\" = 'assignment' AND \"assistant_dependencies\".\"active\"))"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.assistant_messages": {
+      "name": "assistant_messages",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observation": {
+          "name": "observation",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "assistant_messages_users_idx": {
+          "name": "assistant_messages_users_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"assistant_messages\".\"message\"->>'role' = 'user'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "assistant_messages_outcomes_idx": {
+          "name": "assistant_messages_outcomes_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"assistant_messages\".\"message\"->'result'->>'phase' = 'execution' OR \"assistant_messages\".\"message\"->'result' ? 'delivery'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "assistant_messages_conversation_id_assistant_conversations_id_fk": {
+          "name": "assistant_messages_conversation_id_assistant_conversations_id_fk",
+          "tableFrom": "assistant_messages",
+          "tableTo": "assistant_conversations",
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assistant_messages_conversation_id_position_pk": {
+          "name": "assistant_messages_conversation_id_position_pk",
+          "columns": ["conversation_id", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "assistant_messages_position_check": {
+          "name": "assistant_messages_position_check",
+          "value": "\"assistant_messages\".\"position\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.assistant_sources": {
+      "name": "assistant_sources",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "citation_key": {
+          "name": "citation_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "generated": {
+            "as": "source->>'key'",
+            "type": "stored"
+          }
+        }
+      },
+      "indexes": {
+        "assistant_sources_key_idx": {
+          "name": "assistant_sources_key_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "citation_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "assistant_sources_conversation_id_assistant_conversations_id_fk": {
+          "name": "assistant_sources_conversation_id_assistant_conversations_id_fk",
+          "tableFrom": "assistant_sources",
+          "tableTo": "assistant_conversations",
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assistant_sources_conversation_id_position_pk": {
+          "name": "assistant_sources_conversation_id_position_pk",
+          "columns": ["conversation_id", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "assistant_sources_position_check": {
+          "name": "assistant_sources_position_check",
+          "value": "\"assistant_sources\".\"position\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.assistant_message_citations": {
+      "name": "assistant_message_citations",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "assistant_message_citations_message_idx": {
+          "name": "assistant_message_citations_message_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "assistant_message_citations_message_fk": {
+          "name": "assistant_message_citations_message_fk",
+          "tableFrom": "assistant_message_citations",
+          "tableTo": "assistant_messages",
+          "columnsFrom": ["conversation_id", "position"],
+          "columnsTo": ["conversation_id", "position"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assistant_message_citations_conversation_id_key_position_pk": {
+          "name": "assistant_message_citations_conversation_id_key_position_pk",
+          "columns": ["conversation_id", "key", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -22,7 +23,12 @@ import {
 } from "@merit/db/schema";
 import { organizations } from "@merit/organizations/schema";
 
-import { actionStatuses, type Action, type ConversationState } from "../../domain/state";
+import {
+  actionStatuses,
+  type Action,
+  type ConversationState,
+  type Message,
+} from "../../domain/state";
 import { workspaceDependencyKinds } from "../../domain/tools";
 
 const assistantStatuses = [
@@ -51,8 +57,14 @@ export const assistantConversations = pgTable(
     status: text({ enum: assistantStatuses }).notNull(),
     state: jsonb()
       .$type<
-        Omit<ConversationState, "groups" | "dependencies" | "modelAttempt"> & {
+        Omit<
+          ConversationState,
+          "groups" | "dependencies" | "modelAttempt" | "messages" | "sources" | "historyWindow"
+        > & {
           version: 1;
+          messageCount: number;
+          turns: number;
+          turnStart: number;
           groupIds: string[];
         }
       >()
@@ -80,7 +92,9 @@ export const assistantConversations = pgTable(
     index("assistant_conversations_owner_idx").on(
       table.organizationId,
       table.userId,
+      table.membershipId,
       table.updatedAt,
+      table.id,
     ),
     index("assistant_conversations_user_idx").on(table.userId),
     index("assistant_conversations_running_idx")
@@ -93,6 +107,64 @@ const conversationId = () =>
   text("conversation_id")
     .notNull()
     .references(() => assistantConversations.id, { onDelete: "cascade" });
+
+export const assistantMessages = pgTable(
+  "assistant_messages",
+  {
+    conversationId: conversationId(),
+    position: integer().notNull(),
+    message: jsonb().$type<Message>().notNull(),
+    observation: jsonb().$type<Pick<Extract<Message, { role: "tool" }>, "input" | "result">>(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.position] }),
+    nonNegativeCheck("assistant_messages_position_check", table.position),
+    index("assistant_messages_users_idx")
+      .on(table.conversationId, table.position)
+      .where(sql`${table.message}->>'role' = 'user'`),
+    index("assistant_messages_outcomes_idx")
+      .on(table.conversationId, table.position)
+      .where(
+        sql`${table.message}->'result'->>'phase' = 'execution' OR ${table.message}->'result' ? 'delivery'`,
+      ),
+  ],
+);
+
+/** Inverted index of tool receipts that cite each saved source. */
+export const assistantMessageCitations = pgTable(
+  "assistant_message_citations",
+  {
+    conversationId: text("conversation_id").notNull(),
+    key: text().notNull(),
+    position: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.key, table.position] }),
+    foreignKey({
+      name: "assistant_message_citations_message_fk",
+      columns: [table.conversationId, table.position],
+      foreignColumns: [assistantMessages.conversationId, assistantMessages.position],
+    }).onDelete("cascade"),
+    index("assistant_message_citations_message_idx").on(table.conversationId, table.position),
+  ],
+);
+
+export const assistantSources = pgTable(
+  "assistant_sources",
+  {
+    conversationId: conversationId(),
+    position: integer().notNull(),
+    source: jsonb().$type<ConversationState["sources"][number]>().notNull(),
+    key: text("citation_key")
+      .notNull()
+      .generatedAlwaysAs(sql`source->>'key'`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.position] }),
+    index("assistant_sources_key_idx").on(table.conversationId, table.key, table.position),
+    nonNegativeCheck("assistant_sources_position_check", table.position),
+  ],
+);
 
 const dependencyKinds = [...workspaceDependencyKinds, "assignment"] as const;
 
@@ -127,8 +199,11 @@ export const assistantActions = pgTable(
     conversationId: conversationId(),
     groupPosition: integer("group_position").notNull(),
     position: integer().notNull(),
+    actionId: text("action_id").notNull(),
     status: text({ enum: actionStatuses }).notNull(),
-    details: jsonb().$type<Omit<Action, "status" | "delivery" | "deliveryAttempt">>().notNull(),
+    details: jsonb()
+      .$type<Omit<Action, "id" | "status" | "delivery" | "deliveryAttempt">>()
+      .notNull(),
     delivery: jsonb().$type<NonNullable<Action["delivery"]>>(),
     deliveryAttempt: jsonb("delivery_attempt").$type<NonNullable<Action["deliveryAttempt"]>>(),
   },
@@ -137,5 +212,8 @@ export const assistantActions = pgTable(
     nonNegativeCheck("assistant_actions_group_position_check", table.groupPosition),
     nonNegativeCheck("assistant_actions_position_check", table.position),
     enumCheck("assistant_actions_status_check", table.status, actionStatuses),
+    index("assistant_actions_recovery_idx").on(table.conversationId)
+      .where(sql`${table.status} = 'reviewing' OR (${table.delivery} IS NOT NULL AND
+        (${table.status} = 'delivering' OR (${table.status} = 'stopped' AND ${table.deliveryAttempt} IS NOT NULL)))`),
   ],
 );

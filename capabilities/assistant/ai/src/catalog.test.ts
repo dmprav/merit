@@ -210,23 +210,20 @@ it("checks every visible assignment in an uncited list using the evidence disclo
   ]);
   expect(observed.result.assignments).toHaveLength(2);
   expect(JSON.stringify(observed.result)).not.toContain("evidenceAvailable");
-  vi.mocked(ops.reviewer.read).mockImplementation(async (_, { assignmentId }) => ({
-    status: "ok",
-    value: {
-      assignment: reviewerAssignment(
-        assignmentId,
-        assignmentId === requestId ? "invited" : "accepted",
-        false,
-      ),
-      material: null,
-      criteria: null,
-      assessment: null,
-      draft: null,
-      work: { available: false, reason: "action_unavailable" },
-    },
-  }));
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
+    { id: requestId, status: "invited", evidenceAvailable: false },
+    { id: commandId, status: "accepted", evidenceAvailable: false },
+  ]);
   expect(await catalog.permits(observed.dependencies)).toBe(false);
-  expect(ops.reviewer.read).toHaveBeenCalledWith(actor, { workspaceSlug, assignmentId: commandId });
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
+    { id: commandId, status: "accepted", evidenceAvailable: true },
+  ]);
+  expect(await catalog.permits(observed.dependencies)).toBe(false);
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
+    { id: commandId, status: "accepted", evidenceAvailable: true },
+    { id: requestId, status: "invited", evidenceAvailable: false },
+  ]);
+  expect(await catalog.permits(observed.dependencies)).toBe(true);
   ops.readWorkspace.mockResolvedValue(null);
   expect(await catalog.permits([])).toBe(false);
 });
@@ -513,16 +510,9 @@ it("loses an active invitation dependency when the business read still returns a
     value: { assignments: [reviewerAssignment(commandId, "invited", false)], nextCursor: null },
   });
   const original = await catalog.read("list_my_reviews", {});
-  const summary = {
-    workspaceSlug,
-    status: "cancelled",
-  };
-  vi.mocked(ops.reviewer.read).mockImplementation(
-    vi.fn().mockResolvedValue({
-      status: "ok",
-      value: { assignment: summary, material: null },
-    }),
-  );
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
+    { id: commandId, status: "cancelled", evidenceAvailable: false },
+  ]);
   expect(await catalog.permits(original.dependencies)).toBe(false);
 });
 
@@ -647,6 +637,9 @@ it("keeps a refused draft operation from invalidating the reviewer's conversatio
     expectedDraftRevision: 0,
   });
   expect(refused.result.status).toBe("forbidden");
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
+    { id: commandId, status: "invited", evidenceAvailable: false },
+  ]);
   expect(await catalog.permits(refused.dependencies)).toBe(true);
   expect(
     (

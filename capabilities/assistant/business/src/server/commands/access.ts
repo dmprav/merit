@@ -9,11 +9,16 @@ import {
 } from "@merit/organizations/provider-admission";
 
 import type { AssistantModel } from "../../api/model";
-import { publicState, recordReceipt, type ConversationState } from "../../domain/state";
+import type { readObservation } from "../../domain/observation";
+import { publicState, recordReceipt, turnCount, type ConversationState } from "../../domain/state";
 import type { AssistantCatalog, AssistantExecution, DeliveryTicket } from "../../domain/tools";
+import type { CheckpointIntent } from "../persistence/assistant-conversations";
+import type { CheckpointView } from "../persistence/checkpoint";
 import type { createAssistantStore } from "../persistence/commands/store";
+import { readWorkerObservation } from "../persistence/observations";
 
 export type AssistantRuntimeCatalog = AssistantCatalog & {
+  readObservation?: (input: Record<string, unknown>) => Promise<ReturnType<typeof readObservation>>;
   /**
    * Put the failed message of a saved ticket back to `pending`, in the retry's own transaction,
    * so its workflow sends it again. Nothing else makes a failed message deliverable.
@@ -69,6 +74,7 @@ export type TurnDependencies = {
     | "getConsent"
     | "create"
     | "list"
+    | "evidence"
     | "read"
     | "save"
     | "runLocked"
@@ -196,6 +202,7 @@ export const conversationAccess = (
   actor: Actor,
   workspace: string,
   id: string,
+  projection: CheckpointView = "public",
 ) => {
   const { store } = deps;
 
@@ -203,7 +210,7 @@ export const conversationAccess = (
     deps.catalog(actor, workspace, db, afterCommit);
 
   const readAuthorized = async () => {
-    const row = await store.read(actor, workspace, id);
+    const row = await store.read(actor, workspace, id, projection);
     if (!row || row.status === "unavailable") {
       return null;
     }
@@ -211,7 +218,7 @@ export const conversationAccess = (
     if (await catalog().permits(state.dependencies)) {
       return row;
     }
-    await store.save(actor, workspace, id, row.revision, change(state, "unavailable"));
+    await store.save(actor, workspace, id, row.revision, change(state, "unavailable"), projection);
     return null;
   };
 
@@ -225,19 +232,18 @@ export const conversationAccess = (
       const tools = transactionalCatalog(db, (tx) =>
         catalog(tx, (notify) => notifications.push(notify)),
       );
+      const window = state.historyWindow;
+      if (window) {
+        tools.readObservation = (input) =>
+          readWorkerObservation(db, id, state.messages, window, input);
+      }
       if (current.status === "unavailable" || !(await tools.permits(state.dependencies))) {
         return change(state, "unavailable");
       }
       return update(
         state,
         tools,
-        preparedAttempt(
-          deps,
-          db,
-          organizationId,
-          id,
-          state.messages.filter((message) => message.role === "user").length,
-        ),
+        preparedAttempt(deps, db, organizationId, id, turnCount(state)),
         current,
         { tx: db, organizationId, userId: actor.userId },
       );
@@ -248,10 +254,10 @@ export const conversationAccess = (
     return result;
   };
 
-  const locked = async (row: Stored | "latest", update: LockedUpdate, intent?: "stop") => {
+  const locked = async (row: Stored | "latest", intent: CheckpointIntent, update: LockedUpdate) => {
     const revision = row === "latest" ? row : row.revision;
     const result = await commit(update, (operation) =>
-      store.runLocked(actor, workspace, id, revision, operation, intent),
+      store.runLocked(actor, workspace, id, revision, operation, intent, projection),
     );
     return result?.status === "unavailable" ? null : result;
   };
@@ -264,7 +270,7 @@ export const conversationAccess = (
     if (row?.status !== "stopped" || !hasReviewingAction(row.state)) {
       return row;
     }
-    return locked("latest", observeStoppedReviews, "stop");
+    return locked("latest", "stop", observeStoppedReviews);
   };
 
   return {
