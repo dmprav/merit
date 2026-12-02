@@ -1,6 +1,6 @@
-import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import { RoutedLink } from "../../app/routed-link";
 import { DocsArticle } from "./docs-layout";
 import styles from "./docs.module.css";
 
@@ -24,9 +24,9 @@ export const ReviewerGuide = () => {
               </ol>
               <p className={styles.note}>{t("docs.pages.reviews.invitation.access")}</p>
               <p>
-                <Link to="/docs/mcp" hash="first-request">
+                <RoutedLink variant="standalone" to="/docs/mcp" hash="first-request">
                   {t("docs.pages.reviews.mcpGuide")}
-                </Link>
+                </RoutedLink>
               </p>
             </>
           ),
@@ -67,9 +67,9 @@ export const ReviewerGuide = () => {
               <p>{t("docs.pages.reviews.access.conflict")}</p>
               <p>{t("docs.pages.reviews.access.recovery")}</p>
               <p>
-                <Link to="/docs/recommendations" hash="manage-reviews">
+                <RoutedLink variant="standalone" to="/docs/recommendations" hash="manage-reviews">
                   {t("docs.pages.reviews.managerGuide")}
-                </Link>
+                </RoutedLink>
               </p>
             </>
           ),

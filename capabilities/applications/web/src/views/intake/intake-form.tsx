@@ -23,6 +23,7 @@ import { ActionMenu } from "@merit/ui/action-menu";
 import { Button } from "@merit/ui/button";
 import { EditorLoading, EditorClose } from "@merit/ui/editor-loading";
 import { Icon } from "@merit/ui/icon";
+import { Link } from "@merit/ui/link";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
 import { TextField } from "@merit/ui/text-field";
@@ -274,7 +275,10 @@ const EditorFrame = ({
         <div className={styles.fields} data-submission={section === "content" || undefined}>
           {isRevision && (
             <Text as="p" variant="caption">
-              {t(revisionHint)}
+              {t(revisionHint)}{" "}
+              <Link href="/docs/applications#revisions" target="_blank" rel="noopener noreferrer">
+                {t("intake.revisionGuide")}
+              </Link>
             </Text>
           )}
           {children}

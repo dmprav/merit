@@ -1,6 +1,6 @@
-import { Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 
+import { RoutedLink } from "../../app/routed-link";
 import { DocsArticle } from "./docs-layout";
 import styles from "./docs.module.css";
 
@@ -10,7 +10,7 @@ export const ApplicationGuide = () => {
   return (
     <DocsArticle
       page="applications"
-      next="recommendations"
+      next="reviews"
       sections={[
         {
           id: "create",
@@ -38,9 +38,9 @@ export const ApplicationGuide = () => {
               <p>{t("docs.pages.applications.prepare.material")}</p>
               <h3>{t("docs.pages.applications.prepare.contactsTitle")}</h3>
               <p>{t("docs.pages.applications.prepare.contacts")}</p>
-              <Link to="/docs/contacts" hash="details" className={styles.textLink}>
+              <RoutedLink variant="standalone" to="/docs/contacts" hash="details">
                 {t("docs.pages.applications.prepare.contactsAction")}
-              </Link>
+              </RoutedLink>
             </>
           ),
         },
@@ -83,16 +83,23 @@ export const ApplicationGuide = () => {
             <>
               <p>{t("docs.pages.applications.withdraw.body")}</p>
               <p>{t("docs.pages.applications.withdraw.reinstate")}</p>
-              <Link to="/docs/decisions" hash="amend">
+              <RoutedLink variant="standalone" to="/docs/decisions" hash="amend">
                 {t("docs.pages.decisions.amend.title")}
-              </Link>
+              </RoutedLink>
             </>
           ),
         },
         {
           id: "delete",
           title: t("docs.pages.applications.delete.title"),
-          children: <p>{t("docs.pages.applications.delete.body")}</p>,
+          children: (
+            <>
+              <p>{t("docs.pages.applications.delete.body")}</p>
+              <p className={styles.note} data-tone="warning">
+                {t("docs.pages.applications.delete.consequence")}
+              </p>
+            </>
+          ),
         },
       ]}
     />

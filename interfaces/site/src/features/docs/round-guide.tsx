@@ -1,6 +1,6 @@
-import { Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 
+import { RoutedLink } from "../../app/routed-link";
 import { DocsArticle } from "./docs-layout";
 import styles from "./docs.module.css";
 
@@ -32,9 +32,9 @@ export const RoundGuide = () => {
           children: (
             <>
               <p>{t("docs.pages.rounds.criteriaBudget.body")}</p>
-              <Link to="/docs/decisions" hash="budget">
+              <RoutedLink variant="standalone" to="/docs/decisions" hash="budget">
                 {t("docs.pages.decisions.budget.title")}
-              </Link>
+              </RoutedLink>
             </>
           ),
         },
@@ -44,9 +44,9 @@ export const RoundGuide = () => {
           children: (
             <>
               <p>{t("docs.pages.rounds.intake.body")}</p>
-              <Link to="/docs/applications" className={styles.textLink}>
+              <RoutedLink variant="standalone" to="/docs/applications">
                 {t("docs.pages.rounds.intake.action")}
-              </Link>
+              </RoutedLink>
             </>
           ),
         },
@@ -56,9 +56,9 @@ export const RoundGuide = () => {
           children: (
             <>
               <p>{t("docs.pages.rounds.revisions.body")}</p>
-              <Link to="/docs/applications" hash="revisions" className={styles.textLink}>
+              <RoutedLink variant="standalone" to="/docs/applications" hash="revisions">
                 {t("docs.pages.rounds.revisions.action")}
-              </Link>
+              </RoutedLink>
             </>
           ),
         },

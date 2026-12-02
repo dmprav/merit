@@ -9,7 +9,6 @@ export const DecisionGuide = () => {
   return (
     <DocsArticle
       page="decisions"
-      next="mcp"
       sections={[
         {
           id: "record",

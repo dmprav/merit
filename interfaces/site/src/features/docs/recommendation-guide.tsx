@@ -1,8 +1,8 @@
-import { Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 
 import { RecommendationExample } from "@merit/grantmaking-web/examples/recommendation";
 
+import { RoutedLink } from "../../app/routed-link";
 import { DemoLink, DocsArticle } from "./docs-layout";
 import styles from "./docs.module.css";
 
@@ -51,7 +51,9 @@ export const RecommendationGuide = () => {
               </ol>
               <p className={styles.note}>{t("docs.pages.recommendations.manageReviews.scope")}</p>
               <p>
-                <Link to="/docs/reviews">{t("docs.pages.recommendations.reviewerGuide")}</Link>
+                <RoutedLink variant="standalone" to="/docs/reviews">
+                  {t("docs.pages.recommendations.reviewerGuide")}
+                </RoutedLink>
               </p>
             </>
           ),

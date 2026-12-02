@@ -39,6 +39,7 @@ export const intakeMessages = {
       "This contact is no longer available. Select an active contact and save again.",
     contactConflict: "This application changed. Check the current contact before choosing again.",
     contactSaveError: "Could not change the contact. Try again.",
+    revisionGuide: "How revisions affect reviews (opens in a new tab)",
     workingDetailsHint:
       "Contact changes are saved now. Other changes become current when the revision is recorded.",
     workingDraftHint: "Saving shares the working revision. Record revision makes it current.",
