@@ -1,5 +1,5 @@
 {
-  "id": "bd0d76b0-a79e-4c71-89f5-f9bb6305d0cf",
+  "id": "17d7142b-d339-4b67-869a-b80237a7ec76",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -342,7 +342,7 @@
           "name": "object_key",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "byte_length": {
           "name": "byte_length",
@@ -354,7 +354,13 @@
           "name": "sha256",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "sample": {
+          "name": "sample",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -483,6 +489,14 @@
         "application_pdfs_attachment_check": {
           "name": "application_pdfs_attachment_check",
           "value": "\"application_pdfs\".\"attached_at\" IS NULL OR \"application_pdfs\".\"case_id\" IS NOT NULL"
+        },
+        "application_pdfs_sample_check": {
+          "name": "application_pdfs_sample_check",
+          "value": "\"application_pdfs\".\"sample\" IN ('proposal', 'budget', 'revised-budget')"
+        },
+        "application_pdfs_bytes_check": {
+          "name": "application_pdfs_bytes_check",
+          "value": "((\"application_pdfs\".\"sample\" IS NOT NULL AND \"application_pdfs\".\"object_key\" IS NULL AND \"application_pdfs\".\"sha256\" IS NULL) OR (\"application_pdfs\".\"sample\" IS NULL AND \"application_pdfs\".\"object_key\" IS NOT NULL AND \"application_pdfs\".\"sha256\" IS NOT NULL)) IS TRUE"
         }
       },
       "isRLSEnabled": false
@@ -997,6 +1011,37 @@
         "material_source_kind_check": {
           "name": "material_source_kind_check",
           "value": "\"material_versions\".\"source_kind\" IN ('recorded_external', 'fictional_example')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.pending_file_deletions": {
+      "name": "pending_file_deletions",
+      "schema": "",
+      "columns": {
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enqueued_at": {
+          "name": "enqueued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "pending_file_deletions_key_check": {
+          "name": "pending_file_deletions_key_check",
+          "value": "\"pending_file_deletions\".\"object_key\" ~ '^files/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'"
         }
       },
       "isRLSEnabled": false
@@ -2104,6 +2149,31 @@
           "primaryKey": false,
           "notNull": true
         },
+        "stopped_by_consent": {
+          "name": "stopped_by_consent",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "model_attempt_id": {
+          "name": "model_attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_attempt_until": {
+          "name": "model_attempt_until",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_attempt_sent": {
+          "name": "model_attempt_sent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2207,6 +2277,10 @@
           "name": "assistant_conversations_revision_check",
           "value": "\"assistant_conversations\".\"revision\" >= 0"
         },
+        "assistant_conversations_model_sent_check": {
+          "name": "assistant_conversations_model_sent_check",
+          "value": "\"assistant_conversations\".\"model_attempt_sent\" >= 0"
+        },
         "assistant_conversations_status_check": {
           "name": "assistant_conversations_status_check",
           "value": "\"assistant_conversations\".\"status\" IN ('idle', 'running', 'awaiting_approval', 'completed', 'stopped', 'failed', 'unavailable')"
@@ -2214,6 +2288,14 @@
         "assistant_conversations_state_check": {
           "name": "assistant_conversations_state_check",
           "value": "jsonb_typeof(\"assistant_conversations\".\"state\") = 'object'"
+        },
+        "assistant_conversations_claim_check": {
+          "name": "assistant_conversations_claim_check",
+          "value": "(\"assistant_conversations\".\"model_attempt_id\" IS NULL) = (\"assistant_conversations\".\"model_attempt_until\" IS NULL) AND (\"assistant_conversations\".\"model_attempt_id\" IS NOT NULL OR \"assistant_conversations\".\"model_attempt_sent\" IS NULL)"
+        },
+        "assistant_conversations_stop_check": {
+          "name": "assistant_conversations_stop_check",
+          "value": "NOT \"assistant_conversations\".\"stopped_by_consent\" OR \"assistant_conversations\".\"status\" IN ('stopped','unavailable')"
         }
       },
       "isRLSEnabled": false
@@ -2446,7 +2528,30 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "organizations_standard_name_idx": {
+          "name": "organizations_standard_name_idx",
+          "columns": [
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"organizations\".\"kind\" = 'standard'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
@@ -2465,6 +2570,143 @@
         "organizations_slug_check": {
           "name": "organizations_slug_check",
           "value": "\"organizations\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(\"organizations\".\"slug\") <= 80 AND \"organizations\".\"slug\" NOT IN ('sign-in', 'organizations')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.provider_admissions": {
+      "name": "provider_admissions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "provider_admissions_started_idx": {
+          "name": "provider_admissions_started_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "provider_admissions_open_idx": {
+          "name": "provider_admissions_open_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"provider_admissions\".\"finished_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "provider_admissions_user_idx": {
+          "name": "provider_admissions_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "provider_admissions_organization_id_organizations_id_fk": {
+          "name": "provider_admissions_organization_id_organizations_id_fk",
+          "tableFrom": "provider_admissions",
+          "tableTo": "organizations",
+          "columnsFrom": ["organization_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "provider_admissions_user_id_app_users_id_fk": {
+          "name": "provider_admissions_user_id_app_users_id_fk",
+          "tableFrom": "provider_admissions",
+          "tableTo": "app_users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "provider_admissions_owner_key": {
+          "name": "provider_admissions_owner_key",
+          "nullsNotDistinct": false,
+          "columns": ["organization_id", "id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "provider_admissions_kind_check": {
+          "name": "provider_admissions_kind_check",
+          "value": "\"provider_admissions\".\"kind\" IN ('assistant_step', 'ai_review')"
+        },
+        "provider_admissions_finished_check": {
+          "name": "provider_admissions_finished_check",
+          "value": "\"provider_admissions\".\"finished_at\" IS NULL OR \"provider_admissions\".\"finished_at\" >= \"provider_admissions\".\"started_at\""
         }
       },
       "isRLSEnabled": false
@@ -2638,7 +2880,7 @@
         },
         "ai_provider_attempts_outcome_check": {
           "name": "ai_provider_attempts_outcome_check",
-          "value": "\"ai_provider_attempts\".\"outcome\" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'not_sent')"
+          "value": "\"ai_provider_attempts\".\"outcome\" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'amount_exceeds_request', 'not_sent')"
         },
         "ai_provider_attempts_origin_check": {
           "name": "ai_provider_attempts_origin_check",
@@ -3677,6 +3919,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "delivery_manager_user_id": {
+          "name": "delivery_manager_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kind": {
           "name": "kind",
           "type": "text",
@@ -3720,6 +3968,27 @@
           "method": "btree",
           "with": {}
         },
+        "reviewer_messages_delivery_manager": {
+          "name": "reviewer_messages_delivery_manager",
+          "columns": [
+            {
+              "expression": "delivery_manager_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "assignment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "reviewer_messages_pending": {
           "name": "reviewer_messages_pending",
           "columns": [
@@ -3745,6 +4014,15 @@
           "columnsFrom": ["assignment_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "reviewer_messages_delivery_manager_user_id_app_users_id_fk": {
+          "name": "reviewer_messages_delivery_manager_user_id_app_users_id_fk",
+          "tableFrom": "reviewer_messages",
+          "tableTo": "app_users",
+          "columnsFrom": ["delivery_manager_user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -3815,6 +4093,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "part": {
+          "name": "part",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -3909,6 +4193,10 @@
         "ai_review_citations_quote_length_check": {
           "name": "ai_review_citations_quote_length_check",
           "value": "length(\"ai_review_citations\".\"quote\") <= 500"
+        },
+        "ai_review_citations_part_check": {
+          "name": "ai_review_citations_part_check",
+          "value": "(\n        \"ai_review_citations\".\"source\" in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')\n        and \"ai_review_citations\".\"part\" is null\n      ) or (\n        \"ai_review_citations\".\"source\" not in ('title', 'applicant', 'requested', 'projectPeriod', 'submittedOn')\n        and (\"ai_review_citations\".\"part\" is null or \"ai_review_citations\".\"part\" in ('question', 'response'))\n      )"
         }
       },
       "isRLSEnabled": false
@@ -4057,6 +4345,146 @@
           "value": "length(\"ai_review_questions\".\"text\") <= 2000"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.ai_review_run_leases": {
+      "name": "ai_review_run_leases",
+      "schema": "",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "case_id": {
+          "name": "case_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admission_id": {
+          "name": "admission_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "ai_review_run_leases_case_idx": {
+          "name": "ai_review_run_leases_case_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_review_run_leases_user_idx": {
+          "name": "ai_review_run_leases_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_review_run_leases_admission_idx": {
+          "name": "ai_review_run_leases_admission_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "admission_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_review_run_leases_user_id_app_users_id_fk": {
+          "name": "ai_review_run_leases_user_id_app_users_id_fk",
+          "tableFrom": "ai_review_run_leases",
+          "tableTo": "app_users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ai_review_run_leases_organization_id_case_id_application_cases_organization_id_id_fk": {
+          "name": "ai_review_run_leases_organization_id_case_id_application_cases_organization_id_id_fk",
+          "tableFrom": "ai_review_run_leases",
+          "tableTo": "application_cases",
+          "columnsFrom": ["organization_id", "case_id"],
+          "columnsTo": ["organization_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_review_run_leases_organization_id_admission_id_provider_admissions_organization_id_id_fk": {
+          "name": "ai_review_run_leases_organization_id_admission_id_provider_admissions_organization_id_id_fk",
+          "tableFrom": "ai_review_run_leases",
+          "tableTo": "provider_admissions",
+          "columnsFrom": ["organization_id", "admission_id"],
+          "columnsTo": ["organization_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "ai_review_run_leases_organization_id_run_id_pk": {
+          "name": "ai_review_run_leases_organization_id_run_id_pk",
+          "columns": ["organization_id", "run_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.ai_review_runs": {
@@ -6152,6 +6580,183 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.assistant_actions": {
+      "name": "assistant_actions",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "group_position": {
+          "name": "group_position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery": {
+          "name": "delivery",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivery_attempt": {
+          "name": "delivery_attempt",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "assistant_actions_conversation_id_assistant_conversations_id_fk": {
+          "name": "assistant_actions_conversation_id_assistant_conversations_id_fk",
+          "tableFrom": "assistant_actions",
+          "tableTo": "assistant_conversations",
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assistant_actions_conversation_id_group_position_position_pk": {
+          "name": "assistant_actions_conversation_id_group_position_position_pk",
+          "columns": ["conversation_id", "group_position", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "assistant_actions_group_position_check": {
+          "name": "assistant_actions_group_position_check",
+          "value": "\"assistant_actions\".\"group_position\" >= 0"
+        },
+        "assistant_actions_position_check": {
+          "name": "assistant_actions_position_check",
+          "value": "\"assistant_actions\".\"position\" >= 0"
+        },
+        "assistant_actions_status_check": {
+          "name": "assistant_actions_status_check",
+          "value": "\"assistant_actions\".\"status\" IN ('waiting', 'approved', 'delivering', 'reviewing', 'succeeded', 'failed', 'stale', 'declined', 'stopped')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.assistant_dependencies": {
+      "name": "assistant_dependencies",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "assignment_id": {
+          "name": "assignment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "assistant_dependencies_assignment_idx": {
+          "name": "assistant_dependencies_assignment_idx",
+          "columns": [
+            {
+              "expression": "assignment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"assistant_dependencies\".\"assignment_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "assistant_dependencies_conversation_id_assistant_conversations_id_fk": {
+          "name": "assistant_dependencies_conversation_id_assistant_conversations_id_fk",
+          "tableFrom": "assistant_dependencies",
+          "tableTo": "assistant_conversations",
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assistant_dependencies_conversation_id_position_pk": {
+          "name": "assistant_dependencies_conversation_id_position_pk",
+          "columns": ["conversation_id", "position"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "assistant_dependencies_position_check": {
+          "name": "assistant_dependencies_position_check",
+          "value": "\"assistant_dependencies\".\"position\" >= 0"
+        },
+        "assistant_dependencies_kind_check": {
+          "name": "assistant_dependencies_kind_check",
+          "value": "\"assistant_dependencies\".\"kind\" IN ('membership', 'grants', 'reviewer', 'team', 'assignment')"
+        },
+        "assistant_dependencies_assignment_check": {
+          "name": "assistant_dependencies_assignment_check",
+          "value": "(\"assistant_dependencies\".\"kind\" = 'assignment') = (\"assistant_dependencies\".\"assignment_id\" IS NOT NULL) AND (\"assistant_dependencies\".\"kind\" = 'assignment') = (\"assistant_dependencies\".\"evidence\" IS NOT NULL) AND (\"assistant_dependencies\".\"active\" IS NULL OR (\"assistant_dependencies\".\"kind\" = 'assignment' AND \"assistant_dependencies\".\"active\"))"
+        }
+      },
       "isRLSEnabled": false
     }
   },

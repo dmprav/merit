@@ -10,6 +10,7 @@ export const providerAttemptOutcomes = [
   "invalid_output",
   "criteria_mismatch",
   "unverifiable_citation",
+  "amount_exceeds_request",
   "not_sent",
 ] as const;
 

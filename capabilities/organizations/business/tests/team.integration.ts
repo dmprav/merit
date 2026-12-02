@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { assert, describe, expect, vi } from "vite-plus/test";
 
 import type { TeamAccess } from "@merit/access";
+import { sha256Hex } from "@merit/crypto";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
 import type { InvitationMessage } from "@merit/organizations/api";
 import {
@@ -430,13 +431,23 @@ describe("organization team", () => {
       );
 
       dispatchTest(
-        "skips a handoff already accepted by Temporal",
-        async ({ dispatch: { issue, hasEnvelope, reconcile } }) => {
+        "leaves the envelope until the worker confirms an accepted start",
+        async ({ database, dispatch: { issue, hasEnvelope, reconcile } }) => {
           const id = await issue(true);
-          expect(await hasEnvelope(id)).toBe(false);
+          expect(await hasEnvelope(id)).toBe(true);
           const { result, start } = await reconcile();
-          expect(result).toEqual({ listed: 0, handedOff: 0 });
-          expect(start).not.toHaveBeenCalled();
+          expect(result).toEqual({ listed: 1, handedOff: 1 });
+          expect(start).toHaveBeenCalledOnce();
+          const [work] = start.mock.calls[0] as unknown as [
+            { invitationId: string; token: string },
+          ];
+          expect(work.invitationId).toBe(id);
+          const stored = await database.client.query<{ token_hash: string }>(
+            "SELECT token_hash FROM organization_invitations WHERE id = $1",
+            [id],
+          );
+          expect(await sha256Hex(work.token)).toBe(stored.rows[0]?.token_hash);
+          expect(await hasEnvelope(id)).toBe(false);
         },
       );
     });
@@ -532,43 +543,62 @@ describe("organization team", () => {
     });
   });
 
-  it("preserves ownership and issued invitations when an administrator changes the owner's grant access", async ({
+  it("refuses an administrator changing the grant role of the owner or a peer", async ({
     database,
     members: { service, team, memberRequest, invite, join },
   }) => {
-    await join("admin", "administrator");
+    await join("admin", "administrator", "member");
+    await join("peer", "administrator");
     const pending = await invite("waiting");
-    const request = await memberRequest("owner");
+    const before = await team();
+    const ownerRequest = await memberRequest("owner");
+    const peerRequest = await memberRequest("peer");
 
     expect(
       await service().changeMember(
         { userId: "admin" },
-        {
-          ...request,
-          administration: "administrator",
-          role: "member",
-        },
+        { ...ownerRequest, administration: "administrator", role: "member" },
+      ),
+    ).toEqual({ status: "forbidden" });
+    expect(
+      await service().changeMember(
+        { userId: "admin" },
+        { ...peerRequest, administration: "administrator", role: "member" },
+      ),
+    ).toEqual({ status: "forbidden" });
+    expect(await team()).toEqual(before);
+
+    const { rows } = await database.client.query(
+      "SELECT id FROM audit_events WHERE action='membership.access_changed'",
+    );
+    expect(rows).toEqual([]);
+    expect((await service().accept({ userId: "waiting" }, { token: pending })).status).toBe("ok");
+  });
+
+  it("lets the owner change a peer administrator's grant role", async ({
+    members: { service, team, memberRequest, join },
+  }) => {
+    await join("peer", "administrator");
+    const request = await memberRequest("peer");
+
+    expect(
+      await service().changeMember(
+        { userId: "owner" },
+        { ...request, administration: "administrator", role: "member" },
       ),
     ).toEqual({
       status: "ok",
       value: {
-        userId: "owner",
+        userId: "peer",
         membershipId: request.expectedMembershipId,
         membershipVersion: request.expectedMembershipVersion + 1,
         removed: false,
       },
     });
-    expect((await team()).subject).toMatchObject({ administration: "owner", role: "member" });
-
-    const { rows } = await database.client.query<{
-      details: { revokedInvitationIds: string[]; userId: string };
-    }>("SELECT details FROM audit_events WHERE action='membership.access_changed'");
-
-    expect((rows[0] ?? assert.fail("Expected rows[0]")).details).toMatchObject({
-      after: { administration: "owner", role: "member" },
-      revokedInvitationIds: [],
+    expect((await team("peer")).subject).toMatchObject({
+      administration: "administrator",
+      role: "member",
     });
-    expect((await service().accept({ userId: "waiting" }, { token: pending })).status).toBe("ok");
   });
 
   it("delivers the committed team invitation and retains its responsibilities when resending", async ({

@@ -34,6 +34,10 @@ it("encodes workspace and application segments for application destinations", ()
   );
 });
 
+it("encodes workspace and round segments for round destinations", () => {
+  expect(productLinks.round("alder/1", "round?id#1")).toBe("/app/alder%2F1/rounds/round%3Fid%231");
+});
+
 it("opens an application's reviews only when requested", () => {
   expect(productLinks.application("alder", "b8q3w5j7c2df", { tab: "reviews" })).toBe(
     "/app/alder/applications/b8q3w5j7c2df?tab=reviews",

@@ -40,10 +40,11 @@ export const aiReviewFixture = (overrides: Partial<AiReviewEntry> = {}): AiRevie
           citations: [
             {
               source: meal.questionId,
+              part: "response",
               quote: "weekly shared meal over 24 weeks",
               label: meal.question,
             },
-            { source: "title", quote: application.title, label: null },
+            { source: "title", part: null, quote: application.title, label: null },
           ],
         },
       ],
@@ -61,6 +62,7 @@ export const aiReviewFixture = (overrides: Partial<AiReviewEntry> = {}): AiRevie
           citations: [
             {
               source: pilot.questionId,
+              part: "response",
               quote: "We did not count unique people",
               label: pilot.question,
             },

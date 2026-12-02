@@ -1,5 +1,7 @@
+import type { ReadOnlyWorkspaceTool } from "@merit/grantmaking-ai/workspace";
+
 import type { McpScope } from "../contracts";
-import type { WorkspaceToolName } from "./tools";
+import type { McpToolName } from "./tools";
 
 const readAnnotations = {
   readOnlyHint: true as const,
@@ -77,10 +79,14 @@ export const publication = {
   submit_reviewer_assessment: { ...notify, scope: "reviews:write" },
   update_contact: write,
   withdraw_application: write,
-} satisfies Record<
-  WorkspaceToolName,
-  { scope: McpScope; annotations: typeof readAnnotations | typeof writeAnnotations }
->;
+} satisfies {
+  [Name in McpToolName]: {
+    scope: McpScope;
+    annotations: Name extends ReadOnlyWorkspaceTool | "get_ai_review_run"
+      ? typeof readAnnotations
+      : typeof writeAnnotations;
+  };
+};
 
 export const readOnlyToolNames = Object.entries(publication)
   .filter(([, policy]) => policy.annotations.readOnlyHint)

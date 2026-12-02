@@ -1,0 +1,97 @@
+import { sql } from "drizzle-orm";
+
+import type { Actor } from "@merit/auth";
+import type { DatabaseRunner, Transaction } from "@merit/db";
+import {
+  setWorkspaceAiConsent,
+  hasAssistantConsent,
+  readAssistantOwner,
+  type AssistantOwner,
+} from "@merit/organizations/server/ai-consent";
+import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions";
+
+import { initialState } from "../../../domain/state";
+import {
+  hasCurrentModelAttempt,
+  readConversationHead,
+  listConversations,
+  readConversation,
+  type AssistantCheckpoint,
+  type CheckpointOperation,
+} from "../assistant-conversations";
+import { createConversation, deleteConversation, updateConversation } from "./assistant";
+
+export { AssistantStoreError } from "@merit/organizations/server/ai-consent";
+export { AssistantConversationBusy } from "@merit/organizations/provider-admission";
+export type { AssistantCheckpoint } from "../assistant-conversations";
+
+export const createAssistantStore = (database: DatabaseRunner) => {
+  const scoped = <T>(
+    transaction: typeof writeWorkspace,
+    actor: Actor,
+    slug: string,
+    operation: (tx: Transaction, owner: AssistantOwner) => Promise<T>,
+  ) =>
+    database((db) =>
+      transaction(db, actor.userId, slug, (tx) => operation(tx, { ...actor, slug })),
+    );
+
+  return {
+    getConsent: (actor: Actor, slug: string) =>
+      scoped(readWorkspace, actor, slug, async (tx, owner) => {
+        const member = await readAssistantOwner(tx, owner);
+        return !!member && hasAssistantConsent(tx, member.organizationId);
+      }),
+    hasCurrentModelAttempt: (actor: Actor, slug: string, id: string, attemptId: string) =>
+      scoped(readWorkspace, actor, slug, (tx, owner) =>
+        hasCurrentModelAttempt(tx, owner, id, attemptId),
+      ),
+    setConsent: (actor: Actor, slug: string, enabled: boolean) =>
+      setWorkspaceAiConsent(database, actor, slug, enabled),
+    create: (
+      actor: Actor,
+      slug: string,
+      initial: AssistantCheckpoint = { status: "idle", state: initialState() },
+    ) => scoped(writeWorkspace, actor, slug, (tx, owner) => createConversation(tx, owner, initial)),
+    read: (actor: Actor, slug: string, id: string) =>
+      scoped(readWorkspace, actor, slug, (tx, owner) => readConversation(tx, owner, id)),
+    head: (actor: Actor, slug: string, id: string) =>
+      scoped(readWorkspace, actor, slug, (tx, owner) => readConversationHead(tx, owner, id)),
+    list: (actor: Actor, slug: string) => scoped(readWorkspace, actor, slug, listConversations),
+    save: (actor: Actor, slug: string, id: string, revision: number, change: AssistantCheckpoint) =>
+      scoped(writeWorkspace, actor, slug, (tx, owner) =>
+        updateConversation(tx, owner, id, revision, change),
+      ),
+    runLocked: (
+      actor: Actor,
+      slug: string,
+      id: string,
+      revision: number | "latest",
+      change: CheckpointOperation,
+      intent?: "stop",
+    ) =>
+      scoped(writeWorkspace, actor, slug, (tx, owner) =>
+        updateConversation(tx, owner, id, revision, change, intent),
+      ),
+    remove: (actor: Actor, slug: string, id: string, guard?: number | CheckpointOperation) =>
+      scoped(writeWorkspace, actor, slug, async (tx, owner) => {
+        if (typeof guard === "function") {
+          await updateConversation(tx, owner, id, "latest", guard, "stop");
+          return deleteConversation(tx, owner, id);
+        }
+        return deleteConversation(tx, owner, id, guard);
+      }),
+    needingWork: (limit = 50, after = "") =>
+      database(
+        async (db) =>
+          (
+            await db.execute<{
+              userId: string;
+              workspaceSlug: string;
+              id: string;
+              revision: number;
+            }>(sql`select * from merit_assistant_conversations_needing_work(${limit},${after})`)
+          ).rows,
+      ),
+  };
+};

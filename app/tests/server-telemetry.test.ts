@@ -27,6 +27,7 @@ import serverEntry from "../src/server";
 const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
 
 beforeEach(() => {
+  vi.stubEnv("APP_ORIGIN", "https://merit.example");
   for (const [key, value] of Object.entries(mockEnv)) {
     vi.stubEnv(key, value);
   }

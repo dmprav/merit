@@ -49,7 +49,7 @@ export const docs = {
         title: "Return to the example",
         body: "Your demo workspace saves changes for seven days. Guided and free exploration share the same copy. Reset demo in the Demo guide replaces the whole workspace with a fresh example.",
         limitations:
-          "You can also prepare rounds, add and revise applications, maintain contacts, and record assessments received from reviewers. Adding a review request sends no message. In standard workspaces, Invite reviewer separately sends an invitation for private drafts and independent submission. Applicant submission and committee decision recording are not available yet.",
+          "You can also prepare rounds, add and revise applications, maintain contacts, and record assessments received from reviewers. Adding a review request sends no message. In standard workspaces, Invite reviewer separately sends an invitation for private drafts and independent submission. Applicants cannot submit their own applications in Merit yet.",
       },
     },
     workspaces: {
@@ -112,7 +112,7 @@ export const docs = {
         title: "Save and resume edits",
         detailsTitle: "Names, dates, and managers",
         details:
-          "Edit the name in its heading and use <control>Save name</control> or <control>Cancel</control>; Enter and Escape also work. Typed dates have <control>Save date</control> and <control>Cancel</control> actions. Selecting a manager or calendar date saves immediately and offers <control>Undo</control>.",
+          "Edit the name in its heading. It saves when you press Enter or leave the field, and Escape reverts it. Typed dates have <control>Save date</control> and <control>Cancel</control> actions. Selecting a manager or calendar date saves immediately and offers <control>Undo</control>.",
         writingTitle: "Purpose, criteria, and budget",
         writing:
           "Purpose and criteria expand in place; budget changes use <control>Update budget</control>. <control>Close</control> keeps writing drafts, including after reopening the browser on the same device. <control>Discard changes</control> removes them, and signing out clears draft recovery.",
@@ -182,7 +182,7 @@ export const docs = {
         conflict:
           "Edits to different fields can save together. If someone changes the same field, your draft stays open. You can save your changes over the latest revision, keep editing, or close the form. Saving preserves the latest values in fields you left untouched.",
         refresh:
-          "If a change saved but the view could not refresh, use <control>Refresh application</control> to load it. A refresh failure does not mean the save failed.",
+          "If a change saved but the view could not refresh, use <control>Refresh</control> to load it. A refresh failure does not mean the save failed.",
       },
       delete: {
         title: "Delete unused preparation",
@@ -437,7 +437,7 @@ export const docs = {
       },
       delivery: {
         title: "Check delivery and resend",
-        body: "Invitations expire after seven days. Failed or expired invitations show Resend beneath their details. The invitation’s actions menu also offers Resend and Revoke. Resend creates a new link and invalidates the old one. If sending fails or remains unconfirmed, check the recipient and resend. Close keeps invitation and access drafts through navigation and browser restarts on the same device. Use Resume invitation or Resume access changes to continue, or Discard changes to remove the draft. Signing out clears draft recovery.",
+        body: "Invitations expire after seven days. The invitation’s actions menu offers Resend and Revoke. Resend creates a new link and invalidates the old one. If sending fails or remains unconfirmed, check the recipient and resend. Close keeps invitation and access drafts through navigation and browser restarts on the same device. Use Resume invitation or Resume editing access to continue, or Discard changes to remove the draft. Signing out clears draft recovery.",
       },
       access: {
         title: "Change or remove access",

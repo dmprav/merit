@@ -293,8 +293,8 @@ const it = roundTest
       model,
     );
 
-    const command = (input: AssistantCommand, who = actor) =>
-      host.command(who, workspaceSlug, input, new AbortController().signal);
+    const command = (input: AssistantCommand, who = actor, slug = workspaceSlug) =>
+      host.command(who, slug, input, new AbortController().signal);
 
     const admin = { userId: "birch-manager" };
     expect((await command({ action: "set_consent", enabled: true }, admin)).status).toBe(200);
@@ -394,6 +394,7 @@ const reviewReply = ({ input }: AiReviewerRequest) => ({
           citations: [
             {
               source: input.application.answers[0]?.questionId,
+              part: "response",
               quote: "Weekly community activities",
             },
           ],
@@ -532,7 +533,16 @@ it(
     assert(group);
     s.fetchModel.mockImplementationOnce(cited("Sam was invited."));
 
-    expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    expect(
+      (
+        await s.command({
+          action: "approve",
+          id,
+          previewId: group.id,
+          actionIds: group.actions.map((action) => action.id),
+        })
+      ).status,
+    ).toBe(202);
 
     const done = await s.settled(id);
     expect(done.status).toBe("completed");
@@ -807,7 +817,7 @@ it(
     await s.restartWorker(async () => {
       // The abandoned model attempt holds a two-minute lease; let it lapse as time would.
       await database.client.query(
-        "update assistant_conversations set state = jsonb_set(state, '{modelAttempt,until}', '0') where id = $1",
+        "update assistant_conversations set model_attempt_until = 0 where id = $1",
         [id],
       );
     });
@@ -848,12 +858,49 @@ it("runs at most four turns at once", { timeout: 60_000 }, async ({ scenario: s 
     active -= 1;
     return answer("Done.");
   });
+  // One person can run one conversation, and one workspace can send two calls at once. Six
+  // people across three workspaces leave the worker's four-at-once cap as the limit.
+  await s.database.client.query(
+    `insert into app_users (id, name, clerk_user_id) values
+      ('ada','Ada','ada'), ('bea','Bea','bea'), ('cedar-one','Cedar','cedar-one'), ('cleo','Cleo','cleo')
+     on conflict (id) do nothing`,
+  );
+  await s.database.client.query(
+    `insert into organizations (id, name, slug) values ('cedar','Cedar Foundation','cedar')
+     on conflict (id) do nothing`,
+  );
+  await s.database.client.query(
+    `insert into memberships (organization_id, user_id, email, role) values
+      ('alder','ada','ada@example.test','program_manager'),
+      ('birch','bea','bea@example.test','program_manager'),
+      ('cedar','cedar-one','cedar@example.test','program_manager'),
+      ('cedar','cleo','cleo@example.test','program_manager')
+     on conflict do nothing`,
+  );
+  await s.database.client.query(
+    `insert into assistant_consents (organization_id, granted_by) values
+      ('birch', 'bea'), ('cedar', 'cedar-one')
+     on conflict do nothing`,
+  );
+  const people = [
+    { userId: "dana", slug: "alder" },
+    { userId: "ada", slug: "alder" },
+    { userId: "birch-manager", slug: "birch" },
+    { userId: "bea", slug: "birch" },
+    { userId: "cedar-one", slug: "cedar" },
+    { userId: "cleo", slug: "cedar" },
+  ];
   const ids = [];
-  for (let index = 0; index < 6; index += 1) {
-    ids.push(await s.create());
+  for (const person of people) {
+    const created = await s.command({ action: "create" }, person, person.slug);
+    expect(created.status).toBe(201);
+    ids.push({ ...person, id: snapshot.parse(await created.json()).id });
   }
-  for (const id of ids) {
-    await s.begin(id, "Think.");
+  for (const item of ids) {
+    expect(
+      (await s.command({ action: "start", id: item.id, message: "Think." }, item, item.slug))
+        .status,
+    ).toBe(202);
   }
 
   await vi.waitFor(() => expect(active).toBe(assistantTurnConcurrency), { timeout: 15_000 });
@@ -862,8 +909,15 @@ it("runs at most four turns at once", { timeout: 60_000 }, async ({ scenario: s 
   expect(s.fetchModel).toHaveBeenCalledTimes(assistantTurnConcurrency);
 
   gate.resolve();
-  for (const id of ids) {
-    expect((await s.settled(id)).status).toBe("completed");
+  for (const item of ids) {
+    await vi.waitFor(
+      async () => {
+        const opened = await s.command({ action: "open", id: item.id }, item, item.slug);
+        expect(snapshot.parse(await opened.json()).status).toBe("completed");
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    await s.closed(item.id);
   }
   expect(busiest).toBe(assistantTurnConcurrency);
 });
@@ -927,7 +981,16 @@ it(
     const [group] = (await s.settled(id)).groups;
     assert(group);
     s.mail.hold = true;
-    expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    expect(
+      (
+        await s.command({
+          action: "approve",
+          id,
+          previewId: group.id,
+          actionIds: group.actions.map((action) => action.id),
+        })
+      ).status,
+    ).toBe(202);
     await actionIn(s, id, "delivering");
 
     expect((await s.command({ action: "stop", id })).status).toBe(200);
@@ -954,7 +1017,16 @@ it(
     const [group] = (await s.settled(id)).groups;
     assert(group);
     s.mail.hold = true;
-    expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    expect(
+      (
+        await s.command({
+          action: "approve",
+          id,
+          previewId: group.id,
+          actionIds: group.actions.map((action) => action.id),
+        })
+      ).status,
+    ).toBe(202);
     await actionIn(s, id, "delivering");
     expect((await s.command({ action: "stop", id })).status).toBe(200);
     await s.begin(id, "Wrap up.");
@@ -985,7 +1057,16 @@ it(
     assert(group);
     s.mail.hold = true;
     s.mail.failing = true;
-    expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    expect(
+      (
+        await s.command({
+          action: "approve",
+          id,
+          previewId: group.id,
+          actionIds: group.actions.map((action) => action.id),
+        })
+      ).status,
+    ).toBe(202);
     await actionIn(s, id, "delivering");
     expect((await s.command({ action: "stop", id })).status).toBe(200);
 
@@ -1045,7 +1126,16 @@ const runningAiReview = async (
   const [group] = waiting.groups;
   assert(group);
   s.fetchModel.mockResolvedValue(answer("The AI review was stopped."));
-  expect((await s.command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+  expect(
+    (
+      await s.command({
+        action: "approve",
+        id,
+        previewId: group.id,
+        actionIds: group.actions.map((action) => action.id),
+      })
+    ).status,
+  ).toBe(202);
   await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 15_000, interval: 50 });
   expect(requests[0]?.aborted).toBe(false);
   return { id, requests, answered: answer_ };

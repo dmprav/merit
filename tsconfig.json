@@ -17,6 +17,12 @@
       "path": "capabilities/applications/web"
     },
     {
+      "path": "capabilities/assistant/ai"
+    },
+    {
+      "path": "capabilities/assistant/business"
+    },
+    {
       "path": "capabilities/audit/business"
     },
     {

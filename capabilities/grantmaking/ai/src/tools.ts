@@ -46,22 +46,7 @@ const contentDescription =
 const historicalMaterial =
   'For original wording, call get_application_content with section "material" and materialVersion: 1. Read successive material versions in order if intake began with only a title or the passage was added later. Cite the earliest available snapshot containing the passage and check its recorded source. Disclose gaps in earlier material.';
 
-const grantRecordUrl = (
-  origin: string,
-  workspaceSlug: string,
-  kind: "application" | "round",
-  id: string,
-) =>
-  new URL(
-    `/app/${encodeURIComponent(workspaceSlug)}/${kind === "round" ? "rounds" : "applications"}/${encodeURIComponent(id)}`,
-    origin,
-  ).href;
-
-const createApplicationContextTool = (
-  actor: Actor,
-  grantmaking: GrantmakingOperations,
-  origin: string,
-) =>
+const createApplicationContextTool = (actor: Actor, grantmaking: GrantmakingOperations) =>
   defineActorTool(
     actor,
     "get_application",
@@ -81,17 +66,13 @@ const createApplicationContextTool = (
       return result.status === "ok"
         ? {
             ...result,
-            url: grantRecordUrl(origin, input.workspaceSlug, "application", input.applicationId),
+            url: grantmaking.recordUrl(input.workspaceSlug, "application", input.applicationId),
           }
         : result;
     },
   );
 
-const createApplicationReadingTools = (
-  actor: Actor,
-  grantmaking: GrantmakingOperations,
-  origin: string,
-) => [
+const createApplicationReadingTools = (actor: Actor, grantmaking: GrantmakingOperations) => [
   defineActorTool(
     actor,
     "list_applications",
@@ -111,7 +92,7 @@ const createApplicationReadingTools = (
       return result.status === "ok" ? cursorPage(input, result) : result;
     },
   ),
-  createApplicationContextTool(actor, grantmaking, origin),
+  createApplicationContextTool(actor, grantmaking),
   defineActorTool(
     actor,
     "list_contact_applications",
@@ -240,11 +221,7 @@ const createHistoryTools = (actor: Actor, grantmaking: GrantmakingOperations) =>
   ),
 ];
 
-const createRoundReadingTools = (
-  actor: Actor,
-  grantmaking: GrantmakingOperations,
-  origin: string,
-) => [
+const createRoundReadingTools = (actor: Actor, grantmaking: GrantmakingOperations) => [
   defineActorTool(
     actor,
     "list_funding_rounds",
@@ -277,14 +254,14 @@ const createRoundReadingTools = (
       return result.status === "ok"
         ? {
             ...result,
-            url: grantRecordUrl(origin, input.workspaceSlug, "round", input.roundId),
+            url: grantmaking.recordUrl(input.workspaceSlug, "round", input.roundId),
           }
         : result;
     },
   ),
 ];
 
-const createActivityTool = (actor: Actor, grantmaking: GrantmakingOperations, origin: string) =>
+const createActivityTool = (actor: Actor, grantmaking: GrantmakingOperations) =>
   defineActorTool(
     actor,
     "list_workspace_activity",
@@ -313,12 +290,7 @@ const createActivityTool = (actor: Actor, grantmaking: GrantmakingOperations, or
               ...entry,
               record: entry.record && {
                 ...entry.record,
-                url: grantRecordUrl(
-                  origin,
-                  input.workspaceSlug,
-                  entry.record.kind,
-                  entry.record.id,
-                ),
+                url: grantmaking.recordUrl(input.workspaceSlug, entry.record.kind, entry.record.id),
               },
             })),
           }
@@ -340,18 +312,12 @@ const createSearchTool = (actor: Actor, grantmaking: GrantmakingOperations) =>
     (input) => grantmaking.searchWorkspace(actor, input),
   );
 
-export const createGrantmakingTools = (
-  actor: Actor,
-  grantmaking: GrantmakingOperations,
-  origin: string,
-) => [
+export const createGrantmakingTools = (actor: Actor, grantmaking: GrantmakingOperations) => [
   ...createRoundClosureTools(actor, grantmaking),
-  ...createRoundReadingTools(actor, grantmaking, origin),
-  ...createApplicationReadingTools(actor, grantmaking, origin),
-  createActivityTool(actor, grantmaking, origin),
+  ...createRoundReadingTools(actor, grantmaking),
+  ...createApplicationReadingTools(actor, grantmaking),
+  createActivityTool(actor, grantmaking),
   createSearchTool(actor, grantmaking),
   ...createContentTools(actor, grantmaking),
   ...createHistoryTools(actor, grantmaking),
 ];
-
-export type { GrantmakingOperations } from "./operations";

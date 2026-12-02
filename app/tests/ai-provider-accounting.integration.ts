@@ -160,7 +160,13 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
           claims: [
             {
               text: "private claim",
-              citations: [{ source: questionId, quote: "private fabricated citation" }],
+              citations: [
+                {
+                  source: questionId,
+                  part: "response",
+                  quote: "private fabricated citation",
+                },
+              ],
             },
           ],
           gaps: [],
@@ -256,7 +262,7 @@ it("accounts for the live assistant attempt after consent withdrawal discards it
     expect(fetch).toHaveBeenCalledOnce();
     const claimed = (
       await database.client.query<{ id: string }>(
-        "SELECT state->'modelAttempt'->>'id' AS id FROM assistant_conversations WHERE id = $1",
+        "SELECT model_attempt_id AS id FROM assistant_conversations WHERE id = $1",
         [chat.id],
       )
     ).rows[0];
@@ -357,7 +363,7 @@ it("records a distinct attempt for an assistant step reclaimed after lease expir
     await Promise.race([entered.promise, first]);
     expect(fetch).toHaveBeenCalledOnce();
     await database.client.query(
-      "UPDATE assistant_conversations SET state=jsonb_set(state, '{modelAttempt,until}', '0') WHERE id=$1",
+      "UPDATE assistant_conversations SET model_attempt_until=0 WHERE id=$1",
       [chat.id],
     );
     await turns.advance(...address);

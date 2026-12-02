@@ -35,12 +35,8 @@ const reportOutcome = (capture: CaptureToolOutcome | undefined, name: string, ou
   }
 };
 
-export const createWorkspaceServer = (
-  actor: McpActor,
-  operations: McpDependencies,
-  origin: string,
-) => {
-  const catalog = createMcpCatalog(actor, operations, origin);
+export const createWorkspaceServer = (actor: McpActor, operations: McpDependencies) => {
+  const catalog = createMcpCatalog(actor, operations);
   return createMCPServer({
     name: "merit-workspace",
     version: "1.0.0",

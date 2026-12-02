@@ -1,53 +1,71 @@
 import { setTimeout as delay } from "node:timers/promises";
 
+import { providerAdmissionLimits } from "@merit/organizations/domain";
+
 import { assistantJson } from "./http.server";
 
-type Snapshot = { revision: number; status: string };
+type Head = { revision: number; status: string };
 
-/** Observe committed progress. Closing this response only detaches its reader. */
-export const watchAssistant = async (
-  open: () => Promise<Snapshot | null>,
-  requestSignal: AbortSignal,
+type WatchEvent = { name: "conversation" | "reconnect" | "unavailable"; data: unknown };
+
+type WatchRead<Snapshot> = {
+  open: () => Promise<Snapshot | null>;
+  poll: () => Promise<Head | null>;
+};
+
+/** Wait out one quiet interval. A lifetime, a missing head, or a finished head ends the stream. */
+const pollHead = async <Snapshot extends Head>(
+  read: WatchRead<Snapshot>,
+  signal: AbortSignal,
+  started: number,
+  revision: number,
 ) => {
-  const initial = await open();
-  if (!initial) {
-    return assistantJson({ status: "not_found" }, 404);
+  await delay(750, undefined, { signal });
+  if (Date.now() - started >= providerAdmissionLimits.watchLifetimeMs) {
+    return "reconnect" as const;
   }
+  const head = await read.poll();
+  if (!head) {
+    return "unavailable" as const;
+  }
+  if (head.revision !== revision) {
+    return "reload" as const;
+  }
+  return head.status === "running" ? ("wait" as const) : ("stop" as const);
+};
 
-  const reader = new AbortController();
-  const signal = AbortSignal.any([reader.signal, requestSignal]);
-  const encoder = new TextEncoder();
+/** The snapshot event for a revision the stream has not sent yet. */
+const published = (snapshot: Head, revision: number) => ({
+  revision: snapshot.revision === revision ? revision : snapshot.revision,
+  running: snapshot.status === "running",
+  events: snapshot.revision === revision ? [] : [{ name: "conversation" as const, data: snapshot }],
+});
 
-  const event = (name: string, data: unknown) =>
-    encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+/**
+ * The poll after a snapshot has already been sent. `snapshot` is omitted when the current one
+ * still applies, so a failed poll does not drop the event the caller already yielded.
+ */
+const followHead = async <Snapshot extends Head>(
+  read: WatchRead<Snapshot>,
+  signal: AbortSignal,
+  started: number,
+  revision: number,
+) => {
+  const advance = await pollHead(read, signal, started, revision);
+  if (advance === "reconnect" || advance === "unavailable") {
+    return { stop: true, events: [{ name: advance, data: {} }] };
+  }
+  if (advance !== "reload") {
+    return { stop: advance === "stop", events: [] as WatchEvent[] };
+  }
+  const opened = await read.open();
+  return opened
+    ? { stop: false, events: [] as WatchEvent[], snapshot: opened }
+    : { stop: true, events: [{ name: "unavailable" as const, data: {} }], snapshot: opened };
+};
 
-  const changes = async function* () {
-    let snapshot: Snapshot | null = initial;
-    let revision = -1;
-    try {
-      while (!signal.aborted && snapshot) {
-        if (snapshot.revision !== revision) {
-          yield event("conversation", snapshot);
-          revision = snapshot.revision;
-        }
-        if (snapshot.status !== "running") {
-          return;
-        }
-        await delay(750, undefined, { signal });
-        snapshot = await open();
-      }
-      if (!signal.aborted) {
-        yield event("unavailable", {});
-      }
-    } catch {
-      if (!signal.aborted) {
-        yield event("unavailable", {});
-      }
-    }
-  };
-
-  const events = changes();
-  return new Response(
+const eventStream = (events: AsyncGenerator<Uint8Array>, reader: AbortController) =>
+  new Response(
     new ReadableStream<Uint8Array>({
       async pull(controller) {
         const next = await events.next();
@@ -70,4 +88,64 @@ export const watchAssistant = async (
       },
     },
   );
+
+/**
+ * Observe committed progress. The first event is a full snapshot. Later polls read only the
+ * revision and status, and open the snapshot again when the revision changes. Closing this
+ * response only detaches its reader.
+ */
+export const watchAssistant = async <Snapshot extends Head>(
+  read: WatchRead<Snapshot>,
+  requestSignal: AbortSignal,
+) => {
+  const initial = await read.open();
+  if (!initial) {
+    return assistantJson({ status: "not_found" }, 404);
+  }
+
+  const reader = new AbortController();
+  const signal = AbortSignal.any([reader.signal, requestSignal]);
+  const encoder = new TextEncoder();
+  const started = Date.now();
+
+  const event = (name: string, data: unknown) =>
+    encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+
+  const written = function* (events: WatchEvent[]) {
+    for (const item of events) {
+      yield event(item.name, item.data);
+    }
+  };
+
+  const changes = async function* () {
+    let snapshot: Snapshot | null = initial;
+    let revision = -1;
+    try {
+      while (!signal.aborted && snapshot) {
+        const shown = published(snapshot, revision);
+        yield* written(shown.events);
+        revision = shown.revision;
+        if (!shown.running) {
+          return;
+        }
+        const next = await followHead(read, signal, started, revision);
+        yield* written(next.events);
+        if (next.stop) {
+          return;
+        }
+        if (next.snapshot) {
+          snapshot = next.snapshot;
+        }
+      }
+      if (!signal.aborted && !snapshot) {
+        yield event("unavailable", {});
+      }
+    } catch {
+      if (!signal.aborted) {
+        yield event("unavailable", {});
+      }
+    }
+  };
+
+  return eventStream(changes(), reader);
 };

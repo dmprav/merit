@@ -18,7 +18,9 @@ access. These are fixed TypeScript definitions, not user-configurable policies.
 
 The [member-access decision](src/domain/index.ts) also handles the proposed access
 change: it protects ownership and explains forbidden self-removal or demotion.
-Organizations owns the resulting membership writes and invitation revocation.
+`edit_member` lets administrators edit ordinary members and their own grant role;
+only the owner edits the owner or another administrator. Organizations owns the
+resulting membership writes and invitation revocation.
 
 ## Use current facts
 
@@ -59,10 +61,18 @@ workspace when calling another operation.
 
 Personal navigation and reviewer inboxes explicitly select the actor's active
 memberships across workspaces. An assignment address without a workspace slug
-resolves to the assignment's organization and still requires current membership.
-Organizations owns separate entry points for operator provisioning, invitation
-tokens and demo creation. These operations need access before an ordinary
-workspace membership exists.
+resolves to that assignment's organization only for its reviewer or its manager,
+and only while that person is an active member. After acceptance, the reviewer
+can read the material and criteria versions pinned to the request. Revoking
+reviewer access ends those reads. Draft content stays private to the reviewer.
+Submission can link to the previous assessment and check the workspace email
+allowance without reading other reviewers’ judgments or messages. Managers can
+authorize delivery while they hold the required grant-work role.
+Organizations owns separate entry points for operator
+provisioning, invitation tokens and demo creation. These operations need access
+before an ordinary workspace membership exists, and each scope can use only the
+verbs that operation needs. Invitation acceptance locks the organization and
+cannot change it.
 
 When adding a tenant-owned table, include its direct organization or parent-key
 policy in the migration and exercise it with the

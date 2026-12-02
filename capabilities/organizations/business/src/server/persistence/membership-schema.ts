@@ -15,7 +15,7 @@ import {
 
 import { administrationLevels, membershipRoles } from "@merit/access";
 import { appUsers } from "@merit/auth/schema";
-import { enumCheck, nonNegativeCheck } from "@merit/db/schema";
+import { enumCheck, nonNegativeCheck, uuidPk } from "@merit/db/schema";
 
 export const organizations = pgTable(
   "organizations",
@@ -38,6 +38,10 @@ export const organizations = pgTable(
       "organizations_slug_check",
       sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(${table.slug}) <= 80 AND ${table.slug} NOT IN ('sign-in', 'organizations')`,
     ),
+    // The operator directory lists standard organizations by name. Demo rows stay out of that scan.
+    index("organizations_standard_name_idx")
+      .on(table.name, table.id)
+      .where(sql`${table.kind} = 'standard'`),
   ],
 );
 
@@ -72,5 +76,40 @@ export const memberships = pgTable(
     index("memberships_user_id_idx").on(table.userId),
     enumCheck("memberships_role_check", table.role, membershipRoles),
     nonNegativeCheck("memberships_version_check", table.version),
+  ],
+);
+
+/** One admitted provider call. Assistant model steps and AI reviews share the table. */
+const providerCallKinds = ["assistant_step", "ai_review"] as const;
+
+export type ProviderCallKind = (typeof providerCallKinds)[number];
+
+export const providerAdmissions = pgTable(
+  "provider_admissions",
+  {
+    id: uuidPk(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => appUsers.id),
+    kind: text({ enum: providerCallKinds }).notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    enumCheck("provider_admissions_kind_check", table.kind, providerCallKinds),
+    check(
+      "provider_admissions_finished_check",
+      sql`${table.finishedAt} IS NULL OR ${table.finishedAt} >= ${table.startedAt}`,
+    ),
+    // The target of a lease's tenant-scoped foreign key.
+    unique("provider_admissions_owner_key").on(table.organizationId, table.id),
+    index("provider_admissions_started_idx").on(table.organizationId, table.startedAt),
+    index("provider_admissions_open_idx")
+      .on(table.organizationId)
+      .where(sql`${table.finishedAt} IS NULL`),
+    index("provider_admissions_user_idx").on(table.userId),
   ],
 );

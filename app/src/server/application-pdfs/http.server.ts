@@ -14,7 +14,9 @@ import { inspectSubmittedPdf } from "./validate.server";
 type Repository = ReturnType<typeof createPdfRepository>;
 
 type Storage = {
-  writeFile: (bytes: Uint8Array) => Promise<FileReference>;
+  prepareFile: (bytes: Uint8Array) => FileReference;
+  putFile: (reference: FileReference, bytes: Uint8Array) => Promise<void>;
+  deleteFile: (objectKey: string) => Promise<void>;
   readFile: (reference: FileReference) => Promise<Uint8Array<ArrayBuffer>>;
 };
 
@@ -33,7 +35,23 @@ const readTarget = z.union([
 
 let activeUploads = 0;
 
-const storeUpload = async (request: Request, filename: string | null, storage: Storage) => {
+const savedPdf = (saved: Awaited<ReturnType<Repository["register"]>>) => {
+  if (saved.status === "capped") {
+    return fail(429);
+  }
+  return saved.status === "saved"
+    ? Response.json(saved.pdf, { status: 201, headers: privateHeaders })
+    : fail(404);
+};
+
+const storeUpload = async (
+  request: Request,
+  filename: string | null,
+  actor: Actor,
+  target: { workspaceSlug: string } & ({ applicationId: string } | { roundId: string }),
+  repo: Repository,
+  storage: Storage,
+) => {
   const name = applicationPdfSchema.shape.filename.safeParse(filename);
   if (
     !name.success ||
@@ -45,7 +63,7 @@ const storeUpload = async (request: Request, filename: string | null, storage: S
   if (Number(request.headers.get("content-length")) > intakeLimits.pdfBytes) {
     return fail(413);
   }
-  // Each admitted request owns its body, an inspector and the storage snapshot.
+  // Each admitted request owns its body, an inspector, and the reserved object until the write settles.
   if (activeUploads >= 2) {
     return fail(503);
   }
@@ -66,23 +84,38 @@ const storeUpload = async (request: Request, filename: string | null, storage: S
       return fail(415);
     }
     const verdict = await inspectSubmittedPdf(bytes, request.signal);
+    if (request.signal.aborted) {
+      return fail(408);
+    }
     if (verdict === "unavailable") {
       return fail(503);
     }
     if (verdict === "invalid") {
       return fail(415);
     }
-    return { filename: name.data, reference: await storage.writeFile(bytes) };
+    const reference = storage.prepareFile(bytes);
+    const saved = await repo.register(actor, target, { filename: name.data, reference });
+    if (saved.status !== "saved") {
+      return savedPdf(saved);
+    }
+    try {
+      await storage.putFile(reference, bytes);
+    } catch {
+      const discarded = await repo
+        .discard(actor, { workspaceSlug: target.workspaceSlug, id: saved.pdf.id })
+        .then(
+          (removed) => removed,
+          () => false,
+        );
+      if (discarded) {
+        await storage.deleteFile(reference.objectKey).catch(() => undefined);
+      }
+      return fail(503);
+    }
+    return savedPdf(saved);
   } finally {
     activeUploads--;
   }
-};
-
-const storeSample = async (sample: string | null, storage: Storage) => {
-  const upload = readDemoPdf(sample);
-  return upload
-    ? { filename: upload.filename, reference: await storage.writeFile(upload.bytes) }
-    : fail(400);
 };
 
 // The HTTP adapter can represent an empty POST as a zero-byte stream.
@@ -127,18 +160,19 @@ const stagePdf = async (
   if (kind !== "demo" && sample !== null) {
     return fail(400);
   }
-  const upload =
-    kind === "demo"
-      ? await storeSample(sample, storage)
-      : await storeUpload(request, filename, storage);
-  if (upload instanceof Response) {
-    return upload;
+  if (kind === "demo") {
+    const upload = readDemoPdf(sample);
+    return upload
+      ? savedPdf(
+          await repo.register(actor, target, {
+            filename: upload.filename,
+            sample: upload.sample,
+            byteLength: upload.bytes.byteLength,
+          }),
+        )
+      : fail(400);
   }
-  const saved = await repo.register(actor, target, {
-    ...upload,
-    sample: kind === "demo",
-  });
-  return saved ? Response.json(saved, { status: 201, headers: privateHeaders }) : fail(404);
+  return storeUpload(request, filename, actor, target, repo, storage);
 };
 
 const openPdf = async (
@@ -160,7 +194,16 @@ const openPdf = async (
   if (!file) {
     return fail(404);
   }
-  const bytes = await storage.readFile(file.reference);
+  let bytes: Uint8Array<ArrayBuffer>;
+  if ("sample" in file) {
+    const bundled = readDemoPdf(file.sample);
+    if (!bundled || bundled.bytes.byteLength !== file.byteLength) {
+      return fail(404);
+    }
+    bytes = new Uint8Array(bundled.bytes);
+  } else {
+    bytes = await storage.readFile(file.reference);
+  }
   const filename = encodeURIComponent(file.filename).replace(
     /['()*]/gu,
     (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),

@@ -60,7 +60,12 @@ const savedAiReview = {
     {
       criterionId: null,
       title: "Whole application",
-      claims: [{ text: "Venue.", citations: [{ source: "title", quote: "Meals", label: null }] }],
+      claims: [
+        {
+          text: "Venue.",
+          citations: [{ source: "title", part: null, quote: "Meals", label: null }],
+        },
+      ],
       gaps: [],
       strengths: [],
       weaknesses: [],
@@ -617,6 +622,8 @@ it.each(["expired", "limited", "unavailable"] as const)(
 it.each([
   { status: "not_available", availability: "consent_required" },
   { status: "not_available", availability: "demo" },
+  { status: "not_available", availability: "rate_limited" },
+  { status: "not_available", availability: "too_large" },
   { status: "conflict" },
   { status: "not_found" },
 ] as const)(

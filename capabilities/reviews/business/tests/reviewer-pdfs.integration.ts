@@ -16,9 +16,18 @@ import { reviewerTest as it, sam } from "./reviewer-test";
 
 const budget = () => ({
   filename: "Budget.pdf",
-  sample: false,
   reference: { objectKey: `files/${randomUUID()}`, sha256: "b".repeat(64), byteLength: 23 },
 });
+
+const stage = async (
+  db: Parameters<typeof registerApplicationPdf>[0],
+  target: Parameters<typeof registerApplicationPdf>[2],
+  file: ReturnType<typeof budget>,
+) => {
+  const saved = await registerApplicationPdf(db, actor, target, file);
+  assert(saved.status === "saved");
+  return saved.pdf;
+};
 
 it("serves only PDFs on the accepted assignment's pinned version while reviewer access remains active", async ({
   runtimeUrl,
@@ -29,13 +38,7 @@ it("serves only PDFs on the accepted assignment's pinned version while reviewer 
   await withDatabase(runtimeUrl, async (db) => {
     const workspaceSlug = "alder";
     const original = budget();
-    const pdf = await registerApplicationPdf(
-      db,
-      actor,
-      { workspaceSlug, roundId: rounds.pageInput.publicId },
-      original,
-    );
-    assert(pdf);
+    const pdf = await stage(db, { workspaceSlug, roundId: rounds.pageInput.publicId }, original);
     const created = await createFundingApplication(db, actor, {
       workspaceSlug,
       publicId: rounds.pageInput.publicId,
@@ -77,13 +80,11 @@ it("serves only PDFs on the accepted assignment's pinned version while reviewer 
       reference: original.reference,
     });
 
-    const replacement = await registerApplicationPdf(
+    const replacement = await stage(
       db,
-      actor,
       { workspaceSlug, applicationId: created.publicId },
       budget(),
     );
-    assert(replacement);
     expect(
       await editFundingApplication(
         db,

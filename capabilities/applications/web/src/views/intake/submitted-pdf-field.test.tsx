@@ -49,6 +49,7 @@ it("keeps valid PDFs when a selection includes a non-PDF, oversized file and six
   uploadFiles([file("letter.txt"), large, file("budget.pdf"), file("extra.pdf")]);
 
   expect(await screen.findByRole("button", { name: "Remove budget.pdf" })).toBeVisible();
+  expect(screen.getByText("Up to five static, unencrypted PDFs, 25 MB each.")).toBeVisible();
   for (const n of [1, 2, 3, 4]) {
     expect(screen.getByRole("button", { name: `Remove ${n}.pdf` })).toBeVisible();
   }
@@ -83,6 +84,37 @@ it("retains the old document on a failed replacement and can replace or remove i
   expect(screen.queryByText("original.pdf")).not.toBeInTheDocument();
   await user.click(remove);
   expect(screen.queryByText("revised.pdf")).not.toBeInTheDocument();
+});
+
+it("keeps one row when a demo sample stages the same file again", async () => {
+  const user = userEvent.setup();
+  const proposal = document("proposal.pdf");
+  const stage = vi.fn<PdfUpload["stage"]>().mockResolvedValue({ status: "ok", pdf: proposal });
+  render(<Editor upload={{ mode: "samples", stage }} />);
+
+  const choose = async (name: string) => {
+    await user.click(screen.getByRole("button", { name: "Choose a sample PDF" }));
+    await user.click(screen.getByRole("menuitem", { name }));
+  };
+
+  await choose("Sample proposal");
+  expect(await screen.findByRole("button", { name: "Remove proposal.pdf" })).toBeVisible();
+  await choose("Sample proposal");
+  expect(screen.getAllByRole("button", { name: "Remove proposal.pdf" })).toHaveLength(1);
+});
+
+it("drops the other copy when a replacement returns a file already in the list", async () => {
+  const user = userEvent.setup();
+  const proposal = document("proposal.pdf");
+  const budget = document("budget.pdf");
+  const stage = vi.fn<PdfUpload["stage"]>().mockResolvedValue({ status: "ok", pdf: budget });
+  render(<Editor upload={{ mode: "samples", stage }} initial={[proposal, budget]} />);
+
+  await user.click(screen.getByRole("button", { name: "Replace proposal.pdf" }));
+  await user.click(screen.getByRole("menuitem", { name: "Sample budget" }));
+  expect(await screen.findByRole("button", { name: "Remove budget.pdf" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Remove proposal.pdf" })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /^Remove /u })).toHaveLength(1);
 });
 
 it("offers only Merit sample choices in a demo", async () => {

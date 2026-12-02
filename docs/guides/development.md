@@ -26,8 +26,8 @@ To update Node.js, run `vp env pin node@<version> --target node-version` with a
 version satisfying `engines.node` in `package.json`. Review the resulting exact
 pin and run `vp run ready` before committing the update.
 
-Local PDF uploads and the application PDF tests require Poppler. Install it with
-`brew install poppler` on macOS or `sudo apt-get install poppler-utils util-linux`
+Local PDF uploads and the application PDF tests require Poppler and qpdf. Install them with
+`brew install poppler qpdf` on macOS or `sudo apt-get install poppler-utils qpdf util-linux`
 on Debian or Ubuntu. The inspector runs under `taskpolicy -m` on macOS and
 `prlimit` on Linux. Both platforms need the launcher available to accept uploads.
 
@@ -189,7 +189,9 @@ ordinary development, stop the server and run `vp run dev`.
 The default Compose setup uses an owner connection for migration and seeding and
 a restricted login for the running server. For another local database, set
 `DATABASE_URL` separately for those commands using the corresponding credentials
-in the [deployment guide](deployment.md#check-runtime-privileges). The [reset command](#local-database-recovery) ignores
+in the [deployment guide](deployment.md#check-runtime-privileges). Set
+`WORKER_DATABASE_URL` to that database’s restricted worker login when starting
+the local worker or running the application with background work. The [reset command](#local-database-recovery) ignores
 remote URLs and resets only the local Compose database.
 
 Clerk keys, if present, are ignored for web identity in this mode. Protected MCP
@@ -372,11 +374,15 @@ initialized with an earlier revision of the baseline need
 the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
 triggers. Keep the search extensions and indexes, workspace row-security policies
-and helpers, the reviewer delivery, retry, and pending-message functions, the
-invitation outbox functions and cleanup trigger, the assistant conversation
-functions and access triggers, the AI review run discovery functions and
-cancellation triggers, and the provider-attempt settlement function and policy
-with their restricted privileges.
+and helpers, the assignment and reviewer-draft policies (assignment reads match
+the case together with the request or assessment id), the per-kind onboarding
+policies, the invitation organization lock, the organization-kind trigger that
+limits provisioning and demo bootstrap to their own kind, the reviewer
+delivery, retry, and pending-message functions, the invitation outbox functions
+and cleanup trigger, the assistant conversation functions and access triggers,
+the AI review run discovery functions and cancellation triggers, the
+provider-attempt settlement function and policy with their restricted privileges,
+and the application PDF deletion trigger and `merit_discard_staged_pdf`.
 Once deployed, keep applied migrations unchanged and add a migration for each change.
 `vp run @merit/db#db:check` checks migration metadata.
 
@@ -732,7 +738,8 @@ reset retries, expiry, rollback, and cleanup. Identity tests cover account mappi
 and hashed guest sessions. No Clerk credentials are needed for these checks.
 
 Run `vp run @merit/app#demo:cleanup` to remove expired demo content and unused
-expired guest identities. It uses `DATABASE_URL` (the local database by default).
+expired guest identities, then delete queued and unreferenced application files.
+It uses `DATABASE_URL` (the local database by default) and the file-storage settings.
 The command only removes expired demo workspaces; standard workspaces and signed-in
 users remain. Use an operator database credential for this command, not the web
 runtime credential, because deletion includes the disposable demo's audit history.

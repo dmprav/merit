@@ -41,7 +41,13 @@ const request = {
       submittedOn: null,
       answers: [],
     },
-    criteria: [],
+    criteria: [
+      {
+        id: "6ab5c8b6-9ad8-5941-b120-30092274597f",
+        title: "Community benefit",
+        description: "Who gains",
+      },
+    ],
   },
 };
 
@@ -89,8 +95,11 @@ it("sends one strict structured-output request with storage disabled and returns
       },
     },
     messages: [
-      { role: "system", content: aiReviewInstructions },
-      { role: "user", content: JSON.stringify(request.input) },
+      {
+        role: "system",
+        content: `${aiReviewInstructions}\n\nTrusted funding-round criteria, as JSON:\n${JSON.stringify(request.input.criteria)}`,
+      },
+      { role: "user", content: JSON.stringify(request.input.application) },
     ],
   });
 });

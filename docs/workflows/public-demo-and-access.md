@@ -64,7 +64,8 @@ Each account or anonymous browser gets one isolated demo workspace. Guided journ
 and free exploration open the same workspace; public demo links never grant access
 to another visitor's copy. Signed-in people act as themselves and can return from
 another browser. Anonymous visitors use a temporary fictional identity. Signing in
-opens the account's separate demo; anonymous progress is not transferred.
+opens the account's separate demo and retires that browser's anonymous session.
+Anonymous progress is not transferred, and signing out leaves a signed-out visitor.
 
 Demo work uses the application's ordinary operations, database records, permissions,
 and draft recovery. Visitors can prepare rounds, add and revise applications, maintain
@@ -88,7 +89,8 @@ copies until they expire. A demo cannot become a standard workspace.
 ## Experiment within clear limits
 
 Demo visitors have ordinary program-manager access without team-administration
-privileges. Invitations into demo workspaces are forbidden on the server. Existing
+privileges. Invitations into demo workspaces are forbidden on the server.
+Operators do not list, read, or rename them. Existing
 grant operations retain their normal validation and history; review requests do
 not send notifications. Workspace type does not grant access.
 

@@ -1,6 +1,7 @@
 import { lockApplicationCase } from "@merit/applications/locks";
 import { actorProvenance, encodeProvenanceColumns, type Actor } from "@merit/auth";
-import type { DatabaseRunner } from "@merit/db";
+import type { DatabaseRunner, Transaction } from "@merit/db";
+import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
 import {
@@ -12,13 +13,39 @@ import {
   type AiReviewOperationResult,
 } from "../../api/commands/ai-reviews";
 import type { AiReviewer } from "../../domain/ai-review";
-import { readRunResult, findRun, insertRun, transitionRun } from "../persistence/ai-review-runs";
+import { reviewAdmissionRefusal } from "../persistence/ai-review-leases";
+import {
+  readPinnedRunBasis,
+  readRunResult,
+  findRun,
+  insertRun,
+  transitionRun,
+} from "../persistence/ai-review-runs";
 import { readAiReviewVersions, readSavedRun } from "../persistence/ai-reviews";
 import { differsFromExpected, runAvailability } from "./ai-reviews";
 
 type WorkSignal = (work: AiReviewRunWork) => Promise<unknown>;
 
 const missing = { status: "not_found" } as const;
+
+const reviewBudget = async (
+  tx: Transaction,
+  organizationId: string,
+  run: Parameters<typeof readPinnedRunBasis>[1],
+) => {
+  const review = await readPinnedRunBasis(tx, run);
+  if (
+    review &&
+    JSON.stringify(review.input).length > providerAdmissionLimits.reviewInputCharacters
+  ) {
+    return "too_large" as const;
+  }
+  // The size check takes no admission lock. An oversized review waits on nothing but its case.
+  if (await reviewAdmissionRefusal(tx, organizationId)) {
+    return "rate_limited" as const;
+  }
+  return null;
+};
 
 export const acceptAiReviewRun = async (
   database: DatabaseRunner,
@@ -62,6 +89,13 @@ export const acceptAiReviewRun = async (
       }
       if (differsFromExpected(request, basis)) {
         return { result: { status: "conflict" } as const };
+      }
+      const budget = await reviewBudget(tx, access.organizationId, {
+        caseId: request.publicId,
+        ...basis,
+      });
+      if (budget) {
+        return { result: { status: "not_available", availability: budget } as const };
       }
       const provenance = encodeProvenanceColumns(actorProvenance(actor));
       const row = await insertRun(tx, {

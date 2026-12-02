@@ -138,7 +138,7 @@ const collaborationFiles = {
       "./server": "./src/server/index.ts",
       "./server/demo": "./src/server/demo.ts",
       "./schema": "./src/server/persistence/membership-schema.ts",
-      "./server/assistant": "./src/server/assistant.ts",
+      "./server/ai-consent": "./src/server/ai-consent.ts",
       "./server/provider-attempts": "./src/server/persistence/commands/provider-attempts.ts",
       "./scope": "./src/server/persistence/scope.ts",
       "./locks": "./src/server/persistence/commands/locks.ts",
@@ -156,7 +156,7 @@ const collaborationFiles = {
       `${organizationsRoot}/src/server/persistence/membership-schema.ts`,
       `${organizationsRoot}/src/server/persistence/scope.ts`,
       `${organizationsRoot}/src/server/persistence/commands/locks.ts`,
-      `${organizationsRoot}/src/server/assistant.ts`,
+      `${organizationsRoot}/src/server/ai-consent.ts`,
       `${organizationsRoot}/src/server/persistence/commands/assistant.ts`,
       `${organizationsRoot}/src/server/persistence/commands/provider-attempts.ts`,
       "capabilities/access/src/persistence/scope.ts",
@@ -860,7 +860,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     ["server/persistence/projections.ts", "./queries/value", "shared-persistence"],
     ["server/persistence/encoding.ts", "../../api/values", "shared-persistence"],
     ["server/integrations.ts", "./service", "integrations"],
-    ["server/assistant.ts", "./commands/value", "assistant"],
+    ["server/ai-consent.ts", "./commands/value", "ai-consent"],
     ["server/delivery.ts", "./persistence/commands/value", "delivery"],
     ["server/demo.ts", "./queries/value", "demo"],
     ["examples/probe.ts", "../server/demo", "examples"],
@@ -1125,7 +1125,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   const extractedCapabilityFiles = {
     ...collaborationFiles,
     ...Object.fromEntries(
-      ["rounds", "applications", "reviews", "recommendations"].flatMap(
+      ["rounds", "applications", "reviews", "recommendations", "assistant"].flatMap(
         (name): [string, string][] => {
           const root = `capabilities/${name}/business`;
           const exports = {
@@ -1145,6 +1145,9 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
               : {}),
             "./server/grant-work": "./src/server/grant-work.ts",
             "./server/integrations": "./src/server/integrations.ts",
+            ...(name === "assistant"
+              ? { "./server/store": "./src/server/persistence/commands/store.ts" }
+              : {}),
             ...(name === "reviews" ? { "./server/delivery": "./src/server/delivery.ts" } : {}),
           };
           return [
@@ -1165,21 +1168,23 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   const crossCapabilityMessage =
     "Capability server imports require an approved consumer and public entry";
 
-  test("the assistant host and access use the assistant store, and only the host needs delivery", async () => {
+  test("the assistant host composes the turn engine, store and reviewer delivery", async () => {
     await check({
       ...extractedCapabilityFiles,
-      [`${organizationsRoot}/src/server/assistant.ts`]:
+      [`${organizationsRoot}/src/server/ai-consent.ts`]:
         'export { value } from "./persistence/commands/assistant"; export type { Value } from "./persistence/scope";',
       "capabilities/reviews/business/src/server/commands/reviewer-delivery.ts":
         "export const value = 1;",
       "capabilities/reviews/business/src/server/delivery.ts":
         'export { value } from "./commands/reviewer-delivery";',
       "app/src/server/assistant/host.server.ts":
-        'export { value as store } from "@merit/organizations/server/assistant"; export { value as deliver } from "@merit/reviews/server/delivery";',
+        'export { value as turns } from "@merit/assistant/server"; export { value as store } from "@merit/assistant/server/store"; export { value as deliver } from "@merit/reviews/server/delivery";',
+      "app/src/worker/assistant-activities.ts":
+        'export type { Value } from "@merit/assistant/server";',
       "app/src/server/ai-provider-attempt.server.ts":
         'export { value } from "@merit/organizations/server/provider-attempts";',
-      "app/src/server/assistant/access.server.ts":
-        'export type { Value } from "@merit/organizations/server/assistant";',
+      "capabilities/assistant/business/src/server/persistence/commands/store.ts":
+        'export { value } from "@merit/organizations/server/ai-consent";',
     });
   });
 
@@ -1203,13 +1208,18 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   });
 
   test.each([
-    [`${contactsRoot}/src/server/queries/probe.ts`, "@merit/organizations/server/assistant"],
-    [`${contactsRoot}/src/server/commands/probe.ts`, "@merit/organizations/server/assistant"],
-    ["app/src/server/mcp.server.ts", "@merit/organizations/server/assistant"],
+    [`${contactsRoot}/src/server/queries/probe.ts`, "@merit/assistant/server/store"],
+    [`${contactsRoot}/src/server/commands/probe.ts`, "@merit/assistant/server/store"],
+    ["app/src/server/mcp.server.ts", "@merit/assistant/server/store"],
+    ["app/src/worker/assistant-activities.ts", "@merit/assistant/server"],
     ["app/src/server/mcp.server.ts", "@merit/organizations/server/provider-attempts"],
-    ["app/src/server/services.server.ts", "@merit/organizations/server/assistant"],
+    ["app/src/server/services.server.ts", "@merit/assistant/server/store"],
     ["app/src/server/assistant/host.server.ts", "@merit/reviews/server"],
-    ["app/src/server/assistant/access.server.ts", "@merit/reviews/server/delivery"],
+    [
+      "capabilities/assistant/business/src/server/commands/access.ts",
+      "@merit/reviews/server/delivery",
+    ],
+    ["app/src/server/assistant/host.server.ts", "@merit/organizations/server/ai-consent"],
     ["app/src/server/services.server.ts", "@merit/reviews/server/delivery"],
     ["app/src/server/background-work.server.ts", "@merit/reviews/server/delivery"],
     ["app/src/worker/activities.ts", "@merit/reviews/server/delivery"],
@@ -1613,6 +1623,25 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
           'export type { Value } from "@merit/contacts/domain"; export const read = () => import("node:fs");',
       },
       "Pure business code may use only approved browser-safe dependencies",
+    );
+  });
+
+  test("file reclamation reads queued application deletions through the assembly", async () => {
+    await check({
+      ...extractedCapabilityFiles,
+      "app/src/server/application-pdfs/reclaim.server.ts":
+        'export { value } from "@merit/applications/server";',
+    });
+  });
+
+  test("other application server files cannot import the application assembly", async () => {
+    await check(
+      {
+        ...extractedCapabilityFiles,
+        "app/src/server/application-pdfs/http.server.ts":
+          'export { value } from "@merit/applications/server";',
+      },
+      crossCapabilityMessage,
     );
   });
 

@@ -1,7 +1,17 @@
+import { createAssistantCatalog } from "@merit/assistant-ai";
+import {
+  AssistantRateLimited,
+  AssistantTurnConflict,
+  createAssistantTurns,
+  type AssistantRuntimeCatalog,
+} from "@merit/assistant/server";
+import {
+  AssistantConversationBusy,
+  AssistantStoreError,
+  createAssistantStore,
+} from "@merit/assistant/server/store";
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
-import { createAssistantCatalog } from "@merit/mcp/assistant";
-import { AssistantStoreError, createAssistantStore } from "@merit/organizations/server/assistant";
 import {
   deliverCommittedReviewerMessage,
   retryReviewerDelivery,
@@ -14,11 +24,6 @@ import { createApplicationServices, toolIdentity, toolOperations } from "../serv
 import type { AssistantWork } from "./conversation-work";
 import { assistantJson, type AssistantCommand } from "./http.server";
 import { createOpenAiAssistantModel } from "./openai.server";
-import {
-  AssistantTurnConflict,
-  createAssistantTurns,
-  type AssistantRuntimeCatalog,
-} from "./turns.server";
 import { watchAssistant } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */
@@ -76,15 +81,10 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
         : undefined,
       identity: toolIdentity,
     });
-    const tools = createAssistantCatalog(
-      actor,
-      workspace,
-      {
-        ...toolOperations(services, { linkBase: dependencies.invitationOrigin }),
-        readWorkspace: services.organizations.readWorkspace,
-      },
-      dependencies.invitationOrigin,
-    );
+    const tools = createAssistantCatalog(actor, workspace, {
+      ...toolOperations(services, { linkBase: dependencies.invitationOrigin }),
+      readWorkspace: services.organizations.readWorkspace,
+    });
     return {
       ...tools,
       async execute(preview) {
@@ -203,18 +203,24 @@ const dispatch = async (
     case "watch": {
       // Waking is idempotent: opening a stream on running work makes sure something drives it.
       let woken = false;
-      return watchAssistant(async () => {
-        const snapshot = await turns.open(actor, workspace, input.id);
-        if (snapshot?.status === "running" && backend.configured && !woken) {
-          woken = true;
-          await backend.wake({
-            userId: actor.userId,
-            workspaceSlug: workspace,
-            conversationId: input.id,
-          });
-        }
-        return snapshot;
-      }, signal);
+      return watchAssistant(
+        {
+          open: async () => {
+            const snapshot = await turns.open(actor, workspace, input.id);
+            if (snapshot?.status === "running" && backend.configured && !woken) {
+              woken = true;
+              await backend.wake({
+                userId: actor.userId,
+                workspaceSlug: workspace,
+                conversationId: input.id,
+              });
+            }
+            return snapshot;
+          },
+          poll: () => backend.store.head(actor, workspace, input.id),
+        },
+        signal,
+      );
     }
     case "open":
       return show(await turns.open(actor, workspace, input.id));
@@ -287,6 +293,12 @@ export const createAssistantHost = (dependencies: Dependencies, config: Config) 
       } catch (error) {
         if (error instanceof AssistantTurnConflict) {
           return assistantJson({ status: "conflict" }, 409);
+        }
+        if (error instanceof AssistantRateLimited) {
+          return assistantJson({ status: "rate_limited", reason: error.reason }, 429);
+        }
+        if (error instanceof AssistantConversationBusy) {
+          return assistantJson({ status: "rate_limited", reason: "conversation" }, 429);
         }
         if (error instanceof AssistantStoreError) {
           return assistantJson({ status: error.code }, 403);

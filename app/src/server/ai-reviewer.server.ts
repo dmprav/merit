@@ -34,8 +34,11 @@ export const createOpenAiReviewer = (config: {
                 json_schema: { name: "ai_review", strict: true, schema: outputSchema },
               },
               messages: [
-                { role: "system", content: instructions },
-                { role: "user", content: JSON.stringify(input) },
+                {
+                  role: "system",
+                  content: `${instructions}\n\nTrusted funding-round criteria, as JSON:\n${JSON.stringify(input.criteria)}`,
+                },
+                { role: "user", content: JSON.stringify(input.application) },
               ],
             },
             signal,

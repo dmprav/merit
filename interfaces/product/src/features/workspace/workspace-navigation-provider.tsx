@@ -1,6 +1,8 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
+import { useRetainDraftPrincipal } from "@merit/drafts";
+
 import { workspacesOptions } from "./data/queries";
 import { WorkspaceNavigationContext } from "./workspace-navigation";
 
@@ -19,6 +21,7 @@ export const WorkspaceNavigationProvider = ({ children }: { children: ReactNode 
   // Shell layouts own the read, so public product pages never request discovery.
   const query = useQuery({ ...workspacesOptions(), enabled: false });
   const result = !query.isError && query.data?.status === "ok" ? query.data : undefined;
+  useRetainDraftPrincipal(result?.draftScope);
 
   return (
     <WorkspaceNavigationContext

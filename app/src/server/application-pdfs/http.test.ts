@@ -1,10 +1,9 @@
-import { Buffer } from "node:buffer";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, it, vi } from "vite-plus/test";
+import { assert, expect, it, vi } from "vite-plus/test";
 
 import { intakeLimits } from "@merit/applications/domain";
 
@@ -22,12 +21,25 @@ const actor = { userId: "manager" };
 const transport = (kind: "standard" | "demo" | null = "standard") => {
   const repo = {
     uploadAccess: vi.fn(async () => kind),
-    register: vi.fn(async () => pdf),
-    forManager: vi.fn(async () => ({ filename: pdf.filename, reference })),
+    register: vi.fn(
+      async (): Promise<
+        { status: "saved"; pdf: typeof pdf } | { status: "capped" } | { status: "unavailable" }
+      > => ({ status: "saved", pdf }),
+    ),
+    discard: vi.fn(async () => true),
+    forManager: vi.fn(
+      async (): Promise<
+        | { filename: string; reference: typeof reference }
+        | { filename: string; sample: "proposal" | "budget" | "revised-budget"; byteLength: number }
+        | null
+      > => ({ filename: pdf.filename, reference }),
+    ),
     forReviewer: vi.fn(async () => null),
   };
   const storage = {
-    writeFile: vi.fn(async (_data: Uint8Array) => reference),
+    prepareFile: vi.fn(() => reference),
+    putFile: vi.fn(async () => undefined),
+    deleteFile: vi.fn(async () => undefined),
     readFile: vi.fn(async () => new Uint8Array(25)),
   };
 
@@ -54,7 +66,7 @@ const roundUpload = "roundId=" + roundId + "&filename=Budget.pdf";
 it("requires same-origin manager access before storing a file and returns only public metadata", async () => {
   const denied = transport(null);
   expect((await denied.send(roundUpload, upload)).status).toBe(404);
-  expect(denied.storage.writeFile).not.toHaveBeenCalled();
+  expect(denied.storage.putFile).not.toHaveBeenCalled();
   const { repo, storage, send } = transport();
   expect(
     (await send(roundUpload, { ...upload, headers: { origin: "https://other.example" } })).status,
@@ -63,15 +75,18 @@ it("requires same-origin manager access before storing a file and returns only p
   const result = await send(roundUpload, upload);
   expect(result.status).toBe(201);
   expect(await result.json()).toEqual(pdf);
-  expect(storage.writeFile).toHaveBeenCalledOnce();
+  expect(storage.prepareFile).toHaveBeenCalledOnce();
   expect(repo.register).toHaveBeenCalledWith(
     actor,
     { workspaceSlug: workspace, roundId },
     {
       filename: pdf.filename,
       reference,
-      sample: false,
     },
+  );
+  expect(storage.putFile).toHaveBeenCalledOnce();
+  expect(repo.register.mock.invocationCallOrder[0]).toBeLessThan(
+    storage.putFile.mock.invocationCallOrder[0] ?? 0,
   );
 });
 
@@ -86,28 +101,63 @@ it("rejects incorrect file contents and enforces the size limit without Content-
   expect((await send(roundUpload, { ...upload, body: "%PDF-1.7\n1 0 obj\n%%EOF\n" })).status).toBe(
     415,
   );
-  expect(storage.writeFile).not.toHaveBeenCalled();
+  expect(storage.putFile).not.toHaveBeenCalled();
 });
 
-it("stages only bundled demo samples, with no client-provided bytes", async () => {
-  const { storage, send } = transport("demo");
+it("rejects a structurally active PDF before storing it", async () => {
+  const { storage, send } = transport();
+  const bytes = await readFile(new URL("./fixtures/javascript-object-stream.pdf", import.meta.url));
+  expect((await send(roundUpload, { ...upload, body: bytes })).status).toBe(415);
+  expect(storage.putFile).not.toHaveBeenCalled();
+});
+
+it("stages only bundled demo samples, with no client-provided bytes and no stored object", async () => {
+  const { repo, storage, send } = transport("demo");
   const options = { method: "POST", headers: { origin } };
   const base = "roundId=" + roundId + "&sample=";
   expect((await send(roundUpload, upload)).status).toBe(403);
   expect((await send(base + "proposal", upload)).status).toBe(403);
   expect((await send(base + "unknown", options)).status).toBe(400);
-  expect(storage.writeFile).not.toHaveBeenCalled();
+  expect(storage.putFile).not.toHaveBeenCalled();
   for (const sample of ["proposal", "budget", "revised-budget"]) {
+    const bundled = readDemoPdf(sample);
     const res = await send(base + sample, options);
     expect(res.status).toBe(201);
-    const bytes = storage.writeFile.mock.lastCall?.[0];
-    expect(
-      Buffer.from(bytes ?? [])
-        .subarray(0, 5)
-        .toString(),
-    ).toBe("%PDF-");
-    expect(bytes).toEqual(readDemoPdf(sample)?.bytes);
+    expect(repo.register).toHaveBeenLastCalledWith(
+      actor,
+      { workspaceSlug: workspace, roundId },
+      {
+        filename: bundled?.filename,
+        sample,
+        byteLength: bundled?.bytes.byteLength,
+      },
+    );
   }
+  expect(storage.prepareFile).not.toHaveBeenCalled();
+  expect(storage.putFile).not.toHaveBeenCalled();
+});
+
+it("stops before writing when the workspace has too many unattached files", async () => {
+  const { repo, storage, send } = transport();
+  repo.register.mockResolvedValueOnce({ status: "capped" });
+  expect((await send(roundUpload, upload)).status).toBe(429);
+  expect(storage.putFile).not.toHaveBeenCalled();
+});
+
+it("removes the reserved row when object storage rejects the write", async () => {
+  const { repo, storage, send } = transport();
+  storage.putFile.mockRejectedValueOnce(new Error("unavailable"));
+  expect((await send(roundUpload, upload)).status).toBe(503);
+  expect(repo.discard).toHaveBeenCalledWith(actor, { workspaceSlug: workspace, id: pdf.id });
+  expect(storage.deleteFile).toHaveBeenCalledWith(reference.objectKey);
+});
+
+it("keeps the object when the reserved row is still registered", async () => {
+  const { repo, storage, send } = transport();
+  storage.putFile.mockRejectedValueOnce(new Error("unavailable"));
+  repo.discard.mockResolvedValueOnce(false);
+  expect((await send(roundUpload, upload)).status).toBe(503);
+  expect(storage.deleteFile).not.toHaveBeenCalled();
 });
 
 it("reads bytes through the addressed case or assignment and serves a private inline PDF", async () => {
@@ -121,19 +171,29 @@ it("reads bytes through the addressed case or assignment and serves a private in
   expect(opened.headers.get("content-disposition")).toContain("inline;");
   expect(opened.headers.get("cache-control")).toBe("private, no-store");
   expect(storage.readFile).toHaveBeenCalledExactlyOnceWith(reference);
+  const bundled = readDemoPdf("budget");
+  assert(bundled);
+  repo.forManager.mockResolvedValueOnce({
+    filename: bundled.filename,
+    sample: "budget" as const,
+    byteLength: bundled.bytes.byteLength,
+  });
+  const sample = await send("applicationId=" + roundId + "&id=" + id);
+  expect(sample.status).toBe(200);
+  expect(new Uint8Array(await sample.arrayBuffer())).toEqual(new Uint8Array(bundled.bytes));
+  expect(storage.readFile).toHaveBeenCalledOnce();
 });
 
 it("refuses excess uploads before reading while storage holds the available slots", async () => {
   const { send, storage } = transport();
   const writing = new AbortController();
   const stored = once(writing.signal, "abort");
-  storage.writeFile.mockImplementation(async () => {
+  storage.putFile.mockImplementation(async () => {
     await stored;
-    return reference;
   });
   const admitted = [send(roundUpload, upload), send(roundUpload, upload)];
   try {
-    await vi.waitFor(() => expect(storage.writeFile).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(storage.putFile).toHaveBeenCalledTimes(2));
     const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) =>
       controller.close(),
     );
@@ -163,7 +223,7 @@ it("cancels a disconnected body and makes capacity available again", async () =>
   abort.abort();
   expect((await stalled).status).toBe(408);
   expect(cancel).toHaveBeenCalledOnce();
-  expect(storage.writeFile).not.toHaveBeenCalled();
+  expect(storage.putFile).not.toHaveBeenCalled();
   expect((await send(roundUpload, upload)).status).toBe(201);
 });
 
@@ -177,7 +237,7 @@ it.each([
     await writeFile(join(dir, "pdfinfo"), "#!/bin/sh\n" + command + "\n", { mode: 0o700 });
     vi.stubEnv("PATH", dir);
     expect((await send(roundUpload, upload)).status).toBe(status);
-    expect(storage.writeFile).not.toHaveBeenCalled();
+    expect(storage.putFile).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllEnvs();
     await rm(dir, { recursive: true, force: true });

@@ -63,8 +63,9 @@ const selectReviewerRows = (db: Database, reviewerId?: string) =>
       applicationVersion: reviewRequests.applicationVersion,
       criteriaVersion: reviewRequests.criteriaVersion,
       criteriaRoundId: reviewRequests.criteriaRoundPublicId,
-      title: materialVersions.title,
-      applicant: sql<string>`coalesce(${materialVersions.applicantOrganization}, '')`,
+      title: sql<string>`coalesce(${materialVersions.title}, shell.title)`,
+      assignmentCriteriaChanged: sql<boolean | null>`shell.criteria_changed`,
+      applicant: sql<string>`coalesce(${materialVersions.applicantOrganization}, shell.applicant, '')`,
       currentVersion: applicationCases.materialVersion,
       withdrawn: caseWithdrawn,
       endedAt: fundingRounds.endedAt,
@@ -90,12 +91,16 @@ const selectReviewerRows = (db: Database, reviewerId?: string) =>
         eq(reviewRequests.id, reviewAssignments.requestId),
       ),
     )
-    .innerJoin(
+    .leftJoin(
       materialVersions,
       and(
         eq(materialVersions.caseId, reviewAssignments.caseId),
         eq(materialVersions.version, reviewRequests.applicationVersion),
       ),
+    )
+    .leftJoin(
+      sql`merit_assignment_summary() shell`,
+      sql`shell.assignment_id = ${reviewAssignments.id}`,
     );
 
 type RawReviewerRow = Awaited<ReturnType<typeof selectReviewerRows>>[number];
@@ -126,6 +131,33 @@ export const readReviewerRecord = async (db: Database, id: string, reviewerId?: 
       await selectReviewerRows(db, reviewerId).where(eq(reviewAssignments.id, id)),
     )
   )[0];
+
+/** Delivery needs the message envelope and current acting authority, including on an activity retry. */
+export const readDeliveryRecord = async (
+  db: Database,
+  assignmentId: string,
+  userId: string,
+  deliveryManagerUserId: string | null,
+) => {
+  if (deliveryManagerUserId !== null && deliveryManagerUserId !== userId) {
+    return undefined;
+  }
+  const managers = authorizedWorkspaces(db, userId, "work_on_grants");
+  const manager = inArray(
+    reviewAssignments.organizationId,
+    db.select({ id: managers.id }).from(managers),
+  );
+  const actor =
+    deliveryManagerUserId === null
+      ? or(
+          and(eq(reviewAssignments.managerUserId, userId), manager),
+          and(eq(reviewAssignments.reviewerUserId, userId), currentMembership),
+        )
+      : manager;
+  return (
+    await selectReviewerRows(db).where(and(eq(reviewAssignments.id, assignmentId), actor))
+  )[0];
+};
 
 export type ReviewerRecord = NonNullable<Awaited<ReturnType<typeof readReviewerRecord>>>;
 
@@ -376,6 +408,13 @@ const noMessage = "00000000-0000-0000-0000-000000000000";
  * across workspaces, through a privileged function. Reading and sending a message always
  * opens a scoped transaction for the returned user and assignment.
  */
+export const reviewerMessageActor = async (db: Database, messageId: string) => {
+  const result = await db.execute<{ user_id: string | null }>(
+    sql`SELECT merit_reviewer_message_actor(${messageId}) AS user_id`,
+  );
+  return result.rows[0]?.user_id;
+};
+
 export const listPendingReviewerMessages = async (
   db: Database,
   limit: number,
