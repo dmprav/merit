@@ -327,6 +327,67 @@ it("preserves the original delivery ticket when replaying an invitation whose em
   expect(ops.reviewer.forApplication).not.toHaveBeenCalled();
 });
 
+it.each([
+  {
+    name: "invite_reviewer",
+    retry: "resend",
+    fields: { delivery: "failed", notification: "sent" },
+    input: { applicationId, requestId, commandId, dueDate: null },
+  },
+  {
+    name: "manage_reviewer_assignment",
+    retry: "retry_notification",
+    fields: { delivery: "sent", notification: "failed" },
+    input: {
+      applicationId,
+      assignmentId: commandId,
+      commandId,
+      expectedRevision: 1,
+      note: "",
+      action: "retry_notification",
+    },
+  },
+] as const)(
+  "offers a retry preview when the committed $name email failed to send",
+  async ({ name, retry, fields, input }) => {
+    const { ops, catalog } = invitationSetup();
+    const assignment = { ...reviewerAssignment(commandId, "invited", false), ...fields };
+    vi.mocked(ops.reviewer.forApplication).mockResolvedValue({ status: "ok", value: [assignment] });
+    // The committed assignment moves past the approved revision; the retry must target it.
+    const saved = { ...assignment, revision: assignment.revision + 1 };
+
+    const commit = async () => {
+      vi.mocked(ops.reviewer.forApplication).mockResolvedValue({ status: "ok", value: [saved] });
+      return { status: "ok", value: saved } as const;
+    };
+
+    vi.mocked(ops.reviewer.invite).mockImplementation(commit);
+    vi.mocked(ops.reviewer.manage).mockImplementation(commit);
+    const { preview } = await catalog.preview(name, input);
+    assert(preview);
+    const result = await catalog.execute(preview);
+    assert(result.kind === "failed");
+    expect(result.result.status).toBe("delivery_failed");
+    expect(result.retry).toMatchObject({
+      name: "manage_reviewer_assignment",
+      input: { action: retry, assignmentId: commandId, expectedRevision: saved.revision },
+    });
+  },
+);
+
+it("completes an invitation whose email was sent without offering a retry", async () => {
+  const { ops, catalog, input } = invitationSetup();
+  vi.mocked(ops.reviewer.invite).mockResolvedValue({
+    status: "ok",
+    value: reviewerAssignment(commandId, "invited", false),
+  });
+  const { preview } = await catalog.preview("invite_reviewer", input);
+  assert(preview);
+  const result = await catalog.execute(preview);
+  expect(result.kind).toBe("completed");
+  expect(result).not.toHaveProperty("retry");
+});
+
 it("leaves a failed approved read without a write retry when it disappears from the catalog", async () => {
   const { ops, catalog } = setup();
   expect((await catalog.list()).some((tool) => tool.name === "get_application")).toBe(true);
