@@ -27,6 +27,7 @@ import {
   type RestPullReviewComment,
 } from "./github.ts";
 import { classifyProposalTier } from "./proposal.ts";
+import { type CheckReport, runCheck } from "./queue/check.ts";
 import {
   buildDesk,
   countPullLines,
@@ -41,6 +42,8 @@ import {
   type DeskItem,
   type PilotPr,
 } from "./queue/desk.ts";
+import { buildDue, startRuns } from "./scout/commands.ts";
+import { createScoutPorts, type ScoutPorts } from "./scout/ports.ts";
 import { areaForPath, MS_PER_DAY, MS_PER_HOUR } from "./scout/runs.ts";
 import { readSkippedLines, readStateLinks, winningChain } from "./scout/state-comments.ts";
 import { SCOUT_STATE_ISSUE_NUMBER } from "./scout/state-marker.ts";
@@ -1335,6 +1338,7 @@ type QueueCommandOptions = {
   sweep: { apply: boolean };
   stale: Record<never, never>;
   desk: { apply: boolean };
+  check: { apply: boolean };
   "open-pr": {
     title: string;
     head: string;
@@ -1359,6 +1363,7 @@ const TAKE_PR_USAGE = "Usage: queue.ts take-pr <pr-number>";
 const SWEEP_USAGE = "Usage: queue.ts sweep [--apply]";
 const STALE_USAGE = "Usage: queue.ts stale";
 const DESK_USAGE = "Usage: queue.ts desk [--apply]";
+const CHECK_USAGE = "Usage: queue.ts check [--apply]";
 const OPEN_PR_USAGE =
   "Usage: queue.ts open-pr --title <title> --head <branch> [--base main] (--body-file <path> | --body <text>) [--dispatched-at <time>]";
 const ESCALATE_USAGE = "Usage: queue.ts escalate <issue-or-pr-number> --reason <text>";
@@ -1479,13 +1484,20 @@ export const parseQueueArgs = (args: readonly string[]): QueueCommand => {
       });
       return { command, apply: values.apply ?? false };
     }
+    case "check": {
+      const { values } = parseCliArgs(rest, {
+        options: { apply: { type: "boolean" } },
+        usage: CHECK_USAGE,
+      });
+      return { command, apply: values.apply ?? false };
+    }
     case "open-pr":
       return parseOpenPrArgs(rest);
     case "escalate":
       return parseEscalateArgs(rest);
     default:
       throw new Error(
-        `Unknown queue command "${command ?? ""}". Expected "issue", "ready", "take", "take-pr", "sweep", "stale", "desk", "open-pr", or "escalate".`,
+        `Unknown queue command "${command ?? ""}". Expected "issue", "ready", "take", "take-pr", "sweep", "stale", "desk", "check", "open-pr", or "escalate".`,
       );
   }
 };
@@ -1499,7 +1511,32 @@ export type QueueDeps = {
   changedFiles: (base: string, head: string) => ChangedFile[];
   /** Writes a diagnostic line to standard error. */
   warn: (line: string) => void;
+  /** The scout's git and state ports, built only when `check` asks for the scout's runs. */
+  scoutPorts: () => ScoutPorts;
 };
+
+/**
+ * Everything the scheduled check does except starting sessions, in the order its protocol always
+ * ran. Reads the scout's runs through `scout.ts`'s own functions, which fetch `origin/main` first.
+ */
+const runDispatchCheck = (
+  { apply }: { apply: boolean },
+  { client, now, scoutPorts }: QueueDeps,
+): CheckReport =>
+  runCheck(
+    {
+      now,
+      sweep: (applied) => sweepDispatches(client, { apply: applied, nowMs: now() }),
+      stale: () => findStalePrs(client, now()),
+      takePr: (number) => takePr(client, number, now()),
+      ready: () => buildReadyReport(client),
+      take: (numbers) => takeIssues(client, numbers, now()),
+      scoutDue: () => buildDue(scoutPorts()),
+      scoutStart: (runIds) => startRuns(scoutPorts(), { runIds }),
+      desk: (applied) => updateDesk(client, { apply: applied, nowMs: now() }),
+    },
+    { apply },
+  );
 
 type QueueCommandHandler<C extends QueueCommandName> = {
   /** Prints the result as indented JSON for agents to read, rather than one line for logs. */
@@ -1526,6 +1563,7 @@ const QUEUE_COMMANDS: { [C in QueueCommandName]: QueueCommandHandler<C> } = {
     pretty: true,
     run: ({ apply }, { client, now }) => updateDesk(client, { apply, nowMs: now() }),
   },
+  check: { pretty: true, run: (command, deps) => runDispatchCheck(command, deps) },
   "open-pr": {
     run: (
       { title, head, base, bodyFile, body, dispatchedAt },
@@ -1570,6 +1608,7 @@ const runCli = () => {
     readFile: (path) => readFileSync(path, "utf8"),
     changedFiles: (base, head) => readChangedFiles(REPO_ROOT, `origin/${base}...${head}`),
     warn: console.error,
+    scoutPorts: () => createScoutPorts(REPO_ROOT),
   });
   console.log(output);
 };

@@ -411,6 +411,12 @@ describe("queue arguments", () => {
     expect(() => parseQueueArgs(args)).toThrow(error);
   });
 
+  test("parses check with and without --apply", () => {
+    expect(parseQueueArgs(["check"])).toEqual({ command: "check", apply: false });
+    expect(parseQueueArgs(["check", "--apply"])).toEqual({ command: "check", apply: true });
+    expect(() => parseQueueArgs(["check", "--now"])).toThrow(/Usage: queue\.ts check/);
+  });
+
   test("passes the dispatch a session noted to open-pr", () => {
     expect(
       parseQueueArgs(["open-pr", "--title", "T", "--head", "b", "--body=", "--dispatched-at", "x"]),
@@ -2155,6 +2161,10 @@ describe("openAgentPr", () => {
   });
 });
 
+const noScoutPorts = (): never => {
+  throw new Error("unexpected scout ports");
+};
+
 describe("runQueueCommand", () => {
   const deps = (client: GitHubRestClient, changedFiles: ChangedFile[] = []) => ({
     client,
@@ -2167,6 +2177,7 @@ describe("runQueueCommand", () => {
       return changedFiles;
     },
     warn: () => {},
+    scoutPorts: noScoutPorts,
   });
 
   test("prints ready issues as indented JSON, or why it is idle", () => {
@@ -2395,6 +2406,7 @@ describe("updateDesk", () => {
         readFile: () => "",
         changedFiles: () => [],
         warn: () => {},
+        scoutPorts: noScoutPorts,
       }),
     ) as {
       applied: boolean;
@@ -2713,6 +2725,7 @@ describe("updateDesk", () => {
         readFile: () => "",
         changedFiles: () => [],
         warn: () => {},
+        scoutPorts: noScoutPorts,
       }),
     ) as ReturnType<typeof run>["report"] & { gatePassed: boolean };
 
@@ -2778,6 +2791,7 @@ describe("updateDesk", () => {
         readFile: () => "",
         changedFiles: () => [],
         warn: () => {},
+        scoutPorts: noScoutPorts,
       }),
     ) as { body: string; unreadablePrs: unknown[] };
 
@@ -2830,6 +2844,7 @@ describe("updateDesk", () => {
       readFile: () => "",
       changedFiles: () => [],
       warn: () => {},
+      scoutPorts: noScoutPorts,
     });
 
     expect(() =>
