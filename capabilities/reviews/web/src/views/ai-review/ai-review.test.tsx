@@ -377,7 +377,7 @@ describe("AI review in full", () => {
     expect(full.getByText("€24,000 proposed")).toBeVisible();
     expect(
       full.getByText(
-        "AI review. Merit AI interpreted the entered application fields against the round criteria. The review excludes attached PDFs and their filenames. Reviewer assessments appear separately.",
+        "AI review. Merit AI interpreted the entered application fields. The review excludes attached PDFs and their filenames. Reviewer assessments appear separately.",
       ),
     ).toBeVisible();
     expect(full.getByRole("heading", { name: "Reasoning" })).toBeVisible();

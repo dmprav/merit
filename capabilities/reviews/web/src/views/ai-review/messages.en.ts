@@ -39,7 +39,7 @@ export const en = {
   criteriaChanged: "Criteria changed since this AI review",
   details: {
     label: "AI review details",
-    note: "AI review. Merit AI interpreted the entered application fields against the round criteria. The review excludes attached PDFs and their filenames. Reviewer assessments appear separately.",
+    note: "AI review. Merit AI interpreted the entered application fields. The review excludes attached PDFs and their filenames. Reviewer assessments appear separately.",
     model: "Model",
     provider: "Provider",
     runOn: "Run on",

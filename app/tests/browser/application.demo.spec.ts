@@ -656,7 +656,7 @@ test("demo shows a prepared AI review and explains why a new one cannot be run",
   await expect(review.getByText("Prepared example", { exact: true })).toBeVisible();
   await expect(
     review.getByText(
-      "AI review. Merit AI interpreted the entered application fields against the round criteria. The review excludes attached PDFs and their filenames. Reviewer assessments appear separately.",
+      "AI review. Merit AI interpreted the entered application fields. The review excludes attached PDFs and their filenames. Reviewer assessments appear separately.",
     ),
   ).toBeVisible();
   await expect(review.getByRole("heading", { name: "Questions for the applicant" })).toBeVisible();

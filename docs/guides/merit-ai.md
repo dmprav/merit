@@ -14,16 +14,16 @@ workspace.
 ## Enable the model
 
 Apply the [database migrations and runtime grants](deployment.md#prepare-the-database).
-Set `OPENAI_API_KEY` on the server and set `MERIT_AI_MODEL` to a model available
-to that account that supports function calling through Chat Completions. Restart
+Set `OPENAI_API_KEY` and `MERIT_AI_MODEL` on the server and worker. Select a model
+available to that account that supports Chat Completions function calling for the
+assistant and strict JSON Schema output for AI reviews. Restart
 the app server and the worker. Keep the [worker process](../../app/src/worker/main.ts) running
 beside the server to process queued work: each conversation with work to do runs as a Temporal
 workflow, `assistant-conversation:<id>`. Each worker process has four slots shared by
 conversation turns and AI review execution. A
 `start`, `approve`, `decline`, `retry`, or `watch` of a running conversation wakes that workflow. A
 wake lost between commit and Temporal is recovered on the next reconciliation sweep, which runs
-hourly by default and wakes running conversations and authorized chats with outstanding receipts. The worker reads `OPENAI_API_KEY` and
-`MERIT_AI_MODEL` like the server; with no model configured nothing runs. A worker that stops
+hourly by default and wakes running conversations and authorized chats with outstanding receipts. A worker that stops
 mid-turn leaves the turn running in PostgreSQL, and another worker resumes it once the stopped
 step's lease expires. Closing a request or browser tab never stops a turn; `stop` does.
 During a model request the worker checks its exact attempt, the owner's permissions and
