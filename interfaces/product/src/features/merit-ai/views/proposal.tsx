@@ -62,7 +62,12 @@ const useOutcomeFocus = (ready: boolean) => {
     }
     choiceRef.current = false;
   }, [ready]);
-  return { statusRef, choiceRef };
+
+  const focusOutcome = () => {
+    choiceRef.current = true;
+  };
+
+  return { statusRef, focusOutcome };
 };
 
 export const Proposal = ({
@@ -80,7 +85,7 @@ export const Proposal = ({
   const selected = waiting.map((action) => action.id).filter((id) => !excluded.includes(id));
   const ready = waiting.length > 0 && chat.snapshot?.status === "awaiting_approval";
   const prefix = useId();
-  const { statusRef, choiceRef } = useOutcomeFocus(ready);
+  const { statusRef, focusOutcome } = useOutcomeFocus(ready);
   return (
     <Panel
       as="section"
@@ -134,7 +139,7 @@ export const Proposal = ({
               variant="secondary"
               aria-disabled={chat.busy}
               onPress={() => {
-                choiceRef.current = true;
+                focusOutcome();
                 void chat.change({ action: "decline", previewId: group.id });
               }}
             >
@@ -147,7 +152,7 @@ export const Proposal = ({
                 if (!selected.length) {
                   return;
                 }
-                choiceRef.current = true;
+                focusOutcome();
                 void chat.change({ action: "approve", previewId: group.id, actionIds: selected });
               }}
             >

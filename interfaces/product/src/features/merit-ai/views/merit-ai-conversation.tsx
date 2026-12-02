@@ -253,7 +253,7 @@ export const ChatNavigation = ({ chat, checking }: { chat: MeritAiChat; checking
   );
 };
 
-const useEvidenceFocus = (evidence: MeritAiChat["evidence"]) => {
+const useEvidenceFocus = ({ evidence, cite, clearEvidence }: MeritAiChat) => {
   const prefix = useId();
   const back = useRef<HTMLButtonElement>(null);
   const citation = useRef<string | null>(null);
@@ -268,7 +268,18 @@ const useEvidenceFocus = (evidence: MeritAiChat["evidence"]) => {
     }
     returning.current = false;
   }, [evidence]);
-  return { prefix, back, citation, returning };
+
+  const openEvidence = (key: string, id: string) => {
+    citation.current = id;
+    void cite(key);
+  };
+
+  const returnToCitation = () => {
+    returning.current = true;
+    clearEvidence();
+  };
+
+  return { prefix, back, openEvidence, returnToCitation };
 };
 
 export const MeritAiConversation = ({
@@ -286,7 +297,7 @@ export const MeritAiConversation = ({
 }) => {
   const { t } = useTranslation("meritAi");
   const { snapshot, history, evidence } = chat;
-  const { prefix, back, citation, returning } = useEvidenceFocus(evidence);
+  const { prefix, back, openEvidence, returnToCitation } = useEvidenceFocus(chat);
   const disabled = chat.busy || checking;
   return (
     <div className={styles.thread} data-empty={!snapshot?.messages.length || undefined}>
@@ -325,28 +336,13 @@ export const MeritAiConversation = ({
               <RecordValue value={observation.result} />
             </details>
           ))}
-          <Button
-            ref={back}
-            variant="secondary"
-            onPress={() => {
-              returning.current = true;
-              chat.clearEvidence();
-            }}
-          >
+          <Button ref={back} variant="secondary" onPress={returnToCitation}>
             {t("back")}
           </Button>
         </Stack>
       ) : (
         <>
-          <Messages
-            chat={chat}
-            disabled={disabled}
-            prefix={prefix}
-            onCitation={(key, id) => {
-              citation.current = id;
-              void chat.cite(key);
-            }}
-          />
+          <Messages chat={chat} disabled={disabled} prefix={prefix} onCitation={openEvidence} />
           {!snapshot?.messages.length && !chat.error && (
             <Suggestions attached={attached} onAsk={onAsk} disabled={disabled} />
           )}
