@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, relative, resolve } from "node:path";
 
@@ -60,32 +60,48 @@ export type StoryCaptureReport = {
 const USAGE =
   "Usage: capture-stories.ts --head-dist <dir> --out <dir> (--selection <json> | --stories <id1,id2>) [--base-dist <dir>] [--concurrency <n>]";
 
-/** Resolves a request path inside `rootDir`, returning null if it escapes or is missing. */
-const resolveStaticFile = (rootDir: string, requestUrl: string): string | null => {
-  const pathname = decodeURIComponent((requestUrl.split("?")[0] ?? "/").replace(/^\/+/u, ""));
+type StaticLookup =
+  | { kind: "ok"; filePath: string }
+  | { kind: "bad-request" }
+  | { kind: "not-found" };
+
+/** Resolves a request path inside `rootDir`, reporting malformed encoding vs. missing paths. */
+const resolveStaticFile = (rootDir: string, requestUrl: string): StaticLookup => {
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent((requestUrl.split("?")[0] ?? "/").replace(/^\/+/u, ""));
+  } catch {
+    return { kind: "bad-request" };
+  }
   const candidate = resolve(rootDir, pathname || "index.html");
   const rel = relative(rootDir, candidate);
   if (rel.startsWith("..") || !existsSync(candidate)) {
-    return null;
+    return { kind: "not-found" };
   }
   const stats = statSync(candidate);
   if (stats.isDirectory()) {
     const index = join(candidate, "index.html");
-    return existsSync(index) ? index : null;
+    return existsSync(index) ? { kind: "ok", filePath: index } : { kind: "not-found" };
   }
-  return candidate;
+  return { kind: "ok", filePath: candidate };
 };
 
 const handleStaticRequest = (rootDir: string, req: IncomingMessage, res: ServerResponse) => {
-  const filePath = resolveStaticFile(rootDir, req.url ?? "/");
-  if (!filePath) {
+  const resolved = resolveStaticFile(rootDir, req.url ?? "/");
+  if (resolved.kind === "bad-request") {
+    res.writeHead(400);
+    res.end("Bad request");
+    return;
+  }
+  if (resolved.kind === "not-found") {
     res.writeHead(404);
     res.end("Not found");
     return;
   }
-  const contentType = MIME_TYPES[extname(filePath).toLowerCase()] ?? "application/octet-stream";
+  const contentType =
+    MIME_TYPES[extname(resolved.filePath).toLowerCase()] ?? "application/octet-stream";
   res.writeHead(200, { "Content-Type": contentType });
-  res.end(readFileSync(filePath));
+  res.end(readFileSync(resolved.filePath));
 };
 
 type StaticServer = {
@@ -167,17 +183,22 @@ const captureStoryPair = async ({
   const stem = sanitizeTargetName(storyId);
   const headFile = join(outDir, "head", `${stem}.png`);
   const baseFile = join(outDir, "base", `${stem}.png`);
+  rmSync(headFile, { force: true });
+  rmSync(baseFile, { force: true });
+  let headPath: string | null = null;
+  let basePath: string | null = null;
   try {
-    const headPath = await captureOneStory(browser, headUrl, storyId, headFile);
-    const basePath =
-      baseUrl && existsInBase ? await captureOneStory(browser, baseUrl, storyId, baseFile) : null;
+    headPath = await captureOneStory(browser, headUrl, storyId, headFile);
+    if (baseUrl && existsInBase) {
+      basePath = await captureOneStory(browser, baseUrl, storyId, baseFile);
+    }
     return { storyId, existsInBase, headPath, basePath };
   } catch (error) {
     return {
       storyId,
       existsInBase,
-      headPath: existsSync(headFile) ? headFile : null,
-      basePath: existsSync(baseFile) ? baseFile : null,
+      headPath,
+      basePath,
       error: errorMessage(error),
     };
   }
@@ -227,16 +248,22 @@ export const captureStories = async ({
   const baseStoryIds = baseDist ? readStoryIdsInIndex(baseDist) : new Set<string>();
   const baseAvailable = Boolean(baseDist && baseStoryIds.size > 0);
 
-  const headServer = await startStaticServer(headDist);
-  const baseServer = baseAvailable && baseDist ? await startStaticServer(baseDist) : undefined;
-  const browser = await launchVerificationBrowser();
+  let headServer: StaticServer | undefined;
+  let baseServer: StaticServer | undefined;
+  let browser: Browser | undefined;
   try {
+    headServer = await startStaticServer(headDist);
+    baseServer = baseAvailable && baseDist ? await startStaticServer(baseDist) : undefined;
+    browser = await launchVerificationBrowser();
+    const activeBrowser = browser;
+    const headUrl = headServer.baseUrl;
+    const baseUrl = baseServer?.baseUrl;
     const captures = await mapConcurrent(storyIds, concurrency, (storyId) =>
       captureStoryPair({
-        browser,
+        browser: activeBrowser,
         storyId,
-        headUrl: headServer.baseUrl,
-        baseUrl: baseServer?.baseUrl,
+        headUrl,
+        baseUrl,
         existsInBase: baseAvailable && baseStoryIds.has(storyId),
         outDir,
       }),
@@ -245,9 +272,9 @@ export const captureStories = async ({
     writeFileSync(join(outDir, "capture.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
     return report;
   } finally {
-    await browser.close().catch(() => undefined);
+    await browser?.close().catch(() => undefined);
     await baseServer?.close();
-    await headServer.close();
+    await headServer?.close();
   }
 };
 

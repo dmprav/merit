@@ -265,6 +265,40 @@ describe("pr-screenshots", () => {
     expect(result.affected).toEqual({ storyFiles: 5, directStoryFiles: 0 });
   });
 
+  test("does not seed an unchanged sibling messages.tsx aggregator next to a colocated copy edit", () => {
+    const importersWithColocatedAggregator = new Map(importers);
+    importersWithColocatedAggregator.set(
+      "capabilities/reviews/web/src/views/ai-review/messages.tsx",
+      new Set(["capabilities/grantmaking/web/src/views/history.stories.tsx"]),
+    );
+    const result = selectStoriesForPr({
+      changedPaths: ["capabilities/reviews/web/src/views/ai-review/messages.en.ts"],
+      indexEntries,
+      importers: importersWithColocatedAggregator,
+      priorityStoryIds: [],
+    });
+
+    expect(result.selected.map((s) => s.id)).toEqual(["ai-review--running", "ai-review--failed"]);
+    expect(result.selected.map((s) => s.id)).not.toContain("history--three");
+  });
+
+  test("preserves local primary story tier when preview also changes at the same distance", () => {
+    const result = select(
+      ["foundation/ui/src/button/button.module.css", "tooling/storybook/.storybook/preview.tsx"],
+      4,
+      ["history--three", "dialog--long"],
+    );
+
+    // button.stories is explicitly 2 steps from button.module.css while preview puts every story
+    // at distance 2; button variants stay primary ahead of curated preview-only stories.
+    expect(result.selected.map((s) => ({ id: s.id, direct: s.direct }))).toEqual([
+      { id: "button--overview", direct: true },
+      { id: "button--disabled", direct: true },
+      { id: "history--three", direct: false },
+      { id: "dialog--long", direct: false },
+    ]);
+  });
+
   test("counts no story file as direct when the Storybook preview itself changes", () => {
     const result = select(["tooling/storybook/.storybook/preview.tsx"], 1);
 
@@ -375,6 +409,8 @@ describe("pr-screenshots", () => {
           "direct--small",
           "direct--large",
           "direct--new",
+          "direct--failed-base",
+          "direct--failed-head",
           "indirect--huge",
         ],
         selected: [
@@ -403,6 +439,20 @@ describe("pr-screenshots", () => {
             id: "direct--new",
             title: "Direct",
             name: "New",
+            storyFile: "a.stories.tsx",
+            direct: true,
+          },
+          {
+            id: "direct--failed-base",
+            title: "Direct",
+            name: "FailedBase",
+            storyFile: "a.stories.tsx",
+            direct: true,
+          },
+          {
+            id: "direct--failed-head",
+            title: "Direct",
+            name: "FailedHead",
             storyFile: "a.stories.tsx",
             direct: true,
           },
@@ -446,6 +496,20 @@ describe("pr-screenshots", () => {
             headPath: writePng("n-h.png", white),
           },
           {
+            storyId: "direct--failed-base",
+            existsInBase: true,
+            basePath: null,
+            headPath: writePng("fb-h.png", white),
+            error: "base render timed out",
+          },
+          {
+            storyId: "direct--failed-head",
+            existsInBase: true,
+            basePath: null,
+            headPath: null,
+            error: "head render failed",
+          },
+          {
             storyId: "indirect--huge",
             existsInBase: true,
             basePath: writePng("i-b.png", white),
@@ -459,6 +523,7 @@ describe("pr-screenshots", () => {
 
       expect(evaluated.checkedCount).toBe(5);
       expect(evaluated.unchangedCount).toBe(1);
+      expect(evaluated.uncomparableCount).toBe(2);
       expect(evaluated.totalChanges).toBe(4);
       // Direct modified (largest first), then direct new; indirect capped out by maxDisplayed=3.
       expect(evaluated.displayed.map((item) => `${item.kind}:${item.story.id}`)).toEqual([

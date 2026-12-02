@@ -108,6 +108,7 @@ export const prDiffManifestSchema = z.object({
   mode: z.literal("diff"),
   checkedCount: z.number().int().nonnegative(),
   unchangedCount: z.number().int().nonnegative(),
+  uncomparableCount: z.number().int().nonnegative().default(0),
   totalChanges: z.number().int().nonnegative(),
   affected: affectedStoryFilesSchema,
   changes: z.array(prVisualChangeSchema),
@@ -267,6 +268,7 @@ const expandChangedSeeds = (
       modulePath !== EVERY_STORY &&
       messageDirs.has(posix.dirname(modulePath)) &&
       !isColocatedMessageFile(modulePath) &&
+      !isMessageAggregator(modulePath) &&
       !isNonStoryTestFile(modulePath)
     ) {
       seeds.add(modulePath);
@@ -327,7 +329,10 @@ const rankAffectedStoryFiles = (
   changed: readonly string[],
   storyFiles: readonly string[],
   importers: ReadonlyMap<string, ReadonlySet<string>>,
-): { ranked: Array<{ storyFile: string; distance: number }>; throughPreview: number } => {
+): {
+  ranked: Array<{ storyFile: string; distance: number; explicitDistance: number }>;
+  reachesEveryStory: boolean;
+} => {
   const seeds = expandChangedSeeds(changed, importers);
   const distance = importDistances(seeds, importers, new Set(changed));
   // No story imports the preview, so stories it reaches sit one step beyond the annotations.
@@ -339,18 +344,23 @@ const rankAffectedStoryFiles = (
   const beside = (storyFile: string) => (changedDirs.has(posix.dirname(storyFile)) ? 0 : 1);
 
   const ranked = storyFiles
-    .map((storyFile) => ({
-      storyFile,
-      distance: Math.min(distance.get(storyFile) ?? Infinity, throughPreview),
-    }))
+    .map((storyFile) => {
+      const explicitDistance = distance.get(storyFile) ?? Infinity;
+      return {
+        storyFile,
+        explicitDistance,
+        distance: Math.min(explicitDistance, throughPreview),
+      };
+    })
     .filter((entry) => Number.isFinite(entry.distance))
     .sort(
       (a, b) =>
         a.distance - b.distance ||
+        (a.explicitDistance === b.explicitDistance ? 0 : a.explicitDistance - b.explicitDistance) ||
         beside(a.storyFile) - beside(b.storyFile) ||
         a.storyFile.localeCompare(b.storyFile),
     );
-  return { ranked, throughPreview };
+  return { ranked, reachesEveryStory: Number.isFinite(throughPreview) };
 };
 
 /** Takes one story from each queue in turn until `max` are taken or every queue is empty. */
@@ -453,17 +463,21 @@ export const selectStoriesForPr = ({
 }): { selected: SelectedStory[]; affected: AffectedStoryFiles } => {
   const changed = [...new Set(changedPaths.map(normalizeRepoPath).filter(Boolean))];
   const storiesByFile = groupStoriesByFile(indexEntries);
-  const { ranked, throughPreview } = rankAffectedStoryFiles(
+  const { ranked, reachesEveryStory } = rankAffectedStoryFiles(
     changed,
     [...storiesByFile.keys()],
     importers,
   );
-  const directCount = ranked.filter((r) => r.distance <= 1).length;
-  const nearest = ranked[0]?.distance ?? Infinity;
-  // Treat the closest non-preview tier as primary so CSS/barrel indirection still screens every variant.
-  const primaryThreshold = nearest < throughPreview ? Math.max(1, nearest) : 1;
-  const primaryFiles = ranked.filter((r) => r.distance <= primaryThreshold).map((r) => r.storyFile);
-  const indirectFiles = ranked.filter((r) => r.distance > primaryThreshold).map((r) => r.storyFile);
+  const directCount = ranked.filter((r) => r.explicitDistance <= 1).length;
+  const nearestExplicit = Math.min(...ranked.map((r) => r.explicitDistance));
+  // Use explicit import distance so local story tiers stay primary even when preview also changes.
+  const primaryThreshold = Number.isFinite(nearestExplicit) ? Math.max(1, nearestExplicit) : 1;
+  const primaryFiles = ranked
+    .filter((r) => r.explicitDistance <= primaryThreshold)
+    .map((r) => r.storyFile);
+  const indirectFiles = ranked
+    .filter((r) => r.explicitDistance > primaryThreshold)
+    .map((r) => r.storyFile);
 
   const primarySelected = takeRoundRobin(
     primaryFiles.map((file) => storiesByFile.get(file) ?? []),
@@ -474,8 +488,7 @@ export const selectStoriesForPr = ({
     indirectFiles,
     storiesByFile,
     priorityStoryIds,
-    prioritizeCurated:
-      Number.isFinite(throughPreview) || indirectFiles.length > BROAD_INDIRECT_THRESHOLD,
+    prioritizeCurated: reachesEveryStory || indirectFiles.length > BROAD_INDIRECT_THRESHOLD,
     alreadySelectedIds: new Set(primarySelected.map((story) => story.id)),
     limit: maxStories - primarySelected.length,
   });
@@ -542,6 +555,7 @@ export type EvaluatedDiffItem =
 export type DiffEvaluation = {
   checkedCount: number;
   unchangedCount: number;
+  uncomparableCount: number;
   totalChanges: number;
   displayed: EvaluatedDiffItem[];
   removed: RemovedStory[];
@@ -560,6 +574,44 @@ const compareEvaluatedItems = (a: EvaluatedDiffItem, b: EvaluatedDiffItem): numb
   return a.story.id.localeCompare(b.story.id);
 };
 
+type StoryDiffOutcome =
+  | { kind: "uncomparable" }
+  | { kind: "unchanged" }
+  | { kind: "item"; item: EvaluatedDiffItem };
+
+const evaluateStoryCapture = (
+  story: SelectedStory,
+  entry: StoryCaptureReport["captures"][number] | undefined,
+  diffDir: string,
+): StoryDiffOutcome => {
+  if (!entry || !entry.headPath || !existsSync(entry.headPath)) {
+    return { kind: "uncomparable" };
+  }
+  if (!entry.existsInBase) {
+    return { kind: "item", item: { kind: "new", story, afterPath: entry.headPath } };
+  }
+  if (!entry.basePath || !existsSync(entry.basePath)) {
+    return { kind: "uncomparable" };
+  }
+  const diffPath = join(diffDir, `${sanitizeStoryStem(story.id)}-diff.png`);
+  const diff = diffPngFiles(entry.basePath, entry.headPath, diffPath);
+  if (!diff.changed) {
+    return { kind: "unchanged" };
+  }
+  return {
+    kind: "item",
+    item: {
+      kind: "changed",
+      story,
+      changedRatio: diff.changedRatio,
+      dimensionChanged: diff.dimensionChanged,
+      beforePath: entry.basePath,
+      afterPath: entry.headPath,
+      diffPath,
+    },
+  };
+};
+
 /** Diffs captured base/head screenshots, drops pixel-identical stories, and ranks the top changes. */
 export const evaluateCapturedDiffs = ({
   selection,
@@ -576,40 +628,24 @@ export const evaluateCapturedDiffs = ({
   headIndexEntries?: Readonly<Record<string, StorybookIndexEntry>>;
   maxDisplayed?: number;
 }): DiffEvaluation => {
-  const storyById = new Map(selection.selected.map((story) => [story.id, story]));
+  const captureById = new Map(capture.captures.map((entry) => [entry.storyId, entry]));
   const items: EvaluatedDiffItem[] = [];
   let checkedCount = 0;
   let unchangedCount = 0;
+  let uncomparableCount = 0;
 
-  for (const entry of capture.captures) {
-    const story = storyById.get(entry.storyId);
-    if (!story || !entry.headPath || !existsSync(entry.headPath)) {
-      continue;
-    }
-    if (!entry.existsInBase) {
-      checkedCount += 1;
-      items.push({ kind: "new", story, afterPath: entry.headPath });
-      continue;
-    }
-    if (!entry.basePath || !existsSync(entry.basePath)) {
+  for (const story of selection.selected) {
+    const outcome = evaluateStoryCapture(story, captureById.get(story.id), diffDir);
+    if (outcome.kind === "uncomparable") {
+      uncomparableCount += 1;
       continue;
     }
     checkedCount += 1;
-    const diffPath = join(diffDir, `${sanitizeStoryStem(story.id)}-diff.png`);
-    const diff = diffPngFiles(entry.basePath, entry.headPath, diffPath);
-    if (!diff.changed) {
+    if (outcome.kind === "unchanged") {
       unchangedCount += 1;
-      continue;
+    } else {
+      items.push(outcome.item);
     }
-    items.push({
-      kind: "changed",
-      story,
-      changedRatio: diff.changedRatio,
-      dimensionChanged: diff.dimensionChanged,
-      beforePath: entry.basePath,
-      afterPath: entry.headPath,
-      diffPath,
-    });
   }
 
   items.sort(compareEvaluatedItems);
@@ -621,6 +657,7 @@ export const evaluateCapturedDiffs = ({
   return {
     checkedCount,
     unchangedCount,
+    uncomparableCount,
     totalChanges: items.length,
     displayed: items.slice(0, maxDisplayed),
     removed,
@@ -1109,14 +1146,19 @@ const publishDiffManifest = ({
     mode: "diff" as const,
     checkedCount: evaluation.checkedCount,
     unchangedCount: evaluation.unchangedCount,
+    uncomparableCount: evaluation.uncomparableCount,
     totalChanges: evaluation.totalChanges,
     affected: selection.affected,
     removed: evaluation.removed,
   };
   if (evaluation.displayed.length === 0) {
     writeManifest(outManifest, { ...baseFields, changes: [] });
+    const uncomparableNote =
+      evaluation.uncomparableCount > 0
+        ? ` (${evaluation.uncomparableCount} could not be compared)`
+        : "";
     process.stdout.write(
-      `Checked ${evaluation.checkedCount} candidate story(s); no visual differences.\n`,
+      `Checked ${evaluation.checkedCount} candidate story(s); no visual differences${uncomparableNote}.\n`,
     );
     return;
   }

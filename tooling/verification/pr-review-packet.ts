@@ -569,23 +569,40 @@ export const formatChangedPercent = (ratio: number): string => {
   return `${Math.round(percent)}%`;
 };
 
-/** Summarizes how many candidate stories changed visually and how many unchanged ones were omitted. */
+const describeUncomparedDetails = (unchangedCount: number, uncomparableCount: number): string => {
+  const parts: string[] = [];
+  if (unchangedCount > 0) {
+    parts.push(`${unchangedCount} unchanged omitted`);
+  }
+  if (uncomparableCount > 0) {
+    parts.push(`${uncomparableCount} could not be compared`);
+  }
+  return parts.length > 0 ? ` (${parts.join("; ")})` : "";
+};
+
+/** Summarizes how many candidate stories changed visually and reports any incomplete comparisons. */
 export const describeVisualChangesSummary = (manifest: PrDiffManifest): string => {
   const stories = plural(manifest.checkedCount, "story", "stories");
+  const uncomparable = manifest.uncomparableCount;
   if (manifest.changes.length === 0) {
     if (manifest.checkedCount === 0) {
+      if (uncomparable > 0) {
+        return `_Could not compare ${uncomparable} candidate ${plural(uncomparable, "story", "stories")} against base._`;
+      }
       const files = plural(manifest.affected.storyFiles, "story file");
       return `_No visual changes captured across ${manifest.affected.storyFiles} affected ${files}._`;
     }
+    if (uncomparable > 0) {
+      return `_Checked ${manifest.checkedCount} candidate ${stories} against base with no visual differences; ${uncomparable} ${plural(uncomparable, "story", "stories")} could not be compared._`;
+    }
     return `_Checked ${manifest.checkedCount} candidate ${stories} against base — no visual differences._`;
   }
-  const omitted =
-    manifest.unchangedCount > 0 ? ` (${manifest.unchangedCount} unchanged omitted)` : "";
+  const details = describeUncomparedDetails(manifest.unchangedCount, uncomparable);
   if (manifest.changes.length < manifest.totalChanges) {
-    return `_Showing ${manifest.changes.length} of ${manifest.totalChanges} visual changes across ${manifest.checkedCount} checked ${stories}${omitted}, direct files and largest changes first._`;
+    return `_Showing ${manifest.changes.length} of ${manifest.totalChanges} visual changes across ${manifest.checkedCount} checked ${stories}${details}, direct files and largest changes first._`;
   }
   const changeWord = plural(manifest.changes.length, "visual change");
-  return `_Showing ${manifest.changes.length} ${changeWord} across ${manifest.checkedCount} checked ${stories}${omitted}._`;
+  return `_Showing ${manifest.changes.length} ${changeWord} across ${manifest.checkedCount} checked ${stories}${details}._`;
 };
 
 /** Labels the collapsed disclosure with exact modified and new story counts. */
@@ -681,6 +698,7 @@ const hasVisualManifestContent = (manifest: PrScreenshotManifest | undefined): b
   if (manifest.mode === "diff") {
     return (
       manifest.checkedCount > 0 ||
+      manifest.uncomparableCount > 0 ||
       manifest.changes.length > 0 ||
       manifest.removed.length > 0 ||
       manifest.affected.storyFiles > 0

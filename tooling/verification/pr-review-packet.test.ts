@@ -297,6 +297,7 @@ None.
       mode: "diff",
       checkedCount: 18,
       unchangedCount: 16,
+      uncomparableCount: 0,
       totalChanges: 2,
       affected: { storyFiles: 5, directStoryFiles: 2 },
       changes: [
@@ -379,16 +380,16 @@ None.
     expect(formatChangedPercent(0.037)).toBe("3.7%");
     expect(formatChangedPercent(0.246)).toBe("25%");
 
-    const capped: PrDiffManifest = { ...manifest, totalChanges: 14 };
+    const capped: PrDiffManifest = { ...manifest, totalChanges: 14, uncomparableCount: 2 };
     expect(describeVisualChangesSummary(capped)).toBe(
-      "_Showing 2 of 14 visual changes across 18 checked stories (16 unchanged omitted), direct files and largest changes first._",
+      "_Showing 2 of 14 visual changes across 18 checked stories (16 unchanged omitted; 2 could not be compared), direct files and largest changes first._",
     );
     expect(describeVisualChangesDisclosure(capped)).toBe(
       "Show 2 of 14 visual changes (1 modified, 1 new)",
     );
   });
 
-  test("renders a single-line no-differences note with zero images when unchanged", () => {
+  test("renders a single-line no-differences note with zero images when unchanged and reports incomplete comparisons", () => {
     const packet = (changedPath: string, manifest: PrScreenshotManifest) =>
       renderReviewPacket({
         changedFiles: [{ status: "modified", path: changedPath }],
@@ -404,6 +405,7 @@ None.
       mode: "diff",
       checkedCount: 12,
       unchangedCount: 12,
+      uncomparableCount: 0,
       totalChanges: 0,
       affected: { storyFiles: 4, directStoryFiles: 1 },
       changes: [],
@@ -416,6 +418,33 @@ None.
     );
     expect(unchanged).not.toContain("![");
     expect(unchanged).not.toContain("<details>");
+
+    // Incomplete comparisons are reported explicitly instead of claiming full no-differences.
+    const partial = packet("foundation/money/src/index.ts", {
+      mode: "diff",
+      checkedCount: 1,
+      unchangedCount: 1,
+      uncomparableCount: 1,
+      totalChanges: 0,
+      affected: { storyFiles: 2, directStoryFiles: 1 },
+      changes: [],
+      removed: [],
+    });
+    expect(partial).toContain(
+      "_Checked 1 candidate story against base with no visual differences; 1 story could not be compared._",
+    );
+
+    const allUncomparable = packet("foundation/money/src/index.ts", {
+      mode: "diff",
+      checkedCount: 0,
+      unchangedCount: 0,
+      uncomparableCount: 2,
+      totalChanges: 0,
+      affected: { storyFiles: 2, directStoryFiles: 1 },
+      changes: [],
+      removed: [],
+    });
+    expect(allUncomparable).toContain("_Could not compare 2 candidate stories against base._");
 
     // Head-only fallback clearly notes why base comparison was skipped.
     const fallback = packet("foundation/ui/src/components/button/button.tsx", {
@@ -450,6 +479,7 @@ None.
           mode: "diff",
           checkedCount: 0,
           unchangedCount: 0,
+          uncomparableCount: 0,
           totalChanges: 0,
           affected: { storyFiles: 0, directStoryFiles: 0 },
           changes: [],
