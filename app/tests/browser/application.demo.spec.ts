@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { test, expect, checkPage } from "@merit/test-support/browser";
 import { openNavigation, closeNavigation } from "@merit/test-support/browser/navigation";
 
+import type { FileRouteTypes } from "../../src/routeTree.gen";
 import {
   openDemo,
   openDemoRound,
@@ -1278,6 +1279,34 @@ test("workspace URLs preserve review state and canonicalize stale titles", async
   );
 });
 
+const guideTitles = {
+  "/docs/quickstart": "Explore the demo",
+  "/docs/workspaces": "Join a workspace",
+  "/docs/rounds": "Prepare a funding round",
+  "/docs/applications": "Record and revise applications",
+  "/docs/contacts": "Manage contacts",
+  "/docs/recommendations": "Review and recommend",
+  "/docs/reviews": "Complete a review",
+  "/docs/team": "Manage your team",
+  "/docs/mcp": "Connect through MCP",
+} satisfies Record<Extract<FileRouteTypes["to"], `/docs/${string}`>, string>;
+
+const readDocsPage = (page: Page) =>
+  page.evaluate(() => {
+    const { origin, pathname } = window.location;
+    const links = Array.from(document.links, (anchor) => new URL(anchor.href))
+      .filter(
+        (url) =>
+          url.origin === origin && (url.pathname === "/docs" || url.pathname.startsWith("/docs/")),
+      )
+      .map((url) => url.pathname.replace(/\/$/, "") + decodeURIComponent(url.hash));
+    const targets = Array.from(
+      document.querySelectorAll("[id]"),
+      (element) => `${pathname}#${element.id}`,
+    );
+    return { pathname, links, targets: [pathname, ...targets] };
+  });
+
 test("docs topics, section links, and examples work across screen sizes @cross-browser", async ({
   page,
 }, testInfo) => {
@@ -1312,29 +1341,29 @@ test("docs topics, section links, and examples work across screen sizes @cross-b
   await expect(page.locator('a[href="/docs/administration"]')).toHaveCount(0);
   expect((await page.request.get("/docs/administration")).status()).toBe(404);
 
+  const directoryLinks = await page
+    .getByRole("article")
+    .getByRole("link")
+    .evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute("href")));
+  expect(directoryLinks).toEqual(expect.arrayContaining(Object.keys(guideTitles)));
+  const docs = [await readDocsPage(page)];
+
   await checkPage(page);
   await page.screenshot({ path: testInfo.outputPath("docs-overview.png") });
   await page.getByRole("link", { name: "Read the demo walkthrough", exact: true }).click();
 
-  await expect(page).toHaveTitle("Explore the demo · Merit");
+  const { "/docs/quickstart": walkthroughTitle, ...otherGuides } = guideTitles;
+  await expect(page).toHaveTitle(`${walkthroughTitle} · Merit`);
   await expect(page.getByRole("link", { name: "Try Workshop Saturdays" })).toHaveAttribute(
     "href",
     "/demo/workshop-saturdays",
   );
 
   await checkContents();
+  docs.push(await readDocsPage(page));
   await checkPage(page);
 
-  for (const [slug, title] of [
-    ["workspaces", "Join a workspace"],
-    ["rounds", "Prepare a funding round"],
-    ["applications", "Record and revise applications"],
-    ["contacts", "Manage contacts"],
-    ["recommendations", "Review and recommend"],
-    ["reviews", "Complete a review"],
-    ["team", "Manage your team"],
-    ["mcp", "Connect through MCP"],
-  ]) {
+  for (const [path, title] of Object.entries(otherGuides)) {
     if (testInfo.project.use.isMobile) {
       await page.locator("summary").filter({ hasText: "Browse docs" }).click();
     }
@@ -1343,7 +1372,7 @@ test("docs topics, section links, and examples work across screen sizes @cross-b
       .filter({ visible: true });
     await navigation.getByRole("link", { name: title, exact: true }).click();
 
-    await expect(page).toHaveURL(new RegExp(`/docs/${slug}$`));
+    await expect(page).toHaveURL(path);
 
     const activeLinks = page
       .getByRole("navigation", { name: "Documentation topics" })
@@ -1353,14 +1382,22 @@ test("docs topics, section links, and examples work across screen sizes @cross-b
     if (!testInfo.project.use.isMobile) {
       await expect(activeLinks).toHaveCount(1);
     }
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title!);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
     await expect(page).toHaveTitle(`${title} · Merit`);
 
     await checkContents();
+    docs.push(await readDocsPage(page));
     await checkPage(page);
 
     if (testInfo.project.use.isMobile) {
       await expect(page.locator("details").first()).not.toHaveAttribute("open");
+    }
+  }
+
+  const targets = new Set(docs.flatMap((doc) => doc.targets));
+  for (const { pathname, links } of docs) {
+    for (const href of new Set(links)) {
+      expect(targets, `Broken documentation link from ${pathname} to ${href}`).toContain(href);
     }
   }
 
