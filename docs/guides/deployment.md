@@ -213,8 +213,8 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
   with its own environment file, the shared Temporal settings, and
   `WORKER_DATABASE_URL` set to the worker login described below. Keep `MERIT_LOCAL_WORKER` unset. It needs outbound
-  access to Temporal and, once capabilities register workflows, to the database and other
-  services their activities use. Stop it with `SIGTERM` so it finishes work in flight.
+  access to Temporal, the database, and the email (Resend) and AI (OpenAI) providers its
+  activities use. Stop it with `SIGTERM` so it finishes work in flight.
 - **Recovery interval.** Invitation requests hand off to Temporal immediately after commit.
   If that handoff is lost, the worker recovers it on its next scheduled sweep or at worker startup.
   The shared recovery Schedule runs hourly by default. Set `MERIT_RECONCILE_INTERVAL_SECONDS`
