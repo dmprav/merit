@@ -47,7 +47,7 @@ export const DEFAULT_STORYBOOK_TARGETS: readonly StoryTarget[] = VISUAL_TARGETS.
   }),
 );
 
-const VIEWPORT_ONLY_STORY_IDS = new Set(
+export const VIEWPORT_ONLY_STORY_IDS = new Set(
   VISUAL_TARGETS.filter((target) => !target.fullPage).map((target) => target.id),
 );
 

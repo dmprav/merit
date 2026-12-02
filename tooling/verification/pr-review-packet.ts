@@ -14,8 +14,10 @@ import { classifyChangedPaths, type MatchedMechanism } from "./architecture/mech
 import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import {
   prScreenshotManifestSchema,
-  type AffectedStoryFiles,
-  type PrScreenshot,
+  type PrDiffManifest,
+  type PrHeadOnlyManifest,
+  type PrScreenshotManifest,
+  type PrVisualChange,
 } from "./pr-screenshots.ts";
 import { renderSchemaDelta } from "./schema-delta.ts";
 import {
@@ -66,8 +68,7 @@ export type ReviewPacketInput = {
   headRuntimeGrantsSql?: string;
   recordContent?: string;
   recordFilePath?: string;
-  screenshots?: readonly PrScreenshot[];
-  affectedStoryFiles?: AffectedStoryFiles;
+  screenshotManifest?: PrScreenshotManifest;
 };
 
 const isTestPath = (path: string) =>
@@ -547,39 +548,154 @@ const renderVerificationIntegritySection = (
   return bullets.length > 0 ? ["### Verification Integrity", ...bullets] : [];
 };
 
-const escapeMarkdownAlt = (text: string) => text.replaceAll("[", "(").replaceAll("]", ")");
+const escapeMarkdownAlt = (text: string) =>
+  text.replaceAll("[", "(").replaceAll("]", ")").replaceAll("|", "/");
 
-/** Says how many affected story files the screenshots cover and how directly the change reaches them. */
-export const describeScreenshotCoverage = (
-  screenshots: readonly PrScreenshot[],
-  affected: AffectedStoryFiles,
-): string => {
-  const shown = new Set(screenshots.map((shot) => shot.storyFile)).size;
-  const total = affected.storyFiles;
-  const files = total === 1 ? "story file" : "story files";
-  const reach =
-    affected.directStoryFiles === 0
-      ? "None imports a changed module directly; each reaches the change through shared code."
-      : `${affected.directStoryFiles} changed or ${affected.directStoryFiles === 1 ? "imports" : "import"} a changed module directly.`;
-  return `_Showing ${shown} of ${total} affected ${files}, nearest to the change first. ${reach}_`;
+const plural = (count: number, singular: string, pluralForm = `${singular}s`) =>
+  count === 1 ? singular : pluralForm;
+
+/** Formats a pixel-diff ratio (0..1) cleanly for a story heading. */
+export const formatChangedPercent = (ratio: number): string => {
+  const percent = ratio * 100;
+  if (percent > 0 && percent < 0.01) {
+    return "<0.01%";
+  }
+  if (percent < 1) {
+    return `${percent.toFixed(2)}%`;
+  }
+  if (percent < 10) {
+    return `${percent.toFixed(1)}%`;
+  }
+  return `${Math.round(percent)}%`;
 };
 
-/** Labels the collapsed screenshot list so audit warnings stay visible while the images are hidden. */
-const describeScreenshotDisclosure = (screenshots: readonly PrScreenshot[]): string => {
-  const noun = screenshots.length === 1 ? "screenshot" : "screenshots";
-  const warned = screenshots.filter((shot) => !shot.passed).length;
-  const warnings = warned > 0 ? ` (${warned} with audit warnings)` : "";
-  return `Show ${screenshots.length} desktop ${noun}${warnings}`;
+/** Summarizes how many candidate stories changed visually and how many unchanged ones were omitted. */
+export const describeVisualChangesSummary = (manifest: PrDiffManifest): string => {
+  const stories = plural(manifest.checkedCount, "story", "stories");
+  if (manifest.changes.length === 0) {
+    if (manifest.checkedCount === 0) {
+      const files = plural(manifest.affected.storyFiles, "story file");
+      return `_No visual changes captured across ${manifest.affected.storyFiles} affected ${files}._`;
+    }
+    return `_Checked ${manifest.checkedCount} candidate ${stories} against base — no visual differences._`;
+  }
+  const omitted =
+    manifest.unchangedCount > 0 ? ` (${manifest.unchangedCount} unchanged omitted)` : "";
+  if (manifest.changes.length < manifest.totalChanges) {
+    return `_Showing ${manifest.changes.length} of ${manifest.totalChanges} visual changes across ${manifest.checkedCount} checked ${stories}${omitted}, direct files and largest changes first._`;
+  }
+  const changeWord = plural(manifest.changes.length, "visual change");
+  return `_Showing ${manifest.changes.length} ${changeWord} across ${manifest.checkedCount} checked ${stories}${omitted}._`;
+};
+
+/** Labels the collapsed disclosure with exact modified and new story counts. */
+export const describeVisualChangesDisclosure = (manifest: PrDiffManifest): string => {
+  const modified = manifest.changes.filter((change) => change.kind === "changed").length;
+  const added = manifest.changes.filter((change) => change.kind === "new").length;
+  const breakdown = modified > 0 && added > 0 ? ` (${modified} modified, ${added} new)` : "";
+  if (manifest.changes.length < manifest.totalChanges) {
+    return `Show ${manifest.changes.length} of ${manifest.totalChanges} visual changes${breakdown}`;
+  }
+  if (modified === 0 && added > 0) {
+    return `Show ${added} new ${plural(added, "story", "stories")}`;
+  }
+  if (added === 0) {
+    return `Show ${modified} ${plural(modified, "visual change")}`;
+  }
+  return `Show ${manifest.changes.length} visual changes${breakdown}`;
+};
+
+const renderVisualChangeEntry = (change: PrVisualChange): string[] => {
+  const label = change.title ? `${change.title} — ${change.name}` : change.storyId;
+  const alt = escapeMarkdownAlt(label);
+  if (change.kind === "new") {
+    return [
+      "",
+      `**${label}** (\`${change.storyId}\` · new)`,
+      "",
+      `![After: ${alt}](${change.afterUrl})`,
+    ];
+  }
+  const resized = change.dimensionChanged ? " · resized" : "";
+  const meta = `\`${change.storyId}\` · ${formatChangedPercent(change.changedRatio)} changed${resized}`;
+  return [
+    "",
+    `**${label}** (${meta})`,
+    "",
+    "| Before | After | Diff |",
+    "| --- | --- | --- |",
+    `| ![Before: ${alt}](${change.beforeUrl}) | ![After: ${alt}](${change.afterUrl}) | ![Diff: ${alt}](${change.diffUrl}) |`,
+  ];
+};
+
+const renderDiffManifestSection = (manifest: PrDiffManifest): string[] => {
+  const lines = ["", "#### Visual Changes", "", describeVisualChangesSummary(manifest)];
+  if (manifest.changes.length > 0) {
+    lines.push("", "<details>", `<summary>${describeVisualChangesDisclosure(manifest)}</summary>`);
+    for (const change of manifest.changes) {
+      lines.push(...renderVisualChangeEntry(change));
+    }
+    lines.push("", "</details>");
+  }
+  if (manifest.removed.length > 0) {
+    lines.push(
+      "",
+      `- **Removed stories:** ${formatCappedList(manifest.removed.map((story) => story.storyId))}`,
+    );
+  }
+  return lines;
+};
+
+const renderHeadOnlyManifestSection = (manifest: PrHeadOnlyManifest): string[] => {
+  const reason = manifest.fallbackReason ? ` (${manifest.fallbackReason})` : "";
+  const lines = ["", "#### Desktop Screenshots", ""];
+  if (manifest.screenshots.length === 0) {
+    lines.push(
+      `_Base Storybook could not be built for comparison${reason}; no desktop screenshots were captured._`,
+    );
+    return lines;
+  }
+  const noun = plural(manifest.screenshots.length, "screenshot");
+  lines.push(
+    `_Base Storybook could not be built for comparison${reason}; showing ${manifest.screenshots.length} desktop ${noun} from head only._`,
+    "",
+    "<details>",
+    `<summary>Show ${manifest.screenshots.length} desktop ${noun}</summary>`,
+  );
+  for (const shot of manifest.screenshots) {
+    const label = shot.title ? `${shot.title} — ${shot.name}` : shot.storyId;
+    lines.push(
+      "",
+      `**${label}** (\`${shot.storyId}\`)`,
+      `![${escapeMarkdownAlt(label)}](${shot.url})`,
+    );
+  }
+  lines.push("", "</details>");
+  return lines;
+};
+
+const hasVisualManifestContent = (manifest: PrScreenshotManifest | undefined): boolean => {
+  if (!manifest) {
+    return false;
+  }
+  if (manifest.mode === "diff") {
+    return (
+      manifest.checkedCount > 0 ||
+      manifest.changes.length > 0 ||
+      manifest.removed.length > 0 ||
+      manifest.affected.storyFiles > 0
+    );
+  }
+  return manifest.screenshots.length > 0 || manifest.affected.storyFiles > 0;
 };
 
 const renderUiSection = (
   changedFiles: readonly ChangedFile[],
-  screenshots: readonly PrScreenshot[] = [],
-  affected?: AffectedStoryFiles,
+  manifest?: PrScreenshotManifest,
 ): string[] => {
   const uiFiles = changedFiles.map((file) => file.path).filter(isUiProdPath);
-  const affectsStories = (affected?.storyFiles ?? 0) > 0;
-  if (uiFiles.length === 0 && screenshots.length === 0 && !affectsStories) {
+  const showManifest = hasVisualManifestContent(manifest);
+  if (uiFiles.length === 0 && !showManifest) {
     return [];
   }
 
@@ -587,30 +703,12 @@ const renderUiSection = (
   if (uiFiles.length > 0) {
     lines.push(`- **UI modules:** ${summarizePaths(uiFiles)}`);
   }
-  if (affected && affectsStories) {
+  if (showManifest && manifest) {
     lines.push(
-      "",
-      "#### Desktop Screenshots",
-      "",
-      describeScreenshotCoverage(screenshots, affected),
+      ...(manifest.mode === "diff"
+        ? renderDiffManifestSection(manifest)
+        : renderHeadOnlyManifestSection(manifest)),
     );
-  } else if (screenshots.length > 0) {
-    lines.push("", "#### Desktop Screenshots");
-  }
-  if (screenshots.length > 0) {
-    lines.push("", "<details>", `<summary>${describeScreenshotDisclosure(screenshots)}</summary>`);
-  }
-  for (const shot of screenshots) {
-    const label = shot.title ? `${shot.title} — ${shot.name}` : shot.storyId;
-    const status = shot.passed ? "passed" : "audit warnings";
-    lines.push(
-      "",
-      `**${label}** (\`${shot.storyId}\` · ${status})`,
-      `![${escapeMarkdownAlt(label)}](${shot.url})`,
-    );
-  }
-  if (screenshots.length > 0) {
-    lines.push("", "</details>");
   }
   return lines;
 };
@@ -629,7 +727,7 @@ const reviewPacketBlocks = (input: ReviewPacketInput): string[][] => {
       input.addedLines,
       classifyChangedPaths({ paths }).matched,
     ),
-    renderUiSection(input.changedFiles, input.screenshots, input.affectedStoryFiles),
+    renderUiSection(input.changedFiles, input.screenshotManifest),
   ].filter((block) => block.length > 0);
 };
 
@@ -847,14 +945,15 @@ const readDatabaseSql = (hasDbChanges: boolean, mergeBase: string, headRef: stri
         headRuntimeGrantsSql: "",
       };
 
-/** Reads published screenshots from the manifest `pr-screenshots.ts publish` wrote, when it exists. */
-const readScreenshotManifest = (manifestFlag: string | undefined) => {
+/** Reads published visual diffs or head-only screenshots from the manifest `pr-screenshots.ts publish` wrote. */
+const readScreenshotManifest = (
+  manifestFlag: string | undefined,
+): PrScreenshotManifest | undefined => {
   const manifestPath = manifestFlag ? resolve(REPO_ROOT, manifestFlag) : undefined;
   if (!manifestPath || !existsSync(manifestPath)) {
-    return { screenshots: [], affectedStoryFiles: undefined };
+    return undefined;
   }
-  const parsed = prScreenshotManifestSchema.parse(JSON.parse(readFileSync(manifestPath, "utf8")));
-  return { screenshots: parsed.screenshots, affectedStoryFiles: parsed.affected };
+  return prScreenshotManifestSchema.parse(JSON.parse(readFileSync(manifestPath, "utf8")));
 };
 
 const appendGitHubFile = (name: "GITHUB_OUTPUT" | "GITHUB_STEP_SUMMARY", text: string) => {
@@ -976,7 +1075,7 @@ const runCli = async () => {
     ...readDatabaseSql(hasDbChanges, diff.mergeBase, options.headRef),
     recordContent: record.content,
     recordFilePath: record.path,
-    ...readScreenshotManifest(options.screenshotsManifest),
+    screenshotManifest: readScreenshotManifest(options.screenshotsManifest),
   };
   const { markdown, hasFindings } = buildReviewPacket(input);
   appendGitHubFile("GITHUB_STEP_SUMMARY", `${markdown}\n`);
