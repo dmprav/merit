@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Conversation } from "@merit/assistant/conversation";
@@ -53,6 +53,18 @@ const PreviewDetails = ({
   );
 };
 
+const useOutcomeFocus = (ready: boolean) => {
+  const statusRef = useRef<HTMLElement>(null);
+  const choiceRef = useRef(false);
+  useEffect(() => {
+    if (!ready && choiceRef.current && document.activeElement === document.body) {
+      statusRef.current?.focus();
+    }
+    choiceRef.current = false;
+  }, [ready]);
+  return { statusRef, choiceRef };
+};
+
 export const Proposal = ({
   group,
   chat,
@@ -67,25 +79,23 @@ export const Proposal = ({
   const waiting = group.actions.filter((action) => action.status === "waiting");
   const selected = waiting.map((action) => action.id).filter((id) => !excluded.includes(id));
   const ready = waiting.length > 0 && chat.snapshot?.status === "awaiting_approval";
-  const statusRef = useRef<HTMLDivElement>(null);
-  const choiceRef = useRef(false);
-  useEffect(() => {
-    if (!ready && choiceRef.current && document.activeElement === document.body) {
-      statusRef.current?.focus();
-    }
-    choiceRef.current = false;
-  }, [ready]);
+  const prefix = useId();
+  const { statusRef, choiceRef } = useOutcomeFocus(ready);
   return (
-    <Panel as="section" aria-label={readableName(group.actions[0]?.preview.name ?? "")}>
+    <Panel
+      as="section"
+      ref={statusRef}
+      tabIndex={-1}
+      aria-describedby={group.actions.map(({ id }) => `${prefix}-${id}`).join(" ")}
+      aria-label={readableName(group.actions[0]?.preview.name ?? "")}
+    >
       <Stack gap={3}>
         {group.actions.map(({ id, preview, status, result, canRetry }) => (
           <Stack gap={2} key={id}>
             <Text as="strong" variant="emphasis">
               {readableName(preview.name)}
             </Text>
-            <div ref={statusRef} tabIndex={-1}>
-              {t(`proposal.${status}`)}
-            </div>
+            <div id={`${prefix}-${id}`}>{t(`proposal.${status}`)}</div>
             <PreviewDetails preview={preview} result={result} ready={ready} isDemo={isDemo} />
             {ready && status === "waiting" && waiting.length > 1 && (
               <label>

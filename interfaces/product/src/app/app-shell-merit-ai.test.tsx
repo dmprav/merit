@@ -579,3 +579,97 @@ describe("live conversation", () => {
     expect(screen.getByText("Working…")).toBeVisible();
   });
 });
+
+it("keeps earlier answer paragraphs in place when the worker extends an answer", async () => {
+  const started = offeredConversation();
+  started.status = "running";
+  started.groups = [];
+  const question = { role: "user" as const, text: assistantQuestion };
+  started.messages = [question, { role: "assistant", text: "First paragraph.", citations: [] }];
+  const stream = vi.fn<ConversationClient["watch"]>().mockResolvedValue(undefined);
+  const { user } = await show({ open: true, client: assistantFixture(started, stream) });
+  const first = await screen.findByText("First paragraph.");
+  await waitFor(() => expect(stream).toHaveBeenCalled());
+  const publish = stream.mock.lastCall![2];
+  await act(async () =>
+    publish({
+      ...started,
+      revision: started.revision + 1,
+      status: "completed",
+      messages: [
+        question,
+        {
+          role: "assistant",
+          text: "First paragraph, continued.\n\nSecond paragraph.",
+          citations: [],
+        },
+      ],
+    }),
+  );
+  expect(screen.getByText("First paragraph, continued.")).toBe(first);
+  expect(first).toBeVisible();
+  expect(screen.getByText("Second paragraph.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Recent chats" }));
+  await user.click(await screen.findByRole("button", { name: assistantQuestion }));
+  expect(await screen.findByText("Second paragraph.")).toBeVisible();
+});
+
+describe("conversation focus", () => {
+  it("keeps focus in the page when a settings check completes after the person moves", async () => {
+    wide(true);
+    let resolveSettings!: (value: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveSettings = resolve;
+        }),
+    );
+    const { user } = await show({ open: true });
+    await user.click(await screen.findByRole("button", { name: assistantQuestion }));
+    const notes = screen.getByRole("textbox", { name: "Notes" });
+    await user.click(notes);
+    await act(async () =>
+      resolveSettings(
+        Response.json({ configured: true, enabled: true, provider: "Anthropic", model: "fixture" }),
+      ),
+    );
+    await screen.findByText(assistantAnswer);
+    expect(notes).toHaveFocus();
+  });
+
+  it("hides the composer while choosing a saved chat", async () => {
+    const { user } = await show({ open: true });
+    await user.type(await messageBox(), "Keep this draft");
+    await user.click(screen.getByRole("button", { name: "Recent chats" }));
+    const back = await screen.findByRole("button", { name: "Back to conversation" });
+    expect(screen.queryByRole("textbox", { name: "Message to Merit AI" })).toBeNull();
+    await user.click(back);
+    expect(await messageBox()).toHaveValue("Keep this draft");
+  });
+
+  it("moves focus into evidence and returns it to the citation that opened it", async () => {
+    const { user } = await show({ open: true, client: assistantFixture(offeredConversation()) });
+    const label = "E1 · Workshop Saturdays";
+    await user.click(await screen.findByRole("button", { name: label }));
+    const back = await screen.findByRole("button", { name: "Back to conversation" });
+    expect(back).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name: label })).toHaveFocus();
+  });
+
+  it("focuses the group outcome after a partial approval", async () => {
+    const initial = offeredConversation();
+    const [group] = initial.groups;
+    const second = structuredClone(group!.actions[0]!);
+    second.id = "second";
+    second.preview.targets[0]!.label = "Second application";
+    group!.actions.push(second);
+    const { user } = await show({ open: true, client: assistantFixture(initial) });
+    await user.click(await screen.findByRole("checkbox", { name: "Second application" }));
+    await user.click(screen.getByRole("button", { name: "Approve selected" }));
+    const outcome = screen.getByRole("region", { name: "Invite reviewer" });
+    await waitFor(() => expect(outcome).toHaveFocus());
+    expect(outcome).toHaveAccessibleDescription("Completed Declined");
+  });
+});

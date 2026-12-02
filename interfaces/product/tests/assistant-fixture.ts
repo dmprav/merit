@@ -63,7 +63,10 @@ const evidence: Evidence = {
 };
 
 /** A saved-thread endpoint fixture shared by panel tests and its Storybook states. */
-export const assistantFixture = (initial?: Conversation): ConversationClient => {
+export const assistantFixture = (
+  initial?: Conversation,
+  stream?: ConversationClient["watch"],
+): ConversationClient => {
   let current = initial ?? emptyConversation();
 
   const summary = (): Summary => ({
@@ -101,16 +104,25 @@ export const assistantFixture = (initial?: Conversation): ConversationClient => 
             ...group,
             actions: group.actions.map((item) => ({
               ...item,
-              status: action.action === "decline" ? "declined" : "succeeded",
+              status:
+                action.action === "decline" ||
+                (action.action === "approve" && !action.actionIds.includes(item.id))
+                  ? "declined"
+                  : "succeeded",
             })),
           })),
         };
       }
       return current;
     },
-    watch: async (_id, signal) =>
-      new Promise<void>((resolve) =>
-        signal.addEventListener("abort", () => resolve(), { once: true }),
-      ),
+    watch: async (id, signal, publish) =>
+      stream
+        ? stream(id, signal, (snapshot) => {
+            current = snapshot;
+            publish(snapshot);
+          })
+        : new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          ),
   };
 };

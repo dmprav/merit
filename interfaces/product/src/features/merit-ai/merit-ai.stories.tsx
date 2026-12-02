@@ -30,6 +30,29 @@ const paragraphs = Array.from(
     `Paragraph ${i + 1}. The recorded review covers the first submission. The current version increases the request to cover the cost of a new venue, so the review's judgment of the budget and venue needs to be revisited.`,
 );
 
+const streamingFixture = (initial?: Conversation) => {
+  let count = 0;
+  return assistantFixture(initial, async (_id, signal, publish) => {
+    while (count < paragraphs.length) {
+      await new Promise((resolve) => setTimeout(resolve, 220));
+      if (signal.aborted) {
+        return;
+      }
+      count += 1;
+      publish({
+        ...answeredConversation(),
+        status: count === paragraphs.length ? "completed" : "running",
+        revision: 2 + count,
+        progress: [],
+        messages: [
+          { role: "user", text: assistantQuestion },
+          { role: "assistant", text: paragraphs.slice(0, count).join("\n\n"), citations: [] },
+        ],
+      });
+    }
+  });
+};
+
 const Preview = ({
   initial,
   opened = true,
@@ -42,33 +65,7 @@ const Preview = ({
   <MeritAiSetup
     value={{
       isInitiallyOpen: opened,
-      connect: () => {
-        const client = assistantFixture(initial);
-        if (!long) {
-          return client;
-        }
-        return {
-          ...client,
-          watch: async (_id, signal, publish) => {
-            for (let i = 1; i <= paragraphs.length; i++) {
-              await new Promise((resolve) => setTimeout(resolve, 220));
-              if (signal.aborted) {
-                return;
-              }
-              publish({
-                ...answeredConversation(),
-                status: i === paragraphs.length ? "completed" : "running",
-                revision: 2 + i,
-                progress: [],
-                messages: [
-                  { role: "user", text: assistantQuestion },
-                  { role: "assistant", text: paragraphs.slice(0, i).join("\n\n"), citations: [] },
-                ],
-              });
-            }
-          },
-        };
-      },
+      connect: () => (long ? streamingFixture(initial) : assistantFixture(initial)),
     }}
   >
     <StoryEnvironment
@@ -197,10 +194,12 @@ export const MultiTurnWithEvidence: Story = {
 export const Closed: Story = {
   args: { opened: false },
   play: async ({ canvasElement }) => {
-    await waitFor(async () =>
-      expect(
-        await page(canvasElement).findByRole("button", { name: "Ask Merit AI" }),
-      ).toBeVisible(),
-    );
+    const body = page(canvasElement);
+    await expect(await body.findByRole("heading", { name: "Workshop Saturdays" })).toBeVisible();
+    await expect(body.queryByRole("region", { name: "Merit AI" })).not.toBeInTheDocument();
+    await expect(
+      body.queryByRole("button", { name: "Ask Merit AI" }) ??
+        body.getByRole("button", { name: "Open navigation" }),
+    ).toBeVisible();
   },
 };

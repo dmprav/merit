@@ -1,4 +1,4 @@
-import { type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@merit/ui/button";
@@ -29,6 +29,9 @@ export const MeritAiComposer = ({
   checking: boolean;
 }) => {
   const { t } = useTranslation("meritAi");
+  if (chat.history) {
+    return null;
+  }
   return (
     <div ref={boxRef}>
       <MessageBox
@@ -107,7 +110,17 @@ const ErrorNotice = ({ chat }: { chat: MeritAiChat }) => {
   );
 };
 
-const Messages = ({ chat, disabled }: { chat: MeritAiChat; disabled: boolean }) => {
+const Messages = ({
+  chat,
+  disabled,
+  prefix,
+  onCitation,
+}: {
+  chat: MeritAiChat;
+  disabled: boolean;
+  prefix: string;
+  onCitation: (key: string, id: string) => void;
+}) => {
   const { t } = useTranslation("meritAi");
   const { snapshot } = chat;
   return (
@@ -132,9 +145,10 @@ const Messages = ({ chat, disabled }: { chat: MeritAiChat; disabled: boolean }) 
             message.citations.map((source) => (
               <Button
                 key={source.key}
+                id={`${prefix}-${index}-${source.key}`}
                 variant="quiet"
                 isDisabled={disabled}
-                onPress={() => void chat.cite(source.key)}
+                onPress={(event) => onCitation(source.key, event.target.id)}
               >
                 {source.key} · {source.label}
               </Button>
@@ -239,6 +253,24 @@ export const ChatNavigation = ({ chat, checking }: { chat: MeritAiChat; checking
   );
 };
 
+const useEvidenceFocus = (evidence: MeritAiChat["evidence"]) => {
+  const prefix = useId();
+  const back = useRef<HTMLButtonElement>(null);
+  const citation = useRef<string | null>(null);
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) {
+      if (evidence) {
+        back.current?.focus();
+      } else if (returning.current && citation.current) {
+        document.getElementById(citation.current)?.focus();
+      }
+    }
+    returning.current = false;
+  }, [evidence]);
+  return { prefix, back, citation, returning };
+};
+
 export const MeritAiConversation = ({
   chat,
   isDemo,
@@ -254,6 +286,7 @@ export const MeritAiConversation = ({
 }) => {
   const { t } = useTranslation("meritAi");
   const { snapshot, history, evidence } = chat;
+  const { prefix, back, citation, returning } = useEvidenceFocus(evidence);
   const disabled = chat.busy || checking;
   return (
     <div className={styles.thread} data-empty={!snapshot?.messages.length || undefined}>
@@ -292,13 +325,28 @@ export const MeritAiConversation = ({
               <RecordValue value={observation.result} />
             </details>
           ))}
-          <Button variant="secondary" onPress={chat.clearEvidence}>
+          <Button
+            ref={back}
+            variant="secondary"
+            onPress={() => {
+              returning.current = true;
+              chat.clearEvidence();
+            }}
+          >
             {t("back")}
           </Button>
         </Stack>
       ) : (
         <>
-          <Messages chat={chat} disabled={disabled} />
+          <Messages
+            chat={chat}
+            disabled={disabled}
+            prefix={prefix}
+            onCitation={(key, id) => {
+              citation.current = id;
+              void chat.cite(key);
+            }}
+          />
           {!snapshot?.messages.length && !chat.error && (
             <Suggestions attached={attached} onAsk={onAsk} disabled={disabled} />
           )}

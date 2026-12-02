@@ -63,6 +63,7 @@ const useFirstUse = (
     checkingRef.current = true;
     setChecking(true);
     const page = attachedPage;
+    const trigger = document.activeElement;
     try {
       const settings = await queries.fetchQuery({
         ...meritAiSettingsOptions(workspaceSlug),
@@ -83,7 +84,12 @@ const useFirstUse = (
     }
     checkingRef.current = false;
     setChecking(false);
-    box.current?.querySelector("textarea")?.focus();
+    if (
+      document.activeElement === trigger ||
+      (document.activeElement === document.body && !trigger?.isConnected)
+    ) {
+      box.current?.querySelector("textarea")?.focus();
+    }
   };
 
   const accept = async () => {
