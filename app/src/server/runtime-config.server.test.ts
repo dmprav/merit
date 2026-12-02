@@ -13,8 +13,32 @@ it("reads the shared provider settings for the server and worker", () => {
   });
 });
 
+it("keeps the Claude Code credential separate from both Merit features", () => {
+  const shell = { ANTHROPIC_API_KEY: "cli-only", ANTHROPIC_WORKSPACE_ID: "cli-workspace" };
+  for (const feature of ["assistant", "ai_review"] as const) {
+    expect(readAiProviderConfig(shell, feature)).toMatchObject({
+      provider: "Anthropic",
+      apiKey: "",
+      anthropicWorkspaceId: undefined,
+    });
+    expect(readAiProviderConfig({ ...shell, OPENAI_API_KEY: "openai-key" }, feature).provider).toBe(
+      "OpenAI",
+    );
+    expect(
+      readAiProviderConfig(
+        {
+          ...shell,
+          MERIT_ANTHROPIC_API_KEY: "merit-only",
+          MERIT_ANTHROPIC_WORKSPACE_ID: "merit-workspace",
+        },
+        feature,
+      ),
+    ).toMatchObject({ apiKey: "merit-only", anthropicWorkspaceId: "merit-workspace" });
+  }
+});
+
 it("defaults both features to Haiku and routes their keys and models independently", () => {
-  const keys = { ANTHROPIC_API_KEY: "claude-key", OPENAI_API_KEY: "openai-key" };
+  const keys = { MERIT_ANTHROPIC_API_KEY: "claude-key", OPENAI_API_KEY: "openai-key" };
   for (const feature of ["assistant", "ai_review"] as const) {
     expect(readAiProviderConfig(keys, feature)).toEqual({
       provider: "Anthropic",

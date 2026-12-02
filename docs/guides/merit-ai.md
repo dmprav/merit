@@ -14,9 +14,9 @@ workspace.
 ## Enable the model
 
 Apply the [database migrations and runtime grants](deployment.md#prepare-the-database).
-Set `ANTHROPIC_API_KEY` on the server and worker to use Claude Haiku
+Set `MERIT_ANTHROPIC_API_KEY` on the server and worker to use Claude Haiku
 (`claude-haiku-5-5`) for chat and saved reviews. For an organization-scoped
-Anthropic key, also set `ANTHROPIC_WORKSPACE_ID` to the billing workspace
+Anthropic key, also set `MERIT_ANTHROPIC_WORKSPACE_ID` to the billing workspace
 listed in the Claude Console. Keep credentials in the server environment.
 
 Merit selects each feature's provider independently. Set

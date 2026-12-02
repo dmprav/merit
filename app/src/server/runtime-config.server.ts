@@ -27,15 +27,16 @@ export const readAiProviderConfig = (
   feature: "assistant" | "ai_review" = "assistant",
 ): AiProviderConfig => {
   const prefix = feature === "assistant" ? "MERIT_AI_CHAT" : "MERIT_AI_REVIEW";
+  const anthropicKey = env.MERIT_ANTHROPIC_API_KEY?.trim() ?? "";
   const provider =
     env[`${prefix}_PROVIDER`]?.trim().toLowerCase() ||
-    (env.ANTHROPIC_API_KEY || !env.OPENAI_API_KEY ? "anthropic" : "openai");
+    (anthropicKey || !env.OPENAI_API_KEY ? "anthropic" : "openai");
   const model = env[`${prefix}_MODEL`]?.trim();
   if (provider === "anthropic") {
     return {
       provider: "Anthropic",
-      anthropicWorkspaceId: env.ANTHROPIC_WORKSPACE_ID?.trim() || undefined,
-      apiKey: env.ANTHROPIC_API_KEY?.trim() ?? "",
+      anthropicWorkspaceId: env.MERIT_ANTHROPIC_WORKSPACE_ID?.trim() || undefined,
+      apiKey: anthropicKey,
       model: model || "claude-haiku-5-5",
     };
   }
