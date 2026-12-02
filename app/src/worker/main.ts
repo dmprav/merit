@@ -53,7 +53,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 /** How long one attempt to ensure the Schedule may take before it is retried. */
 const scheduleRequestDeadlineMs = 10_000;
-let scheduleActive = false;
 
 let exitCode = 0;
 try {
@@ -65,6 +64,8 @@ try {
   const reconcileIntervalMs = readReconcileIntervalMs(env);
   // The development and preview commands set MERIT_LOCAL_WORKER; a deployed worker must not.
   const { config, client, activities, activityQueues, queues } = createWorkerRuntime(env);
+  // Set by each successful onConnected; afterConnected runs only after one succeeds.
+  let scheduleActive = false;
   await runWorker(
     {
       config,

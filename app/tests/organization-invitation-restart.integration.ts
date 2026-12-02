@@ -148,6 +148,7 @@ const test = databaseTest
           { timeout: 60_000 },
         )
         .toMatchObject([{ every: 2000 }]);
+      return { output: () => output };
     };
 
     const issueAndCrash = async () => {
@@ -273,7 +274,9 @@ test(
     await scenario.issueAndCrash();
     await scenario.damagePendingEnvelope();
     // The worker polls and its Schedule exists; only the damaged invitation's recovery fails.
-    await scenario.startWorker({ paused: false });
+    const worker = await scenario.startWorker({ paused: false });
     await scenario.expectReady();
+    // Recovery still runs and its failure is reported, not swallowed.
+    await expect.poll(worker.output, { timeout: 30_000 }).toContain("Worker start-up work failed");
   },
 );
