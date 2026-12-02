@@ -344,7 +344,7 @@ operation takes to complete. Trace the slow part before choosing an optimization
 and compare the same scenario before and after the change. Include the effect on
 loaded code and work moved to another stage; a faster initial screen must still
 leave subsequent interaction usable. See the
-[performance responsibilities](../foundations/architecture.md#performance) when
+[performance responsibilities](../foundations/architecture.md#bound-the-work-for-the-next-interaction) when
 choosing where a change belongs.
 
 ## Integration and runtime checks

@@ -159,7 +159,7 @@ regression.
 - **When:** Reporting or acting on any latency, query-plan, bundle, or throughput measurement.
 - **Don’t force it:** Quick exploratory timings explicitly labeled as single, unvetted observations.
 - **Sign you skipped it:** Reporting _"7.9 ms to 3.9 ms"_ from one run without variance, the limiting factor, or route-level impact.
-- **Details:** [Performance](architecture.md#performance) and [performance verification](../guides/verification.md#performance-verification).
+- **Details:** [Performance](architecture.md#bound-the-work-for-the-next-interaction) and [performance verification](../guides/verification.md#performance-verification).
 
 ## Learning and stewardship
 
