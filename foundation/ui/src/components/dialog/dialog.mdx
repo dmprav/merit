@@ -138,9 +138,9 @@ and context share a compact row where space permits. Long context wraps in readi
 order on every screen, while the close control stays reachable.
 Omit context when it adds no useful orientation.
 
-The close control and Escape use the same dismissal path. Enable backdrop dismissal only when it fits the
-task. Use `isDismissDisabled` while an operation must remain visible; it guards the
-header close control, Escape, and outside dismissal together.
+In a modal dialog or side panel, the close control and Escape use the same dismissal
+path. A press on the backdrop leaves the frame open. Set `isDismissDisabled` while
+an operation must remain visible to guard both the close control and Escape.
 
 Features own what closing means for their draft and what success commits. Follow
 the [editing pattern](?path=/docs/patterns-editing--docs) for Close, Discard, and

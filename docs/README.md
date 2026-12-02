@@ -18,8 +18,9 @@ and examples maintained beside the code.
 - **Use agent workflows:** [feature building](../.agents/skills/build-feature/SKILL.md),
   [bug fixing](../.agents/skills/fix-bug/SKILL.md),
   [proposal implementation](../.agents/skills/implement-proposal/SKILL.md), with their shared
-  [grilling](../.agents/skills/grill/SKILL.md) and [diagnosis](../.agents/skills/diagnose/SKILL.md) steps,
-  and the [autonomous maintenance loop](decisions/0017-autonomous-maintenance-loop.md):
+  [grilling](../.agents/skills/grill/SKILL.md) and [diagnosis](../.agents/skills/diagnose/SKILL.md) steps. Use [drive-merit](../.agents/skills/drive-merit/SKILL.md) to verify a user flow and
+  [handoff](../.agents/skills/handoff/SKILL.md) to transfer work between sessions. In the
+  [autonomous maintenance loop](decisions/0017-autonomous-maintenance-loop.md),
   the [check](../.agents/tasks/check.md) starts the [maintenance scout](../.agents/tasks/scout.md)
   and one [work session](../.agents/tasks/work-session.md) per ready issue (its two-hourly
   schedule is pending until the maintainer creates the scheduled task).
