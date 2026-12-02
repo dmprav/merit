@@ -422,12 +422,12 @@ describe("live conversation", () => {
       vi.stubGlobal("fetch", fetch);
       const original = answeredConversation();
       const client = assistantFixture(original);
-      const list = client.list.bind(client);
-      let finishRestore!: (value: Awaited<ReturnType<typeof list>>) => void;
-      const restore = new Promise<Awaited<ReturnType<typeof list>>>((resolve) => {
+      const resume = client.resume.bind(client);
+      let finishRestore!: (value: Awaited<ReturnType<typeof resume>>) => void;
+      const restore = new Promise<Awaited<ReturnType<typeof resume>>>((resolve) => {
         finishRestore = resolve;
       });
-      vi.spyOn(client, "list").mockImplementationOnce(list).mockReturnValueOnce(restore);
+      vi.spyOn(client, "resume").mockImplementationOnce(resume).mockReturnValueOnce(restore);
       const change = vi.spyOn(client, "change");
       const { user } = await show({ open: true, client });
       await screen.findByText(assistantAnswer);
@@ -459,7 +459,7 @@ describe("live conversation", () => {
           page: exampleHome,
         }),
       );
-      await act(async () => finishRestore([]));
+      await act(async () => finishRestore(null));
       expect(await screen.findByText("Pending check", { selector: "p" })).toBeVisible();
       expect(await messageBox()).toHaveValue("");
     },
@@ -580,6 +580,7 @@ describe("live conversation", () => {
     };
     const saved = [newest, older];
     const client = assistantFixture();
+    client.resume = async () => newest.id;
     client.list = async () =>
       saved.map((chat, index) => ({
         id: chat.id,

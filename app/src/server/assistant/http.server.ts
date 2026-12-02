@@ -12,6 +12,7 @@ const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("settings") }),
   z.strictObject({ action: z.literal("set_consent"), enabled: z.boolean() }),
   z.strictObject({ action: z.literal("create") }),
+  z.strictObject({ action: z.literal("resume") }),
   z.strictObject({
     action: z.literal("list"),
     limit: z.number().int().min(1).max(100).optional(),

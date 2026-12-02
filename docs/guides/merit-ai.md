@@ -214,6 +214,7 @@ const conversation = await response.json();
 | `settings`       |                                  | Configured provider, model, and workspace consent                                |
 | `set_consent`    | `enabled`                        | Updated settings                                                                 |
 | `create`         |                                  | New private conversation                                                         |
+| `resume`         | None                             | Preferred authorized chat ID, or null                                            |
 | `list`           | Optional `limit`, `after`        | A page of authorized conversation summaries                                      |
 | `start`          | `id`, `message`, optional `page` | Accepted turn. The optional page is a path inside the same workspace.            |
 | `open`, `watch`  | `id`                             | Current snapshot or a stream of committed snapshots                              |

@@ -16,17 +16,6 @@ type Decision =
 export const unfinished = (status: Conversation["status"]) =>
   status === "running" || status === "awaiting_approval";
 
-const lastInteraction = (chat: Summary) => Date.parse(chat.lastInteractionAt ?? chat.updatedAt);
-
-export const resumeConversation = (entries: Summary[], now: number) => {
-  const active = entries.find((chat) => unfinished(chat.status));
-  if (active) {
-    return active;
-  }
-  const recent = entries.filter((chat) => chat.title && now - lastInteraction(chat) <= 3_600_000);
-  return recent.sort((a, b) => lastInteraction(b) - lastInteraction(a))[0];
-};
-
 export class AssistantRequestError extends Error {
   readonly status: string;
   readonly reason?: string;
@@ -40,6 +29,7 @@ export class AssistantRequestError extends Error {
 }
 
 export type ConversationClient = {
+  resume(signal?: AbortSignal): Promise<string | null>;
   list(signal?: AbortSignal): Promise<Summary[]>;
   open(id: string, signal?: AbortSignal): Promise<Conversation>;
   create(): Promise<Conversation>;

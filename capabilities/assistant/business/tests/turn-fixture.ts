@@ -73,6 +73,7 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
       }
       return { status: "ready", evidence: savedEvidence(row.state, key) };
     },
+    resume: async () => row?.id ?? null,
     list: async () => ({
       entries:
         row && row.status !== "unavailable"

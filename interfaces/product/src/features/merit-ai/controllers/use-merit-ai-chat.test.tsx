@@ -7,7 +7,8 @@ import {
   type emptyConversation,
   offeredConversation,
 } from "../../../../tests/assistant-fixture";
-import { AssistantRequestError, resumeConversation, type ConversationClient } from "../contracts";
+import { AssistantRequestError, type ConversationClient } from "../contracts";
+import { conversationClient } from "../data/conversations";
 import { useMeritAiChat } from "./use-merit-ai-chat";
 
 const deferred = <T,>() => {
@@ -20,27 +21,44 @@ const deferred = <T,>() => {
   return { promise, resolve, reject };
 };
 
-it("restores unfinished work before the most recent finished chat", () => {
-  const now = Date.now();
-  const first = {
-    id: "new",
-    revision: 2,
-    status: "completed" as const,
-    title: "Today",
-    updatedAt: new Date(now).toISOString(),
+it("opens the chosen chat even when older history pages cannot load", async () => {
+  const chat = answeredConversation();
+  const summary = {
+    id: chat.id,
+    revision: 1,
+    title: "Latest",
+    status: chat.status,
+    updatedAt: new Date().toISOString(),
   };
-  const old = {
-    ...first,
-    id: "old",
-    status: "awaiting_approval" as const,
-    updatedAt: new Date(now - 4 * 3_600_000).toISOString(),
-  };
-  expect(resumeConversation([first, old], now)?.id).toBe("old");
-  expect(resumeConversation([first], now)?.id).toBe("new");
-  expect(resumeConversation([first], now + 3_600_000)?.id).toBe("new");
-  expect(resumeConversation([first], now + 3_600_001)).toBeUndefined();
-  expect(resumeConversation([{ ...first, lastInteractionAt: old.updatedAt }], now)).toBeUndefined();
-  expect(resumeConversation([{ ...first, title: null }], now)).toBeUndefined();
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    if (typeof init.body !== "string") {
+      throw new Error("Missing command");
+    }
+    const command = JSON.parse(init.body) as { action: string; after?: unknown };
+    if (command.action === "resume") {
+      return Response.json({ id: chat.id });
+    }
+    if (command.action === "open") {
+      return Response.json(chat);
+    }
+    if (!command.after) {
+      return Response.json({
+        entries: [summary],
+        next: { id: chat.id, updatedAt: summary.updatedAt },
+      });
+    }
+    return Response.json({ status: "unavailable" }, { status: 503 });
+  });
+  try {
+    const client = conversationClient("birch");
+    const { result } = renderHook(() => useMeritAiChat(client, true));
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.snapshot?.id).toBe(chat.id);
+    await act(() => result.current.showHistory());
+    expect(result.current.error?.status).toBe("unavailable");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("retains a failed draft and reuses the created chat on retry", async () => {

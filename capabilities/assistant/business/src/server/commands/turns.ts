@@ -217,6 +217,7 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
     create: async (actor: Actor, workspace: string) =>
       view(await deps.store.create(actor, workspace, change(initialState(), "idle"))),
     list: deps.store.list,
+    resume: deps.store.resume,
     open,
     evidence: async (actor: Actor, workspace: string, id: string, key: string) => {
       const result = await deps.store.evidence(actor, workspace, id, key);

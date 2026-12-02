@@ -187,6 +187,8 @@ const dispatch = async (
       return settings(backend, actor, workspace, input);
     case "evidence":
       return show(await turns.evidence(actor, workspace, input.id, input.key));
+    case "resume":
+      return assistantJson({ id: await turns.resume(actor, workspace) });
     case "list":
       return assistantJson(
         await turns.list(actor, workspace, { limit: input.limit, after: input.after }),

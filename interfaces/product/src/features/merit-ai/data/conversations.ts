@@ -91,6 +91,10 @@ export const conversationClient = (workspace: string): ConversationClient => {
   };
 
   return {
+    async resume(signal?: AbortSignal) {
+      const response = await request({ action: "resume" }, signal);
+      return z.object({ id: z.string().nullable() }).parse(await response.json()).id;
+    },
     async list(signal?: AbortSignal) {
       const entries: Summary[] = [];
       let after: { id: string; updatedAt: string } | undefined;

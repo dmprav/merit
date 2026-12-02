@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Conversation, Evidence, Summary } from "@merit/assistant/conversation";
 
-import { AssistantRequestError, resumeConversation, type ConversationClient } from "../contracts";
+import { AssistantRequestError, type ConversationClient } from "../contracts";
 
 type Decision = Parameters<ConversationClient["change"]>[1];
 
@@ -151,7 +151,7 @@ const useObserveConversation = (
         setSnapshot(null);
       }
       setAnnouncement(null);
-      const id = selectedId ?? resumeConversation(await client.list(reader.signal), Date.now())?.id;
+      const id = selectedId ?? (await client.resume(reader.signal));
       const chat = id ? await client.open(id, reader.signal) : null;
       if (active()) {
         setSnapshot((previous) => latestSnapshot(previous, chat));

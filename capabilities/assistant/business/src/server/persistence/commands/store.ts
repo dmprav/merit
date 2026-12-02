@@ -20,13 +20,18 @@ import {
   type CheckpointOperation,
 } from "../assistant-conversations";
 import type { CheckpointView } from "../checkpoint";
-import { listConversations } from "../conversation-summaries";
+import { listConversations, resumeConversationId } from "../conversation-summaries";
 import { createConversation, deleteConversation, updateConversation } from "./assistant";
 import { readSavedEvidence } from "./evidence";
 
 export { AssistantStoreError } from "@merit/organizations/server/ai-consent";
 export { AssistantConversationBusy } from "@merit/organizations/provider-admission";
 export type { AssistantCheckpoint } from "../assistant-conversations";
+
+const readConsent = async (tx: Transaction, owner: AssistantOwner) => {
+  const member = await readAssistantOwner(tx, owner);
+  return !!member && hasAssistantConsent(tx, member.organizationId);
+};
 
 export const createAssistantStore = (database: DatabaseRunner) => {
   const scoped = <T>(
@@ -40,11 +45,7 @@ export const createAssistantStore = (database: DatabaseRunner) => {
     );
 
   return {
-    getConsent: (actor: Actor, slug: string) =>
-      scoped(readWorkspace, actor, slug, async (tx, owner) => {
-        const member = await readAssistantOwner(tx, owner);
-        return !!member && hasAssistantConsent(tx, member.organizationId);
-      }),
+    getConsent: (actor: Actor, slug: string) => scoped(readWorkspace, actor, slug, readConsent),
     hasCurrentModelAttempt: (actor: Actor, slug: string, id: string, attemptId: string) =>
       scoped(readWorkspace, actor, slug, (tx, owner) =>
         hasCurrentModelAttempt(tx, owner, id, attemptId),
@@ -62,6 +63,8 @@ export const createAssistantStore = (database: DatabaseRunner) => {
       scoped(writeWorkspace, actor, slug, (tx, owner) => readSavedEvidence(tx, owner, id, key)),
     head: (actor: Actor, slug: string, id: string) =>
       scoped(readWorkspace, actor, slug, (tx, owner) => readConversationHead(tx, owner, id)),
+    resume: (actor: Actor, slug: string) =>
+      scoped(readWorkspace, actor, slug, resumeConversationId),
     list: (actor: Actor, slug: string, page?: Parameters<typeof listConversations>[2]) =>
       scoped(readWorkspace, actor, slug, (tx, owner) => listConversations(tx, owner, page)),
     save: (

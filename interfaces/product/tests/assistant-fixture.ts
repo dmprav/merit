@@ -78,6 +78,7 @@ export const assistantFixture = (
   });
 
   return {
+    resume: async () => (current.messages.length ? current.id : null),
     list: async () => (current.messages.length ? [summary()] : []),
     create: async () => (current = emptyConversation()),
     open: async () => current,

@@ -74,6 +74,7 @@ export type TurnDependencies = {
     | "getConsent"
     | "create"
     | "list"
+    | "resume"
     | "evidence"
     | "read"
     | "save"
