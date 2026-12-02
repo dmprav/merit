@@ -1552,9 +1552,12 @@ CREATE TABLE "assistant_sources" (
   "conversation_id" text NOT NULL,
   "position" integer NOT NULL,
   "source" jsonb NOT NULL,
+  "citation_key" text GENERATED ALWAYS AS (source->>'key') STORED NOT NULL,
   CONSTRAINT "assistant_sources_conversation_id_position_pk" PRIMARY KEY("conversation_id","position"),
   CONSTRAINT "assistant_sources_position_check" CHECK ("assistant_sources"."position" >= 0)
 );
+--> statement-breakpoint
+CREATE INDEX "assistant_sources_key_idx" ON "assistant_sources" ("conversation_id","citation_key","position");
 --> statement-breakpoint
 ALTER TABLE "assistant_sources" ADD CONSTRAINT "assistant_sources_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
@@ -1581,6 +1584,22 @@ CREATE INDEX "assistant_messages_outcomes_idx" ON "assistant_messages" ("convers
 ALTER TABLE assistant_messages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY private_messages ON assistant_messages USING (
   EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_messages.conversation_id)
+);
+--> statement-breakpoint
+CREATE TABLE assistant_message_citations (
+  conversation_id text NOT NULL,
+  key text NOT NULL,
+  position integer NOT NULL,
+  CONSTRAINT assistant_message_citations_conversation_id_key_position_pk PRIMARY KEY (conversation_id,key,position),
+  CONSTRAINT assistant_message_citations_message_fk FOREIGN KEY (conversation_id,position)
+    REFERENCES assistant_messages (conversation_id,position) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE INDEX assistant_message_citations_message_idx ON assistant_message_citations (conversation_id,position);
+--> statement-breakpoint
+ALTER TABLE assistant_message_citations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_message_citations ON assistant_message_citations USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_message_citations.conversation_id)
 );
 --> statement-breakpoint
 CREATE TABLE "assistant_actions" (

@@ -576,6 +576,7 @@ it("returns the saved observations for a citation until access to the chat is lo
     .mockResolvedValueOnce(answer("Report [E1]."));
   await ctx.run();
   await ctx.open();
+  const read = vi.spyOn(ctx.store, "read");
   expect(await ctx.turns.evidence(...address, "E1")).toMatchObject({
     citation: { recordId: "A", version: "2" },
     observations: [
@@ -583,6 +584,7 @@ it("returns the saved observations for a citation until access to the chat is lo
       { name: "inspect", result: { title: "Submission details" } },
     ],
   });
+  expect(read).not.toHaveBeenCalled();
   expect(await ctx.turns.evidence(...address, "E9")).toBeNull();
   ctx.catalog.permits.mockResolvedValue(false);
   expect(await ctx.turns.evidence(...address, "E1")).toBeNull();
@@ -1039,6 +1041,22 @@ const acceptedReview = async () => {
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("reviewing");
   return { ...ctx, group };
 };
+
+it("settles a stopped review before opening its saved evidence", async () => {
+  const ctx = await acceptedReview();
+  const running = await ctx.store.read(...address);
+  assert(running);
+  await ctx.store.save(...address, running.revision, { state: running.state, status: "stopped" });
+  ctx.catalog.reviewOutcome.mockResolvedValueOnce({
+    ...ok,
+    kind: "completed",
+    citations: [{ kind: "review", recordId: "review", label: "Review", version: "1" }],
+  });
+  expect(await ctx.turns.evidence(...address, "E1")).toMatchObject({
+    citation: { key: "E1", recordId: "review" },
+    observations: [{ name: "run_ai_review" }],
+  });
+});
 
 it("accepts once and waits on the exact run across worker steps without holding the chat lock", async () => {
   const ctx = await acceptedReview();

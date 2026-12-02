@@ -22,6 +22,7 @@ import {
 import type { CheckpointView } from "../checkpoint";
 import { listConversations } from "../conversation-summaries";
 import { createConversation, deleteConversation, updateConversation } from "./assistant";
+import { readSavedEvidence } from "./evidence";
 
 export { AssistantStoreError } from "@merit/organizations/server/ai-consent";
 export { AssistantConversationBusy } from "@merit/organizations/provider-admission";
@@ -57,6 +58,8 @@ export const createAssistantStore = (database: DatabaseRunner) => {
     ) => scoped(writeWorkspace, actor, slug, (tx, owner) => createConversation(tx, owner, initial)),
     read: (actor: Actor, slug: string, id: string, view?: CheckpointView) =>
       scoped(readWorkspace, actor, slug, (tx, owner) => readConversation(tx, owner, id, view)),
+    evidence: (actor: Actor, slug: string, id: string, key: string) =>
+      scoped(writeWorkspace, actor, slug, (tx, owner) => readSavedEvidence(tx, owner, id, key)),
     head: (actor: Actor, slug: string, id: string) =>
       scoped(readWorkspace, actor, slug, (tx, owner) => readConversationHead(tx, owner, id)),
     list: (actor: Actor, slug: string, page?: Parameters<typeof listConversations>[2]) =>

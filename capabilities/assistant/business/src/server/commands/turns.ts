@@ -7,7 +7,6 @@ import {
   stopActions,
   newAction,
   recordReceipt,
-  savedEvidence,
   type ConversationState,
 } from "../../domain/state";
 import {
@@ -219,8 +218,20 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
     list: deps.store.list,
     open,
     evidence: async (actor: Actor, workspace: string, id: string, key: string) => {
-      const row = await conversationAccess(deps, actor, workspace, id, "full").read();
-      return row ? savedEvidence(row.state, key) : null;
+      const result = await deps.store.evidence(actor, workspace, id, key);
+      if (result.status === "ready") {
+        return result.evidence;
+      }
+      const settled = await conversationAccess(deps, actor, workspace, id, "worker").locked(
+        "latest",
+        "stop",
+        observeStoppedReviews,
+      );
+      if (!settled) {
+        return null;
+      }
+      const refreshed = await deps.store.evidence(actor, workspace, id, key);
+      return refreshed.status === "ready" ? refreshed.evidence : null;
     },
     remove: (...args: Address) => conversationAccess(deps, ...args).remove(stopCurrent),
     run: (...args: Address) => runTurn(executionAccess(deps, ...args), deps.model),

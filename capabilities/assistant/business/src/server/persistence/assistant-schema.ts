@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -129,15 +130,38 @@ export const assistantMessages = pgTable(
   ],
 );
 
+/** Inverted index of tool receipts that cite each saved source. */
+export const assistantMessageCitations = pgTable(
+  "assistant_message_citations",
+  {
+    conversationId: text("conversation_id").notNull(),
+    key: text().notNull(),
+    position: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.key, table.position] }),
+    foreignKey({
+      name: "assistant_message_citations_message_fk",
+      columns: [table.conversationId, table.position],
+      foreignColumns: [assistantMessages.conversationId, assistantMessages.position],
+    }).onDelete("cascade"),
+    index("assistant_message_citations_message_idx").on(table.conversationId, table.position),
+  ],
+);
+
 export const assistantSources = pgTable(
   "assistant_sources",
   {
     conversationId: conversationId(),
     position: integer().notNull(),
     source: jsonb().$type<ConversationState["sources"][number]>().notNull(),
+    key: text("citation_key")
+      .notNull()
+      .generatedAlwaysAs(sql`source->>'key'`),
   },
   (table) => [
     primaryKey({ columns: [table.conversationId, table.position] }),
+    index("assistant_sources_key_idx").on(table.conversationId, table.key, table.position),
     nonNegativeCheck("assistant_sources_position_check", table.position),
   ],
 );

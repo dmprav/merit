@@ -9,6 +9,7 @@ import {
   assistantActions,
   assistantDependencies,
   assistantMessages,
+  assistantMessageCitations,
   assistantSources,
 } from "../assistant-schema";
 
@@ -60,6 +61,20 @@ const appendHistory = async (
       };
     });
     await tx.insert(assistantMessages).values(rows);
+    const citations = rows.flatMap(({ message, position }) =>
+      message.role === "tool"
+        ? [...new Set(message.citations.map(({ key }) => key))].map((key) => ({
+            conversationId,
+            position,
+            key,
+          }))
+        : [],
+    );
+    for (let offset = 0; offset < citations.length; offset += batchSize) {
+      await tx
+        .insert(assistantMessageCitations)
+        .values(citations.slice(offset, offset + batchSize));
+    }
   }
   for (
     let at = appendFrom(state.sources, previous?.sources);

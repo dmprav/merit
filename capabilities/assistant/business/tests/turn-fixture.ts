@@ -3,7 +3,7 @@ import { vi } from "vite-plus/test";
 import type { Transaction } from "@merit/db";
 
 import type { AssistantDecision } from "../src/api/model";
-import { initialState } from "../src/domain/state";
+import { initialState, savedEvidence } from "../src/domain/state";
 import type { AssistantPreview, AssistantReceipt } from "../src/domain/tools";
 import type { Stored, TurnDependencies } from "../src/server/commands/access";
 import { createAssistantTurns } from "../src/server/commands/turns";
@@ -54,6 +54,24 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
         ...initial,
       };
       return row;
+    },
+    evidence: async (_actor, _slug, _id, key) => {
+      if (!row || row.status === "unavailable") {
+        return { status: "ready", evidence: null };
+      }
+      if (!(await catalog.permits(row.state.dependencies))) {
+        row = { ...row, status: "unavailable", revision: row.revision + 1 };
+        return { status: "ready", evidence: null };
+      }
+      if (
+        row.status === "stopped" &&
+        row.state.groups.some((group) =>
+          group.actions.some((action) => action.status === "reviewing"),
+        )
+      ) {
+        return { status: "settle" };
+      }
+      return { status: "ready", evidence: savedEvidence(row.state, key) };
     },
     list: async () => ({
       entries:

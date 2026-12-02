@@ -244,6 +244,7 @@ it("discovers stopped reviews and unconfirmed deliveries in available chats", as
   });
 
   const reviewing = await store.create(admin, "birch", stopped({ status: "reviewing" }));
+  expect(await store.evidence(admin, "birch", reviewing.id, "E1")).toEqual({ status: "settle" });
   const delivering = await store.create(
     admin,
     "birch",
@@ -741,6 +742,107 @@ it("appends evidence without rewriting earlier observations or growing the paren
   expect(await store.read(admin, "birch", chat.id)).toStrictEqual(saved);
   expect(await store.remove(admin, "birch", chat.id)).toBe(true);
   expect((await firstRows()).rows).toEqual([]);
+});
+
+it("retrieves only a citation's observations in order and withholds them after an access failure", async ({
+  store,
+  database,
+  runtimeUrl,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const state = initialState();
+  const citation = { kind: "case", recordId: "A", version: "2", label: "Case" };
+
+  const lookup = (occurrence: number) => ({
+    observation: "E1",
+    occurrence,
+    section: "result",
+    cursor: 0,
+  });
+
+  for (const [position, name] of [
+    "inspect",
+    "unrelated",
+    "read_observation",
+    "inspect_again",
+  ].entries()) {
+    recordReceipt(
+      state,
+      name,
+      { position },
+      {
+        result: { status: "ok", text: name },
+        dependencies: [],
+        citations: name === "unrelated" ? [] : [citation, citation],
+      },
+    );
+  }
+  const chat = await store.create(admin, "birch", { state, status: "idle" });
+  // A full checkpoint read would fail schema validation on this unrelated tool body.
+  await database.client.query(
+    "UPDATE assistant_messages SET observation = $1 WHERE conversation_id = $2 AND position = 1",
+    [JSON.stringify({ input: [], result: null }), chat.id],
+  );
+  expect(await store.evidence(admin, "birch", chat.id, "E1")).toEqual({
+    status: "ready",
+    evidence: savedEvidence(state, "E1"),
+  });
+  expect(await store.evidence(admin, "birch", chat.id, "E9")).toEqual({
+    status: "ready",
+    evidence: null,
+  });
+  expect(await store.evidence(actor, "birch", chat.id, "E1")).toEqual({
+    status: "ready",
+    evidence: null,
+  });
+
+  const appended = initialState();
+  recordReceipt(
+    appended,
+    "read_observation",
+    {},
+    { result: { status: "ok" }, dependencies: [], citations: [citation] },
+  );
+  recordReceipt(
+    appended,
+    "new_inspection",
+    {},
+    { result: { status: "ok" }, dependencies: [], citations: [citation] },
+  );
+  await withDatabase(runtimeUrl, (db) =>
+    readWorkspace(db, admin.userId, "birch", async (tx) => {
+      for (const occurrence of [0, 1, 2, 3]) {
+        expect(
+          await readWorkerObservation(
+            tx,
+            chat.id,
+            appended.messages,
+            { total: state.messages.length, positions: [], turns: 0 },
+            lookup(occurrence),
+          ),
+        ).toEqual(
+          readObservation([...chat.state.messages, ...appended.messages], lookup(occurrence)),
+        );
+      }
+    }),
+  );
+  // Model a dependency which current authority denies even before an invalidation trigger has run.
+  await database.client.query(
+    "INSERT INTO assistant_dependencies (conversation_id,position,kind,assignment_id,evidence) VALUES ($1,0,'assignment',$2,false)",
+    [chat.id, crypto.randomUUID()],
+  );
+  expect(await store.evidence(admin, "birch", chat.id, "E1")).toEqual({
+    status: "ready",
+    evidence: null,
+  });
+  await database.client.query("DELETE FROM assistant_dependencies WHERE conversation_id = $1", [
+    chat.id,
+  ]);
+  expect(await store.head(admin, "birch", chat.id)).toEqual({ status: "unavailable", revision: 1 });
+  expect(await store.evidence(admin, "birch", chat.id, "E1")).toEqual({
+    status: "ready",
+    evidence: null,
+  });
 });
 
 it("reads bounded worker history, projects public progress, and reopens original evidence by stable position", async ({

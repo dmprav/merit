@@ -13,7 +13,7 @@ import {
   type ConversationState,
   type HistoryWindow,
 } from "../../domain/state";
-import { assistantMessages } from "./assistant-schema";
+import { assistantMessageCitations, assistantMessages } from "./assistant-schema";
 
 /** A worker consults committed evidence and then receipts appended in this same decision batch. */
 export const readWorkerObservation = async (
@@ -33,11 +33,6 @@ export const readWorkerObservation = async (
   let position = typeof observation === "number" ? observation : undefined;
   let hasNext = false;
   if (typeof observation === "string") {
-    const matches = sql`${own} AND message->>'role' = 'tool' AND message->>'name' <> ${observationTool.name}
-      AND message->'citations' @> ${JSON.stringify([{ key: observation }])}::jsonb`;
-    const count = await tx.execute<{ total: number }>(sql`SELECT count(*)::int AS total
-      FROM ${assistantMessages} WHERE ${matches}`);
-    const committed = count.rows[0]?.total ?? 0;
     const pending = appended.flatMap((item, index) =>
       item.role === "tool" &&
       item.name !== observationTool.name &&
@@ -45,16 +40,15 @@ export const readWorkerObservation = async (
         ? [window.total + index]
         : [],
     );
-    hasNext = occurrence + 1 < committed + pending.length;
-    if (occurrence < committed) {
-      const match = await tx.execute<{
-        position: number;
-      }>(sql`SELECT position FROM ${assistantMessages}
-        WHERE ${matches} ORDER BY position OFFSET ${occurrence} LIMIT 1`);
-      position = match.rows[0]?.position;
-    } else {
-      position = pending[occurrence - committed];
-    }
+    const matches = await tx.execute<{ position: number }>(sql`SELECT position FROM (
+        SELECT c.position FROM ${assistantMessageCitations} c
+          JOIN ${assistantMessages} m USING (conversation_id, position)
+          WHERE c.conversation_id = ${conversationId} AND c.key = ${observation} AND c.position < ${window.total}
+            AND m.message->>'name' <> ${observationTool.name}
+        UNION ALL SELECT unnest(${sql.param(pending)}::integer[])
+      ) matches ORDER BY position OFFSET ${occurrence} LIMIT 2`);
+    position = matches.rows[0]?.position;
+    hasNext = matches.rows.length > 1;
   } else if (occurrence !== 0) {
     return unavailableObservation();
   }
