@@ -327,7 +327,7 @@ export const aiReviewPreview = (ctx: PreviewContext, preview: AssistantPreview) 
     throw new PreviewProblem("provider_unconfigured");
   }
   preview.effects.push(
-    `Sends this application's current material and the round's criteria to ${provider.provider} (${provider.model}).`,
+    `Sends this application's entered fields and the round's criteria to ${provider.provider} (${provider.model}). Attached PDFs and their filenames stay in Merit.`,
     "Saves a new AI review.",
   );
 };

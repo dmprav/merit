@@ -651,7 +651,7 @@ it(
     expect(group.actions[0]?.preview).toMatchObject({
       name: "run_ai_review",
       effects: [
-        "Sends this application's current material and the round's criteria to OpenAI (scripted).",
+        "Sends this application's entered fields and the round's criteria to OpenAI (scripted). Attached PDFs and their filenames stay in Merit.",
         "Saves a new AI review.",
       ],
       targets: [
