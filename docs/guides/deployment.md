@@ -233,7 +233,8 @@ runtime privileges using the steps below.
 Set the Node server's `DATABASE_URL` to the application credential. The server
 shares a PostgreSQL connection pool across requests. Each web process and each worker has a
 pool capped at 10 connections. Budget up to 20 connections for the two main pools in one slot
-and 40 during release overlap, with additional room for startup probes, migrations, and operations.
+and 40 during release overlap, with additional room for migrations and operations.
+The startup database probe uses the web process’s pool.
 On sampled traces, `db.connect` measures acquisition time, `merit.db.pool.waiting` records
 the number already waiting before checkout, and `db.pool.use` measures operation time holding the client.
 Keep the migration credential separate.
