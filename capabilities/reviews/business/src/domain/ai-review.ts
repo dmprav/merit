@@ -359,11 +359,6 @@ export type AiReviewerRequest = {
 export type AiReviewer = {
   readonly provider: string;
   readonly model: string;
-  /**
-   * Ends when the run this reviewer was made for is stopped. A run sends it with its request and
-   * saves nothing once it has ended. Absent for runs nobody can stop.
-   */
-  readonly signal?: AbortSignal;
   review: (request: AiReviewerRequest) => Promise<unknown>;
 };
 

@@ -207,9 +207,7 @@ const harness = (
       const controller = new AbortController();
       controllers.set(work.runId, controller);
       attempts.push(
-        executeAiReviewRun(database_, work, {
-          reviewer: aiReviewer && { ...aiReviewer, signal: controller.signal },
-        }).then(
+        executeAiReviewRun(database_, work, { reviewer: aiReviewer }, controller.signal).then(
           () => aiReviewer?.attemptEnded?.(),
           (error: unknown) => {
             failures.push(error);

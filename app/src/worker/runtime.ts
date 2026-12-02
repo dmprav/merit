@@ -10,6 +10,7 @@ import { createAssistantRuntime } from "../server/assistant/host.server";
 import { createBackgroundWork } from "../server/background-work.server";
 import { createEmailSender } from "../server/email-delivery.server";
 import {
+  readAiProviderConfig,
   readAppOrigin,
   readInvitationKey,
   readWorkerDatabaseUrl,
@@ -47,7 +48,7 @@ export const createWorkerRuntime = (
     taskQueue: queues.taskQueue,
     turnTaskQueue: queues.turnTaskQueue,
   });
-  const modelProvider = { apiKey: env.OPENAI_API_KEY ?? "", model: env.MERIT_AI_MODEL ?? "" };
+  const modelProvider = readAiProviderConfig(env);
 
   const invitationKey = () => readInvitationKey(env);
 

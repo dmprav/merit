@@ -1,6 +1,16 @@
 import { expect, it } from "vite-plus/test";
 
-import { readCspReportUri } from "./runtime-config.server";
+import { readAiProviderConfig, readCspReportUri } from "./runtime-config.server";
+
+it("reads the shared provider settings for the server and worker", () => {
+  expect(readAiProviderConfig({})).toEqual({ apiKey: "", model: "" });
+  expect(
+    readAiProviderConfig({ OPENAI_API_KEY: "test-only", MERIT_AI_MODEL: "merit-test" }),
+  ).toEqual({
+    apiKey: "test-only",
+    model: "merit-test",
+  });
+});
 
 it("reads an https CSP report URL and ignores a blank one", () => {
   expect(readCspReportUri({})).toBeUndefined();

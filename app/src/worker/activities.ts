@@ -170,12 +170,7 @@ const createReviewRunActivities = (
   executeReviewRun: reported(
     "aiReviewRun.execute",
     (work: AiReviewRunWork & { traceparent?: string }) =>
-      withHeartbeat((signal) =>
-        executeAiReviewRun(database, work, {
-          ...deps,
-          reviewer: deps.reviewer && { ...deps.reviewer, signal },
-        }),
-      ),
+      withHeartbeat((signal) => executeAiReviewRun(database, work, deps, signal)),
     (work) => work.traceparent,
   ),
   settleInterruptedReviewRun: reported("aiReviewRun.settle", (work: AiReviewRunWork) =>

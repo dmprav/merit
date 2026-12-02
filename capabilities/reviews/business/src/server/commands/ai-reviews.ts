@@ -65,6 +65,7 @@ type RunBasis = NonNullable<Awaited<ReturnType<typeof readPinnedRunBasis>>>;
 export const askProvider = async (
   reviewer: AiReviewer,
   basis: RunBasis,
+  signal: AbortSignal,
   attempt?: ProviderAttempt,
 ) => {
   let reply: unknown;
@@ -74,7 +75,7 @@ export const askProvider = async (
       instructions: aiReviewInstructions,
       input: basis.input,
       outputSchema: aiReviewOutputJsonSchema,
-      signal: reviewer.signal,
+      signal,
     });
   } catch {
     await attempt?.finish("invalid_response");
@@ -89,13 +90,13 @@ export const askProvider = async (
 export const saveRun = async (
   tx: Transaction,
   { actor, request }: { actor: Actor; request: AiReviewRunRequest },
-  { access, reviewer }: { access: Access; reviewer: AiReviewer },
+  { access, reviewer, signal }: { access: Access; reviewer: AiReviewer; signal: AbortSignal },
   basis: RunBasis,
   output: AiReviewOutput,
 ) => {
   const prior = await readPrior(tx, access.organizationId, request.publicId);
   // The save may have waited on the case lock; a Stop that arrived meanwhile saves nothing.
-  if (reviewer.signal?.aborted) {
+  if (signal.aborted) {
     return { stopped: true } as const;
   }
   const id = await insertAiReview(tx, {
