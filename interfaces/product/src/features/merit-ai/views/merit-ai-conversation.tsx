@@ -224,6 +224,21 @@ const Suggestions = ({
   );
 };
 
+export const ChatNavigation = ({ chat, checking }: { chat: MeritAiChat; checking: boolean }) => {
+  const { t } = useTranslation("meritAi");
+  const disabled = chat.busy || checking;
+  return (
+    <Inline gap={2}>
+      <Button variant="quiet" isDisabled={disabled} onPress={chat.fresh}>
+        {t("fresh")}
+      </Button>
+      <Button variant="quiet" isDisabled={disabled} onPress={() => void chat.showHistory()}>
+        {t("recent")}
+      </Button>
+    </Inline>
+  );
+};
+
 export const MeritAiConversation = ({
   chat,
   isDemo,
@@ -242,14 +257,6 @@ export const MeritAiConversation = ({
   const disabled = chat.busy || checking;
   return (
     <div className={styles.thread} data-empty={!snapshot?.messages.length || undefined}>
-      <Inline gap={2}>
-        <Button variant="quiet" isDisabled={disabled} onPress={chat.fresh}>
-          {t("fresh")}
-        </Button>
-        <Button variant="quiet" isDisabled={disabled} onPress={() => void chat.showHistory()}>
-          {t("recent")}
-        </Button>
-      </Inline>
       <ErrorNotice chat={chat} />
       {history ? (
         <Stack gap={2}>

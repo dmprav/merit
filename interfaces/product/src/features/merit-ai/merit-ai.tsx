@@ -22,7 +22,11 @@ import { useMeritAiChat } from "./controllers/use-merit-ai-chat";
 import { useMeritAiPanel } from "./controllers/use-merit-ai-panel";
 import { conversationClient } from "./data/conversations";
 import { panelWidthStorage } from "./data/panel-width";
-import { MeritAiComposer, MeritAiConversation } from "./views/merit-ai-conversation";
+import {
+  ChatNavigation,
+  MeritAiComposer,
+  MeritAiConversation,
+} from "./views/merit-ai-conversation";
 
 type Companion = NonNullable<ComponentProps<typeof ApplicationShell>["companion"]>;
 
@@ -160,6 +164,7 @@ export const MeritAi = ({
     resizeLabel: t("resize"),
     width: panel.width,
     onWidthChange: panel.saveWidth,
+    headerActions: <ChatNavigation chat={chat} checking={checking} />,
     children: (
       <MeritAiConversation
         chat={chat}
