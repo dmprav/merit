@@ -147,7 +147,9 @@ reports already lives on GitHub, so the check archives each one once its work is
 `closedTags` in the command's output lists the `issue:<n>` and `pr:<n>` tags of agent
 issues and pull requests closed in the last 48 hours. When it is empty, archive nothing.
 Otherwise call `list_sessions` with `mine: true` and `limit: 100` (no `tags` filter: it is
-refused inside a session), read each row's `tags`, and archive with `archive_session` each
+refused inside a session). Rows come newest first: page on with `after_id` set to
+`last_id` while `has_more` is true and the page's oldest row was created within the last
+7 days, then stop. Read each row's `tags`, and archive with `archive_session` each
 listed session that is not archived, whose `status_bucket` is `completed` or
 `review_ready` (never `working`, `blocked`, or `failed`, which the maintainer should
 still see), whose tags include `merit-agent`, and whose tags intersect `closedTags`.
