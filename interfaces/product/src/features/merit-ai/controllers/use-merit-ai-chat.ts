@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { Conversation, Evidence, Summary } from "@merit/assistant/conversation";
+import {
+  shouldWatchConversation,
+  type Conversation,
+  type Evidence,
+  type Summary,
+} from "@merit/assistant/conversation";
 
 import { AssistantRequestError, type ConversationClient } from "../contracts";
 
@@ -175,14 +180,14 @@ const useObserveConversation = (
     setAnnouncement,
   ]);
 
-  const runningId = snapshot?.status === "running" ? snapshot.id : null;
+  const watchedId = snapshot && shouldWatchConversation(snapshot) ? snapshot.id : null;
   useEffect(() => {
-    if (!runningId || !isOpen) {
+    if (!watchedId || !isOpen) {
       return;
     }
     const reader = new AbortController();
     void client
-      .watch(runningId, reader.signal, (next) => {
+      .watch(watchedId, reader.signal, (next) => {
         if (!reader.signal.aborted) {
           announce(next);
           updateSnapshot(next);
@@ -194,7 +199,7 @@ const useObserveConversation = (
         }
       });
     return () => reader.abort();
-  }, [client, isOpen, runningId, report, refresh, announce, updateSnapshot]);
+  }, [client, isOpen, watchedId, report, refresh, announce, updateSnapshot]);
 
   return () => {
     retryId.current = snapshot?.id ?? null;

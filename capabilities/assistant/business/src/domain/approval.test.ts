@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import { groupActions, soloApprovalTools, writeBatchCap } from "./approval";
-import { newAction, initialState, stopActions } from "./state";
+import { newAction, initialState, publicState, stopActions } from "./state";
 
 const action = (name: string) =>
   newAction({
@@ -47,4 +47,7 @@ it("keeps a committed delivery observable under the same identity across consent
   });
   stopActions(state);
   expect(invitation.deliveryAttempt?.id).toBe(invitation.id);
+  expect(publicState(state, true).pendingDelivery).toBe(true);
+  delete invitation.deliveryAttempt;
+  expect(publicState(state, true).pendingDelivery).toBeUndefined();
 });

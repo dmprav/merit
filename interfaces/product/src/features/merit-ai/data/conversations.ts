@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   conversationList,
   conversationSnapshot,
+  shouldWatchConversation,
   savedEvidenceSchema,
   type Conversation,
   type Summary,
@@ -21,13 +22,16 @@ const readFrame = (frame: string, publish: (snapshot: Conversation) => void) => 
   if (name === "event: unavailable") {
     throw new AssistantRequestError("not_found");
   }
+  if (name === "event: paused") {
+    return "complete";
+  }
   if (name === "event: reconnect") {
     return "reconnect";
   }
   if (name === "event: conversation" && data?.startsWith("data: ")) {
     const snapshot = conversationSnapshot.parse(JSON.parse(data.slice(6)));
     publish(snapshot);
-    if (snapshot.status !== "running") {
+    if (!shouldWatchConversation(snapshot)) {
       return "complete";
     }
   }

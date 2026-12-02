@@ -6,9 +6,9 @@ import { reportError } from "@merit/telemetry/errors";
 
 import type { AssistantDecision, AssistantModel } from "../../api/model";
 import { observationTool } from "../../domain/observation";
-import { messagePosition, type ConversationState } from "../../domain/state";
+import { unsettledDelivery, messagePosition, type ConversationState } from "../../domain/state";
 import { change, type Access, type AdmissionScope, type LockedUpdate, type Stored } from "./access";
-import { deliverNext, settleStopped, unsettledDelivery } from "./delivery";
+import { deliverNext, settleStopped } from "./delivery";
 import {
   applyDecision,
   applyReceipt,

@@ -36,6 +36,23 @@ it("reads complete snapshots from fragmented SSE and handles the server's reconn
   expect(fetch.mock.calls[0]?.[0]).toBe("/api/assistant/alder");
 });
 
+it.each(["receipt", "paused"] as const)("observes a stopped delivery until %s", async (ending) => {
+  const snapshot = { ...answeredConversation(), status: "stopped" as const };
+  const waiting = { ...snapshot, pendingDelivery: true as const };
+
+  const frame = (data: unknown) => `event: conversation\ndata: ${JSON.stringify(data)}\n\n`;
+
+  const last = ending === "receipt" ? frame(snapshot) : "event: paused\ndata: {}\n\n";
+  const fetch = vi.fn(async () => new Response(frame(waiting) + last));
+  vi.stubGlobal("fetch", fetch);
+  const observed: unknown[] = [];
+  await conversationClient("alder").watch(snapshot.id, new AbortController().signal, (value) => {
+    observed.push(value);
+  });
+  expect(observed).toEqual(ending === "receipt" ? [waiting, snapshot] : [waiting]);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
 it("retains the retry time reported by a blocked command", async () => {
   const retryAt = "2026-12-03T08:30:00Z";
   vi.stubGlobal(

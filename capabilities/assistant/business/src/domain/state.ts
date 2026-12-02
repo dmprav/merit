@@ -218,8 +218,15 @@ export const savedEvidence = (state: ConversationState, key: string) => {
   return { citation, observations };
 };
 
+/** A committed message whose worker may still record its outcome after Stop. */
+export const unsettledDelivery = (state: ConversationState) =>
+  state.groups
+    .flatMap((group) => group.actions)
+    .find((action) => action.status === "stopped" && action.delivery && action.deliveryAttempt);
+
 export const publicState = (state: ConversationState, allowRetry: boolean) => ({
   messages: state.messages.filter((entry) => entry.role !== "tool"),
+  ...(unsettledDelivery(state) && { pendingDelivery: true as const }),
   groups: state.groups.map((item) => ({
     id: item.id,
     actions: item.actions.map(({ retry, delivery, deliveryAttempt: _attempt, ...action }) => ({

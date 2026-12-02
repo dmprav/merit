@@ -249,8 +249,11 @@ that confirmation. A turn reads at most 32 such records.
 `watch` responds with `text/event-stream`. The first event is a full snapshot. After
 that the stream reads only that conversation's revision and status, and sends another
 full snapshot when the revision changes. An `unavailable` event ends observation when
-a fresh snapshot cannot be returned. Ten minutes after the stream starts it sends
-`reconnect` with empty data and closes, even if the conversation is still running.
+a fresh snapshot cannot be returned. A `pendingDelivery` flag means a committed
+message can still receive a delivery receipt, even after the turn stops. The stream
+can observe that receipt without starting a turn. After ten minutes a running turn
+sends `reconnect` with empty data. A stream observing only an outstanding delivery
+sends `paused` and closes. Reopening the chat checks the delivery again.
 Closing the stream detaches the reader. Reopen the conversation to see progress or
 results later. A `stop` request ends further assistant work. Already committed grant
 changes retain their ordinary history.

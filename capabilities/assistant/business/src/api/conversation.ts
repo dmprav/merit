@@ -19,6 +19,7 @@ export const conversationSnapshot = z.object({
   id: z.string(),
   status,
   revision: z.number(),
+  pendingDelivery: z.literal(true).optional(),
   messages: z.array(
     z.discriminatedUnion("role", [
       z.object({ role: z.literal("user"), text: z.string(), page: z.string().optional() }),
@@ -57,6 +58,10 @@ export const conversationList = z.object({
   entries: z.array(conversationSummary),
   next: z.object({ id: z.string(), updatedAt: z.string() }).nullable(),
 });
+
+/** Committed delivery receipts can change even after the turn has stopped or completed. */
+export const shouldWatchConversation = (snapshot: { status: string; pendingDelivery?: boolean }) =>
+  snapshot.status === "running" || snapshot.pendingDelivery === true;
 
 export type Conversation = z.infer<typeof conversationSnapshot>;
 

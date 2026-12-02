@@ -668,6 +668,26 @@ describe("live conversation", () => {
   });
 });
 
+it("shows a committed delivery settling while its chat stays stopped", async () => {
+  const waiting = offeredConversation();
+  waiting.status = "stopped";
+  waiting.pendingDelivery = true;
+  waiting.groups[0]!.actions[0]!.status = "stopped";
+  const stream = vi.fn<ConversationClient["watch"]>().mockResolvedValue(undefined);
+  await show({ open: true, client: assistantFixture(waiting, stream) });
+  const group = await screen.findByRole("region", { name: "Invite reviewer" });
+  expect(within(group).getByText("Stopped")).toBeVisible();
+  await waitFor(() => expect(stream).toHaveBeenCalledOnce());
+  const sent = structuredClone(waiting);
+  delete sent.pendingDelivery;
+  sent.revision++;
+  sent.groups[0]!.actions[0]!.status = "succeeded";
+  await act(async () => stream.mock.lastCall![2](sent));
+  expect(within(group).getByText("Completed")).toBeVisible();
+  expect(screen.getByText("This conversation was stopped.")).toBeVisible();
+  expect(stream.mock.lastCall![1].aborted).toBe(true);
+});
+
 it("keeps earlier answer paragraphs in place when the worker extends an answer", async () => {
   const started = offeredConversation();
   started.status = "running";

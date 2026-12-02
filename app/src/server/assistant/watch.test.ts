@@ -48,6 +48,29 @@ it("publishes each changed revision once until the conversation settles", async 
   expect(open).toHaveBeenCalledTimes(3);
 });
 
+it("publishes the later receipt while the conversation remains stopped", async () => {
+  const waiting = { revision: 1, status: "stopped", pendingDelivery: true };
+  const sent = { revision: 2, status: "stopped" };
+  const open = vi.fn().mockResolvedValueOnce(waiting).mockResolvedValue(sent);
+  const poll = vi.fn().mockResolvedValueOnce(waiting).mockResolvedValue(sent);
+  expect(await (await watch(open, poll)).text()).toBe(event(waiting) + event(sent));
+});
+
+it("ends a delivery-only watch after one lifetime without an automatic reconnect", async () => {
+  const waiting = { revision: 1, status: "completed", pendingDelivery: true };
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  vi.mocked(delay).mockImplementationOnce(async () => {
+    clock.mockReturnValue(1000 + providerAdmissionLimits.watchLifetimeMs);
+  });
+  try {
+    expect(await (await watch(async () => waiting)).text()).toBe(
+      event(waiting) + "event: paused\ndata: {}\n\n",
+    );
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it("reports one summary per watch, counting overlapping readers and unchanged polls", async () => {
   using observed = vi.spyOn(telemetry, "setSpanAttributes");
   const abort = new AbortController();
