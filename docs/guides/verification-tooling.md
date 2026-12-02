@@ -162,7 +162,7 @@ of it.
 `pr-screenshots.ts select` chooses stories from the import graph in the
 `preview-stats.json` that the Storybook `build` task writes beside `index.json`.
 A story file is affected when it changed or imports a changed module, however
-indirectly. A change to `.storybook/preview.tsx` or a module it imports affects
+indirectly. A change to the [Storybook preview](../../tooling/storybook/.storybook/preview.tsx) or a module it imports affects
 every story, and none of them directly. Changed files the preview does not
 bundle, such as tests and server code, select nothing. Affected story files are
 ranked by import distance, then by whether they sit beside a changed module,

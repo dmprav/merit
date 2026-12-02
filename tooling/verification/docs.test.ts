@@ -130,6 +130,64 @@ it.each([
   expect(result.output).toContain(rule);
 });
 
+const contributorDocuments = {
+  "package.json": '{"name":"fixture","type":"module"}',
+  "vite.config.ts": 'export default { run: { tasks: { build: "echo build" } } };',
+  "foundation/example/package.json": '{"name":"@merit/example"}',
+  "foundation/example/tasks.ts": 'export const tasks = { test: "echo test" };',
+  "foundation/example/vite.config.ts":
+    'import { tasks } from "./tasks"; export default { run: { tasks } };',
+  "tools/example.ts": 'throw new Error("Docs checks must never run this script");',
+  "docs/guides/README.md": "[Instructions][guide]\n\n[guide]: ./use%20commands.md#usage",
+  "docs/guides/use commands.md": [
+    "# Usage",
+    "",
+    "`vp run fixture#build`, `vp run build --argument`, `vp run --no-cache @merit/example#test`, `vp run -r test`.",
+    "",
+    "`vp run --last-details`, `vp run <package>#test`, `vpx external-tool`.",
+    "",
+    "```sh",
+    "vpx tools/example.ts --flag",
+    "```",
+    "",
+    "```md",
+    "vp run illustrative-command",
+    "```",
+  ].join("\n"),
+  "docs/decisions/README.md": "[Decision](0020-example.md)",
+  "docs/decisions/0020-example.md": "# An example\n\n\nAccepted 29 February 2024. More detail.",
+};
+
+it("checks contributor docs against their area, decision, and workspace contracts", () => {
+  const valid = checkDocs(contributorDocuments);
+  expect(valid.status, valid.output).toBe(0);
+
+  const invalid = checkDocs({
+    ...contributorDocuments,
+    "docs/guides/README.md": "[unused]: ./use%20commands.md",
+    "docs/decisions/0020-example.md": "## An example\n\nAccepted 30 February 2024.",
+    "README.md": "`vp run missing-root`",
+    "docs/guides/use commands.md": [
+      "`vp run @merit/example#missing-task`, `vp run @merit/missing#test`.",
+      "```sh",
+      "vpx tools/missing.ts",
+      "```",
+    ].join("\n"),
+  });
+  expect(invalid.status, invalid.output).toBe(1);
+  for (const diagnostic of [
+    "Link sibling document use commands.md",
+    "Start the decision record with its title",
+    "Start the first paragraph with a status and date",
+    "Unknown vp run task: missing-root",
+    "Unknown vp run task: @merit/example#missing-task",
+    "Unknown vp run task: @merit/missing#test",
+    "Local vpx script does not exist: tools/missing.ts",
+  ]) {
+    expect(invalid.output).toContain(diagnostic);
+  }
+}, 30_000);
+
 it("keeps AGENTS.md within its concise routing-map budget", () => {
   const contents = readFileSync(join(REPO_ROOT, "AGENTS.md"), "utf8");
   const lines = contents.trimEnd().split(/\r?\n/);
