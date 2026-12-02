@@ -704,9 +704,9 @@ tests use the local-workspace dev server and one worker per isolated database.
 Storybook and workspace distribute stable test IDs across shards to mix browser engines.
 Browser jobs retry a failure once, fail on flaky tests, and retain the failed trace.
 
-The build (or the docs-only check) verifies the frozen lockfile online. Other
-jobs in Verify can reuse pnpm’s result for the same lockfile, toolchain and
-registry policy. Cache misses and Review Packet jobs run the online check.
+The build verifies the frozen lockfile online and includes pnpm’s verdict in
+its build artifact. Jobs that download the artifact reuse that run’s result.
+Jobs that start independently, including Review Packet, check the lockfile online.
 
 Workspace shards use the [PDF-enabled Playwright image recipe](../../tooling/verification/workspace-browser/Dockerfile).
 BuildKit imports matching layers from the GHCR image pinned in `verify.yml`.

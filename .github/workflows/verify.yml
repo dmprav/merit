@@ -9,9 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  MERIT_CACHE_LOCKFILE_VERIFICATION: "true"
-
 concurrency:
   group: verify-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -126,8 +123,6 @@ jobs:
 
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
-        with:
-          verify-lockfile: "true"
 
       - name: Run documentation, mechanism, and secret checks
         run: |
@@ -193,8 +188,6 @@ jobs:
 
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
-        with:
-          verify-lockfile: "true"
 
       - name: Build workspace and check docs
         env:
@@ -215,6 +208,7 @@ jobs:
           retention-days: 1
           include-hidden-files: true
           path: |
+            .git/pnpm-cache/lockfile-verified.jsonl
             app/dist
             app/src/routeTree.gen.ts
             tooling/storybook/dist
