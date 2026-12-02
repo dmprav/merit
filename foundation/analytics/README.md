@@ -38,14 +38,17 @@ this one saved. For `ai_review_saved`, count events per `application_key` for ru
 per application, and `prior = outdated` for re-runs after the application or
 criteria changed.
 
-| Event                          | Counted once for                                             |
-| ------------------------------ | ------------------------------------------------------------ |
-| `round_created`                | A newly created funding round                                |
-| `application_recorded`         | A newly recorded application                                 |
-| `assessment_submitted`         | A reviewer's first submission for an assignment              |
-| `funding_recommendation_saved` | A saved change to a funding recommendation                   |
-| `ai_review_saved`              | A saved AI review run                                        |
-| `mcp_tool_finished`            | One call to a known MCP tool, with its tool name and outcome |
+The [server event catalog](src/server-events.ts) defines these counting rules.
+
+| Event                          | Counted once for                                                 |
+| ------------------------------ | ---------------------------------------------------------------- |
+| `round_created`                | A newly created funding round                                    |
+| `application_recorded`         | A newly recorded application                                     |
+| `assessment_submitted`         | A reviewer's first submission for an assignment                  |
+| `funding_recommendation_saved` | A saved change to a funding recommendation                       |
+| `committee_decision_recorded`  | Each saved version of a committee decision, including amendments |
+| `ai_review_saved`              | A saved AI review run                                            |
+| `mcp_tool_finished`            | One call to a known MCP tool, with its tool name and outcome     |
 
 A successful MCP write can produce both a grant outcome and a tool-call event.
 Tool calls include repeated attempts. Their counts measure tool usage and results.

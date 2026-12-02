@@ -28,7 +28,6 @@ const intakeBase = applicationReadInput.extend({ expectedIntakeRevision: revisio
 
 export const createApplicationTools = (actor: Actor, applications: ApplicationsService) => [
   defineActorTool(
-    actor,
     "create_application",
     {
       errorSchema: writeErrorSchema,
@@ -47,7 +46,6 @@ export const createApplicationTools = (actor: Actor, applications: ApplicationsS
     },
   ),
   defineActorTool(
-    actor,
     "edit_application",
     {
       errorSchema: writeErrorSchema,
@@ -79,7 +77,6 @@ export const createApplicationTools = (actor: Actor, applications: ApplicationsS
   ),
   ...createIntakeLifecycleTools(actor, applications),
   defineActorTool(
-    actor,
     "select_application_contact",
     {
       errorSchema: writeErrorSchema,
@@ -113,7 +110,6 @@ const intakeLifecycleTool =
     materialEffect?: "draft_saved",
   ) => {
     return defineActorTool(
-      actor,
       name,
       {
         errorSchema: writeErrorSchema,

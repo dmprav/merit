@@ -139,9 +139,9 @@ const dispatchCases: DispatchCase[] = [
   {
     name: "list_my_reviews",
     args: {},
-    fn: (o) => o.reviewer.list,
-    input: undefined,
-    result: { status: "ok", value: [] },
+    fn: (o) => o.reviewer.listPage,
+    input: { limit: 20 },
+    result: { status: "ok", value: { assignments: [], nextCursor: null } },
     response: { status: "ok", assignments: [], nextPage: null },
   },
   {
@@ -153,9 +153,9 @@ const dispatchCases: DispatchCase[] = [
   {
     name: "list_application_reviewers",
     args: address,
-    fn: (o) => o.reviewer.forApplication,
-    input: { workspaceSlug: "alder", publicId: applicationId },
-    result: { status: "ok", value: [] },
+    fn: (o) => o.reviewer.forApplicationPage,
+    input: { workspaceSlug: "alder", publicId: applicationId, limit: 20 },
+    result: { status: "ok", value: { assignments: [], nextCursor: null } },
     response: { status: "ok", assignments: [], nextPage: null },
   },
   {
@@ -571,15 +571,20 @@ it("returns the reviewer's complete validated page and strips uncontracted field
   }
 });
 
-it("paginates visible assignments in stable ID order", async () => {
+it("passes the assignment cursor back to the reviewer query", async () => {
   const operations = testOperations();
-  vi.mocked(operations.reviewer.list).mockResolvedValue({
-    status: "ok",
-    value: [
-      { ...summary, id: commandId, evidenceAvailable: true },
-      { ...summary, evidenceAvailable: true },
-    ],
-  });
+  vi.mocked(operations.reviewer.listPage)
+    .mockResolvedValueOnce({
+      status: "ok",
+      value: { assignments: [{ ...summary, evidenceAvailable: true }], nextCursor: assignmentId },
+    })
+    .mockResolvedValueOnce({
+      status: "ok",
+      value: {
+        assignments: [{ ...summary, id: commandId, evidenceAvailable: true }],
+        nextCursor: null,
+      },
+    });
   const client = await connect(operations);
   try {
     expect((await client.callTool("list_my_reviews", { limit: 1 })).structuredContent).toEqual({
@@ -591,6 +596,10 @@ it("paginates visible assignments in stable ID order", async () => {
       (await client.callTool("list_my_reviews", { limit: 1, after: assignmentId }))
         .structuredContent,
     ).toEqual({ status: "ok", assignments: [{ ...summary, id: commandId }], nextPage: null });
+    expect(operations.reviewer.listPage).toHaveBeenLastCalledWith(actor, {
+      limit: 1,
+      after: assignmentId,
+    });
   } finally {
     await client.close();
   }
@@ -601,7 +610,7 @@ it("rejects an empty review list page before listing assignments", async () => {
   const client = await connect(operations);
   try {
     expect((await client.callTool("list_my_reviews", { limit: 0 })).isError).toBe(true);
-    expect(operations.reviewer.list).not.toHaveBeenCalled();
+    expect(operations.reviewer.listPage).not.toHaveBeenCalled();
   } finally {
     await client.close();
   }

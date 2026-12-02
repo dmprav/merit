@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-import { roundHistorySummarySchema } from "@merit/grantmaking/api";
-import { decodeMoney, formatMoney, type MoneyData } from "@merit/money";
+import { formatGrantAmount, roundHistorySummarySchema } from "@merit/grantmaking/api";
 
 const displayedAmount = z.string().nullable();
 export const roundHistoryToolEntrySchema = roundHistorySummarySchema.extend({
@@ -14,14 +13,11 @@ export const roundHistoryToolEntrySchema = roundHistorySummarySchema.extend({
     .nullable(),
 });
 
-const display = (amount: MoneyData | null) =>
-  amount === null ? null : formatMoney(decodeMoney(amount), "en-IE");
-
 export const presentRoundHistoryEntry = (entry: z.output<typeof roundHistorySummarySchema>) => ({
   ...entry,
   budgetChange: entry.budgetChange && {
     ...entry.budgetChange,
-    beforeDisplay: display(entry.budgetChange.before),
-    afterDisplay: display(entry.budgetChange.after),
+    beforeDisplay: formatGrantAmount(entry.budgetChange.before),
+    afterDisplay: formatGrantAmount(entry.budgetChange.after),
   },
 });

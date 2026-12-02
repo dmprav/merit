@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { testWorkspaceOperations } from "@merit/grantmaking-ai/testing/workspace";
-
+import { testAssistantOperations } from "../tests/operations";
 import { createAssistantCatalog, type AssistantOperations } from "./catalog";
 
 vi.mock(import("./preview-reviews"), async (importOriginal) => ({
@@ -12,7 +11,7 @@ vi.mock(import("./preview-reviews"), async (importOriginal) => ({
 
 it("refuses a write when its preview builder produces no targets", async () => {
   const ops = {
-    ...testWorkspaceOperations(),
+    ...testAssistantOperations(),
     readWorkspace: vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue({
       id: "alder",
       slug: "alder",

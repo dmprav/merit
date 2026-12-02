@@ -325,9 +325,9 @@ test(
 
     await openNavigation(page);
 
-    await expect(
-      page.getByRole("link", { name: "Documentation (opens in a new tab)" }),
-    ).toHaveAttribute("target", "_blank");
+    const documentation = page.getByRole("link", { name: "Documentation (opens in a new tab)" });
+    await expect(documentation).toHaveAttribute("target", "_blank");
+    await expect(documentation).toHaveAttribute("href", "/docs");
     await expect(page.getByRole("button", { name: /Switch workspace/ })).toHaveCount(0);
 
     await closeNavigation(page);

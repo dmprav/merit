@@ -15,7 +15,6 @@ import { budgetBelowCommitmentsSchema, roundCreatedSchema, roundSavedSchema } fr
 
 export const createRoundTools = (actor: Actor, rounds: RoundsService) => [
   defineActorTool(
-    actor,
     "create_funding_round",
     {
       errorSchema: writeErrorSchema,
@@ -30,7 +29,6 @@ export const createRoundTools = (actor: Actor, rounds: RoundsService) => [
     },
   ),
   defineActorTool(
-    actor,
     "edit_funding_round",
     {
       errorSchema: z.union([budgetBelowCommitmentsSchema, writeErrorSchema]),
@@ -53,7 +51,6 @@ export const createRoundTools = (actor: Actor, rounds: RoundsService) => [
     },
   ),
   defineActorTool(
-    actor,
     "delete_funding_round",
     {
       errorSchema: writeErrorSchema,

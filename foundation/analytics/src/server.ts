@@ -1,17 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { defaultPostHogHost } from "./posthog-host";
+import type { GrantOutcomeEvent, serverEventCounts } from "./server-events";
 
 export { defaultPostHogHost };
 
 export type GrantOutcome = {
-  event:
-    | "round_created"
-    | "application_recorded"
-    | "assessment_submitted"
-    | "funding_recommendation_saved"
-    | "committee_decision_recorded"
-    | "ai_review_saved";
+  event: GrantOutcomeEvent;
   surface: "web" | "assistant" | "mcp";
   workspaceKind: "standard" | "demo";
   workspaceId: string;
@@ -41,7 +36,7 @@ export const createServerAnalytics = (config: {
   let inFlight = 0;
 
   const send = async (
-    event: GrantOutcome["event"] | "mcp_tool_finished",
+    event: keyof typeof serverEventCounts,
     properties: Record<string, string>,
   ) => {
     // Bound outstanding requests if ingestion is slow. Grant operations never wait for delivery.

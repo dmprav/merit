@@ -9,9 +9,7 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@merit/auth": "workspace:*",
     "@merit/telemetry": "workspace:*",
-    "@tanstack/ai": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

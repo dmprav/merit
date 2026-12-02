@@ -3,6 +3,12 @@ import { errorMessage } from "../../cli.ts";
 /** The repository every started session checks out, as `create_session` needs it. */
 const SESSION_SOURCE_URL = "https://github.com/dmprav/merit";
 
+/**
+ * The model every started session runs on. Named rather than inherited, so a dispatcher on a
+ * smaller model cannot hand its model to the sessions that build and scout.
+ */
+const SESSION_MODEL = "opus";
+
 /** One `create_session` call the dispatching agent makes, exactly as it passes it. */
 export type CheckSession = {
   title: string;
@@ -10,6 +16,7 @@ export type CheckSession = {
   outcome_branch: string;
   tags: string[];
   source_url: string;
+  model: string;
 };
 
 export type CheckReport = {
@@ -52,6 +59,7 @@ const session = (
   outcome_branch: outcomeBranch,
   tags: ["merit-agent", ...tags],
   source_url: SESSION_SOURCE_URL,
+  model: SESSION_MODEL,
 });
 
 /** The branch a scout run pushes to: its id with `:` and `/` as `-`, then the claim's first 8 characters. */

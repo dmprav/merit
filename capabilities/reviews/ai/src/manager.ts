@@ -8,9 +8,14 @@ import {
 } from "./manager-assignments";
 import { createManagerReviewTools } from "./manager-reviews";
 
+export type ManagerReviewOperations = Pick<
+  ReviewService,
+  "saveReview" | "readAiReviews" | "startAiReviewRun"
+>;
+
 export const createManagerTools = (
   actor: Actor,
-  reviews: ReviewService,
+  reviews: ManagerReviewOperations,
   reviewer: ManagerAssignmentOperations,
 ) => [
   ...createManagerReviewTools(actor, reviews),
@@ -18,4 +23,6 @@ export const createManagerTools = (
   ...createManagerAssignmentTools(actor, reviewer),
 ];
 
-export { createAiReviewRunTools } from "./ai-reviews";
+export { createAiReviewRunTools, type AiReviewRunOperations } from "./ai-reviews";
+
+export type { ManagerAssignmentOperations } from "./manager-assignments";

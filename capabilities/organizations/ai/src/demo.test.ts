@@ -2,17 +2,20 @@ import { assert, expect, it, vi } from "vite-plus/test";
 
 import { createDemoTools } from "./demo";
 
-it("preserves recovery details when TanStack validates a demo failure", () => {
-  const tools = createDemoTools({ userId: "manager" }, { start: vi.fn() }, vi.fn());
-  const demo = tools.find(({ name }) => name === "start_demo");
-  assert(demo);
+it("preserves recovery details and plain unavailable results from the demo operation", async () => {
   const failure = {
     status: "unavailable",
     message: "Read the current state before retrying.",
     diagnosticId: crypto.randomUUID(),
   };
-  expect(demo.outputSchema.parse(failure)).toEqual(failure);
-  expect(demo.outputSchema.parse({ status: "unavailable" })).toEqual({ status: "unavailable" });
+  const start = vi
+    .fn()
+    .mockResolvedValueOnce(failure)
+    .mockResolvedValueOnce({ status: "unavailable" });
+  const [demo] = createDemoTools({ userId: "manager" }, { start }, vi.fn());
+  assert(demo);
+  expect(await demo.execute({})).toEqual(failure);
+  expect(await demo.execute({})).toEqual({ status: "unavailable" });
 });
 
 it("returns the workspace home link even when no sample round is available", async () => {

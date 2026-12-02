@@ -956,13 +956,13 @@ importers:
       '@merit/organizations-ai':
         specifier: workspace:*
         version: link:../../organizations/ai
+      '@merit/reviews':
+        specifier: workspace:*
+        version: link:../../reviews/business
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@merit/reviews':
-        specifier: workspace:*
-        version: link:../../reviews/business
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
@@ -1361,9 +1361,6 @@ importers:
       '@merit/grantmaking':
         specifier: workspace:*
         version: link:../business
-      '@merit/money':
-        specifier: workspace:*
-        version: link:../../../foundation/money
       '@merit/organizations-ai':
         specifier: workspace:*
         version: link:../../organizations/ai
@@ -1373,9 +1370,6 @@ importers:
       '@merit/recommendations-ai':
         specifier: workspace:*
         version: link:../../recommendations/ai
-      '@merit/reviews':
-        specifier: workspace:*
-        version: link:../../reviews/business
       '@merit/reviews-ai':
         specifier: workspace:*
         version: link:../../reviews/ai
@@ -2270,15 +2264,9 @@ importers:
 
   foundation/ai:
     dependencies:
-      '@merit/auth':
-        specifier: workspace:*
-        version: link:../auth
       '@merit/telemetry':
         specifier: workspace:*
         version: link:../telemetry
-      '@tanstack/ai':
-        specifier: 'catalog:'
-        version: 1.7.0(@opentelemetry/api@1.10.0)(zod@4.6.7)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -2971,9 +2959,6 @@ importers:
 
   interfaces/mcp:
     dependencies:
-      '@merit/ai':
-        specifier: workspace:*
-        version: link:../../foundation/ai
       '@merit/auth':
         specifier: workspace:*
         version: link:../../foundation/auth

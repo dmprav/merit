@@ -69,7 +69,7 @@ together. Tooling regression tests use disposable fixtures and run
 alongside them. Package tests run without dependency ordering, with at most two
 packages concurrently so worker pools do not saturate shared runners; they consume
 workspace source rather than each other's outputs. In CI, the
-[PR verification workflow](development.md#pull-request-verification) splits those
+[PR verification workflow](repository-maintenance.md#pull-request-verification) splits those
 stages into jobs, and `test:ci` verifies that every `ready` stage and
 workflow invariant remains covered. `ci:summary` ([`ci-summary.ts`](../../tooling/verification/ci-summary.ts))
 publishes structured Playwright and Vitest step summaries on CI, marking each failed
@@ -162,7 +162,7 @@ of it.
 `pr-screenshots.ts select` chooses stories from the import graph in the
 `preview-stats.json` that the Storybook `build` task writes beside `index.json`.
 A story file is affected when it changed or imports a changed module, however
-indirectly. A change to `.storybook/preview.tsx` or a module it imports affects
+indirectly. A change to the [Storybook preview](../../tooling/storybook/.storybook/preview.tsx) or a module it imports affects
 every story, and none of them directly. Changed files the preview does not
 bundle, such as tests and server code, select nothing. Affected story files are
 ranked by import distance, then by whether they sit beside a changed module,

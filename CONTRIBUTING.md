@@ -7,7 +7,7 @@ and acceptance depend on maintainer capacity, with no guaranteed response time.
 
 Contribute through a fork and submit a pull request. The repository owner reviews
 and merges contributions, including bot-authored pull requests; bots do not have
-merge access. The [repository rules](docs/guides/development.md#github-repository-rules)
+merge access. The [repository rules](docs/guides/repository-maintenance.md)
 describe the access policy and its setup status.
 
 Start with the [documentation overview](docs/README.md) and

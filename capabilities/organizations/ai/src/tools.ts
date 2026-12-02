@@ -14,7 +14,6 @@ import { memberPageSchema, workspaceListSchema, presentWorkspaces } from "./resp
 
 export const createWorkspaceTools = (actor: Actor, team: WorkspaceOperations) => [
   defineActorTool(
-    actor,
     "list_team_members",
     {
       description:
@@ -31,7 +30,6 @@ export const createWorkspaceTools = (actor: Actor, team: WorkspaceOperations) =>
     },
   ),
   defineActorTool(
-    actor,
     "list_workspaces",
     {
       description:

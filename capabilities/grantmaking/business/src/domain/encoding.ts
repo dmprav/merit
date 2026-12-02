@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-import { decodeMoney, encodeMoney, moneyDataSchema } from "@merit/money";
+import {
+  decodeMoney,
+  encodeMoney,
+  formatMoney,
+  moneyDataSchema,
+  type MoneyData,
+} from "@merit/money";
 import {
   recommendationDataSchema,
   encodeRecommendation,
@@ -15,6 +21,10 @@ import {
   type FundingRoundOverview,
   type ApplicationRecord,
 } from "./model";
+
+/** Stable display text accompanying exact amounts in grant record and history reads. */
+export const formatGrantAmount = (value: MoneyData | null) =>
+  value === null ? null : formatMoney(decodeMoney(value), "en-IE");
 
 // Current records only; immutable case history keeps its independent frozen schema.
 const applicationDataSchema = applicationRecordSchema.extend({

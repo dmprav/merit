@@ -1,8 +1,12 @@
-import { toolDefinition } from "@tanstack/ai";
 import { z } from "zod";
 
-import type { Actor } from "@merit/auth";
-import { recordSafeError, setSpanAttributes, withSpan, type Span } from "@merit/telemetry";
+import {
+  recordSafeError,
+  setSpanAttributes,
+  withSpan,
+  type Span,
+  type TelemetryAttributes,
+} from "@merit/telemetry";
 
 const boundaryErrorSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("invalid_input"), message: z.string() }),
@@ -19,20 +23,13 @@ const unavailableError = (diagnosticId: string) =>
 const runRegisteredTool = async <I, R extends { status: string }>(
   span: Span,
   name: string,
-  inputSchema: z.ZodType<I>,
+  input: I,
   resultSchema: z.ZodType<R>,
   operation: (input: I) => Promise<unknown>,
-  input: unknown,
 ) => {
-  const parsedInput = inputSchema.safeParse(input);
-  if (!parsedInput.success) {
-    span.setAttribute("merit.outcome", "invalid_input");
-    return boundaryErrorSchema.parse({ status: "invalid_input", message: "Invalid input." });
-  }
-
   let result: unknown;
   try {
-    result = await operation(parsedInput.data);
+    result = await operation(input);
   } catch (error) {
     const diagnosticId = crypto.randomUUID();
     recordSafeError(span, error);
@@ -84,7 +81,6 @@ export const defineActorTool = <
   O extends z.ZodType<{ status: "ok" }>,
   E extends z.ZodType<{ status: string }>,
 >(
-  actor: Actor,
   name: Name,
   contract: ToolContract<I, O, E>,
   operation: (input: I) => Promise<NoInfer<z.output<O> | z.output<E>>>,
@@ -93,25 +89,29 @@ export const defineActorTool = <
   const outputSchema: z.ZodType<z.output<O> | z.output<E> | z.output<typeof boundaryErrorSchema>> =
     z.union([successSchema, boundaryErrorSchema, errorSchema]);
 
-  const execute = (input: unknown) =>
-    withSpan(
-      `tool.${name}`,
-      (span) => runRegisteredTool(span, name, inputSchema, outputSchema, operation, input),
-      {
-        attributes: {
-          "merit.tool.name": name,
-          ...(actor.provenance?.interface === "mcp" && {
-            "mcp.client.id": actor.provenance.clientId,
-          }),
-        },
-      },
-    );
+  const run = (span: Span, input: I) =>
+    runRegisteredTool(span, name, input, outputSchema, operation);
+
+  const traced = <Result>(
+    invoke: (span: Span) => Result | Promise<Result>,
+    attributes?: TelemetryAttributes,
+  ) => withSpan(`tool.${name}`, invoke, { attributes: { ...attributes, "merit.tool.name": name } });
 
   return {
-    ...toolDefinition({ name, description, inputSchema, outputSchema }).server(execute),
     name,
+    description,
     inputSchema,
-    execute,
     successSchema,
+    execute: (input: unknown) =>
+      traced(async (span) => {
+        const parsed = inputSchema.safeParse(input);
+        if (!parsed.success) {
+          span.setAttribute("merit.outcome", "invalid_input");
+          return boundaryErrorSchema.parse({ status: "invalid_input", message: "Invalid input." });
+        }
+        return run(span, parsed.data);
+      }),
+    executeParsed: (input: I, attributes?: TelemetryAttributes) =>
+      traced((span) => run(span, input), attributes),
   };
 };

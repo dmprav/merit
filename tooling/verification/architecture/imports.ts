@@ -290,18 +290,8 @@ export const imports = {
       ]),
     },
     {
-      files: ["**/capabilities/*/ai/src/**"],
+      files: ["**/capabilities/*/ai/src/**", "**/foundation/ai/src/**"],
       rules: forbidImports(`^(${frameworks}|${serverLibraries})`),
-    },
-    {
-      files: ["**/foundation/ai/src/**"],
-      rules: forbidImports(
-        `^(@clerk/|@modelcontextprotocol/|react($|/|-)|i18next($|/)|${serverLibraries})`,
-        [
-          ...restrictedImports,
-          { group: ["@tanstack/**", "!@tanstack/ai"], message: "Shared AI tools use TanStack AI." },
-        ],
-      ),
     },
     {
       files: ["**/interfaces/mcp/src/**"],
@@ -309,7 +299,7 @@ export const imports = {
         ...restrictedImports,
         {
           group: ["@tanstack/**", "!@tanstack/ai-mcp", "!@tanstack/ai-mcp/server"],
-          message: "The MCP interface uses TanStack AI for tools and MCP transport.",
+          message: "The MCP interface uses TanStack AI for MCP transport.",
         },
       ]),
     },

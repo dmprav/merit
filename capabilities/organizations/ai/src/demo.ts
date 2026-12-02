@@ -22,7 +22,6 @@ export const createDemoTools = (
   workspaceHomeUrl: WorkspaceOperations["workspaceHomeUrl"],
 ) => [
   defineActorTool(
-    actor,
     "start_demo",
     {
       inputSchema: z.strictObject({ fresh: z.boolean().default(false) }),

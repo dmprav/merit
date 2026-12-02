@@ -24,7 +24,7 @@ the pull request's [verification record](#record-verification).
 
 Push once the targeted checks pass. Do not hold a push for `vp run ready`,
 `vp run -r test`, `vp run test:stories`, or full integration and browser suites:
-the [PR workflow](development.md#pull-request-verification) runs the affected
+the [PR workflow](repository-maintenance.md#pull-request-verification) runs the affected
 `ready` checks on every push, so read its result instead. Run a broad suite
 locally only to reproduce a CI failure or for a check CI does not run. After a
 follow-up fix, rerun the checks covering the code it touched rather than the whole
@@ -32,10 +32,10 @@ earlier set; task caching replays the tasks whose inputs did not change.
 
 Full workspace verification with `vp run ready` must pass before merging or
 releasing completed changes. The
-[PR workflow](development.md#pull-request-verification) runs the `ready` checks
+[PR workflow](repository-maintenance.md#pull-request-verification) runs the `ready` checks
 affected by a pull request. Run `ready` locally only when explicitly requested or
 when a change has broad effects that neither targeted checks nor CI cover. Its `verify` check is required by the
-[branch rules](development.md#branch-protection); pending or failed verification
+[branch rules](repository-maintenance.md#branch-protection); pending or failed verification
 blocks merging. A passing run on the current PR commit
 satisfies the required PR gate while its inputs remain unchanged.
 Targeted checks can defer discovery of unrelated regressions to that milestone.
@@ -261,7 +261,7 @@ The dependency audit includes production and development dependencies. High and
 critical advisories fail the check; registry failures also fail it. Because new
 advisories appear without any change to the repository, CI enforces the audit only
 for changes to dependency files and reports other findings as warnings; the
-[pull-request verification](development.md#pull-request-verification) section lists
+[pull-request verification](repository-maintenance.md#pull-request-verification) section lists
 when it blocks. `vp run check:security` and `vp run ready` still fail on any
 finding locally. Run
 `pnpm audit` to review lower-severity findings. Prefer a supported dependency

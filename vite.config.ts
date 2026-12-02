@@ -197,7 +197,11 @@ export default defineConfig({
         command: "vp test tooling/verification/checks.test.ts tooling/scripts/",
         cache: false,
       },
-      "test:docs": { command: "vp test tooling/verification/docs.test.ts", cache: false },
+      "test:docs": {
+        command:
+          "vp test tooling/verification/docs.test.ts foundation/analytics/tests/event-reference.test.ts",
+        cache: false,
+      },
       "test:design-system": {
         command: "vp test tooling/storybook/catalog.test.ts tooling/storybook/design-system/",
         cache: false,

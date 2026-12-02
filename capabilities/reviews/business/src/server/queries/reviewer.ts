@@ -7,7 +7,7 @@ import { assignmentScope, readScoped, readWorkspace } from "@merit/organizations
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import { reviewerHistoryInput } from "../../api/reviewer";
-import type { ReviewerDisclosure, ReviewerService } from "../../api/reviewer";
+import type { ReviewerDisclosure, ReviewerResult, ReviewerService } from "../../api/reviewer";
 import { compareReviewBasis, decideReviewerWork, reviewCriteriaSchema } from "../../domain";
 import { readAssignmentPermissions } from "../persistence/reviewer-authority";
 import {
@@ -17,11 +17,13 @@ import {
   reviewerOwns,
   readReviewerRecord,
   listReviewerRecords,
+  readAssignmentRecordsPage,
   listManagerReviewerRecords,
   readPrivateReviewerDraft,
   readReviewerEvidence,
   readReviewerPdfReference,
   readReviewerAssessment,
+  type AssignmentPageRequest,
   type ReviewerRecord,
 } from "../persistence/reviewer-records";
 
@@ -72,11 +74,12 @@ const reviewerSummary = (row: ReviewerRecord): ReviewerDisclosure => {
   };
 };
 
-export const listReviewerAssignments = (
+const withReviewerList = <T>(
   db: Database,
   actor: Actor,
-  workspaceSlug?: string,
-): ReturnType<ReviewerService["list"]> =>
+  workspaceSlug: string | undefined,
+  read: (tx: Database) => Promise<T>,
+): Promise<ReviewerResult<T>> =>
   readScoped(
     db,
     workspaceSlug === undefined
@@ -94,10 +97,33 @@ export const listReviewerAssignments = (
       }
       return {
         status: "ok",
-        value: (await listReviewerRecords(tx, actor.userId, workspaceSlug)).map(reviewerSummary),
+        value: await read(tx),
       };
     },
   );
+
+export const listReviewerAssignments = (
+  db: Database,
+  actor: Actor,
+  workspaceSlug?: string,
+): ReturnType<ReviewerService["list"]> =>
+  withReviewerList(db, actor, workspaceSlug, async (tx) =>
+    (await listReviewerRecords(tx, actor.userId, workspaceSlug)).map(reviewerSummary),
+  );
+
+export const listAssignmentPage = (db: Database, actor: Actor, input: AssignmentPageRequest) => {
+  const read = async (tx: Database) => {
+    const { rows, nextCursor } = await readAssignmentRecordsPage(tx, actor.userId, input);
+    return { assignments: rows.map(reviewerSummary), nextCursor };
+  };
+
+  return "publicId" in input
+    ? readWorkspace(db, actor.userId, input.workspaceSlug, async (tx) => ({
+        status: "ok" as const,
+        value: await read(tx),
+      }))
+    : withReviewerList(db, actor, input.workspaceSlug, read);
+};
 
 const authorizedReviewerRecord = async (
   db: Database,
