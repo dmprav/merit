@@ -6,6 +6,17 @@ import { AssistantRequestError, resumeConversation, type ConversationClient } fr
 
 type Decision = Parameters<ConversationClient["change"]>[1];
 
+const deniesAccess = (cause: unknown) =>
+  cause instanceof AssistantRequestError &&
+  ["not_found", "unavailable_conversation", "access_denied", "signed_out", "forbidden"].includes(
+    cause.status,
+  );
+
+const latestSnapshot = (previous: Conversation | null, next: Conversation | null) =>
+  previous && next && previous.id === next.id && previous.revision > next.revision
+    ? previous
+    : next;
+
 const useConversationState = () => {
   const [snapshot, setSnapshot] = useState<Conversation | null>(null);
   const [announcement, setAnnouncement] = useState<{ id: string; text: string } | null>(null);
@@ -17,7 +28,7 @@ const useConversationState = () => {
   }, []);
   const updateSnapshot = useCallback((next: Conversation) => {
     setSnapshot((previous) =>
-      previous?.id === next.id && previous.revision <= next.revision ? next : previous,
+      previous?.id === next.id ? latestSnapshot(previous, next) : previous,
     );
   }, []);
   const [history, setHistory] = useState<Summary[] | null>(null);
@@ -28,15 +39,7 @@ const useConversationState = () => {
   const problem = useCallback((cause: unknown) => {
     const failure =
       cause instanceof AssistantRequestError ? cause : new AssistantRequestError("unavailable");
-    if (
-      [
-        "not_found",
-        "unavailable_conversation",
-        "access_denied",
-        "signed_out",
-        "forbidden",
-      ].includes(failure.status)
-    ) {
+    if (deniesAccess(failure)) {
       setSnapshot(null);
       setHistory(null);
       setEvidence(null);
@@ -75,12 +78,21 @@ const useConversationRequest = ({ problem, setError }: View) => {
       setBusy(false);
     }
   }, []);
+  const report = useCallback(
+    (cause: unknown) => {
+      if (deniesAccess(cause)) {
+        cancelRead();
+      }
+      problem(cause);
+    },
+    [cancelRead, problem],
+  );
   const run = useCallback(
     async (
       operation: (active: () => boolean) => Promise<void>,
       kind: "read" | "write" = "read",
     ) => {
-      if (pending.current) {
+      if (pending.current && (pending.current.kind === "write" || kind === "read")) {
         return;
       }
       const request = { kind };
@@ -94,7 +106,7 @@ const useConversationRequest = ({ problem, setError }: View) => {
         await operation(active);
       } catch (cause) {
         if (active()) {
-          problem(cause);
+          report(cause);
         }
       }
       if (active()) {
@@ -102,10 +114,10 @@ const useConversationRequest = ({ problem, setError }: View) => {
         setBusy(false);
       }
     },
-    [problem, setError],
+    [report, setError],
   );
 
-  return { busy, run, cancelRead };
+  return { busy, run, cancelRead, report };
 };
 
 const useObserveConversation = (
@@ -119,9 +131,8 @@ const useObserveConversation = (
     announce,
     setHistory,
     setEvidence,
-    problem,
   }: View,
-  { run, cancelRead }: ReturnType<typeof useConversationRequest>,
+  { run, cancelRead, report }: ReturnType<typeof useConversationRequest>,
 ) => {
   const [refresh, setRefresh] = useState(0);
   const retryId = useRef<string | null>(null);
@@ -131,7 +142,7 @@ const useObserveConversation = (
     }
     const reader = new AbortController();
 
-    const restore = async () => {
+    const restore = async (active: () => boolean) => {
       const selectedId = retryId.current;
       retryId.current = null;
       setEvidence(null);
@@ -142,8 +153,8 @@ const useObserveConversation = (
       setAnnouncement(null);
       const id = selectedId ?? resumeConversation(await client.list(reader.signal), Date.now())?.id;
       const chat = id ? await client.open(id, reader.signal) : null;
-      if (!reader.signal.aborted) {
-        setSnapshot(chat);
+      if (active()) {
+        setSnapshot((previous) => latestSnapshot(previous, chat));
       }
     };
 
@@ -179,11 +190,11 @@ const useObserveConversation = (
       })
       .catch((cause) => {
         if (!reader.signal.aborted) {
-          problem(cause);
+          report(cause);
         }
       });
     return () => reader.abort();
-  }, [client, isOpen, runningId, problem, refresh, announce, updateSnapshot]);
+  }, [client, isOpen, runningId, report, refresh, announce, updateSnapshot]);
 
   return () => {
     retryId.current = snapshot?.id ?? null;
@@ -263,7 +274,10 @@ export const useMeritAiChat = (client: ConversationClient, isOpen: boolean) => {
     announcement,
     recover,
     clearEvidence: () => setEvidence(null),
-    closeHistory: () => setHistory(null),
+    closeHistory: () => {
+      request.cancelRead();
+      setHistory(null);
+    },
     fresh: () => {
       setSnapshot(null);
       setEvidence(null);
@@ -283,7 +297,7 @@ export const useMeritAiChat = (client: ConversationClient, isOpen: boolean) => {
       run(async (active) => {
         const chat = await client.open(id);
         if (active()) {
-          setSnapshot(chat);
+          setSnapshot((previous) => latestSnapshot(previous, chat));
           setHistory(null);
           setEvidence(null);
           setDraft("");

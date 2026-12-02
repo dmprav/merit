@@ -7,8 +7,18 @@ import {
   type emptyConversation,
   offeredConversation,
 } from "../../../../tests/assistant-fixture";
-import { AssistantRequestError, resumeConversation } from "../contracts";
+import { AssistantRequestError, resumeConversation, type ConversationClient } from "../contracts";
 import { useMeritAiChat } from "./use-merit-ai-chat";
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((accept, fail) => {
+    resolve = accept;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+};
 
 it("restores unfinished work before the most recent finished chat", () => {
   const now = Date.now();
@@ -71,6 +81,71 @@ it("ignores an older watch snapshot after a newer action outcome", async () => {
   act(() => publish(running));
   expect(result.current.snapshot?.status).toBe("awaiting_approval");
 });
+
+it("stops a running chat while a history read is pending", async () => {
+  const running = { ...answeredConversation(), status: "running" as const };
+  const client = assistantFixture(running);
+  const { result } = renderHook(() => useMeritAiChat(client, true));
+  await waitFor(() => expect(result.current.snapshot).toEqual(running));
+  const history = deferred<Awaited<ReturnType<ConversationClient["list"]>>>();
+  vi.spyOn(client, "list").mockReturnValueOnce(history.promise);
+  act(() => {
+    void result.current.showHistory();
+  });
+  await act(() => result.current.change({ action: "stop" }));
+  await act(async () => history.resolve([]));
+  expect(result.current.snapshot?.status).toBe("stopped");
+  expect(result.current.history).toBeNull();
+});
+
+it("keeps the original conversation after Back cancels a pending history selection", async () => {
+  const original = answeredConversation();
+  const client = assistantFixture(original);
+  const { result } = renderHook(() => useMeritAiChat(client, true));
+  await waitFor(() => expect(result.current.snapshot).toEqual(original));
+  await act(() => result.current.showHistory());
+  const selection = deferred<typeof original>();
+  vi.spyOn(client, "open").mockReturnValueOnce(selection.promise);
+  act(() => {
+    void result.current.select("another-chat");
+  });
+  act(() => result.current.closeHistory());
+  await act(async () => selection.resolve({ ...original, id: "another-chat" }));
+  expect(result.current.snapshot).toEqual(original);
+  expect(result.current.history).toBeNull();
+});
+
+it.each(["completed", "forbidden", "stopped"] as const)(
+  "preserves a %s outcome when a slower recovery returns a running snapshot",
+  async (outcome) => {
+    const running = { ...answeredConversation(), status: "running" as const };
+    const stream = vi.fn<ConversationClient["watch"]>().mockResolvedValue(undefined);
+    const client = assistantFixture(running, stream);
+    const { result } = renderHook(() => useMeritAiChat(client, true));
+    await waitFor(() => expect(result.current.snapshot).toEqual(running));
+    const recovery = deferred<typeof running>();
+    vi.spyOn(client, "open").mockReturnValueOnce(recovery.promise);
+    const watch = deferred<void>();
+    stream.mockReturnValueOnce(watch.promise);
+    act(() => result.current.recover());
+    await waitFor(() => expect(stream).toHaveBeenCalledTimes(2));
+    if (outcome === "forbidden") {
+      await act(async () => watch.reject(new AssistantRequestError("forbidden")));
+    } else if (outcome === "stopped") {
+      await act(() => result.current.change({ action: "stop" }));
+    } else {
+      const publish = stream.mock.lastCall![2];
+      act(() => publish({ ...running, revision: running.revision + 1, status: "completed" }));
+    }
+    await act(async () => recovery.resolve(running));
+    if (outcome === "forbidden") {
+      expect(result.current.error?.status).toBe("forbidden");
+      expect(result.current.snapshot).toBeNull();
+    } else {
+      expect(result.current.snapshot?.status).toBe(outcome);
+    }
+  },
+);
 
 it("clears saved material when the server withdraws access", async () => {
   const client = assistantFixture(answeredConversation());

@@ -604,9 +604,14 @@ describe("live conversation", () => {
     await user.click(await screen.findByRole("button", { name: "Older question" }));
     expect(await screen.findByText("Older answer")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "E1 · Workshop Saturdays" }));
+    saved[1] = {
+      ...older,
+      revision: older.revision + 1,
+      messages: [{ role: "assistant", text: "Updated older answer", citations: [] }],
+    };
     await user.click(await screen.findByRole("button", { name: "Reopen chat" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Reopen chat" })).toBeNull());
-    expect(screen.getByText("Older answer")).toBeVisible();
+    expect(await screen.findByText("Updated older answer")).toBeVisible();
   });
 
   it("shows a committed send and clears its draft after the panel reopens during submission", async () => {
