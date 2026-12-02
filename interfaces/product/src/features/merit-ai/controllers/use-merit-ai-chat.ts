@@ -39,7 +39,12 @@ const useConversationState = () => {
   const [history, setHistory] = useState<Summary[] | null>(null);
   const [evidence, setEvidence] = useState<Evidence | null>(null);
   const [error, setError] = useState<AssistantRequestError | null>(null);
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // The empty key belongs to a new conversation until its first send creates the chat.
+  const draftId = snapshot?.id ?? "";
+  const draft = drafts[draftId] ?? "";
+
+  const setDraft = (value: string) => setDrafts((saved) => ({ ...saved, [draftId]: value }));
 
   const problem = useCallback((cause: unknown) => {
     const failure =
@@ -69,6 +74,7 @@ const useConversationState = () => {
     problem,
     draft,
     setDraft,
+    setDrafts,
   };
 };
 
@@ -209,7 +215,7 @@ const useObserveConversation = (
 
 const turnCommands = (
   client: ConversationClient,
-  { snapshot, setSnapshot, updateSnapshot, setHistory, setEvidence, setDraft, announce }: View,
+  { snapshot, setSnapshot, updateSnapshot, setHistory, setEvidence, setDrafts, announce }: View,
   run: ReturnType<typeof useConversationRequest>["run"],
 ) => {
   const change = (decision: Decision) =>
@@ -232,6 +238,9 @@ const turnCommands = (
         }
         const chat = snapshot ?? (await client.create());
         if (!snapshot && active()) {
+          setDrafts(({ "": unsent, ...saved }) =>
+            unsent ? { ...saved, [chat.id]: unsent } : saved,
+          );
           setSnapshot(chat);
         }
         // Closing the panel detaches its reader; the submitted turn still goes to the worker.
@@ -239,7 +248,13 @@ const turnCommands = (
         if (active()) {
           announce(next);
           updateSnapshot(next);
-          setDraft((current) => (current.trim() === message.trim() ? "" : current));
+          setDrafts((saved) => {
+            if (saved[chat.id]?.trim() !== message.trim()) {
+              return saved;
+            }
+            const { [chat.id]: _submitted, ...remaining } = saved;
+            return remaining;
+          });
           setHistory(null);
           setEvidence(null);
         }
@@ -287,7 +302,6 @@ export const useMeritAiChat = (client: ConversationClient, isOpen: boolean) => {
       setSnapshot(null);
       setEvidence(null);
       setHistory(null);
-      setDraft("");
       setError(null);
     },
     showHistory: () =>
@@ -305,7 +319,6 @@ export const useMeritAiChat = (client: ConversationClient, isOpen: boolean) => {
           setSnapshot((previous) => latestSnapshot(previous, chat));
           setHistory(null);
           setEvidence(null);
-          setDraft("");
         }
       }),
     cite: (key: string) =>

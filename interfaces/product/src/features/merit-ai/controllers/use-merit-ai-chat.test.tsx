@@ -61,6 +61,36 @@ it("opens the chosen chat even when older history pages cannot load", async () =
   }
 });
 
+it("keeps unsent questions with their chat across reopening and selection", async () => {
+  const recent = answeredConversation();
+  const older = { ...recent, id: "older-chat" };
+  const client = assistantFixture(recent);
+  vi.spyOn(client, "open").mockImplementation(async (id) => (id === older.id ? older : recent));
+  const { result, rerender } = renderHook((open) => useMeritAiChat(client, open), {
+    initialProps: true,
+  });
+  await waitFor(() => expect(result.current.snapshot?.id).toBe(recent.id));
+  await act(() => result.current.select(older.id));
+  act(() => result.current.setDraft("Explain the older application"));
+  rerender(false);
+  rerender(true);
+  await waitFor(() => expect(result.current.snapshot?.id).toBe(recent.id));
+  expect(result.current.draft).toBe("");
+  act(() => result.current.setDraft("Explain the latest application"));
+  await act(() => result.current.select(older.id));
+  expect(result.current.draft).toBe("Explain the older application");
+
+  act(() => result.current.fresh());
+  expect(result.current.draft).toBe("");
+  act(() => result.current.setDraft("A new question"));
+  await act(() => result.current.select(recent.id));
+  expect(result.current.draft).toBe("Explain the latest application");
+  await act(() => result.current.send(result.current.draft));
+  expect(result.current.draft).toBe("");
+  act(() => result.current.fresh());
+  expect(result.current.draft).toBe("A new question");
+});
+
 it("retains a failed draft and reuses the created chat on retry", async () => {
   const client = assistantFixture();
   const create = vi.spyOn(client, "create");
