@@ -1548,6 +1548,36 @@ CREATE POLICY administrator_consent_write ON assistant_consents FOR ALL USING (
     AND m.user_id = (SELECT merit_scope()->>'userId') AND m.administration IN ('administrator', 'owner'))
 );
 --> statement-breakpoint
+CREATE TABLE "assistant_sources" (
+  "conversation_id" text NOT NULL,
+  "position" integer NOT NULL,
+  "source" jsonb NOT NULL,
+  CONSTRAINT "assistant_sources_conversation_id_position_pk" PRIMARY KEY("conversation_id","position"),
+  CONSTRAINT "assistant_sources_position_check" CHECK ("assistant_sources"."position" >= 0)
+);
+--> statement-breakpoint
+ALTER TABLE "assistant_sources" ADD CONSTRAINT "assistant_sources_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE assistant_sources ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_sources ON assistant_sources USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_sources.conversation_id)
+);
+--> statement-breakpoint
+CREATE TABLE "assistant_messages" (
+  "conversation_id" text NOT NULL,
+  "position" integer NOT NULL,
+  "message" jsonb NOT NULL,
+  CONSTRAINT "assistant_messages_conversation_id_position_pk" PRIMARY KEY("conversation_id","position"),
+  CONSTRAINT "assistant_messages_position_check" CHECK ("assistant_messages"."position" >= 0)
+);
+--> statement-breakpoint
+ALTER TABLE "assistant_messages" ADD CONSTRAINT "assistant_messages_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+ALTER TABLE assistant_messages ENABLE ROW LEVEL SECURITY;
+CREATE POLICY private_messages ON assistant_messages USING (
+  EXISTS (SELECT 1 FROM assistant_conversations c WHERE c.id = assistant_messages.conversation_id)
+);
+--> statement-breakpoint
 CREATE TABLE "assistant_actions" (
 	"conversation_id" text NOT NULL,
 	"group_position" integer NOT NULL,

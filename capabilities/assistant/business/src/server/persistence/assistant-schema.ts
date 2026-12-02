@@ -22,7 +22,12 @@ import {
 } from "@merit/db/schema";
 import { organizations } from "@merit/organizations/schema";
 
-import { actionStatuses, type Action, type ConversationState } from "../../domain/state";
+import {
+  actionStatuses,
+  type Action,
+  type ConversationState,
+  type Message,
+} from "../../domain/state";
 import { workspaceDependencyKinds } from "../../domain/tools";
 
 const assistantStatuses = [
@@ -51,7 +56,10 @@ export const assistantConversations = pgTable(
     status: text({ enum: assistantStatuses }).notNull(),
     state: jsonb()
       .$type<
-        Omit<ConversationState, "groups" | "dependencies" | "modelAttempt"> & {
+        Omit<
+          ConversationState,
+          "groups" | "dependencies" | "modelAttempt" | "messages" | "sources"
+        > & {
           version: 1;
           groupIds: string[];
         }
@@ -95,6 +103,32 @@ const conversationId = () =>
   text("conversation_id")
     .notNull()
     .references(() => assistantConversations.id, { onDelete: "cascade" });
+
+export const assistantMessages = pgTable(
+  "assistant_messages",
+  {
+    conversationId: conversationId(),
+    position: integer().notNull(),
+    message: jsonb().$type<Message>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.position] }),
+    nonNegativeCheck("assistant_messages_position_check", table.position),
+  ],
+);
+
+export const assistantSources = pgTable(
+  "assistant_sources",
+  {
+    conversationId: conversationId(),
+    position: integer().notNull(),
+    source: jsonb().$type<ConversationState["sources"][number]>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.position] }),
+    nonNegativeCheck("assistant_sources_position_check", table.position),
+  ],
+);
 
 const dependencyKinds = [...workspaceDependencyKinds, "assignment"] as const;
 

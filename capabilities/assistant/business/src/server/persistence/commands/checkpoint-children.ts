@@ -1,14 +1,61 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { and, eq } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 
 import type { ConversationState } from "../../../domain/state";
-import { assistantActions, assistantDependencies } from "../assistant-schema";
+import {
+  assistantActions,
+  assistantDependencies,
+  assistantMessages,
+  assistantSources,
+} from "../assistant-schema";
 
 // A conversation can outlive many turns. Bound bind parameters in each statement.
 const batchSize = 500;
 
-type ChildState = Pick<ConversationState, "groups" | "dependencies">;
+type ChildState = Pick<ConversationState, "groups" | "dependencies" | "messages" | "sources">;
+
+// Positions are public observation handles. A checkpoint may only append to committed history.
+const appendFrom = <T>(next: T[], previous: T[] | undefined) => {
+  if (previous && !previous.every((item, index) => isDeepStrictEqual(item, next[index]))) {
+    throw new Error("Assistant history is append-only.");
+  }
+  return previous?.length ?? 0;
+};
+
+const appendHistory = async (
+  tx: Transaction,
+  conversationId: string,
+  state: ChildState,
+  previous?: ChildState,
+) => {
+  for (
+    let at = appendFrom(state.messages, previous?.messages);
+    at < state.messages.length;
+    at += batchSize
+  ) {
+    const rows = state.messages.slice(at, at + batchSize).map((message, index) => ({
+      conversationId,
+      position: at + index,
+      message,
+    }));
+    await tx.insert(assistantMessages).values(rows);
+  }
+  for (
+    let at = appendFrom(state.sources, previous?.sources);
+    at < state.sources.length;
+    at += batchSize
+  ) {
+    const rows = state.sources.slice(at, at + batchSize).map((source, index) => ({
+      conversationId,
+      position: at + index,
+      source,
+    }));
+    await tx.insert(assistantSources).values(rows);
+  }
+};
 
 const writeDependencies = async (
   tx: Transaction,
@@ -36,6 +83,7 @@ export const writeCheckpointChildren = async (
   state: ChildState,
   previous?: ChildState,
 ) => {
+  await appendHistory(tx, conversationId, state, previous);
   await writeDependencies(tx, conversationId, state.dependencies, previous?.dependencies);
 
   for (

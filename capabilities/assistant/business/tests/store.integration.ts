@@ -6,7 +6,13 @@ import { memberships, organizations } from "@merit/organizations/schema";
 import { actor, workspaceTest, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 
-import { initialState, newAction, type Action } from "../src/domain/state";
+import {
+  initialState,
+  newAction,
+  recordReceipt,
+  savedEvidence,
+  type Action,
+} from "../src/domain/state";
 import {
   AssistantConversationBusy,
   createAssistantStore,
@@ -175,6 +181,8 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
   expect(raw.rows).toEqual([]);
   await withDatabase(runtimeUrl, (runtime) =>
     readWorkspace(runtime, admin.userId, "birch", async (tx) => {
+      expect((await tx.execute(sql`select * from assistant_messages`)).rows).toEqual([]);
+      expect((await tx.execute(sql`select * from assistant_sources`)).rows).toEqual([]);
       expect((await tx.execute(sql`select * from assistant_actions`)).rows).toEqual([]);
       expect((await tx.execute(sql`select * from assistant_dependencies`)).rows).toEqual([]);
     }),
@@ -595,4 +603,83 @@ it("publishes the new access dependencies and action receipts with their convers
     }),
   );
   expect(await store.read(admin, "birch", initial.id)).toMatchObject({ revision: 1, state: next });
+});
+
+it("appends evidence without rewriting earlier observations or growing the parent transcript", async ({
+  store,
+  database,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const state = initialState();
+  const citation = { kind: "case", recordId: "case", version: "1", label: "Case" };
+  state.messages.push({ role: "user", text: "What is new?" });
+  recordReceipt(
+    state,
+    "inspect",
+    {},
+    {
+      result: { status: "ok", text: "first" },
+      citations: [citation],
+      dependencies: [],
+    },
+  );
+  const chat = await store.create(admin, "birch", { state, status: "idle" });
+
+  const firstRows = () =>
+    database.client.query(
+      `select 'message' as kind, position, xmin::text from assistant_messages
+     where conversation_id = $1 and position < 2
+     union all select 'source', position, xmin::text from assistant_sources
+     where conversation_id = $1 and position = 0 order by kind, position`,
+      [chat.id],
+    );
+
+  const initialRows = (await firstRows()).rows;
+  expect(initialRows).toHaveLength(3);
+  const saved = await store.runLocked(
+    admin,
+    "birch",
+    chat.id,
+    chat.revision,
+    async (_tx, current) => {
+      recordReceipt(
+        current.state,
+        "reinspect",
+        {},
+        {
+          result: { status: "ok", text: "second" },
+          citations: [citation, { ...citation, version: "2" }],
+          dependencies: [],
+        },
+      );
+      return { status: "completed", state: current.state };
+    },
+  );
+  assert(saved);
+  expect(await store.read(admin, "birch", chat.id)).toStrictEqual(saved);
+  expect(saved.state.messages[2]).toMatchObject({
+    role: "tool",
+    name: "reinspect",
+    citations: [{ key: "E1" }, { key: "E2" }],
+  });
+  expect(savedEvidence(saved.state, "E1")?.observations.map((item) => item.name)).toEqual([
+    "inspect",
+    "reinspect",
+  ]);
+  expect((await firstRows()).rows).toEqual(initialRows);
+  const header = await database.client.query<{ state: unknown }>(
+    "select state from assistant_conversations where id = $1",
+    [chat.id],
+  );
+  expect(header.rows[0]?.state).not.toHaveProperty("messages");
+  expect(header.rows[0]?.state).not.toHaveProperty("sources");
+  await expect(
+    store.save(admin, "birch", chat.id, saved.revision, {
+      status: saved.status,
+      state: { ...saved.state, messages: saved.state.messages.slice(1) },
+    }),
+  ).rejects.toThrow("append");
+  expect(await store.read(admin, "birch", chat.id)).toStrictEqual(saved);
+  expect(await store.remove(admin, "birch", chat.id)).toBe(true);
+  expect((await firstRows()).rows).toEqual([]);
 });

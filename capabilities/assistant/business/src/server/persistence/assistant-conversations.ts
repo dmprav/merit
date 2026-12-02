@@ -30,7 +30,7 @@ export const readConversation = async (tx: Transaction, owner: AssistantOwner, i
     return null;
   }
   const [row] = await tx
-    .select(checkpointSelection)
+    .select(checkpointSelection())
     .from(conversations)
     .where(and(ownedConversation(owner.userId, member), eq(conversations.id, id)));
   return row ? decodeCheckpoint(row, owner.slug) : null;

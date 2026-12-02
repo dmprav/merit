@@ -8,6 +8,8 @@ import {
   assistantActions,
   assistantConversations,
   assistantDependencies,
+  assistantMessages,
+  assistantSources,
 } from "./assistant-schema";
 
 type Row = typeof assistantConversations.$inferSelect;
@@ -17,9 +19,16 @@ type Row = typeof assistantConversations.$inferSelect;
 const checkpointHeader = z.object({ version: z.literal(1), groupIds: z.array(z.string()) });
 
 export const checkpointColumns = (state: ConversationState) => {
-  const { groups, dependencies: _dependencies, modelAttempt, ...transcript } = state;
+  const {
+    groups,
+    dependencies: _dependencies,
+    messages: _messages,
+    sources: _sources,
+    modelAttempt,
+    ...turn
+  } = state;
   return {
-    state: { ...transcript, version: 1 as const, groupIds: groups.map((group) => group.id) },
+    state: { ...turn, version: 1 as const, groupIds: groups.map((group) => group.id) },
     modelAttemptId: modelAttempt?.id ?? null,
     modelAttemptUntil: modelAttempt?.until ?? null,
     modelAttemptSent: modelAttempt?.sent ?? null,
@@ -43,7 +52,12 @@ type Dependency = Omit<typeof assistantDependencies.$inferSelect, "conversationI
 
 type ActionRow = Omit<typeof assistantActions.$inferSelect, "conversationId">;
 
-const decode = (row: Row, dependencies: Dependency[], actions: ActionRow[]) => {
+type History = Pick<ConversationState, "messages" | "sources">;
+
+type CheckpointRow = Row & History & { dependencies: Dependency[]; actions: ActionRow[] };
+
+const decode = (row: CheckpointRow) => {
+  const { dependencies, actions, messages, sources } = row;
   const { groupIds } = checkpointHeader.parse(row.state);
   const groups = groupIds.map((id): { id: string; actions: unknown[] } => ({ id, actions: [] }));
   for (const action of actions) {
@@ -60,6 +74,8 @@ const decode = (row: Row, dependencies: Dependency[], actions: ActionRow[]) => {
   }
   return conversationState.parse({
     ...row.state,
+    messages,
+    sources,
     groups,
     dependencies: dependencies.map(({ kind, assignmentId, evidence, active }) =>
       kind === "assignment"
@@ -79,8 +95,16 @@ const decode = (row: Row, dependencies: Dependency[], actions: ActionRow[]) => {
 
 // A single statement also binds all children to the parent revision inside a borrowed
 // READ COMMITTED transaction. Child policies use the same parent RLS as the outer SELECT.
-export const checkpointSelection = {
+export const checkpointSelection = (previous?: History) => ({
   ...getTableColumns(assistantConversations),
+  messages: sql<History["messages"]>`COALESCE((SELECT jsonb_agg(${assistantMessages.message}
+    ORDER BY ${assistantMessages.position}) FROM ${assistantMessages}
+    WHERE ${assistantMessages.conversationId} = ${assistantConversations.id}
+    AND ${assistantMessages.position} >= ${previous?.messages.length ?? 0}), '[]'::jsonb)`,
+  sources: sql<History["sources"]>`COALESCE((SELECT jsonb_agg(${assistantSources.source}
+    ORDER BY ${assistantSources.position}) FROM ${assistantSources}
+    WHERE ${assistantSources.conversationId} = ${assistantConversations.id}
+    AND ${assistantSources.position} >= ${previous?.sources.length ?? 0}), '[]'::jsonb)`,
   dependencies: sql<Dependency[]>`COALESCE((SELECT jsonb_agg(jsonb_build_object(
     'kind', ${assistantDependencies.kind}, 'assignmentId', ${assistantDependencies.assignmentId},
     'evidence', ${assistantDependencies.evidence}, 'active', ${assistantDependencies.active})
@@ -92,12 +116,10 @@ export const checkpointSelection = {
     'delivery', ${assistantActions.delivery}, 'deliveryAttempt', ${assistantActions.deliveryAttempt})
     ORDER BY ${assistantActions.groupPosition}, ${assistantActions.position})
     FROM ${assistantActions} WHERE ${assistantActions.conversationId} = ${assistantConversations.id}), '[]'::jsonb)`,
-};
-
-type CheckpointRow = Row & { dependencies: Dependency[]; actions: ActionRow[] };
+});
 
 const decodeStoredCheckpoint = (row: CheckpointRow, slug: string) =>
-  storedConversation(row, slug, decode(row, row.dependencies, row.actions));
+  storedConversation(row, slug, decode(row));
 
 // An administrator can stop a private conversation without reading the transcript.
 export const applyConsentStop = (checkpoint: StoredConversation, stoppedByConsent: boolean) => {
@@ -111,13 +133,17 @@ export const decodeCheckpoint = (row: CheckpointRow, slug: string) =>
   applyConsentStop(decodeStoredCheckpoint(row, slug), row.stoppedByConsent);
 
 // The caller has locked the parent. Every writer takes that lock before changing the children.
-const readCheckpointRow = async (tx: Transaction, row: Row) => {
+const readCheckpointRow = async (tx: Transaction, row: Row, previous?: History) => {
   const [checkpoint] = await tx
-    .select(checkpointSelection)
+    .select(checkpointSelection(previous))
     .from(assistantConversations)
     .where(eq(assistantConversations.id, row.id));
   if (!checkpoint) {
     throw new Error("Missing locked conversation.");
+  }
+  if (previous) {
+    checkpoint.messages = previous.messages.concat(checkpoint.messages);
+    checkpoint.sources = previous.sources.concat(checkpoint.sources);
   }
   return checkpoint;
 };
@@ -125,5 +151,5 @@ const readCheckpointRow = async (tx: Transaction, row: Row) => {
 export const readStoredCheckpoint = async (tx: Transaction, row: Row, slug: string) =>
   decodeStoredCheckpoint(await readCheckpointRow(tx, row), slug);
 
-export const readCheckpoint = async (tx: Transaction, row: Row, slug: string) =>
-  decodeCheckpoint(await readCheckpointRow(tx, row), slug);
+export const readCheckpoint = async (tx: Transaction, row: Row, slug: string, previous?: History) =>
+  decodeCheckpoint(await readCheckpointRow(tx, row, previous), slug);

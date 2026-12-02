@@ -109,6 +109,8 @@ export const updateConversation = async (
   const before = await readStoredCheckpoint(tx, current, owner.slug);
   // A command may mutate its working state. Preserve the committed rows for the delta below.
   const previous = structuredClone({
+    messages: before.state.messages,
+    sources: before.state.sources,
     groups: before.state.groups,
     dependencies: before.state.dependencies,
   });
@@ -116,7 +118,7 @@ export const updateConversation = async (
   const checkpoint =
     typeof change === "function" ? await change(tx, before, current.organizationId) : change;
   if (!checkpoint) {
-    return readCheckpoint(tx, current, owner.slug);
+    return readCheckpoint(tx, current, owner.slug, previous);
   }
   const state = conversationState.parse(checkpoint.state);
   // The user lock is held until this transaction commits.
@@ -137,7 +139,7 @@ export const updateConversation = async (
     .returning();
   if (row) {
     await writeCheckpointChildren(tx, row.id, state, previous);
-    return readCheckpoint(tx, row, owner.slug);
+    return readCheckpoint(tx, row, owner.slug, previous);
   }
   // A confirmed grant command can itself revoke the chat's access.
   const [revoked] = await tx
