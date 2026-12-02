@@ -18,6 +18,7 @@ export type ChangeClassification = {
   full_run: boolean;
   run_app: boolean;
   run_storybook: boolean;
+  build_storybook: boolean;
   run_tooling: boolean;
   run_package_tests: boolean;
   package_filters: string[];
@@ -61,7 +62,9 @@ const isDocFile = (file: string) =>
   DOC_FILE_PATTERN.test(file) || README_OR_ROOT_MD_PATTERN.test(file) || isRecordFile(file);
 
 const isRootOrInfraFile = (file: string) =>
-  ROOT_OR_INFRA_PATTERN.test(file) || GITHUB_INFRA_PATTERN.test(file);
+  file === "tooling/verification/workspace-browser/Dockerfile" ||
+  ROOT_OR_INFRA_PATTERN.test(file) ||
+  GITHUB_INFRA_PATTERN.test(file);
 
 type PackageManifest = {
   name?: unknown;
@@ -167,6 +170,7 @@ type ChangeScope =
       mode: "affected";
       runApp: boolean;
       runStorybook: boolean;
+      buildStorybook: boolean;
       runTooling: boolean;
       /** Workspace packages whose tests run; Storybook runs as its own job. */
       packageFilters: string[];
@@ -181,11 +185,19 @@ type ChangePlan = {
 
 const affectedScope = (files: string[], workspacePackages: WorkspacePackage[]): ChangeScope => {
   const affected = findAffectedPackages(files, workspacePackages);
+  const runStorybook =
+    affected.has(STORYBOOK_PACKAGE) || files.some((file) => STORYBOOK_SOURCE_PATTERN.test(file));
+  // Stories can import runtime values from their host package's transitive dependencies.
+  const buildStorybook =
+    runStorybook ||
+    workspacePackages.some(
+      (pkg) => affected.has(pkg.name) && STORYBOOK_SOURCE_PATTERN.test(`${pkg.dir}/src/`),
+    );
   return {
     mode: "affected",
     runApp: affected.has(APP_PACKAGE),
-    runStorybook:
-      affected.has(STORYBOOK_PACKAGE) || files.some((f) => STORYBOOK_SOURCE_PATTERN.test(f)),
+    runStorybook,
+    buildStorybook,
     runTooling: files.some(isToolingFile),
     packageFilters: [...affected]
       .filter((name) => name !== STORYBOOK_PACKAGE)
@@ -252,6 +264,7 @@ const toWorkflowOutputs = ({
     full_run: full,
     run_app: full || affected?.runApp === true,
     run_storybook: full || affected?.runStorybook === true,
+    build_storybook: full || affected?.buildStorybook === true,
     run_tooling: full || affected?.runTooling === true,
     run_package_tests: packageFilters.length > 0,
     package_filters: packageFilters,

@@ -23,6 +23,7 @@ runs:
         cache: true
         run-install: false
 
+    # Only this run's build artifact can populate the verdict in a fresh checkout.
     - name: Install dependencies
       shell: bash
-      run: vp install --frozen-lockfile
+      run: PNPM_CONFIG_CACHE_DIR="$PWD/.git/pnpm-cache" vp install --frozen-lockfile

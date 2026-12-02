@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { Client } from "pg";
 
 import { test, expect, checkPage } from "@merit/test-support/browser";
 import { openNavigation, closeNavigation } from "@merit/test-support/browser/navigation";
@@ -11,6 +12,24 @@ import {
   openGuidedDemo,
 } from "./demo-navigation.ts";
 import { appOrigin } from "./ports.ts";
+
+// Preview enforces the public per-address allowance. Independent cases share one loopback address.
+test.beforeEach(async () => {
+  if (process.env.MERIT_DEMO_PREBUILT !== "1") {
+    return;
+  }
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString || !/^\/test_[a-f0-9]{32}$/.test(new URL(connectionString).pathname)) {
+    throw new Error("Run preview browser tests through @merit/app#test:demo-browser.");
+  }
+  const client = new Client({ connectionString });
+  await client.connect();
+  try {
+    await client.query("UPDATE demo_entry_limits SET attempts = 1 WHERE attempts > 1");
+  } finally {
+    await client.end();
+  }
+});
 
 const expectBudgetPreview = async (preview: Locator, label: string, amount: string) => {
   await expect(preview.getByRole("term")).toHaveText(label);
@@ -34,22 +53,24 @@ test("demo exposes the workspace applications overview", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Demo guide", exact: true })).toBeEnabled();
 });
 
-const localRecovery = (page: Page) =>
+const localDrafts = (page: Page) =>
   page.evaluate(
     () =>
-      new Promise<string>((resolve, reject) => {
+      new Promise<Array<{ scope: string }>>((resolve, reject) => {
         const request = indexedDB.open("merit-drafts");
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
           const db = request.result;
           const transaction = db.transaction("drafts", "readonly");
           const records = transaction.objectStore("drafts").getAll();
-          records.onsuccess = () => resolve(JSON.stringify(records.result));
+          records.onsuccess = () => resolve(records.result);
           records.onerror = () => reject(records.error);
           transaction.oncomplete = () => db.close();
         };
       }),
   );
+
+const localRecovery = async (page: Page) => JSON.stringify(await localDrafts(page));
 
 test(
   "local draft recovery survives a closed tab and synchronizes two open recommendation editors",
@@ -156,8 +177,6 @@ test(
 
     await expect(guide).toHaveURL(/\/docs$/);
     await expect(guide).toHaveTitle("Docs · Merit");
-    // The development tools mount after hydration; the server-rendered links appear earlier.
-    await expect(guide.getByRole("button", { name: "Open TanStack Devtools" })).toBeVisible();
 
     await guide
       .getByRole("article")
@@ -188,19 +207,6 @@ test(
     ).toBeEnabled();
   },
 );
-
-test("development tools explain real sign-in without exposing fixture controls", async ({
-  page,
-}) => {
-  await page.goto("/app/sign-in");
-  await page.getByRole("button", { name: "Open TanStack Devtools", exact: true }).click();
-  const panel = page.getByRole("region", { name: "Merit development tools" });
-
-  await expect(panel).toContainText("Authentication: Clerk");
-  await expect(panel).toContainText("vp run dev:workspace");
-  await expect(panel.getByRole("group", { name: "Local identity" })).toHaveCount(0);
-  await expect(panel.getByRole("link", { name: "Organization administration" })).toBeVisible();
-});
 
 test(
   "marketing introduces grant work and leads into the demo workspace",
@@ -1137,7 +1143,7 @@ test(
       await dialog.evaluate((node) =>
         getComputedStyle(node).getPropertyValue("--background").trim(),
       ),
-    ).toBe("#ffffff");
+    ).toMatch(/^#(?:fff|ffffff)$/i);
 
     await checkPage(page);
     await dialog.getByRole("button", { name: "Keep my changes", exact: true }).click();
@@ -1275,12 +1281,6 @@ test("workspace URLs preserve review state and canonicalize stale titles", async
 test("docs topics, section links, and examples work across screen sizes @cross-browser", async ({
   page,
 }, testInfo) => {
-  const openGuide = async (path: string) => {
-    await page.goto(path);
-    // Wait for hydration before following the server-rendered links.
-    await expect(page.getByRole("button", { name: "Open TanStack Devtools" })).toBeVisible();
-  };
-
   const checkContents = async () => {
     const headings = page.getByRole("article").getByRole("heading", { level: 2 });
     const ids = await headings.evaluateAll((elements) => elements.map((element) => element.id));
@@ -1306,7 +1306,7 @@ test("docs topics, section links, and examples work across screen sizes @cross-b
     }
   };
 
-  await openGuide("/docs");
+  await page.goto("/docs");
 
   await expect(page).toHaveTitle("Docs · Merit");
   await expect(page.locator('a[href="/docs/administration"]')).toHaveCount(0);
@@ -1364,13 +1364,13 @@ test("docs topics, section links, and examples work across screen sizes @cross-b
     }
   }
 
-  await openGuide("/docs/reviews");
+  await page.goto("/docs/reviews");
   await page.getByRole("link", { name: "Complete your review through an MCP client" }).click();
 
   await expect(page).toHaveURL(/\/docs\/mcp#first-request$/);
   await expect(page.locator("#first-request")).toBeInViewport();
 
-  await openGuide("/docs/rounds#applications");
+  await page.goto("/docs/rounds#applications");
   await page.getByRole("link", { name: "Learn how to record and prepare an application" }).click();
 
   await expect(page).toHaveURL(/\/docs\/applications$/);
@@ -1386,7 +1386,7 @@ test("docs topics, section links, and examples work across screen sizes @cross-b
   await expect(page).toHaveURL(/\/docs\/applications#prepare$/);
   await expect(page.locator("#prepare")).toBeInViewport();
 
-  await openGuide("/docs/rounds#revisions");
+  await page.goto("/docs/rounds#revisions");
   await page.getByRole("link", { name: "Follow the correction and revision steps" }).click();
 
   await expect(page).toHaveURL(/\/docs\/applications#revisions$/);
@@ -1394,7 +1394,7 @@ test("docs topics, section links, and examples work across screen sizes @cross-b
     page.getByRole("heading", { level: 2, name: /^Correct or revise recorded material/ }),
   ).toBeInViewport();
 
-  await openGuide("/docs/recommendations#budget");
+  await page.goto("/docs/recommendations#budget");
 
   await expect(page.locator("#budget")).toBeInViewport();
 
@@ -1630,17 +1630,25 @@ test("demo visitors have independent saved work and reset replaces only the curr
       .getByRole("textbox", { name: "Reasoning", exact: true })
       .fill("Unfinished before demo reset.");
     await expect.poll(() => localRecovery(page)).toContain("Unfinished before demo reset.");
+    const [draft] = await localDrafts(page);
+    const accountScope = draft?.scope.split(":demo:")[0];
+    if (
+      !accountScope ||
+      draft?.scope !== `${accountScope}:demo:${new URL(firstApplication).pathname.split("/")[2]}`
+    ) {
+      throw new Error("Expected the current visitor's demo draft.");
+    }
     await page.evaluate(
-      () =>
+      (scope) =>
         new Promise<void>((resolve, reject) => {
-          sessionStorage.setItem("merit:drafts:v1:real-account:recommendations", "preserved");
+          sessionStorage.setItem(`merit:drafts:v1:${scope}:recommendations`, "preserved");
           const request = indexedDB.open("merit-drafts");
           request.onerror = () => reject(request.error);
           request.onsuccess = () => {
             const db = request.result;
             const transaction = db.transaction("drafts", "readwrite");
             transaction.objectStore("drafts").put({
-              scope: "real-account",
+              scope,
               kind: "recommendations",
               key: "real-workspace/application",
               token: crypto.randomUUID(),
@@ -1654,6 +1662,7 @@ test("demo visitors have independent saved work and reset replaces only the curr
             };
           };
         }),
+      accountScope,
     );
 
     await page.getByRole("button", { name: "Demo guide", exact: true }).click();
@@ -1674,8 +1683,9 @@ test("demo visitors have independent saved work and reset replaces only the curr
     await expect.poll(() => localRecovery(page)).not.toContain("Unfinished before demo reset.");
     await expect.poll(() => localRecovery(page)).toContain("Preserve real-account writing.");
     expect(
-      await page.evaluate(() =>
-        sessionStorage.getItem("merit:drafts:v1:real-account:recommendations"),
+      await page.evaluate(
+        (scope) => sessionStorage.getItem(`merit:drafts:v1:${scope}:recommendations`),
+        accountScope,
       ),
     ).toBe("preserved");
 

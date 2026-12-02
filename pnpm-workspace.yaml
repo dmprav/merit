@@ -20,7 +20,13 @@ allowBuilds:
   esbuild: true
   protobufjs: false
 
+# Storybook reads props through the TS6 compiler API. Its tsc binary comes from TS7.
+catalogs:
+  storybook-docgen:
+    typescript: npm:@typescript/typescript6@^6.0.2
+
 catalog:
+  "@typescript/native": npm:typescript@~7.0.2
   srvx: 1.0.8
   tsx: 4.23.15
   aws4fetch: 1.0.20

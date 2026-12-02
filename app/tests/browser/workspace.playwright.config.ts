@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "@playwright/test";
 
-import { browserConfig } from "@merit/test-support/browser/config";
+import { browserConfig, browserReporter } from "@merit/test-support/browser/config";
 
 import { localFileStorage } from "../local-file-storage.ts";
 import { workspaceOrigin, workspacePort } from "./ports.ts";
@@ -12,6 +12,7 @@ import { workspaceOrigin, workspacePort } from "./ports.ts";
 const host = fileURLToPath(new URL("../..", import.meta.url));
 
 export default defineConfig(browserConfig, {
+  reporter: browserReporter({ interleaveShards: true }),
   testMatch: "**/*.spec.ts",
   testIgnore: "**/*.demo.spec.ts",
   outputDir: join(tmpdir(), `merit-workspace-browser-results-${workspacePort}`),

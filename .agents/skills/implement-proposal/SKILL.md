@@ -166,7 +166,7 @@ the PR description and verification record that the review was not independent.
 4. Open the pull request via REST (non-draft, because GitHub's
    `markPullRequestReadyForReview` is GraphQL-only and blocked in Claude Code
    cloud sessions; until the next step pushes the verification record, `verify.yml`
-   fails at its `verification-record` job and starts no other checks):
+   fails at its `changes` preflight job and starts no other checks):
    `vpx tooling/agents/queue.ts open-pr --title "<type>(<scope>): <summary>" --head "$(git branch --show-current)" --body-file /tmp/pr-body.md --dispatched-at "<dispatchedAt>"`
    It labels the pull request `agent:pr` and, from its diff against
    `origin/main`, `agent:skim` or `agent:read`, and refuses a diff that edits an

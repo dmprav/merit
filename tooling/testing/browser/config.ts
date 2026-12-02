@@ -1,9 +1,9 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   defineConfig,
-  type PlaywrightTestConfig,
   type PlaywrightTestProject,
   type ReporterDescription,
 } from "@playwright/test";
@@ -36,12 +36,18 @@ export const browserProjects: PlaywrightTestProject[] = [
   },
 ];
 
-export const browserReporter = (): PlaywrightTestConfig["reporter"] => {
+export const browserReporter = (
+  options: { interleaveShards?: boolean } = {},
+): ReporterDescription[] => {
+  const reporters: ReporterDescription[] = [["list"]];
+  if (options.interleaveShards) {
+    reporters.push([fileURLToPath(new URL("./interleave-shards.ts", import.meta.url))]);
+  }
   if (!process.env.CI) {
-    return "list";
+    return reporters;
   }
 
-  const reporters: ReporterDescription[] = [["list"], ["github"]];
+  reporters.push(["github"]);
   const reportDirectory = process.env.MERIT_CI_REPORT_DIR;
   if (reportDirectory) {
     reporters.push(
