@@ -15,7 +15,7 @@ that affect Merit.
 
 Use [GitHub's private vulnerability reporting form](https://github.com/dmprav/merit/security/advisories/new)
 to report a security issue to the maintainer. The
-[repository setup guide](docs/guides/development.md#security-reports-and-alerts)
+[repository setup guide](docs/guides/repository-maintenance.md#security-reports-and-alerts)
 describes reporting and alert settings.
 
 Do not post vulnerability details in public issues or pull requests. Include
