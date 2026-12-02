@@ -1,11 +1,11 @@
 # Build a workspace-scoped Merit AI assistant
 
-Accepted 23 November 2026. This brief describes the first backend milestone.
-The [current demo](../workflows/public-demo-and-access.md#try-merit-ai-beside-a-page)
-uses recorded examples. For a live client, the [backend guide](../guides/merit-ai.md)
-covers configuration and consent. The decisions on [Temporal](0016-temporal-background-work.md),
-[AI reviews](0018-ai-review.md), and [provider admission](0019-provider-admission.md)
-describe how the worker runs assistant turns and reviews under a shared workspace limit.
+Accepted 23 November 2026.
+
+Run each private assistant conversation inside one workspace under its owner’s
+current authority. Let the model investigate and propose actions through the same
+capability tools as other clients. The assistant owns evidence and approvals so
+the person can inspect what informed an answer and what a proposed action will do.
 
 ## Investigate grant work
 
@@ -34,19 +34,15 @@ edit. Bind approval to the previewed action. Recheck authority and relevant
 revisions at execution. When a change makes the preview stale, obtain approval
 for an updated preview.
 
-A single confirmation can cover several writes when every action can be previewed
-up front. The confirmation names the action ids it covers, and any waiting action
-it leaves out is declined. Actions of different tools are separate groups. A
-delete, committee decision, withdrawal, reinstatement, revision publish or
-discard, submitted assessment, or AI review is always its own group; other writes
-of one tool share a group of at most eight. If a later action depends on
-information an earlier one will produce, preview it separately once its details
-are known. Report outcomes individually.
+A single confirmation can cover independent actions of one tool when the person
+can review each target and effect up front. Consequential actions such as a
+committee decision need their own preview. If an action depends on an earlier
+result, wait for that result before presenting it. Apply the same approval
+boundary before sending an unnamed record to the provider unless it is identified by a singular link
+from a record the conversation has already read. The
+[client contract](../guides/merit-ai.md#use-the-endpoint) defines grouping,
+selection, and which reads require approval.
 
-Reading a record the person did not name, and that is not a singular link on a
-record already read in the conversation, is previewed the same way before its
-contents are sent to the provider. Lists and search are not. A turn reads at most
-32 such records.
 On partial failure, continue independent actions and stop dependent ones. Retrying
 failed work must preserve already completed changes and deliveries.
 
@@ -68,14 +64,10 @@ Retain conversations until their owner deletes them or the workspace is deleted.
 Deleting a chat cancels pending approvals. Completed business actions follow
 their ordinary grant and audit retention rules.
 
-## Verify the milestone
+## Related decisions
 
-A manager asks which applications need attention before committee. Merit
-investigates, follows the evidence, and cites the submissions and assessments
-behind its findings. The manager then asks Merit to invite three reviewers.
-Merit previews all three recipients and the email effect. After confirming,
-the manager closes the tab. On return, they can see each outcome and retry a
-failed delivery without resending successful invitations.
-
-Cover permissions, approvals, cancellation, and safe retries with ordinary
-contract and integration tests. Defer the model-quality evaluation harness.
+[Temporal](0016-temporal-background-work.md) keeps work recoverable across
+requests. [AI reviews](0018-ai-review.md) bind a separate provider action to the
+material the manager approved. [Provider admission](0019-provider-admission.md)
+bounds the work a conversation and review can share. The
+[client guide](../guides/merit-ai.md) covers configuration and observable outcomes.

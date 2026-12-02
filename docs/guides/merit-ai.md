@@ -14,24 +14,10 @@ workspace.
 ## Enable the model
 
 Apply the [database migrations and runtime grants](deployment.md#prepare-the-database).
-Set `OPENAI_API_KEY` on the server and set `MERIT_AI_MODEL` to a model available
-to that account that supports function calling through Chat Completions. Restart
-the app server and the worker. Keep the [worker process](../../app/src/worker/main.ts) running
-beside the server to process queued work: each conversation with work to do runs as a Temporal
-workflow, `assistant-conversation:<id>`. Each worker process has four slots shared by
-conversation turns and AI review execution. A
-`start`, `approve`, `decline`, `retry`, or `watch` of a running conversation wakes that workflow. A
-wake lost between commit and Temporal is recovered on the next reconciliation sweep, which runs
-hourly by default and wakes running conversations and authorized chats with outstanding receipts. The worker reads `OPENAI_API_KEY` and
-`MERIT_AI_MODEL` like the server; with no model configured nothing runs. A worker that stops
-mid-turn leaves the turn running in PostgreSQL, and another worker resumes it once the stopped
-step's lease expires. Closing a request or browser tab never stops a turn; `stop` does.
-During a model request the worker checks its exact attempt, the owner's permissions and
-workspace consent every three seconds. Stop, deletion, consent withdrawal or permission loss
-invalidates that claim and aborts the request even when nobody reopens the chat.
-Stop, deletion and consent withdrawal also wake an existing workflow to read the committed state.
-A delayed wake leaves a later turn's authorized request running.
-A check that fails or takes longer than one interval also aborts the request.
+Configure both the web server and worker with `OPENAI_API_KEY` and a
+`MERIT_AI_MODEL` that supports function calling through Chat Completions.
+Restart both processes. For local startup and the Temporal UI, follow
+[Run background work locally](development.md#run-background-work-locally).
 
 The consent columns and reconciliation functions belong to the current prototype schema baseline.
 For a database initialized with an earlier baseline, preserve any data you need and follow
@@ -42,28 +28,6 @@ Within a compatible database version, finish rolling out workers that check the
 active attempt before deploying web servers that send wake signals for Stop. The updated workers
 also accept the previous web server's `cancelTurn` notification.
 
-An approved reviewer invitation uses the same `reviewer-message:<id>` workflow as the manager's
-own invitation. The conversation action stays `delivering`, and each step only asks where the
-message stands without waiting for it, so a slow email never holds one of the four AI activity slots.
-It records `succeeded` or `failed` once the message settles, up to about fifteen minutes after
-the first send fails. A message already recorded as failed is never sent again behind the
-assistant's own `retry` action, which resets that message to pending in its own transaction before
-its workflow delivers it again. `stop` ends all other work at once, but the email is already
-committed and still sends, so a stopped conversation keeps asking where the message stands, with
-no model call and no new action, and records `succeeded` or `failed` when it settles; a failed
-message can then be retried from the chat. Retrying it from a stopped chat resends only that
-email, keeps the chat stopped, and makes no model call; the outcome is recorded like any delivery
-Stop left unconfirmed. A new turn after `stop` does not strand it: the
-conversation keeps recording how that email settles, without resuming the stopped action or
-changing the new turn, even after the new turn completes. A step that cannot read the message ten
-times in a row records the delivery as failed, and the action can be retried; one successful read
-resets that count. Withdrawing consent stops every running conversation in the
-workspace the way Stop does, in the administrator's own change, and reports their
-ids so only an authorized administrator can cancel the work in flight. A later
-opt-in does not resume those turns. An email already handed to delivery is settled after consent returns. A stopped
-conversation can read the outcome of an accepted review as soon as its owner reopens it. A retry of an invitation that has since
-expired or been revoked revives nothing; the action reports it as unavailable.
-
 In each workspace, read `settings` to show the configured provider and model to
 an organization administrator or owner. Send `set_consent` with `enabled: true`
 after opt-in. Set it to false to turn off provider access for that workspace.
@@ -73,6 +37,25 @@ waiting for approval stays waiting. Saved conversations and reviews stay readabl
 The product has no consent settings
 screen yet, so `set_consent` is how an owner or administrator changes it.
 The public demo panel continues to use recorded conversations.
+
+## When a turn stops advancing
+
+- If `create` returns HTTP 503 with `{"status":"provider_unconfigured"}`, check
+  the key and model on the web server and worker. If the provider is configured,
+  use `settings` to check the workspace’s consent.
+- Reopen the conversation to read the saved status. A turn awaiting approval
+  needs the owner’s decision. If it is running, check that the worker is up and
+  watching the same Temporal namespace as the web server. Look for
+  `assistant-conversation:<id>`. Reconciliation recovers a missed start, and a
+  replacement worker can resume a step after its lease expires.
+- Closing a tab detaches its reader. Stop ends further assistant work, while an
+  invitation already handed to delivery can still send. A stopped conversation
+  can report the outcome or retry an eligible failed delivery without starting a
+  new model turn. Resending an expired or revoked invitation remains unavailable.
+  The [email guide](emails.md#ownership-and-delivery) explains delivery states.
+- Withdrawing workspace consent stops running turns and cancels outstanding
+  reviews. Restoring consent allows a committed delivery to settle and leaves
+  stopped turns stopped.
 
 ## Provider accounting
 
@@ -163,9 +146,9 @@ the saved review. Closing a watch detaches its reader and leaves the run observa
 A provider failure or an unconfirmed provider outcome requires a new decision to
 send material. Retrying that work requires a fresh preview and run ID.
 
-Assistant model steps and AI reviews share one workspace budget: 2 calls in flight,
-60 admitted in the last hour, and 300 in the last 24 hours. A person may have one
-running assistant conversation across every workspace.
+Assistant model steps and AI reviews draw from the same
+[workspace admission limits](../decisions/0019-provider-admission.md#why-one-shared-workspace-budget).
+A person may have one running assistant conversation across all workspaces.
 
 ## Use the endpoint
 
@@ -201,7 +184,8 @@ Each entry contains `id`, `status`, `revision`, `updatedAt`, and `title`. The
 title is the first 80 characters of the first user message, or `null` in a new
 conversation. The default page size is 25 and `limit` accepts 1 through 100.
 Pass the returned `next` object as `after` for the next page, preserving its
-timestamp precision. A final page has `next: null`.
+timestamp precision. For an owner with no visible conversations, the complete response is
+`{"entries":[],"next":null}`. A final page has `next: null`.
 
 Use the server-issued group ID for `previewId` and send the action ids the person
 accepted as `actionIds`. A group holds actions of one tool. A delete, committee
@@ -226,3 +210,15 @@ a fresh snapshot cannot be returned. Ten minutes after the stream starts it send
 Closing the stream detaches the reader. Reopen the conversation to see progress or
 results later. A `stop` request ends further assistant work. Already committed grant
 changes retain their ordinary history.
+
+## Verify the endpoint locally
+
+Run the request and configuration tests from the repository root:
+
+```sh
+vp run @merit/app#test src/server/assistant/http.test.ts src/server/assistant/host.test.ts
+```
+
+These tests check how the route binds the authenticated user and workspace,
+rejects invalid requests, and reports missing provider configuration. They use
+test doubles and can run without provider credentials.
