@@ -3,8 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useAnalytics } from "@merit/analytics";
-import { clearDrafts } from "@merit/drafts";
 import { productLinks } from "@merit/product/links";
+import { reportError } from "@merit/telemetry/errors";
+
+const clearAccountDrafts = async () => (await import("@merit/drafts")).clearDrafts();
 
 const AccountSession = ({ children }: { children: ReactNode }) => {
   const { userId, isLoaded } = useAuth();
@@ -25,10 +27,18 @@ const AccountSession = ({ children }: { children: ReactNode }) => {
 
     analytics.reset();
     // Reload also discards route data and unfinished drafts, including the admin interface.
-    void Promise.all([clearDrafts(), client.cancelQueries()]).then(() => {
-      client.clear();
-      globalThis.location.reload();
-    });
+    void Promise.allSettled([clearAccountDrafts(), client.cancelQueries()]).then(
+      ([drafts, queries]) => {
+        if (drafts.status === "rejected" || !drafts.value || queries.status === "rejected") {
+          reportError(new Error("Account cleanup failed"), {
+            surface: "web",
+            operation: "account.switchCleanup",
+          });
+        }
+        client.clear();
+        globalThis.location.reload();
+      },
+    );
   }, [analytics, changed, client, isLoaded, userId, initialAccount]);
 
   return changed ? null : children;

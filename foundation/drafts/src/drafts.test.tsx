@@ -899,3 +899,47 @@ it("keeps a field edited after a discard when the retried discard commits and th
   await waitFor(() => expect(editor.result.current.status).toBe("saved"));
   expect(await storedMember()).toMatchObject({ value: { administration: "admin" } });
 });
+
+it("commits sibling field edits when an unseen recovery row has an incompatible format", async () => {
+  await storage.restoreDrafts("account", "team", fieldSyncFormat);
+  const local = { value: { role: "member", administration: "none" }, baseline: 1 };
+  await database.drafts.put({
+    scope: "account",
+    kind: "team",
+    key: "bad",
+    version: 2,
+    value: local,
+    token: "former",
+  });
+  const result = await storage.writeDrafts(
+    "account",
+    "team",
+    (await database.scopes.get("account"))?.epoch,
+    fieldSyncFormat,
+    [
+      { key: "bad", token: "former", previous: local, value: local },
+      { key: "good", previous: undefined, value: local },
+    ],
+  );
+  expect(result).toMatchObject({ status: "saved", incompatible: new Set(["bad"]) });
+  expect(await database.drafts.get(["account", "team", "bad"])).toMatchObject({
+    version: 2,
+    token: "former",
+  });
+  expect(await database.drafts.get(["account", "team", "good"])).toMatchObject({ value: local });
+});
+
+it("reports a stopped peer subscription while keeping edits available", async () => {
+  const read = vi
+    .spyOn(storage, "readCurrentDrafts")
+    .mockRejectedValue(new Error("Cannot observe storage"));
+  const view = renderHook(() => useDrafts("account", "team", fieldSyncFormat));
+  await waitFor(() => expect(view.result.current.status).toBe("unavailable"));
+  expect(view.result.current.ready).toBe(true);
+  read.mockRestore();
+  const local = { value: { role: "member", administration: "none" }, baseline: 1 };
+  act(() => view.result.current.update(() => ({ good: local })));
+  await waitFor(async () =>
+    expect(await readDraftStorage("account", "team")).toEqual({ good: local }),
+  );
+});

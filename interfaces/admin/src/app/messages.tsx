@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode } from "react";
 
 import { createMessages, MessagesProvider, type LocaleSettings } from "@merit/i18n";
 
@@ -14,6 +14,9 @@ declare module "@merit/i18n/core" {
     administration: typeof en;
   }
 }
+
+// The route loader serializes this timestamp for the initial HTML and hydration.
+export const AdminReadTime = createContext<number | undefined>(undefined);
 
 export const AdminMessages = ({ children }: { children: ReactNode }) => (
   <MessagesProvider messages={adminMessages}>{children}</MessagesProvider>

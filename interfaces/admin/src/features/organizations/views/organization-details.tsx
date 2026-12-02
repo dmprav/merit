@@ -21,7 +21,7 @@ import type { OrganizationData } from "../contracts";
 import { useOrganization, type OrganizationController } from "../controllers/organization";
 import { NameEditor, OwnerEditor } from "./organization-editors";
 import styles from "./organization.module.css";
-import { InvitationBadge, InvitationSummary, invitationNeedsAttention } from "./owner-invitation";
+import { InvitationBadge, InvitationSummary, useInvitationState } from "./owner-invitation";
 
 export const OrganizationDetailsView = ({ data }: { data: OrganizationData }) => {
   const { t } = useTranslation("administration");
@@ -323,6 +323,11 @@ const InvitationActions = ({
   actionRef: Ref<HTMLButtonElement>;
 }) => {
   const { t } = useTranslation("administration");
+  const state = useInvitationState(work.record);
+  const needsAttention =
+    state === "needsAdmin" ||
+    state === "expired" ||
+    (state === "pending" && work.record?.delivery !== "sent");
   const actionError = work.error ? t(`errors.${work.error.status}`) : null;
 
   return (
@@ -337,7 +342,7 @@ const InvitationActions = ({
           <>
             <Button
               ref={actionRef}
-              variant={invitationNeedsAttention(work.record, false) ? "primary" : "secondary"}
+              variant={needsAttention ? "primary" : "secondary"}
               isDisabled={disabled || !work.ready}
               isPending={work.sending}
               onPress={work.resend}

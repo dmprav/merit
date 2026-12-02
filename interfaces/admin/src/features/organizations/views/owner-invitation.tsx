@@ -1,3 +1,4 @@
+import { useContext, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
 import { administratorInvitationState, type OrganizationSummary } from "@merit/organizations/api";
@@ -7,20 +8,28 @@ import { Notice } from "@merit/ui/notice";
 import { Text } from "@merit/ui/text";
 import { Timestamp } from "@merit/ui/timestamp";
 
+import { AdminReadTime } from "../../../app/messages";
 import type { Organization } from "../contracts";
 import styles from "./organization.module.css";
 
 type Invitation = Organization["invitation"];
 
-export const invitationNeedsAttention = (
+const watchFocus = (refresh: () => void) => {
+  window.addEventListener("focus", refresh);
+  return () => window.removeEventListener("focus", refresh);
+};
+
+// Use the request clock on the server and during hydration. Subsequent reads, renders
+// and returning to this tab check expiry against the current clock.
+export const useInvitationState = (
   invitation: OrganizationSummary["invitation"] | Invitation,
-  hasOwner: boolean,
+  hasOwner = false,
 ) => {
-  const state = administratorInvitationState(invitation, new Date(), hasOwner);
-  return (
-    state === "needsAdmin" ||
-    state === "expired" ||
-    (state === "pending" && invitation?.delivery !== "sent")
+  const readAt = useContext(AdminReadTime);
+  return useSyncExternalStore(
+    watchFocus,
+    () => administratorInvitationState(invitation, new Date(), hasOwner),
+    () => administratorInvitationState(invitation, new Date(readAt ?? Date.now()), hasOwner),
   );
 };
 
@@ -43,7 +52,7 @@ export const InvitationBadge = ({
   appearance?: "plain";
 }) => {
   const { t } = useTranslation("administration");
-  const state = administratorInvitationState(invitation, new Date(), hasOwner);
+  const state = useInvitationState(invitation, hasOwner);
   const delivery = appearance === "plain" && state === "pending" ? invitation?.delivery : undefined;
   const presentation =
     invitationPresentation[
@@ -100,7 +109,7 @@ export const InvitationSummary = ({
   showStatus?: boolean;
 }) => {
   const { t } = useTranslation("administration");
-  const state = administratorInvitationState(invitation, new Date(), hasOwner);
+  const state = useInvitationState(invitation, hasOwner);
 
   return (
     <div className={styles.stack}>

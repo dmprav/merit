@@ -19,7 +19,7 @@ import {
   listOrganizations,
   readOrganization,
 } from "../features/organizations/data/server/organizations.functions";
-import { adminContextOptions } from "./data/queries";
+import { readAdminContext } from "./data/admin-context.functions";
 import { Route } from "./layout";
 
 vi.mock("./data/admin-context.functions", () => ({ readAdminContext: vi.fn() }));
@@ -62,7 +62,7 @@ const renderPage = async (
   workspaces: Workspace[] = [],
 ) => {
   const client = createQueryClient();
-  client.setQueryData(adminContextOptions().queryKey, () =>
+  vi.mocked(readAdminContext).mockResolvedValue(
     contextStatus === "ok"
       ? { status: "ok" as const, canAdminister, draftScope: "operator-test", workspaces }
       : { status: contextStatus },
@@ -105,6 +105,7 @@ const renderPage = async (
     createRoute({ getParentRoute: () => Route, path, component: () => <h1>Page content</h1> }),
   );
   const router = createRouter({
+    context: { queryClient: client },
     routeTree: root.addChildren([Route.addChildren(children)]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -300,4 +301,10 @@ it("offers operators several workspaces only as switcher options", async () => {
     ["Alder Foundation", "/app/alder/rounds"],
     ["Birch Trust", "/app/birch/settings/members"],
   ]);
+});
+
+it("loads admin context before rendering and offers a retry when it is unavailable", async () => {
+  await renderPage("/admin/organizations", "unavailable");
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(screen.queryByText("Page content")).not.toBeInTheDocument();
 });

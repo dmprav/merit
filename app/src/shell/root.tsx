@@ -8,7 +8,7 @@ import {
   useRouterState,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { createMessages, MessagesProvider, type LocaleSettings } from "@merit/i18n";
@@ -18,7 +18,6 @@ import { Link } from "@merit/ui/link";
 import { StateMessage } from "@merit/ui/state-message";
 import { Toasts } from "@merit/ui/toast";
 
-import { AccountProvider } from "./account-provider";
 import { ShellAnalyticsProvider } from "./analytics";
 import { appMessages } from "./messages";
 import localStyles from "./root.module.css";
@@ -31,6 +30,10 @@ const zodJitless = "globalThis.__zod_globalConfig={jitless:true}";
 const DevelopmentTools = import.meta.env.DEV
   ? lazy(() => import("../development/development-tools"))
   : null;
+
+const AccountProvider = lazy(() =>
+  import("./account-provider").then(({ AccountProvider }) => ({ default: AccountProvider })),
+);
 
 const NotFound = () => {
   const { t } = useTranslation("app");
@@ -81,6 +84,14 @@ const Root = ({ children }: { children: ReactNode }) => {
       ),
   });
 
+  // Once private data has been loaded, keep watching account changes across public navigation.
+  const [visitedPrivate, setVisitedPrivate] = useState(productTheme);
+  useEffect(() => {
+    if (productTheme) {
+      setVisitedPrivate(true);
+    }
+  }, [productTheme]);
+
   return (
     <html lang={locale.language} dir="ltr" data-product-theme={productTheme ? "" : undefined}>
       <head>
@@ -89,7 +100,13 @@ const Root = ({ children }: { children: ReactNode }) => {
       <body>
         <MessagesProvider messages={appMessages} locale={locale}>
           <ShellAnalyticsProvider>
-            <AccountProvider>{children}</AccountProvider>
+            {productTheme || visitedPrivate ? (
+              <Suspense>
+                <AccountProvider>{children}</AccountProvider>
+              </Suspense>
+            ) : (
+              children
+            )}
           </ShellAnalyticsProvider>
           <Toasts />
           {DevelopmentTools && (

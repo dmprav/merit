@@ -123,8 +123,14 @@ export default defineConfig({
         // The virtual tree scans only the explicitly mounted app route directories.
         routesDirectory: "../..",
         virtualRouteConfig: routes,
-        // Loading and recovery must remain available when the next request cannot reach the server.
-        codeSplittingOptions: { defaultBehavior: [["component"]] },
+        // Download a private screen with its loader and recovery states, including for offline revisits.
+        codeSplittingOptions: {
+          defaultBehavior: [["component"]],
+          splitBehavior: ({ routeId }) =>
+            routeId.startsWith("/_product") || routeId.startsWith("/_administration")
+              ? [["component", "pendingComponent", "errorComponent", "loader"]]
+              : undefined,
+        },
       },
       importProtection: {
         behavior: "error",

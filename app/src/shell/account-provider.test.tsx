@@ -5,9 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { AnalyticsProvider } from "@merit/analytics";
+import * as draftStorage from "@merit/drafts";
 import { useDrafts } from "@merit/drafts";
 import { readDraftStorage } from "@merit/drafts/testing";
 import { createQueryClient, privateKey } from "@merit/query";
+import { setErrorReporter } from "@merit/telemetry/errors";
 
 import { AccountProvider } from "./account-provider";
 
@@ -29,6 +31,8 @@ beforeEach(() => {
   vi.stubGlobal("location", { reload });
 });
 afterEach(() => {
+  setErrorReporter(null);
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -97,3 +101,39 @@ it("waits for initial authentication without reloading in a loop", async () => {
 
   await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
 });
+
+it.each(["rejected", "unavailable"] as const)(
+  "finishes an account switch when draft cleanup is %s",
+  async (failure) => {
+    const report = vi.fn();
+    setErrorReporter(report);
+    const cleanup = vi.spyOn(draftStorage, "clearDrafts");
+    if (failure === "rejected") {
+      cleanup.mockRejectedValueOnce(new Error("storage unavailable"));
+    } else {
+      cleanup.mockResolvedValueOnce(false);
+    }
+    const client = createQueryClient();
+    client.setQueryData([...privateKey, "organizations"], "private");
+
+    const view = () => (
+      <QueryClientProvider client={client}>
+        <AccountProvider>
+          <p>Private workspace</p>
+        </AccountProvider>
+      </QueryClientProvider>
+    );
+
+    const rendered = render(view());
+    auth.userId = "account-b";
+    rendered.rerender(view());
+    expect(screen.queryByText("Private workspace")).not.toBeInTheDocument();
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(client.getQueryCache().getAll()).toEqual([]);
+    expect(report).toHaveBeenCalledWith({
+      surface: "web",
+      operation: "account.switchCleanup",
+      errorType: "Error",
+    });
+  },
+);

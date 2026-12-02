@@ -18,6 +18,7 @@ export class DraftStore<T> {
   private readonly initial: DraftSnapshot<T>;
   private snapshot: DraftSnapshot<T>;
   private lifecycle: Lifecycle;
+  private observationFailed = false;
   private recovery: RecoveryState = {
     tokens: new Map(),
     failures: new Map(),
@@ -77,7 +78,9 @@ export class DraftStore<T> {
     if ([...recovery.failures.values()].includes("conflict")) {
       return "conflict";
     }
-    return !recovery.epoch || recovery.failures.size ? "unavailable" : "saved";
+    return this.observationFailed || !recovery.epoch || recovery.failures.size
+      ? "unavailable"
+      : "saved";
   }
 
   private hasWriting(key: string, drafts = this.snapshot.drafts) {
@@ -154,6 +157,13 @@ export class DraftStore<T> {
       this.publish(drafts);
     }
   }
+
+  noteObservationFailure = () => {
+    this.observationFailed = true;
+    if (!this.isCleared()) {
+      this.publish();
+    }
+  };
 
   observe = (latest: DraftRecovery<T> | undefined) => {
     if (this.lifecycle !== "ready" || !this.recovery.epoch) {
@@ -287,6 +297,10 @@ export class DraftStore<T> {
     }
     for (const [key, token] of result.tokens) {
       tokens.set(key, token);
+    }
+    for (const key of result.incompatible ?? []) {
+      incompatible.add(key);
+      failures.set(key, "unavailable");
     }
     for (const key of result.conflicts) {
       failures.set(key, "conflict");

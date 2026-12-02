@@ -70,7 +70,13 @@ export const AdminDraftProvider = ({
   );
 
   const updateOrganization = (id: string, draft: OrganizationDraft) => {
-    updateEdits((current) => ({ ...current, [id]: { ...current[id], ...draft } }));
+    updateEdits((current) => {
+      const updated = { ...current[id], ...draft };
+      return {
+        ...current,
+        [id]: updated.name === undefined && updated.email === undefined ? undefined : updated,
+      };
+    });
   };
 
   const recovery =
