@@ -10,6 +10,7 @@ import {
   aiReviewInput,
   aiReviewLimits,
   aiReviewPrior,
+  aiReviewOutputJsonSchema,
   aiReviewOutputSchema,
   verifyAiReviewOutput,
   type AiReviewRecord,
@@ -78,7 +79,8 @@ it("sends only the material version and the criteria, never anything else about 
     application: {
       title: "Workshop Saturdays",
       applicant: "Saturday Repair Collective",
-      requested: "22000.00 EUR",
+      requested: { minorUnits: "2200000", currency: "EUR" },
+      requestedText: "22000.00 EUR",
       projectPeriod: "April–September 2027",
       submittedOn: null,
       answers: [
@@ -227,6 +229,22 @@ it("accepts the question as context alongside the applicant's response", () => {
   expect(verifyAiReviewOutput(input, reply)).toMatchObject({ ok: true });
 });
 
+it("describes cents in the provider contract and rejects formatted money in a reply", () => {
+  expect(aiReviewOutputJsonSchema).toHaveProperty(
+    "properties.amount.properties.minorUnits.description",
+    expect.stringContaining("cents"),
+  );
+  for (const minorUnits of ["22000.00", "22000.00 EUR", "€22000", "02200000"]) {
+    expect(
+      verifyAiReviewOutput(input, {
+        ...output,
+        position: "Fund",
+        amount: { minorUnits, currency: "EUR" },
+      }),
+    ).toEqual({ ok: false, error: "invalid_output" });
+  }
+});
+
 it("rejects a proposed amount above the amount the application requested", () => {
   expect(
     verifyAiReviewOutput(input, {
@@ -293,7 +311,12 @@ it("uses one whole-application entry when the round has no criteria", () => {
 
 it("reviews an application with no submitted answers", () => {
   const empty = aiReviewInput({ ...material, submission: undefined, requested: null }, criteria);
-  expect(empty.application).toMatchObject({ applicant: "", requested: null, answers: [] });
+  expect(empty.application).toMatchObject({
+    applicant: "",
+    requested: null,
+    requestedText: null,
+    answers: [],
+  });
   const reply = {
     ...output,
     criteria: criteria.map(({ id }) => ({ ...section(id), claims: [], gaps: ["No answers."] })),

@@ -80,7 +80,8 @@ it("saves a verified run with its basis, provenance, audit event and analytics o
     application: {
       title: "Workshop Saturdays",
       applicant: "Repair Collective",
-      requested: "18000.00 EUR",
+      requested: { minorUnits: "1800000", currency: "EUR" },
+      requestedText: "18000.00 EUR",
       projectPeriod: null,
       submittedOn: null,
       answers: [{ questionId, question: "Plan", response: "Repair workshops with a free venue." }],
