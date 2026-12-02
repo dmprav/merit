@@ -744,22 +744,10 @@ it("appends evidence without rewriting earlier observations or growing the paren
   expect((await firstRows()).rows).toEqual([]);
 });
 
-it("retrieves only a citation's observations in order and withholds them after an access failure", async ({
-  store,
-  database,
-  runtimeUrl,
-}) => {
-  await store.setConsent(admin, "birch", true);
+const testCitation = { kind: "case", recordId: "A", version: "2", label: "Case" };
+
+const citedHistory = () => {
   const state = initialState();
-  const citation = { kind: "case", recordId: "A", version: "2", label: "Case" };
-
-  const lookup = (occurrence: number) => ({
-    observation: "E1",
-    occurrence,
-    section: "result",
-    cursor: 0,
-  });
-
   for (const [position, name] of [
     "inspect",
     "unrelated",
@@ -773,10 +761,16 @@ it("retrieves only a citation's observations in order and withholds them after a
       {
         result: { status: "ok", text: name },
         dependencies: [],
-        citations: name === "unrelated" ? [] : [citation, citation],
+        citations: name === "unrelated" ? [] : [testCitation, testCitation],
       },
     );
   }
+  return state;
+};
+
+it("retrieves only the requested citation's observations in order", async ({ store, database }) => {
+  await store.setConsent(admin, "birch", true);
+  const state = citedHistory();
   const chat = await store.create(admin, "birch", { state, status: "idle" });
   // A full checkpoint read would fail schema validation on this unrelated tool body.
   await database.client.query(
@@ -795,19 +789,35 @@ it("retrieves only a citation's observations in order and withholds them after a
     status: "ready",
     evidence: null,
   });
+});
+
+it("resolves worker occurrences across committed and pending receipts", async ({
+  store,
+  runtimeUrl,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const state = citedHistory();
+  const chat = await store.create(admin, "birch", { state, status: "idle" });
+
+  const lookup = (occurrence: number) => ({
+    observation: "E1",
+    occurrence,
+    section: "result",
+    cursor: 0,
+  });
 
   const appended = initialState();
   recordReceipt(
     appended,
     "read_observation",
     {},
-    { result: { status: "ok" }, dependencies: [], citations: [citation] },
+    { result: { status: "ok" }, dependencies: [], citations: [testCitation] },
   );
   recordReceipt(
     appended,
     "new_inspection",
     {},
-    { result: { status: "ok" }, dependencies: [], citations: [citation] },
+    { result: { status: "ok" }, dependencies: [], citations: [testCitation] },
   );
   await withDatabase(runtimeUrl, (db) =>
     readWorkspace(db, admin.userId, "birch", async (tx) => {
@@ -826,6 +836,14 @@ it("retrieves only a citation's observations in order and withholds them after a
       }
     }),
   );
+});
+
+it("permanently withholds evidence after an assignment dependency fails", async ({
+  store,
+  database,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const chat = await store.create(admin, "birch", { state: citedHistory(), status: "idle" });
   // Model a dependency which current authority denies even before an invalidation trigger has run.
   await database.client.query(
     "INSERT INTO assistant_dependencies (conversation_id,position,kind,assignment_id,evidence) VALUES ($1,0,'assignment',$2,false)",
@@ -1035,10 +1053,10 @@ it("keeps historical action bodies out of worker reads and intact through a neig
   }
 });
 
-it("rejects a malformed observation when it belongs to the requested citation", async ({
-  store,
-  database,
-}) => {
+it.for([
+  { label: "missing fields", body: {} },
+  { label: "invalid field types", body: { input: [], result: null } },
+])("rejects a cited observation with $label", async ({ body }, { store, database }) => {
   await store.setConsent(admin, "birch", true);
   const state = initialState();
   recordReceipt(
@@ -1054,7 +1072,7 @@ it("rejects a malformed observation when it belongs to the requested citation", 
   const chat = await store.create(admin, "birch", { state, status: "idle" });
   await database.client.query(
     "UPDATE assistant_messages SET observation = $1 WHERE conversation_id = $2 AND position = 0",
-    [JSON.stringify({ input: [], result: null }), chat.id],
+    [JSON.stringify(body), chat.id],
   );
   await expect(store.evidence(admin, "birch", chat.id, "E1")).rejects.toMatchObject({
     name: "ZodError",

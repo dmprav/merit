@@ -44,8 +44,7 @@ export const readSavedEvidence = async (
       evidence: sql<unknown>`CASE WHEN ${gate.permitted} AND NOT ${gate.settle} THEN (
       SELECT jsonb_build_object('citation', source, 'observations', COALESCE((
         SELECT jsonb_agg(jsonb_build_object('name', message->>'name',
-          'input', COALESCE(observation->'input', message->'input'),
-          'result', COALESCE(observation->'result', message->'result')) ORDER BY position)
+          'input', observation->'input', 'result', observation->'result') ORDER BY position)
         FROM ${assistantMessageCitations} c JOIN ${assistantMessages} m USING (conversation_id, position)
         WHERE c.conversation_id = ${gate.id} AND c.key = ${key}
       ), '[]'::jsonb)) FROM ${assistantSources}

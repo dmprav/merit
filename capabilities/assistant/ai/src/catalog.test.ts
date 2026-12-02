@@ -215,11 +215,15 @@ it("checks every visible assignment in an uncited list using the evidence disclo
     { id: commandId, status: "accepted", evidenceAvailable: false },
   ]);
   expect(await catalog.permits(observed.dependencies)).toBe(false);
-  expect(ops.reviewer.assignmentAuthority).toHaveBeenCalledExactlyOnceWith(actor, workspaceSlug, [
-    requestId,
-    commandId,
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
+    { id: commandId, status: "accepted", evidenceAvailable: true },
   ]);
-  expect(ops.reviewer.read).not.toHaveBeenCalled();
+  expect(await catalog.permits(observed.dependencies)).toBe(false);
+  vi.mocked(ops.reviewer.assignmentAuthority).mockResolvedValue([
+    { id: commandId, status: "accepted", evidenceAvailable: true },
+    { id: requestId, status: "invited", evidenceAvailable: false },
+  ]);
+  expect(await catalog.permits(observed.dependencies)).toBe(true);
   ops.readWorkspace.mockResolvedValue(null);
   expect(await catalog.permits([])).toBe(false);
 });
