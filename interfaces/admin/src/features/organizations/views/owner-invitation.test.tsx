@@ -1,9 +1,10 @@
 import { render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
 
 import { formatTimestamp } from "@merit/i18n/format";
 
-import { AdminMessages } from "../../../app/messages";
+import { AdminMessages, AdminReadTime } from "../../../app/messages";
 import { invitation } from "./invitation.fixtures";
 import { InvitationSummary } from "./owner-invitation";
 
@@ -137,4 +138,19 @@ it("omits the status badge without hiding the invitation record", () => {
   expect(
     screen.getByText("Email could not be sent. Resend the invitation to try again."),
   ).toBeVisible();
+});
+
+it("uses the time of the route read when an invitation expires before hydration", () => {
+  const screenAtRead = (
+    <AdminMessages>
+      <AdminReadTime value={Date.parse("2019-12-31T23:59:59Z")}>
+        <InvitationSummary invitation={{ ...invitation, expiresAt: new Date("2020-01-01") }} />
+      </AdminReadTime>
+    </AdminMessages>
+  );
+  const container = document.createElement("div");
+  container.innerHTML = renderToString(screenAtRead);
+  expect(container).toHaveTextContent("Owner invitation pending");
+  render(screenAtRead, { container, hydrate: true });
+  expect(container).toHaveTextContent("Invitation expired");
 });

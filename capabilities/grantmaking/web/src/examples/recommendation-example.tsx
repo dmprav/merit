@@ -3,7 +3,7 @@ import { useState, useSyncExternalStore } from "react";
 import { updateRecommendation, type RoundView } from "@merit/grantmaking/api";
 import { getExampleRound } from "@merit/grantmaking/examples";
 import type { RecommendationDraft } from "@merit/recommendations-web/contracts";
-import { RecommendationEditor } from "@merit/recommendations-web/work";
+import { RecommendationEditor } from "@merit/recommendations-web/editor";
 
 import { GrantmakingMessagesProvider } from "../messages";
 

@@ -319,7 +319,7 @@ export const imports = {
     },
     {
       files: [
-        "**/interfaces/product/src/features/*/views/**",
+        "**/interfaces/{product,admin}/src/features/*/views/**",
         "**/capabilities/*/web/src/views/**",
       ],
       rules: {
@@ -346,7 +346,7 @@ export const imports = {
     },
     {
       files: [
-        "**/interfaces/product/src/features/*/controllers/**",
+        "**/interfaces/{product,admin}/src/features/*/controllers/**",
         "**/capabilities/*/web/src/controllers/**",
       ],
       rules: {
@@ -383,8 +383,8 @@ export const imports = {
     },
     {
       files: [
-        "**/interfaces/product/src/features/*/contracts.ts",
-        "**/interfaces/product/src/features/*/contracts/**",
+        "**/interfaces/{product,admin}/src/features/*/contracts.ts",
+        "**/interfaces/{product,admin}/src/features/*/contracts/**",
         "**/capabilities/*/web/src/contracts/**",
         "**/capabilities/*/web/src/contracts.ts",
       ],
@@ -392,12 +392,12 @@ export const imports = {
     },
     {
       files: [
-        "**/interfaces/product/src/features/**/*.test.{ts,tsx}",
-        "**/interfaces/product/src/features/**/*.stories.tsx",
-        "**/interfaces/product/src/features/**/testing/**",
-        "**/capabilities/*/web/src/**/*.test.{ts,tsx}",
-        "**/capabilities/*/web/src/**/*.stories.tsx",
-        "**/capabilities/*/web/src/**/testing/**",
+        "**/interfaces/{product,admin}/src/features/**/*.{test,stories,fixtures,story-fixtures}.{ts,tsx}",
+        "**/interfaces/{product,admin}/src/features/**/testing.ts",
+        "**/interfaces/{product,admin}/src/features/**/{testing,tests}/**",
+        "**/capabilities/*/web/src/**/*.{test,stories,fixtures,story-fixtures}.{ts,tsx}",
+        "**/capabilities/*/web/src/**/testing.ts",
+        "**/capabilities/*/web/src/**/{testing,tests}/**",
       ],
       rules: forbidImports(webImports),
     },

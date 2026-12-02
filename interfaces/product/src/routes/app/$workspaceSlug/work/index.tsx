@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { webTranslator } from "../../../../app/messages";
+import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import { reviewerListOptions } from "../../../../features/grantmaking/data/reviews/reviewer-data";
-import { MyWorkPage, ReviewerUnavailable } from "../../../../features/grantmaking/reviewer-page";
+import { MyWorkPage } from "../../../../features/grantmaking/reviewer-page";
 
 const Page = () => <MyWorkPage workspaceSlug={Route.useParams().workspaceSlug} />;
 
@@ -17,5 +18,5 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/work/")({
   staleTime: 0,
   gcTime: 0,
   component: Page,
-  errorComponent: () => <ReviewerUnavailable />,
+  errorComponent: () => <WorkspaceStatusPage resource="review" status="unavailable" />,
 });

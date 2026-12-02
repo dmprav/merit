@@ -58,6 +58,38 @@ test(
   },
 );
 
+test("an unvisited workspace page offers recovery offline and retries in the same document", async ({
+  page,
+  context,
+  browserErrors,
+}) => {
+  await page.goto("/app/alder/rounds");
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.evaluate(() => {
+    document.body.dataset.recoveryDocument = "retained";
+  });
+  const navigation = await openNavigation(page);
+  await context.setOffline(true);
+  try {
+    await navigation.getByRole("link", { name: "Contacts", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Contacts could not be loaded" })).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute("data-recovery-document", "retained");
+  } finally {
+    await context.setOffline(false);
+  }
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Contacts", exact: true })).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-recovery-document", "retained");
+  browserErrors.splice(0).forEach((error) =>
+    expect(error).toMatchObject({
+      type: "console",
+      message: expect.stringMatching(
+        /net::ERR_INTERNET_DISCONNECTED|Failed to fetch dynamically imported module: .*contacts\.tsx|JSHandle@object\s+The above error occurred in the <MatchInnerImpl> component/,
+      ),
+    }),
+  );
+});
+
 test("demo and workspace show the expected assessment and inspectable review basis", async ({
   page,
 }, testInfo) => {

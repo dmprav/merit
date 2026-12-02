@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { AppPage } from "../../../../app/app-shell";
 import { webTranslator } from "../../../../app/messages";
-import { WorkspaceStatusPage } from "../../../../app/workspace-page";
+import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import { teamOptions } from "../../../../features/team/data/queries";
 import { TeamView } from "../../../../features/team/team-view";
 

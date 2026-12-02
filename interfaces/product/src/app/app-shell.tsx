@@ -7,13 +7,11 @@ import {
   useRef,
   type RefObject,
   type ReactNode,
-  type ComponentProps,
 } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
   ApplicationShell,
-  ApplicationPage,
   ApplicationContext,
   ApplicationContextOption,
   ApplicationDocumentationLink,
@@ -178,20 +176,7 @@ const ContextIdentity = ({ name, workspace }: { name: string; workspace: ShellWo
   );
 };
 
-export const AppPage = (
-  props: Omit<ComponentProps<typeof ApplicationPage>, "locationKey" | "breadcrumbLabel">,
-) => {
-  const { t } = useTranslation("web");
-  const pathname = useLocation({ select: (location) => location.pathname });
-
-  return (
-    <ApplicationPage
-      {...props}
-      locationKey={pathname}
-      breadcrumbLabel={t("navigation.breadcrumb")}
-    />
-  );
-};
+export { AppPage } from "./app-page";
 
 const AppNavigation = ({
   workspace,

@@ -3,7 +3,7 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 
 import { FundingRoundsScreen } from "../../../../app/funding-round-screens";
 import { webTranslator } from "../../../../app/messages";
-import { WorkspaceStatusPage } from "../../../../app/workspace-page";
+import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import { resourceRef } from "../../../../features/grantmaking/contracts/resource-url";
 import { roundsOptions } from "../../../../features/grantmaking/data/queries";
 import { useWorkspaceRoundsData } from "../../../../features/grantmaking/data/workspace-data";

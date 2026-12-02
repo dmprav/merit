@@ -6,6 +6,26 @@ import { invitationLink } from "./mailpit.ts";
 import { workspaceOrigin } from "./ports.ts";
 import { test, expect } from "./workspace-test.ts";
 
+test.describe("Server-rendered administration", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test(
+    "renders the operator’s organizations in the initial document",
+    { tag: "@cross-browser" },
+    async ({ page, context }, testInfo) => {
+      await context.addCookies([
+        { name: "merit-local-person", value: "operator", url: workspaceOrigin },
+      ]);
+      await page.goto("/admin/organizations");
+      await expect(page.getByRole("heading", { name: "Organizations", exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("table").getByRole("link", { name: "Alder Foundation" }),
+      ).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath("admin-organizations-ssr.png") });
+    },
+  );
+});
+
 test(
   "organization creation dialog preserves drafts, returns focus, and opens the created record",
   { tag: "@cross-browser" },
