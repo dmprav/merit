@@ -3,7 +3,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import type { Transaction } from "@merit/db";
 import type { AssistantOwner } from "@merit/organizations/server/ai-consent";
 
-import type { savedEvidence } from "../../../domain/state";
+import { savedEvidenceSchema } from "../../../domain/state";
 import {
   assistantActions,
   assistantConversations as conversations,
@@ -41,9 +41,7 @@ export const readSavedEvidence = async (
       revision: gate.revision,
       permitted: gate.permitted,
       settle: gate.settle,
-      evidence: sql<
-        ReturnType<typeof savedEvidence>
-      >`CASE WHEN ${gate.permitted} AND NOT ${gate.settle} THEN (
+      evidence: sql<unknown>`CASE WHEN ${gate.permitted} AND NOT ${gate.settle} THEN (
       SELECT jsonb_build_object('citation', source, 'observations', COALESCE((
         SELECT jsonb_agg(jsonb_build_object('name', message->>'name',
           'input', COALESCE(observation->'input', message->'input'),
@@ -76,5 +74,8 @@ export const readSavedEvidence = async (
   }
   return row?.permitted && row.settle
     ? { status: "settle" as const }
-    : { status: "ready" as const, evidence: row?.evidence ?? null };
+    : {
+        status: "ready" as const,
+        evidence: savedEvidenceSchema.nullable().parse(row?.evidence ?? null),
+      };
 };

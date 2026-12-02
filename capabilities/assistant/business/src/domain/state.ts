@@ -10,15 +10,17 @@ import {
 
 const fields = z.record(z.string(), z.unknown());
 const source = assistantCitationSchema.extend({ key: z.string() });
+const observation = z.object({ name: z.string(), input: fields, result: fields });
+export const savedEvidenceSchema = z.object({
+  citation: source,
+  observations: z.array(observation),
+});
 export const conversationMessage = z.discriminatedUnion("role", [
   z.object({ role: z.literal("user"), text: z.string(), page: z.string().optional() }),
   z.object({ role: z.literal("assistant"), text: z.string(), citations: z.array(source) }),
-  z.object({
+  observation.extend({
     role: z.literal("tool"),
     callId: z.string().optional(),
-    name: z.string(),
-    input: fields,
-    result: fields,
     citations: z.array(source),
   }),
 ]);

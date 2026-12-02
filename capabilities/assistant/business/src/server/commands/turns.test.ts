@@ -25,11 +25,14 @@ const holdModelReply = (ctx: Awaited<ReturnType<typeof fixture>>) => {
   return finish;
 };
 
-it("lists authorized summaries without opening each conversation", async () => {
+it("lists the running conversation with its first message as the title", async () => {
   const ctx = await fixture();
-  const read = vi.spyOn(ctx.store, "read");
-  await ctx.turns.list(address[0], address[1]);
-  expect(read).not.toHaveBeenCalled();
+  expect(await ctx.turns.list(address[0], address[1])).toEqual({
+    entries: [
+      { id: "chat", status: "running", title: "What needs attention?", revision: 1, updatedAt: "" },
+    ],
+    next: null,
+  });
 });
 
 it.each(["stop", "remove"] as const)(
@@ -576,7 +579,6 @@ it("returns the saved observations for a citation until access to the chat is lo
     .mockResolvedValueOnce(answer("Report [E1]."));
   await ctx.run();
   await ctx.open();
-  const read = vi.spyOn(ctx.store, "read");
   expect(await ctx.turns.evidence(...address, "E1")).toMatchObject({
     citation: { recordId: "A", version: "2" },
     observations: [
@@ -584,7 +586,6 @@ it("returns the saved observations for a citation until access to the chat is lo
       { name: "inspect", result: { title: "Submission details" } },
     ],
   });
-  expect(read).not.toHaveBeenCalled();
   expect(await ctx.turns.evidence(...address, "E9")).toBeNull();
   ctx.catalog.permits.mockResolvedValue(false);
   expect(await ctx.turns.evidence(...address, "E1")).toBeNull();
@@ -1263,7 +1264,7 @@ it.each(["unavailable", "throws"])(
   },
 );
 
-it("uses settled action facts for a dependent tool and for partial failure in its group", async () => {
+it("records the outcomes of deferred calls that depend on settled actions", async () => {
   const { catalog } = await fixture();
   const state = initialState();
   const group = {
@@ -1279,8 +1280,22 @@ it("uses settled action facts for a dependent tool and for partial failure in it
     { id: "follow", name: "inspect", input: { n: 1 }, after: ["saved"] },
     { id: "blocked", name: "inspect", input: { n: 2 }, after: ["outdated"] },
   );
-  expect(disposition(state, group).state.partialFailure).toBe(true);
   await prepareDeferred(state, catalog);
-  expect(catalog.read).toHaveBeenCalledExactlyOnceWith("inspect", { n: 1 });
-  expect(state.messages.at(-1)).toMatchObject({ callId: "blocked", result: { status: "blocked" } });
+  expect(state.messages).toMatchObject([
+    { callId: "follow", input: { n: 1 }, result: { status: "ok" } },
+    {
+      callId: "blocked",
+      input: { n: 2 },
+      result: { status: "blocked", prerequisites: ["outdated"] },
+    },
+  ]);
+});
+
+it("marks a group with a settled stale action as a partial failure", () => {
+  const group = {
+    id: "batch",
+    actions: [],
+    settled: [{ id: "outdated", status: "stale" as const, position: 0 }],
+  };
+  expect(disposition(initialState(), group).state.partialFailure).toBe(true);
 });

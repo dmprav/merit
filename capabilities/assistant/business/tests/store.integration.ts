@@ -1034,3 +1034,29 @@ it("keeps historical action bodies out of worker reads and intact through a neig
     });
   }
 });
+
+it("rejects a malformed observation when it belongs to the requested citation", async ({
+  store,
+  database,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const state = initialState();
+  recordReceipt(
+    state,
+    "inspect",
+    {},
+    {
+      result: { status: "ok" },
+      dependencies: [],
+      citations: [{ kind: "case", recordId: "A", version: "2", label: "Case" }],
+    },
+  );
+  const chat = await store.create(admin, "birch", { state, status: "idle" });
+  await database.client.query(
+    "UPDATE assistant_messages SET observation = $1 WHERE conversation_id = $2 AND position = 0",
+    [JSON.stringify({ input: [], result: null }), chat.id],
+  );
+  await expect(store.evidence(admin, "birch", chat.id, "E1")).rejects.toMatchObject({
+    name: "ZodError",
+  });
+});
