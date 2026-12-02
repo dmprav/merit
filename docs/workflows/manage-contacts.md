@@ -49,13 +49,15 @@ Editing a contact cannot rewrite the reviewer or recorder of an earlier assessme
 Web and MCP use the same create, update, archive, and restore commands. Updating
 a profile applies the edited fields to its current details. An affiliation edit preserves
 a colleague’s concurrent email correction. For simultaneous edits to the same field, the
-last save wins. Archiving or restoring preserves current details and still requires the current
-`expectedContactRevision`.
+last save wins. Archiving or restoring preserves current details and requires
+the revision the manager last read.
 
-Contact forms follow the shared [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx).
-**Save contact** commits the shared profile; **Resume contact** and **Resume editing**
-reopen unfinished work in the directory and pickers. If the contact disappears before
-saving, the retained draft notice lets the author copy or discard their unsaved details.
+Managers can resume an unfinished contact in the directory or while choosing
+a person for grant work. If the contact disappears before saving, the manager
+can copy or discard the retained draft. The [directory stories](../../interfaces/product/src/features/contacts/contacts.stories.tsx)
+and [picker stories](../../interfaces/product/src/features/contacts/contact-picker.stories.tsx)
+demonstrate both entry points. Contact forms use the shared
+[editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx).
 
 ## Archive a contact
 

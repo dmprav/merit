@@ -29,33 +29,29 @@ Organization details identify the current owner from the membership record;
 missing details remain explicit rather than inferred from an old invitation.
 Before an owner joins, show invitation status and the actions needed to continue
 onboarding. Opening the workspace requires an eligible membership even for an
-operator. Failed edits retain their input for correction or retry. Closing a form
-preserves its draft; discarding it leaves other unfinished changes intact. A quick
-name edit has explicit Save and Cancel actions.
+operator. A failed edit retains the operator’s input for correction or retry.
 
 ## Create the workspace
 
-The operator opens `/admin/organizations` and chooses **Create organization** to
-open a dialog over the list. They enter its name, workspace address, and owner
-email. Make clear that creation sends an invitation. Addresses must be unique and
-stay fixed after creation; names remain editable. **Close** preserves unfinished
-creation and invitation forms;
-**Discard changes** removes their local draft. Visible **Resume organization** and
-**Resume invitation** actions return to that work. Drafts survive navigation and
-reload and browser restarts in the same operator account and browser profile, and clear when the account
-changes. Creation records the organization and invitation together.
-Retrying the same submission does not create another workspace or invitation.
+The operator supplies the organization’s name, a unique workspace address, and
+the first owner’s email. The address stays fixed after creation. The operator
+can later rename the workspace. Closing the creation or invitation form keeps
+its draft across navigation, reloads and restarts in the same browser profile
+and operator account. Discarding a draft leaves other unfinished work intact.
+Changing accounts clears these drafts.
 
-Closing the dialog returns focus to its creation or resume action and retains the
-list's sort order. While creation is pending, keep the dialog open and prevent
-another submission. After creation, open the organization's details page.
+Creation records the organization and its invitation together. Repeating the
+submission cannot create a second workspace or invitation. The operator can
+then inspect the new organization and see whether the sender accepted the email
+and whether the owner joined. While delivery is pending, the status remains
+unconfirmed. The [email delivery guide](../guides/emails.md#ownership-and-delivery)
+explains automatic retries and the distinction between sender acceptance and
+inbox delivery. If delivery fails, never starts, or cannot be
+confirmed, the organization remains available and the operator can resend.
 
-The details page distinguishes three outcomes: the organization exists, the email
-sender accepted the invitation email, and the owner joined. Email acceptance
-by the sender does not establish inbox delivery. Merit sends the email in the background after
-creation and tries again automatically for about fifteen minutes, so a slow sender shows
-unconfirmed sending before it shows success or failure. If sending fails, never started, or its
-outcome cannot be recorded, the organization remains available and the operator can resend.
+The [creation stories](../../interfaces/admin/src/features/organizations/create-organization.stories.tsx)
+and [organization details stories](../../interfaces/admin/src/features/organizations/organization-details.stories.tsx)
+show how the operator enters, resumes, and checks this work.
 
 Successful changes receive action-specific feedback. If an invitation change is
 saved but its status cannot be refreshed, the existing details stay visible with
@@ -78,25 +74,24 @@ designated as Merit operators.
 
 Acceptance commits membership and invitation acceptance together. Repeated
 acceptance is safe, but does not restore removed access. The new owner
-opens the empty workspace. `/app` opens a single eligible workspace directly or
-shows a chooser for multiple memberships. Members can switch between their
-workspaces while retaining a clear view of where they are working. The
+opens the empty workspace. Members with one eligible workspace enter it directly.
+People who belong to several workspaces can choose one and later switch. They can
+always identify their current workspace. The
 [workspace navigation tests](../../interfaces/product/src/app/app-shell.test.tsx)
 cover the shell's navigation behavior.
 
 ## Recover unfinished onboarding
 
-Invitations expire after seven days. Resending issues a new link and invalidates
-the previous link. Resend to the recorded recipient when sending needs recovery
-or the link has expired. Before acceptance, the operator may replace the recipient or
+Owner invitations follow the [membership invitation expiry and sending limits](manage-team.md#invite-and-join).
+Resending to the recorded recipient after a failure or expiry issues a new link
+and invalidates the previous one. Before acceptance, the operator may replace the recipient or
 revoke the invitation. Changing the recipient asks for confirmation with the
 previous and new email addresses; revocation explains its effect before commitment.
 Revocation leaves the organization visible as needing an owner. Concurrent acceptance and replacement cannot both succeed.
 
-Owner invitations share the [team invitation sending limits](manage-team.md#invite-and-join).
-Resending to the same recipient requires a one-minute wait, including after a failed
-send. Reaching a limit preserves the existing invitation and any entered replacement
-address; retry when the limit resets.
+A failed send still counts toward the sending limit. Reaching a limit preserves
+the existing invitation and any entered replacement address. The operator can
+retry when the limit resets.
 
 After acceptance, the first invitation cannot be replaced or revoked. Further
 membership management takes place in [Team](manage-team.md). Creating grant data,

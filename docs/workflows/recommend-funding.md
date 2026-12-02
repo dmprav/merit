@@ -27,21 +27,17 @@ A funding recommendation requires [ready application material](record-applicatio
 an explained deferral is possible during preparation.
 
 The budget summary shows the proposed total and what would remain if approved,
-or how far proposals exceed the budget. These amounts describe recommendations,
-not funding commitments, and proposals may exceed the budget. A recorded
-[committee decision](record-decisions.md) adds Committed and Available figures
-beside them and never changes a recommendation. Conditional
-recommendations count in full; deferrals reserve nothing. While editing, the
-preview uses the current draft alongside other saved manager recommendations.
-The effect of saving must be clear before commitment.
+or how far proposals exceed the budget. Proposals can exceed the budget.
+Conditional recommendations count in full and deferrals reserve nothing.
+While editing, the manager can preview the draft alongside other saved
+recommendations. [Recorded committee decisions](record-decisions.md#committed-funding-and-the-round-budget)
+determine committed and available funding independently.
 
 A [withdrawn application](record-applications.md#withdraw-or-reinstate-an-application)
-stays readable with its recommendation, but the recommendation can no longer be
-changed. Its allocation leaves the round's proposed allocations and remaining
-budget, and the totals used to validate or preview another application's
-recommendation. The budget summary and the editor's preview name how many withdrawn
-applications they do not count. Reinstating the application counts its retained
-recommendation again.
+keeps its recommendation for reading. While it is withdrawn, the manager cannot
+edit that recommendation and its allocation is excluded from totals and previews.
+The manager can see how many applications were excluded. Reinstatement counts the
+saved allocation again.
 
 ## Save and recover
 
@@ -92,4 +88,5 @@ explains the connection to the editor. The
 [design examples](../../capabilities/grantmaking/web/src/views/recommendations/recommendation-editor.mdx)
 show how a manager sees the judgment’s basis and the budget effect of an edit.
 
-[All grantmaking workflows](review-and-decide.md)
+Next: [record the committee’s decision](record-decisions.md). See the
+[grantmaking overview](review-and-decide.md) for the full sequence.
