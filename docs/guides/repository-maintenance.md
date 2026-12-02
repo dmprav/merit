@@ -169,6 +169,13 @@ its host package. Demo browser tests exercise the built app in loopback preview;
 the development-tools test runs separately on the dev server. Workspace browser
 tests use the local-workspace dev server and one worker per isolated database.
 Storybook and workspace distribute stable test IDs across shards to mix browser engines.
+Ordinary pull requests run Chromium (`desktop` and `mobile`, plus `ui-verify` for
+tooling) across smaller shard matrices (`4` Storybook, `2` demo, `4` workspace) to
+keep feedback fast and preserve runner concurrency across parallel agent pull requests.
+Pushes to `main`, manual dispatches, pull requests labelled `ci:cross-browser`, and
+pull requests changing browser-test, Playwright, container, or `verify.yml`
+configuration run the full cross-browser matrix (`firefox`, `webkit`, and
+`webkit-mobile` on `@cross-browser` checks) across the full shards (`5`, `3`, `6`).
 Browser jobs retry a failure once, fail on flaky tests, and retain the failed trace.
 
 The build verifies the frozen lockfile online and includes pnpm’s verdict in

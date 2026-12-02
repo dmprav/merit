@@ -296,7 +296,11 @@ works with each browser project's name. Visual comparisons stay in Chromium.
 
 At the [full verification milestones](#verification), `vp run ready` runs all five
 projects for Storybook, both application suites, and the shared browser fixtures.
-To run just the browser checks across the full matrix:
+In CI, ordinary pull requests run Chromium (`desktop` and `mobile`) to keep agent
+loops fast, while pushes to `main`, manual dispatches, browser-infrastructure changes,
+and pull requests carrying the `ci:cross-browser` label run the full five-project
+matrix (see [pull-request verification](repository-maintenance.md#pull-request-verification)).
+To run just the browser checks across the full matrix locally:
 
 ```sh
 vp run test:browser:all

@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { REPO_ROOT } from "../paths.ts";
-import { classifyChangedFiles, diffFiles, loadWorkspacePackages } from "./ci-changes.ts";
+import {
+  CROSS_BROWSER_LABEL,
+  classifyChangedFiles,
+  diffFiles,
+  loadWorkspacePackages,
+  parseLabels,
+} from "./ci-changes.ts";
 import { isolateGitEnv, scratchDiff } from "./scratch-repo.ts";
 
 const workspacePackages = loadWorkspacePackages(REPO_ROOT);
@@ -265,5 +271,75 @@ describe("ci-changes", () => {
       expect(result.docs_only).toBe(false);
       expect(result.run_tooling).toBe(true);
     }
+  });
+
+  test("runs Chromium-only shards on ordinary PRs and full cross-browser shards on main or manual runs", () => {
+    const prResult = classifyChangedFiles({
+      eventName: "pull_request",
+      changedFiles: ["foundation/ui/src/index.ts"],
+      workspacePackages,
+    });
+    expect(prResult.run_cross_browser).toBe(false);
+    expect(prResult.storybook_shards).toEqual(["1/4", "2/4", "3/4", "4/4"]);
+    expect(prResult.demo_shards).toEqual(["1/2", "2/2"]);
+    expect(prResult.workspace_shards).toEqual(["1/4", "2/4", "3/4", "4/4"]);
+
+    for (const eventName of ["push", "workflow_dispatch"]) {
+      const fullResult = classifyChangedFiles({
+        eventName,
+        changedFiles: ["foundation/ui/src/index.ts"],
+        workspacePackages,
+      });
+      expect(fullResult.run_cross_browser).toBe(true);
+      expect(fullResult.storybook_shards).toEqual(["1/5", "2/5", "3/5", "4/5", "5/5"]);
+      expect(fullResult.demo_shards).toEqual(["1/3", "2/3", "3/3"]);
+      expect(fullResult.workspace_shards).toEqual(["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]);
+    }
+  });
+
+  test("enables cross-browser PR runs for the opt-in label, unknown diffs, and browser infrastructure changes", () => {
+    const labelled = classifyChangedFiles({
+      eventName: "pull_request",
+      changedFiles: ["foundation/ui/src/index.ts"],
+      workspacePackages,
+      labels: ["agent:read", CROSS_BROWSER_LABEL],
+    });
+    expect(labelled.run_cross_browser).toBe(true);
+    expect(labelled.storybook_shards).toHaveLength(5);
+    expect(labelled.demo_shards).toHaveLength(3);
+    expect(labelled.workspace_shards).toHaveLength(6);
+
+    for (const changedFiles of [
+      null,
+      [],
+      ["tooling/testing/browser/config.ts"],
+      ["tooling/testing/playwright.config.ts"],
+      ["tooling/storybook/playwright.config.ts"],
+      ["app/tests/browser/playwright.config.ts"],
+      ["app/tests/browser/workspace.playwright.config.ts"],
+      ["tooling/verification/workspace-browser/Dockerfile"],
+      [".github/workflows/verify.yml"],
+    ]) {
+      const result = classifyChangedFiles({
+        eventName: "pull_request",
+        changedFiles,
+        workspacePackages,
+      });
+      expect(
+        result.run_cross_browser,
+        `expected cross-browser for ${JSON.stringify(changedFiles)}`,
+      ).toBe(true);
+    }
+  });
+
+  test("parses PR label JSON safely", () => {
+    expect(parseLabels(undefined)).toEqual([]);
+    expect(parseLabels("")).toEqual([]);
+    expect(parseLabels("not-json")).toEqual([]);
+    expect(parseLabels('{"not":"array"}')).toEqual([]);
+    expect(parseLabels('["agent:read", 42, "ci:cross-browser"]')).toEqual([
+      "agent:read",
+      "ci:cross-browser",
+    ]);
   });
 });

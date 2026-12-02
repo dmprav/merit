@@ -16,6 +16,10 @@ export type ChangeClassification = {
   docs_only: boolean;
   renovate_only: boolean;
   full_run: boolean;
+  run_cross_browser: boolean;
+  storybook_shards: string[];
+  demo_shards: string[];
+  workspace_shards: string[];
   run_app: boolean;
   run_storybook: boolean;
   build_storybook: boolean;
@@ -24,6 +28,9 @@ export type ChangeClassification = {
   package_filters: string[];
   dependencies_changed: boolean;
 };
+
+/** Pull request label that opts a pull request into the full cross-browser Playwright matrix. */
+export const CROSS_BROWSER_LABEL = "ci:cross-browser";
 
 const WORKSPACE_PACKAGE_PATTERNS = [
   "app/package.json",
@@ -40,6 +47,16 @@ const WORKSPACE_PACKAGE_PATTERNS = [
 
 const ALL_PACKAGES_FILTER = ["@merit/*", "!@merit/storybook"];
 
+const shardList = (count: number) =>
+  Array.from({ length: count }, (_, index) => `${index + 1}/${count}`);
+
+// Full cross-browser runs include Firefox and WebKit on @cross-browser journeys; Chromium-only
+// PR runs skip those engines and use fewer shards so parallel agent PRs contend less for runners.
+const BROWSER_SHARD_COUNTS = {
+  full: { storybook: 5, demo: 3, workspace: 6 },
+  chromium: { storybook: 4, demo: 2, workspace: 4 },
+} as const;
+
 const DOC_FILE_PATTERN =
   /^(docs\/|\.remarkrc\.mjs$|\.github\/pull_request_template\.md$|\.github\/ISSUE_TEMPLATE\/)/;
 // Verification records accompany any change, so they never widen its checks.
@@ -51,6 +68,10 @@ const ROOT_OR_INFRA_PATTERN =
 const GITHUB_INFRA_PATTERN = /^\.github\/(workflows|actions|rulesets)\//;
 // Files that decide which dependency versions are installed, and so what the audit reports.
 const DEPENDENCY_FILE_PATTERN = /(^|\/)package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$/;
+// Changes to browser matrix config, Playwright containers, or the Verify workflow itself must prove
+// all engines before merging.
+const CROSS_BROWSER_INFRA_PATTERN =
+  /^(?:tooling\/testing\/browser\/|tooling\/verification\/workspace-browser\/Dockerfile$|\.github\/workflows\/verify\.yml$)|(?:^|[/.])playwright\.config\.ts$/;
 
 // Storybook loads stories directly from these source trees without declaring them as package.json dependencies.
 const STORYBOOK_SOURCE_PATTERN =
@@ -65,6 +86,8 @@ const isRootOrInfraFile = (file: string) =>
   file === "tooling/verification/workspace-browser/Dockerfile" ||
   ROOT_OR_INFRA_PATTERN.test(file) ||
   GITHUB_INFRA_PATTERN.test(file);
+
+const isCrossBrowserInfraFile = (file: string) => CROSS_BROWSER_INFRA_PATTERN.test(file);
 
 type PackageManifest = {
   name?: unknown;
@@ -180,6 +203,7 @@ type ChangePlan = {
   /** Runs the Renovate config check: a manual run, or a pull request that edits renovate.json. */
   renovate: boolean;
   dependenciesChanged: boolean;
+  runCrossBrowser: boolean;
   scope: ChangeScope;
 };
 
@@ -221,22 +245,37 @@ const pullRequestScope = (files: string[], workspacePackages: WorkspacePackage[]
   return affectedScope(files, workspacePackages);
 };
 
+const runsCrossBrowser = (
+  eventName: string,
+  changedFiles: string[] | null,
+  labels: readonly string[],
+) =>
+  eventName !== "pull_request" ||
+  labels.includes(CROSS_BROWSER_LABEL) ||
+  changedFiles === null ||
+  changedFiles.length === 0 ||
+  changedFiles.some(isCrossBrowserInfraFile);
+
 /** Pushes and manual runs check everything; pull requests check what they touch. */
 const planChangedChecks = ({
   eventName,
   changedFiles,
   workspacePackages,
+  labels = [],
 }: {
   eventName: string;
   changedFiles: string[] | null;
   workspacePackages: WorkspacePackage[];
+  labels?: readonly string[];
 }): ChangePlan => {
   const dependenciesChanged =
     eventName === "workflow_dispatch" || changesDependencies(changedFiles);
+  const runCrossBrowser = runsCrossBrowser(eventName, changedFiles, labels);
   if (eventName !== "pull_request") {
     return {
       renovate: eventName === "workflow_dispatch",
       dependenciesChanged,
+      runCrossBrowser,
       scope: { mode: "full" },
     };
   }
@@ -244,6 +283,7 @@ const planChangedChecks = ({
   return {
     renovate: files.includes("renovate.json"),
     dependenciesChanged,
+    runCrossBrowser,
     scope: pullRequestScope(files, workspacePackages),
   };
 };
@@ -252,16 +292,22 @@ const planChangedChecks = ({
 const toWorkflowOutputs = ({
   renovate,
   dependenciesChanged,
+  runCrossBrowser,
   scope,
 }: ChangePlan): ChangeClassification => {
   const full = scope.mode === "full";
   const affected = scope.mode === "affected" ? scope : null;
   const packageFilters = full ? ALL_PACKAGES_FILTER : (affected?.packageFilters ?? []);
+  const shardCounts = runCrossBrowser ? BROWSER_SHARD_COUNTS.full : BROWSER_SHARD_COUNTS.chromium;
   return {
     renovate,
     docs_only: scope.mode === "skip" && scope.reason === "docs_only",
     renovate_only: scope.mode === "skip" && scope.reason === "renovate_only",
     full_run: full,
+    run_cross_browser: runCrossBrowser,
+    storybook_shards: shardList(shardCounts.storybook),
+    demo_shards: shardList(shardCounts.demo),
+    workspace_shards: shardList(shardCounts.workspace),
     run_app: full || affected?.runApp === true,
     run_storybook: full || affected?.runStorybook === true,
     build_storybook: full || affected?.buildStorybook === true,
@@ -277,7 +323,23 @@ export const classifyChangedFiles = (input: {
   /** Files changed by the pull request or push, or null when the diff is unknown. */
   changedFiles: string[] | null;
   workspacePackages: WorkspacePackage[];
+  /** Labels on the pull request, when available. */
+  labels?: readonly string[];
 }): ChangeClassification => toWorkflowOutputs(planChangedChecks(input));
+
+export const parseLabels = (raw: string | undefined): string[] => {
+  if (!raw?.trim()) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((value): value is string => typeof value === "string")
+      : [];
+  } catch {
+    return [];
+  }
+};
 
 // A rename lists the path it left as well as the one it reached, so both packages are affected.
 export const diffFiles = (repoRoot: string, diffRange: string) =>
@@ -320,8 +382,9 @@ const runCli = () => {
   const eventName = process.env.EVENT_NAME ?? "pull_request";
   const changedFiles =
     eventName === "pull_request" ? pullRequestFiles(repoRoot) : pushedFiles(repoRoot);
+  const labels = eventName === "pull_request" ? parseLabels(process.env.PR_LABELS_JSON) : [];
   const workspacePackages = loadWorkspacePackages(repoRoot);
-  const result = classifyChangedFiles({ eventName, changedFiles, workspacePackages });
+  const result = classifyChangedFiles({ eventName, changedFiles, workspacePackages, labels });
 
   const lines = Object.entries(result).map(([key, value]) => `${key}=${JSON.stringify(value)}`);
   process.stdout.write(`${lines.join("\n")}\n`);
