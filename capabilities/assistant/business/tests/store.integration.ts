@@ -870,3 +870,65 @@ it("reads bounded worker history, projects public progress, and reopens original
     result: { description: "new" },
   });
 });
+
+it("keeps historical action bodies out of worker reads and intact through a neighboring action change", async ({
+  store,
+  database,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const body = "Original submission text. ".repeat(6000);
+  const completed = storedAction({
+    status: "succeeded",
+    result: { status: "ok", body },
+    preview: { ...preview, input: { body }, effects: [body] },
+  });
+  const neighbor = storedAction({ status: "approved" });
+  const chat = await store.create(admin, "birch", {
+    state: { ...initialState(), groups: [{ id: "batch", actions: [completed, neighbor] }] },
+    status: "running",
+  });
+
+  const originalVersion = async () =>
+    (
+      await database.client.query<{ version: string }>(
+        "select xmin::text as version from assistant_actions where conversation_id=$1 and group_position=0 and position=0",
+        [chat.id],
+      )
+    ).rows[0]?.version;
+
+  const before = await originalVersion();
+  expect(before).toBeTypeOf("string");
+  const saved = await store.runLocked(
+    admin,
+    "birch",
+    chat.id,
+    chat.revision,
+    async (_tx, current) => {
+      const group = current.state.groups[0];
+      assert(group);
+      expect(JSON.stringify(group)).not.toContain("Original submission text.");
+      expect(group.actions.map((a) => a.id)).toEqual([neighbor.id]);
+      expect(group).toMatchObject({
+        settled: [{ id: completed.id, status: "succeeded", position: 0 }],
+      });
+      const action = group.actions[0];
+      assert(action);
+      action.status = "succeeded";
+      action.result = { status: "ok", confirmed: true };
+      return { status: "completed", state: current.state };
+    },
+    undefined,
+    "worker",
+  );
+  expect(saved?.status).toBe("completed");
+  expect(await originalVersion()).toBe(before);
+  for (const view of ["full", "public"] as const) {
+    const group = (await store.read(admin, "birch", chat.id, view))?.state.groups[0];
+    expect(group?.actions[0]).toStrictEqual(chat.state.groups[0]?.actions[0]);
+    expect(group?.actions[1]).toMatchObject({
+      id: neighbor.id,
+      status: "succeeded",
+      result: { confirmed: true },
+    });
+  }
+});

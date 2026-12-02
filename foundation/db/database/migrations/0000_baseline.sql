@@ -1584,6 +1584,7 @@ CREATE POLICY private_messages ON assistant_messages USING (
 );
 --> statement-breakpoint
 CREATE TABLE "assistant_actions" (
+	"action_id" text NOT NULL,
 	"conversation_id" text NOT NULL,
 	"group_position" integer NOT NULL,
 	"position" integer NOT NULL,

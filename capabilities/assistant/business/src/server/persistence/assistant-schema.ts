@@ -175,8 +175,11 @@ export const assistantActions = pgTable(
     conversationId: conversationId(),
     groupPosition: integer("group_position").notNull(),
     position: integer().notNull(),
+    actionId: text("action_id").notNull(),
     status: text({ enum: actionStatuses }).notNull(),
-    details: jsonb().$type<Omit<Action, "status" | "delivery" | "deliveryAttempt">>().notNull(),
+    details: jsonb()
+      .$type<Omit<Action, "id" | "status" | "delivery" | "deliveryAttempt">>()
+      .notNull(),
     delivery: jsonb().$type<NonNullable<Action["delivery"]>>(),
     deliveryAttempt: jsonb("delivery_attempt").$type<NonNullable<Action["deliveryAttempt"]>>(),
   },

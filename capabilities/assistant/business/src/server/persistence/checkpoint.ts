@@ -67,7 +67,11 @@ export type StoredConversation = ReturnType<typeof storedConversation>;
 
 type Dependency = Omit<typeof assistantDependencies.$inferSelect, "conversationId" | "position">;
 
-type ActionRow = Omit<typeof assistantActions.$inferSelect, "conversationId">;
+type StoredAction = typeof assistantActions.$inferSelect;
+
+type ActionRow = Omit<StoredAction, "conversationId" | "details"> & {
+  details: StoredAction["details"] | null;
+};
 
 export type CheckpointView = "full" | "public" | "worker";
 
@@ -83,14 +87,23 @@ type CheckpointRow = Row &
 const decode = (row: CheckpointRow, view: CheckpointView, previous?: History) => {
   const { dependencies, actions, entries, sources } = row;
   const { groupIds } = checkpointHeader.parse(row.state);
-  const groups = groupIds.map((id): { id: string; actions: unknown[] } => ({ id, actions: [] }));
+  const groups = groupIds.map((id): { id: string; actions: unknown[]; settled: unknown[] } => ({
+    id,
+    actions: [],
+    settled: [],
+  }));
   for (const action of actions) {
     const group = groups[action.groupPosition];
-    if (!group || action.position !== group.actions.length) {
+    if (!group || action.position !== group.actions.length + group.settled.length) {
       throw new Error("Invalid assistant action order.");
+    }
+    if (!action.details) {
+      group.settled.push({ id: action.actionId, status: action.status, position: action.position });
+      continue;
     }
     group.actions.push({
       ...action.details,
+      id: action.actionId,
       status: action.status,
       delivery: action.delivery ?? undefined,
       deliveryAttempt: action.deliveryAttempt ?? undefined,
@@ -100,7 +113,11 @@ const decode = (row: CheckpointRow, view: CheckpointView, previous?: History) =>
     ...row.state,
     messages: entries.map(([, message]) => message),
     sources,
-    groups,
+    groups: groups.map(({ id, actions, settled }) => ({
+      id,
+      actions,
+      ...(settled.length && { settled }),
+    })),
     dependencies: dependencies.map(({ kind, assignmentId, evidence, active }) =>
       kind === "assignment"
         ? { kind, assignmentId, evidence, ...(active && { active }) }
@@ -146,6 +163,15 @@ const workerMessages = sql`FROM (
   OFFSET 0
 ) m`;
 
+const actionPayload = sql`jsonb_build_object('details', ${assistantActions.details},
+  'delivery', ${assistantActions.delivery}, 'deliveryAttempt', ${assistantActions.deliveryAttempt})`;
+
+// A stopped delivery can still settle. For other finished actions PostgreSQL can skip the
+// preview and result JSONB entirely, even when they live in TOAST storage.
+const workerActionPayload = sql`CASE WHEN ${assistantActions.status} IN ('waiting','approved','reviewing','delivering')
+  OR (${assistantActions.status} = 'stopped' AND ${assistantActions.delivery} IS NOT NULL AND ${assistantActions.deliveryAttempt} IS NOT NULL)
+  THEN ${actionPayload} ELSE '{}'::jsonb END`;
+
 // A single statement also binds all children to the parent revision inside a borrowed
 // READ COMMITTED transaction. Child policies use the same parent RLS as the outer SELECT.
 export const checkpointSelection = (view: CheckpointView = "full", previous?: History) => ({
@@ -169,8 +195,8 @@ export const checkpointSelection = (view: CheckpointView = "full", previous?: Hi
     FROM ${assistantDependencies} WHERE ${assistantDependencies.conversationId} = ${assistantConversations.id}), '[]'::jsonb)`,
   actions: sql<ActionRow[]>`COALESCE((SELECT jsonb_agg(jsonb_build_object(
     'groupPosition', ${assistantActions.groupPosition}, 'position', ${assistantActions.position},
-    'status', ${assistantActions.status}, 'details', ${assistantActions.details},
-    'delivery', ${assistantActions.delivery}, 'deliveryAttempt', ${assistantActions.deliveryAttempt})
+    'actionId', ${assistantActions.actionId}, 'status', ${assistantActions.status})
+    || ${view === "worker" ? workerActionPayload : actionPayload}
     ORDER BY ${assistantActions.groupPosition}, ${assistantActions.position})
     FROM ${assistantActions} WHERE ${assistantActions.conversationId} = ${assistantConversations.id}), '[]'::jsonb)`,
 });

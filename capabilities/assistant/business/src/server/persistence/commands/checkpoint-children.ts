@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 
@@ -95,6 +95,66 @@ const writeDependencies = async (
   }
 };
 
+type Group = ChildState["groups"][number];
+
+const writeGroupActions = async (
+  tx: Transaction,
+  conversationId: string,
+  groupPosition: number,
+  old?: Group,
+  next?: Group,
+) => {
+  const settled = new Set(old?.settled?.map(({ position }) => position));
+  if ((settled.size && old?.id !== next?.id) || !isDeepStrictEqual(old?.settled, next?.settled)) {
+    throw new Error("A worker cannot change a settled action.");
+  }
+  const removed: number[] = [];
+  const changed: (typeof assistantActions.$inferInsert)[] = [];
+  const length = Math.max(old?.actions.length ?? 0, next?.actions.length ?? 0) + settled.size;
+  let visible = 0;
+  for (let position = 0; position < length; position++) {
+    if (settled.has(position)) {
+      continue;
+    }
+    const before = old?.actions[visible];
+    const after = next?.actions[visible];
+    visible++;
+    if (isDeepStrictEqual(before, after)) {
+      continue;
+    }
+    if (before) {
+      removed.push(position);
+    }
+    if (after) {
+      const { id: actionId, status, delivery, deliveryAttempt, ...details } = after;
+      changed.push({
+        conversationId,
+        groupPosition,
+        position,
+        actionId,
+        status,
+        delivery,
+        deliveryAttempt,
+        details,
+      });
+    }
+  }
+  for (let offset = 0; offset < removed.length; offset += batchSize) {
+    await tx
+      .delete(assistantActions)
+      .where(
+        and(
+          eq(assistantActions.conversationId, conversationId),
+          eq(assistantActions.groupPosition, groupPosition),
+          inArray(assistantActions.position, removed.slice(offset, offset + batchSize)),
+        ),
+      );
+  }
+  for (let offset = 0; offset < changed.length; offset += batchSize) {
+    await tx.insert(assistantActions).values(changed.slice(offset, offset + batchSize));
+  }
+};
+
 export const writeCheckpointChildren = async (
   tx: Transaction,
   conversationId: string,
@@ -109,32 +169,12 @@ export const writeCheckpointChildren = async (
     groupPosition < Math.max(previous?.groups.length ?? 0, state.groups.length);
     groupPosition++
   ) {
-    const old = previous?.groups[groupPosition]?.actions ?? [];
-    const next = state.groups[groupPosition]?.actions ?? [];
-    if (JSON.stringify(old) === JSON.stringify(next)) {
-      continue;
-    }
-    if (old.length) {
-      await tx
-        .delete(assistantActions)
-        .where(
-          and(
-            eq(assistantActions.conversationId, conversationId),
-            eq(assistantActions.groupPosition, groupPosition),
-          ),
-        );
-    }
-    const actions = next.map(({ status, delivery, deliveryAttempt, ...details }, position) => ({
+    await writeGroupActions(
+      tx,
       conversationId,
       groupPosition,
-      position,
-      status,
-      delivery,
-      deliveryAttempt,
-      details,
-    }));
-    for (let offset = 0; offset < actions.length; offset += batchSize) {
-      await tx.insert(assistantActions).values(actions.slice(offset, offset + batchSize));
-    }
+      previous?.groups[groupPosition],
+      state.groups[groupPosition],
+    );
   }
 };

@@ -45,7 +45,20 @@ const action = z.object({
     .object({ id: z.string(), until: z.number().optional(), errors: z.number().optional() })
     .optional(),
 });
-const group = z.object({ id: z.string(), actions: z.array(action) });
+const group = z.object({
+  id: z.string(),
+  actions: z.array(action),
+  /** A worker only needs these facts about actions that cannot advance. */
+  settled: z
+    .array(
+      z.object({
+        id: z.string(),
+        status: z.enum(["succeeded", "failed", "stale", "declined", "stopped"]),
+        position: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
+});
 export const conversationState = z.object({
   messages: z.array(conversationMessage),
   /** Only a worker projection carries positions. A full checkpoint keeps its natural array indices. */

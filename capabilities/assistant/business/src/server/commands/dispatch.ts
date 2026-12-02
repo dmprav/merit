@@ -114,7 +114,9 @@ const prerequisite = (state: ConversationState, pendingActions: Action[], id: st
   if (pendingActions.some((action) => action.id === id)) {
     return "pending";
   }
-  const action = state.groups.flatMap((group) => group.actions).find((item) => item.id === id);
+  const action = state.groups
+    .flatMap((group) => [...group.actions, ...(group.settled ?? [])])
+    .find((item) => item.id === id);
   if (action?.status === "succeeded") {
     return "succeeded";
   }
@@ -249,7 +251,11 @@ export const disposition = (
   state: ConversationState,
   group: ConversationState["groups"][number],
 ) => {
-  if (group.actions.some((item) => item.status === "failed" || item.status === "stale")) {
+  if (
+    [...group.actions, ...(group.settled ?? [])].some(
+      (item) => item.status === "failed" || item.status === "stale",
+    )
+  ) {
     state.partialFailure = true;
   }
   return change(state, progress(state));

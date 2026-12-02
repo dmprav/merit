@@ -5,7 +5,8 @@ import { setErrorReporter } from "@merit/telemetry/errors";
 
 import { address, answer, calls, fixture, ok, proposal } from "../../../tests/turn-fixture";
 import type { AssistantDecision } from "../../api/model";
-import { conversationState, recordReceipt } from "../../domain/state";
+import { conversationState, initialState, recordReceipt } from "../../domain/state";
+import { disposition, prepareDeferred } from "./dispatch";
 import { AssistantTurnConflict } from "./turns";
 
 const approve = async (ctx: Awaited<ReturnType<typeof fixture>>, previewId: string) => {
@@ -1243,3 +1244,25 @@ it.each(["unavailable", "throws"])(
     });
   },
 );
+
+it("uses settled action facts for a dependent tool and for partial failure in its group", async () => {
+  const { catalog } = await fixture();
+  const state = initialState();
+  const group = {
+    id: "batch",
+    actions: [],
+    settled: [
+      { id: "saved", status: "succeeded" as const, position: 0 },
+      { id: "outdated", status: "stale" as const, position: 1 },
+    ],
+  };
+  state.groups.push(group);
+  state.deferred.push(
+    { id: "follow", name: "inspect", input: { n: 1 }, after: ["saved"] },
+    { id: "blocked", name: "inspect", input: { n: 2 }, after: ["outdated"] },
+  );
+  expect(disposition(state, group).state.partialFailure).toBe(true);
+  await prepareDeferred(state, catalog);
+  expect(catalog.read).toHaveBeenCalledExactlyOnceWith("inspect", { n: 1 });
+  expect(state.messages.at(-1)).toMatchObject({ callId: "blocked", result: { status: "blocked" } });
+});
