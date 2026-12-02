@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { expect, it, vi } from "vite-plus/test";
 
-import { createFileStorage } from "./storage.server";
+import { createFileStorage, orphanedFileKeys } from "./storage.server";
 
 const setup = () => {
   const saved = new Map<string, { bytes: Uint8Array<ArrayBuffer>; sha256: string }>();
@@ -16,6 +16,9 @@ const setup = () => {
         throw new Error(`Missing object: ${key}`);
       }
       return object.bytes;
+    }),
+    delete: vi.fn(async (key: string) => {
+      saved.delete(key);
     }),
   };
   return { storage: createFileStorage(objects), objects, saved };
@@ -75,6 +78,40 @@ it("validates a persisted reference before fetching bytes", async () => {
     await expect(storage.readFile({ ...reference, ...invalid })).rejects.toThrow();
   }
   expect(objects.get).not.toHaveBeenCalled();
+});
+
+it("stores a reserved reference only when the bytes are written", async () => {
+  const { storage, saved } = setup();
+  const bytes = Uint8Array.of(9);
+  const reference = storage.prepareFile(bytes);
+  expect([...saved.keys()]).toEqual([]);
+  await expect(storage.putFile(reference, Uint8Array.of(1))).rejects.toThrow("do not match");
+  expect([...saved.keys()]).toEqual([]);
+  await storage.putFile(reference, bytes);
+  expect(saved.get(reference.objectKey)?.bytes).toEqual(bytes);
+  await storage.deleteFile(reference.objectKey);
+  expect([...saved.keys()]).toEqual([]);
+});
+
+it("keeps referenced and recent objects when choosing orphans", () => {
+  const now = new Date("2026-12-01T00:00:00.000Z");
+  const old = new Date("2026-11-29T00:00:00.000Z");
+  const recent = new Date("2026-11-30T12:00:00.000Z");
+  const retained = "files/11111111-1111-4111-8111-111111111111";
+  const orphan = "files/22222222-2222-4222-8222-222222222222";
+  const fresh = "files/33333333-3333-4333-8333-333333333333";
+  expect(
+    orphanedFileKeys(
+      [
+        { key: retained, modifiedAt: old },
+        { key: orphan, modifiedAt: old },
+        { key: fresh, modifiedAt: recent },
+        { key: "notes/orphan.pdf", modifiedAt: old },
+      ],
+      new Set([retained]),
+      now,
+    ),
+  ).toEqual([orphan]);
 });
 
 it("rejects truncated or corrupted content", async () => {

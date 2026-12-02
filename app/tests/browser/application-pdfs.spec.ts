@@ -58,7 +58,7 @@ test("offers only sample PDFs in a demo application", async ({ page }) => {
 // The workspace fixture owns a disposable database. Its object keys belong to this test run.
 test.afterEach(async ({ workspaceDatabase }) => {
   const files = await workspaceDatabase.query<{ object_key: string }>(
-    "SELECT object_key FROM application_pdfs",
+    "SELECT object_key FROM application_pdfs WHERE object_key IS NOT NULL",
   );
   for (const { object_key } of files.rows) {
     expect(await deleteLocalTestFile(object_key)).toBe(true);

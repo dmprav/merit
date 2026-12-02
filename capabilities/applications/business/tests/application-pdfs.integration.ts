@@ -2,14 +2,16 @@ import { randomUUID } from "node:crypto";
 
 import { assert, expect } from "vite-plus/test";
 
-import type { IntakeChange } from "@merit/applications/domain";
+import { pdfLimits, type IntakeChange, type PdfSample } from "@merit/applications/domain";
 import { readMaterialVersionRecord } from "@merit/applications/scope";
 import {
   createFundingApplication,
+  discardStagedApplicationPdf,
   editFundingApplication,
   readManagerApplicationPdf,
   registerApplicationPdf,
   applicationPdfUploadAccess,
+  type StagedApplicationPdf,
 } from "@merit/applications/server";
 import { actor } from "@merit/organizations/testing/workspace";
 
@@ -19,8 +21,17 @@ import { readPersistedApplication } from "./persisted-application";
 const upload = (filename: string) => ({
   filename,
   reference: { objectKey: `files/${randomUUID()}`, byteLength: 18, sha256: "a".repeat(64) },
-  sample: false,
 });
+
+const stage = async (
+  db: Parameters<typeof registerApplicationPdf>[0],
+  target: Parameters<typeof registerApplicationPdf>[2],
+  file: StagedApplicationPdf,
+) => {
+  const saved = await registerApplicationPdf(db, actor, target, file);
+  assert(saved.status === "saved");
+  return saved.pdf;
+};
 
 it("claims creation uploads once in the same transaction and retains each version's exact PDF", async ({
   db,
@@ -28,8 +39,7 @@ it("claims creation uploads once in the same transaction and retains each versio
 }) => {
   const target = { workspaceSlug: "alder", roundId: rounds.pageInput.publicId };
   const initial = upload("Budget.pdf");
-  const pdf = await registerApplicationPdf(db, actor, target, initial);
-  assert(pdf);
+  const pdf = await stage(db, target, initial);
   expect(await applicationPdfUploadAccess(db, { userId: "birch-manager" }, target)).toBeNull();
   const input = {
     workspaceSlug: target.workspaceSlug,
@@ -77,13 +87,7 @@ it("claims creation uploads once in the same transaction and retains each versio
   expect(await edit({ action: "start_revision", kind: "revision" })).toMatchObject({
     status: "ok",
   });
-  const revisionPdf = await registerApplicationPdf(
-    db,
-    actor,
-    caseTarget,
-    upload("Revised budget.pdf"),
-  );
-  assert(revisionPdf);
+  const revisionPdf = await stage(db, caseTarget, upload("Revised budget.pdf"));
   expect(
     await edit({
       action: "save_revision",
@@ -124,8 +128,7 @@ it("rejects forged metadata and files staged for other managers or cases", async
   await database.client.query(
     "INSERT INTO memberships (organization_id,user_id,email,role) VALUES ('alder','birch-manager','manager@example.test','program_manager')",
   );
-  const pdf = await registerApplicationPdf(db, actor, target, upload("Budget.pdf"));
-  assert(pdf);
+  const pdf = await stage(db, target, upload("Budget.pdf"));
   const command = {
     ...first,
     expectedRevision: 0,
@@ -160,13 +163,11 @@ it("publishes a reloaded revision removing the last PDF and keeps its earlier ve
   applications,
 }) => {
   const address = await applications.createApplication("Proposal with an optional PDF");
-  const pdf = await registerApplicationPdf(
+  const pdf = await stage(
     db,
-    actor,
     { workspaceSlug: address.workspaceSlug, applicationId: address.publicId },
     upload("Proposal.pdf"),
   );
-  assert(pdf);
 
   const edit = (expectedRevision: number, change: IntakeChange) =>
     editFundingApplication(db, actor, { ...address, expectedRevision, change }, noApplicationWork);
@@ -197,4 +198,165 @@ it("publishes a reloaded revision removing the last PDF and keeps its earlier ve
   const current = await readMaterialVersionRecord(db, address.publicId, 3);
   expect(current?.version).toBe(3);
   expect(current?.content.submission?.pdfs ?? []).toEqual([]);
+});
+
+it("caps unattached files per target and per workspace", async ({ db, database, rounds }) => {
+  const target = { workspaceSlug: "alder", roundId: rounds.pageInput.publicId };
+  for (let index = 0; index < pdfLimits.stagedPerTarget; index += 1) {
+    await stage(db, target, upload(`Draft ${index}.pdf`));
+  }
+  expect(await registerApplicationPdf(db, actor, target, upload("Extra.pdf"))).toEqual({
+    status: "capped",
+  });
+
+  await database.client.query("DELETE FROM application_pdfs WHERE organization_id = 'alder'");
+  const digest = "b".repeat(64);
+  for (let index = 0; index < pdfLimits.stagedPerWorkspace; index += 1) {
+    await database.client.query(
+      `INSERT INTO application_pdfs (id, organization_id, round_id, uploader_id, filename, object_key, byte_length, sha256)
+       VALUES ($1, 'alder', $2, 'birch-manager', 'Other.pdf', $3, 18, $4)`,
+      [randomUUID(), target.roundId, `files/${randomUUID()}`, digest],
+    );
+  }
+  expect(await registerApplicationPdf(db, actor, target, upload("Workspace.pdf"))).toEqual({
+    status: "capped",
+  });
+});
+
+it("reuses one demo sample row and records an object key only when a stored file is discarded", async ({
+  db,
+  database,
+  rounds,
+}) => {
+  const target = { workspaceSlug: "alder", roundId: rounds.pageInput.publicId };
+  const sample: StagedApplicationPdf = {
+    filename: "Workshop Saturdays proposal.pdf",
+    sample: "proposal" satisfies PdfSample,
+    byteLength: 1200,
+  };
+  expect(await registerApplicationPdf(db, actor, target, sample)).toEqual({
+    status: "unavailable",
+  });
+
+  await database.client.query(
+    "UPDATE organizations SET kind = 'demo', demo_expires_at = now() + interval '7 days', demo_seed_version = 1 WHERE id = 'alder'",
+  );
+  const before = (
+    await database.client.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM pending_file_deletions",
+    )
+  ).rows[0]?.count;
+  const first = await stage(db, target, sample);
+  const second = await stage(db, target, sample);
+  expect(second).toEqual(first);
+  expect(await registerApplicationPdf(db, actor, target, upload("Real.pdf"))).toEqual({
+    status: "unavailable",
+  });
+  expect(
+    await discardStagedApplicationPdf(db, actor, { workspaceSlug: "alder", id: first.id }),
+  ).toBe(true);
+  expect(
+    (
+      await database.client.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM pending_file_deletions",
+      )
+    ).rows[0]?.count,
+  ).toBe(before);
+
+  await database.client.query(
+    "UPDATE organizations SET kind = 'standard', demo_expires_at = null, demo_seed_version = null WHERE id = 'alder'",
+  );
+  const file = upload("Budget.pdf");
+  assert("reference" in file);
+  const staged = await stage(db, target, file);
+  await database.client.query(
+    "INSERT INTO memberships (organization_id,user_id,email,role) VALUES ('alder','birch-manager','manager@example.test','program_manager')",
+  );
+  expect(
+    await discardStagedApplicationPdf(
+      db,
+      { userId: "birch-manager" },
+      { workspaceSlug: "alder", id: staged.id },
+    ),
+  ).toBe(false);
+  expect(
+    (await database.client.query("SELECT id FROM application_pdfs WHERE id = $1", [staged.id]))
+      .rows,
+  ).toHaveLength(1);
+
+  await database.client.query("BEGIN");
+  const birchRound = await database.client.query<{ id: string }>(
+    `INSERT INTO funding_rounds (
+       id, organization_id, manager_user_id, manager_name, title, purpose, snapshot_date, decision_status
+     )
+     SELECT merit_public_id(), 'birch', 'birch-manager', manager_name, title, purpose, snapshot_date, decision_status
+     FROM funding_rounds WHERE id = $1
+     RETURNING id`,
+    [target.roundId],
+  );
+  await database.client.query("INSERT INTO criteria_versions (round_id, version) VALUES ($1, 1)", [
+    birchRound.rows[0]?.id,
+  ]);
+  await database.client.query("COMMIT");
+  const foreign = upload("Foreign.pdf");
+  assert("reference" in foreign);
+  const foreignId = randomUUID();
+  await database.client.query(
+    `INSERT INTO application_pdfs (
+       id, organization_id, round_id, uploader_id, filename, object_key, byte_length, sha256
+     ) VALUES ($1, 'birch', $2, 'dana', $3, $4, $5, $6)`,
+    [
+      foreignId,
+      birchRound.rows[0]?.id,
+      foreign.filename,
+      foreign.reference.objectKey,
+      foreign.reference.byteLength,
+      foreign.reference.sha256,
+    ],
+  );
+  expect(
+    await discardStagedApplicationPdf(db, actor, { workspaceSlug: "alder", id: foreignId }),
+  ).toBe(false);
+  expect(
+    (await database.client.query("SELECT id FROM application_pdfs WHERE id = $1", [foreignId]))
+      .rows,
+  ).toHaveLength(1);
+
+  const attachedFile = upload("Attached.pdf");
+  assert("reference" in attachedFile);
+  const attached = await stage(db, target, attachedFile);
+  const created = await createFundingApplication(db, actor, {
+    workspaceSlug: target.workspaceSlug,
+    publicId: target.roundId,
+    requestId: randomUUID(),
+    title: "Attached budget",
+    pdfs: [attached],
+  });
+  assert(created.status === "ok");
+  expect(
+    await discardStagedApplicationPdf(db, actor, { workspaceSlug: "alder", id: attached.id }),
+  ).toBe(false);
+  expect(
+    (
+      await database.client.query(
+        "SELECT object_key FROM pending_file_deletions WHERE object_key = $1",
+        [attachedFile.reference.objectKey],
+      )
+    ).rows,
+  ).toEqual([]);
+
+  expect(
+    await discardStagedApplicationPdf(db, actor, { workspaceSlug: "alder", id: staged.id }),
+  ).toBe(true);
+  expect(
+    await discardStagedApplicationPdf(db, actor, { workspaceSlug: "alder", id: staged.id }),
+  ).toBe(false);
+  expect(
+    (
+      await database.client.query(
+        "SELECT object_key FROM pending_file_deletions WHERE object_key = $1",
+        [file.reference.objectKey],
+      )
+    ).rows,
+  ).toEqual([{ object_key: file.reference.objectKey }]);
 });

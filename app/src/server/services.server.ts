@@ -2,6 +2,7 @@ import type { GrantOutcome, ServerAnalytics } from "@merit/analytics/server";
 import {
   applicationPdfUploadAccess,
   createApplicationsService,
+  discardStagedApplicationPdf,
   readManagerApplicationPdf,
   registerApplicationPdf,
 } from "@merit/applications/server";
@@ -108,6 +109,7 @@ const query =
 export const createPdfRepository = (database: DatabaseRunner) => ({
   uploadAccess: query(database, applicationPdfUploadAccess),
   register: query(database, registerApplicationPdf),
+  discard: query(database, discardStagedApplicationPdf),
   forManager: query(database, readManagerApplicationPdf),
   forReviewer: query(database, readReviewerApplicationPdf),
 });

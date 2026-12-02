@@ -97,7 +97,7 @@ export const createDatabasePool = (connectionString: string): DatabaseRunner => 
          from pg_class
          where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
            and relname not in ('app_users', 'guest_sessions', 'access_requests',
-                               'access_request_limits', 'demo_entry_limits')`,
+                               'access_request_limits', 'demo_entry_limits', 'pending_file_deletions')`,
         (error, result) => {
           if (error) {
             done(error);

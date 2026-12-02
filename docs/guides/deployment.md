@@ -369,10 +369,16 @@ Keep application responses private and uncached. Cookie possession establishes
 identity, while membership and expiry checks
 continue to protect every operation.
 
-Run `vp run @merit/app#demo:cleanup` regularly with an operator `DATABASE_URL`.
-It removes expired demo content in bounded transactions and then expired guest
-identities with no remaining membership. Use a dedicated maintenance credential with row-security bypass and the required
+Run `vp run @merit/app#demo:cleanup` regularly with the maintenance `DATABASE_URL` of the
+primary that owns the configured bucket, and with that bucket's file-storage settings.
+A restored or copied database pointed at the live bucket can delete objects it no
+longer references. It removes expired demo content in bounded transactions and then expired guest
+identities with no remaining membership. It then deletes objects queued in
+`pending_file_deletions` for every workspace, and objects under `files/` that are
+at least a day old and no longer referenced. Use a dedicated maintenance credential with row-security bypass and the required
 table privileges for cleanup of expired workspaces and guest identities; do not grant blanket audit deletion to the web runtime.
+The runtime receives `EXECUTE` on `merit_enqueue_file_deletion` and `merit_discard_staged_pdf`
+so a cascade or a failed upload can record an object key without a general delete grant.
 Expiry denies access independently of cleanup. Standard workspaces and account
 users are never removed by this command.
 

@@ -4,7 +4,7 @@ import { contacts } from "@merit/contacts/schema";
 import type { Database } from "@merit/db";
 import { containsEveryWord, matchRank, titleOrder, type SearchTerms } from "@merit/db/search";
 
-import type { ApplicationPdf } from "../../domain/pdf";
+import { pdfSampleSchema, type ApplicationPdf, type PdfSample } from "../../domain/pdf";
 import {
   applicationCases,
   applicationPdfs,
@@ -422,18 +422,29 @@ export const applicationPhraseMatch = (phrase: string) => {
 export const applicationSearchRank = (terms: SearchTerms) =>
   matchRank([applicationSearchTitle, searchApplicant], terms);
 
+export type ApplicationPdfFile =
+  | { filename: string; reference: { objectKey: string; sha256: string; byteLength: number } }
+  | { filename: string; sample: PdfSample; byteLength: number };
+
 /** The caller already authorized this case (and the pinned PDF ID for an assigned reviewer). */
 export const findCasePdfReference = async (
   db: Database,
   caseId: string,
   id: string,
   stagingUserId?: string,
-) => {
+): Promise<ApplicationPdfFile | null> => {
   const [file] = await db
     .select()
     .from(applicationPdfs)
     .where(and(eq(applicationPdfs.caseId, caseId), eq(applicationPdfs.id, id)));
   if (!file || (file.attachedAt === null && file.uploaderId !== stagingUserId)) {
+    return null;
+  }
+  const sample = pdfSampleSchema.safeParse(file.sample);
+  if (sample.success) {
+    return { filename: file.filename, sample: sample.data, byteLength: file.byteLength };
+  }
+  if (!file.objectKey || !file.sha256) {
     return null;
   }
   return {

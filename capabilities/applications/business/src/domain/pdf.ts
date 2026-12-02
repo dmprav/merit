@@ -1,6 +1,19 @@
 import { z } from "zod";
 
-export const pdfLimits = { pdfsCount: 5, pdfBytes: 25_000_000 } as const;
+export const pdfSampleNames = ["proposal", "budget", "revised-budget"] as const;
+
+export const pdfSampleSchema = z.enum(pdfSampleNames);
+
+export type PdfSample = z.infer<typeof pdfSampleSchema>;
+
+export const pdfLimits = {
+  pdfsCount: 5,
+  pdfBytes: 25_000_000,
+  // Three unsaved replacements of a full application, for one person and one round or case.
+  stagedPerTarget: 15,
+  // Across every manager and target. Uploads to different targets can overshoot it by a few rows.
+  stagedPerWorkspace: 100,
+} as const;
 
 export const applicationPdfSchema = z.strictObject({
   id: z.uuid(),
