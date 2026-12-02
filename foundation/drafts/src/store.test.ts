@@ -427,6 +427,8 @@ it("writes the next edit to an incompatible key after the person discards it", a
   const store = new DraftStore(storage);
   store.start();
   await store.whenIdle();
+  store.update(() => ({ record: "Local edit" }));
+  await store.whenIdle();
   store.observe({ ...recovered(), incompatible: new Set(["record"]) });
 
   store.update(() => ({ record: undefined }));

@@ -81,7 +81,7 @@ it("keeps open editors in sync across concurrent edits to different fields", asy
   await waitFor(() => expect(first.result.current.value.drafts.a).toBeUndefined());
 });
 
-it("keeps a mixedBasis draft flagged and its peer-edited fields when one field is edited", async () => {
+it("keeps a mixed-basis draft flagged when one of its fields is edited", async () => {
   const fields = createKeyedDrafts(
     "mixed-allocation",
     z.object({
