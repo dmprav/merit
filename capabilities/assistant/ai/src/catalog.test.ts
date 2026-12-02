@@ -1,9 +1,9 @@
 import { assert, expect, it, vi } from "vite-plus/test";
 
-import { testWorkspaceOperations } from "@merit/grantmaking-ai/testing/workspace";
 import { workspaceCatalog } from "@merit/grantmaking-ai/workspace";
 import { aiReviewEntrySchema, reviewRevisionSchema } from "@merit/reviews/domain";
 
+import { testAssistantOperations } from "../tests/operations";
 import { createAssistantCatalog, type AssistantOperations } from "./catalog";
 import { describeSuccess, roundRecord } from "./evidence";
 import type { ToolSuccess } from "./tool-types";
@@ -29,7 +29,7 @@ const commandId = "00000000-0000-4000-a000-000000000003";
 
 const setup = () => {
   const ops = {
-    ...testWorkspaceOperations(),
+    ...testAssistantOperations(),
     readWorkspace: vi.fn<AssistantOperations["readWorkspace"]>().mockResolvedValue(workspace),
   };
   vi.mocked(ops.organizations.workspaceHomeUrl).mockReturnValue("https://merit.test/app/alder");
@@ -128,9 +128,22 @@ it("keeps discovery, continuations and assignment reads inside the chat workspac
     nextPage: null,
   });
   expect(ops.organizations.workspacesPage).not.toHaveBeenCalled();
-  vi.mocked(ops.reviewer.list).mockResolvedValue({ status: "ok", value: [] });
-  await catalog.read("list_my_reviews", {});
-  expect(ops.reviewer.list).toHaveBeenCalledExactlyOnceWith(actor, { workspaceSlug });
+  vi.mocked(ops.reviewer.listPage).mockImplementation(async (reader, input) => {
+    if (reader.userId !== actor.userId || input.workspaceSlug !== workspaceSlug) {
+      return { status: "not_found" };
+    }
+    return {
+      status: "ok",
+      value: {
+        assignments: [reviewerAssignment(requestId, "invited", false)],
+        nextCursor: requestId,
+      },
+    };
+  });
+  expect((await catalog.read("list_my_reviews", {})).result).toMatchObject({
+    assignments: [{ id: requestId, workspaceSlug }],
+    nextPage: { workspaceSlug, after: requestId, limit: 20 },
+  });
   expect(
     (
       await catalog.read("get_reviewer_assignment", {
@@ -179,13 +192,15 @@ const reviewerAssignment = (
 
 it("checks every visible assignment in an uncited list using the evidence disclosure of each row", async () => {
   const { ops, catalog } = setup();
-  vi.mocked(ops.reviewer.list).mockResolvedValue({
+  vi.mocked(ops.reviewer.listPage).mockResolvedValue({
     status: "ok",
-    value: [
-      reviewerAssignment(commandId, "accepted", true),
-      reviewerAssignment(requestId, "invited", false),
-      reviewerAssignment("00000000-0000-4000-a000-000000000004", "accepted", true),
-    ],
+    value: {
+      assignments: [
+        reviewerAssignment(requestId, "invited", false),
+        reviewerAssignment(commandId, "accepted", true),
+      ],
+      nextCursor: commandId,
+    },
   });
   const observed = await catalog.read("list_my_reviews", { limit: 2 });
   expect(observed.dependencies).toEqual([
@@ -493,9 +508,9 @@ it("shows the review requests and assignments that an application withdrawal wil
 
 it("loses an active invitation dependency when the business read still returns a cancelled summary", async () => {
   const { catalog, ops } = setup();
-  vi.mocked(ops.reviewer.list).mockResolvedValue({
+  vi.mocked(ops.reviewer.listPage).mockResolvedValue({
     status: "ok",
-    value: [reviewerAssignment(commandId, "invited", false)],
+    value: { assignments: [reviewerAssignment(commandId, "invited", false)], nextCursor: null },
   });
   const original = await catalog.read("list_my_reviews", {});
   const summary = {

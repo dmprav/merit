@@ -1,11 +1,12 @@
 import type { z } from "zod";
 
 import { defineActorTool } from "@merit/ai";
+import { cursorPage } from "@merit/ai/contracts";
 import type { Actor } from "@merit/auth";
 import {
   type ReviewerService,
   reviewerAddressSchema,
-  reviewerApplicationSchema,
+  reviewerAssignmentsPageInput,
   reviewerActionSchema,
   saveReviewerDraftSchema,
   submitReviewerSchema,
@@ -13,18 +14,12 @@ import {
 
 import {
   disclosedSummarySchema,
-  pageInput,
-  pageAssignments,
   reviewerErrorSchema,
   reviewerSavedSchema,
   reviewerListSchema,
   reviewerPageSchema,
   reviewerRevisionSchema,
 } from "./assignments";
-
-const myReviewsInput = pageInput.extend({
-  workspaceSlug: reviewerApplicationSchema.shape.workspaceSlug.optional(),
-});
 
 // The assistant keeps the query's disclosure fact alongside each visible assignment until it
 // builds the receipt. Public workspace tools strip that internal field at their output boundary.
@@ -34,7 +29,6 @@ const defineReviewerTool = <
   Public extends { status: "ok" },
   Internal extends Public,
 >(
-  actor: Actor,
   name: Name,
   contract: {
     inputSchema: z.ZodType<Input>;
@@ -45,40 +39,35 @@ const defineReviewerTool = <
   assistantSchema: z.ZodType<Internal>,
   operation: (input: Input) => Promise<NoInfer<Internal> | z.output<typeof reviewerErrorSchema>>,
 ) => ({
-  ...defineActorTool(actor, name, contract, operation),
+  ...defineActorTool(name, contract, operation),
   forAssistant: () =>
-    defineActorTool(actor, name, { ...contract, outputSchema: assistantSchema }, operation),
+    defineActorTool(name, { ...contract, outputSchema: assistantSchema }, operation),
 });
 
 const reviewPageSchema = reviewerListSchema.extend({
-  nextPage: myReviewsInput.required({ after: true }).nullable(),
+  nextPage: reviewerAssignmentsPageInput.required({ after: true }).nullable(),
 });
 
-const reviewerReads = (actor: Actor, reviewer: Pick<ReviewerService, "list" | "read">) =>
+const reviewerReads = (actor: Actor, reviewer: Pick<ReviewerService, "listPage" | "read">) =>
   [
     defineReviewerTool(
-      actor,
       "list_my_reviews",
       {
         errorSchema: reviewerErrorSchema,
-        inputSchema: myReviewsInput,
+        inputSchema: reviewerAssignmentsPageInput,
         outputSchema: reviewPageSchema,
         description:
           "List your own review assignments in current qualifying workspace memberships. Pass workspaceSlug for My work in one workspace; omit it for the existing cross-workspace listing. Pass nextPage to this tool.",
       },
       reviewPageSchema.extend({ assignments: disclosedSummarySchema.array() }),
       async (input) => {
-        const result = input.workspaceSlug
-          ? await reviewer.list(actor, { workspaceSlug: input.workspaceSlug })
-          : await reviewer.list(actor);
-        if (result.status !== "ok") {
-          return result;
-        }
-        return { status: "ok" as const, ...pageAssignments(result.value, input) };
+        const result = await reviewer.listPage(actor, input);
+        return result.status === "ok"
+          ? { status: "ok" as const, ...cursorPage(input, result.value) }
+          : result;
       },
     ),
     defineReviewerTool(
-      actor,
       "get_reviewer_assignment",
       {
         errorSchema: reviewerErrorSchema,
@@ -101,7 +90,6 @@ const reviewerWrites = (
 ) =>
   [
     defineReviewerTool(
-      actor,
       "respond_to_review",
       {
         errorSchema: reviewerErrorSchema,
@@ -119,7 +107,6 @@ const reviewerWrites = (
       },
     ),
     defineActorTool(
-      actor,
       "save_reviewer_draft",
       {
         errorSchema: reviewerErrorSchema,
@@ -136,7 +123,6 @@ const reviewerWrites = (
       },
     ),
     defineActorTool(
-      actor,
       "submit_reviewer_assessment",
       {
         errorSchema: reviewerErrorSchema,
@@ -154,7 +140,12 @@ const reviewerWrites = (
     ),
   ] as const;
 
-export const createReviewerTools = (
-  actor: Actor,
-  reviewer: Pick<ReviewerService, "list" | "read" | "respond" | "saveDraft" | "submit">,
-) => [...reviewerReads(actor, reviewer), ...reviewerWrites(actor, reviewer)];
+export type ReviewerToolOperations = Pick<
+  ReviewerService,
+  "listPage" | "read" | "respond" | "saveDraft" | "submit"
+>;
+
+export const createReviewerTools = (actor: Actor, reviewer: ReviewerToolOperations) => [
+  ...reviewerReads(actor, reviewer),
+  ...reviewerWrites(actor, reviewer),
+];

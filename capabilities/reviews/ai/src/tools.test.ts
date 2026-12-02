@@ -7,7 +7,7 @@ import { createReviewerTools } from "./tools";
 it("offers the reviewer only their participation tools", () => {
   const tools = createReviewerTools(
     { userId: "reviewer" },
-    { list: vi.fn(), read: vi.fn(), respond: vi.fn(), saveDraft: vi.fn(), submit: vi.fn() },
+    { listPage: vi.fn(), read: vi.fn(), respond: vi.fn(), saveDraft: vi.fn(), submit: vi.fn() },
   );
   expect(tools.map(({ name }) => name).sort()).toEqual([
     "get_reviewer_assignment",
@@ -52,14 +52,23 @@ it("lists only the signed-in reviewer's assignments without workspace or MCP ser
   const sam = assignment("sam");
   const jules = assignment("jules");
 
-  const list: ReviewerService["list"] = async (actor) => ({
+  const listPage: ReviewerService["listPage"] = async (actor) => ({
     status: "ok",
-    value: [sam, jules]
-      .filter((item) => item.reviewer === actor.userId)
-      .map((item) => ({ ...item, evidenceAvailable: true })),
+    value: {
+      assignments: [sam, jules]
+        .filter((item) => item.reviewer === actor.userId)
+        .map((item) => ({ ...item, evidenceAvailable: true })),
+      nextCursor: null,
+    },
   });
 
-  const reviewer = { list, read: vi.fn(), respond: vi.fn(), saveDraft: vi.fn(), submit: vi.fn() };
+  const reviewer = {
+    listPage,
+    read: vi.fn(),
+    respond: vi.fn(),
+    saveDraft: vi.fn(),
+    submit: vi.fn(),
+  };
 
   const assignments = (userId: string) => {
     const tools = createReviewerTools({ userId }, reviewer);

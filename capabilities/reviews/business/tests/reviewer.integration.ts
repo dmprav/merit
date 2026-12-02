@@ -34,6 +34,101 @@ const it = reviewerTest.extend("restricted", async ({ runtimeUrl, reviewerScenar
   }),
 );
 
+it("pages past another reviewer's assignment without losing the next visible assignment", async ({
+  db,
+  database,
+  applications,
+  reviewerScenario: s,
+  restricted,
+}) => {
+  // A program manager can see colleagues’ assignments in the workspace, but My work is personal.
+  const other = { userId: "other" };
+  await database.client.query(
+    "INSERT INTO memberships (organization_id, user_id, email, role) VALUES ('alder', 'other', 'other@example.test', 'program_manager')",
+  );
+  const contact = await changeWorkspaceContact(
+    db,
+    actor,
+    {
+      workspaceSlug: "alder",
+      action: "create",
+      contactId: randomUUID(),
+      details: { name: "Other Reviewer", email: "other@example.test", affiliation: "" },
+    },
+    noContactGrantWork,
+  );
+  assert(contact.status === "ok");
+  const first = "00000000-0000-4000-8000-000000000001";
+  const hidden = "00000000-0000-4000-8000-000000000002";
+  const last = "00000000-0000-4000-8000-000000000003";
+  for (const [commandId, contactId] of [
+    [first, contact.contact.id],
+    [hidden, s.contactId],
+    [last, contact.contact.id],
+  ] as const) {
+    // Let each recipient receive another invitation outside the delivery cooldown.
+    await database.client.query(
+      "UPDATE reviewer_messages SET created_at = now() - interval '2 minutes' WHERE kind = 'invitation'",
+    );
+    const address = await applications.createApplication(`Review ${commandId}`);
+    const requestId = await s.requestReview(address, contactId);
+    expect(
+      await s.service.invite(actor, { ...address, requestId, commandId, dueDate: null }),
+    ).toMatchObject({
+      status: "ok",
+      value: { id: commandId },
+    });
+  }
+
+  const input = { workspaceSlug: "alder", limit: 1 };
+  const page = await restricted.listPage(other, input);
+  assert(page.status === "ok" && page.value.nextCursor);
+  expect(page.value).toMatchObject({ assignments: [{ id: first }], nextCursor: first });
+  expect(
+    await restricted.listPage(other, { ...input, after: page.value.nextCursor }),
+  ).toMatchObject({
+    status: "ok",
+    value: { assignments: [{ id: last }], nextCursor: null },
+  });
+  const unscoped = await restricted.listPage(other, { limit: 2 });
+  expect(unscoped).toMatchObject({
+    status: "ok",
+    value: { assignments: [{ id: first }, { id: last }], nextCursor: null },
+  });
+});
+
+it("limits manager assignment pages to the requested application and cursor", async ({
+  applications,
+  reviewerScenario: s,
+  restricted,
+}) => {
+  const unrelated = await applications.createApplication("Without reviewers");
+  expect(await restricted.forApplicationPage(actor, { ...unrelated, limit: 1 })).toEqual({
+    status: "ok",
+    value: { assignments: [], nextCursor: null },
+  });
+  expect(await restricted.forApplicationPage(actor, { ...s.address, limit: 1 })).toMatchObject({
+    status: "ok",
+    value: { assignments: [{ id: s.assignmentId }], nextCursor: null },
+  });
+  expect(
+    await restricted.forApplicationPage(actor, { ...s.address, limit: 1, after: s.assignmentId }),
+  ).toEqual({
+    status: "ok",
+    value: { assignments: [], nextCursor: null },
+  });
+});
+
+it("withholds the manager assignment list from a reviewer on the application", async ({
+  reviewerScenario: s,
+  restricted,
+}) => {
+  expect(await restricted.forApplicationPage(sam, { ...s.address, limit: 1 })).toEqual({
+    status: "ok",
+    value: { assignments: [], nextCursor: null },
+  });
+});
+
 it("links a restricted reviewer submission to the prior assessment in case order", async ({
   database,
   db,

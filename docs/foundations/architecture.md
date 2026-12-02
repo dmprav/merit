@@ -273,13 +273,15 @@ Request context types remain browser-safe and depend on interface contracts.
 The [service assembly](../../app/src/server/services.server.ts) connects capability
 implementations to request identity and delivery dependencies. Browser identity and profile reads resolve lazily within Start's request context.
 MCP verifies the bearer account for each request and binds that actor to its
-TanStack AI tools. Each capability’s AI package binds its tools to the actor and the business
+workspace tools. Each capability’s AI package binds its tools to the actor and the business
 operations they use. For example, [Reviews](../../capabilities/reviews/ai/src/tools.ts)
 exposes reviewer participation separately from manager actions. The
 [MCP catalog](../../interfaces/mcp/src/app/tools.ts) assembles capability tools
 and supplies OAuth scopes, client hints, and protocol responses. The
-[AI foundation](../../foundation/ai/src/tool.ts) validates tool inputs and results
-and records safe diagnostics for server-side callers.
+[AI foundation](../../foundation/ai/src/tool.ts) validates raw inputs for direct callers,
+projects operation results through the tool schema, and records safe diagnostics.
+MCP passes the SDK-validated arguments to the executor. Assistant validates its
+workspace-bound arguments before preview or execution.
 
 Browser interfaces own routes, page assembly, typed navigation, and concrete
 transport. Capability web packages own reusable interactions. Views present work,

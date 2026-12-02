@@ -1,9 +1,11 @@
 import { vi } from "vite-plus/test";
 
-import type { ApplicationRecordOperations, WorkspaceToolOperations } from "../workspace";
+import type { AiReviewRunOperations } from "@merit/reviews-ai/manager";
+
+import type { WorkspaceToolOperations } from "../workspace";
 
 export const testWorkspaceOperations = (): WorkspaceToolOperations & {
-  grantmaking: ApplicationRecordOperations;
+  reviews: AiReviewRunOperations;
 } => ({
   rounds: {
     createRound: vi.fn<WorkspaceToolOperations["rounds"]["createRound"]>(),
@@ -18,16 +20,15 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
   reviews: {
     saveReview: vi.fn<WorkspaceToolOperations["reviews"]["saveReview"]>(),
     startAiReviewRun: vi.fn<WorkspaceToolOperations["reviews"]["startAiReviewRun"]>(),
-    getAiReviewRun: vi.fn<WorkspaceToolOperations["reviews"]["getAiReviewRun"]>(),
-    cancelAiReviewRun: vi.fn<WorkspaceToolOperations["reviews"]["cancelAiReviewRun"]>(),
+    getAiReviewRun: vi.fn<AiReviewRunOperations["getAiReviewRun"]>(),
+    cancelAiReviewRun: vi.fn<AiReviewRunOperations["cancelAiReviewRun"]>(),
     readAiReviews: vi.fn<WorkspaceToolOperations["reviews"]["readAiReviews"]>(),
-    aiReviewProvider: { provider: "OpenAI", model: "merit-test" },
   },
   reviewer: {
-    list: vi.fn<WorkspaceToolOperations["reviewer"]["list"]>(),
+    listPage: vi.fn<WorkspaceToolOperations["reviewer"]["listPage"]>(),
+    forApplicationPage: vi.fn<WorkspaceToolOperations["reviewer"]["forApplicationPage"]>(),
     read: vi.fn<WorkspaceToolOperations["reviewer"]["read"]>(),
     history: vi.fn<WorkspaceToolOperations["reviewer"]["history"]>(),
-    forApplication: vi.fn<WorkspaceToolOperations["reviewer"]["forApplication"]>(),
     invite: vi.fn<WorkspaceToolOperations["reviewer"]["invite"]>(),
     manage: vi.fn<WorkspaceToolOperations["reviewer"]["manage"]>(),
     respond: vi.fn<WorkspaceToolOperations["reviewer"]["respond"]>(),
@@ -41,10 +42,6 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
     recordDecision: vi.fn<WorkspaceToolOperations["decisions"]["recordDecision"]>(),
   },
   grantmaking: {
-    readWorkingRevision: vi.fn<ApplicationRecordOperations["readWorkingRevision"]>(),
-    readReviewRequest: vi.fn<ApplicationRecordOperations["readReviewRequest"]>(),
-    readAssessmentVersion: vi.fn<ApplicationRecordOperations["readAssessmentVersion"]>(),
-    readWithdrawalReviews: vi.fn<ApplicationRecordOperations["readWithdrawalReviews"]>(),
     readRoundClosure: vi.fn<WorkspaceToolOperations["grantmaking"]["readRoundClosure"]>(),
     endRound: vi.fn<WorkspaceToolOperations["grantmaking"]["endRound"]>(),
     confirmDecisionConditions:

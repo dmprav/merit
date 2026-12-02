@@ -4,6 +4,8 @@ import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 
 import type { AiReviewRunWork } from "../api/commands/ai-reviews";
 import {
+  applicationReviewersPageInput,
+  reviewerAssignmentsPageInput,
   reviewerAddressSchema,
   reviewerListInput,
   reviewerApplicationSchema,
@@ -27,6 +29,7 @@ import { getAiReviewRun } from "./queries/ai-review-runs";
 import { readApplicationAiReviews } from "./queries/ai-reviews";
 import {
   listReviewerAssignments,
+  listAssignmentPage,
   readReviewerAssignment,
   managerReviewerAssignments,
   managerReviewerHistory,
@@ -38,7 +41,22 @@ type ReviewerDependencies = ReviewerDeliveryDependencies & {
   onSubmitted?: WorkspaceChangeObserver;
 };
 
-const reviewerReads = ({ database }: Dependencies): Pick<ReviewerService, "read" | "list"> => ({
+const reviewerReads = ({
+  database,
+}: Dependencies): Pick<ReviewerService, "read" | "list" | "listPage" | "forApplicationPage"> => ({
+  listPage: async (actor, input) => {
+    const parsed = reviewerAssignmentsPageInput.safeParse(input);
+    return parsed.success
+      ? database((db) => listAssignmentPage(db, actor, parsed.data))
+      : { status: "invalid", error: "invalid_input" };
+  },
+  forApplicationPage: async (actor, input) => {
+    const parsed = applicationReviewersPageInput.safeParse(input);
+    return parsed.success
+      ? database((db) => listAssignmentPage(db, actor, parsed.data))
+      : { status: "invalid", error: "invalid_input" };
+  },
+
   read: async (actor, input) => {
     const parsed = reviewerAddressSchema.safeParse(input);
     if (!parsed.success) {
@@ -59,7 +77,7 @@ const reviewerReads = ({ database }: Dependencies): Pick<ReviewerService, "read"
 
 export const createReviewerService = (dependencies: ReviewerDependencies): ReviewerService => {
   const { database } = dependencies;
-  const { read, list } = reviewerReads(dependencies);
+  const reads = reviewerReads(dependencies);
 
   const forApplication: ReviewerService["forApplication"] = (actor, input) => {
     const parsed = reviewerApplicationSchema.safeParse(input);
@@ -80,9 +98,8 @@ export const createReviewerService = (dependencies: ReviewerDependencies): Revie
 
   return {
     history: (actor, input) => database((db) => managerReviewerHistory(db, actor, input)),
-    read,
+    ...reads,
     forApplication,
-    list,
     invite: async (actor, input) => {
       const result = await database((db) => inviteReviewer(db, actor, input));
       if (result.status !== "ok") {
@@ -114,7 +131,7 @@ export const createReviewerService = (dependencies: ReviewerDependencies): Revie
       if (result.status !== "ok") {
         return result;
       }
-      const page = await read(actor, {
+      const page = await reads.read(actor, {
         assignmentId: result.id,
         workspaceSlug: input.workspaceSlug,
       });

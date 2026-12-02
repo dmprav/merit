@@ -48,7 +48,6 @@ const historicalMaterial =
 
 const createApplicationContextTool = (actor: Actor, grantmaking: GrantmakingOperations) =>
   defineActorTool(
-    actor,
     "get_application",
     {
       errorSchema: readingErrorSchema,
@@ -74,7 +73,6 @@ const createApplicationContextTool = (actor: Actor, grantmaking: GrantmakingOper
 
 const createApplicationReadingTools = (actor: Actor, grantmaking: GrantmakingOperations) => [
   defineActorTool(
-    actor,
     "list_applications",
     {
       errorSchema: readingErrorSchema,
@@ -94,7 +92,6 @@ const createApplicationReadingTools = (actor: Actor, grantmaking: GrantmakingOpe
   ),
   createApplicationContextTool(actor, grantmaking),
   defineActorTool(
-    actor,
     "list_contact_applications",
     {
       errorSchema: z.object({ status: z.literal("not_found") }),
@@ -113,7 +110,6 @@ const createApplicationReadingTools = (actor: Actor, grantmaking: GrantmakingOpe
     },
   ),
   defineActorTool(
-    actor,
     "list_application_reviews",
     {
       errorSchema: readingErrorSchema,
@@ -135,7 +131,6 @@ const createApplicationReadingTools = (actor: Actor, grantmaking: GrantmakingOpe
 
 const createContentTools = (actor: Actor, grantmaking: GrantmakingOperations) => [
   defineActorTool(
-    actor,
     "get_funding_round_content",
     {
       errorSchema: readingErrorSchema,
@@ -148,7 +143,6 @@ const createContentTools = (actor: Actor, grantmaking: GrantmakingOperations) =>
     (input) => grantmaking.roundContent(actor, input),
   ),
   defineActorTool(
-    actor,
     "get_application_content",
     {
       errorSchema: readingErrorSchema.extend({ message: z.string().optional() }),
@@ -185,7 +179,6 @@ const createContentTools = (actor: Actor, grantmaking: GrantmakingOperations) =>
 
 const createHistoryTools = (actor: Actor, grantmaking: GrantmakingOperations) => [
   defineActorTool(
-    actor,
     "list_funding_round_history",
     {
       errorSchema: readingErrorSchema,
@@ -205,7 +198,6 @@ const createHistoryTools = (actor: Actor, grantmaking: GrantmakingOperations) =>
     },
   ),
   defineActorTool(
-    actor,
     "list_application_history",
     {
       errorSchema: readingErrorSchema,
@@ -223,7 +215,6 @@ const createHistoryTools = (actor: Actor, grantmaking: GrantmakingOperations) =>
 
 const createRoundReadingTools = (actor: Actor, grantmaking: GrantmakingOperations) => [
   defineActorTool(
-    actor,
     "list_funding_rounds",
     {
       errorSchema: readingErrorSchema,
@@ -240,7 +231,6 @@ const createRoundReadingTools = (actor: Actor, grantmaking: GrantmakingOperation
     },
   ),
   defineActorTool(
-    actor,
     "get_funding_round",
     {
       errorSchema: readingErrorSchema,
@@ -263,7 +253,6 @@ const createRoundReadingTools = (actor: Actor, grantmaking: GrantmakingOperation
 
 const createActivityTool = (actor: Actor, grantmaking: GrantmakingOperations) =>
   defineActorTool(
-    actor,
     "list_workspace_activity",
     {
       errorSchema: readingErrorSchema,
@@ -300,7 +289,6 @@ const createActivityTool = (actor: Actor, grantmaking: GrantmakingOperations) =>
 
 const createSearchTool = (actor: Actor, grantmaking: GrantmakingOperations) =>
   defineActorTool(
-    actor,
     "search_workspace",
     {
       errorSchema: readingErrorSchema,

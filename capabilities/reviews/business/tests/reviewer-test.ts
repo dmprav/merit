@@ -40,7 +40,7 @@ export const reviewerTest = applicationTest
     );
     assert(created.status === "ok");
 
-    const requestReview = async (application: typeof address) => {
+    const requestReview = async (application: typeof address, contactId = created.contact.id) => {
       const requestId = randomUUID();
       expect(
         await saveApplicationReview(db, actor, {
@@ -51,7 +51,7 @@ export const reviewerTest = applicationTest
           change: {
             action: "request",
             id: requestId,
-            contactId: created.contact.id,
+            contactId,
             replacesId: null,
           },
         }),

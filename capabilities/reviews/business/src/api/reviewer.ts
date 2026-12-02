@@ -29,6 +29,16 @@ export const reviewerApplicationSchema = z.strictObject({
   workspaceSlug: z.string().min(1).max(80),
   publicId: publicIdSchema,
 });
+const assignmentPaging = {
+  after: z.uuid().optional(),
+  limit: z.number().int().min(1).max(50).default(20),
+};
+export const reviewerAssignmentsPageInput = z.strictObject({
+  workspaceSlug: reviewerApplicationSchema.shape.workspaceSlug.optional(),
+  ...assignmentPaging,
+});
+export const applicationReviewersPageInput = reviewerApplicationSchema.extend(assignmentPaging);
+
 export const inviteReviewerSchema = reviewerApplicationSchema.extend({
   commandId: z.uuid(),
   requestId: reviewIdSchema,
@@ -132,6 +142,14 @@ export interface ReviewerService {
     actor: Actor,
     input?: { workspaceSlug: string },
   ) => Promise<ReviewerResult<ReviewerDisclosure[]>>;
+  listPage: (
+    actor: Actor,
+    input: z.input<typeof reviewerAssignmentsPageInput>,
+  ) => Promise<ReviewerResult<{ assignments: ReviewerDisclosure[]; nextCursor: string | null }>>;
+  forApplicationPage: (
+    actor: Actor,
+    input: z.input<typeof applicationReviewersPageInput>,
+  ) => Promise<ReviewerResult<{ assignments: ReviewerSummary[]; nextCursor: string | null }>>;
   read: (
     actor: Actor,
     input: z.infer<typeof reviewerAddressSchema>,

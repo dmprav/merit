@@ -60,7 +60,7 @@ type ActorTool<Name extends WorkspaceToolName> = {
   name: Name;
   description: string;
   inputSchema: z.ZodType<ToolInput<Name>>;
-  execute(input: unknown): Promise<ToolSuccess<Name> | ToolFailure>;
+  executeParsed(input: ToolInput<Name>): Promise<ToolSuccess<Name> | ToolFailure>;
 };
 
 const providerDefinition = <Name extends WorkspaceToolName>(
@@ -124,7 +124,7 @@ const observe = async <Name extends WorkspaceToolName>(
   { parsed, bound }: { parsed: ToolInput<Name>; bound: Record<string, unknown> },
 ) => {
   const { access } = policy;
-  const result = await tool.execute(bound);
+  const result = await tool.executeParsed(parsed);
   if (result.status !== "ok") {
     const observation: AssistantReceipt = {
       result,

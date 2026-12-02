@@ -8,7 +8,6 @@ const setup = () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
   const tool = defineActorTool(
-    { userId: "manager" },
     "sample_tool",
     {
       description: "Sample tool",
@@ -44,6 +43,22 @@ describe("defineActorTool", () => {
     operation.mockResolvedValueOnce({ status: "ok", count: 3, internal: "private" });
     expect(await handler({ count: 3 })).toEqual({ status: "ok", count: 3 });
     expect(operation).toHaveBeenCalledWith({ count: 3 });
+  });
+
+  it("executes a parsed input without applying its schema transform a second time", async () => {
+    const tool = defineActorTool(
+      "count_characters",
+      {
+        description: "Return the input length",
+        inputSchema: z.string().transform((text) => text.length),
+        outputSchema: z.object({ status: z.literal("ok"), count: z.number() }),
+        errorSchema: z.never(),
+      },
+      async (count) => ({ status: "ok", count, privateValue: "redact" }),
+    );
+
+    const input = tool.inputSchema.parse("abc");
+    expect(await tool.executeParsed(input)).toEqual({ status: "ok", count: 3 });
   });
 
   it("correlates an operation failure without disclosing the exception message", async () => {

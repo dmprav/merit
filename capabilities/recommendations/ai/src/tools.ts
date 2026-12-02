@@ -14,7 +14,6 @@ export const createRecommendationTools = (
   recommendations: RecommendationsService,
 ) => [
   defineActorTool(
-    actor,
     "save_recommendation",
     {
       errorSchema: writeErrorSchema,

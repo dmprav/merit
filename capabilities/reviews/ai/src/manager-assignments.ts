@@ -3,36 +3,30 @@ import { cursorPage } from "@merit/ai/contracts";
 import type { Actor } from "@merit/auth";
 import {
   type ReviewerService,
+  applicationReviewersPageInput,
   reviewerHistoryInput,
   reviewerApplicationSchema,
   inviteReviewerSchema,
   manageReviewerSchema,
 } from "@merit/reviews/api";
 
-import {
-  pageInput,
-  pageAssignments,
-  reviewerErrorSchema,
-  reviewerListSchema,
-  reviewerSavedSchema,
-} from "./assignments";
+import { reviewerErrorSchema, reviewerListSchema, reviewerSavedSchema } from "./assignments";
 import { reviewerHistorySchema } from "./responses";
 
 export type ManagerAssignmentOperations = Pick<
   ReviewerService,
-  "forApplication" | "history" | "invite" | "manage"
+  "forApplicationPage" | "history" | "invite" | "manage"
 >;
 
 const historyInput = reviewerHistoryInput
   .omit({ publicId: true })
   .extend({ applicationId: reviewerApplicationSchema.shape.publicId });
-const reviewersInput = reviewerApplicationSchema
+const reviewersInput = applicationReviewersPageInput
   .omit({ publicId: true })
-  .extend({ applicationId: reviewerApplicationSchema.shape.publicId, ...pageInput.shape });
+  .extend({ applicationId: reviewerApplicationSchema.shape.publicId });
 
 const createManagerReviewerReads = (actor: Actor, reviewer: ManagerAssignmentOperations) => [
   defineActorTool(
-    actor,
     "list_reviewer_history",
     {
       errorSchema: reviewerErrorSchema,
@@ -52,7 +46,6 @@ const createManagerReviewerReads = (actor: Actor, reviewer: ManagerAssignmentOpe
     },
   ),
   defineActorTool(
-    actor,
     "list_application_reviewers",
     {
       errorSchema: reviewerErrorSchema,
@@ -64,22 +57,20 @@ const createManagerReviewerReads = (actor: Actor, reviewer: ManagerAssignmentOpe
         "For program managers: list invited application reviewer assignments, email delivery status, and assignment revision. Use list_application_reviews for received assessments, offline requests, and basis freshness, and list_reviewer_history for assignment lifecycle history. Never includes private drafts. Pass nextPage to this tool.",
     },
     async (input) => {
-      const { applicationId, workspaceSlug } = input;
-      const result = await reviewer.forApplication(actor, {
+      const { applicationId, ...address } = input;
+      const result = await reviewer.forApplicationPage(actor, {
+        ...address,
         publicId: applicationId,
-        workspaceSlug,
       });
-      if (result.status !== "ok") {
-        return result;
-      }
-      return { status: "ok" as const, ...pageAssignments(result.value, input) };
+      return result.status === "ok"
+        ? { status: "ok" as const, ...cursorPage(input, result.value) }
+        : result;
     },
   ),
 ];
 
 const createManagerAssignments = (actor: Actor, reviewer: ManagerAssignmentOperations) => [
   defineActorTool(
-    actor,
     "invite_reviewer",
     {
       errorSchema: reviewerErrorSchema,
@@ -96,7 +87,6 @@ const createManagerAssignments = (actor: Actor, reviewer: ManagerAssignmentOpera
     },
   ),
   defineActorTool(
-    actor,
     "manage_reviewer_assignment",
     {
       errorSchema: reviewerErrorSchema,

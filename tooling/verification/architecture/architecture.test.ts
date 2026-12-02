@@ -199,7 +199,7 @@ const check = async (files: Record<string, string>, message?: string, viaVp = fa
       );
     }
     for (const [dependency, owner] of [
-      ["@tanstack/ai", "foundation/ai"],
+      ["@tanstack/ai", "interfaces/product"],
       ["@tanstack/ai-mcp", "interfaces/mcp"],
       ["@tanstack/react-query", "interfaces/admin"],
       ["@tanstack/react-router", "interfaces/product"],
@@ -322,11 +322,13 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     );
   });
 
-  test("keeps protocol integration out of capability AI tools", async () => {
+  test.each([
+    ["capabilities/reviews/ai/src/probe.ts", "@tanstack/ai-mcp/server", "createMCPServer"],
+    ["foundation/ai/src/probe.ts", "@tanstack/ai", "toolDefinition"],
+  ])("keeps tool transport libraries out of %s", async (path, library, name) => {
     await check(
       {
-        "capabilities/reviews/ai/src/probe.ts":
-          'export { createMCPServer } from "@tanstack/ai-mcp/server";',
+        [path]: `export { ${name} } from "${library}";`,
       },
       "This library belongs outside this source area",
     );

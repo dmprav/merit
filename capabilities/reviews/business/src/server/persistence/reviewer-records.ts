@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 
 import { accessScope } from "@merit/access/scope";
 import { decodeApplicationMaterial } from "@merit/applications/domain";
@@ -10,6 +10,7 @@ import {
 } from "@merit/applications/scope";
 import { appUsers } from "@merit/auth/schema";
 import type { Database } from "@merit/db";
+import { pageOf } from "@merit/db/paging";
 import { memberships, organizations } from "@merit/organizations/schema";
 import {
   activeOrganization,
@@ -281,9 +282,14 @@ export const reviewerWorkspace = async (db: Database, userId: string, slug: stri
   return (await db.select({ id: workspace.id }).from(workspace))[0];
 };
 
-export const listReviewerRecords = async (db: Database, userId: string, workspaceSlug?: string) => {
+const selectReviewerList = (
+  db: Database,
+  userId: string,
+  workspaceSlug?: string,
+  after?: string,
+) => {
   const workspace = authorizedWorkspaces(db, userId, "assess_grants", workspaceSlug);
-  const rows = await selectReviewerRows(db, userId)
+  return selectReviewerRows(db, userId)
     .innerJoin(
       workspace,
       and(
@@ -293,33 +299,68 @@ export const listReviewerRecords = async (db: Database, userId: string, workspac
     )
     .where(
       and(
+        after ? gt(reviewAssignments.id, after) : undefined,
         currentMembership,
         or(
           eq(reviewAssignments.reviewerUserId, userId),
           sql`${reviewAssignments.reviewerUserId} is null`,
         ),
       ),
-    )
-    .orderBy(desc(reviewAssignments.createdAt));
-  return attachCriteria(db, rows);
+    );
 };
+
+const selectManagerList = (
+  db: Database,
+  userId: string,
+  input: { workspaceSlug: string; publicId: string; assignmentId?: string },
+  after?: string,
+) => {
+  const workspace = authorizedWorkspaces(db, userId, "work_on_grants", input.workspaceSlug);
+  return selectReviewerRows(db)
+    .innerJoin(workspace, eq(workspace.id, reviewAssignments.organizationId))
+    .where(
+      and(
+        eq(reviewAssignments.caseId, input.publicId),
+        after ? gt(reviewAssignments.id, after) : undefined,
+        input.assignmentId ? eq(reviewAssignments.id, input.assignmentId) : undefined,
+      ),
+    );
+};
+
+export const listReviewerRecords = async (db: Database, userId: string, workspaceSlug?: string) =>
+  attachCriteria(
+    db,
+    await selectReviewerList(db, userId, workspaceSlug).orderBy(desc(reviewAssignments.createdAt)),
+  );
 
 export const listManagerReviewerRecords = async (
   db: Database,
   userId: string,
   input: { workspaceSlug: string; publicId: string; assignmentId?: string },
+) =>
+  attachCriteria(
+    db,
+    await selectManagerList(db, userId, input).orderBy(reviewAssignments.createdAt),
+  );
+
+export type AssignmentPageRequest = { after?: string; limit: number } & (
+  | { workspaceSlug?: string }
+  | { workspaceSlug: string; publicId: string }
+);
+
+/** Limit authorized assignments before loading their current and historical criteria. */
+export const readAssignmentRecordsPage = async (
+  db: Database,
+  userId: string,
+  input: AssignmentPageRequest,
 ) => {
-  const workspace = authorizedWorkspaces(db, userId, "work_on_grants", input.workspaceSlug);
-  const rows = await selectReviewerRows(db)
-    .innerJoin(workspace, eq(workspace.id, reviewAssignments.organizationId))
-    .where(
-      and(
-        eq(reviewAssignments.caseId, input.publicId),
-        input.assignmentId ? eq(reviewAssignments.id, input.assignmentId) : undefined,
-      ),
-    )
-    .orderBy(reviewAssignments.createdAt);
-  return attachCriteria(db, rows);
+  const query =
+    "publicId" in input
+      ? selectManagerList(db, userId, input, input.after)
+      : selectReviewerList(db, userId, input.workspaceSlug, input.after);
+  const rows = await query.orderBy(asc(reviewAssignments.id)).limit(input.limit + 1);
+  const { entries, next } = pageOf(rows, input.limit, (row) => row.assignment.id);
+  return { rows: await attachCriteria(db, entries), nextCursor: next };
 };
 
 export const readPrivateReviewerDraft = async (db: Database, id: string) => {
