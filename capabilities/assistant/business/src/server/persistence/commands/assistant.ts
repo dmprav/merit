@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 import {
@@ -131,23 +131,21 @@ export const updateConversation = async (
     .update(conversations)
     .set({
       ...checkpointColumns(state),
-      status: checkpoint.status,
+      // A confirmed grant action may itself revoke access. Seal its receipt with the effect.
+      status: sql`CASE WHEN ${conversations.status} = 'unavailable' THEN 'unavailable' ELSE ${checkpoint.status} END`,
       revision: sql`${conversations.revision} + 1`,
       updatedAt: sql`clock_timestamp()`,
     })
-    .where(and(address, eq(conversations.revision, current.revision)))
+    .where(
+      and(
+        address,
+        or(eq(conversations.revision, current.revision), eq(conversations.status, "unavailable")),
+      ),
+    )
     .returning();
   if (row) {
     await writeCheckpointChildren(tx, row.id, state, previous);
     return readCheckpoint(tx, row, owner.slug, previous);
-  }
-  // A confirmed grant command can itself revoke the chat's access.
-  const [revoked] = await tx
-    .select()
-    .from(conversations)
-    .where(and(address, eq(conversations.status, "unavailable")));
-  if (revoked) {
-    return readCheckpoint(tx, revoked, owner.slug);
   }
   throw new Error("Lost locked assistant conversation");
 };

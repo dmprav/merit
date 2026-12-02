@@ -157,15 +157,33 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
     .insert(memberships)
     .values({ organizationId: "birch", userId: actor.userId, role: "reviewer" });
   await store.setConsent(admin, "birch", true);
+  const source = {
+    kind: "assignment",
+    recordId: "private",
+    version: "1",
+    key: "E1",
+    label: "Private review",
+  };
   const chat = await store.create(actor, "birch", {
     status: "running",
     state: {
       ...initialState(),
-      messages: [{ role: "user", text: "Confidential" }],
+      messages: [
+        { role: "user", text: "Confidential" },
+        {
+          role: "tool",
+          name: "get_reviewer_assignment",
+          input: {},
+          result: { status: "ok" },
+          citations: [source],
+        },
+      ],
+      sources: [source],
       dependencies: [{ kind: "membership" }],
       groups: [{ id: "group", actions: [storedAction({ status: "approved" })] }],
     },
   });
+  expect(chat.state.sources).toEqual([source]);
   expect(await store.needingWork()).toEqual([
     { id: chat.id, revision: 0, userId: actor.userId, workspaceSlug: "birch" },
   ]);

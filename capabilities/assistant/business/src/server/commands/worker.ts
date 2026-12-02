@@ -40,13 +40,16 @@ const settleAttempt = async (
   return Boolean(result && matched);
 };
 
+const lockForCalls = (calls: { name: string }[]) =>
+  calls.every((call) => call.name === observationTool.name) ? "conversation" : "workspace";
+
 const settleDecision = async (
   access: Access,
   id: string,
   decision: Awaited<ReturnType<AssistantModel>>,
 ) => {
   let rejectedCitation = false;
-  const intent = decision.kind === "calls" ? "workspace" : "conversation";
+  const intent = decision.kind === "calls" ? lockForCalls(decision.calls) : "conversation";
   const settled = await settleAttempt(access, id, intent, async (current, catalog) => {
     const updated = await applyDecision(current, catalog, decision);
     rejectedCitation = decision.kind !== "calls" && updated.status === "running";
@@ -232,7 +235,7 @@ const step = async (
   const next = nextAction(state);
   if (!next) {
     if (state.deferred.length) {
-      return Boolean(await access.locked(row, "workspace", prepareDeferred));
+      return Boolean(await access.locked(row, lockForCalls(state.deferred), prepareDeferred));
     }
     return runModel(access, row, model, cancellation);
   }

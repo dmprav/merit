@@ -1,6 +1,7 @@
 import { expect, vi } from "vite-plus/test";
 
 import { conversationState, initialState } from "@merit/assistant/domain";
+import type { AssistantModel } from "@merit/assistant/model";
 import { createAssistantTurns } from "@merit/assistant/server";
 import { createAssistantStore } from "@merit/assistant/server/store";
 import { withDatabase } from "@merit/db";
@@ -103,7 +104,7 @@ it("returns 429 when the workspace budget is spent and does not mark the convers
   expect(admitted.rows[0]?.count).toBe(String(providerAdmissionLimits.hourly));
 });
 
-const turnsFor = (runtimeUrl: string, model: () => Promise<{ kind: "answer"; text: string }>) => {
+const turnsFor = (runtimeUrl: string, model: AssistantModel) => {
   const store = createAssistantStore((operation) => withDatabase(runtimeUrl, operation));
   const turns = createAssistantTurns({
     store,
@@ -130,10 +131,23 @@ it("starts and completes a conversation while a grant command holds the workspac
   await reset(database);
   const connection = new URL(runtime);
   connection.searchParams.set("options", "-c lock_timeout=500ms");
-  const { store, turns } = turnsFor(connection.toString(), async () => ({
-    kind: "answer",
-    text: "Done.",
-  }));
+  const model = vi
+    .fn<AssistantModel>()
+    .mockResolvedValueOnce({
+      kind: "calls",
+      calls: [
+        {
+          name: "read_observation",
+          input: {
+            observation: 0,
+            cursor: 0,
+            section: "result",
+          },
+        },
+      ],
+    })
+    .mockResolvedValue({ kind: "answer", text: "Done." });
+  const { store, turns } = turnsFor(connection.toString(), model);
   await store.setConsent(owner, workspace, true);
   const chat = await turns.create(owner, workspace);
   const address = [owner, workspace, chat.id] as const;
@@ -144,6 +158,7 @@ it("starts and completes a conversation while a grant command holds the workspac
       workspace,
     ]);
     await turns.start(...address, { message: "Hello" });
+    expect(await turns.advance(...address)).toBe("progressed");
     expect(await turns.advance(...address)).toBe("progressed");
     expect(await turns.open(...address)).toMatchObject({ status: "completed" });
   } finally {

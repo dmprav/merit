@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { assert, expect, vi } from "vite-plus/test";
 
-import { initialState } from "@merit/assistant/domain";
+import { initialState, recordReceipt } from "@merit/assistant/domain";
 import { createAssistantStore } from "@merit/assistant/server/store";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
 import { actor as manager, workspaceSlug } from "@merit/organizations/testing/workspace";
@@ -191,13 +191,37 @@ it("commits an authorized conflict report while closing the chat that used assig
     workspaceSlug,
     chat.id,
     chat.revision,
-    async (tx) => {
+    async (tx, current) => {
       const report = await s.respond("report_conflict", 1, (operation) => operation(tx));
       assert(report.status === "ok");
-      return { status: "completed", state: initialState() };
+      const result = { status: report.status, phase: "execution" };
+      const input = { assignmentId: s.assignmentId, action: "report_conflict" };
+      recordReceipt(current.state, "respond_to_review", input, {
+        result,
+        citations: [],
+        dependencies: [],
+      });
+      current.state.groups.push({
+        id: "approved-group",
+        actions: [
+          {
+            id: "conflict",
+            status: "succeeded",
+            result,
+            preview: { name: "respond_to_review", input, targets: [], effects: [] },
+          },
+        ],
+      });
+      return { status: "completed", state: current.state };
     },
   );
-  expect(saved).toMatchObject({ status: "unavailable" });
+  expect(saved).toMatchObject({
+    status: "unavailable",
+    state: {
+      messages: [{ role: "tool", name: "respond_to_review", result: { status: "ok" } }],
+      groups: [{ actions: [{ id: "conflict", status: "succeeded" }] }],
+    },
+  });
   expect(await s.store.read(reviewer, workspaceSlug, chat.id)).toEqual(saved);
   expect(
     await s.service.read(reviewer, { workspaceSlug, assignmentId: s.assignmentId }),
@@ -205,4 +229,8 @@ it("commits an authorized conflict report while closing the chat that used assig
     status: "ok",
     value: { assignment: { status: "conflict", revision: 2 } },
   });
+  expect(await s.manage("clear_conflict", 2)).toMatchObject({ status: "ok" });
+  expect(await s.respond("accept", 3)).toMatchObject({ status: "ok" });
+  expect((await s.store.list(reviewer, workspaceSlug)).entries).toEqual([]);
+  expect(await s.store.read(reviewer, workspaceSlug, chat.id)).toEqual(saved);
 });
