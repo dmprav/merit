@@ -95,6 +95,18 @@ it("pages past another reviewer's assignment without losing the next visible ass
     status: "ok",
     value: { assignments: [{ id: first }, { id: last }], nextCursor: null },
   });
+});
+
+it("limits manager assignment pages to the requested application and cursor", async ({
+  applications,
+  reviewerScenario: s,
+  restricted,
+}) => {
+  const unrelated = await applications.createApplication("Without reviewers");
+  expect(await restricted.forApplicationPage(actor, { ...unrelated, limit: 1 })).toEqual({
+    status: "ok",
+    value: { assignments: [], nextCursor: null },
+  });
   expect(await restricted.forApplicationPage(actor, { ...s.address, limit: 1 })).toMatchObject({
     status: "ok",
     value: { assignments: [{ id: s.assignmentId }], nextCursor: null },
@@ -105,6 +117,12 @@ it("pages past another reviewer's assignment without losing the next visible ass
     status: "ok",
     value: { assignments: [], nextCursor: null },
   });
+});
+
+it("withholds the manager assignment list from a reviewer on the application", async ({
+  reviewerScenario: s,
+  restricted,
+}) => {
   expect(await restricted.forApplicationPage(sam, { ...s.address, limit: 1 })).toEqual({
     status: "ok",
     value: { assignments: [], nextCursor: null },

@@ -128,14 +128,21 @@ it("keeps discovery, continuations and assignment reads inside the chat workspac
     nextPage: null,
   });
   expect(ops.organizations.workspacesPage).not.toHaveBeenCalled();
-  vi.mocked(ops.reviewer.listPage).mockResolvedValue({
-    status: "ok",
-    value: { assignments: [], nextCursor: null },
+  vi.mocked(ops.reviewer.listPage).mockImplementation(async (reader, input) => {
+    if (reader.userId !== actor.userId || input.workspaceSlug !== workspaceSlug) {
+      return { status: "not_found" };
+    }
+    return {
+      status: "ok",
+      value: {
+        assignments: [reviewerAssignment(requestId, "invited", false)],
+        nextCursor: requestId,
+      },
+    };
   });
-  await catalog.read("list_my_reviews", {});
-  expect(ops.reviewer.listPage).toHaveBeenCalledExactlyOnceWith(actor, {
-    workspaceSlug,
-    limit: 20,
+  expect((await catalog.read("list_my_reviews", {})).result).toMatchObject({
+    assignments: [{ id: requestId, workspaceSlug }],
+    nextPage: { workspaceSlug, after: requestId, limit: 20 },
   });
   expect(
     (
