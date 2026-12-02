@@ -11,7 +11,13 @@ import {
   decodeRoundOverview,
   encodeApplication,
   encodeRoundOverview,
+  formatGrantAmount,
 } from "../domain/encoding";
+
+it("formats grant amounts for replies and leaves an unstated amount blank", () => {
+  expect(formatGrantAmount({ minorUnits: "105025", currency: "EUR" })).toBe("€1,050.25");
+  expect(formatGrantAmount(null)).toBeNull();
+});
 
 describe("round JSON", () => {
   it("includes round preparation fields without application content or judgments", () => {
