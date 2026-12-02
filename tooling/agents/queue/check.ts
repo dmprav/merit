@@ -1,7 +1,7 @@
 import { errorMessage } from "../../cli.ts";
 
 /** The repository every started session checks out, as `create_session` needs it. */
-export const SESSION_SOURCE_URL = "https://github.com/dmprav/merit";
+const SESSION_SOURCE_URL = "https://github.com/dmprav/merit";
 
 /** One `create_session` call the dispatching agent makes, exactly as it passes it. */
 export type CheckSession = {
