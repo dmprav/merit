@@ -11,8 +11,7 @@ import { AssistantRequestError, type ConversationClient } from "../contracts";
 
 type Decision = Parameters<ConversationClient["change"]>[1];
 
-const deniesAccess = (cause: unknown) =>
-  cause instanceof AssistantRequestError &&
+const deniesAccess = (cause: AssistantRequestError) =>
   ["not_found", "unavailable_conversation", "access_denied", "signed_out", "forbidden"].includes(
     cause.status,
   );
@@ -82,17 +81,18 @@ type View = ReturnType<typeof useConversationState>;
 
 const useConversationRequest = ({ problem, setError }: View) => {
   const [busy, setBusy] = useState(false);
-  const pending = useRef<{ kind: "read" | "write" } | null>(null);
-  const cancelRead = useCallback(() => {
-    if (pending.current?.kind === "read") {
+  const pending = useRef<{ kind: "read" | "write"; chatId?: string } | null>(null);
+  const cancelRead = useCallback((deniedId?: string) => {
+    const read = pending.current;
+    if (read?.kind === "read" && (!deniedId || !read.chatId || read.chatId === deniedId)) {
       pending.current = null;
       setBusy(false);
     }
   }, []);
   const report = useCallback(
-    (cause: unknown) => {
-      if (deniesAccess(cause)) {
-        cancelRead();
+    (cause: unknown, watchedId?: string) => {
+      if (cause instanceof AssistantRequestError && deniesAccess(cause)) {
+        cancelRead(cause.status === "signed_out" ? undefined : watchedId);
       }
       problem(cause);
     },
@@ -102,11 +102,12 @@ const useConversationRequest = ({ problem, setError }: View) => {
     async (
       operation: (active: () => boolean) => Promise<void>,
       kind: "read" | "write" = "read",
+      chatId?: string,
     ) => {
       if (pending.current && (pending.current.kind === "write" || kind === "read")) {
         return;
       }
-      const request = { kind };
+      const request = { kind, chatId };
       pending.current = request;
 
       const active = () => pending.current === request;
@@ -186,9 +187,10 @@ const useObserveConversation = (
     setAnnouncement,
   ]);
 
-  const watchedId = snapshot && shouldWatchConversation(snapshot) ? snapshot.id : null;
+  const watchedId = snapshot?.id;
+  const watchStatus = snapshot && shouldWatchConversation(snapshot) ? snapshot.status : null;
   useEffect(() => {
-    if (!watchedId || !isOpen) {
+    if (!watchedId || !watchStatus || !isOpen) {
       return;
     }
     const reader = new AbortController();
@@ -201,11 +203,11 @@ const useObserveConversation = (
       })
       .catch((cause) => {
         if (!reader.signal.aborted) {
-          report(cause);
+          report(cause, watchedId);
         }
       });
     return () => reader.abort();
-  }, [client, isOpen, watchedId, report, refresh, announce, updateSnapshot]);
+  }, [client, isOpen, watchedId, watchStatus, report, refresh, announce, updateSnapshot]);
 
   return () => {
     retryId.current = snapshot?.id ?? null;
@@ -313,14 +315,19 @@ export const useMeritAiChat = (client: ConversationClient, isOpen: boolean) => {
         }
       }),
     select: (id: string) =>
-      run(async (active) => {
-        const chat = await client.open(id);
-        if (active()) {
-          setSnapshot((previous) => latestSnapshot(previous, chat));
-          setHistory(null);
-          setEvidence(null);
-        }
-      }),
+      run(
+        async (active) => {
+          const chat = await client.open(id);
+          if (active()) {
+            setSnapshot((previous) => latestSnapshot(previous, chat));
+            setError(null);
+            setHistory(null);
+            setEvidence(null);
+          }
+        },
+        "read",
+        id,
+      ),
     cite: (key: string) =>
       run(async (active) => {
         if (!snapshot) {

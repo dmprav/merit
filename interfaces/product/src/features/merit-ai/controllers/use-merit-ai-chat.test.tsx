@@ -195,6 +195,64 @@ it.each(["completed", "forbidden", "stopped"] as const)(
   },
 );
 
+it.each(["paused", "finishing"] as const)(
+  "watches a follow-up on the same chat after its delivery watch is %s",
+  async (phase) => {
+    const stopped = {
+      ...answeredConversation(),
+      status: "stopped" as const,
+      pendingDelivery: true as const,
+    };
+    const running = { ...stopped, revision: 4, status: "running" as const };
+    const done = { ...answeredConversation(), revision: 5 };
+    const delivery = deferred<void>();
+    const stream = vi
+      .fn<ConversationClient["watch"]>()
+      .mockImplementationOnce(async (_id, _signal, publish) => {
+        if (phase === "finishing") {
+          await delivery.promise;
+          publish({ ...answeredConversation(), status: "stopped", revision: 3 });
+        }
+      })
+      .mockImplementationOnce(async (_id, _signal, publish) => publish(done));
+    const client = assistantFixture(stopped, stream);
+    vi.spyOn(client, "change").mockResolvedValueOnce(running);
+    const { result } = renderHook(() => useMeritAiChat(client, true));
+    await waitFor(() => expect(result.current.snapshot).toEqual(stopped));
+    await act(() => result.current.send("What's next?"));
+    await act(async () => delivery.resolve());
+    expect(result.current.snapshot).toEqual(done);
+  },
+);
+
+it.each(["not_found", "signed_out"] as const)(
+  "clears watched material and respects the scope of %s during a different selection",
+  async (status) => {
+    const running = { ...answeredConversation(), status: "running" as const };
+    const other = { ...answeredConversation(), id: "another-chat" };
+    const watch = deferred<void>();
+    const client = assistantFixture(running, () => watch.promise);
+    const { result } = renderHook(() => useMeritAiChat(client, true));
+    await waitFor(() => expect(result.current.snapshot).toEqual(running));
+    await act(() => result.current.showHistory());
+    const selection = deferred<typeof other>();
+    vi.spyOn(client, "open").mockReturnValueOnce(selection.promise);
+    act(() => {
+      void result.current.select(other.id);
+    });
+    await act(async () => watch.reject(new AssistantRequestError(status)));
+    expect(result.current.snapshot).toBeNull();
+    await act(async () => selection.resolve(other));
+    if (status === "signed_out") {
+      expect(result.current.snapshot).toBeNull();
+      expect(result.current.error?.status).toBe("signed_out");
+    } else {
+      expect(result.current.snapshot).toEqual(other);
+      expect(result.current.error).toBeNull();
+    }
+  },
+);
+
 it("clears saved material when the server withdraws access", async () => {
   const client = assistantFixture(answeredConversation());
   vi.spyOn(client, "evidence").mockRejectedValueOnce(new AssistantRequestError("not_found"));
