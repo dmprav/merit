@@ -733,7 +733,7 @@ it("previews an AI review run with its application and criteria versions and its
     },
   ]);
   expect(preview.effects).toEqual([
-    "Sends this application's current material and the round's criteria to OpenAI (merit-test).",
+    "Sends this application's entered fields and the round's criteria to OpenAI (merit-test). Attached PDFs and their filenames stay in Merit.",
     "Saves a new AI review.",
   ]);
   // The material a person approves is bound to the run, so a run that finds other versions refuses.

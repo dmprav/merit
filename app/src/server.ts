@@ -29,7 +29,12 @@ import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
 import { openAiProvider } from "./server/openai-request.server";
 import { acceptPublicHost } from "./server/request-host.server";
-import { readAppOrigin, readCspReportUri, readDatabaseUrl } from "./server/runtime-config.server";
+import {
+  readAiProviderConfig,
+  readAppOrigin,
+  readCspReportUri,
+  readDatabaseUrl,
+} from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
 import { readTracingConfig } from "./server/tracing-config.server";
 import { readWorkSettings } from "./worker/task-queue";
@@ -77,7 +82,7 @@ const {
     )),
 });
 
-const modelProvider = { apiKey: env.OPENAI_API_KEY ?? "", model: env.MERIT_AI_MODEL ?? "" };
+const modelProvider = readAiProviderConfig(env);
 const aiReviewProvider =
   modelProvider.apiKey && modelProvider.model
     ? { provider: openAiProvider, model: modelProvider.model }

@@ -33,26 +33,20 @@ An [AI review](../../../docs/decisions/0018-ai-review.md) is a separate immutabl
 record (`ai_reviews` with its sections, items, citations and questions), removed only with
 their application (an in-preparation application can be deleted) or their workspace, never an
 assessment, so it joins no review summary, status or budget total. The
-[run command](src/server/commands/ai-reviews.ts) checks `work_on_grants` through
-the application case lock, then consent, withdrawal, demo and provider availability
-(one [policy](src/domain/ai-review.ts) shared with the application page). It reads
-the material version and criteria, releases its transaction, and only then calls
-the injected `AiReviewer` port, so no database transaction or lock is held while
-the provider works. A caller that showed the material to a person names the
-application and criteria versions it showed, and a run that reads others sends
-nothing and returns `conflict`. The reply is validated with Zod (text with a NUL
-character is rejected) and every citation is verified against the material that was
-sent. A reviewer that carries a stop signal ends the provider request. A Stop observed
-before `insertAiReview` (after the provider answers, or after the save has waited for
-the case lock) saves nothing and returns `stopped`. A Stop that arrives after that last
-signal check can still commit: the review remains and the caller reports the run as
-succeeded ([decision 0018](../../../docs/decisions/0018-ai-review.md)). When the provider fails,
-the run looks once more for a review saved under its identity by a concurrent run
-before reporting `failed`. A second short transaction repeats the checks, saves
-against the basis read at the start in bounded insert batches, stamps the run when
-it is inserted so history order is commit order, records `ai_review.recorded`, and
-reports the `ai_review_saved` outcome after commit. The provider implementation
-lives in the application server, so this package has no provider dependency.
+[accept command](src/server/commands/ai-review-runs.ts) checks manager authority and
+[availability](src/domain/ai-review.ts), then pins the application and criteria versions
+to the run. A mismatch with versions shown in a preview returns `conflict`.
+
+The [worker](src/server/commands/execute-ai-review-run.ts) claims the run and its
+provider admission. It checks access and consent again under lock before dispatch,
+then releases the transaction while it waits for the provider. Each request carries
+the activity's cancellation signal and the lease deadline. The [review contract](src/domain/ai-review.ts)
+checks the proposed amount and verifies every quoted passage against the pinned
+material. Each claim needs evidence from an application field or response.
+The save transaction checks the run state, cancellation and availability before
+inserting the review and recording `ai_review.recorded`. A committed cancellation
+prevents a later save. If the save commits first, the caller sees the saved review.
+The worker reports `ai_review_saved` after commit.
 Database policies limit these tables to program managers in a workspace scope.
 
 Recorded assessment commands and reads use the [money contract](../../../foundation/money/README.md).

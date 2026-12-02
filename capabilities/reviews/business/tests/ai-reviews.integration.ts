@@ -80,7 +80,8 @@ it("saves a verified run with its basis, provenance, audit event and analytics o
     application: {
       title: "Workshop Saturdays",
       applicant: "Repair Collective",
-      requested: "18000.00 EUR",
+      requested: { minorUnits: "1800000", currency: "EUR" },
+      requestedText: "18000.00 EUR",
       projectPeriod: null,
       submittedOn: null,
       answers: [{ questionId, question: "Plan", response: "Repair workshops with a free venue." }],
@@ -1210,7 +1211,7 @@ it.for([
     const { reviewer, calls } = stub((request) => answer(() => stopped.abort(), request));
     const onSaved = vi.fn();
 
-    const result = await run({ ...reviewer, signal: stopped.signal }, { onSaved });
+    const result = await run(reviewer, { signal: stopped.signal, onSaved });
 
     expect(result).toEqual({ status: "unconfirmed" });
     // The provider request follows the run's signal, including the lease deadline composed with it.
@@ -1476,7 +1477,7 @@ it("saves nothing and reports interruption when the activity aborts while the sa
     return validReply(request);
   });
 
-  const result = run({ ...reviewer, signal: stopped.signal }, { onSaved });
+  const result = run(reviewer, { signal: stopped.signal, onSaved });
   await waitForBlockedSave(holder, held, result);
   stopped.abort();
   await holder.query("COMMIT");
@@ -1487,11 +1488,16 @@ it("saves nothing and reports interruption when the activity aborts while the sa
   expect(onSaved).not.toHaveBeenCalled();
 });
 
-it("saves a run whose signal never ended", async ({ aiReviewSetup }) => {
+it("keeps a cancelled run from stopping another run using the same reviewer", async ({
+  aiReviewSetup,
+}) => {
   const { run, rows } = await aiReviewSetup();
-  const { reviewer } = stub();
+  const { reviewer, calls } = stub();
 
-  expect((await run({ ...reviewer, signal: new AbortController().signal })).status).toBe("ok");
+  expect((await run(reviewer, { signal: AbortSignal.abort() })).status).toBe("failed");
+  expect(calls).toHaveLength(0);
+  expect((await run(reviewer, { signal: new AbortController().signal })).status).toBe("ok");
+  expect(calls).toHaveLength(1);
   expect(await rows()).toBe(1);
 });
 

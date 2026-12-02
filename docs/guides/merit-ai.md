@@ -14,16 +14,16 @@ workspace.
 ## Enable the model
 
 Apply the [database migrations and runtime grants](deployment.md#prepare-the-database).
-Set `OPENAI_API_KEY` on the server and set `MERIT_AI_MODEL` to a model available
-to that account that supports function calling through Chat Completions. Restart
+Set `OPENAI_API_KEY` and `MERIT_AI_MODEL` on the server and worker. Select a model
+available to that account that supports Chat Completions function calling for the
+assistant and strict JSON Schema output for AI reviews. Restart
 the app server and the worker. Keep the [worker process](../../app/src/worker/main.ts) running
 beside the server to process queued work: each conversation with work to do runs as a Temporal
 workflow, `assistant-conversation:<id>`. Each worker process has four slots shared by
 conversation turns and AI review execution. A
 `start`, `approve`, `decline`, `retry`, or `watch` of a running conversation wakes that workflow. A
 wake lost between commit and Temporal is recovered on the next reconciliation sweep, which runs
-hourly by default and wakes running conversations and authorized chats with outstanding receipts. The worker reads `OPENAI_API_KEY` and
-`MERIT_AI_MODEL` like the server; with no model configured nothing runs. A worker that stops
+hourly by default and wakes running conversations and authorized chats with outstanding receipts. A worker that stops
 mid-turn leaves the turn running in PostgreSQL, and another worker resumes it once the stopped
 step's lease expires. Closing a request or browser tab never stops a turn; `stop` does.
 During a model request the worker checks its exact attempt, the owner's permissions and
@@ -125,8 +125,12 @@ asks Chat Completions for a strict JSON schema reply (`response_format` with
 `json_schema` and `strict: true`), with provider storage disabled and a 90 second
 limit. The request carries only the entered fields (title, applicant, requested amount, project
 period, submitted date and answers) and the criteria; attached PDFs and their filenames are
-not sent, so a review never reads or cites them. The business package validates the reply with Zod, and every cited quote
-must appear in the field it names, before anything is saved. Any provider error,
+not sent, so a review never reads or cites them. The requested and proposed
+amounts both use EUR minor-unit strings. The model also sees a display amount it
+can quote. Reviews derives the provider's JSON Schema from its Zod contract and
+checks the proposed amount against the pinned request. Every cited quote must
+appear in its named field, and each claim needs a field or response citation
+before anything is saved. Any provider error,
 timeout, malformed reply or unverifiable citation saves nothing. Provider failures and rejected review output emit a bounded
 `aiReview.request` diagnostic with the failure category, provider and available
 HTTP status. Assistant model failures use `assistant.request`. A committed
@@ -137,9 +141,10 @@ The request and validation also bound the whole review (items and citations in
 total), so the save stays a bounded size; a reply over either cap saves nothing. See `aiReviewLimits` in
 [`ai-review.ts`](../../capabilities/reviews/business/src/domain/ai-review.ts).
 
-The assistant offers `run_ai_review` as a write. Its preview names the application
-and criteria versions, the provider and model, the effect "Sends this application's current
-material and the round's criteria to the provider", and "Saves a new AI review".
+The assistant offers `run_ai_review` as a write. Its preview identifies the application
+and criteria versions, the provider and model, the fields the provider receives,
+and the new review that will be saved. Both the preview and the application page
+explain that attached PDFs and their filenames stay in Merit.
 Each saved review has an `ai_review` citation. A separate `observation`
 citation pins the list, current application version and freshness returned by
 `read_ai_reviews`, including an empty list. Reviewer members do not receive either tool.

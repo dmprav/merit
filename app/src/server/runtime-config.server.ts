@@ -14,6 +14,11 @@ const viteDevelopment = () => (import.meta as { env?: { DEV?: boolean } }).env?.
 const localDefaults = (env: Environment) =>
   viteDevelopment() || localPreview(env) || env.MERIT_LOCAL_WORKER === "1";
 
+export const readAiProviderConfig = (env: Environment = processEnvironment) => ({
+  apiKey: env.OPENAI_API_KEY ?? "",
+  model: env.MERIT_AI_MODEL ?? "",
+});
+
 export const readAppOrigin = (request?: Request, env: Environment = processEnvironment) => {
   if (
     request &&

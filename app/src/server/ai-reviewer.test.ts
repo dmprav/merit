@@ -1,6 +1,10 @@
 import { assert, afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-import { aiReviewInstructions, aiReviewOutputJsonSchema } from "@merit/reviews/domain";
+import {
+  aiReviewInstructions,
+  aiReviewOutputJsonSchema,
+  type AiReviewerRequest,
+} from "@merit/reviews/domain";
 import { setErrorReporter, type ErrorReport } from "@merit/telemetry/errors";
 
 import { observeProviderAttempt } from "./ai-provider-attempt.server";
@@ -36,7 +40,8 @@ const request = {
     application: {
       title: "Meals",
       applicant: "Kitchen",
-      requested: "100.00 EUR",
+      requested: { minorUnits: "10000", currency: "EUR" },
+      requestedText: "100.00 EUR",
       projectPeriod: null,
       submittedOn: null,
       answers: [],
@@ -49,7 +54,7 @@ const request = {
       },
     ],
   },
-};
+} satisfies AiReviewerRequest;
 
 const completion = (content: string, finish = "stop") =>
   Response.json({ choices: [{ finish_reason: finish, message: { content } }] });
@@ -102,6 +107,38 @@ it("sends one strict structured-output request with storage disabled and returns
       { role: "user", content: JSON.stringify(request.input.application) },
     ],
   });
+});
+
+it("keeps every review object closed and required within the portable strict-output subset", () => {
+  const keywords = [
+    "type",
+    "description",
+    "enum",
+    "anyOf",
+    "properties",
+    "required",
+    "additionalProperties",
+    "items",
+  ];
+
+  const check = (node: boolean | typeof aiReviewOutputJsonSchema) => {
+    assert(typeof node === "object");
+    expect(keywords).toEqual(expect.arrayContaining(Object.keys(node)));
+    if (node.type === "object") {
+      assert(node.properties);
+      expect(node.additionalProperties).toBe(false);
+      expect(node.required).toEqual(Object.keys(node.properties));
+      Object.values(node.properties).forEach(check);
+    }
+    if (node.type === "array") {
+      assert(node.items && !Array.isArray(node.items));
+      check(node.items);
+    }
+    node.anyOf?.forEach(check);
+  };
+
+  expect(aiReviewOutputJsonSchema.type).toBe("object");
+  check(aiReviewOutputJsonSchema);
 });
 
 it("fails on a provider error, a truncated reply, a refusal, invalid JSON and an oversized body", async () => {

@@ -84,7 +84,7 @@ describe("AI review section", () => {
     expect(screen.getByText("No AI review yet.")).toBeVisible();
     expect(
       screen.getByText(
-        "Sends this application's current material and the round's criteria to OpenAI (gpt-5.1). Takes up to about two minutes.",
+        "Sends this application's entered fields and the round's criteria to OpenAI (gpt-5.1). Attached PDFs and their filenames stay in Merit. Takes up to about two minutes.",
       ),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Run AI review" })).toBeEnabled();
@@ -377,7 +377,7 @@ describe("AI review in full", () => {
     expect(full.getByText("€24,000 proposed")).toBeVisible();
     expect(
       full.getByText(
-        "AI review. Merit AI's interpretation of the application material, not an assessment by a reviewer.",
+        "AI review. Merit AI interpreted the entered application fields. The review excludes attached PDFs and their filenames. Reviewer assessments appear separately.",
       ),
     ).toBeVisible();
     expect(full.getByRole("heading", { name: "Reasoning" })).toBeVisible();
@@ -422,7 +422,7 @@ describe("AI review in full", () => {
     const order = [
       full.getByText("€24,000 proposed"),
       full.getByText("Based on an earlier submission"),
-      full.getByText(/^AI review\. Merit AI's interpretation/),
+      full.getByText(/^AI review\. Merit AI interpreted/),
       full.getByRole("heading", { name: "Reasoning" }),
       full.getByRole("region", { name: "Community connection" }),
       full.getByRole("heading", { name: "Questions for the applicant" }),

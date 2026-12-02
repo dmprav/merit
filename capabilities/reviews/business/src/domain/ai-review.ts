@@ -2,7 +2,14 @@ import { z } from "zod";
 
 import { decodeApplicationMaterial, materialVersionSchema } from "@merit/applications/domain";
 import { provenanceSchema } from "@merit/auth";
-import { moneyDataSchema, toDecimal } from "@merit/money";
+import {
+  compare,
+  decodeMoney,
+  encodeMoney,
+  moneyDataSchema,
+  toDecimal,
+  type MoneyData,
+} from "@merit/money";
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
@@ -120,18 +127,26 @@ const matchesFundingPosition = ({
   !amount.minorUnits.startsWith("-") &&
   (position === "Defer" || position === "Decline") === (amount.minorUnits === "0");
 
+const aiReviewOutputShape = z.strictObject({
+  criteria: z
+    .array(z.strictObject({ criterionId: z.uuid().nullable(), ...sectionContent }))
+    .min(1)
+    .max(101)
+    .describe(
+      `One entry per criterion. Across all entries: at most ${aiReviewLimits.itemsPerReview} items (claims, gaps, strengths, weaknesses and concerns together) and ${aiReviewLimits.citationsPerReview} citations.`,
+    ),
+  questions: z.array(text).max(aiReviewLimits.questions),
+  reasoning: modelText(aiReviewLimits.reasoningLength),
+  position: assessmentPositionSchema,
+  amount: moneyDataSchema.extend({
+    minorUnits: moneyDataSchema.shape.minorUnits.describe(
+      'Nonnegative EUR cents as integer digits, for example "2200000" for 22000.00 EUR. Use "0" for zero.',
+    ),
+  }),
+});
+
 /** Validated model output. No numeric scores and no ranking. */
-export const aiReviewOutputSchema = z
-  .strictObject({
-    criteria: z
-      .array(z.strictObject({ criterionId: z.uuid().nullable(), ...sectionContent }))
-      .min(1)
-      .max(101),
-    questions: z.array(text).max(aiReviewLimits.questions),
-    reasoning: modelText(aiReviewLimits.reasoningLength),
-    position: assessmentPositionSchema,
-    amount: moneyDataSchema,
-  })
+export const aiReviewOutputSchema = aiReviewOutputShape
   .refine(({ criteria }) => withinReviewCaps(criteria), {
     message: `A review has at most ${aiReviewLimits.itemsPerReview} items and ${aiReviewLimits.citationsPerReview} citations in all.`,
     path: ["criteria"],
@@ -148,7 +163,8 @@ export type AiReviewInput = {
   application: {
     title: string;
     applicant: string;
-    requested: string | null;
+    requested: MoneyData | null;
+    requestedText: string | null;
     projectPeriod: string | null;
     submittedOn: string | null;
     answers: { questionId: string; question: string; response: string }[];
@@ -166,7 +182,8 @@ export const aiReviewInput = (
     application: {
       title: material.title,
       applicant: material.submission?.organization ?? "",
-      requested: material.requested === null ? null : `${toDecimal(material.requested)} EUR`,
+      requested: material.requested === null ? null : encodeMoney(material.requested),
+      requestedText: material.requested === null ? null : `${toDecimal(material.requested)} EUR`,
       projectPeriod: material.submission?.projectPeriod ?? null,
       submittedOn: material.submission?.submittedOn ?? null,
       answers: (material.submission?.answers ?? []).map(({ questionId, question, response }) => ({
@@ -197,7 +214,7 @@ const citableText = (
     return [application.applicant];
   }
   if (source === "requested" || source === "projectPeriod" || source === "submittedOn") {
-    const value = application[source];
+    const value = source === "requested" ? application.requestedText : application[source];
     return value === null ? [] : [value];
   }
   const answer = application.answers.find((value) => value.questionId === source);
@@ -228,14 +245,6 @@ export const isVerbatimQuote = (
   });
 };
 
-const requestedMinorUnits = (requested: string | null) => {
-  const match = /^(-?\d+)\.(\d{2}) EUR$/.exec(requested ?? "");
-  if (!match?.[1] || !match[2]) {
-    return undefined;
-  }
-  return BigInt(match[1] + match[2]);
-};
-
 export type AiReviewOutputError =
   | "invalid_output"
   | "criteria_mismatch"
@@ -258,17 +267,17 @@ export const verifyAiReviewOutput = (
     return { ok: false, error: "criteria_mismatch" };
   }
   const verified = output.criteria.every((section) =>
-    section.claims.every((claim) =>
-      claim.citations.every(({ source, quote, part }) =>
-        isVerbatimQuote(input, source, quote, part),
-      ),
+    section.claims.every(
+      ({ citations }) =>
+        citations.some(({ part }) => part !== "question") &&
+        citations.every(({ source, quote, part }) => isVerbatimQuote(input, source, quote, part)),
     ),
   );
   if (!verified) {
     return { ok: false, error: "unverifiable_citation" };
   }
-  const requested = requestedMinorUnits(input.application.requested);
-  if (requested !== undefined && BigInt(output.amount.minorUnits) > requested) {
+  const requested = input.application.requested;
+  if (requested !== null && compare(decodeMoney(output.amount), decodeMoney(requested)) > 0) {
     return { ok: false, error: "amount_exceeds_request" };
   }
   return { ok: true, output };
@@ -280,70 +289,31 @@ export const aiReviewInstructions = [
   "Return one entry in `criteria` for each supplied criterion, in the supplied order, using its id as criterionId. If no criteria are supplied, return exactly one entry with criterionId null that covers the whole application.",
   `In each entry, list claims (a statement about the application with one or more citations), gaps (what the application does not say or evidence), strengths, weaknesses and concerns. Each item is plain text of at most ${aiReviewLimits.itemLength} characters; each list has at most ${aiReviewLimits.itemsPerList} items and may be empty. Across all entries the claims, gaps, strengths, weaknesses and concerns total at most ${aiReviewLimits.itemsPerReview} items, so be selective.`,
   `A citation names a source, a part and a verbatim quote of at most ${aiReviewLimits.quoteLength} characters copied exactly from that source, with at most ${aiReviewLimits.citationsPerClaim} citations per claim and at most ${aiReviewLimits.citationsPerReview} citations in all. Use the source "title", "applicant", "requested", "projectPeriod" or "submittedOn" with part null (only when that field is supplied). For a submitted answer, use its questionId and set part to "response" or "question", quoting only that side. A quote is the whole field, or at least ${aiReviewLimits.minQuoteLength} characters of it. Never paraphrase a quote.`,
+  "Support every claim with a quote from an application field or the applicant's response. A question may supply additional context. Describe missing answers under gaps.",
   `List at most ${aiReviewLimits.questions} questions the program manager could ask the applicant to close the gaps.`,
-  "Give reasoning that explains the overall funding position, then position (Fund, Fund with a condition, Defer or Decline) and amount in EUR minor units as a string. Fund and Fund with a condition need a positive amount; Defer and Decline need 0. When the application states a requested amount, the amount must not exceed it.",
+  "Give reasoning that explains the overall funding position, then position (Fund, Fund with a condition, Defer or Decline) and amount in EUR minor units as a string. Fund and Fund with a condition need a positive amount; Defer and Decline need 0. When the application states a requested amount, use the same units as requested.minorUnits and do not exceed it. For a citation of the requested amount, copy requestedText.",
   "Do not give numeric scores and do not rank the application.",
 ].join("\n");
 
-const stringList = { type: "array", items: { type: "string" } } as const;
+/**
+ * Use the strict-output subset shared by base and fine-tuned models. Draft 4 emits single-value
+ * enums for literals. Length, format and pattern checks still apply locally to every reply.
+ */
+const { $schema: _dialect, ...aiReviewOutputJsonSchema }: z.core.JSONSchema.BaseSchema =
+  z.toJSONSchema(aiReviewOutputShape, {
+    target: "draft-04",
+    io: "input",
+    override: ({ jsonSchema }) => {
+      delete jsonSchema.format;
+      delete jsonSchema.pattern;
+      delete jsonSchema.minLength;
+      delete jsonSchema.maxLength;
+      delete jsonSchema.minItems;
+      delete jsonSchema.maxItems;
+    },
+  });
 
-/** The provider-facing shape. Zod validation after the call is the authority. */
-export const aiReviewOutputJsonSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["criteria", "questions", "reasoning", "position", "amount"],
-  properties: {
-    criteria: {
-      type: "array",
-      description: `One entry per criterion. Across all entries: at most ${aiReviewLimits.itemsPerReview} items (claims, gaps, strengths, weaknesses and concerns together) and ${aiReviewLimits.citationsPerReview} citations.`,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["criterionId", "claims", "gaps", "strengths", "weaknesses", "concerns"],
-        properties: {
-          criterionId: { type: ["string", "null"] },
-          claims: {
-            type: "array",
-            items: {
-              type: "object",
-              additionalProperties: false,
-              required: ["text", "citations"],
-              properties: {
-                text: { type: "string" },
-                citations: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    additionalProperties: false,
-                    required: ["source", "part", "quote"],
-                    properties: {
-                      source: { type: "string" },
-                      part: { type: ["string", "null"], enum: ["question", "response", null] },
-                      quote: { type: "string" },
-                    },
-                  },
-                },
-              },
-            },
-          },
-          gaps: stringList,
-          strengths: stringList,
-          weaknesses: stringList,
-          concerns: stringList,
-        },
-      },
-    },
-    questions: stringList,
-    reasoning: { type: "string" },
-    position: { type: "string", enum: assessmentPositionSchema.options },
-    amount: {
-      type: "object",
-      additionalProperties: false,
-      required: ["minorUnits", "currency"],
-      properties: { minorUnits: { type: "string" }, currency: { type: "string", enum: ["EUR"] } },
-    },
-  },
-} as const;
+export { aiReviewOutputJsonSchema };
 
 export type AiReviewerRequest = {
   attempt?: ProviderAttempt;
@@ -358,11 +328,6 @@ export type AiReviewerRequest = {
 export type AiReviewer = {
   readonly provider: string;
   readonly model: string;
-  /**
-   * Ends when the run this reviewer was made for is stopped. A run sends it with its request and
-   * saves nothing once it has ended. Absent for runs nobody can stop.
-   */
-  readonly signal?: AbortSignal;
   review: (request: AiReviewerRequest) => Promise<unknown>;
 };
 
