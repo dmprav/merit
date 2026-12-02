@@ -80,26 +80,32 @@ try {
       // Idempotent: every worker start leaves exactly one reconciliation Schedule.
       // A server that stops answering fails the attempt after a deadline, so it is retried.
       onConnected: async () => {
-        const active = await client.connection.withDeadline(
-          Date.now() + scheduleRequestDeadlineMs,
-          () =>
-            ensureSchedule(client, {
-              scheduleId: queues.reconcileScheduleId,
-              workflowType: "reconcile",
-              taskQueue: queues.taskQueue,
-              everyMs: reconcileIntervalMs,
-              workflowId: queues.reconcileScheduleId,
-            }),
+        await client.connection.withDeadline(Date.now() + scheduleRequestDeadlineMs, () =>
+          ensureSchedule(client, {
+            scheduleId: queues.reconcileScheduleId,
+            workflowType: "reconcile",
+            taskQueue: queues.taskQueue,
+            everyMs: reconcileIntervalMs,
+            workflowId: queues.reconcileScheduleId,
+          }),
         );
-        // Worker polling continues independently while startup recovery runs or retries.
-        if (active) {
+        if (env.MERIT_WORKER_READINESS_PORT && !stop.signal.aborted) {
+          await listenForWorkerReadiness(Number(env.MERIT_WORKER_READINESS_PORT), stop.signal);
+        }
+      },
+      // After readiness opens, so unreadable saved work cannot keep a polling worker not ready.
+      // It is retried without ensuring the Schedule again, and each attempt reads its paused
+      // state, so pausing the Schedule for maintenance also stops startup recovery retries.
+      afterConnected: async () => {
+        const { state } = await client.connection.withDeadline(
+          Date.now() + scheduleRequestDeadlineMs,
+          () => client.schedule.getHandle(queues.reconcileScheduleId).describe(),
+        );
+        if (!state.paused) {
           await Promise.all([
             activities.reconcileOrganizationInvitations(),
             activities.reconcileReviewRuns(),
           ]);
-        }
-        if (env.MERIT_WORKER_READINESS_PORT && !stop.signal.aborted) {
-          await listenForWorkerReadiness(Number(env.MERIT_WORKER_READINESS_PORT), stop.signal);
         }
       },
     },

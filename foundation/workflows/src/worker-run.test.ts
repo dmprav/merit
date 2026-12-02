@@ -253,6 +253,25 @@ describe("start-up work", () => {
     expect(worker.run).toHaveBeenCalledOnce();
   });
 
+  it("retries afterConnected alone once onConnected has succeeded", async () => {
+    const onConnected = vi.fn(async () => {});
+    const afterConnected = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error("damaged"))
+      .mockResolvedValue(undefined);
+
+    let finish = () => {};
+
+    worker = sdkWorker(() => new Promise<void>((resolve) => (finish = resolve)));
+
+    const done = runWorker(settings, { logger: logger(), onConnected, afterConnected, backoff });
+    await vi.waitFor(() => expect(afterConnected).toHaveBeenCalledTimes(2));
+    finish();
+    await done;
+
+    expect(onConnected).toHaveBeenCalledOnce();
+  });
+
   it("stops retrying when the worker is told to stop", async () => {
     const abort = new AbortController();
     const onConnected = vi.fn(async () => {
