@@ -11,6 +11,7 @@ import { Text } from "../text/text";
 import {
   DialogContent,
   DialogSection,
+  FrameFooter,
   ModalDialog,
   PickerPopover,
   PopoverDialog,
@@ -51,6 +52,7 @@ const meta = {
     PickerPopover,
     DialogContent,
     DialogSection,
+    FrameFooter,
   },
   decorators: [
     (Story) => (
