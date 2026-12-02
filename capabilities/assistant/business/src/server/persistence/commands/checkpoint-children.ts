@@ -112,8 +112,7 @@ const writeDependencies = async (
 
 type Group = ChildState["groups"][number];
 
-const writeGroupActions = async (
-  tx: Transaction,
+const groupActionChanges = (
   conversationId: string,
   groupPosition: number,
   old?: Group,
@@ -154,6 +153,17 @@ const writeGroupActions = async (
       });
     }
   }
+  return { removed, changed };
+};
+
+const writeGroupActions = async (
+  tx: Transaction,
+  conversationId: string,
+  groupPosition: number,
+  old?: Group,
+  next?: Group,
+) => {
+  const { removed, changed } = groupActionChanges(conversationId, groupPosition, old, next);
   for (let offset = 0; offset < removed.length; offset += batchSize) {
     await tx
       .delete(assistantActions)
