@@ -544,7 +544,7 @@ it.each([
 it("returns the reviewer's complete validated page and strips uncontracted fields", async () => {
   const operations = testOperations();
   const page = {
-    assignment: summary,
+    assignment: { ...summary, evidenceAvailable: true },
     material: null,
     criteria: null,
     draft: { revision: 7, content: draft },
@@ -562,6 +562,7 @@ it("returns the reviewer's complete validated page and strips uncontracted field
       work: { available: false, reason: "application_withdrawn" },
     });
     expect(JSON.stringify(result)).not.toContain("hidden");
+    expect(result.structuredContent).not.toHaveProperty("assignment.evidenceAvailable");
     expect(result.content).toEqual([
       { type: "text", text: JSON.stringify(result.structuredContent) },
     ]);
@@ -574,7 +575,10 @@ it("paginates visible assignments in stable ID order", async () => {
   const operations = testOperations();
   vi.mocked(operations.reviewer.list).mockResolvedValue({
     status: "ok",
-    value: [{ ...summary, id: commandId }, summary],
+    value: [
+      { ...summary, id: commandId, evidenceAvailable: true },
+      { ...summary, evidenceAvailable: true },
+    ],
   });
   const client = await connect(operations);
   try {

@@ -54,7 +54,9 @@ it("lists only the signed-in reviewer's assignments without workspace or MCP ser
 
   const list: ReviewerService["list"] = async (actor) => ({
     status: "ok",
-    value: [sam, jules].filter((item) => item.reviewer === actor.userId),
+    value: [sam, jules]
+      .filter((item) => item.reviewer === actor.userId)
+      .map((item) => ({ ...item, evidenceAvailable: true })),
   });
 
   const reviewer = { list, read: vi.fn(), respond: vi.fn(), saveDraft: vi.fn(), submit: vi.fn() };

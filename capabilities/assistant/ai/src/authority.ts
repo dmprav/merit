@@ -43,7 +43,7 @@ export const permitsAll = async (
         read.status !== "ok" ||
         read.value.assignment.workspaceSlug !== workspaceSlug ||
         (dependency.active && !activeAssignment(read.value.assignment.status)) ||
-        (dependency.evidence && read.value.material === null)
+        (dependency.evidence && !read.value.assignment.evidenceAvailable)
       ) {
         return false;
       }

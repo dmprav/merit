@@ -1,8 +1,8 @@
 import type { z } from "zod";
 
-import type { workspaceCatalog, WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
+import type { assistantWorkspaceCatalog, WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
 
-type WorkspaceTool = ReturnType<typeof workspaceCatalog>[number];
+type WorkspaceTool = ReturnType<typeof assistantWorkspaceCatalog>[number];
 
 type Definitions = { [Tool in WorkspaceTool as Tool["name"]]: Tool };
 

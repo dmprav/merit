@@ -84,6 +84,9 @@ export type ReviewerSummary = {
   expiresAt: string;
 };
 
+/** The reviewer query attests whether evidence was available when it built this summary. */
+export type ReviewerDisclosure = ReviewerSummary & { evidenceAvailable: boolean };
+
 export type ReviewerPage = {
   assignment: ReviewerSummary;
   material: ReturnType<typeof encodeApplicationMaterial> | null;
@@ -128,11 +131,11 @@ export interface ReviewerService {
   list: (
     actor: Actor,
     input?: { workspaceSlug: string },
-  ) => Promise<ReviewerResult<ReviewerSummary[]>>;
+  ) => Promise<ReviewerResult<ReviewerDisclosure[]>>;
   read: (
     actor: Actor,
     input: z.infer<typeof reviewerAddressSchema>,
-  ) => Promise<ReviewerResult<ReviewerPage>>;
+  ) => Promise<ReviewerResult<ReviewerPage & { assignment: ReviewerDisclosure }>>;
   forApplication: (
     actor: Actor,
     input: z.infer<typeof reviewerApplicationSchema>,
@@ -148,7 +151,7 @@ export interface ReviewerService {
   respond: (
     actor: Actor,
     input: z.infer<typeof reviewerActionSchema>,
-  ) => Promise<ReviewerResult<ReviewerSummary>>;
+  ) => Promise<ReviewerResult<ReviewerDisclosure>>;
   saveDraft: (
     actor: Actor,
     input: z.infer<typeof saveReviewerDraftSchema>,

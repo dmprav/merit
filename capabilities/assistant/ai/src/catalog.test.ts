@@ -2,10 +2,11 @@ import { assert, expect, it, vi } from "vite-plus/test";
 
 import { testWorkspaceOperations } from "@merit/grantmaking-ai/testing/workspace";
 import { workspaceCatalog } from "@merit/grantmaking-ai/workspace";
-import { aiReviewEntrySchema } from "@merit/reviews/domain";
+import { aiReviewEntrySchema, reviewRevisionSchema } from "@merit/reviews/domain";
 
 import { createAssistantCatalog, type AssistantOperations } from "./catalog";
-import { describeResult } from "./evidence";
+import { describeSuccess } from "./evidence";
+import type { ToolSuccess } from "./tool-types";
 
 const actor = { userId: "manager" };
 const workspaceSlug = "alder";
@@ -135,25 +136,74 @@ it("keeps discovery, continuations and assignment reads inside the chat workspac
   expect(ops.reviewer.read).not.toHaveBeenCalled();
 });
 
-it("checks each assignment returned by an uncited list, including loss of evidence access", async () => {
+const reviewerAssignment = (
+  id: string,
+  status: "accepted" | "invited",
+  evidenceAvailable: boolean,
+): ToolSuccess<"list_my_reviews">["assignments"][number] => ({
+  id,
+  requestId,
+  status,
+  evidenceAvailable,
+  revision: 1,
+  reviewer: "Jo",
+  hasSubmitted: false,
+  email: "jo@example.test",
+  applicationTitle: "Meals",
+  applicant: "Neighbours",
+  organization: "Alder",
+  workspaceSlug,
+  dueDate: null,
+  managerName: "Dana",
+  managerEmail: "dana@example.test",
+  applicationVersion: 1,
+  criteriaVersion: 1,
+  basisComparison: {
+    applicationVersion: "unknown",
+    criteriaVersion: "unknown",
+    criteriaContent: "unknown",
+  },
+  materialChanged: false,
+  criteriaChanged: false,
+  conflict: "",
+  delivery: "sent",
+  notification: null,
+  expiresAt: "2027-04-01T12:00:00.000Z",
+});
+
+it("checks every visible assignment in an uncited list using the evidence disclosure of each row", async () => {
   const { ops, catalog } = setup();
-  const observed = await describeResult(
-    "list_my_reviews",
-    {},
-    {
-      status: "ok",
-      assignments: [
-        { id: commandId, basisComparison: { applicationVersion: "same" }, revision: 2 },
-        { id: requestId, basisComparison: { applicationVersion: "unknown" }, revision: 1 },
-      ],
-    },
-  );
+  vi.mocked(ops.reviewer.list).mockResolvedValue({
+    status: "ok",
+    value: [
+      reviewerAssignment(commandId, "accepted", true),
+      reviewerAssignment(requestId, "invited", false),
+      reviewerAssignment("00000000-0000-4000-a000-000000000004", "accepted", true),
+    ],
+  });
+  const observed = await catalog.read("list_my_reviews", { limit: 2 });
   expect(observed.dependencies).toEqual([
     { kind: "reviewer" },
-    { kind: "assignment", assignmentId: commandId, evidence: true },
-    { kind: "assignment", assignmentId: requestId, evidence: false },
+    { kind: "assignment", assignmentId: requestId, evidence: false, active: true },
+    { kind: "assignment", assignmentId: commandId, evidence: true, active: true },
   ]);
-  vi.mocked(ops.reviewer.read).mockResolvedValue({ status: "not_found" });
+  expect(observed.result.assignments).toHaveLength(2);
+  expect(JSON.stringify(observed.result)).not.toContain("evidenceAvailable");
+  vi.mocked(ops.reviewer.read).mockImplementation(async (_, { assignmentId }) => ({
+    status: "ok",
+    value: {
+      assignment: reviewerAssignment(
+        assignmentId,
+        assignmentId === requestId ? "invited" : "accepted",
+        false,
+      ),
+      material: null,
+      criteria: null,
+      assessment: null,
+      draft: null,
+      work: { available: false, reason: "action_unavailable" },
+    },
+  }));
   expect(await catalog.permits(observed.dependencies)).toBe(false);
   expect(ops.reviewer.read).toHaveBeenCalledWith(actor, { workspaceSlug, assignmentId: commandId });
   ops.readWorkspace.mockResolvedValue(null);
@@ -179,26 +229,34 @@ it("uses the version supplied by the source for material and assessment citation
   expect(result.citations).toEqual([
     { kind: "material", recordId: applicationId, label: "material", version: "2" },
   ]);
+  vi.mocked(ops.grantmaking.listReviews).mockResolvedValue({
+    status: "ok",
+    nextCursor: null,
+    reviews: [
+      {
+        kind: "assessment",
+        id: requestId,
+        contactId,
+        reviewer: "Jo",
+        assessmentVersion: 3,
+        reviewRevision: reviewRevisionSchema.parse(8),
+        applicationVersion: aiReview.applicationVersion,
+        criteriaVersion: aiReview.criteriaVersion,
+        basisComparison: aiReview.basisComparison,
+        freshness: "current",
+        recordedApplicationVersion: null,
+        recordedCriteriaVersion: null,
+      },
+    ],
+  });
   expect(
-    (
-      await describeResult(
-        "list_application_reviews",
-        { applicationId },
-        {
-          status: "ok",
-          reviews: [
-            {
-              kind: "assessment",
-              id: requestId,
-              assessmentVersion: 3,
-              reviewRevision: 8,
-              reviewer: "Jo",
-            },
-          ],
-        },
-      )
-    ).citations,
-  ).toContainEqual({ kind: "assessment", recordId: requestId, label: "Jo", version: "3" });
+    (await catalog.read("list_application_reviews", { applicationId })).citations,
+  ).toContainEqual({
+    kind: "assessment",
+    recordId: requestId,
+    label: "Jo",
+    version: "3",
+  });
 });
 
 it("binds an invitation to its exact recipient and refuses a changed contact", async () => {
@@ -379,21 +437,11 @@ it("shows the review requests and assignments that an application withdrawal wil
 
 it("loses an active invitation dependency when the business read still returns a cancelled summary", async () => {
   const { catalog, ops } = setup();
-  const original = await describeResult(
-    "list_my_reviews",
-    {},
-    {
-      status: "ok",
-      assignments: [
-        {
-          id: commandId,
-          status: "invited",
-          revision: 1,
-          basisComparison: { applicationVersion: "unknown" },
-        },
-      ],
-    },
-  );
+  vi.mocked(ops.reviewer.list).mockResolvedValue({
+    status: "ok",
+    value: [reviewerAssignment(commandId, "invited", false)],
+  });
+  const original = await catalog.read("list_my_reviews", {});
   const summary = {
     workspaceSlug,
     status: "cancelled",
@@ -408,34 +456,43 @@ it("loses an active invitation dependency when the business read still returns a
 });
 
 it("gives changed aggregate facts a new evidence reference while preserving the round revision", async () => {
-  const cite = async (round: Record<string, unknown>) =>
+  const cite = async (round: ToolSuccess<"get_funding_round">["round"]) =>
     (
-      await describeResult(
+      await describeSuccess(
         "get_funding_round",
-        { roundId: applicationId },
-        {
-          status: "ok",
-          round,
-        },
+        "grants",
+        { workspaceSlug, roundId: applicationId },
+        { status: "ok", round, url: "https://merit.test/round" },
+        workspaceSlug,
       )
     ).citations;
+
+  const money = (minorUnits: string) => ({ minorUnits, currency: "EUR" as const });
 
   const one = {
     roundId: applicationId,
     preparationRevision: 3,
     title: "Spring",
     applicationCount: 1,
-    totals: { requested: "10", proposed: "5" },
+    criteriaVersion: aiReview.criteriaVersion,
+    budget: null,
+    managerUserId: null,
+    managerNeedsReassignment: false,
+    totals: {
+      requested: money("10"),
+      proposed: money("5"),
+      remaining: null,
+      available: null,
+      withdrawnApplications: 0,
+      unknownRequests: 0,
+      committed: money("0"),
+    },
   };
-  const two = { ...one, applicationCount: 2, totals: { requested: "20", proposed: "5" } };
-  const reordered = {
-    totals: { proposed: "5", requested: "20" },
-    title: "Spring",
-    applicationCount: 2,
-    preparationRevision: 3,
-    roundId: applicationId,
-  };
-  const [first, second] = await Promise.all([cite(one), cite(two)]);
+  const two = { ...one, applicationCount: 2, totals: { ...one.totals, requested: money("20") } };
+  const { totals, title, ...rest } = two;
+  const reordered = { title, totals, ...rest };
+  const first = await cite(one);
+  const second = await cite(two);
   expect(first.find((item) => item.kind === "round")).toEqual(
     second.find((item) => item.kind === "round"),
   );
