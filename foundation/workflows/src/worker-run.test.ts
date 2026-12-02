@@ -1,3 +1,5 @@
+import type * as timers from "node:timers/promises";
+
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { readTemporalConfig } from "./config.ts";
@@ -8,6 +10,20 @@ const sdk = vi.hoisted(() => ({
   install: vi.fn(),
   create: vi.fn(),
 }));
+
+// Records every pause the worker takes: fake timers do not reach `node:timers/promises`.
+const pauses = vi.hoisted(() => ({ waits: [] as number[] }));
+
+vi.mock("node:timers/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof timers>();
+  return {
+    ...actual,
+    setTimeout: (ms: number, value?: unknown, options?: { signal?: AbortSignal }) => {
+      pauses.waits.push(ms);
+      return actual.setTimeout(ms, value, options);
+    },
+  };
+});
 
 vi.mock("@temporalio/worker", () => ({
   DefaultLogger: class {},
@@ -43,10 +59,24 @@ const sdkWorker = (run: () => Promise<void> = async () => {}) => {
 
 let worker = sdkWorker();
 
+/** How a worker's options encrypt: its payload codecs, and whether failures use the converter. */
+const encryption = (options: unknown) => {
+  const { dataConverter } = options as {
+    dataConverter: { payloadCodecs: unknown[]; failureConverterPath: string };
+  };
+  return {
+    payloadCodecs: dataConverter.payloadCodecs.length,
+    failureConverter: dataConverter.failureConverterPath.endsWith("failure-converter.ts"),
+  };
+};
+
+const encrypted = { payloadCodecs: 1, failureConverter: true };
+
 const logger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() });
 
 beforeEach(() => {
   vi.resetAllMocks();
+  pauses.waits = [];
   worker = sdkWorker();
   sdk.connect.mockResolvedValue(connection as never);
   sdk.create.mockImplementation(async () => worker as never);
@@ -176,11 +206,7 @@ describe("creating a worker", () => {
   it("encrypts payloads and failure details", async () => {
     await createWorker(connection as never, settings);
 
-    const { dataConverter } = sdk.create.mock.calls[0]![0] as {
-      dataConverter: { payloadCodecs: unknown[]; failureConverterPath: string };
-    };
-    expect(dataConverter.payloadCodecs).toHaveLength(1);
-    expect(dataConverter.failureConverterPath).toMatch(/failure-converter\.ts$/u);
+    expect(encryption(sdk.create.mock.calls[0]?.[0])).toEqual(encrypted);
   });
 
   it("omits activities when there are none", async () => {
@@ -203,6 +229,48 @@ describe("start-up work", () => {
     release();
     await done;
   });
+
+  it("pauses between start-up retries with doubling backoff up to the maximum", async () => {
+    const abort = new AbortController();
+    const onConnected = vi.fn(async () => {
+      if (onConnected.mock.calls.length === 5) {
+        abort.abort();
+      }
+      throw new Error("down");
+    });
+    worker = sdkWorker(
+      () =>
+        new Promise<void>((resolve) =>
+          abort.signal.addEventListener("abort", () => resolve(), { once: true }),
+        ),
+    );
+
+    await runWorker(settings, {
+      logger: logger(),
+      signal: abort.signal,
+      onConnected,
+      backoff: { initialMs: 5, maxMs: 20 },
+    });
+
+    expect(pauses.waits).toEqual([5, 10, 20, 20, 20]);
+  });
+
+  it("rejects with the worker failure and closes the connection while start-up work keeps failing", async () => {
+    const onConnected = vi.fn(async () => {
+      throw new Error("down");
+    });
+    worker = sdkWorker(async () => {
+      // Fail only once start-up work has failed and is being retried.
+      await vi.waitFor(() => expect(onConnected.mock.calls.length).toBeGreaterThanOrEqual(2));
+      throw new Error("crashed");
+    });
+
+    await expect(runWorker(settings, { logger: logger(), onConnected, backoff })).rejects.toThrow(
+      "crashed",
+    );
+
+    expect(connection.close).toHaveBeenCalledOnce();
+  }, 1000);
 
   it("stops without waiting for start-up work that never answers, and closes the connection after", async () => {
     const abort = new AbortController();
@@ -299,15 +367,22 @@ describe("further activity queues", () => {
   };
 
   it("polls each queue with its own concurrency limit and no workflows", async () => {
-    await createWorkers(connection as never, { ...settings, activityQueues: [queue] });
+    await createWorkers(connection as never, {
+      ...settings,
+      config: { ...config, namespace: "grants" },
+      activityQueues: [queue],
+    });
 
     expect(sdk.create).toHaveBeenCalledTimes(2);
+    // Like the main worker, it polls the configured namespace and encrypts payloads and failures.
     expect(sdk.create.mock.calls[1]?.[0]).toMatchObject({
+      namespace: "grants",
       taskQueue: "turns",
       activities: queue.activities,
       maxConcurrentActivityTaskExecutions: 4,
     });
     expect(sdk.create.mock.calls[1]?.[0]).not.toHaveProperty("workflowsPath");
+    expect(encryption(sdk.create.mock.calls[1]?.[0])).toEqual(encrypted);
   });
 
   it("passes the shutdown force time to every worker", async () => {

@@ -41,6 +41,17 @@ describe("the runtime log format", () => {
     expect(line).toContain("[WARN] Error while processing ActivityTask.start\n");
     expect(line).not.toContain("jo@example.test");
   });
+
+  it("cuts a message at a newline without a colon", () => {
+    const line = entry("Activity failed\njo@example.test");
+
+    expect(line).toContain("[WARN] Activity failed\n");
+    expect(line).not.toContain("jo@example.test");
+  });
+
+  it("keeps at most 80 characters of the fixed message", () => {
+    expect(entry("a".repeat(120))).toBe(`2023-11-14T22:13:20.000Z [WARN] ${"a".repeat(80)}\n`);
+  });
 });
 
 describe("writing runtime log entries", () => {
