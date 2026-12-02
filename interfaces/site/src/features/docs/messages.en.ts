@@ -402,7 +402,7 @@ export const docs = {
         storage:
           "Recommendations persist in the workspace. Demo workspaces last seven days; Reset demo replaces the entire demo. Guided and free exploration share one copy.",
         recovery:
-          "If saving fails, your draft remains available. Follow the visible recovery message. If the application or recommendation changed while you were editing, discard the draft, review the latest version, and start again.",
+          "If saving fails, Merit keeps your draft. If someone saved a newer recommendation, review it before choosing Replace saved recommendation to save your whole draft in its place. If the application material changed, review the new material before saving against the version shown on the button (for example, Save for application v2). If the latest record could not be loaded, choose Retry loading latest.",
         recoveryTitle: "If saving fails",
       },
     },
