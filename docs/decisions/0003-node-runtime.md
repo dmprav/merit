@@ -10,6 +10,6 @@ web and worker are ready. The [deployment guide](../guides/deployment.md) covers
 the release procedure and local rehearsal.
 
 Document processing may require native tools, filesystem access, or longer-running
-work. Developing on Node.js lets Merit evaluate those tools with representative
-grant material before choosing how to run them in production. The application
+work. Node.js lets Merit evaluate those tools with representative grant material
+before choosing how to execute a particular document-processing task. The application
 continues to use PostgreSQL for transactional grant work.

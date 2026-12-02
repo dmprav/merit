@@ -174,6 +174,8 @@ The local guides connect the interaction to its controller and examples:
   interface states, reference comparisons, and UI verification.
 - [Recommendations](../../recommendations/web/src/views/recommendations/README.md): judgment summaries
   and reference material during editing.
+- [Committee decisions](../../decisions/web/src/views/decisions/README.md) covers the
+  editor, budget preview, and recovery of a draft after a conflict.
 
 Keep workflow tests and stories with their owning package. Tests of combined pages
 stay here with explicit records and fake operations.

@@ -46,32 +46,24 @@ Local aliases can remain local; they cannot replace a package's public API.
 
 ## Extend business code without crossing roles
 
-Choose the source role for the responsibility being added. `businessRoles` defines
-one set of patterns and allowed dependencies for every business package. The
-rules compare roles within the same package; capability-specific declarations
-cover only exceptional support files and approved external collaborations.
-These rules apply to values, types, re-exports, and dynamic imports with a
-statically known source.
+Choose the source role by what the code does. The [architecture config](../../tooling/verification/architecture/config.ts)
+defines the exact paths and allowed dependencies in `businessRoles`. The table
+explains where to put new code. The rules cover values, types, re-exports, and
+dynamic imports with a statically known source.
 
-| Source role                  | Permitted dependencies within the same capability                           |
-| ---------------------------- | --------------------------------------------------------------------------- |
-| Domain                       | Domain only.                                                                |
-| API                          | Domain and API definitions, including the public service interface.         |
-| Command handlers             | Domain, API, command handlers, command persistence, and shared persistence. |
-| Query handlers               | Domain, API, query handlers, query persistence, and shared persistence.     |
-| Command or query persistence | Domain, the same persistence group, and shared persistence.                 |
-| Shared persistence           | Domain and shared persistence.                                              |
-| Server assembly              | API definitions and command/query handlers.                                 |
-| Integration entry            | Domain and private persistence functions.                                   |
-| Reading entry                | Domain, query handlers, query persistence, and shared persistence.          |
-| AI consent entry             | Domain, command persistence, and shared persistence.                        |
-| Reviewer delivery entry      | API definitions and command handlers.                                       |
-| Demo lifecycle               | Example records, domain, command persistence, and shared persistence.       |
-| Examples                     | Domain, API definitions, and examples.                                      |
+| Source role                              | Responsibility                                                                                                              |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Domain and API                           | Keep business rules in the domain. Define public service and request contracts in the API using domain types.               |
+| Grant-work contract                      | Declare the downstream checks or changes a caller needs under its own transaction and locks.                                |
+| Command and query handlers               | Compose domain rules, API types, and the reads or writes for that kind of operation.                                        |
+| Command and query persistence            | Keep queries for deciding a write with command persistence. Keep consumer reads with query persistence.                     |
+| Shared persistence                       | Share schema, locks, and projections across the two persistence groups.                                                     |
+| Server assembly                          | Bind operations and their collaborators into the service described by the API.                                              |
+| Integration and reading entries          | Expose narrow server operations to approved callers with the required authorization and transaction context.                |
+| AI consent and reviewer delivery entries | Expose the organization’s consent check and Reviews’ post-commit delivery operations to their approved callers.             |
+| Demo lifecycle and examples              | Keep fictional examples independent of persistence. Use the demo entry for authorized composition of seed and cleanup work. |
 
-Command persistence includes the reads needed to decide and commit a change.
-Query persistence owns consumer reads. Shared schema, encoding, locks, and SQL
-projections cannot depend on either persistence group, so placing a helper there
+Shared schema, encoding, locks, and SQL projections cannot depend on either persistence group, so placing a helper there
 cannot conceal a dependency from a command onto a query or vice versa.
 
 API files may share types and definitions across commands, queries, and service
@@ -99,8 +91,9 @@ Keep scenarios focused on observable behavior and follow the
 
 Contacts, Rounds, and Applications have server-only `grant-work.ts` contracts supplied
 by application assembly. Handlers and service assembly can use these contracts;
-command persistence can pass its transaction to a collaborator. Contracts may depend
-on their own domain types, but cannot import persistence or handlers. Their callbacks
+command persistence can pass its transaction to a collaborator. Contracts may use
+their own domain types. Rounds and Applications can also import the type of the
+lock from their command persistence. Their callbacks
 check downstream usage or apply downstream lifecycle effects under the caller’s
 held locks and transaction, without introducing reverse package dependencies.
 
@@ -155,7 +148,8 @@ assignment-access integration suite.
 | Assistant persistence                 | Membership and consent under the workspace lock through `@merit/organizations/server/ai-consent`.                   |
 | Assistant turns and reviews           | Workspace provider admission through `@merit/organizations/provider-admission`.                                     |
 | Assistant host                        | Post-commit reviewer message delivery and retry through `@merit/reviews/server/delivery`.                           |
-| Background work and worker activities | Reviewer message reconciliation and activities through `@merit/reviews/server`.                                     |
+| Background work and worker activities | Delivery and reconciliation through `@merit/reviews/server` and `@merit/organizations/server`.                      |
+| Worker workflow bundle                | Deterministic workflows through the Reviews and Organizations `/server/workflow` entries.                           |
 
 Organizations, Applications, Rounds, Reviews, Recommendations, and Decisions record
 audit events in the same transaction as the command. Grantmaking, Organizations, and

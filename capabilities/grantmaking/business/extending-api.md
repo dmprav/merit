@@ -19,14 +19,15 @@ identity, parse input, and present outcomes. They do not coordinate database wri
 Commands own transactions. They acquire workspace, round, case, and current account
 or membership locks before checking revisions and applying a domain transition.
 Application commands expose the shared [case lock](../../applications/business/src/server/persistence/commands/locks.ts)
-for downstream review and recommendation work. Reviewer participation keeps its
+for downstream review, recommendation, and decision work. Reviewer participation keeps its
 assignment-based authority distinct from a manager's workspace authority.
 
 A collaborator supplied by assembly uses the command's transaction and already-held
-locks. It must not open an independent connection or commit. Rounds asks whether a
-round contains applications; Applications asks whether review or recommendation work
-prevents deletion. These callbacks avoid dependencies from upstream owners to
-downstream implementations.
+locks. It must not open an independent connection or commit. Rounds checks application
+usage before deletion and committed funding before a budget cut. Applications checks
+for reviews, recommendations, or decisions before deletion and for committed funding
+before withdrawal. See the [collaborator contracts](../../../docs/guides/architecture-checks.md#connect-capabilities-through-declared-integrations)
+when adding another check under the caller’s lock.
 
 No caller should update another capability's tables directly. Trusted example seeding
 uses explicit owner entry points; combined queries use approved schema and scope exports.

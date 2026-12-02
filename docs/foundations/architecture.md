@@ -207,7 +207,7 @@ locks, and writes private. Browser-safe contracts let web and MCP callers use
 the same business vocabulary. Live storage and public payloads share pure
 encoders, while immutable history keeps its original encoding. See the
 [business role table](../guides/architecture-checks.md#extend-business-code-without-crossing-roles)
-for permitted dependencies and the
+for role boundaries and the underlying dependency rules, and the
 [Grantmaking](../../capabilities/grantmaking/business/extending-api.md),
 [Contacts](../../capabilities/contacts/business/README.md), and
 [Organizations](../../capabilities/organizations/business/README.md) guides for examples.
@@ -360,9 +360,23 @@ flowchart LR
         mcp --> operations
         operations --> domain[Domain rules]
         operations --> persistence[Capability persistence]
+        web --> pdf[PDF upload or read]
+        pdf --> operations
     end
     persistence --> database[PostgreSQL]
+    pdf --> bucket[Private object storage]
+    server -->|Start or wake after commit| temporal[Temporal]
+    worker[Node.js worker] -->|Poll for work| temporal
+    worker -->|Run activities| database
+    worker -->|Send email| mail[Email provider]
+    worker -->|Run assistant turns and AI reviews| model[Model provider]
 ```
+
+For submitted PDFs, [Applications](../../capabilities/applications/business/README.md#store-submitted-pdfs)
+owns the file registry, its links to application material versions, and authorization.
+The [storage foundation](../../foundation/storage/README.md) keeps immutable bytes in a
+private bucket through the app’s S3 adapter. The server authorizes a read against the manager’s
+application or the reviewer’s assignment before retrieving the file.
 
 TanStack Query owns fetched data and mutation state. Server caches are isolated
 per request; browser caches belong to the account session. Account changes clear

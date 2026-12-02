@@ -21,7 +21,9 @@ is reserved for trusted composition.
 Applications owns case membership in a round. Assembly supplies the
 [round-usage callback](src/server/grant-work.ts) to deletion; it checks the same
 transaction while the round lock is held. A round containing any application
-cannot be deleted. Rounds has no dependency on Applications or downstream judgments.
+cannot be deleted. For a budget change, Decisions supplies `RoundCommitments`
+through the same contract. Rounds checks that the new budget covers the current
+commitments while holding the round lock.
 
 The [web package](../web/package.json) owns preparation controllers, draft recovery,
 views and messages. Combined round screens remain in grantmaking. Run
