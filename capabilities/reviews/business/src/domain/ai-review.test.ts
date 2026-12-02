@@ -150,6 +150,10 @@ it.each([
   ["an unknown question", { source: second, part: "response", quote: "The replacement venue" }],
   ["a one-character excerpt", { source: questionId, part: "response", quote: "T" }],
   [
+    "a claim supported only by the question",
+    { source: questionId, part: "question", quote: "Revised venue and funding request" },
+  ],
+  [
     "the question text cited as the answer",
     { source: questionId, part: "response", quote: "Revised venue and funding request" },
   ],
@@ -193,7 +197,7 @@ it.each([
   });
 });
 
-it("accepts a quote of the question only when the citation says so", () => {
+it("accepts the question as context alongside the applicant's response", () => {
   const reply = {
     ...output,
     criteria: [
@@ -201,12 +205,17 @@ it("accepts a quote of the question only when the citation says so", () => {
         ...section(first),
         claims: [
           {
-            text: "The question asks about the venue",
+            text: "The applicant has yet to confirm the revised venue.",
             citations: [
               {
                 source: questionId,
                 part: "question",
                 quote: "Revised venue and funding request",
+              },
+              {
+                source: questionId,
+                part: "response",
+                quote: "The replacement venue has not yet been booked.",
               },
             ],
           },

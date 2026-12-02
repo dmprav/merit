@@ -125,8 +125,12 @@ asks Chat Completions for a strict JSON schema reply (`response_format` with
 `json_schema` and `strict: true`), with provider storage disabled and a 90 second
 limit. The request carries only the entered fields (title, applicant, requested amount, project
 period, submitted date and answers) and the criteria; attached PDFs and their filenames are
-not sent, so a review never reads or cites them. The business package validates the reply with Zod, and every cited quote
-must appear in the field it names, before anything is saved. Any provider error,
+not sent, so a review never reads or cites them. The requested and proposed
+amounts both use EUR minor-unit strings. The model also sees a display amount it
+can quote. Reviews derives the provider's JSON Schema from its Zod contract and
+checks the proposed amount against the pinned request. Every cited quote must
+appear in its named field, and each claim needs a field or response citation
+before anything is saved. Any provider error,
 timeout, malformed reply or unverifiable citation saves nothing. Provider failures and rejected review output emit a bounded
 `aiReview.request` diagnostic with the failure category, provider and available
 HTTP status. Assistant model failures use `assistant.request`. A committed

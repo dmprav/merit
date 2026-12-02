@@ -114,7 +114,10 @@ model reads the entered fields only, so it neither reads nor cites a PDF, and it
 are not sent either. Each of those fields can be cited,
 and every quotation must appear in the field it cites. A quote is the whole field
 or at least 20 characters of it, and an answer citation says whether it quotes the
-question or the response. The proposed amount cannot exceed the requested amount.
+question or the response. Each claim needs evidence from an application field
+or an applicant response. A question quotation can accompany that evidence for
+context. An unanswered question belongs among the gaps. The proposed amount
+cannot exceed the requested amount.
 A review with an unverifiable citation is rejected.
 
 Runs happen only on request through the web or the `run_ai_review` MCP tool,
