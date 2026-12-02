@@ -1,8 +1,5 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vite-plus/test";
-
-import { createQueryClient } from "@merit/query";
 
 import { renderWithRouter } from "../../tests/render-with-router";
 import { WorkspaceNavigationContext } from "../features/workspace/workspace-navigation";
@@ -207,9 +204,7 @@ describe("workspace review navigation", () => {
     unmount();
     const demo = { ...alder, slug: "demo-alder", kind: "demo" as const };
     await renderWithRouter(
-      <QueryClientProvider client={createQueryClient()}>
-        <AppShell current={{ kind: "workspace", workspace: demo }}>Workspace</AppShell>
-      </QueryClientProvider>,
+      <AppShell current={{ kind: "workspace", workspace: demo }}>Workspace</AppShell>,
       "/app/demo-alder/rounds",
     );
     expect(screen.queryByRole("link", { name: "My work" })).not.toBeInTheDocument();

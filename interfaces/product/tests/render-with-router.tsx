@@ -1,3 +1,4 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -8,6 +9,8 @@ import {
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+
+import { createQueryClient } from "@merit/query";
 
 import { WebMessagesProvider } from "../src/app/messages";
 
@@ -22,7 +25,12 @@ export const renderWithRouter = async (ui: ReactNode, path = "/", routePath = "$
   await router.load();
 
   return {
-    ...render(<RouterProvider router={router} />, { wrapper: WebMessagesProvider }),
+    ...render(
+      <QueryClientProvider client={createQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+      { wrapper: WebMessagesProvider },
+    ),
     router,
     user: userEvent.setup(),
   };

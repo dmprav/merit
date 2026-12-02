@@ -234,7 +234,7 @@ describe("the keyboard shortcut", () => {
     expect(pressK(ignores).defaultPrevented).toBe(false);
     expect(pressK({ ...opens, shiftKey: true }).defaultPrevented).toBe(false);
     expect(pressK({ ...opens, altKey: true }).defaultPrevented).toBe(false);
-    expect(pressK({ key: "j", ...opens }).defaultPrevented).toBe(false);
+    expect(pressK({ key: "u", ...opens }).defaultPrevented).toBe(false);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     expect(pressK(opens).defaultPrevented).toBe(true);
