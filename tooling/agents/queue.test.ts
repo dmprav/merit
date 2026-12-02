@@ -11,6 +11,7 @@ import {
   formatDispatchComment,
   hasPassedRequiredCheck,
   isDispatchable,
+  closedAgentTags,
   latestDispatchMs,
   MAX_OPEN_AGENT_PRS,
   normalizeRestChecks,
@@ -1387,6 +1388,37 @@ describe("rejectionReasonFor", () => {
   });
 });
 
+describe("closedAgentTags", () => {
+  test("lists closed agent issues and pull requests as session tags, once each", () => {
+    const { client, reads } = fakeRepository([
+      {
+        number: 7,
+        labels: [AGENT_LABELS.inProgress, AGENT_LABELS.ready],
+        state: "closed",
+        closedAt: hoursAgo(47),
+      },
+      {
+        number: 8,
+        labels: [AGENT_LABELS.pr],
+        isPullRequest: true,
+        state: "closed",
+        closedAt: hoursAgo(1),
+      },
+      {
+        number: 6,
+        labels: [AGENT_LABELS.pr],
+        isPullRequest: true,
+        state: "closed",
+        closedAt: hoursAgo(49),
+      },
+      { number: 9, labels: [AGENT_LABELS.pr], isPullRequest: true },
+    ]);
+
+    expect(closedAgentTags(client, NOW)).toEqual(["issue:7", "pr:8"]);
+    expect(reads).toContain(`listClosedIssues agent:pr since ${hoursAgo(48)}`);
+  });
+});
+
 describe("findStalePrs", () => {
   const openPr = (number: number, extra: Partial<FakeItem> = {}): FakeItem => ({
     number,
@@ -1416,8 +1448,11 @@ describe("findStalePrs", () => {
 
   const replyComment = (hours: number, body: string) => ({ body, createdAt: hoursAgo(hours) });
 
-  const stale = (items: FakeItem[], pulls: Record<number, FakePull>) =>
-    findStalePrs(fakeRepository(items, pulls).client, NOW);
+  const stale = (
+    items: FakeItem[],
+    pulls: Record<number, FakePull>,
+    warn: (line: string) => void = () => {},
+  ) => findStalePrs(fakeRepository(items, pulls).client, NOW, warn);
 
   test("lists a head whose required check failed, past the timeout, with nothing since", () => {
     expect(
@@ -1585,6 +1620,75 @@ describe("findStalePrs", () => {
 
       expect(stale([openPr(121)], pulls(true))).toEqual([]);
       expect(stale([openPr(121)], pulls(false)).map((pr) => pr.number)).toEqual([121]);
+    });
+
+    test("does not list a trusted human's approval with no body", () => {
+      const approval = (hours: number, body: string) => ({
+        ...review(hours, body),
+        state: "APPROVED",
+      });
+
+      expect(
+        stale([openPr(121)], { 121: { ...base, reviews: [approval(HUMAN_WAIT + 1, "")] } }),
+      ).toEqual([]);
+      expect(
+        stale([openPr(121)], {
+          121: { ...base, reviews: [approval(HUMAN_WAIT + 1, "Fix the typo.")] },
+        }).map((pr) => pr.number),
+      ).toEqual([121]);
+    });
+
+    test("lists a human review and a human reply after the human wait, not before", () => {
+      const human = (hours: number) => ({
+        ...replyComment(hours, "Why this?"),
+        authorAssociation: "OWNER",
+      });
+
+      for (const [reviews, reviewComments] of [
+        [(hours: number) => [review(hours)], () => []],
+        [() => [], (hours: number) => [human(hours)]],
+      ] as const) {
+        expect(
+          stale([openPr(121)], {
+            121: {
+              ...base,
+              reviews: reviews(HUMAN_WAIT + 1),
+              reviewComments: reviewComments(HUMAN_WAIT + 1),
+            },
+          }).map((pr) => pr.number),
+        ).toEqual([121]);
+        expect(
+          stale([openPr(121)], {
+            121: {
+              ...base,
+              reviews: reviews(HUMAN_WAIT - 1),
+              reviewComments: reviewComments(HUMAN_WAIT - 1),
+            },
+          }),
+        ).toEqual([]);
+      }
+    });
+
+    test("reads no threads for bot comments the session already answered, and warns once when they cannot be read", () => {
+      const warnings: string[] = [];
+      const answered = {
+        ...base,
+        reviewComments: [
+          botReply(TIMEOUT + 9),
+          { ...replyComment(TIMEOUT + 8, agentText("Done.")), authorAssociation: "OWNER" },
+        ],
+      };
+      expect(stale([openPr(121)], { 121: answered }, (line) => warnings.push(line))).toEqual([]);
+      expect(warnings).toEqual([]);
+
+      stale(
+        [openPr(121)],
+        { 121: { ...base, reviewComments: [botReply(TIMEOUT + 2), botReply(TIMEOUT + 3)] } },
+        (line) => warnings.push(line),
+      );
+      expect(warnings).toEqual([
+        expect.stringMatching(/^Review threads of #121 could not be read/),
+      ]);
     });
 
     test("lists a bot comment when the threads cannot be read", () => {
@@ -2278,6 +2382,33 @@ describe("runQueueCommand", () => {
       ],
     });
     expect(writes).toEqual([]);
+  });
+
+  test("check hands each takeover the dispatchedAt its own marker carries, under a moving clock", () => {
+    const { client, writes } = fakeRepository(
+      [{ number: 121, body: "Closes #21", isPullRequest: true, labels: [AGENT_LABELS.pr] }],
+      {
+        121: {
+          headSha: "aaaaaaa1",
+          committedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 9),
+          reviews: [
+            { body: "Please change this.", submittedAt: hoursAgo(DISPATCH_TIMEOUT_HOURS + 2) },
+          ],
+        },
+      },
+    );
+    let tick = 0;
+    const output = JSON.parse(
+      runQueueCommand(parseQueueArgs(["check", "--apply"]), {
+        ...deps(client),
+        now: () => NOW + 60_000 * tick++,
+      }),
+    ) as { sessions: Array<{ prompt: string }> };
+
+    const marker = writes.find((write) => write.startsWith("comment 121 "));
+    const dispatchedAt = /dispatched at (\S+)$/.exec(output.sessions[0]?.prompt ?? "")?.[1];
+    expect(dispatchedAt).toBeDefined();
+    expect(marker).toContain(dispatchedAt);
   });
 
   test("escalates by labeling and commenting, printing one JSON line", () => {

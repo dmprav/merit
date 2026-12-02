@@ -16,6 +16,8 @@ export type CheckReport = {
   sessions: CheckSession[];
   /** One line each for the maintainer: what the check could not do, or leaves to them. */
   notes: string[];
+  /** The `issue:<n>` and `pr:<n>` tags of agent issues and pull requests closed in the last 48 hours. */
+  closedTags: string[];
 };
 
 /**
@@ -26,7 +28,8 @@ export type CheckSteps = {
   now: () => number;
   sweep: (apply: boolean) => { unmarked: number[] };
   stale: () => Array<{ number: number; headRefName: string }>;
-  takePr: (number: number) => { status: string };
+  closedTags: () => string[];
+  takePr: (number: number) => { status: string; dispatchedAt?: string };
   ready: () => { status: string; issues?: Array<{ number: number; title: string }> };
   take: (numbers: number[]) => {
     dispatchedAt: string;
@@ -67,17 +70,17 @@ const attempt = <T>(notes: string[], what: string, step: () => T): T | null => {
 
 const takeoverSessions = (steps: CheckSteps, apply: boolean, notes: string[]): CheckSession[] => {
   const stale = attempt(notes, "stale", steps.stale) ?? [];
-  const dispatchedAt = new Date(steps.now()).toISOString();
+  const plannedAt = new Date(steps.now()).toISOString();
   return stale.flatMap(({ number, headRefName }) => {
     // Without `apply`, nothing reserves the pull request, so the check reports it as it would start.
     const taken = apply
-      ? attempt(notes, `take-pr #${number}`, () => steps.takePr(number))?.status === "taken"
-      : true;
-    return taken
+      ? attempt(notes, `take-pr #${number}`, () => steps.takePr(number))
+      : { status: "taken", dispatchedAt: plannedAt };
+    return taken?.status === "taken"
       ? [
           session(
             `Take over PR #${number}`,
-            `Follow .agents/tasks/work-session.md to take over PR #${number} dispatched at ${dispatchedAt}`,
+            `Follow .agents/tasks/work-session.md to take over PR #${number} dispatched at ${taken.dispatchedAt ?? plannedAt}`,
             headRefName,
             [`pr:${number}`],
           ),
@@ -171,5 +174,6 @@ export const runCheck = (steps: CheckSteps, { apply }: { apply: boolean }): Chec
   if (desk?.duplicates.length) {
     notes.push(`Duplicate agent desk issues: ${desk.duplicates.map((n) => `#${n}`).join(", ")}.`);
   }
-  return { sessions, notes };
+  const closedTags = attempt(notes, "closed tags", steps.closedTags) ?? [];
+  return { sessions, notes, closedTags };
 };

@@ -97,7 +97,8 @@ ownership check in [Open](#open) step 1 first, before anything that opens one.
 
 ## Shepherd
 
-Handle each CI and review event until the pull request merges or closes. Read review
+Handle each CI and review event until the pull request is clean (see
+[Finish when clean](#shepherd)), merges, closes, or escalates. Read review
 threads and reply to them with the GitHub tools you have.
 
 Before every reply and every push, confirm you still own the pull request: run
@@ -129,8 +130,11 @@ over: stop, and do not reply or push.
 - **A failure outside the pull request's diff** gets one comment saying so, as on a
   human pull request, and no fix.
 - **Finish when clean.** Once the head commit has green CI (`verify` passed), no review
-  thread is unresolved, and no human comment or review is unanswered, post one pull
-  request comment saying so, only if something changed since your last comment, then call
+  thread is unresolved, and no human comment or review is unanswered, post one short
+  footer comment saying so, unless your latest footer comment is already newer than every
+  comment, review, reply, and CI result on the pull request. A takeover always answers
+  the event it was started for, even if the answer is that nothing needs changing, so
+  `stale` does not list it again. Then call
   `unsubscribe_pr_activity` for the pull request and end the session. Do not wait for
   CodeRabbit or the Review Packet: their summaries and edits need no answer and would only
   wake you again. A later review, comment, or CI failure reaches the

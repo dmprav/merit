@@ -191,4 +191,4 @@ the PR description and verification record that the review was not independent.
 6. Do not exit. Continue with the
    [work session's](../../../.agents/tasks/work-session.md#open) subscribe and
    [shepherd](../../../.agents/tasks/work-session.md#shepherd) steps, which handle CI and
-   review activity until the pull request merges or closes.
+   review activity until the pull request is clean (see Shepherd), merges, closes, or escalates.

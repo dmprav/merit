@@ -76,7 +76,8 @@ check, starts one cloud session per issue. Its dispatch step is one command,
 start, so a small model creates them without reading the protocol. That session builds through
 [implement-proposal](../../.agents/skills/implement-proposal/SKILL.md) with a
 fresh builder and a fresh reviewer, opens the pull request, and handles its CI
-and review activity until it merges, closes, or escalates. The scout and the
+and review activity until the pull request is clean (see Shepherd), merges, closes, or
+escalates. The scout and the
 builder share only the issue and its evidence branch, so the builder still tests
 whether the brief stands on its own. Follow-ups more than two steps from a
 finding wait for the maintainer. Work already covered or recently rejected is not
@@ -105,6 +106,10 @@ that:
   thread, and no unanswered human comment, instead of waking on every bot edit with its whole
   context. The trade-off is that a maintainer's later comment is answered on the next stale
   pass, up to two hours plus the check's interval, not immediately.
+- The check prints `closedTags`, the `issue:<n>` and `pr:<n>` tags of agent issues and pull
+  requests closed in the last 48 hours, so archiving finished sessions is one filtered
+  `list_sessions` call with no per-session lookups. Archiving stays with the dispatcher
+  because only it has the session tools; `queue.ts` cannot call them.
 
 ## Value over volume
 

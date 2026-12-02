@@ -15,6 +15,7 @@ const createSteps = (over: Partial<CheckSteps> = {}) => {
       return { unmarked: [] };
     },
     stale: () => [],
+    closedTags: () => [],
     takePr: (number) => {
       calls.push(`take-pr ${number}`);
       return { status: "taken" };
@@ -47,7 +48,7 @@ const busy: Partial<CheckSteps> = {
 describe("runCheck", () => {
   test("starts nothing and notes nothing when there is no work", () => {
     const { steps, calls } = createSteps();
-    expect(runCheck(steps, { apply: true })).toEqual({ sessions: [], notes: [] });
+    expect(runCheck(steps, { apply: true })).toEqual({ sessions: [], notes: [], closedTags: [] });
     expect(calls).toEqual(["sweep true", "desk true"]);
   });
 
@@ -88,6 +89,22 @@ describe("runCheck", () => {
     ]);
   });
 
+  test("puts the dispatchedAt takePr returned in each takeover prompt", () => {
+    const { steps } = createSteps({
+      ...busy,
+      takePr: () => ({ status: "taken", dispatchedAt: "2026-12-02T10:07:30.000Z" }),
+    });
+    const { sessions } = runCheck(steps, { apply: true });
+    expect(sessions[0]?.prompt).toBe(
+      "Follow .agents/tasks/work-session.md to take over PR #130 dispatched at 2026-12-02T10:07:30.000Z",
+    );
+  });
+
+  test("reports the closed tags the dispatcher archives by", () => {
+    const { steps } = createSteps({ closedTags: () => ["issue:3", "pr:4"] });
+    expect(runCheck(steps, { apply: true }).closedTags).toEqual(["issue:3", "pr:4"]);
+  });
+
   test("starts no session for a pull request or issue another check reserved", () => {
     const { steps } = createSteps({
       ...busy,
@@ -113,16 +130,19 @@ describe("runCheck", () => {
       stale: failing("stale"),
       ready: failing("ready"),
       scoutDue: failing("scout"),
+      closedTags: failing("tags"),
       desk: failing("desk"),
     });
     expect(runCheck(steps, { apply: true })).toEqual({
       sessions: [],
+      closedTags: [],
       notes: [
         "sweep failed: sweep down",
         "stale failed: stale down",
         "ready failed: ready down",
         "scout due failed: scout down",
         "desk failed: desk down",
+        "closed tags failed: tags down",
       ],
     });
   });
@@ -136,6 +156,7 @@ describe("runCheck", () => {
     });
     expect(runCheck(steps, { apply: true })).toEqual({
       sessions: [],
+      closedTags: [],
       notes: ["scout start failed: state comment lost the race"],
     });
   });

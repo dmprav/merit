@@ -710,6 +710,26 @@ export const sweepDispatches = (
   return report;
 };
 
+/** How far back a closed issue or pull request still counts as just finished. */
+const CLOSED_TAG_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * The `issue:<n>` and `pr:<n>` session tags of agent issues and pull requests closed in the last
+ * 48 hours, so the dispatcher archives only sessions whose work is over without looking each up.
+ */
+export const closedAgentTags = (client: GitHubRestClient, nowMs: number): string[] => {
+  const sinceMs = nowMs - CLOSED_TAG_WINDOW_MS;
+  const since = new Date(sinceMs).toISOString();
+  const tags = [AGENT_LABELS.inProgress, AGENT_LABELS.ready, AGENT_LABELS.pr].flatMap((label) =>
+    client
+      .listClosedIssues(label, since)
+      // GitHub filters by last update, which a later comment or label also moves.
+      .filter(({ closedAt }) => Date.parse(closedAt ?? "") >= sinceMs)
+      .map(({ number, isPullRequest }) => `${isPullRequest ? "pr" : "issue"}:${number}`),
+  );
+  return [...new Set(tags)].toSorted();
+};
+
 export type StalePr = {
   number: number;
   headRefName: string;
@@ -751,13 +771,15 @@ const isOwnerText = (body: string | null | undefined, authorAssociation: string)
 const unresolvedThreadCheck = (
   client: Pick<GitHubRestClient, "listReviewThreads">,
   prNumber: number,
+  warn: (line: string) => void,
 ): ((commentId: number) => boolean) => {
   let threads: ReturnType<GitHubRestClient["listReviewThreads"]> | null | undefined;
   return (commentId) => {
     if (threads === undefined) {
       try {
         threads = client.listReviewThreads(prNumber);
-      } catch {
+      } catch (error) {
+        warn(`Review threads of #${prNumber} could not be read: ${errorMessage(error)}`);
         threads = null;
       }
     }
@@ -800,7 +822,9 @@ const unansweredOutsideEvents = ({
       .filter(
         (r) =>
           !isOwnerText(r.body, r.authorAssociation) &&
-          (!r.isBot || r.state === "CHANGES_REQUESTED"),
+          (r.isBot
+            ? r.state === "CHANGES_REQUESTED"
+            : !(r.state === "APPROVED" && !r.body?.trim())),
       )
       .map((r) => ({
         at: Date.parse(r.submittedAt ?? ""),
@@ -808,7 +832,10 @@ const unansweredOutsideEvents = ({
       })),
     ...replies
       .filter(
-        (r) => !isOwnerText(r.body, r.author_association) && (!r.isBot || isUnresolvedThread(r.id)),
+        (r) =>
+          !isOwnerText(r.body, r.author_association) &&
+          Date.parse(r.created_at) > afterMs &&
+          (!r.isBot || isUnresolvedThread(r.id)),
       )
       .map((r) => ({
         at: Date.parse(r.created_at),
@@ -830,7 +857,11 @@ const unansweredOutsideEvents = ({
  * maintainer, or one a session already answered, is not listed. A pull request handed to a human
  * is left alone. Reads only.
  */
-export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[] =>
+export const findStalePrs = (
+  client: GitHubRestClient,
+  nowMs: number,
+  warn: (line: string) => void = () => {},
+): StalePr[] =>
   onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr))
     .toSorted((a, b) => a.number - b.number)
     .filter((item) => !item.labels.includes(AGENT_LABELS.needsHuman))
@@ -863,7 +894,7 @@ export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[]
         comments: comments.filter((c) => !isTakeover(c)),
         reviews,
         replies,
-        isUnresolvedThread: unresolvedThreadCheck(client, pr.number),
+        isUnresolvedThread: unresolvedThreadCheck(client, pr.number, warn),
         afterMs: ownerMs,
       });
 
@@ -1521,14 +1552,15 @@ export type QueueDeps = {
  */
 const runDispatchCheck = (
   { apply }: { apply: boolean },
-  { client, now, scoutPorts }: QueueDeps,
+  { client, now, scoutPorts, warn }: QueueDeps,
 ): CheckReport =>
   runCheck(
     {
       now,
       sweep: (applied) => sweepDispatches(client, { apply: applied, nowMs: now() }),
-      stale: () => findStalePrs(client, now()),
+      stale: () => findStalePrs(client, now(), warn),
       takePr: (number) => takePr(client, number, now()),
+      closedTags: () => closedAgentTags(client, now()),
       ready: () => buildReadyReport(client),
       take: (numbers) => takeIssues(client, numbers, now()),
       scoutDue: () => buildDue(scoutPorts()),
@@ -1557,7 +1589,7 @@ const QUEUE_COMMANDS: { [C in QueueCommandName]: QueueCommandHandler<C> } = {
   },
   stale: {
     pretty: true,
-    run: (_command, { client, now }) => ({ prs: findStalePrs(client, now()) }),
+    run: (_command, { client, now, warn }) => ({ prs: findStalePrs(client, now(), warn) }),
   },
   desk: {
     pretty: true,
