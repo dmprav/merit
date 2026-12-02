@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useLayoutEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Conversation } from "@merit/assistant/conversation";
@@ -56,7 +56,7 @@ const PreviewDetails = ({
 const useOutcomeFocus = (ready: boolean) => {
   const statusRef = useRef<HTMLElement>(null);
   const choiceRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!ready && choiceRef.current && document.activeElement === document.body) {
       statusRef.current?.focus();
     }
