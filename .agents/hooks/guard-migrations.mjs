@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 
 const MIGRATIONS_PREFIX = "foundation/db/database/migrations/";
 
@@ -75,8 +75,13 @@ const main = () => {
   }
 
   const cwd = eventCwd || process.cwd();
-  const repoRoot = git(["rev-parse", "--show-toplevel"], cwd) || cwd;
   const resolved = isAbsolute(targetPath) ? targetPath : resolve(cwd, targetPath);
+  // Worktrees nest under the primary checkout, so the owning checkout comes from the file, not the cwd.
+  let dir = dirname(resolved);
+  while (!existsSync(dir) && dirname(dir) !== dir) {
+    dir = dirname(dir);
+  }
+  const repoRoot = git(["rev-parse", "--show-toplevel"], dir) || cwd;
   const relPath = toPosix(relative(repoRoot, resolved));
 
   if (!relPath.startsWith(MIGRATIONS_PREFIX) || !relPath.endsWith(".sql")) {
