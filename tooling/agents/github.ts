@@ -156,6 +156,12 @@ export type RestPullReviewComment = {
   created_at: string;
 };
 
+/** A review thread on a pull request: whether it is resolved and the ids of its comments. */
+export type RestReviewThread = {
+  resolved: boolean;
+  commentIds: number[];
+};
+
 export type RestPullReview = {
   /** The review's summary text, empty when the reviewer wrote only inline comments. */
   body: string;
@@ -310,6 +316,12 @@ const restPullReviewCommentSchema = z.object({
   user: z.object({ login: z.string(), type: z.string().optional() }).nullable(),
   body: z.string(),
   created_at: z.string(),
+});
+
+/** The review threads Claude Code cloud sessions' REST proxy serves, which plain REST lacks. */
+const restReviewThreadSchema = z.object({
+  resolved: z.boolean(),
+  comment_ids: z.array(z.number()),
 });
 
 const restPullReviewSchema = z.object({
@@ -607,6 +619,16 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
         user: user && { login: user.login },
         isBot: isBotUser(user),
       })),
+
+  /**
+   * Lists the review threads of a pull request with their resolved state, from the cloud session
+   * proxy's `ccr` endpoint; it fails wherever that endpoint does not exist.
+   */
+  listReviewThreads: (prNumber: number): RestReviewThread[] =>
+    z
+      .array(restReviewThreadSchema)
+      .parse(api([endpoint(`pulls/${prNumber}/ccr/review_threads`)]))
+      .map((thread) => ({ resolved: thread.resolved, commentIds: thread.comment_ids })),
 
   /** Lists every open pull request, labeled or not. */
   listOpenPulls: (): RestPull[] =>

@@ -23,6 +23,8 @@ import {
   type IssueComment,
   type RestCheckRun,
   type RestCommitStatus,
+  type RestPullReview,
+  type RestPullReviewComment,
 } from "./github.ts";
 import { classifyProposalTier } from "./proposal.ts";
 import {
@@ -54,6 +56,15 @@ export const MAX_OPEN_AGENT_PRS = 5;
 export const DISPATCH_TIMEOUT_HOURS = 6;
 
 const DISPATCH_TIMEOUT_MS = DISPATCH_TIMEOUT_HOURS * MS_PER_HOUR;
+
+/**
+ * How long a trusted human's comment, review, or reply may go unanswered before `stale` lists the
+ * pull request. Shorter than `DISPATCH_TIMEOUT_HOURS`, which still governs bot and CI events: a
+ * work session ends once its pull request is clean, so this is how soon a maintainer is answered.
+ */
+export const HUMAN_COMMENT_WAIT_HOURS = 2;
+
+const HUMAN_COMMENT_WAIT_MS = HUMAN_COMMENT_WAIT_HOURS * MS_PER_HOUR;
 
 /** A maintainer's closing comment may land moments after the pull request closes. */
 const REJECTION_COMMENT_GRACE_MS = 5 * 60 * 1000;
@@ -730,11 +741,87 @@ const isOwnerText = (body: string | null | undefined, authorAssociation: string)
   TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation) && isAgentAuthored(body);
 
 /**
+ * Reads whether a review comment sits in a thread that is still open, fetching the threads once and
+ * only when asked. A comment in no listed thread, or threads that cannot be read, count as open, so
+ * an unreadable state lists the pull request rather than hiding a real review.
+ */
+const unresolvedThreadCheck = (
+  client: Pick<GitHubRestClient, "listReviewThreads">,
+  prNumber: number,
+): ((commentId: number) => boolean) => {
+  let threads: ReturnType<GitHubRestClient["listReviewThreads"]> | null | undefined;
+  return (commentId) => {
+    if (threads === undefined) {
+      try {
+        threads = client.listReviewThreads(prNumber);
+      } catch {
+        threads = null;
+      }
+    }
+    const thread = threads?.find(({ commentIds }) => commentIds.includes(commentId));
+    return thread?.resolved !== true;
+  };
+};
+
+type OutsideEvent = { at: number; waitMs: number };
+
+/**
+ * The comments, reviews, and replies after `afterMs` that someone other than the owner wrote and
+ * that need an answer, each with how long it may wait. A bot's summaries, walkthroughs, and edits
+ * need none; only its review that requests changes, or its comment in a thread nobody resolved,
+ * does. A trusted human waits `HUMAN_COMMENT_WAIT_HOURS`, everything else `DISPATCH_TIMEOUT_HOURS`.
+ */
+const unansweredOutsideEvents = ({
+  comments,
+  reviews,
+  replies,
+  isUnresolvedThread,
+  afterMs,
+}: {
+  comments: readonly IssueComment[];
+  reviews: readonly RestPullReview[];
+  replies: readonly RestPullReviewComment[];
+  isUnresolvedThread: (commentId: number) => boolean;
+  afterMs: number;
+}): OutsideEvent[] => {
+  const waitFor = (authorAssociation: string, isBot: boolean) =>
+    !isBot && TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)
+      ? HUMAN_COMMENT_WAIT_MS
+      : DISPATCH_TIMEOUT_MS;
+
+  return [
+    ...comments
+      .filter((c) => !c.isBot && !isOwnerText(c.body, c.authorAssociation))
+      .map((c) => ({ at: Date.parse(c.createdAt), waitMs: waitFor(c.authorAssociation, false) })),
+    ...reviews
+      .filter(
+        (r) =>
+          !isOwnerText(r.body, r.authorAssociation) &&
+          (!r.isBot || r.state === "CHANGES_REQUESTED"),
+      )
+      .map((r) => ({
+        at: Date.parse(r.submittedAt ?? ""),
+        waitMs: waitFor(r.authorAssociation, r.isBot),
+      })),
+    ...replies
+      .filter(
+        (r) => !isOwnerText(r.body, r.author_association) && (!r.isBot || isUnresolvedThread(r.id)),
+      )
+      .map((r) => ({
+        at: Date.parse(r.created_at),
+        waitMs: waitFor(r.author_association, r.isBot),
+      })),
+  ].filter(({ at }) => at > afterMs);
+};
+
+/**
  * Lists open agent pull requests whose owner looks gone. The owner's last activity is the latest of
  * the head commit and any agent-written (footer) comment, review, or review reply from a trusted
  * author. A pull request is listed when, after that, the required check failed on the head or
- * anyone else reviewed or commented, and the oldest such event is older than
- * `DISPATCH_TIMEOUT_HOURS`. A takeover's dispatch marker with no owner activity after it reserves
+ * anyone else reviewed or commented, and such an event has gone unanswered for
+ * `DISPATCH_TIMEOUT_HOURS`, or `HUMAN_COMMENT_WAIT_HOURS` for a trusted human. A bot's output counts
+ * only as a `CHANGES_REQUESTED` review or a comment in an unresolved review thread; its issue
+ * comments and edits, such as a summary or the Review Packet, never do. A takeover's dispatch marker with no owner activity after it reserves
  * the pull request for `DISPATCH_TIMEOUT_HOURS`, so no second takeover starts; once it is older, the
  * pull request is listed again if the work is still unanswered. A pull request waiting on the
  * maintainer, or one a session already answered, is not listed. A pull request handed to a human
@@ -768,34 +855,38 @@ export const findStalePrs = (client: GitHubRestClient, nowMs: number): StalePr[]
       );
 
       const verifyMs = failedVerifyAtMs(client.listCommitChecks(pr.headSha), headMs);
-      const outsideMs = [
-        // A takeover marker is the owner's reservation, not an outsider's, even without the footer.
-        ...comments
-          .filter((c) => !isOwnerText(c.body, c.authorAssociation) && !isTakeover(c))
-          .map((c) => Date.parse(c.createdAt)),
-        ...reviews
-          .filter((r) => !isOwnerText(r.body, r.authorAssociation))
-          .map((r) => Date.parse(r.submittedAt ?? "")),
-        ...replies
-          .filter((r) => !isOwnerText(r.body, r.author_association))
-          .map((r) => Date.parse(r.created_at)),
-      ].filter((at) => at > ownerMs);
 
-      const unansweredMs = outsideMs.length > 0 ? Math.min(...outsideMs) : null;
+      const outside = unansweredOutsideEvents({
+        comments: comments.filter((c) => !isTakeover(c)),
+        reviews,
+        replies,
+        isUnresolvedThread: unresolvedThreadCheck(client, pr.number),
+        afterMs: ownerMs,
+      });
+
       const verifyUnanswered = verifyMs !== null && verifyMs > ownerMs;
       const events = [
         ...(verifyUnanswered
-          ? [{ at: verifyMs, reason: `${VERIFY_CHECK_NAME} failed on ${pr.headSha.slice(0, 7)}` }]
+          ? [
+              {
+                at: verifyMs,
+                waitMs: DISPATCH_TIMEOUT_MS,
+                reason: `${VERIFY_CHECK_NAME} failed on ${pr.headSha.slice(0, 7)}`,
+              },
+            ]
           : []),
-        ...(unansweredMs === null
-          ? []
-          : [{ at: unansweredMs, reason: "review or comment unanswered by the session" }]),
-      ].toSorted((a, b) => a.at - b.at);
+        ...outside.map((event) => ({
+          ...event,
+          reason: "review or comment unanswered by the session",
+        })),
+      ]
+        .filter((event) => nowMs - event.at > event.waitMs)
+        .toSorted((a, b) => a.at - b.at);
       const oldest = events[0];
       const takeoverMs = latestDispatchMs(comments);
       const reserved =
         takeoverMs !== null && takeoverMs > ownerMs && nowMs - takeoverMs <= DISPATCH_TIMEOUT_MS;
-      return oldest && !reserved && nowMs - oldest.at > DISPATCH_TIMEOUT_MS
+      return oldest && !reserved
         ? [
             {
               number: pr.number,

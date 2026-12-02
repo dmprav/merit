@@ -6,6 +6,7 @@ import type { GitHubRestClient, IssueComment } from "./github.ts";
 import {
   areasOfIssue,
   DISPATCH_TIMEOUT_HOURS,
+  HUMAN_COMMENT_WAIT_HOURS,
   findStalePrs,
   formatDispatchComment,
   hasPassedRequiredCheck,
@@ -472,6 +473,8 @@ type FakePull = {
     authorAssociation?: string;
     login?: string;
   }>;
+  /** The review threads, by the 1-based position of their comments in `reviewComments`; unset fails the read. */
+  threads?: Array<{ resolved: boolean; commentIds: number[] }>;
   /** Null stands for a listing GitHub cut short. */
   files?: string[] | null;
 };
@@ -514,7 +517,9 @@ const fakeRepository = (
     return found;
   };
 
-  const pull = (number: number): Required<FakePull> => ({
+  const pull = (
+    number: number,
+  ): Required<Omit<FakePull, "threads">> & Pick<FakePull, "threads"> => ({
     headSha: "abcdef1234567",
     headRefName: `claude/issue-${number}`,
     draft: false,
@@ -608,6 +613,13 @@ const fakeRepository = (
         body: comment.body,
         created_at: comment.createdAt,
       })),
+    listReviewThreads: (number) => {
+      const { threads } = pulls[number] ?? {};
+      if (!threads) {
+        throw new Error("no ccr endpoint");
+      }
+      return threads;
+    },
     postIssueComment: (number, body) => {
       writes.push(`comment ${number} ${body}`);
       commentIds += 1;
@@ -1475,7 +1487,11 @@ describe("findStalePrs", () => {
   test("does not list a review that is still within the timeout, or still pending", () => {
     expect(
       stale([openPr(121), openPr(122)], {
-        121: { headSha: "aaaaaaa1", committedAt: OLD, reviews: [review(TIMEOUT - 1)] },
+        121: {
+          headSha: "aaaaaaa1",
+          committedAt: OLD,
+          reviews: [review(HUMAN_COMMENT_WAIT_HOURS - 1)],
+        },
         122: {
           headSha: "bbbbbbb2",
           committedAt: OLD,
@@ -1483,6 +1499,116 @@ describe("findStalePrs", () => {
         },
       }),
     ).toEqual([]);
+  });
+
+  describe("human and bot events", () => {
+    const HUMAN_WAIT = HUMAN_COMMENT_WAIT_HOURS;
+    const base = { committedAt: OLD };
+
+    const packet = (hours: number) =>
+      commentAgo(hours, "<!-- merit-review-packet --> ## Review Packet", {
+        isBot: true,
+        authorAssociation: "CONTRIBUTOR",
+      });
+
+    const summary = (hours: number) =>
+      commentAgo(hours, "<!-- coderabbit-ai-generated:v1 --> Summary", {
+        isBot: true,
+        authorAssociation: "NONE",
+      });
+
+    const botReview = (hours: number, state: string) => ({
+      ...review(hours, ""),
+      isBot: true,
+      authorAssociation: "NONE",
+      state,
+    });
+
+    const botReply = (hours: number) => ({
+      ...replyComment(hours, "Consider renaming."),
+      login: "coderabbitai[bot]",
+      authorAssociation: "NONE",
+    });
+
+    test("lists a trusted human's comment after the shorter human wait, not before", () => {
+      expect(
+        stale([openPr(121, { comments: [commentAgo(HUMAN_WAIT + 1, "Please rework.")] })], {
+          121: base,
+        }).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale([openPr(121, { comments: [commentAgo(HUMAN_WAIT - 1, "Please rework.")] })], {
+          121: base,
+        }),
+      ).toEqual([]);
+    });
+
+    test("keeps the dispatch wait for an untrusted human", () => {
+      const comment = (hours: number) =>
+        commentAgo(hours, "Drive-by.", { authorAssociation: "NONE" });
+
+      expect(stale([openPr(121, { comments: [comment(TIMEOUT - 1)] })], { 121: base })).toEqual([]);
+      expect(
+        stale([openPr(121, { comments: [comment(TIMEOUT + 1)] })], { 121: base }).map(
+          (pr) => pr.number,
+        ),
+      ).toEqual([121]);
+    });
+
+    test("does not list a green PR whose only events are bot summaries and review packets", () => {
+      // The shape of #528 to #532: edited CodeRabbit and Review Packet comments after the push.
+      expect(
+        stale([openPr(121, { comments: [summary(TIMEOUT + 4), packet(TIMEOUT + 3)] })], {
+          121: {
+            ...base,
+            checkRuns: [{ id: 1, name: "verify", status: "completed", conclusion: "success" }],
+            reviews: [botReview(TIMEOUT + 2, "COMMENTED")],
+          },
+        }),
+      ).toEqual([]);
+    });
+
+    test("does not list a bot comment in a resolved thread, and lists one in an open thread", () => {
+      const pulls = (resolved: boolean) => ({
+        121: {
+          ...base,
+          reviewComments: [botReply(TIMEOUT + 2)],
+          threads: [{ resolved, commentIds: [1] }],
+        },
+      });
+
+      expect(stale([openPr(121)], pulls(true))).toEqual([]);
+      expect(stale([openPr(121)], pulls(false)).map((pr) => pr.number)).toEqual([121]);
+    });
+
+    test("lists a bot comment when the threads cannot be read", () => {
+      expect(
+        stale([openPr(121)], { 121: { ...base, reviewComments: [botReply(TIMEOUT + 2)] } }).map(
+          (pr) => pr.number,
+        ),
+      ).toEqual([121]);
+    });
+
+    test("lists a bot review that requests changes, once past the dispatch timeout", () => {
+      expect(
+        stale([openPr(121)], {
+          121: { ...base, reviews: [botReview(TIMEOUT + 1, "CHANGES_REQUESTED")] },
+        }).map((pr) => pr.number),
+      ).toEqual([121]);
+      expect(
+        stale([openPr(121)], {
+          121: { ...base, reviews: [botReview(TIMEOUT - 1, "CHANGES_REQUESTED")] },
+        }),
+      ).toEqual([]);
+    });
+
+    test("still lists a red verify beside bot noise", () => {
+      expect(
+        stale([openPr(121, { comments: [summary(TIMEOUT + 4)] })], {
+          121: { ...base, checkRuns: failedVerify(TIMEOUT + 1) },
+        }).map((pr) => pr.reason),
+      ).toEqual(["verify failed on abcdef1"]);
+    });
   });
 
   test("does not list a PR waiting on the maintainer after the session answered CodeRabbit", () => {
