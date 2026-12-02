@@ -32,6 +32,7 @@ import { useEditorFocusRestore } from "@merit/ui/editor-focus";
 import { EditorClose, EditorLoading } from "@merit/ui/editor-loading";
 import { Icon } from "@merit/ui/icon";
 import { Reading, Stack } from "@merit/ui/layout";
+import { Link } from "@merit/ui/link";
 import { Panel } from "@merit/ui/panel";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
@@ -658,6 +659,11 @@ const DecisionBudget = ({
             );
           }}
         </form.Subscribe>
+        <Text as="p" variant="caption">
+          <Link href="/docs/decisions#budget" target="_blank" rel="noopener noreferrer">
+            {t("budget.guide")}
+          </Link>
+        </Text>
       </Stack>
     </div>
   );

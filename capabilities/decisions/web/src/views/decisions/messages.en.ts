@@ -71,6 +71,7 @@ export const decisionsMessages = {
   },
   budget: {
     preview: "Budget preview",
+    guide: "How decisions commit funding (opens in a new tab)",
     committedBefore: "Committed before this decision",
     availableBefore: "Available before this decision",
     committedAfter: "Committed with this decision",

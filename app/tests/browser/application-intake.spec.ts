@@ -220,6 +220,19 @@ test("record, complete, recommend, and revise an application without a budget", 
   await dialog
     .getByRole("textbox", { name: "What changed and why" })
     .fill("The applicant supplied revised venue costs.");
+  const revisionGuide = page.waitForEvent("popup");
+  await dialog
+    .getByRole("link", { name: "How revisions affect reviews (opens in a new tab)" })
+    .click();
+  const guide = await revisionGuide;
+  await expect(guide).toHaveURL(/\/docs\/applications#revisions$/);
+  await expect(
+    guide.getByRole("heading", { name: "Correct or revise recorded material" }),
+  ).toBeInViewport();
+  await guide.close();
+  await expect(dialog.getByRole("textbox", { name: "What changed and why" })).toHaveValue(
+    "The applicant supplied revised venue costs.",
+  );
   await dialog.getByRole("button", { name: "Save working revision", exact: true }).click();
 
   await expect(dialog).not.toBeVisible();

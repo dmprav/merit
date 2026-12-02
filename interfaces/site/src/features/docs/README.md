@@ -24,12 +24,18 @@ Keep each page's title, description, and section copy together in
 is composed into the site catalog; navigation and route metadata use the same
 titles and descriptions.
 
-For a new topic, add it to [docs-navigation.ts](docs-navigation.ts) and create a
-route in `../../routes`. Set `head` with [`docsHead`](docs-head.ts) and keep
-`component` inline so each guide stays code-split. Wrap the guide in `DocsLayout`
-so the translation provider surrounds its content. The [round guide](round-guide.tsx) and its
-[route](../../routes/docs.rounds.tsx) demonstrate the arrangement. Choose a useful
-next topic rather than requiring readers to return to the index.
+When adding a topic:
+
+1. Register the topic in both `docsPages` and `docsPageOrder` in
+   [docs-navigation.ts](docs-navigation.ts) so it appears in the directory and sidebar.
+2. Create a route alongside the [round guide route](../../routes/docs.rounds.tsx).
+   Set `head` with [docsHead](docs-head.ts), keep `component` inline for code splitting,
+   and wrap the guide in `DocsLayout` for translations. Link to the reader’s next
+   task when one follows naturally. The last step in a workflow can end there.
+3. Add the public path to the [telemetry allowlist](../../../../../foundation/telemetry/src/route-label.ts)
+   and its expected label in the [route coverage test](../../../../../app/src/shell/analytics.test.tsx).
+   Add its title to `guideTitles` in the [browser suite](../../../../../app/tests/browser/application.demo.spec.ts)
+   so the directory, destination, and section links receive the same checks as other topics.
 
 Keep prose within the shared reading measure while allowing tables and interactive
 examples to use the article width. Break longer explanations into task-based

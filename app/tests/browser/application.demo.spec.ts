@@ -181,10 +181,10 @@ test(
 
     await guide
       .getByRole("article")
-      .getByRole("link", { name: /Join a workspace/ })
+      .getByRole("link", { name: /Explore the demo/ })
       .click();
 
-    await expect(guide).toHaveTitle("Join a workspace · Merit");
+    await expect(guide).toHaveTitle("Explore the demo · Merit");
 
     await checkPage(guide);
     await guide.getByRole("link", { name: "Continue with Review and recommend" }).click();
@@ -208,6 +208,25 @@ test(
     ).toBeEnabled();
   },
 );
+
+test("the decision budget guide preserves an unfinished amendment", async ({ page }, testInfo) => {
+  await openDemoApplication(page, "Neighbour Table", true);
+  await page.getByRole("button", { name: "Change decision for Neighbour Table" }).click();
+  const reason = page.getByRole("textbox", { name: "Reason", exact: true });
+  await reason.fill("The committee is reconsidering the award.");
+  const popup = page.waitForEvent("popup");
+  const help = page.getByRole("link", {
+    name: "How decisions commit funding (opens in a new tab)",
+  });
+  await help.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("decision-budget-help.png") });
+  await help.click();
+  const guide = await popup;
+  await expect(guide).toHaveURL(/\/docs\/decisions#budget$/);
+  await expect(guide.getByRole("heading", { name: "Read the round budget" })).toBeInViewport();
+  await guide.close();
+  await expect(reason).toHaveValue("The committee is reconsidering the award.");
+});
 
 test(
   "marketing introduces grant work and leads into the demo workspace",

@@ -9,7 +9,7 @@ export const TeamGuide = () => {
   return (
     <DocsArticle
       page="team"
-      next="workspaces"
+      next="rounds"
       sections={[
         {
           id: "responsibilities",
@@ -55,7 +55,14 @@ export const TeamGuide = () => {
         {
           id: "access",
           title: t("docs.pages.team.access.title"),
-          children: <p>{t("docs.pages.team.access.body")}</p>,
+          children: (
+            <>
+              <p>{t("docs.pages.team.access.body")}</p>
+              <p className={styles.note} data-tone="warning">
+                {t("docs.pages.team.access.consequence")}
+              </p>
+            </>
+          ),
         },
       ]}
     />
