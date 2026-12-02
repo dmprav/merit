@@ -119,8 +119,8 @@ workflows that are missing. Add a reconciler to
 [`reconcile.workflow.ts`](../../app/src/worker/reconcile.workflow.ts) and its activity to
 [`activities.ts`](../../app/src/worker/activities.ts). The `conversations` reconciler signals
 (signal-with-start) the workflow of every running Merit AI conversation. After it opens readiness,
-the worker also checks for pending organization invitations and review runs on startup while the
-schedule is active; readiness does not wait on that recovery, and a failure is retried alone.
+the worker triggers the same four-part sweep on its active Schedule. A retry reads the paused
+state again. The trigger skips overlap, and each reconciler records its own result.
 Organization invitations save an encrypted token until Temporal confirms the start. The reconciler
 can recover a lost handoff using that token and the original workflow ID.
 

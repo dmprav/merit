@@ -422,7 +422,8 @@ def deploy(image, web_env_file, worker_env_file):
         for role in ("worker", "web"):
             container = f"{name}-{slot}-{role}"
             if inspect(container):
-                docker("stop", "--time", "-1", container)
+                # Leave ten seconds beyond the worker force deadline for its DB and telemetry drain.
+                docker("stop", "--time", "200", container)
                 docker("rm", container)
 
     def write_config(path, slot):

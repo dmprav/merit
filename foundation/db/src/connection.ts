@@ -83,7 +83,7 @@ export const withDatabase = <T>(
 ): Promise<T> => executeWithClient(connectionString, operation);
 
 /** One pool per Node server process. An operation owns its checkout until its work settles. */
-export const createDatabasePool = (connectionString: string): DatabaseRunner => {
+export const createDatabasePool = (connectionString: string) => {
   const pool = new Pool({
     connectionString,
     max: 10,
@@ -114,25 +114,26 @@ export const createDatabasePool = (connectionString: string): DatabaseRunner => 
   const onError = (error: Error) => reportError(error, { surface: "server", operation: "db.pool" });
 
   pool.on("error", onError);
-  return async (operation) => {
+
+  const run: DatabaseRunner = async (operation) => {
     const client = await withSpan("db.connect", () => pool.connect(), {
       kind: SpanKind.CLIENT,
       attributes: { "db.system": "postgresql", "merit.db.pool.waiting": pool.waitingCount },
     });
     client.on("error", onError);
-    let completed = false;
     try {
-      const result = await withSpan("db.pool.use", () => operation(drizzle(client)), {
+      return await withSpan("db.pool.use", () => operation(drizzle(client)), {
         kind: SpanKind.CLIENT,
         attributes: { "db.system": "postgresql" },
       });
-      completed = true;
-      return result;
     } finally {
       client.off("error", onError);
-      client.release(!completed);
+      // A completed rollback leaves a reusable, idle session. pg-pool also evicts broken sockets.
+      client.release(client.getTransactionStatus() !== "I");
     }
   };
+
+  return { run, close: () => pool.end() };
 };
 
 /** Submit operations directly to the pool and drain accepted work when the request closes. */

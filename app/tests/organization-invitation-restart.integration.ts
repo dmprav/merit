@@ -148,7 +148,6 @@ const test = databaseTest
           { timeout: 60_000 },
         )
         .toMatchObject([{ every: 2000 }]);
-      return { output: () => output };
     };
 
     const issueAndCrash = async () => {
@@ -171,12 +170,7 @@ const test = databaseTest
         .poll(invitations, { timeout: 20_000 })
         .toEqual([{ id, delivery: "sent", accepted_by: null }]);
 
-    // Allow exactly one natural tick, then wait for the reconciliation it started to finish.
-    const runNextSweep = async (index: number) => {
-      await schedule.update((previous) => ({
-        ...previous,
-        state: { ...previous.state, paused: false, remainingActions: 1 },
-      }));
+    const sweepResult = async (index: number): Promise<unknown> => {
       const workflow = await vi.waitFor(
         async () => {
           const action = (await schedule.describe()).info.recentActions[index];
@@ -188,7 +182,21 @@ const test = databaseTest
       const result: unknown = await client.connection.withDeadline(Date.now() + 20_000, () =>
         client.workflow.getHandle(workflow.workflowId, workflow.firstExecutionRunId).result(),
       );
-      expect(result).toMatchObject({ organizationInvitations: "ok" });
+      return result;
+    };
+
+    // Allow exactly one natural tick, then wait for the reconciliation it started to finish.
+    const runNextSweep = async (index: number) => {
+      await schedule.update((previous) => ({
+        ...previous,
+        state: { ...previous.state, paused: false, remainingActions: 1 },
+      }));
+      expect(await sweepResult(index)).toEqual({
+        reviewerMessages: "ok",
+        conversations: "ok",
+        organizationInvitations: "ok",
+        reviewRuns: "ok",
+      });
     };
 
     const acceptOnlyEmail = async (id: string) => {
@@ -235,6 +243,7 @@ const test = databaseTest
       expectReady,
       expectSent,
       runNextSweep,
+      sweepResult,
       acceptOnlyEmail,
     };
   });
@@ -247,7 +256,8 @@ test(
     // Zero scheduled actions isolates the startup recovery until the invitation is sent.
     await scenario.startWorker({ paused: false });
     await scenario.expectSent(id);
-    await scenario.runNextSweep(0);
+    // The active worker triggered action 0 at startup. Wait for the next, scheduled action.
+    await scenario.runNextSweep(1);
     await scenario.acceptOnlyEmail(id);
   },
 );
@@ -274,9 +284,14 @@ test(
     await scenario.issueAndCrash();
     await scenario.damagePendingEnvelope();
     // The worker polls and its Schedule exists; only the damaged invitation's recovery fails.
-    const worker = await scenario.startWorker({ paused: false });
+    await scenario.startWorker({ paused: false });
     await scenario.expectReady();
-    // Recovery still runs and its failure is reported, not swallowed.
-    await expect.poll(worker.output, { timeout: 30_000 }).toContain("Worker start-up work failed");
+    // The failed reconciler has a durable result, while the independent startup checks finish.
+    expect(await scenario.sweepResult(0)).toEqual({
+      reviewerMessages: "ok",
+      conversations: "ok",
+      organizationInvitations: "failed",
+      reviewRuns: "ok",
+    });
   },
 );

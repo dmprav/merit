@@ -7,6 +7,7 @@ import {
   type Span,
   type TelemetryAttributes,
 } from "@merit/telemetry";
+import { reportError } from "@merit/telemetry/errors";
 
 const boundaryErrorSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("invalid_input"), message: z.string() }),
@@ -37,10 +38,10 @@ const runRegisteredTool = async <I, R extends { status: string }>(
       "merit.outcome": "unavailable",
       "merit.diagnostic_id": diagnosticId,
     });
-    console.error("Workspace tool failed.", {
-      tool: name,
-      stage: "operation",
-      diagnosticId,
+    reportError(error, {
+      surface: "server",
+      operation: `tool.${name}.operation`,
+      tags: { diagnosticId },
     });
     return unavailableError(diagnosticId);
   }
@@ -52,10 +53,10 @@ const runRegisteredTool = async <I, R extends { status: string }>(
       "merit.outcome": "unavailable",
       "merit.diagnostic_id": diagnosticId,
     });
-    console.error("Workspace tool failed.", {
-      tool: name,
-      stage: "response",
-      diagnosticId,
+    reportError(parsedResult.error, {
+      surface: "server",
+      operation: `tool.${name}.response`,
+      tags: { diagnosticId },
     });
     return unavailableError(diagnosticId);
   }

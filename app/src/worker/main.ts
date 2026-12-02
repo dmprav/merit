@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { reportError } from "@merit/telemetry/errors";
 import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
-import { describeError, ensureSchedule, runWorker, type WorkerLogger } from "@merit/workflows";
+import { ensureSchedule, runWorker, type WorkerLogger } from "@merit/workflows";
 
 import { setAiProviderObserver } from "../server/ai-provider-attempt.server.ts";
 import { observeAiGeneration } from "../server/ai-tracing.server.ts";
@@ -16,7 +16,6 @@ import { readReconcileIntervalMs } from "./task-queue.ts";
 const logger: WorkerLogger = {
   info: (message) => console.log(`[worker] ${message}`),
   warn: (message) => console.warn(`[worker] ${message}`),
-  error: (message) => console.error(`[worker] ${message}`),
 };
 
 // The web server loads app/.env.local and the root .env.local through Vite; the worker has no
@@ -32,6 +31,17 @@ if (env.MERIT_LOCAL_WORKER === "1" && !env.APP_ORIGIN && env.MERIT_DEV_PORT) {
   env.APP_ORIGIN = `http://localhost:${env.MERIT_DEV_PORT}`;
 }
 
+const workerForceMs = 190_000;
+const cleanupMs = 5_000;
+let exitCode = 0;
+
+const exitAtDeadline = () => {
+  logger.warn("Worker shutdown reached its deadline.");
+  process.exit(exitCode);
+};
+
+let signalDeadline: NodeJS.Timeout | undefined;
+
 const stop = new AbortController();
 const received = new Set<string>();
 const exitCodes = { SIGINT: 130, SIGTERM: 143 } as const;
@@ -45,6 +55,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     // A different signal while stopping, such as the dev runner's SIGTERM after Ctrl+C, adds nothing.
     if (received.size === 0) {
       logger.info("Stopping after work in flight finishes.");
+      signalDeadline = setTimeout(exitAtDeadline, workerForceMs + cleanupMs);
       stop.abort();
     }
     received.add(signal);
@@ -54,7 +65,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 /** How long one attempt to ensure the Schedule may take before it is retried. */
 const scheduleRequestDeadlineMs = 10_000;
 
-let exitCode = 0;
+let runtime: ReturnType<typeof createWorkerRuntime> | undefined;
 try {
   const tracing = readTracingConfig(env, "worker");
   await ensureServerTelemetry(tracing);
@@ -63,7 +74,8 @@ try {
   }
   const reconcileIntervalMs = readReconcileIntervalMs(env);
   // The development and preview commands set MERIT_LOCAL_WORKER; a deployed worker must not.
-  const { config, client, activities, activityQueues, queues } = createWorkerRuntime(env);
+  runtime = createWorkerRuntime(env);
+  const { config, client, activities, activityQueues, queues } = runtime;
   await runWorker(
     {
       config,
@@ -73,6 +85,9 @@ try {
       },
       activities,
       activityQueues,
+      // Allow the full review activity deadline, then ten seconds for cancellation.
+      shutdownGraceTime: "3 minutes",
+      shutdownForceTime: workerForceMs,
     },
     {
       logger,
@@ -97,26 +112,32 @@ try {
       // It is retried without ensuring the Schedule again, and each attempt reads its paused
       // state, so pausing the Schedule for maintenance also stops startup recovery retries.
       afterConnected: async () => {
-        const { state } = await client.connection.withDeadline(
-          Date.now() + scheduleRequestDeadlineMs,
-          () => client.schedule.getHandle(queues.reconcileScheduleId).describe(),
-        );
-        if (!state.paused) {
-          await Promise.all([
-            activities.reconcileOrganizationInvitations(),
-            activities.reconcileReviewRuns(),
-          ]);
-        }
+        await client.connection.withDeadline(Date.now() + scheduleRequestDeadlineMs, async () => {
+          const schedule = client.schedule.getHandle(queues.reconcileScheduleId);
+          const { state } = await schedule.describe();
+          if (!state.paused && !stop.signal.aborted) {
+            await schedule.trigger("SKIP");
+          }
+        });
       },
     },
   );
 } catch (error) {
-  logger.error(`The worker stopped: ${describeError(error)}`);
   reportError(error, { surface: "server", operation: "worker.run" });
   exitCode = 1;
 } finally {
-  // Draining a rejected telemetry batch must preserve the worker's exit status.
-  await shutdownServerTelemetry().catch(() => logger.warn("Trace export failed during shutdown."));
+  // An abandoned activity can still own a pool checkout. Flush telemetry even if that
+  // checkout never returns, and keep both closes inside the container's stop window.
+  const cleanupDeadline = setTimeout(exitAtDeadline, cleanupMs);
+  await Promise.all([
+    runtime?.close().catch((error: unknown) => {
+      reportError(error, { surface: "server", operation: "worker.close" });
+      exitCode = 1;
+    }),
+    shutdownServerTelemetry().catch(() => logger.warn("Trace export failed during shutdown.")),
+  ]);
+  clearTimeout(cleanupDeadline);
+  clearTimeout(signalDeadline);
 }
 // The SDK's native runtime keeps the process alive after the worker is done, so end it here.
 process.exit(exitCode);
