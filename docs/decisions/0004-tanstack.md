@@ -20,3 +20,9 @@ Keep shared configuration in `@merit/query` and resource-specific behavior in
 features. This adds explicit cache invalidation and account-lifetime responsibilities;
 the [architecture](../foundations/architecture.md#runtime-and-request-flow) defines
 their ownership.
+
+The [demo chat](../../interfaces/product/src/features/merit-ai/controllers/use-merit-ai-chat.ts)
+uses TanStack AI’s React client to present a conversation. The
+[MCP interface](../../interfaces/mcp/src/app/server.ts) uses its MCP adapter to
+publish the capability tools. The [live assistant backend](../guides/merit-ai.md)
+owns provider calls and workspace authority.

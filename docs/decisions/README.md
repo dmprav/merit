@@ -7,7 +7,7 @@ operating choices. Records receive a stable sequential ID when added.
 | ---- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | 0001 | [TypeScript throughout](0001-typescript.md)                                       | Ecosystem, shared language, types, and backend learning.                     |
 | 0002 | [Reusable business core](0002-shared-business-core.md)                            | Protect domain logic and reuse it across interfaces.                         |
-| 0003 | [Node.js application runtime](0003-node-runtime.md)                               | Develop on Node.js and leave hosting open.                                   |
+| 0003 | [Node.js application runtime](0003-node-runtime.md)                               | Run web and worker containers on one Docker host behind nginx.               |
 | 0004 | [TanStack web foundation](0004-tanstack.md)                                       | Explore its application design and ecosystem.                                |
 | 0005 | [Owned design system](0005-design-system.md)                                      | Control the look and feel with manageable maintenance.                       |
 | 0006 | [PostgreSQL and Drizzle](0006-postgresql-and-drizzle.md)                          | Transactions and control over persistence.                                   |

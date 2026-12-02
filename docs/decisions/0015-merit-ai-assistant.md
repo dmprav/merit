@@ -2,7 +2,10 @@
 
 Accepted 23 November 2026. This brief describes the first backend milestone.
 The [current demo](../workflows/public-demo-and-access.md#try-merit-ai-beside-a-page)
-uses recorded examples.
+uses recorded examples. For a live client, the [backend guide](../guides/merit-ai.md)
+covers configuration and consent. The decisions on [Temporal](0016-temporal-background-work.md),
+[AI reviews](0018-ai-review.md), and [provider admission](0019-provider-admission.md)
+describe how the worker runs assistant turns and reviews under a shared workspace limit.
 
 ## Investigate grant work
 
@@ -14,7 +17,7 @@ contacts within the person's authority in that workspace.
 
 An organization administrator must opt in before Merit sends workspace material
 to the configured provider. Merit supplies the provider account. Start with one
-model integration. Provider and model selection remain open.
+model integration. At acceptance, provider and model selection were open.
 
 Support the full [workspace AI tool catalog](../../capabilities/grantmaking/ai/src/workspace.ts)
 by reusing the capability-owned tools with the current actor. Business

@@ -71,6 +71,7 @@ questions:
 | Criteria version (`round.criteriaVersion`) | Which ordered criteria an assessment used.                                           | A changed criteria list is saved; round preparation has a separate concurrency revision.                                                                    |
 | Review revision                            | Whether review work changed since a request or assessment edit began.                | Review requests, assessments, and corrections change the review state.                                                                                      |
 | Recommendation revision                    | Whether the manager's recommendation changed since an edit began.                    | A recommendation is saved. Its recorded application version identifies the material considered.                                                             |
+| Decision revision                          | Whether the recorded committee decision changed since the edit began.                | The first saved decision or an amendment records a new version.                                                                                             |
 
 These sequences advance independently, each with its owning capability.
 

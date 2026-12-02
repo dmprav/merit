@@ -1,11 +1,11 @@
 # Run background work on Temporal
 
-Accepted 25 November 2026. Local development comes first; production hosting
-remains open under the [Node.js runtime decision](0003-node-runtime.md).
+Accepted 25 November 2026. The [Node.js runtime decision](0003-node-runtime.md)
+now specifies how to deploy the web server and worker together on one host.
 
-Merit runs its background work as [Temporal](https://temporal.io/) workflows:
-reviewer invitation and submission emails, organization invitation emails, and
-[Merit AI](0015-merit-ai-assistant.md) turns. PostgreSQL remains the record of
+Merit uses [Temporal](https://temporal.io/) workflows for reviewer and organization
+emails, [assistant conversations](0015-merit-ai-assistant.md), and
+[AI reviews](0018-ai-review.md). PostgreSQL remains the record of
 what must happen. Temporal makes sure that work starts, retries it within stated
 limits, and resumes it after a restart.
 
@@ -13,21 +13,20 @@ limits, and resumes it after a restart.
 
 Learning durable execution is an explicit objective of this
 [portfolio and learning project](../foundations/strategy.md#current-purpose-and-working-context).
-The adoption also closes a real recovery gap. Emails are sent inside the request
-after their record commits, so a process that stops between commit and send
-leaves a message pending with nothing to resume it. Merit AI turns rely on an
-in-process scheduler that scans PostgreSQL every ten seconds and coordinates
-with time-limited claims. One mechanism replaces both, and the longer-running
+Before Temporal, requests sent emails after their records committed. A process
+that stopped between commit and send left a message pending with nothing to
+resume it. Merit AI turns relied on an in-process scheduler that scanned
+PostgreSQL every ten seconds and coordinated work with time-limited claims.
+One mechanism replaced both, and the longer-running
 document processing anticipated by the runtime decision can build on it.
 
 ## Keep PostgreSQL the source of truth
 
 Business changes and their audit records still commit together before any work
 starts. Workflows start after commit with an identifier derived from the
-committed record, such as the message, invitation, or turn ID, so starting the
-same work twice cannot duplicate it. A reconciliation pass starts workflows for
-committed reviewer messages, organization invitations and Merit AI turns that have
-none. When Temporal is unavailable, requests still commit and their work starts
+committed record, such as the message, invitation, or conversation ID, so starting
+the same work twice cannot duplicate it. Reconciliation recovers committed work
+whose workflow failed to start or wake. When Temporal is unavailable, requests still commit and their work starts
 once it returns. Organization invitations save their verification hash and an
 AES-GCM-encrypted copy of the token in the issuing transaction. The web server and
 worker encrypt that copy with `INVITATION_TOKEN_KEY` and bind the ciphertext to the
@@ -98,10 +97,11 @@ start, signal, cancel, or terminate workflows.
 Merit takes on another service and process, a native SDK module, determinism
 rules for workflow code, versioning when changing workflows that are still
 running, and a second place to look when diagnosing stuck work. A deployment
-needs a Temporal service, either hosted or self-managed, plus a worker; choose it
-with the hosting provider.
+runs the worker from the same release image as the web server. Both connect to a
+[Temporal service](../guides/deployment.md#prepare-background-work), which operators
+can host themselves or obtain from Temporal Cloud.
 
 Reconsider if the SDK cannot support Merit's Node.js versions or build setup, or
-if the operating cost outweighs what the project learns once hosting is chosen.
+if the operating cost outweighs what the project learns from durable execution.
 A PostgreSQL-backed queue with the same commit-first and reconciliation rules is
 the fallback.

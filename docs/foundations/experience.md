@@ -127,8 +127,7 @@ silently replacing earlier judgments or presenting them as judgments of the new
 version. A summary or a subsequent recommendation should leave the underlying
 differences and reasoning available for inspection.
 
-When AI assistance is introduced in Merit, make its suggestions inspectable:
-show the proposed change, its basis, and what it affects. A proposal leaves saved
+Make AI suggestions inspectable. Show the proposed change, its basis, and what it affects. A proposal leaves saved
 content and human edits intact until accepted. Explain uncertainty and missing
 support where they affect the person's choice.
 
