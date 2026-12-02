@@ -1417,6 +1417,18 @@ describe("closedAgentTags", () => {
     expect(closedAgentTags(client, NOW)).toEqual(["issue:7", "pr:8"]);
     expect(reads).toContain(`listClosedIssues agent:pr since ${hoursAgo(48)}`);
   });
+
+  test("keeps an issue whose pull request is still open", () => {
+    const { client } = fakeRepository(
+      [
+        { number: 5, labels: [AGENT_LABELS.inProgress], state: "closed", closedAt: hoursAgo(1) },
+        { number: 10, labels: [AGENT_LABELS.pr], isPullRequest: true },
+      ],
+      { 10: { headRefName: "claude/issue-5" } },
+    );
+
+    expect(closedAgentTags(client, NOW)).toEqual([]);
+  });
 });
 
 describe("findStalePrs", () => {

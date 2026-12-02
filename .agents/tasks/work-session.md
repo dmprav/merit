@@ -134,8 +134,10 @@ over: stop, and do not reply or push.
   footer comment saying so, unless your latest footer comment is already newer than every
   comment, review, reply, and CI result on the pull request. A takeover always answers
   the event it was started for, even if the answer is that nothing needs changing, so
-  `stale` does not list it again. Then call
-  `unsubscribe_pr_activity` for the pull request and end the session. Do not wait for
+  `stale` does not list it again. After posting it, read the pull request once more: a
+  review, comment, or failed `verify` that arrived since your clean check is older than
+  your footer, so `stale` would never list it; answer it first and repeat this step. Then
+  call `unsubscribe_pr_activity` for the pull request and end the session. Do not wait for
   CodeRabbit or the Review Packet: their summaries and edits need no answer and would only
   wake you again. A later review, comment, or CI failure reaches the
   [check](check.md)'s stale step, which starts a takeover session once it has waited

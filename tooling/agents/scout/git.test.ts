@@ -280,7 +280,17 @@ describe("scout scan ref fetch", () => {
           const inWork = (args: string[]) =>
             execFileSync(
               "git",
-              ["-C", work, "-c", "user.name=t", "-c", "user.email=t@t", ...args],
+              [
+                "-C",
+                work,
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                ...args,
+              ],
               {
                 stdio: "ignore",
               },

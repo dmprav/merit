@@ -727,7 +727,16 @@ export const closedAgentTags = (client: GitHubRestClient, nowMs: number): string
       .filter(({ closedAt }) => Date.parse(closedAt ?? "") >= sinceMs)
       .map(({ number, isPullRequest }) => `${isPullRequest ? "pr" : "issue"}:${number}`),
   );
-  return [...new Set(tags)].toSorted();
+  // An issue closed while its pull request is still open keeps its session: that session
+  // still answers the pull request's reviews.
+  const openIssueBranches = new Set(
+    client
+      .listOpenPulls()
+      .flatMap(({ headRefName }) => /^claude\/issue-(\d+)$/.exec(headRefName)?.[1] ?? []),
+  );
+  return [...new Set(tags)]
+    .filter((tag) => !(tag.startsWith("issue:") && openIssueBranches.has(tag.slice(6))))
+    .toSorted();
 };
 
 export type StalePr = {
