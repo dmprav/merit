@@ -21,7 +21,8 @@ session for each; this document is what that session follows.
 
 You were given one run id and its claim id.
 
-1. **Load context.** `vpx tooling/agents/scout.ts context --run <id>`. It fails
+1. **Load context.** `vpx tooling/agents/scout.ts context --run <id>`. It first fetches
+   `origin main`, so `scanTipSha` is the remote tip, and fails if the fetch does. It fails
    unless the checkout is clean at `scanTipSha`; run the
    `git switch --detach <scanTipSha>` it names and retry. If the checkout has
    changes, stop and report them without advancing the cursor. Once `context`

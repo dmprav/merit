@@ -40,7 +40,8 @@ pull request needs an owner.
 3. Check out the pull request's branch (`headRefName`), read its linked issue with
    `queue.ts issue <n>`, `verifications/<pr>.md`, and its failing checks and unanswered
    review comments.
-4. [Subscribe](#shepherd) to the pull request and continue from its current state.
+4. [Subscribe](#shepherd) to the pull request, continue from its current state, and finish
+   as the shepherd section says.
 
 ## Evidence
 
@@ -123,11 +124,19 @@ over: stop, and do not reply or push.
   pull request is then `agent:needs-human` and the [check](check.md) leaves it
   alone. It comes back when the maintainer answers on the pull request and removes
   `agent:needs-human`; the next check then treats it like any other pull request, and
-  once the maintainer's comment has waited `DISPATCH_TIMEOUT_HOURS` it starts a
+  once the maintainer's comment has waited `HUMAN_COMMENT_WAIT_HOURS` it starts a
   takeover session that continues from the answer.
 - **A failure outside the pull request's diff** gets one comment saying so, as on a
   human pull request, and no fix.
-- **Stay subscribed** until the pull request merges or closes.
+- **Finish when clean.** Once the head commit has green CI (`verify` passed), no review
+  thread is unresolved, and no human comment or review is unanswered, post one pull
+  request comment saying so, only if something changed since your last comment, then call
+  `unsubscribe_pr_activity` for the pull request and end the session. Do not wait for
+  CodeRabbit or the Review Packet: their summaries and edits need no answer and would only
+  wake you again. A later review, comment, or CI failure reaches the
+  [check](check.md)'s stale step, which starts a takeover session once it has waited
+  `HUMAN_COMMENT_WAIT_HOURS` (a trusted human's comment) or `DISPATCH_TIMEOUT_HOURS`
+  (anything else).
 
 ### On close without merge
 

@@ -157,7 +157,7 @@ export type RestPullReviewComment = {
 };
 
 /** A review thread on a pull request: whether it is resolved and the ids of its comments. */
-export type RestReviewThread = {
+type RestReviewThread = {
   resolved: boolean;
   commentIds: number[];
 };
