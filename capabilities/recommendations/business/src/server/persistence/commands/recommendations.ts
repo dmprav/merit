@@ -1,13 +1,10 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { materialVersionSchema } from "@merit/applications/domain";
-import { applicationCases, materialVersions } from "@merit/applications/schema";
-import { requestedMoneyData, roundWithdrawnCount } from "@merit/applications/scope";
+import { readCaseFundingContext } from "@merit/applications/scope";
 import { encodeProvenanceColumns, type Provenance } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 import { decodeMoney } from "@merit/money";
-import { fundingRounds } from "@merit/rounds/schema";
-import { toMoneyData } from "@merit/rounds/scope";
 
 import {
   decodeBudgetContext,
@@ -24,36 +21,7 @@ export const readRecommendationState = async (
   organizationId: string,
   publicId: string,
 ) => {
-  const [row] = await db
-    .select({
-      title: materialVersions.title,
-      requestedMinorUnits: materialVersions.requestedMinorUnits,
-      requestedCurrency: materialVersions.requestedCurrency,
-      applicationVersion: applicationCases.materialVersion,
-      intakeStatus: applicationCases.intakeStatus,
-      roundId: fundingRounds.id,
-      roundBudget: fundingRounds.budgetMinorUnits,
-      roundCurrency: fundingRounds.currency,
-      withdrawnApplications: roundWithdrawnCount(fundingRounds),
-    })
-    .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
-    .where(
-      and(eq(applicationCases.organizationId, organizationId), eq(applicationCases.id, publicId)),
-    );
+  const row = await readCaseFundingContext(db, organizationId, publicId);
   if (!row) {
     return null;
   }
@@ -63,7 +31,6 @@ export const readRecommendationState = async (
     readRoundAllocations(db, organizationId, row.roundId),
   ]);
   const current = recs.get(publicId);
-  const requestedData = requestedMoneyData(row.requestedMinorUnits, row.requestedCurrency);
 
   return {
     recommendationVersion: current?.revision ?? 0,
@@ -74,13 +41,9 @@ export const readRecommendationState = async (
       intakeStatus: row.intakeStatus,
       managerRecommendation:
         current === undefined ? null : decodeRecommendation(current.recommendation),
-      requested: requestedData === null ? null : decodeMoney(requestedData),
+      requested: row.requested === null ? null : decodeMoney(row.requested),
     },
-    round: decodeBudgetContext(
-      toMoneyData(row.roundBudget, row.roundCurrency),
-      allocations,
-      row.withdrawnApplications,
-    ),
+    round: decodeBudgetContext(row.roundBudget, allocations, row.withdrawnApplications),
   };
 };
 

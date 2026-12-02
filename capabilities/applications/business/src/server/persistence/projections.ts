@@ -1,8 +1,10 @@
 import { and, asc, eq, inArray, sql, type AnyColumn } from "drizzle-orm";
 
 import { contacts } from "@merit/contacts/schema";
-import type { Database } from "@merit/db";
+import type { Database, Transaction } from "@merit/db";
 import { containsEveryWord, matchRank, titleOrder, type SearchTerms } from "@merit/db/search";
+import { fundingRounds } from "@merit/rounds/schema";
+import { toMoneyData } from "@merit/rounds/scope";
 
 import { pdfSampleSchema, type ApplicationPdf, type PdfSample } from "../../domain/pdf";
 import {
@@ -387,6 +389,56 @@ export const roundWithdrawnCount = (round: { organizationId: AnyColumn; id: AnyC
   sql<number>`(select count(*)::integer from ${applicationCases} withdrawn
     where withdrawn.organization_id = ${round.organizationId} and withdrawn.round_id = ${round.id}
     and ${withdrawnCase("withdrawn")})`;
+
+/** The application and round columns a funding save reads: title, material version, round budget. */
+export const readCaseFundingContext = async (
+  tx: Transaction,
+  organizationId: string,
+  caseId: string,
+) => {
+  const [row] = await tx
+    .select({
+      title: materialVersions.title,
+      requestedMinorUnits: materialVersions.requestedMinorUnits,
+      requestedCurrency: materialVersions.requestedCurrency,
+      applicationVersion: applicationCases.materialVersion,
+      intakeStatus: applicationCases.intakeStatus,
+      roundId: fundingRounds.id,
+      roundBudget: fundingRounds.budgetMinorUnits,
+      roundCurrency: fundingRounds.currency,
+      withdrawnApplications: roundWithdrawnCount(fundingRounds),
+    })
+    .from(applicationCases)
+    .innerJoin(
+      materialVersions,
+      and(
+        eq(materialVersions.caseId, applicationCases.id),
+        eq(materialVersions.version, applicationCases.materialVersion),
+      ),
+    )
+    .innerJoin(
+      fundingRounds,
+      and(
+        eq(fundingRounds.organizationId, applicationCases.organizationId),
+        eq(fundingRounds.id, applicationCases.roundId),
+      ),
+    )
+    .where(
+      and(eq(applicationCases.organizationId, organizationId), eq(applicationCases.id, caseId)),
+    );
+  if (!row) {
+    return null;
+  }
+  return {
+    title: row.title,
+    requested: requestedMoneyData(row.requestedMinorUnits, row.requestedCurrency),
+    applicationVersion: row.applicationVersion,
+    intakeStatus: row.intakeStatus,
+    roundId: row.roundId,
+    roundBudget: toMoneyData(row.roundBudget, row.roundCurrency),
+    withdrawnApplications: row.withdrawnApplications,
+  };
+};
 
 // Workspace search reads the current recorded title and applicant stored on the case, so working
 // revisions, drafts, and superseded versions never match. The index covers this exact expression.

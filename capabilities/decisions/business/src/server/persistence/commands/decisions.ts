@@ -1,13 +1,10 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { materialVersionSchema } from "@merit/applications/domain";
-import { applicationCases, materialVersions } from "@merit/applications/schema";
-import { requestedMoneyData, roundWithdrawnCount } from "@merit/applications/scope";
+import { readCaseFundingContext } from "@merit/applications/scope";
 import { encodeProvenanceColumns, type Provenance } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 import { decodeMoney } from "@merit/money";
-import { fundingRounds } from "@merit/rounds/schema";
-import { toMoneyData } from "@merit/rounds/scope";
 
 import type { Decision } from "../../../domain/decision";
 import {
@@ -24,36 +21,7 @@ export const readDecisionState = async (
   organizationId: string,
   publicId: string,
 ) => {
-  const [row] = await db
-    .select({
-      title: materialVersions.title,
-      requestedMinorUnits: materialVersions.requestedMinorUnits,
-      requestedCurrency: materialVersions.requestedCurrency,
-      applicationVersion: applicationCases.materialVersion,
-      intakeStatus: applicationCases.intakeStatus,
-      roundId: fundingRounds.id,
-      roundBudget: fundingRounds.budgetMinorUnits,
-      roundCurrency: fundingRounds.currency,
-      withdrawnApplications: roundWithdrawnCount(fundingRounds),
-    })
-    .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
-    .where(
-      and(eq(applicationCases.organizationId, organizationId), eq(applicationCases.id, publicId)),
-    );
+  const row = await readCaseFundingContext(db, organizationId, publicId);
   if (!row) {
     return null;
   }
@@ -62,7 +30,6 @@ export const readDecisionState = async (
     readDecisionHead(db, publicId),
     readRoundCommitments(db, organizationId, row.roundId),
   ]);
-  const requestedData = requestedMoneyData(row.requestedMinorUnits, row.requestedCurrency);
 
   return {
     decisionRevision: head?.revision ?? 0,
@@ -71,14 +38,10 @@ export const readDecisionState = async (
     application: {
       version: materialVersionSchema.parse(row.applicationVersion),
       intakeStatus: row.intakeStatus,
-      requested: requestedData === null ? null : decodeMoney(requestedData),
+      requested: row.requested === null ? null : decodeMoney(row.requested),
     },
     current: head ? decodeDecision(head.decision) : null,
-    round: decodeCommitmentContext(
-      toMoneyData(row.roundBudget, row.roundCurrency),
-      commitments.map((amount) => ({ minorUnits: amount.minorUnits, currency: amount.currency })),
-      row.withdrawnApplications,
-    ),
+    round: decodeCommitmentContext(row.roundBudget, commitments, row.withdrawnApplications),
   };
 };
 
