@@ -48,6 +48,17 @@ and [Merit AI assistant decision](../../../../docs/decisions/0015-merit-ai-assis
     (`id`, `key`), `approve` / `decline` (`id`, `previewId`), `retry`
     (`id`, `previewId`, `actionId`), `stop`, `delete`.
 
+## Read an application’s AI review
+
+Open Workshop Saturdays in the demo as a program manager. In the **AI review**
+region, choose the **Merit AI** entry to open its reasoning and evidence in the
+reference pane. **AI review details** shows the submission and criteria versions.
+The demo offers prepared reviews. In a configured standard workspace with consent,
+**Run AI review** (or **Run again**) sends the current entered material and criteria
+to the displayed provider. Use the
+[AI review stories](../../../../interfaces/product/src/features/grantmaking/views/reviews/ai-review.stories.tsx)
+to drive running, cancellation, and recovery states with fixtures.
+
 ## Gotchas
 
 - The interactive Merit AI companion panel uses recorded example scripts in demo workspaces

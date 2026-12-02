@@ -35,6 +35,11 @@ export const RecommendationGuide = () => {
           children: <ReadingReviewStatus />,
         },
         {
+          id: "ai-review",
+          title: t("docs.pages.recommendations.aiReview.title"),
+          children: <ReadingAiReview />,
+        },
+        {
           id: "manage-reviews",
           title: t("docs.pages.recommendations.manageReviews.title"),
           children: (
@@ -96,6 +101,17 @@ export const RecommendationGuide = () => {
     >
       <p className={styles.note}>{t("docs.shared.commitment")}</p>
     </DocsArticle>
+  );
+};
+
+const ReadingAiReview = () => {
+  const { t } = useTranslation("site");
+  return (
+    <>
+      <p>{t("docs.pages.recommendations.aiReview.read")}</p>
+      <p>{t("docs.pages.recommendations.aiReview.run")}</p>
+      <p className={styles.note}>{t("docs.pages.recommendations.aiReview.demo")}</p>
+    </>
   );
 };
 

@@ -33,6 +33,7 @@ export const WorkspaceGuide = () => {
           children: (
             <>
               <p>{t("docs.pages.workspaces.navigation.body")}</p>
+              <p>{t("docs.pages.workspaces.navigation.demoAssistant")}</p>
               <p>{t("docs.pages.workspaces.navigation.pins")}</p>
               <p>{t("docs.pages.workspaces.navigation.settings")}</p>
             </>
