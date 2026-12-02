@@ -3,7 +3,7 @@ import { reportError } from "@merit/telemetry/errors";
 
 import type { AssistantDecision, AssistantModel } from "../../api/model";
 import { observationTool } from "../../domain/observation";
-import type { ConversationState } from "../../domain/state";
+import { messagePosition, type ConversationState } from "../../domain/state";
 import { change, type Access, type AdmissionScope, type LockedUpdate, type Stored } from "./access";
 import { deliverNext, settleStopped, unsettledDelivery } from "./delivery";
 import {
@@ -127,7 +127,11 @@ const holdModelSlot = async (
   held.admissionId = admitted.id;
   held.attempt = await prepare(id);
   state.steps++;
-  state.modelAttempt = { id, until: Date.now() + 120_000, sent: state.messages.length };
+  state.modelAttempt = {
+    id,
+    until: Date.now() + 120_000,
+    sent: messagePosition(state.messages.length, state.historyWindow),
+  };
   return change(state, "running");
 };
 
@@ -181,11 +185,12 @@ const runModel = async (
             : undefined),
         signal,
         held.attempt,
+        state.historyWindow,
       );
       reply = accountForReply(response, held.attempt, authority, cancellation);
       void reply.catch(() => undefined);
       if (state.modelAttempt) {
-        state.modelAttempt.sent = state.messages.length;
+        state.modelAttempt.sent = messagePosition(state.messages.length, state.historyWindow);
       }
       return change(state, "running");
     });

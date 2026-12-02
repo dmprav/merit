@@ -21,6 +21,7 @@ import {
 } from "../assistant-conversations";
 import { assistantConversations as conversations } from "../assistant-schema";
 import {
+  type CheckpointView,
   applyConsentStop,
   checkpointColumns,
   readCheckpoint,
@@ -40,7 +41,7 @@ export const createConversation = async (
   if (!(await hasAssistantConsent(tx, member.organizationId))) {
     throw new AssistantStoreError("consent_required");
   }
-  const state = conversationState.parse(initial.state);
+  const state = conversationState.parse({ ...initial.state, historyWindow: undefined });
   const [row] = await tx
     .insert(conversations)
     .values({
@@ -80,6 +81,7 @@ export const updateConversation = async (
   revision: number | "latest",
   change: AssistantCheckpoint | CheckpointOperation,
   intent?: CheckpointIntent,
+  view: CheckpointView = "full",
 ) => {
   const member = await lockAssistantOwner(
     tx,
@@ -106,9 +108,10 @@ export const updateConversation = async (
   if (!current || current.status === "unavailable") {
     return null;
   }
-  const before = await readStoredCheckpoint(tx, current, owner.slug);
+  const before = await readStoredCheckpoint(tx, current, owner.slug, view);
   // A command may mutate its working state. Preserve the committed rows for the delta below.
   const previous = structuredClone({
+    historyWindow: before.state.historyWindow,
     messages: before.state.messages,
     sources: before.state.sources,
     groups: before.state.groups,
@@ -118,9 +121,12 @@ export const updateConversation = async (
   const checkpoint =
     typeof change === "function" ? await change(tx, before, current.organizationId) : change;
   if (!checkpoint) {
-    return readCheckpoint(tx, current, owner.slug, previous);
+    return readCheckpoint(tx, current, owner.slug, view, previous);
   }
-  const state = conversationState.parse(checkpoint.state);
+  const state = conversationState.parse({
+    ...checkpoint.state,
+    historyWindow: previous.historyWindow,
+  });
   // The user lock is held until this transaction commits.
   await refuseSecondRunningConversation(tx, owner.userId, current.status, checkpoint);
   // Stopping can reconcile a committed review even after consent has been withdrawn.
@@ -145,7 +151,7 @@ export const updateConversation = async (
     .returning();
   if (row) {
     await writeCheckpointChildren(tx, row.id, state, previous);
-    return readCheckpoint(tx, row, owner.slug, previous);
+    return readCheckpoint(tx, row, owner.slug, view, previous);
   }
   throw new Error("Lost locked assistant conversation");
 };

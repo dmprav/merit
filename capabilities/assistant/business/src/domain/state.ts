@@ -10,7 +10,7 @@ import {
 
 const fields = z.record(z.string(), z.unknown());
 const source = assistantCitationSchema.extend({ key: z.string() });
-const message = z.discriminatedUnion("role", [
+export const conversationMessage = z.discriminatedUnion("role", [
   z.object({ role: z.literal("user"), text: z.string(), page: z.string().optional() }),
   z.object({ role: z.literal("assistant"), text: z.string(), citations: z.array(source) }),
   z.object({
@@ -47,7 +47,15 @@ const action = z.object({
 });
 const group = z.object({ id: z.string(), actions: z.array(action) });
 export const conversationState = z.object({
-  messages: z.array(message),
+  messages: z.array(conversationMessage),
+  /** Only a worker projection carries positions. A full checkpoint keeps its natural array indices. */
+  historyWindow: z
+    .object({
+      positions: z.array(z.number().int().nonnegative()),
+      total: z.number().int().nonnegative(),
+      turns: z.number().int().nonnegative(),
+    })
+    .optional(),
   sources: z.array(source),
   dependencies: z.array(assistantDependencySchema),
   groups: z.array(group),
@@ -75,7 +83,18 @@ export const conversationState = z.object({
 
 export type ConversationState = z.infer<typeof conversationState>;
 
-export type Message = z.infer<typeof message>;
+export type Message = z.infer<typeof conversationMessage>;
+
+export type HistoryWindow = NonNullable<ConversationState["historyWindow"]>;
+
+export const messagePosition = (index: number, window?: HistoryWindow) =>
+  window ? (window.positions[index] ?? window.total + index - window.positions.length) : index;
+
+export const turnCount = (state: ConversationState) => {
+  const window = state.historyWindow;
+  const appended = window ? state.messages.slice(window.positions.length) : state.messages;
+  return (window?.turns ?? 0) + appended.filter((item) => item.role === "user").length;
+};
 
 export type Action = z.infer<typeof action>;
 
@@ -145,13 +164,14 @@ export const recordAnswer = (
   state: ConversationState,
   text: string,
   clarification = false,
-  sent = state.messages.length,
+  sent = messagePosition(state.messages.length, state.historyWindow),
 ) => {
   const keys = new Set(Array.from(text.matchAll(/\[(E\d+)\]/g), (match) => match[1]));
   const citations = state.sources.filter((item) => keys.has(item.key));
   const since = state.messages.findLastIndex((entry) => entry.role === "user");
   const observed = state.messages
-    .slice(since + 1, Math.max(sent, since + 1))
+    .slice(since + 1)
+    .filter((_item, index) => messagePosition(since + 1 + index, state.historyWindow) < sent)
     .flatMap((entry) => (entry.role === "tool" ? entry.citations : []));
   if (keys.size !== citations.length || (!clarification && observed.length > 0 && !keys.size)) {
     return false;

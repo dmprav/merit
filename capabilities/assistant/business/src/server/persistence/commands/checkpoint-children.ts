@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 
 import type { Transaction } from "@merit/db";
 
-import type { ConversationState } from "../../../domain/state";
+import { messagePosition, type ConversationState } from "../../../domain/state";
 import {
   assistantActions,
   assistantDependencies,
@@ -15,7 +15,10 @@ import {
 // A conversation can outlive many turns. Bound bind parameters in each statement.
 const batchSize = 500;
 
-type ChildState = Pick<ConversationState, "groups" | "dependencies" | "messages" | "sources">;
+type ChildState = Pick<
+  ConversationState,
+  "groups" | "dependencies" | "messages" | "sources" | "historyWindow"
+>;
 
 // Positions are public observation handles. A checkpoint may only append to committed history.
 const appendFrom = <T>(next: T[], previous: T[] | undefined) => {
@@ -31,16 +34,31 @@ const appendHistory = async (
   state: ChildState,
   previous?: ChildState,
 ) => {
+  const firstPosition = previous
+    ? messagePosition(previous.messages.length, previous.historyWindow)
+    : 0;
   for (
     let at = appendFrom(state.messages, previous?.messages);
     at < state.messages.length;
     at += batchSize
   ) {
-    const rows = state.messages.slice(at, at + batchSize).map((message, index) => ({
-      conversationId,
-      position: at + index,
-      message,
-    }));
+    const rows = state.messages.slice(at, at + batchSize).map((message, index) => {
+      const position = firstPosition + at - (previous?.messages.length ?? 0) + index;
+      if (message.role !== "tool") {
+        return { conversationId, position, message };
+      }
+      const { input, result } = message;
+      return {
+        conversationId,
+        position,
+        message: {
+          ...message,
+          input: {},
+          result: { status: result.status, phase: result.phase, delivery: result.delivery },
+        },
+        observation: { input, result },
+      };
+    });
     await tx.insert(assistantMessages).values(rows);
   }
   for (

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Message } from "./state";
 import type { AssistantReceipt } from "./tools";
 
-const address = z.strictObject({
+export const observationAddress = z.strictObject({
   observation: z.union([z.number().int().nonnegative(), z.string().regex(/^E[1-9]\d*$/)]),
   occurrence: z.number().int().nonnegative().optional(),
   section: z.enum(["result", "evidence"]),
@@ -14,20 +14,25 @@ export const observationTool = {
   name: "read_observation",
   description:
     "Read a saved tool result or its evidence keys by observation number or citation key (for example E1). For a citation with multiple original results, use nextOccurrence as occurrence and reset cursor to 0 for each result. Start at cursor 0 and follow nextCursor to page through its serialized JSON.",
-  inputSchema: z.toJSONSchema(address),
+  inputSchema: z.toJSONSchema(observationAddress),
   write: false,
 };
+
+export const unavailableObservation = (): AssistantReceipt => ({
+  result: { status: "invalid_input" },
+  citations: [],
+  dependencies: [],
+});
 
 export const readObservation = (
   messages: Message[],
   input: Record<string, unknown>,
 ): AssistantReceipt => {
-  const parsed = address.safeParse(input);
-  const unavailable = { result: { status: "invalid_input" }, citations: [], dependencies: [] };
+  const parsed = observationAddress.safeParse(input);
   if (!parsed.success) {
-    return unavailable;
+    return unavailableObservation();
   }
-  const { observation: target, occurrence = 0, cursor, section } = parsed.data;
+  const { observation: target, occurrence = 0 } = parsed.data;
   const matches =
     typeof target === "number"
       ? [target]
@@ -40,12 +45,22 @@ export const readObservation = (
         );
   const observation = matches[occurrence];
   const source = observation === undefined ? undefined : messages[observation];
+  return observationPage(parsed.data, observation, source, occurrence + 1 < matches.length);
+};
+
+export const observationPage = (
+  request: z.infer<typeof observationAddress>,
+  observation: number | undefined,
+  source: Message | undefined,
+  hasNext: boolean,
+): AssistantReceipt => {
+  const { observation: target, occurrence = 0, cursor, section } = request;
   if (source?.role !== "tool" || source.name === observationTool.name) {
-    return unavailable;
+    return unavailableObservation();
   }
   const json = JSON.stringify(section === "result" ? source.result : source.citations);
   if (cursor >= json.length) {
-    return unavailable;
+    return unavailableObservation();
   }
   // Even escaped and embedded in a JSON tool message, this fits the per-result wire budget.
   const text = json.slice(cursor, cursor + 4096);
@@ -54,7 +69,7 @@ export const readObservation = (
     result: {
       status: "ok",
       observation,
-      nextOccurrence: occurrence + 1 < matches.length ? occurrence + 1 : null,
+      nextOccurrence: hasNext ? occurrence + 1 : null,
       section,
       cursor,
       text,

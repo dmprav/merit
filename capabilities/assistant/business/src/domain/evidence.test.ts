@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import { readObservation } from "./observation";
-import { initialState, recordAnswer, recordReceipt } from "./state";
+import { initialState, messagePosition, recordAnswer, recordReceipt } from "./state";
 
 const submission = (recordId: string, version: string) => ({
   kind: "submission",
@@ -69,54 +69,60 @@ it("requires a citation from a newly inspected version when an older key cites t
   expect(recordAnswer(state, "A originally scored six [E1].")).toBe(true);
 });
 
-it("asks for a citation only of the evidence the request carried, and keeps a receipt written meanwhile", () => {
-  const state = initialState();
-  state.messages.push({ role: "user", text: "Summarize the committee." });
-  const sent = state.messages.length;
-  // A stopped review's outcome is recorded while the model works on a request that never saw it.
-  recordReceipt(
-    state,
-    "run_ai_review",
-    {},
-    {
-      dependencies: [],
-      result: { status: "ok", phase: "execution" },
-      citations: [{ kind: "ai_review", label: "AI review", recordId: "R", version: "1" }],
-    },
-  );
+it.each([undefined, { positions: [210], total: 211, turns: 5 }])(
+  "asks for a citation only of the evidence the request carried, and keeps a receipt written meanwhile (%j)",
+  (window) => {
+    const state = initialState();
+    state.messages.push({ role: "user", text: "Summarize the committee." });
+    state.historyWindow = window;
+    const sent = messagePosition(state.messages.length, state.historyWindow);
+    // A stopped review's outcome is recorded while the model works on a request that never saw it.
+    recordReceipt(
+      state,
+      "run_ai_review",
+      {},
+      {
+        dependencies: [],
+        result: { status: "ok", phase: "execution" },
+        citations: [{ kind: "ai_review", label: "AI review", recordId: "R", version: "1" }],
+      },
+    );
 
-  expect(recordAnswer(state, "Nothing was asked of the committee yet.", false, sent)).toBe(true);
-  expect(state.messages.map((entry) => entry.role)).toEqual(["user", "tool", "assistant"]);
+    expect(recordAnswer(state, "Nothing was asked of the committee yet.", false, sent)).toBe(true);
+    expect(state.messages.map((entry) => entry.role)).toEqual(["user", "tool", "assistant"]);
 
-  // Without the dispatch point, the later receipt is demanded of an answer that could not cite it.
-  const strict = initialState();
-  strict.messages.push({ role: "user", text: "Summarize the committee." });
-  recordReceipt(
-    strict,
-    "run_ai_review",
-    {},
-    {
-      dependencies: [],
-      result: { status: "ok" },
-      citations: [{ kind: "ai_review", label: "AI review", recordId: "R", version: "1" }],
-    },
-  );
-  expect(recordAnswer(strict, "Nothing was asked of the committee yet.")).toBe(false);
+    // Without the dispatch point, the later receipt is demanded of an answer that could not cite it.
+    const strict = initialState();
+    strict.messages.push({ role: "user", text: "Summarize the committee." });
+    recordReceipt(
+      strict,
+      "run_ai_review",
+      {},
+      {
+        dependencies: [],
+        result: { status: "ok" },
+        citations: [{ kind: "ai_review", label: "AI review", recordId: "R", version: "1" }],
+      },
+    );
+    expect(recordAnswer(strict, "Nothing was asked of the committee yet.")).toBe(false);
 
-  // Evidence the request did carry still has to be cited.
-  const seen = initialState();
-  seen.messages.push({ role: "user", text: "Summarize the committee." });
-  recordReceipt(
-    seen,
-    "list_applications",
-    {},
-    { dependencies: [], result: { status: "ok" }, citations: [submission("A", "1")] },
-  );
-  expect(recordAnswer(seen, "There is one application.", false, seen.messages.length)).toBe(false);
-  expect(recordAnswer(seen, "There is one application [E1].", false, seen.messages.length)).toBe(
-    true,
-  );
-});
+    // Evidence the request did carry still has to be cited.
+    const seen = initialState();
+    seen.messages.push({ role: "user", text: "Summarize the committee." });
+    recordReceipt(
+      seen,
+      "list_applications",
+      {},
+      { dependencies: [], result: { status: "ok" }, citations: [submission("A", "1")] },
+    );
+    expect(recordAnswer(seen, "There is one application.", false, seen.messages.length)).toBe(
+      false,
+    );
+    expect(recordAnswer(seen, "There is one application [E1].", false, seen.messages.length)).toBe(
+      true,
+    );
+  },
+);
 
 it("pages stored observations by number and bounds requests for missing or expired cursors", () => {
   const state = initialState();

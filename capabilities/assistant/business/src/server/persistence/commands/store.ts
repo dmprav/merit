@@ -19,6 +19,7 @@ import {
   type CheckpointIntent,
   type CheckpointOperation,
 } from "../assistant-conversations";
+import type { CheckpointView } from "../checkpoint";
 import { listConversations } from "../conversation-summaries";
 import { createConversation, deleteConversation, updateConversation } from "./assistant";
 
@@ -54,15 +55,22 @@ export const createAssistantStore = (database: DatabaseRunner) => {
       slug: string,
       initial: AssistantCheckpoint = { status: "idle", state: initialState() },
     ) => scoped(writeWorkspace, actor, slug, (tx, owner) => createConversation(tx, owner, initial)),
-    read: (actor: Actor, slug: string, id: string) =>
-      scoped(readWorkspace, actor, slug, (tx, owner) => readConversation(tx, owner, id)),
+    read: (actor: Actor, slug: string, id: string, view?: CheckpointView) =>
+      scoped(readWorkspace, actor, slug, (tx, owner) => readConversation(tx, owner, id, view)),
     head: (actor: Actor, slug: string, id: string) =>
       scoped(readWorkspace, actor, slug, (tx, owner) => readConversationHead(tx, owner, id)),
     list: (actor: Actor, slug: string, page?: Parameters<typeof listConversations>[2]) =>
       scoped(readWorkspace, actor, slug, (tx, owner) => listConversations(tx, owner, page)),
-    save: (actor: Actor, slug: string, id: string, revision: number, change: AssistantCheckpoint) =>
+    save: (
+      actor: Actor,
+      slug: string,
+      id: string,
+      revision: number,
+      change: AssistantCheckpoint,
+      view?: CheckpointView,
+    ) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
-        updateConversation(tx, owner, id, revision, change),
+        updateConversation(tx, owner, id, revision, change, undefined, view),
       ),
     runLocked: (
       actor: Actor,
@@ -71,9 +79,10 @@ export const createAssistantStore = (database: DatabaseRunner) => {
       revision: number | "latest",
       change: CheckpointOperation,
       intent?: CheckpointIntent,
+      view?: CheckpointView,
     ) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
-        updateConversation(tx, owner, id, revision, change, intent),
+        updateConversation(tx, owner, id, revision, change, intent, view),
       ),
     remove: (actor: Actor, slug: string, id: string, guard?: number | CheckpointOperation) =>
       scoped(writeWorkspace, actor, slug, async (tx, owner) => {

@@ -6809,9 +6809,60 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "observation": {
+          "name": "observation",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "assistant_messages_users_idx": {
+          "name": "assistant_messages_users_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"assistant_messages\".\"message\"->>'role' = 'user'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "assistant_messages_outcomes_idx": {
+          "name": "assistant_messages_outcomes_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"assistant_messages\".\"message\"->'result'->>'phase' = 'execution' OR \"assistant_messages\".\"message\"->'result' ? 'delivery'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "assistant_messages_conversation_id_assistant_conversations_id_fk": {
           "name": "assistant_messages_conversation_id_assistant_conversations_id_fk",

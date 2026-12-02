@@ -6,7 +6,12 @@ import { readAssistantOwner, type AssistantOwner } from "@merit/organizations/se
 
 import type { ConversationState } from "../../domain/state";
 import { assistantConversations as conversations } from "./assistant-schema";
-import { checkpointSelection, decodeCheckpoint, type StoredConversation } from "./checkpoint";
+import {
+  checkpointSelection,
+  decodeCheckpoint,
+  type StoredConversation,
+  type CheckpointView,
+} from "./checkpoint";
 
 type Row = typeof conversations.$inferSelect;
 
@@ -24,16 +29,21 @@ export const ownedConversation = (
     eq(conversations.membershipId, membership.membershipId),
   );
 
-export const readConversation = async (tx: Transaction, owner: AssistantOwner, id: string) => {
+export const readConversation = async (
+  tx: Transaction,
+  owner: AssistantOwner,
+  id: string,
+  view: CheckpointView = "full",
+) => {
   const member = await readAssistantOwner(tx, owner);
   if (!member) {
     return null;
   }
   const [row] = await tx
-    .select(checkpointSelection())
+    .select(checkpointSelection(view))
     .from(conversations)
     .where(and(ownedConversation(owner.userId, member), eq(conversations.id, id)));
-  return row ? decodeCheckpoint(row, owner.slug) : null;
+  return row ? decodeCheckpoint(row, owner.slug, view) : null;
 };
 
 /** Revision and status for a watch poll. The checkpoint stays on `readConversation`. */

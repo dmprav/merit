@@ -41,7 +41,15 @@ it.each(["stop", "remove"] as const)(
       const row = await read(...args);
       if (row && races < 6) {
         races++;
-        await ctx.store.save(...args, row.revision, { status: row.status, state: row.state });
+        const [actor, workspace, id, projection] = args;
+        await ctx.store.save(
+          actor,
+          workspace,
+          id,
+          row.revision,
+          { status: row.status, state: row.state },
+          projection,
+        );
       }
       return row;
     });

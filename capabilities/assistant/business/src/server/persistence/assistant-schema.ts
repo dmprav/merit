@@ -58,9 +58,12 @@ export const assistantConversations = pgTable(
       .$type<
         Omit<
           ConversationState,
-          "groups" | "dependencies" | "modelAttempt" | "messages" | "sources"
+          "groups" | "dependencies" | "modelAttempt" | "messages" | "sources" | "historyWindow"
         > & {
           version: 1;
+          messageCount: number;
+          turns: number;
+          turnStart: number;
           groupIds: string[];
         }
       >()
@@ -110,10 +113,19 @@ export const assistantMessages = pgTable(
     conversationId: conversationId(),
     position: integer().notNull(),
     message: jsonb().$type<Message>().notNull(),
+    observation: jsonb().$type<Pick<Extract<Message, { role: "tool" }>, "input" | "result">>(),
   },
   (table) => [
     primaryKey({ columns: [table.conversationId, table.position] }),
     nonNegativeCheck("assistant_messages_position_check", table.position),
+    index("assistant_messages_users_idx")
+      .on(table.conversationId, table.position)
+      .where(sql`${table.message}->>'role' = 'user'`),
+    index("assistant_messages_outcomes_idx")
+      .on(table.conversationId, table.position)
+      .where(
+        sql`${table.message}->'result'->>'phase' = 'execution' OR ${table.message}->'result' ? 'delivery'`,
+      ),
   ],
 );
 

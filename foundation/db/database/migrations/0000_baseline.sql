@@ -1567,11 +1567,16 @@ CREATE TABLE "assistant_messages" (
   "conversation_id" text NOT NULL,
   "position" integer NOT NULL,
   "message" jsonb NOT NULL,
+  "observation" jsonb,
   CONSTRAINT "assistant_messages_conversation_id_position_pk" PRIMARY KEY("conversation_id","position"),
   CONSTRAINT "assistant_messages_position_check" CHECK ("assistant_messages"."position" >= 0)
 );
 --> statement-breakpoint
 ALTER TABLE "assistant_messages" ADD CONSTRAINT "assistant_messages_conversation_id_assistant_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."assistant_conversations"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+CREATE INDEX "assistant_messages_users_idx" ON "assistant_messages" ("conversation_id","position") WHERE "message"->>'role' = 'user';
+--> statement-breakpoint
+CREATE INDEX "assistant_messages_outcomes_idx" ON "assistant_messages" ("conversation_id","position") WHERE "message"->'result'->>'phase' = 'execution' OR "message"->'result' ? 'delivery';
 --> statement-breakpoint
 ALTER TABLE assistant_messages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY private_messages ON assistant_messages USING (

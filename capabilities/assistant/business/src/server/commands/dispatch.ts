@@ -44,7 +44,9 @@ const prepareCall = async (
       state,
       call.name,
       call.input,
-      readObservation(state.messages, call.input),
+      catalog.readObservation
+        ? await catalog.readObservation(call.input)
+        : readObservation(state.messages, call.input),
       call.id,
     );
     return;

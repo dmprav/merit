@@ -1,4 +1,6 @@
-import type { Message } from "./state";
+import { messagePosition, type Message, type HistoryWindow } from "./state";
+
+export const modelHistoryLimits = { recent: 128, outcomes: 8 } as const;
 
 const encoder = new TextEncoder();
 
@@ -22,20 +24,22 @@ const compact = (item: Extract<Message, { role: "tool" }>, observation: number) 
 export const selectModelHistory = <T>(
   messages: Message[],
   encode: (item: Message, index: number) => T[],
+  window?: HistoryWindow,
 ) => {
   const selected = new Map<number, T[]>();
   let remaining = 160 * 1024;
-  let shortened = false;
+  let shortened = !!window && window.total > window.positions.length;
 
   const add = (index: number) => {
     const item = messages[index];
     if (!item || selected.has(index)) {
       return;
     }
-    let entries = encode(item, index);
+    const position = messagePosition(index, window);
+    let entries = encode(item, position);
     let size = encodedSize(entries);
     if (item.role === "tool" && size > Math.min(remaining, 32 * 1024)) {
-      entries = encode(compact(item, index), index);
+      entries = encode(compact(item, position), position);
       size = encodedSize(entries);
       shortened = true;
     }
@@ -49,7 +53,11 @@ export const selectModelHistory = <T>(
   add(messages.length - 1);
   // Retain recent committed outcomes even when a large evidence read follows them.
   let outcomes = 0;
-  for (let index = messages.length - 1; index >= 0 && outcomes < 8; index--) {
+  for (
+    let index = messages.length - 1;
+    index >= 0 && outcomes < modelHistoryLimits.outcomes;
+    index--
+  ) {
     const item = messages[index];
     if (
       item?.role === "tool" &&
@@ -59,7 +67,11 @@ export const selectModelHistory = <T>(
       outcomes++;
     }
   }
-  for (let index = messages.length - 1; index >= Math.max(0, messages.length - 128); index--) {
+  for (
+    let index = messages.length - 1;
+    index >= Math.max(0, messages.length - modelHistoryLimits.recent);
+    index--
+  ) {
     add(index);
   }
   const result = [...selected.entries()]

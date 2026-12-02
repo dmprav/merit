@@ -194,10 +194,21 @@ const stopTurn = async (deps: TurnDependencies, args: Address) => {
   return stopped ? view(stopped) : null;
 };
 
-export const createAssistantTurns = (deps: TurnDependencies) => {
-  const executionAccess = ({ userId }: Actor, workspace: string, id: string) =>
-    conversationAccess(deps, { userId, provenance: { interface: "assistant" } }, workspace, id);
+const executionAccess = (
+  deps: TurnDependencies,
+  { userId }: Actor,
+  workspace: string,
+  id: string,
+) =>
+  conversationAccess(
+    deps,
+    { userId, provenance: { interface: "assistant" } },
+    workspace,
+    id,
+    "worker",
+  );
 
+export const createAssistantTurns = (deps: TurnDependencies) => {
   const open = async (...args: Address) => {
     const row = await conversationAccess(deps, ...args).read();
     return row ? view(row) : null;
@@ -209,14 +220,14 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
     list: deps.store.list,
     open,
     evidence: async (actor: Actor, workspace: string, id: string, key: string) => {
-      const row = await conversationAccess(deps, actor, workspace, id).read();
+      const row = await conversationAccess(deps, actor, workspace, id, "full").read();
       return row ? savedEvidence(row.state, key) : null;
     },
     remove: (...args: Address) => conversationAccess(deps, ...args).remove(stopCurrent),
-    run: (...args: Address) => runTurn(executionAccess(...args), deps.model),
+    run: (...args: Address) => runTurn(executionAccess(deps, ...args), deps.model),
     /** One step; `cancellation` is the worker activity's signal, which aborts the model request. */
     advance: (actor: Actor, workspace: string, id: string, cancellation?: AbortSignal) =>
-      advanceTurn(executionAccess(actor, workspace, id), deps.model, cancellation),
+      advanceTurn(executionAccess(deps, actor, workspace, id), deps.model, cancellation),
     start: (actor: Actor, workspace: string, id: string, input: TurnInput) =>
       commands(deps, [actor, workspace, id]).start(input),
     approve: (

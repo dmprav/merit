@@ -6,6 +6,8 @@ import { memberships, organizations } from "@merit/organizations/schema";
 import { actor, workspaceTest, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 
+import { selectModelHistory } from "../src/domain/history";
+import { readObservation } from "../src/domain/observation";
 import {
   initialState,
   newAction,
@@ -17,6 +19,7 @@ import {
   AssistantConversationBusy,
   createAssistantStore,
 } from "../src/server/persistence/commands/store";
+import { readWorkerObservation } from "../src/server/persistence/observations";
 
 const preview = { name: "test", input: {}, targets: [], effects: [] };
 
@@ -211,6 +214,15 @@ it("isolates chat content and worker discovery by workspace, owner and membershi
         tx.execute(
           sql`insert into assistant_dependencies(conversation_id, position, kind) values (${chat.id}, 1, 'grants')`,
         ),
+      ),
+    ),
+  ).rejects.toMatchObject({ cause: { code: "42501" } });
+
+  await expect(
+    withDatabase(runtimeUrl, (runtime) =>
+      writeWorkspace(runtime, admin.userId, "birch", (tx) =>
+        tx.execute(sql`insert into assistant_messages(conversation_id, position, message)
+          values (${chat.id}, 2, '{"role":"user","text":"intruder"}'::jsonb)`),
       ),
     ),
   ).rejects.toMatchObject({ cause: { code: "42501" } });
@@ -729,4 +741,132 @@ it("appends evidence without rewriting earlier observations or growing the paren
   expect(await store.read(admin, "birch", chat.id)).toStrictEqual(saved);
   expect(await store.remove(admin, "birch", chat.id)).toBe(true);
   expect((await firstRows()).rows).toEqual([]);
+});
+
+it("reads bounded worker history, projects public progress, and reopens original evidence by stable position", async ({
+  store,
+}) => {
+  await store.setConsent(admin, "birch", true);
+  const state = initialState();
+  const citation = { kind: "case", recordId: "case", version: "original", label: "Case" };
+  state.messages.push({ role: "user", text: "First turn" });
+  const result = { status: "ok", description: "original observation" };
+  recordReceipt(
+    state,
+    "inspect",
+    { key: "secret input" },
+    { result, citations: [citation], dependencies: [] },
+  );
+  for (let i = 0; i < 9; i++) {
+    recordReceipt(
+      state,
+      "save",
+      {},
+      { result: { status: "ok", phase: "execution" }, citations: [], dependencies: [] },
+    );
+  }
+  for (let i = 0; i < 150; i++) {
+    recordReceipt(
+      state,
+      "investigate",
+      {},
+      { result: { status: "ok" }, citations: [], dependencies: [] },
+    );
+  }
+  state.messages.push({ role: "user", text: "Follow up" });
+  const chat = await store.create(admin, "birch", { state, status: "running" });
+  const overview = await store.read(admin, "birch", chat.id, "public");
+  expect(overview?.state.messages[1]).toMatchObject({
+    name: "inspect",
+    input: {},
+    result: { status: "ok" },
+    citations: [{ key: "E1" }],
+  });
+  expect(overview?.state.messages[1]).not.toHaveProperty("result.description");
+
+  const saved = await store.runLocked(
+    admin,
+    "birch",
+    chat.id,
+    chat.revision,
+    async (tx, current) => {
+      const working = current.state;
+      const window = working.historyWindow;
+      assert(window);
+      expect(window).toMatchObject({ total: 162, turns: 2 });
+      expect(window.positions).toEqual([
+        ...Array.from({ length: 8 }, (_, i) => i + 3),
+        ...Array.from({ length: 128 }, (_, i) => i + 34),
+      ]);
+      const provider = selectModelHistory(
+        working.messages,
+        (item, position) => [{ item, position }],
+        window,
+      );
+      expect(provider.shortened).toBe(true);
+      expect(provider.entries[0]?.position).toBe(3);
+
+      const lookup = (observation: string | number, occurrence = 0) => ({
+        observation,
+        occurrence,
+        section: "result",
+        cursor: 0,
+      });
+
+      for (const key of [1, "E1"]) {
+        expect(
+          await readWorkerObservation(tx, chat.id, working.messages, window, lookup(key)),
+        ).toEqual(readObservation(state.messages, lookup(key)));
+      }
+      const next = {
+        result: { status: "ok", description: "new" },
+        citations: [citation],
+        dependencies: [],
+      };
+      recordReceipt(working, "inspect_again", {}, next);
+      const first = await readWorkerObservation(
+        tx,
+        chat.id,
+        working.messages,
+        window,
+        lookup("E1"),
+      );
+      const second = await readWorkerObservation(
+        tx,
+        chat.id,
+        working.messages,
+        window,
+        lookup("E1", 1),
+      );
+      expect(first.result).toMatchObject({ observation: 1, nextOccurrence: 1 });
+      expect(second.result).toMatchObject({
+        observation: 162,
+        nextOccurrence: null,
+        text: JSON.stringify(next.result),
+      });
+      for (let i = 0; i < 128; i++) {
+        recordReceipt(
+          working,
+          "follow_up",
+          {},
+          { result: { status: "ok" }, dependencies: [], citations: [] },
+        );
+      }
+      return { status: "completed", state: working };
+    },
+    undefined,
+    "worker",
+  );
+  expect(saved?.state.historyWindow).toMatchObject({ total: 291, turns: 2 });
+  const resumed = await store.read(admin, "birch", chat.id, "worker");
+  expect(resumed?.state.historyWindow?.positions).toEqual([
+    ...Array.from({ length: 8 }, (_, i) => i + 3),
+    ...Array.from({ length: 130 }, (_, i) => i + 161),
+  ]);
+  const all = await store.read(admin, "birch", chat.id);
+  expect(all?.state.messages[1]).toEqual(chat.state.messages[1]);
+  expect(all?.state.messages[162]).toMatchObject({
+    name: "inspect_again",
+    result: { description: "new" },
+  });
 });

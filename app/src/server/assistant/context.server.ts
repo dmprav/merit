@@ -1,4 +1,4 @@
-import type { Message } from "@merit/assistant/domain";
+import type { Message, HistoryWindow } from "@merit/assistant/domain";
 import { selectModelHistory } from "@merit/assistant/history";
 import { observationTool } from "@merit/assistant/observation";
 
@@ -56,8 +56,8 @@ const wire = (item: Message, index: number): WireMessage[] => {
   ];
 };
 
-export const providerHistory = (messages: Message[]): WireMessage[] => {
-  const { entries, shortened } = selectModelHistory(messages, wire);
+export const providerHistory = (messages: Message[], window?: HistoryWindow): WireMessage[] => {
+  const { entries, shortened } = selectModelHistory(messages, wire, window);
   if (shortened) {
     entries.unshift({
       role: "system",
