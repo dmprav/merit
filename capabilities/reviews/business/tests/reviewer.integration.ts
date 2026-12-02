@@ -34,6 +34,58 @@ const it = reviewerTest.extend("restricted", async ({ runtimeUrl, reviewerScenar
   }),
 );
 
+it("pages only visible assignments by ID for reviewers and application managers", async ({
+  database,
+  applications,
+  reviewerScenario: s,
+  restricted,
+}) => {
+  await database.client.query(
+    "UPDATE reviewer_messages SET created_at = now() - interval '2 minutes' WHERE id = $1",
+    [s.invitation.commandId],
+  );
+  const address = await applications.createApplication("Second review");
+  const invitation = await s.service.invite(actor, {
+    ...s.invitation,
+    ...address,
+    requestId: await s.requestReview(address),
+    commandId: randomUUID(),
+  });
+  assert(invitation.status === "ok");
+  const [first, last] = [s.assignmentId, invitation.value.id].sort();
+  const page = await restricted.listPage(sam, { limit: 1 });
+  assert(page.status === "ok" && page.value.nextCursor);
+  expect(page.value).toMatchObject({ assignments: [{ id: first }], nextCursor: first });
+  expect(
+    await restricted.listPage(sam, {
+      workspaceSlug: "alder",
+      limit: 1,
+      after: page.value.nextCursor,
+    }),
+  ).toMatchObject({
+    status: "ok",
+    value: { assignments: [{ id: last }], nextCursor: null },
+  });
+  expect(await restricted.listPage({ userId: "other" }, { limit: 1 })).toEqual({
+    status: "ok",
+    value: { assignments: [], nextCursor: null },
+  });
+  expect(await restricted.forApplicationPage(actor, { ...s.address, limit: 1 })).toMatchObject({
+    status: "ok",
+    value: { assignments: [{ id: s.assignmentId }], nextCursor: null },
+  });
+  expect(
+    await restricted.forApplicationPage(actor, { ...s.address, limit: 1, after: s.assignmentId }),
+  ).toEqual({
+    status: "ok",
+    value: { assignments: [], nextCursor: null },
+  });
+  expect(await restricted.forApplicationPage(sam, { ...s.address, limit: 1 })).toEqual({
+    status: "ok",
+    value: { assignments: [], nextCursor: null },
+  });
+});
+
 it("links a restricted reviewer submission to the prior assessment in case order", async ({
   database,
   db,

@@ -177,7 +177,7 @@ describe("workspace MCP contracts", () => {
       await expect(client.callTool("list_my_reviews", {})).rejects.toThrow(
         /403|insufficient.scope/i,
       );
-      expect(operations.reviewer.list).not.toHaveBeenCalled();
+      expect(operations.reviewer.listPage).not.toHaveBeenCalled();
     } finally {
       await client.close();
     }

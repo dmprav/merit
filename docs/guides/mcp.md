@@ -281,10 +281,12 @@ accepted assignment withdraws before submission. Acceptance verifies the invited
 email on your account. Keep `assignment.revision` as `expectedRevision` and reuse
 `commandId` after an unconfirmed write.
 
-`list_application_reviewers` returns assignment summaries. Managers use
+`list_my_reviews` and `list_application_reviewers` return assignments in ascending
+assignment ID order. Pass the returned `nextPage` to the same tool to continue
+after the last assignment UUID. Managers use
 `list_reviewer_history` for an assignment's lifecycle and submitted-assessment
-events, newest first, following `nextPage`. Both reads check current
-access and exclude private drafts.
+events, newest first, following `nextPage`. These reads check current access
+and exclude private drafts.
 
 `save_reviewer_draft` saves against `draft.revision` as `expectedDraftRevision`.
 Draft amounts are decimal EUR strings. `submit_reviewer_assessment` submits that saved

@@ -128,9 +128,15 @@ it("keeps discovery, continuations and assignment reads inside the chat workspac
     nextPage: null,
   });
   expect(ops.organizations.workspacesPage).not.toHaveBeenCalled();
-  vi.mocked(ops.reviewer.list).mockResolvedValue({ status: "ok", value: [] });
+  vi.mocked(ops.reviewer.listPage).mockResolvedValue({
+    status: "ok",
+    value: { assignments: [], nextCursor: null },
+  });
   await catalog.read("list_my_reviews", {});
-  expect(ops.reviewer.list).toHaveBeenCalledExactlyOnceWith(actor, { workspaceSlug });
+  expect(ops.reviewer.listPage).toHaveBeenCalledExactlyOnceWith(actor, {
+    workspaceSlug,
+    limit: 20,
+  });
   expect(
     (
       await catalog.read("get_reviewer_assignment", {
@@ -179,13 +185,15 @@ const reviewerAssignment = (
 
 it("checks every visible assignment in an uncited list using the evidence disclosure of each row", async () => {
   const { ops, catalog } = setup();
-  vi.mocked(ops.reviewer.list).mockResolvedValue({
+  vi.mocked(ops.reviewer.listPage).mockResolvedValue({
     status: "ok",
-    value: [
-      reviewerAssignment(commandId, "accepted", true),
-      reviewerAssignment(requestId, "invited", false),
-      reviewerAssignment("00000000-0000-4000-a000-000000000004", "accepted", true),
-    ],
+    value: {
+      assignments: [
+        reviewerAssignment(requestId, "invited", false),
+        reviewerAssignment(commandId, "accepted", true),
+      ],
+      nextCursor: commandId,
+    },
   });
   const observed = await catalog.read("list_my_reviews", { limit: 2 });
   expect(observed.dependencies).toEqual([
@@ -493,9 +501,9 @@ it("shows the review requests and assignments that an application withdrawal wil
 
 it("loses an active invitation dependency when the business read still returns a cancelled summary", async () => {
   const { catalog, ops } = setup();
-  vi.mocked(ops.reviewer.list).mockResolvedValue({
+  vi.mocked(ops.reviewer.listPage).mockResolvedValue({
     status: "ok",
-    value: [reviewerAssignment(commandId, "invited", false)],
+    value: { assignments: [reviewerAssignment(commandId, "invited", false)], nextCursor: null },
   });
   const original = await catalog.read("list_my_reviews", {});
   const summary = {

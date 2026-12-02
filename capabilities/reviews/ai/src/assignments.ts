@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { applicationMaterialDataSchema } from "@merit/applications/api";
-import { pageOf } from "@merit/db/paging";
 import {
   reviewerDraftSchema,
   reviewerProblems,
@@ -75,20 +74,3 @@ export const reviewerRevisionSchema = z.object({
   status: z.literal("ok"),
   draftRevision: z.number().int().nonnegative(),
 });
-
-export const pageInput = z.strictObject({
-  after: z.string().min(1).max(254).optional(),
-  limit: z.number().int().min(1).max(50).default(20),
-});
-
-/** Existing authorized services return complete lists; paginate their visible results. */
-export const pageAssignments = <T extends { id: string }, Input extends z.infer<typeof pageInput>>(
-  items: T[],
-  input: Input,
-) => {
-  const sorted = items
-    .filter((item) => input.after === undefined || item.id > input.after)
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const { entries, next } = pageOf(sorted, input.limit, (last) => ({ ...input, after: last.id }));
-  return { assignments: entries, nextPage: next };
-};

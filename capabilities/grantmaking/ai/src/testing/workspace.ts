@@ -26,6 +26,8 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
     readAiReviews: vi.fn<WorkspaceToolOperations["reviews"]["readAiReviews"]>(),
   },
   reviewer: {
+    listPage: vi.fn<WorkspaceToolOperations["reviewer"]["listPage"]>(),
+    forApplicationPage: vi.fn<WorkspaceToolOperations["reviewer"]["forApplicationPage"]>(),
     list: vi.fn<WorkspaceToolOperations["reviewer"]["list"]>(),
     read: vi.fn<WorkspaceToolOperations["reviewer"]["read"]>(),
     history: vi.fn<WorkspaceToolOperations["reviewer"]["history"]>(),
