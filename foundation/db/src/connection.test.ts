@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, expect, it, vi, type Mock } from "vite-plus/test";
+import { afterEach, beforeEach, expect, expectTypeOf, it, vi, type Mock } from "vite-plus/test";
 
 import {
   createDatabasePool,
   createRequestDatabase,
+  requireMaintenanceDatabase,
   withDatabase,
+  type Database,
   type DatabaseRunner,
+  type MaintenanceDatabase,
 } from "./connection";
 
 const openTestRequest = (connectionString: string) =>
@@ -102,6 +105,19 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+it("binds a maintenance check to the connection it verified", async () => {
+  const connection = {
+    execute: vi.fn(async () => ({ rows: [{ filtered: false }] })),
+  } as unknown as Database;
+  const checked = await requireMaintenanceDatabase(connection);
+
+  expect(checked.connection).toBe(connection);
+
+  type CopiedWithNewConnection = Omit<typeof checked, "connection"> & { connection: Database };
+
+  expectTypeOf<CopiedWithNewConnection>().not.toExtend<MaintenanceDatabase>();
 });
 
 it("does not open or close a pg.Client when a request performs no database operations", async () => {

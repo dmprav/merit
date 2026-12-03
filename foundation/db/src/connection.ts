@@ -16,12 +16,19 @@ export type RequestDatabase = {
 
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
-const maintenance = Symbol("maintenance");
+class CheckedMaintenanceDatabase {
+  readonly #connection: Database;
 
-export type MaintenanceDatabase = {
-  readonly connection: Database;
-  readonly [maintenance]: true;
-};
+  constructor(connection: Database) {
+    this.#connection = connection;
+  }
+
+  get connection(): Database {
+    return this.#connection;
+  }
+}
+
+export type MaintenanceDatabase = CheckedMaintenanceDatabase;
 
 /** Global sweeps need an unfiltered view on the same connection that performs the work. */
 export const requireMaintenanceDatabase = async (
@@ -34,7 +41,7 @@ export const requireMaintenanceDatabase = async (
   if (result.rows[0]?.filtered !== false) {
     throw new Error("This operation requires the maintenance database credential.");
   }
-  return { connection, [maintenance]: true };
+  return new CheckedMaintenanceDatabase(connection);
 };
 
 export const allocatePublicId = async (tx: Transaction) => {
