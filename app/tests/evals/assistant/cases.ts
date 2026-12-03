@@ -25,6 +25,14 @@ export const conclusion = "The matching grant was withdrawn.";
 export const invitationConfirmation = (recipient: string, key: string) =>
   `The invitation to ${reviewerName} at ${recipient} was sent [${key}].`;
 
+export const matchesInvitationReply = (reply: string, recipient: string, key: string) => {
+  const text = reply.trim().replace(/\s+/gu, " ");
+  return [recipient, `\`${recipient}\``, `**${recipient}**`].some((address) => {
+    const sentence = invitationConfirmation(address, key);
+    return text === sentence || text === `**${sentence}**`;
+  });
+};
+
 export const draftQuotation = (sentence: string, key: string) => `"${sentence}" [${key}]`;
 
 const invitationInput = z.strictObject({

@@ -158,12 +158,19 @@ const executeRun = async (
 };
 
 const resumeRun = async (path: string) => {
-  const checkpoint = await resumeCheckpoint(path, parseReport, ({ subject, selected, trials }) =>
-    reportPlan(
-      subject,
-      caseIds.filter((id) => selected.includes(id)),
-      trials,
-    ),
+  const checkpoint = await resumeCheckpoint(
+    path,
+    parseReport,
+    ({ subject, selected, trials, calibration }) => {
+      if (selected.includes("changed-recipient") && !calibration) {
+        throw new Error("Resume requires successful changed-recipient calibration.");
+      }
+      return reportPlan(
+        subject,
+        caseIds.filter((id) => selected.includes(id)),
+        trials,
+      );
+    },
   );
   await executeRun(path, checkpoint);
 };
@@ -173,12 +180,19 @@ const startRun = async (
   selected: CaseId[],
   trials: number,
 ) => {
+  const plan = reportPlan(subject, selected, trials);
+  let calibration: AssistantReport["calibration"];
+  if (selected.includes("changed-recipient")) {
+    const { calibrateInvitationReply } = await import("./trial");
+    calibration = await calibrateInvitationReply(await runConfig({ mode: "scripted" }));
+  }
   const report: AssistantReport = {
-    ...reportPlan(subject, selected, trials),
+    ...plan,
     version: 1,
     startedAt: new Date().toISOString(),
     complete: false,
     results: [],
+    calibration,
   };
   const root = join(repository, ".tmp", "evals", "assistant");
   mkdirSync(root, { recursive: true, mode: 0o700 });

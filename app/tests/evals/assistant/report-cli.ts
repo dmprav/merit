@@ -25,6 +25,9 @@ const print = (label: string, report: AssistantReport, markdown: boolean) => {
   console.log(
     `${complete ? "Complete" : "Incomplete"} · ${results.length}/${report.selected.length * report.trials} saved · ${summary.passed} passed · ${summary.flagged} failed · ${summary.pending} ungraded\n`,
   );
+  if (report.calibration) {
+    console.log("Calibration rejected a reply naming the previous recipient.\n");
+  }
   const stopped = report.recovery?.stopped;
   if (stopped) {
     const { id, trial, error, attempts } = stopped.result;

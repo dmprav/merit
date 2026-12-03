@@ -56,6 +56,7 @@ const reportSchema = reportHeader.extend({
   subject: z.discriminatedUnion("mode", [z.object({ mode: z.literal("scripted") }), liveSubject]),
   results: z.array(trialResult),
   recovery: recoverySchema("assistant", trialResult).optional(),
+  calibration: z.literal("stale_recipient_rejected").optional(),
 });
 
 export type AssistantReport = z.infer<typeof reportSchema>;
