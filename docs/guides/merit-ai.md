@@ -219,6 +219,35 @@ what it infers. Each attempt reports elapsed time, the usage the provider
 returned, and an estimated cost. Estimates use Merit's rate table and count
 cached input at the regular rate. A missing rate or usage leaves cost unknown.
 
+### Evaluate Assistant conversations
+
+Run the opt-in PostgreSQL suite with `vp run eval:assistant`. It uses
+`TEST_DATABASE_URL` (the same connection as the integration tests) to create and
+drop a fresh fictional database for each trial. The suite runs the production
+Assistant host, turns, and model adapter with scripted replies by default.
+Invitation delivery goes to an in-process email sink. Temporal and an API key
+are unnecessary for a scripted run.
+
+```sh
+vp run eval:assistant --list
+vp run eval:assistant --case changed-recipient --trials 2
+vp run eval:assistant anthropic claude-haiku-5-5 --case saved-observation
+vp run eval:assistant:report --markdown BASE.json CANDIDATE.json
+```
+
+The cases verify a named invitation before and after consent, a changed contact
+that requires a fresh preview and second consent, and recovery of omitted draft
+detail with its original citation. A live run requires an explicit provider and
+model with a configured spending rate and the corresponding
+`MERIT_ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment. The provider
+receives fictional data and charges the configured account.
+
+Each run prints the path to its private checkpoint under `.tmp/evals/assistant`.
+Pass one path to inspect the results or compare complete runs with the same
+case and grader fingerprint, run mode, case selection, and trial counts. The
+report records provider attempt outcomes separately from case grades. A failed
+or ungraded trial gives a nonzero exit.
+
 ## Use the endpoint
 
 Send a JSON object to `POST /api/assistant/{workspaceSlug}` with the
