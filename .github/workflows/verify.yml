@@ -364,10 +364,14 @@ jobs:
           path: /tmp/ci-reports
 
   integration:
-    needs: [changes, build]
+    needs: changes
     if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
     defaults:
       run:
         shell: bash
@@ -379,8 +383,6 @@ jobs:
 
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
-        with:
-          download-build: "true"
 
       - name: Start Compose services (PostgreSQL, Mailpit, storage, Temporal)
         run: docker compose up -d --wait
@@ -392,6 +394,7 @@ jobs:
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
           vp run --no-cache @merit/app#test:integration \
+            --project=source --shard=${{ matrix.shard }} \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json="$MERIT_CI_REPORT_DIR/vitest.json"
 
@@ -399,7 +402,7 @@ jobs:
         if: always()
         env:
           MERIT_CI_REPORT_DIR: ${{ runner.temp }}/ci-reports
-        run: vp run --no-cache ci:summary "Integration tests"
+        run: vp run --no-cache ci:summary "Integration tests (${{ matrix.shard }})"
 
       - name: Collect service logs
         if: failure()
@@ -409,7 +412,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: verification-failure-integration
+          name: verification-failure-integration-${{ strategy.job-index }}
           retention-days: 7
           if-no-files-found: ignore
           path: |
@@ -419,6 +422,27 @@ jobs:
       - name: Stop test services
         if: always()
         run: docker compose down --volumes
+
+  built-app-integration:
+    needs: [changes, build]
+    if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          download-build: "true"
+
+      - name: Test the built application
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: vp run --no-cache @merit/app#test:integration --project=built-app --reporter=default --reporter=github-actions
 
   tooling-self-tests:
     needs: changes
@@ -669,12 +693,17 @@ jobs:
         with:
           download-build: "true"
 
-      - name: Start Compose services (PostgreSQL, Mailpit, storage, Temporal)
-        run: docker compose up -d --wait
+      - name: Start Compose services and build the workspace browser image
+        run: |
+          docker compose up -d --wait &
+          services_pid=$!
+          image_status=0
+          docker build -t merit-workspace-browser tooling/verification/workspace-browser || image_status=$?
+          wait "$services_pid"
+          exit "$image_status"
 
       - name: Run persisted workspace browser tests in the pinned Playwright image
         env:
-          WORKSPACE_BROWSER_CACHE: ghcr.io/dmprav/merit-workspace-browser@sha256:8fa64c9be10ce63502d7256977755e01002170be0f930e97956a6d9ed5630f25
           RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
         run: |
           mkdir -p /tmp/ci-reports "$RUNNER_TEMP/home"
@@ -686,8 +715,6 @@ jobs:
           # installed workspace come from the runner, and Compose services stay on loopback.
           node_bin="$(dirname "$(node -p process.execPath)")"
           node_root="$(dirname "$node_bin")"
-          # BuildKit reuses the published PDF layer only when its pinned base and recipe match.
-          docker build --cache-from "$WORKSPACE_BROWSER_CACHE" -t merit-workspace-browser tooling/verification/workspace-browser
           docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
             -e CI -e HOME="$RUNNER_TEMP/home" -e TMPDIR="$RUNNER_TEMP" \
             -e MERIT_CI_REPORT_DIR=/tmp/ci-reports \
@@ -736,6 +763,7 @@ jobs:
       - package-tests
       - storybook-vitest
       - integration
+      - built-app-integration
       - tooling-self-tests
       - browser-tooling
       - browser-storybook

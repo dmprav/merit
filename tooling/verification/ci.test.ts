@@ -276,6 +276,24 @@ const needsOf = (workflow: string, job: string) =>
 const jobConditionOf = (workflow: string, job: string) =>
   jobBlock(workflow, job).match(/^ {4}if: (.+)$/m)?.[1] ?? "";
 
+test("source integration shards start before build and built-app integration uses its outputs", async () => {
+  const workflow = await readWorkflow();
+  const integration = jobBlock(workflow, "integration");
+  expect(needsOf(workflow, "integration")).toEqual(["changes"]);
+  expect(integration).not.toContain("download-build");
+  expect(integration).toContain("shard: [1/3, 2/3, 3/3]");
+  expect(integration).toContain("--project=source --shard=${{ matrix.shard }}");
+  expect(integration).toContain("name: verification-failure-integration-${{ strategy.job-index }}");
+
+  const builtApp = jobBlock(workflow, "built-app-integration");
+  expect(needsOf(workflow, "built-app-integration")).toEqual(["changes", "build"]);
+  expect(jobConditionOf(workflow, "built-app-integration")).toBe(
+    jobConditionOf(workflow, "integration"),
+  );
+  expect(builtApp).toContain('download-build: "true"');
+  expect(builtApp).toContain("vp run --no-cache @merit/app#test:integration --project=built-app");
+});
+
 test("CI uses one Storybook selection for the build and both test jobs", async () => {
   const workflow = await readWorkflow();
   const storybookOutput = "needs.changes.outputs.run_storybook";
@@ -470,4 +488,10 @@ test("browser jobs scope PR runs to Chromium projects and dynamic shards while p
   expect(demoJob).toContain("if: startsWith(matrix.shard, '1/')");
   expect(demoJob).toContain("if: always() && startsWith(matrix.shard, '1/')");
   expect(demoJob).not.toContain("matrix.shard == '3/3'");
+
+  const workspaceJob = jobBlock(workflow, "browser-workspace");
+  expect(workspaceJob).toContain(
+    "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
+  );
+  expect(workspaceJob).not.toContain("ghcr.io");
 });
