@@ -47,7 +47,7 @@ const ROUTE_NETWORK_IDLE_TIMEOUT_MS = 15_000;
 export const launchVerificationBrowser = () =>
   chromium.launch({ headless: true, handleSIGINT: false });
 
-const contextOptionsFor = (viewport: ViewportName) =>
+export const contextOptionsFor = (viewport: ViewportName) =>
   viewport === "desktop"
     ? { viewport: desktopViewport }
     : {
@@ -151,7 +151,7 @@ const finishFiniteAnimations = async (page: Page): Promise<void> => {
   }
 };
 
-const captureScreenshot = async (page: Page, screenshotPath: string, fullPage: boolean) => {
+export const captureScreenshot = async (page: Page, screenshotPath: string, fullPage: boolean) => {
   mkdirSync(dirname(screenshotPath), { recursive: true });
   await finishFiniteAnimations(page);
   if (fullPage) {

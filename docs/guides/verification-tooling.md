@@ -132,11 +132,16 @@ them. Read the job summary for the full packet if the comment is truncated.
 - To investigate a schema change, compare the migrations and runtime grants at base and
   head. The [schema comparison](../../tooling/verification/schema-delta.ts) reports net
   SQL changes in apply order and includes changes to access controls.
-- To investigate a missing screenshot, build Storybook with `vp run @merit/storybook#build`,
-  then run `vpx tooling/verification/pr-screenshots.ts select --base origin/main`. The
+- To investigate a missing or unexpected visual diff, build Storybook with
+  `vp run @merit/storybook#build`, then run
+  `vpx tooling/verification/pr-screenshots.ts select --base origin/main`. The
   [selector](../../tooling/verification/pr-screenshots.ts) follows the preview's import
-  graph. A change to a shared preview dependency can affect every story. The packet reports
-  the portion captured. Images live on `ci/pr-screenshots` until the pull request closes.
+  graph without fanning out through global app message barrels, screens up to 40
+  candidate stories against the base Storybook build via
+  [capture-stories](../../tooling/storybook/capture-stories.ts), omits pixel-identical
+  stories, and publishes up to 6 Before/After/Diff entries to `ci/pr-screenshots` until
+  the pull request closes. When dependencies change or the base Storybook build fails,
+  the workflow falls back to head-only screenshots.
 - To preview the comment, run
   `vp run ci:review-packet -- --base origin/main --head HEAD --pr <number>`.
   Run `vp run test:ci` after changing the [packet](../../tooling/verification/pr-review-packet.ts).
