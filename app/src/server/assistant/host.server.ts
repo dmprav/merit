@@ -10,6 +10,7 @@ import {
   AssistantStoreError,
   createAssistantStore,
 } from "@merit/assistant/server/store";
+import type { AssistantWork } from "@merit/assistant/workflow";
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
 import {
@@ -22,7 +23,6 @@ import { reportError } from "@merit/telemetry/errors";
 import { prepareAiAttempt } from "../ai-provider-attempt.server";
 import type { AiProviderConfig } from "../runtime-config.server";
 import { createApplicationServices, toolIdentity, toolOperations } from "../services.server";
-import type { AssistantWork } from "./conversation-work";
 import { assistantJson, type AssistantCommand } from "./http.server";
 import { createAssistantModel } from "./model.server";
 import { watchAssistant } from "./watch.server";

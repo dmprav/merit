@@ -28,9 +28,24 @@ export type AssistantConversationInput = AssistantWork & {
   timing?: Partial<AssistantTiming>;
 };
 
+/**
+ * What one step did. `finished` means there is nothing to drive: the conversation is gone,
+ * unavailable or no longer running, or consent was withdrawn; a stopped conversation finishes
+ * once its started deliveries have settled.
+ */
+export type TurnStep = "progressed" | "waiting" | "finished";
+
+export type AssistantActivities = {
+  advanceAssistantConversation: (work: AssistantWork) => Promise<TurnStep>;
+};
+
+export const assistantConversationWorkflowType = "assistantConversation";
+
 /** Derived from the committed conversation, so a second start finds the first. */
 export const assistantConversationWorkflowId = (conversationId: string) =>
   `assistant-conversation:${conversationId}`;
 
 /** The signal that tells a running conversation workflow to look at its conversation again. */
 export const assistantWakeSignal = "wake";
+
+export type AssistantWakeArgs = [traceparent?: string];

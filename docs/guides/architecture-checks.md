@@ -149,7 +149,7 @@ assignment-access integration suite.
 | Assistant turns and reviews           | Workspace provider admission through `@merit/organizations/provider-admission`.                                     |
 | Assistant host                        | Post-commit reviewer message delivery and retry through `@merit/reviews/server/delivery`.                           |
 | Background work and worker activities | Delivery and reconciliation through `@merit/reviews/server` and `@merit/organizations/server`.                      |
-| Worker workflow bundle                | Deterministic workflows through the Reviews and Organizations `/server/workflow` entries.                           |
+| Worker workflow bundle                | Deterministic workflows through the Assistant, Reviews, and Organizations `/server/workflow` entries.               |
 
 Organizations, Applications, Rounds, Reviews, Recommendations, and Decisions record
 audit events in the same transaction as the command. Grantmaking, Organizations, and
@@ -181,6 +181,10 @@ Organization `scope` exports contain read predicates. The `locks` entry lives in
 command persistence, so neither queries nor the shared scope module can import
 or re-export it. Public entry names alone cannot bypass this distinction: a scope
 export redirected to command persistence also fails the check.
+
+The web server and worker use the capabilities' workflow contracts and shared
+application settings. Application server modules cannot import worker implementation,
+including activity types.
 
 Alongside the assistant and worker imports above, the application has permits for
 service composition in `app/src/server/services.server.ts`, demo composition in

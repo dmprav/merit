@@ -20,6 +20,7 @@ import type { ApplicationRequestContext } from "./request-context";
 import { handleApplicationPdfHttp } from "./server/application-pdfs/http.server";
 import { createAssistantHost } from "./server/assistant/host.server";
 import { handleAssistantHttp } from "./server/assistant/http.server";
+import { readWorkSettings } from "./server/background-work-config.server";
 import { createBackgroundWork } from "./server/background-work.server";
 import { createDemoServices, demoCookie } from "./server/demo.server";
 import { createFileObjects } from "./server/file-objects.server";
@@ -36,7 +37,6 @@ import {
 } from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
 import { readTracingConfig } from "./server/tracing-config.server";
-import { readWorkSettings } from "./worker/task-queue";
 
 const fileStorage = createFileStorage(createFileObjects(env));
 const origin = readAppOrigin();

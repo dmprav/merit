@@ -1,4 +1,12 @@
 import {
+  assistantConversationWorkflowId,
+  assistantConversationWorkflowType,
+  assistantWakeSignal,
+  type AssistantConversationInput,
+  type AssistantWakeArgs,
+  type AssistantWork,
+} from "@merit/assistant/workflow";
+import {
   organizationInvitationWorkflowId,
   type InvitationDeliveryInput,
   type InvitationWork,
@@ -9,6 +17,12 @@ import {
   type ReviewerMessageInput,
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
+import {
+  aiReviewRunWorkflowId,
+  aiReviewRunWorkflowType,
+  cancelAiReviewSignal,
+  type AiReviewRunInput,
+} from "@merit/reviews/workflow/ai-review";
 import { reportError } from "@merit/telemetry/errors";
 import { captureTraceparent } from "@merit/telemetry/server";
 import {
@@ -17,14 +31,7 @@ import {
   type WorkflowClient,
 } from "@merit/workflows/client";
 
-import type { AiReviewRunInput } from "../worker/ai-review.workflow";
-import { assistantTurnTaskQueue, taskQueue as applicationTaskQueue } from "../worker/task-queue";
-import {
-  assistantConversationWorkflowId,
-  assistantWakeSignal,
-  type AssistantConversationInput,
-  type AssistantWork,
-} from "./assistant/conversation-work";
+import { assistantTurnTaskQueue, backgroundWorkTaskQueue } from "./background-work-config.server";
 
 /** Telemetry sees only the operation name: the cause of a failed start can carry payload details. */
 const reportFailedStart = (operation: string) =>
@@ -58,7 +65,7 @@ export type BackgroundWorkOptions = {
  */
 export const createBackgroundWork = ({
   client,
-  taskQueue = applicationTaskQueue,
+  taskQueue = backgroundWorkTaskQueue,
   reviewerMessageTiming,
   invitationTiming,
   turnTaskQueue = assistantTurnTaskQueue,
@@ -79,22 +86,19 @@ export const createBackgroundWork = ({
       closed: "restart",
     });
 
-  const reviewWorkflowId = ({ organizationId, runId }: AiReviewRunWork) =>
-    `ai-review:${organizationId}:${runId}`;
-
   return {
     startReviewWork: async (work: AiReviewRunWork) =>
       (await starter.start({
-        workflowType: "aiReviewRun",
-        workflowId: reviewWorkflowId(work),
+        workflowType: aiReviewRunWorkflowType,
+        workflowId: aiReviewRunWorkflowId(work),
         args: [{ work: tracedWork(work), turnTaskQueue } satisfies AiReviewRunInput],
         operation: "aiReviewRun.start",
         closed: "restart",
       })) !== "failed",
     stopReviewWork: async (work: AiReviewRunWork) => {
       await starter.signal({
-        workflowId: reviewWorkflowId(work),
-        signal: "cancelReview",
+        workflowId: aiReviewRunWorkflowId(work),
+        signal: cancelAiReviewSignal,
         operation: "aiReviewRun.cancel",
       });
     },
@@ -119,9 +123,10 @@ export const createBackgroundWork = ({
      */
     wakeAssistantConversation: async (work: AssistantWork): Promise<boolean> => {
       const traced = tracedWork(work);
+      const args: AssistantWakeArgs = traced.traceparent ? [traced.traceparent] : [];
       return (
         (await starter.start({
-          workflowType: "assistantConversation",
+          workflowType: assistantConversationWorkflowType,
           workflowId: assistantConversationWorkflowId(work.conversationId),
           args: [
             {
@@ -134,7 +139,7 @@ export const createBackgroundWork = ({
           closed: "restart",
           signal: {
             name: assistantWakeSignal,
-            args: traced.traceparent ? [traced.traceparent] : [],
+            args,
           },
         })) !== "failed"
       );

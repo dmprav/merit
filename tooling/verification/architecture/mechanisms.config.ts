@@ -163,12 +163,12 @@ export const MECHANISMS: readonly Mechanism[] = [
     contracts: [
       "capabilities/reviews/business/src/domain/ai-review.ts",
       "capabilities/reviews/business/src/api/commands/ai-reviews.ts",
+      "capabilities/reviews/business/src/api/ai-review-workflow.ts",
       "capabilities/reviews/business/src/server/**/ai-review*.ts",
       "capabilities/reviews/business/src/server/commands/execute-ai-review-run.ts",
     ],
     adapters: [
       "app/src/server/ai-reviewer.server.ts",
-      "app/src/worker/ai-review.workflow.ts",
       "capabilities/reviews/ai/src/ai-reviews.ts",
       "capabilities/reviews/web/src/**/ai-review/**",
     ],

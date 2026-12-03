@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 import { ensureSchedule } from "@merit/workflows";
 import { readTestTemporalConfig, startTestWorker, type TestWorker } from "@merit/workflows/testing";
 
-import { reconcileScheduleId } from "../src/worker/task-queue";
+import { reconcileScheduleId } from "../src/server/background-work-config.server";
 
 // Runs against the Compose Temporal service: `docker compose up -d --wait`.
 const config = readTestTemporalConfig(process.env);

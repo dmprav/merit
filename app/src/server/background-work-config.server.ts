@@ -1,5 +1,5 @@
 /** The task queue the application worker polls and application code starts workflows on. */
-export const taskQueue = "merit";
+export const backgroundWorkTaskQueue = "merit";
 
 /**
  * The queue of Merit AI turns and review execution. The worker polls it with its own concurrency limit, so
@@ -21,7 +21,7 @@ type Environment = Readonly<Record<string, string | undefined>>;
  * developer's own worker, sets its own so the two never take each other's work.
  */
 export const readWorkSettings = (env: Environment) => ({
-  taskQueue: env.MERIT_TASK_QUEUE || taskQueue,
+  taskQueue: env.MERIT_TASK_QUEUE || backgroundWorkTaskQueue,
   turnTaskQueue: env.MERIT_TURN_TASK_QUEUE || assistantTurnTaskQueue,
   reconcileScheduleId: env.MERIT_RECONCILE_SCHEDULE_ID || reconcileScheduleId,
 });

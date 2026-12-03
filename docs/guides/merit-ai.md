@@ -37,10 +37,6 @@ For a database initialized with an earlier baseline, preserve any data you need 
 [local database recovery](development.md#local-database-recovery). Use matching database, web
 and worker versions when switching baselines or rolling back.
 
-Within a compatible database version, finish rolling out workers that check the
-active attempt before deploying web servers that send wake signals for Stop. The updated workers
-also accept the previous web server's `cancelTurn` notification.
-
 In each workspace, read `settings` to show the configured provider and model to
 an organization administrator or owner. Send `set_consent` with `enabled: true`
 after opt-in. Set it to false to turn off provider access for that workspace.
