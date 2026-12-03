@@ -363,4 +363,16 @@ describe("prune-verifications", () => {
       "verifications/220.md",
     ]);
   });
+
+  test("keeps a scouted record for a week, then prunes it", () => {
+    const nowMs = Date.UTC(2026, 11, 1, 6, 0, 0);
+    const records = [
+      { path: "verifications/10.md", prNumber: 10, lastCommitMs: nowMs - 6 * DAY_MS },
+      { path: "verifications/11.md", prNumber: 11, lastCommitMs: nowMs - 8 * DAY_MS },
+    ];
+
+    expect(selectPrunableVerifications({ records, lastScoutedPr: 11, nowMs })).toEqual([
+      "verifications/11.md",
+    ]);
+  });
 });
