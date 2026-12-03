@@ -232,7 +232,7 @@ jobs:
       - name: Build the release image
         run: docker build -t merit:local .
 
-      - name: Check runtime origin configuration inside the image
+      - name: Check the release entrypoint and origin configuration
         run: python3 -B tooling/deploy/test_release_origin.py
 
   static-checks:

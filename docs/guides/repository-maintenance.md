@@ -159,8 +159,8 @@ base commits to select checks.
 - `.vite-hooks/` changes run `tooling-self-tests`. The `release-image` job runs
   when the Dockerfile, build context rules, runtime startup, deployment tooling,
   Verify workflow, or dependency inputs change, and on manual runs or unknown
-  diffs. The job builds the production image and verifies runtime origin
-  configuration inside a local container.
+  diffs. The job builds the production image and checks the entrypoint and
+  runtime origin configuration in local containers.
 - `security-checks` always fails on secrets. The dependency audit fails it only
   when the change edits a `package.json`, `pnpm-lock.yaml`, or `pnpm-workspace.yaml`,
   when the diff is unknown, or on manual dispatch. Pushes diff against the
