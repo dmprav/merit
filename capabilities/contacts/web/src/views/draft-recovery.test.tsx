@@ -15,6 +15,7 @@ vi.mock("@merit/drafts", () => ({ useDrafts: vi.fn() }));
 const restoredDraft = {
   id: "original-retry-id",
   value: { name: "Unfinished contact", email: "unfinished@example.test", affiliation: "" },
+  baseline: { name: "", email: "", affiliation: "" },
 };
 const update = vi.fn();
 
