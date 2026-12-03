@@ -42,24 +42,15 @@ it(
   },
 );
 
-it("reports rendering failure safely and does not send incomplete content", async () => {
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+it("describes rendering failure safely and does not send incomplete content", async () => {
   vi.spyOn(emails, "renderInvitationEmail").mockRejectedValueOnce(new Error(message.url));
   const sendEmail = vi.fn<EmailSender>();
 
-  await expect(sendInvitationEmail(message, sendEmail)).rejects.toThrow(
-    "Invitation email rendering failed.",
-  );
-
-  expect(sendEmail).not.toHaveBeenCalled();
-  expect(log).toHaveBeenCalledOnce();
-  const [prefix, rawPayload] = log.mock.calls[0] as [unknown, unknown];
-  expect(prefix).toBe("[merit:error]");
-  expect(String(rawPayload)).not.toContain("private-token");
-  expect(String(rawPayload)).not.toContain(message.url);
-  expect(JSON.parse(String(rawPayload))).toEqual({
-    surface: "email",
-    operation: "email.renderInvitation",
-    errorType: "Error",
+  const error = await sendInvitationEmail(message, sendEmail).catch((failure: unknown) => failure);
+  expect(error).toMatchObject({
+    message: "Invitation email rendering failed.",
+    failure: { kind: "rendering" },
   });
+  expect(error).not.toHaveProperty("cause");
+  expect(sendEmail).not.toHaveBeenCalled();
 });
