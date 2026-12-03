@@ -202,11 +202,7 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
     `${REPO_ROOT}/.github/actions/setup-workspace/action.yml`,
     "utf8",
   );
-  const forwardPortsAction = await readFile(
-    `${REPO_ROOT}/.github/actions/forward-service-ports/action.yml`,
-    "utf8",
-  );
-  const actionFiles = [...workflowContents, setupWorkspaceAction, forwardPortsAction];
+  const actionFiles = [...workflowContents, setupWorkspaceAction];
   for (const contents of actionFiles) {
     for (const [, ref] of contents.matchAll(/^[ \t]+(?:-\s+)?uses:[ \t]+["']?([^"'\s#]+)["']?/gm)) {
       assert(ref);
@@ -232,7 +228,6 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   );
   expect(setupWorkspaceAction).not.toContain("actions/cache/restore");
   expect(reviewPacketWorkflow).not.toContain("download-build:");
-  expect(forwardPortsAction).toContain("forwards:");
   const storybookImage = /browser-storybook:[\s\S]*?^\s+container:\s+(\S+)/m.exec(workflow)?.[1];
   assert(storybookImage);
   const visualContainerScript = await readFile(
@@ -294,6 +289,15 @@ const needsOf = (workflow: string, job: string) =>
 /** A job's own `if:`, not a step's. */
 const jobConditionOf = (workflow: string, job: string) =>
   jobBlock(workflow, job).match(/^ {4}if: (.+)$/m)?.[1] ?? "";
+
+test("demo browser and development tools steps share the job's PostgreSQL service", async () => {
+  const demo = jobBlock(await readWorkflow(), "browser-demo");
+  expect(demo).toMatch(/^ {4}container: mcr\.microsoft\.com\/playwright:/m);
+  expect(demo).toMatch(/^ {4}services:\r?\n {6}postgres:\r?$/m);
+  const url = demo.match(/^ {4}env:\r?\n {6}TEST_DATABASE_URL: (.+)$/m)?.[1];
+  assert(url);
+  expect(new URL(url).host).toBe("postgres:5432");
+});
 
 test("source integration shards start before build and built-app integration uses its outputs", async () => {
   const workflow = await readWorkflow();

@@ -175,8 +175,9 @@ the emitted app. The build always checks docs and emits the app.
 Storybook builds and both Storybook test suites run on full runs and when a change
 can reach a story through its host package. Demo browser tests exercise the built
 app in loopback preview. The development-tools test runs separately on the dev
-server. Workspace browser tests use the local-workspace dev server and one worker
-per isolated database.
+server. Both sets of tests use the job's `TEST_DATABASE_URL` to connect to its
+PostgreSQL service. Workspace browser tests use the local-workspace dev server
+and one worker per isolated database.
 Storybook and workspace distribute stable test IDs across shards to mix browser engines.
 Storybook also spreads the action-wrap sweep across shards at each viewport.
 Ordinary pull requests run Chromium (`desktop` and `mobile`, plus `ui-verify` for
