@@ -244,6 +244,13 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   const verifyBlock = jobsBlock.split(/^  verify:\r?$/m)[1] ?? "";
   const neededJobs = [...verifyBlock.matchAll(/^\s+-\s+([a-z0-9-]+)\r?$/gm)].map(([, id]) => id);
   expect(neededJobs).toEqual(jobIds.filter((id) => id !== "verify"));
+  expect(verifyBlock).toContain("if: always()");
+  expect(verifyBlock).toContain("uses: actions/checkout@");
+  expect(verifyBlock).toContain("persist-credentials: false");
+  expect(verifyBlock).toContain("node-version-file: .node-version");
+  expect(verifyBlock).toContain("run-install: false");
+  expect(verifyBlock).toContain("NEEDS_JSON: ${{ toJSON(needs) }}");
+  expect(verifyBlock).toContain("run: node tooling/verification/ci-verify-gate.ts");
 });
 
 const UPLOAD_PATHS = /^\s+path:\s*(?:\|\r?\n((?:\s{12}.*\r?\n)+)|(.+))/gm;

@@ -199,8 +199,10 @@ its Compose services start.
 On every pull request, the `changes` preflight job
 ([`verification-record.ts`](../../tooling/verification/verification-record.ts)) checks
 the pull request's [verification record](verification.md#record-verification).
-The `verify` aggregator job collects all job results and publishes the required `verify`
-status check. Jobs use the repository’s Vite+, Node.js, and pnpm pins.
+The `verify` aggregator job passes all job results to
+[`ci-verify-gate.ts`](../../tooling/verification/ci-verify-gate.ts) and publishes the required
+`verify` status check. The gate runs with Node.js alone and is covered by `vp run test:ci`.
+Jobs use the repository’s Vite+, Node.js, and pnpm pins.
 
 New commits cancel the previous run for that PR. Vitest and Playwright emit GitHub
 annotations and structured job summaries via `ci:summary`

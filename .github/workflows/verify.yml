@@ -772,39 +772,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: false
+          run-install: false
+
       - name: Summarize verification outcome
         shell: bash
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const needs = JSON.parse(process.env.NEEDS_JSON);
-            const lines = ["### Verification Gate", "", "| Job | Outcome |", "| --- | --- |"];
-            const failed = [];
-            for (const [name, info] of Object.entries(needs)) {
-              lines.push(`| ${name} | ${info.result} |`);
-              if (info.result !== "success" && info.result !== "skipped") {
-                failed.push(`${name}: ${info.result}`);
-              }
-            }
-            const ranMain = needs.build?.result === "success";
-            const ranDocs = needs["docs-verify"]?.result === "success";
-            const ranRenovateOnly =
-              needs.changes?.outputs?.renovate_only === "true" &&
-              needs.renovate?.result === "success";
-            if (needs.changes?.result !== "success") {
-              failed.push("preflight did not succeed");
-            } else if (!ranMain && !ranDocs && !ranRenovateOnly) {
-              failed.push("no verification path ran");
-            }
-            const summary = `${lines.join("\n")}\n`;
-            console.log(summary);
-            if (process.env.GITHUB_STEP_SUMMARY) {
-              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
-            }
-            if (failed.length > 0) {
-              console.error(`Verification failed: ${failed.join(", ")}`);
-              process.exit(1);
-            }
-          '
+        run: node tooling/verification/ci-verify-gate.ts
