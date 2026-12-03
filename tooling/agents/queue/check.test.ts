@@ -70,7 +70,7 @@ describe("runCheck", () => {
         outcome_branch: "claude/issue-30",
         tags: ["merit-agent", "pr:130"],
         source_url: "https://github.com/dmprav/merit",
-        model: "opus",
+        model: "sonnet",
       },
       {
         title: "Issue #12: Tidy docs",
@@ -78,7 +78,7 @@ describe("runCheck", () => {
         outcome_branch: "claude/issue-12",
         tags: ["merit-agent", "issue:12"],
         source_url: "https://github.com/dmprav/merit",
-        model: "opus",
+        model: "sonnet",
       },
       {
         title: "Scout: area:tooling/agents",

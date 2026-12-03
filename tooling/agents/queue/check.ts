@@ -4,10 +4,13 @@ import { errorMessage } from "../../cli.ts";
 const SESSION_SOURCE_URL = "https://github.com/dmprav/merit";
 
 /**
- * The model every started session runs on. Named rather than inherited, so a dispatcher on a
- * smaller model cannot hand its model to the sessions that build and scout.
+ * The models started sessions run on, named rather than inherited so a dispatcher on another model
+ * cannot hand its own to them. A scout judges what is worth building, so it stays on Opus; a work
+ * session or takeover coordinates the builder and the Opus reviewer its skill starts, so it runs on
+ * Sonnet.
  */
-const SESSION_MODEL = "opus";
+const SCOUT_MODEL = "opus";
+const WORK_MODEL = "sonnet";
 
 /** One `create_session` call the dispatching agent makes, exactly as it passes it. */
 export type CheckSession = {
@@ -53,13 +56,14 @@ const session = (
   prompt: string,
   outcomeBranch: string,
   tags: string[],
+  model: string = WORK_MODEL,
 ): CheckSession => ({
   title,
   prompt,
   outcome_branch: outcomeBranch,
   tags: ["merit-agent", ...tags],
   source_url: SESSION_SOURCE_URL,
-  model: SESSION_MODEL,
+  model,
 });
 
 /** The branch a scout run pushes to: its id with `:` and `/` as `-`, then the claim's first 8 characters. */
@@ -137,6 +141,7 @@ const scoutSessions = (steps: CheckSteps, apply: boolean, notes: string[]): Chec
         `Follow .agents/tasks/scout.md run protocol for run ${id} with claim <claim>`,
         scoutBranch(id, "<claim>"),
         ["scout"],
+        SCOUT_MODEL,
       ),
     );
   }
@@ -147,6 +152,7 @@ const scoutSessions = (steps: CheckSteps, apply: boolean, notes: string[]): Chec
       `Follow .agents/tasks/scout.md run protocol for run ${id} with claim ${claim}`,
       scoutBranch(id, claim),
       ["scout"],
+      SCOUT_MODEL,
     ),
   );
 };
