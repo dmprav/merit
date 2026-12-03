@@ -82,12 +82,24 @@ it.each([
   { operation: "resend", status: "invitation_cooldown", stale: false },
   { operation: "resend", status: "invitation_hourly_limit", stale: false },
   { operation: "resend", status: "invitation_daily_limit", stale: false },
-] as const satisfies { operation: "remove" | "resend"; status: Rejection; stale: boolean }[])(
+  { operation: "resend", status: "already_joined", stale: true },
+  { operation: "resend", status: "revoked", stale: true },
+  { operation: "revoke", status: "already_joined", stale: true },
+  { operation: "revoke", status: "revoked", stale: true },
+] as const satisfies {
+  operation: "remove" | "resend" | "revoke";
+  status: Rejection;
+  stale: boolean;
+}[])(
   "explains the $status rejection of $operation without announcing success (stale: $stale)",
   async ({ operation, status, stale }) => {
     const rejected = vi.fn().mockResolvedValue({ status });
     const data = teamData(
-      operation === "remove" ? { removeMember: rejected } : { resend: rejected },
+      operation === "remove"
+        ? { removeMember: rejected }
+        : operation === "revoke"
+          ? { revoke: rejected }
+          : { resend: rejected },
     );
     const { result, committed } = showTeam(data);
 
@@ -96,7 +108,7 @@ it.each([
       problem =
         operation === "remove"
           ? await result.current.remove(teamFixture.members[1]!)
-          : await result.current.resend(teamFixture.invitations[0]!);
+          : await result.current[operation](teamFixture.invitations[0]!);
     });
 
     expect(problem).toBe(en.errors[status]);

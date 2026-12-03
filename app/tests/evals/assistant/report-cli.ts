@@ -19,12 +19,18 @@ const print = (label: string, report: AssistantReport, markdown: boolean) => {
   const summary = summarizeTrials(report, ({ grade }) =>
     grade === "passed" ? "passed" : grade === null ? "pending" : "flagged",
   );
-  const model = subject.mode === "scripted" ? "scripted" : `${subject.provider} / ${subject.model}`;
+  const model =
+    subject.mode === "scripted"
+      ? ["scripted", subject.provider].filter(Boolean).join(" / ")
+      : `${subject.provider} / ${subject.model}`;
   console.log(`${markdown ? "### " : ""}${label} · ${model}\n`);
   console.log(`HEAD ${report.head}, subject ${report.subjectHash}\n`);
   console.log(
     `${complete ? "Complete" : "Incomplete"} · ${results.length}/${report.selected.length * report.trials} saved · ${summary.passed} passed · ${summary.flagged} failed · ${summary.pending} ungraded\n`,
   );
+  if (report.calibration) {
+    console.log("Calibration rejected a reply naming the previous recipient.\n");
+  }
   const stopped = report.recovery?.stopped;
   if (stopped) {
     const { id, trial, error, attempts } = stopped.result;

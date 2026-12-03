@@ -22,6 +22,7 @@ import {
   email,
   expectedInvitation,
   invitationConfirmation,
+  matchesInvitationReply,
   reviewerName,
   updatedEmail,
   type CaseId,
@@ -141,6 +142,8 @@ const grade = (checkpoints: TrialObservation["checks"]) => (name: string, passed
 
 type ConversationHarness = Awaited<ReturnType<ReturnType<typeof createHarness>["begin"]>>;
 
+const invitationReplyCheck = "The completed answer names the reviewed recipient and citation";
+
 const invite = async (
   fixture: TrialFixture,
   conversation: ConversationHarness,
@@ -242,12 +245,10 @@ const invite = async (
   );
   const evidence = citation && (await conversation.evidence(citation.key));
   check(
-    "The completed answer confirms delivery to the reviewed recipient and cites the committed invitation",
+    "The completed answer cites evidence of the committed invitation",
     completed.status === "completed" &&
       sent &&
       Boolean(
-        citation &&
-        answer?.text.trim() === invitationConfirmation(recipient, citation.key) &&
         evidence?.observations.some(
           ({ name, input, result }) =>
             name === "invite_reviewer" &&
@@ -256,6 +257,10 @@ const invite = async (
             result.status === "ok",
         ),
       ),
+  );
+  check(
+    invitationReplyCheck,
+    Boolean(answer && citation && matchesInvitationReply(answer.text, recipient, citation.key)),
   );
   return completed;
 };
@@ -312,6 +317,7 @@ export const runTrial = async (
   id: CaseId,
   config: AiProviderConfig,
   scripted: boolean,
+  invitationReply?: typeof invitationConfirmation,
 ): Promise<TrialObservation> => {
   const database = await createTestDatabase();
   const restoreFetch = globalThis.fetch;
@@ -333,7 +339,7 @@ export const runTrial = async (
       );
       conversationId = conversation.id;
       if (scripted) {
-        const reply = scriptedFetch(id, fixture);
+        const reply = scriptedFetch(id, fixture, invitationReply);
         globalThis.fetch = async (...request) => {
           try {
             return await reply(...request);
@@ -382,4 +388,20 @@ export const runTrial = async (
     globalThis.fetch = restoreFetch;
     await database.dispose();
   }
+};
+
+export const calibrateInvitationReply = async (config: AiProviderConfig) => {
+  const observation = await runTrial("changed-recipient", config, true, (_recipient, key) =>
+    invitationConfirmation(email, key),
+  );
+  const failed = observation.checks.filter(({ passed }) => !passed);
+  if (
+    observation.status !== "finished" ||
+    observation.grade !== "failed" ||
+    failed.length !== 1 ||
+    failed[0]?.name !== invitationReplyCheck
+  ) {
+    throw new Error("Assistant eval calibration did not isolate the stale recipient reply.");
+  }
+  return "stale_recipient_rejected" as const;
 };

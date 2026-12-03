@@ -2,7 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 
 import type { Database, Transaction } from "@merit/db";
 
-import type { AiReviewRunWork } from "../../domain/ai-review";
+import type { AiReviewRunWork } from "../../domain/ai-review/ai-review";
 import { readSavedRun } from "./ai-reviews";
 import { aiReviewRuns } from "./schema";
 

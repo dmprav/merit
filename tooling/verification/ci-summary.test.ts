@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { stagePackageReports } from "./ci-stage-package-reports";
 import {
   collectCiSummaries,
   formatDuration,
@@ -145,13 +146,11 @@ test("summarizes Vitest assertion failures and suite-level errors", () => {
   ]);
 });
 
-test("collects reports from report directory and scanned package Vitest files", () => {
+test("stages passing and failed package reports under distinct names and skips dependencies", () => {
   const root = mkdtempSync(join(tmpdir(), "merit-ci-summary-"));
   try {
     const reportDir = join(root, "reports");
-    const pkgDir = join(root, "foundation/money");
     mkdirSync(reportDir, { recursive: true });
-    mkdirSync(pkgDir, { recursive: true });
 
     writeFileSync(
       join(reportDir, "playwright.json"),
@@ -160,32 +159,47 @@ test("collects reports from report directory and scanned package Vitest files", 
         suites: [],
       }),
     );
-    writeFileSync(
-      join(pkgDir, ".vitest-report.json"),
-      JSON.stringify({
-        numTotalTests: 10,
-        numPassedTests: 10,
-        numFailedTests: 0,
-        numPendingTests: 0,
-        numTodoTests: 0,
-        startTime: 100,
-        success: true,
-        testResults: [
-          { name: join(pkgDir, "tests/money.test.ts"), status: "passed", endTime: 900 },
-        ],
-      }),
-    );
 
-    const summaries = collectCiSummaries({
-      reportDir,
-      scanVitestFilename: ".vitest-report.json",
-      workspaceRoot: root,
-    });
+    const writePackageReport = (dir: string, passed: boolean) => {
+      const pkgDir = join(root, dir);
+      mkdirSync(pkgDir, { recursive: true });
+      writeFileSync(
+        join(pkgDir, ".vitest-report.json"),
+        JSON.stringify({
+          numTotalTests: 1,
+          numPassedTests: passed ? 1 : 0,
+          numFailedTests: passed ? 0 : 1,
+          numPendingTests: 0,
+          numTodoTests: 0,
+          startTime: 100,
+          success: passed,
+          testResults: [
+            {
+              name: join(pkgDir, "example.test.ts"),
+              status: passed ? "passed" : "failed",
+              endTime: 900,
+            },
+          ],
+        }),
+      );
+    };
+
+    writePackageReport("capabilities/reviews/web", true);
+    writePackageReport("capabilities/rounds/web", false);
+    writePackageReport("capabilities/rounds/web/node_modules/some-dependency", true);
+
+    stagePackageReports(root, reportDir);
+    const summaries = collectCiSummaries({ reportDir, workspaceRoot: root });
     const markdown = formatSummaryMarkdown("CI Summary", summaries);
 
-    expect(summaries).toHaveLength(2);
+    expect(readdirSync(reportDir).sort()).toEqual([
+      "playwright.json",
+      "vitest-package-capabilities%2Freviews%2Fweb.json",
+      "vitest-package-capabilities%2Frounds%2Fweb.json",
+    ]);
     expect(markdown).toContain("| playwright | 12 | 0 | 0 | 0 | 15.0s |");
-    expect(markdown).toContain("| foundation/money | 10 | 0 | 0 | 0 | 0.8s |");
+    expect(markdown).toContain("| capabilities/reviews/web | 1 | 0 | 0 | 0 | 0.8s |");
+    expect(markdown).toContain("| capabilities/rounds/web | 0 | 1 | 0 | 0 | 0.8s |");
     expect(formatDuration(125_000)).toBe("2m 5s");
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -225,24 +239,14 @@ test("reports Playwright startup errors when no test suites executed and escapes
   );
 });
 
-test("reads the title and the Vitest report name in either order", () => {
-  expect(parseCiSummaryArgs(["Package tests", "--scan-vitest", ".vitest-report.json"])).toEqual({
-    title: "Package tests",
-    scanVitestFilename: ".vitest-report.json",
-  });
-  expect(parseCiSummaryArgs(["--scan-vitest", ".vitest-report.json", "Package tests"])).toEqual({
-    title: "Package tests",
-    scanVitestFilename: ".vitest-report.json",
-  });
-  expect(parseCiSummaryArgs([])).toEqual({ title: "Verification" });
+test("reads an optional summary title", () => {
+  expect(parseCiSummaryArgs(["Package tests"])).toBe("Package tests");
+  expect(parseCiSummaryArgs([])).toBe("Verification");
 });
 
-test("rejects --scan-vitest without a report name instead of using the flag as the title", () => {
-  expect(() => parseCiSummaryArgs(["Package tests", "--scan-vitest"])).toThrow(
-    "--scan-vitest requires a value.",
-  );
+test("rejects extra summary arguments", () => {
   expect(() => parseCiSummaryArgs(["Package", "tests"])).toThrow('Unexpected argument "tests"');
-  expect(() => parseCiSummaryArgs(["Package tests", "--scan-vitst", "r.json"])).toThrow(
-    "Unknown option '--scan-vitst'",
+  expect(() => parseCiSummaryArgs(["Package tests", "--unknown"])).toThrow(
+    "Unknown option '--unknown'",
   );
 });

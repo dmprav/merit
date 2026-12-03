@@ -1,9 +1,9 @@
 import { expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { database } from "./database";
 import { mergeDraftFields } from "./field-sync";
-import { restoreDrafts, writeDrafts } from "./storage";
+import { database } from "./indexed-db/database";
+import { restoreDrafts, writeDrafts } from "./indexed-db/storage";
 
 const format = {
   version: 1,

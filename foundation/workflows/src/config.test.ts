@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { readInvitationKeyring, readPayloadKeyring, readTemporalConfig } from "./config.ts";
-import { singleKey } from "./keyring.ts";
+import { singleKey } from "./encryption/keyring.ts";
 
 const productionKey = Buffer.alloc(32, 7).toString("base64");
 const deployed = { TEMPORAL_ADDRESS: "temporal.example:7233", TEMPORAL_PAYLOAD_KEY: productionKey };

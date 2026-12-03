@@ -403,7 +403,7 @@ export const imports = {
     },
     {
       files: [
-        "**/app/src/server/middleware.ts",
+        "**/app/src/server/http/middleware.ts",
         "**/app/src/shell/account-provider.tsx",
         "**/interfaces/admin/src/app/account.tsx",
         "**/interfaces/product/src/routes/app/sign-in.tsx",

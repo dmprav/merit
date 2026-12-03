@@ -46,6 +46,8 @@ export type CheckSteps = {
     taken: number[];
     failed: Array<{ number: number; error: string }>;
   };
+  /** Why no scout run starts this check, or nothing when runs may start. */
+  scoutHold: () => string | undefined;
   scoutDue: () => { status: string; runs?: Array<{ id: string }> };
   scoutStart: (runIds: string[]) => { runs: Array<{ id: string; claim: string }> };
   desk: (apply: boolean) => {
@@ -138,6 +140,11 @@ const workSessions = (steps: CheckSteps, apply: boolean, notes: string[]): Check
 };
 
 const scoutSessions = (steps: CheckSteps, apply: boolean, notes: string[]): CheckSession[] => {
+  const hold = attempt(notes, "scout hold", steps.scoutHold);
+  if (hold) {
+    notes.push(hold);
+    return [];
+  }
   const due = attempt(notes, "scout due", steps.scoutDue);
   const runIds = due?.status === "due" ? (due.runs ?? []).map(({ id }) => id) : [];
   if (runIds.length === 0) {

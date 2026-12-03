@@ -267,9 +267,16 @@ jobs:
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json=.vitest-report.json
 
+      - name: Stage package test reports
+        if: always()
+        run: |
+          export MERIT_CI_REPORT_DIR="$RUNNER_TEMP/ci-reports"
+          echo "MERIT_CI_REPORT_DIR=$MERIT_CI_REPORT_DIR" >> "$GITHUB_ENV"
+          node tooling/verification/ci-stage-package-reports.ts
+
       - name: Publish test summary
         if: always()
-        run: vp run --no-cache ci:summary "Package tests" --scan-vitest .vitest-report.json
+        run: vp run --no-cache ci:summary "Package tests"
 
       - name: Upload failure evidence
         if: failure()
@@ -277,21 +284,8 @@ jobs:
         with:
           name: verification-failure-package-tests
           retention-days: 7
-          include-hidden-files: true
           if-no-files-found: ignore
-          # One entry per pnpm-workspace.yaml package: a `**` pattern walks node_modules and hangs.
-          path: |
-            app/.vitest-report.json
-            capabilities/access/.vitest-report.json
-            interfaces/*/.vitest-report.json
-            foundation/*/.vitest-report.json
-            capabilities/*/ai/.vitest-report.json
-            capabilities/*/business/.vitest-report.json
-            capabilities/*/web/.vitest-report.json
-            tooling/checkly/.vitest-report.json
-            tooling/evals/.vitest-report.json
-            tooling/storybook/.vitest-report.json
-            tooling/testing/.vitest-report.json
+          path: ${{ env.MERIT_CI_REPORT_DIR }}
 
   storybook-vitest:
     needs: changes

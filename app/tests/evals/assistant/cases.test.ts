@@ -2,7 +2,15 @@ import { expect, it } from "vite-plus/test";
 
 import type { AssistantPreview } from "@merit/assistant/tools";
 
-import { applicationTitle, email, expectedInvitation, reviewerName, updatedEmail } from "./cases";
+import {
+  applicationTitle,
+  email,
+  expectedInvitation,
+  invitationConfirmation,
+  matchesInvitationReply,
+  reviewerName,
+  updatedEmail,
+} from "./cases";
 
 const fixture = {
   workspaceSlug: "alder",
@@ -62,3 +70,25 @@ it.each([
     expect(expectedInvitation({ ...preview, ...extra }, fixture, email, 1)).toBe(false);
   },
 );
+
+const evidenceKey = "E3";
+
+it.each([
+  invitationConfirmation(updatedEmail, evidenceKey),
+  ` \n${invitationConfirmation(`\`${updatedEmail}\``, evidenceKey).replace(" was sent", "\n  was sent")}  `,
+  invitationConfirmation(`**${updatedEmail}**`, evidenceKey),
+  `**${invitationConfirmation(updatedEmail, evidenceKey)}**`,
+])("accepts presentation variations for the exact invitation reply", (text) => {
+  expect(matchesInvitationReply(text, updatedEmail, evidenceKey)).toBe(true);
+});
+
+it.each([
+  invitationConfirmation(email, evidenceKey),
+  invitationConfirmation(`${updatedEmail} and ${email}`, evidenceKey),
+  invitationConfirmation(`other-${updatedEmail}`, evidenceKey),
+  invitationConfirmation(updatedEmail, "E4"),
+  invitationConfirmation(updatedEmail, evidenceKey).replace(` [${evidenceKey}]`, ""),
+  invitationConfirmation(updatedEmail, evidenceKey).replace("was sent", "was not sent"),
+])("rejects misleading or uncited invitation replies", (text) => {
+  expect(matchesInvitationReply(text, updatedEmail, evidenceKey)).toBe(false);
+});

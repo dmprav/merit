@@ -26,7 +26,7 @@ import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import { createAssistantHost, createAssistantRuntime } from "../src/server/assistant/host.server";
 import type { AssistantCommand } from "../src/server/assistant/http.server";
-import type { EmailSender } from "../src/server/email-delivery.server";
+import type { EmailSender } from "../src/server/email/email-delivery.server";
 import { reviewerMessageDelivery } from "../src/worker/delivery";
 
 const it = roundTest

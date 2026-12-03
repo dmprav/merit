@@ -1,8 +1,8 @@
 import { vi } from "vite-plus/test";
 
-import { database } from "./src/database";
 import { clearDrafts } from "./src/index";
-import * as storage from "./src/storage";
+import { database } from "./src/indexed-db/database";
+import * as storage from "./src/indexed-db/storage";
 import { deferred } from "./tests/deferred";
 
 /** Reset browser persistence between tests. */

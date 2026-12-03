@@ -11,13 +11,13 @@ import { providerModelFamily } from "@merit/organizations/domain/provider-attemp
 import type { AiReviewer } from "@merit/reviews/domain";
 
 import { anthropicHistory } from "../assistant/context.server";
+import type { AiProviderConfig } from "../runtime-config.server";
 import {
   createProviderTransport,
   providerIdentifier,
   receiptCount,
   tokenCount,
-} from "../provider-request.server";
-import type { AiProviderConfig } from "../runtime-config.server";
+} from "./provider-request.server";
 import { readReviewJson, reviewOutputTokens, reviewPrompt } from "./review-payload.server";
 
 const anthropicMetadata = z.object({

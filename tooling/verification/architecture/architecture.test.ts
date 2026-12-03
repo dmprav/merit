@@ -1002,8 +1002,9 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
         'export type { Value } from "@merit/grantmaking/api";',
       [source]: 'export { value } from "@merit/grantmaking/examples";',
       "app/src/server/services.server.ts": 'export * from "@merit/grantmaking/server";',
-      "app/src/server/demo.server.ts": 'export * from "@merit/grantmaking/server/demo";',
-      "app/src/server/demo-workspace.server.ts": 'export * from "@merit/grantmaking/server/demo";',
+      "app/src/server/demo/demo.server.ts": 'export * from "@merit/grantmaking/server/demo";',
+      "app/src/server/demo/demo-workspace.server.ts":
+        'export * from "@merit/grantmaking/server/demo";',
     });
   });
 
@@ -1244,7 +1245,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
         'export { value as turns } from "@merit/assistant/server"; export { value as store } from "@merit/assistant/server/store"; export { value as deliver } from "@merit/reviews/server/delivery";',
       "app/src/worker/assistant-activities.ts":
         'export type { Value } from "@merit/assistant/server";',
-      "app/src/server/ai-provider-attempt.server.ts":
+      "app/src/server/ai-providers/ai-provider-attempt.server.ts":
         'export { value } from "@merit/organizations/server/provider-attempts";',
       "capabilities/assistant/business/src/server/persistence/commands/store.ts":
         'export { value } from "@merit/organizations/server/ai-consent";',
@@ -1314,7 +1315,8 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   test("audit cleanup is available to the operator", async () => {
     await check({
       ...auditFiles,
-      "app/src/server/demo-cleanup.server.ts": 'export { value } from "@merit/audit/server/demo";',
+      "app/src/server/demo/demo-cleanup.server.ts":
+        'export { value } from "@merit/audit/server/demo";',
     });
   });
 
@@ -1406,7 +1408,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     ["app/src/server/mcp.server.ts", "@merit/contacts/server"],
     ["interfaces/mcp/src/feature.ts", "@merit/contacts/server"],
     ["app/src/server/services.server.ts", "@merit/organizations/server/demo"],
-    ["app/src/server/demo.server.ts", "@merit/grantmaking/server/integrations"],
+    ["app/src/server/demo/demo.server.ts", "@merit/grantmaking/server/integrations"],
     ["app/scripts/ordinary-task.ts", "@merit/contacts/server/demo"],
     [
       "interfaces/product/src/features/example/data/server/example.functions.ts",
@@ -1432,7 +1434,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   test("cross-capability policy permits declared lookups, locks, joins, integrations and demo composition", async () => {
     await check({
       ...extractedCapabilityFiles,
-      "app/src/server/demo-workspace.server.ts":
+      "app/src/server/demo/demo-workspace.server.ts":
         'export { value as service } from "@merit/grantmaking/server"; export { value as seed } from "@merit/grantmaking/server/demo"; export { value as lifecycle } from "@merit/organizations/server/demo";',
       "capabilities/applications/business/src/server/commands/probe.ts":
         'export { value as contact } from "@merit/contacts/scope"; export { value as lock } from "@merit/organizations/locks";',
@@ -1452,9 +1454,9 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
         'export { value } from "@merit/contacts/server/demo";',
       "app/src/server/services.server.ts":
         'export { value as contacts } from "@merit/contacts/server"; export { value as grants } from "@merit/grantmaking/server"; export { value as organizations } from "@merit/organizations/server"; export { value as applicationContacts } from "@merit/applications/server/integrations"; export { value as reviewContacts } from "@merit/reviews/server/integrations";',
-      "app/src/server/demo.server.ts":
+      "app/src/server/demo/demo.server.ts":
         'export { value as service } from "@merit/grantmaking/server"; export { value as seed } from "@merit/grantmaking/server/demo"; export { value as lifecycle } from "@merit/organizations/server/demo";',
-      "app/src/server/demo-cleanup.server.ts":
+      "app/src/server/demo/demo-cleanup.server.ts":
         'export { value as contacts } from "@merit/contacts/server/demo"; export { value as grants } from "@merit/grantmaking/server/demo"; export { value as workspaces } from "@merit/organizations/server/demo";',
       [`${grantmakingRoot}/tests/scenario.integration.ts`]:
         'export { value } from "@merit/organizations/server";',
@@ -1522,7 +1524,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
         'export { value as org } from "@merit/organizations/schema"; export { value as policy } from "@merit/access/scope";',
       "app/src/server/services.server.ts":
         'export { value as service } from "@merit/new-capability/server"; export { value as integrations } from "@merit/new-capability/server/integrations";',
-      "app/src/server/demo-cleanup.server.ts":
+      "app/src/server/demo/demo-cleanup.server.ts":
         'export { value } from "@merit/new-capability/server/demo";',
     });
   });
@@ -1693,7 +1695,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   test("demo cleanup calls the application file maintenance command", async () => {
     await check({
       ...extractedCapabilityFiles,
-      "app/src/server/demo-cleanup.server.ts":
+      "app/src/server/demo/demo-cleanup.server.ts":
         'export { value } from "@merit/applications/server/maintenance";',
     });
   });

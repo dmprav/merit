@@ -90,6 +90,8 @@ test.each(["text", "markdown"])(
   (format) => {
     const directory = mkdtempSync(join(tmpdir(), "merit-assistant-report-"));
     const file = join(directory, "report.json");
+    const markdown = format === "markdown";
+    const caseId = markdown ? "changed-recipient" : "reviewer-invitation";
     try {
       writeFileSync(
         file,
@@ -100,12 +102,13 @@ test.each(["text", "markdown"])(
           casesHash: "a".repeat(64),
           subjectHash: "b".repeat(64),
           complete: true,
-          selected: ["reviewer-invitation"],
+          selected: [caseId],
           trials: 1,
           subject: { mode: "scripted" },
+          calibration: markdown ? "stale_recipient_rejected" : undefined,
           results: [
             {
-              id: "reviewer-invitation",
+              id: caseId,
               trial: 1,
               status: "provider_error",
               grade: null,
@@ -134,20 +137,23 @@ test.each(["text", "markdown"])(
           ],
         }),
       );
-      const args = format === "markdown" ? ["--markdown"] : [];
+      const args = markdown ? ["--markdown"] : [];
       const { status, stderr, stdout } = runTask("eval", "report", "assistant", file, ...args);
       expect(stderr).toBe("");
       expect(status).toBe(0);
       expect(stdout).toContain("The assistant could not complete this step.");
       expect(stdout).toContain("Answer · The first line.");
       expect(stdout).not.toContain("The first line.\n<Extra details>");
-      if (format === "markdown") {
+      expect(stdout).toContain("1/1 saved · 0 passed · 0 failed · 1 ungraded");
+      if (markdown) {
         expect(stdout).not.toContain("<Extra details>");
+        expect(stdout).toContain("Calibration rejected a reply naming the previous recipient.");
+      } else {
+        expect(stdout).not.toContain("Calibration rejected");
       }
-      const model =
-        format === "markdown"
-          ? String.raw`gpt-4.1-mini\\n\<Untrusted model\>\\t`
-          : String.raw`gpt-4.1-mini\n<Untrusted model>\t`;
+      const model = markdown
+        ? String.raw`gpt-4.1-mini\\n\<Untrusted model\>\\t`
+        : String.raw`gpt-4.1-mini\n<Untrusted model>\t`;
       expect(stdout).toContain(
         `succeeded · 21 ms · HTTP 200 · 0 input tokens · 6 output tokens · ${model}\n`,
       );
@@ -158,6 +164,22 @@ test.each(["text", "markdown"])(
     }
   },
 );
+
+test.each([
+  { args: ["--scripted-provider", "codex", "--list"], error: "must be openai or anthropic" },
+  {
+    args: ["anthropic", "claude-haiku-5-5", "--scripted-provider", "openai"],
+    error: "can only be used for scripted runs",
+  },
+  {
+    args: ["--resume", "unused.json", "--scripted-provider", "anthropic"],
+    error: "Use only --resume REPORT.json",
+  },
+])("rejects incompatible Assistant scripted provider arguments $args", ({ args, error }) => {
+  const run = runTask("eval", "assistant", ...args);
+  expect(run.status).toBe(1);
+  expect(run.stderr).toContain(error);
+});
 
 test.each([
   ["mcp", "compose-invite"],

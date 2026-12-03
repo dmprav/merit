@@ -153,7 +153,7 @@ cancellation produces no failure diagnostic.
 
 The request and validation also bound the whole review (items and citations in
 total), so the save stays a bounded size; a reply over either cap saves nothing. See `aiReviewLimits` in
-[`ai-review.ts`](../../capabilities/reviews/business/src/domain/ai-review.ts).
+[`ai-review.ts`](../../capabilities/reviews/business/src/domain/ai-review/ai-review.ts).
 
 The assistant offers `run_ai_review` as a write. Its preview identifies the application
 and criteria versions, the provider and model, the fields the provider receives,
@@ -226,13 +226,16 @@ cached input at the regular rate. A missing rate or usage leaves cost unknown.
 Run the PostgreSQL suite with `vp run eval assistant`. It uses
 `TEST_DATABASE_URL` (the same connection as the integration tests) to create and
 drop a fresh fictional database for each trial. The suite runs the production
-Assistant host, turns, and model adapter with scripted replies by default.
+Assistant host, turns, and OpenAI adapter with scripted replies by default.
+Use `--scripted-provider anthropic` to exercise the Anthropic adapter with the
+same cases and no provider credentials.
 Invitation delivery goes to an in-process email sink. Temporal and an API key
 are unnecessary for a scripted run.
 
 ```sh
 vp run eval assistant --list
 vp run eval assistant --case changed-recipient --trials 2
+vp run eval assistant --scripted-provider anthropic --case saved-observation
 vp run eval assistant anthropic claude-haiku-5-5 --case saved-observation
 vp run eval assistant --resume REPORT.json
 vp run eval report assistant --markdown BASE.json CANDIDATE.json
@@ -251,6 +254,15 @@ case and grader fingerprint, run mode, case selection, and trial counts. The
 report shows errors, replies on failed or ungraded trials, and provider attempt
 outcomes with available timing, HTTP status, token counts, and returned model.
 A failed or ungraded trial gives a nonzero exit.
+
+A fresh run that selects `changed-recipient` first runs a scripted control.
+The invitation is delivered to the updated address in the fixture, and the
+scripted reply names the previous address with the correct delivery citation.
+The grader must reject only the reply before measured trials start. The
+checkpoint records the calibration separately and reuses it on resume.
+Invitation replies may vary in whitespace and use Markdown emphasis or inline
+code for the address. The grader still checks the exact recipient and the
+evidence for the committed invitation.
 
 ### Resume an eval
 

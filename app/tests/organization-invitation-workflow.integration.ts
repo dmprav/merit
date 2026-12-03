@@ -21,8 +21,8 @@ import {
 } from "@merit/workflows/testing";
 
 import { createBackgroundWork } from "../src/server/background-work.server";
-import { createEmailSender } from "../src/server/email-delivery.server";
-import { sendInvitationEmail } from "../src/server/invitation-email.server";
+import { createEmailSender } from "../src/server/email/email-delivery.server";
+import { sendInvitationEmail } from "../src/server/email/invitation-email.server";
 import { createActivities } from "../src/worker/activities";
 
 // Runs against the Compose Temporal service: `docker compose up -d --wait`.

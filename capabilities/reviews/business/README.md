@@ -34,13 +34,13 @@ record (`ai_reviews` with its sections, items, citations and questions), removed
 their application (an in-preparation application can be deleted) or their workspace, never an
 assessment, so it joins no review summary, status or budget total. The
 [accept command](src/server/commands/ai-review-runs.ts) checks manager authority and
-[availability](src/domain/ai-review.ts), then pins the application and criteria versions
+[availability](src/domain/ai-review/ai-review.ts), then pins the application and criteria versions
 to the run. A mismatch with versions shown in a preview returns `conflict`.
 
 The [worker](src/server/commands/execute-ai-review-run.ts) claims the run and its
 provider admission. It checks access and consent again under lock before dispatch,
 then releases the transaction while it waits for the provider. Each request carries
-the activity's cancellation signal and the lease deadline. The [review contract](src/domain/ai-review.ts)
+the activity's cancellation signal and the lease deadline. The [review contract](src/domain/ai-review/ai-review.ts)
 checks the proposed amount and verifies every quoted passage against the pinned
 material. Each claim needs evidence from an application field or response.
 The save transaction checks the run state, cancellation and availability before

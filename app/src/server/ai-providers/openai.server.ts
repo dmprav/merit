@@ -10,12 +10,8 @@ import {
 import type { AiReviewer } from "@merit/reviews/domain";
 
 import { openAiHistory } from "../assistant/context.server";
-import {
-  createProviderTransport,
-  providerIdentifier,
-  tokenCount,
-} from "../provider-request.server";
 import type { AiProviderConfig } from "../runtime-config.server";
+import { createProviderTransport, providerIdentifier, tokenCount } from "./provider-request.server";
 import { readReviewJson, reviewOutputTokens, reviewPrompt } from "./review-payload.server";
 
 const openAiMetadata = z.object({

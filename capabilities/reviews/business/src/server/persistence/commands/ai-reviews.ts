@@ -9,7 +9,7 @@ import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { fundingRounds } from "@merit/rounds/schema";
 import { criteriaVersionKey, readCriteriaByVersionsMap } from "@merit/rounds/scope";
 
-import { wholeApplicationTitle, type AiReviewOutput } from "../../../domain/ai-review";
+import { wholeApplicationTitle, type AiReviewOutput } from "../../../domain/ai-review/ai-review";
 import type { ReviewBasis } from "../../../domain/basis";
 import {
   aiReviewCitations,

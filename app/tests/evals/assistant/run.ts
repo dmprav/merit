@@ -17,17 +17,18 @@ import { reserveCostMicros } from "@merit/organizations/domain/provider-spend";
 import type { AiProviderConfig } from "../../../src/server/runtime-config.server";
 import { caseIds, cases, isCaseId, type CaseId } from "./cases";
 import { liveSubject, parseReport, stoppedStatus, type AssistantReport } from "./report";
+import { scriptedModels } from "./scripted-protocol";
 
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
-const usage = `Usage: vp run eval assistant [anthropic|openai MODEL] [--case ID] [--trials N] [--list]
+const usage = `Usage: vp run eval assistant [--scripted-provider openai|anthropic] [--case ID] [--trials N] [--list]
+       vp run eval assistant anthropic|openai MODEL [--case ID] [--trials N] [--list]
        vp run eval assistant --resume REPORT.json`;
-
-const scriptedModel = { provider: "openai", model: "gpt-4.1-mini" } as const;
 
 const caseSources = [
   "app/tests/evals/assistant/cases.ts",
   "app/tests/evals/assistant/diagnostic.ts",
   "app/tests/evals/assistant/fixture.ts",
+  "app/tests/evals/assistant/scripted-protocol.ts",
   "app/tests/evals/assistant/scripted-provider.ts",
   "app/tests/evals/assistant/trial.ts",
   "capabilities/grantmaking/business/tests/contact-work.ts",
@@ -40,9 +41,7 @@ const subjectSources = [
   "app/package.json",
   "app/src/server/assistant",
   "app/src/server/ai-providers",
-  "app/src/server/ai-provider-attempt.server.ts",
-  "app/src/server/bounded-body.server.ts",
-  "app/src/server/provider-request.server.ts",
+  "app/src/server/http/bounded-body.server.ts",
   "app/src/server/runtime-config.server.ts",
   "app/src/server/services.server.ts",
   "capabilities/access/src",
@@ -83,7 +82,7 @@ const productionSources = () => {
 const runConfig = async (subject: AssistantReport["subject"]) => {
   const config: AiProviderConfig =
     subject.mode === "scripted"
-      ? { ...scriptedModel, apiKey: "scripted-eval" }
+      ? { ...scriptedModels[subject.provider ?? "openai"], apiKey: "scripted-eval" }
       : (await import("../../../src/server/runtime-config.server")).readAiProviderConfig({
           ...process.env,
           MERIT_AI_CHAT_PROVIDER: subject.provider,
@@ -104,7 +103,8 @@ const runConfig = async (subject: AssistantReport["subject"]) => {
 
 const reportPlan = (subject: AssistantReport["subject"], selected: CaseId[], trials: number) => {
   const { head, sourceHash } = worktreeIdentity(repository);
-  const model = subject.mode === "scripted" ? scriptedModel : subject;
+  const model =
+    subject.mode === "scripted" ? scriptedModels[subject.provider ?? "openai"] : subject;
   return {
     head,
     casesHash: fingerprint(sourceContents(caseSources)),
@@ -158,12 +158,19 @@ const executeRun = async (
 };
 
 const resumeRun = async (path: string) => {
-  const checkpoint = await resumeCheckpoint(path, parseReport, ({ subject, selected, trials }) =>
-    reportPlan(
-      subject,
-      caseIds.filter((id) => selected.includes(id)),
-      trials,
-    ),
+  const checkpoint = await resumeCheckpoint(
+    path,
+    parseReport,
+    ({ subject, selected, trials, calibration }) => {
+      if (selected.includes("changed-recipient") && !calibration) {
+        throw new Error("Resume requires successful changed-recipient calibration.");
+      }
+      return reportPlan(
+        subject,
+        caseIds.filter((id) => selected.includes(id)),
+        trials,
+      );
+    },
   );
   await executeRun(path, checkpoint);
 };
@@ -173,12 +180,19 @@ const startRun = async (
   selected: CaseId[],
   trials: number,
 ) => {
+  const plan = reportPlan(subject, selected, trials);
+  let calibration: AssistantReport["calibration"];
+  if (selected.includes("changed-recipient")) {
+    const { calibrateInvitationReply } = await import("./trial");
+    calibration = await calibrateInvitationReply(await runConfig({ mode: "scripted" }));
+  }
   const report: AssistantReport = {
-    ...reportPlan(subject, selected, trials),
+    ...plan,
     version: 1,
     startedAt: new Date().toISOString(),
     complete: false,
     results: [],
+    calibration,
   };
   const root = join(repository, ".tmp", "evals", "assistant");
   mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -193,17 +207,27 @@ try {
       case: { type: "string", multiple: true },
       trials: { type: "string" },
       resume: { type: "string" },
+      "scripted-provider": { type: "string" },
       list: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
   const [provider, model] = positionals;
+  const scriptedProvider = values["scripted-provider"];
   const live = liveSubject.safeParse({ mode: "live", provider, model });
   if (values.resume !== undefined) {
     await resumeRun(resumePath(repository, values.resume, positionals, values));
   } else if (values.help) {
     console.log(usage);
   } else {
+    if (scriptedProvider !== undefined) {
+      if (positionals.length) {
+        throw new Error("--scripted-provider can only be used for scripted runs.");
+      }
+      if (scriptedProvider !== "openai" && scriptedProvider !== "anthropic") {
+        throw new Error("--scripted-provider must be openai or anthropic.");
+      }
+    }
     if (positionals.length !== 0 && (positionals.length !== 2 || !live.success)) {
       throw new Error(usage);
     }
@@ -221,7 +245,13 @@ try {
       if (!trials.success) {
         throw new Error(`--trials requires an integer from 1 to ${MAX_TRIALS}.`);
       }
-      await startRun(live.success ? live.data : { mode: "scripted" }, selected, trials.data);
+      const subject: AssistantReport["subject"] = live.success
+        ? live.data
+        : {
+            mode: "scripted",
+            ...(scriptedProvider === "anthropic" && { provider: scriptedProvider }),
+          };
+      await startRun(subject, selected, trials.data);
     }
   }
 } catch (error) {

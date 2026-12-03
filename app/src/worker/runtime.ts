@@ -2,15 +2,18 @@ import { createServerAnalytics } from "@merit/analytics/server";
 import { createDatabasePool } from "@merit/db";
 import { createWorkflowClient, readTemporalConfig, type TemporalConfig } from "@merit/workflows";
 
-import { prepareAiAttempt, type AiProviderObserver } from "../server/ai-provider-attempt.server";
-import { createAiReviewer } from "../server/ai-reviewer.server";
+import {
+  prepareAiAttempt,
+  type AiProviderObserver,
+} from "../server/ai-providers/ai-provider-attempt.server";
+import { createAiReviewer } from "../server/ai-providers/ai-reviewer.server";
 import { createAssistantRuntime } from "../server/assistant/host.server";
 import {
   assistantTurnConcurrency,
   readWorkSettings,
 } from "../server/background-work-config.server";
 import { createBackgroundWork } from "../server/background-work.server";
-import { createEmailSender } from "../server/email-delivery.server";
+import { createEmailSender } from "../server/email/email-delivery.server";
 import {
   readAiProviderConfig,
   readAppOrigin,

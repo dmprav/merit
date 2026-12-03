@@ -8,8 +8,8 @@ import { roundTest } from "@merit/grantmaking/testing/rounds";
 import { handleWorkspaceMcp, mcpScopes } from "@merit/mcp";
 import { inlineReviewerDelivery } from "@merit/reviews/testing";
 
-import { createAccountDemoServices } from "../../src/server/demo-workspace.server";
-import type { EmailSender } from "../../src/server/email-delivery.server";
+import { createAccountDemoServices } from "../../src/server/demo/demo-workspace.server";
+import type { EmailSender } from "../../src/server/email/email-delivery.server";
 import {
   createToolOperations,
   type GrantServiceDependencies,

@@ -10,6 +10,8 @@ import {
   listAreas,
   measuresEntryWeights,
   resolveRunTarget,
+  SCOUT_RUN_POLICY,
+  scoutHoldReason,
 } from "./runs.ts";
 import { hasRunIdForm } from "./state-marker.ts";
 
@@ -153,5 +155,24 @@ describe("concerns", () => {
       area: ["bugs-security", "architecture", "tests", "simplification", "mcp-db", "docs"],
       records: ["verification"],
     });
+  });
+});
+
+describe("scoutHoldReason", () => {
+  const { holdAtOpen } = SCOUT_RUN_POLICY.check;
+
+  test("lets runs start while both backlogs are under their holds", () => {
+    expect(
+      scoutHoldReason({ ready: holdAtOpen.ready - 1, proposed: holdAtOpen.proposed - 1 }),
+    ).toBeUndefined();
+  });
+
+  test("names each backlog at its hold", () => {
+    expect(scoutHoldReason({ ready: holdAtOpen.ready, proposed: 0 })).toBe(
+      `scout held: ${holdAtOpen.ready} agent:ready (hold at ${holdAtOpen.ready}) open`,
+    );
+    expect(scoutHoldReason({ ready: 43, proposed: 15 })).toBe(
+      `scout held: 43 agent:ready (hold at ${holdAtOpen.ready}), 15 agent:proposed (hold at ${holdAtOpen.proposed}) open`,
+    );
   });
 });

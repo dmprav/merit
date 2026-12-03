@@ -81,7 +81,7 @@ vi.mock("../src/server/services.server", async (original) => ({
   }),
 }));
 
-vi.mock("../src/server/demo.server", () => ({
+vi.mock("../src/server/demo/demo.server", () => ({
   demoCookie: () => undefined,
   createDemoServices: (database: <T>(operation: (db: unknown) => Promise<T>) => Promise<T>) => ({
     read: () => database(async (db) => ({ status: "unavailable" as const, db })),

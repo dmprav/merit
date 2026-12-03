@@ -8,8 +8,8 @@ import type { ReviewerMessage } from "@merit/reviews/api";
 import { reportError } from "@merit/telemetry/errors";
 import { withActivityTrace } from "@merit/telemetry/server";
 
-import { EmailDeliveryError, type EmailSender } from "../server/email-delivery.server";
-import { sendInvitationEmail } from "../server/invitation-email.server";
+import { EmailDeliveryError, type EmailSender } from "../server/email/email-delivery.server";
+import { sendInvitationEmail } from "../server/email/invitation-email.server";
 
 type DeliveryDependencies = {
   database: DatabaseRunner;

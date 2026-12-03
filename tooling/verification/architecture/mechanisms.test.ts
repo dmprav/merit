@@ -52,10 +52,10 @@ it("validates the repository mechanism map against files, anchors, and active de
 it.each([
   ["capabilities/assistant/business/src/domain/state.ts", "assistant-conversations", "extends"],
   ["app/src/worker/assistant-activities.ts", "assistant-conversations", "composes"],
-  ["capabilities/reviews/business/src/domain/ai-review.ts", "ai-review", "extends"],
+  ["capabilities/reviews/business/src/domain/ai-review/ai-review.ts", "ai-review", "extends"],
   ["capabilities/organizations/business/src/server/ai-consent.ts", "ai-provider-access", "extends"],
-  ["app/src/server/provider-request.server.ts", "ai-provider-access", "extends"],
-  ["app/src/server/ai-reviewer.server.ts", "ai-provider-access", "composes"],
+  ["app/src/server/ai-providers/provider-request.server.ts", "ai-provider-access", "extends"],
+  ["app/src/server/ai-providers/ai-reviewer.server.ts", "ai-provider-access", "composes"],
   ["foundation/storage/src/storage.server.ts", "application-pdf-storage", "extends"],
   [
     "capabilities/applications/business/src/server/persistence/commands/pdfs.ts",
@@ -67,7 +67,7 @@ it.each([
     "application-pdf-storage",
     "extends",
   ],
-  ["app/src/server/demo-cleanup.server.ts", "application-pdf-storage", "composes"],
+  ["app/src/server/demo/demo-cleanup.server.ts", "application-pdf-storage", "composes"],
 ])("identifies the mechanism affected by %s", (path, id, impact) => {
   const { matched } = classifyChangedPaths({ paths: [path] });
   expect(matched.find((entry) => entry.mechanism.id === id)?.impact).toBe(impact);

@@ -45,7 +45,7 @@ import {
 } from "./queue/desk.ts";
 import { buildDue, startRuns } from "./scout/commands.ts";
 import { createScoutPorts, type ScoutPorts } from "./scout/ports.ts";
-import { areaForPath, MS_PER_DAY, MS_PER_HOUR } from "./scout/runs.ts";
+import { areaForPath, MS_PER_DAY, MS_PER_HOUR, scoutHoldReason } from "./scout/runs.ts";
 import { readSkippedLines, readStateLinks, winningChain } from "./scout/state-comments.ts";
 import { SCOUT_STATE_ISSUE_NUMBER } from "./scout/state-marker.ts";
 import { compactReason, extractLatestTrustedRejectionReason } from "./scout/tracked-issues.ts";
@@ -1717,6 +1717,11 @@ const runDispatchCheck = (
       closedTags: () => closedAgentTags(client, now()),
       ready: () => buildReadyReport(client),
       take: (numbers) => takeIssues(client, numbers, now()),
+      scoutHold: () =>
+        scoutHoldReason({
+          ready: notPullRequests(client.listOpenIssues(AGENT_LABELS.ready)).length,
+          proposed: notPullRequests(client.listOpenIssues(AGENT_LABELS.proposed)).length,
+        }),
       scoutDue: () => buildDue(scoutPorts()),
       scoutStart: (runIds) => startRuns(scoutPorts(), { runIds }),
       desk: (applied) => updateDesk(client, { apply: applied, nowMs: now() }),

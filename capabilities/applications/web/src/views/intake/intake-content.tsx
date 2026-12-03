@@ -16,8 +16,6 @@ import {
   useApplicationIntake,
   type ApplicationIntakeController,
 } from "../../controllers/intake/use-application-intake";
-import { ApplicationContact } from "./application-contact";
-import { ApplicationDetails } from "./application-details";
 import {
   IntakeControls,
   IntakeSectionEditButton,
@@ -27,10 +25,12 @@ import {
   WithdrawalStatus,
   intakeMenuItems,
 } from "./application-intake";
+import { ApplicationContact } from "./details/application-contact";
+import { ApplicationDetails } from "./details/application-details";
 import styles from "./intake-content.module.css";
 import { IntakeForm } from "./intake-form";
 import { SubmissionAnswers } from "./submission-answers";
-import { ManagerPdfAddress, SnapshotPdfList } from "./submitted-pdf-reference";
+import { ManagerPdfAddress, SnapshotPdfList } from "./submitted-pdf/submitted-pdf-reference";
 
 export type IntakeSession = { data: IntakeData; onDeleted: () => Promise<void> };
 

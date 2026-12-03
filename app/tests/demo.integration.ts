@@ -33,9 +33,9 @@ import { aiReviews } from "@merit/reviews/schema";
 import { isCurrentAssessment } from "@merit/reviews/server/integrations";
 import { databaseTest as test } from "@merit/test-support/database";
 
-import { removeExpiredDemoData } from "../src/server/demo-cleanup.server";
-import { createAccountDemoServices } from "../src/server/demo-workspace.server";
-import { createDemoServices } from "../src/server/demo.server";
+import { removeExpiredDemoData } from "../src/server/demo/demo-cleanup.server";
+import { createAccountDemoServices } from "../src/server/demo/demo-workspace.server";
+import { createDemoServices } from "../src/server/demo/demo.server";
 
 const seed: Parameters<typeof startDemoWorkspace>[4] = async (db, workspace, userId) =>
   seedFundingExample(db, workspace.id, userId, await ensureInactiveUser(db, fundingExampleAuthor));

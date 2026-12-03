@@ -1,5 +1,5 @@
-export * from "./ai-review";
-export { aiReviewInstructions } from "./ai-review-prompt";
+export * from "./ai-review/ai-review";
+export { aiReviewInstructions } from "./ai-review/ai-review-prompt";
 export * from "./reviews";
 export * from "./reviewer";
 export * from "./summaries";

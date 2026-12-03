@@ -53,9 +53,13 @@ const trialResult = trialIdentity.and(trialObservation);
 
 const reportSchema = reportHeader.extend({
   version: z.literal(1),
-  subject: z.discriminatedUnion("mode", [z.object({ mode: z.literal("scripted") }), liveSubject]),
+  subject: z.discriminatedUnion("mode", [
+    z.object({ mode: z.literal("scripted"), provider: z.enum(aiProviderIds).optional() }),
+    liveSubject,
+  ]),
   results: z.array(trialResult),
   recovery: recoverySchema("assistant", trialResult).optional(),
+  calibration: z.literal("stale_recipient_rejected").optional(),
 });
 
 export type AssistantReport = z.infer<typeof reportSchema>;

@@ -17,8 +17,8 @@ import {
   wholeApplicationTitle,
   type AiReviewer,
   type AiReviewOutput,
-} from "../../domain/ai-review";
-import { aiReviewInstructions } from "../../domain/ai-review-prompt";
+} from "../../domain/ai-review/ai-review";
+import { aiReviewInstructions } from "../../domain/ai-review/ai-review-prompt";
 import { reviewAuditActions } from "../../domain/audit-actions";
 import { readAiReviewByRun, readCurrentAiReviewBasis } from "../persistence/ai-reviews";
 import type { readPinnedRunBasis } from "../persistence/commands/ai-review-runs";

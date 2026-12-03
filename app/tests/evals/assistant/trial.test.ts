@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseError } from "pg";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
-import { runTrial } from "./trial";
+import { calibrateInvitationReply, runTrial } from "./trial";
 
 const { command, advance, query, migrate, dispose } = vi.hoisted(() => ({
   command: vi.fn(),
@@ -105,4 +105,12 @@ it("still rejects a migration failure and disposes the trial database", async ()
 
   await expect(runInvitation()).rejects.toBe(error);
   expect(dispose).toHaveBeenCalledOnce();
+});
+
+it("fails calibration when an unrelated setup error prevents grading the reply", async () => {
+  command.mockResolvedValueOnce(new Response(null, { status: 500 }));
+
+  await expect(
+    calibrateInvitationReply({ provider: "openai", model: "test", apiKey: "fixture" }),
+  ).rejects.toThrow("did not isolate the stale recipient reply");
 });
