@@ -49,11 +49,18 @@ const printSummary = (runs: NamedRun[], markdown: boolean) => {
     const spend =
       run.report.subject.mode === "scripted"
         ? "Scripted trials used no billable provider calls."
-        : `Estimated cost for attempts with known pricing and usage ${cost(summary.knownCost)}.`;
+        : `Estimated cost for saved trials with known pricing and usage ${cost(summary.knownCost)}.`;
     console.log(summary.description);
     console.log(
-      `\n${summary.completion}, ${summary.saved} trials saved. ${summary.accepted} accepted, ${summary.rejected} rejected by the contract, ${summary.providerErrors} ${errors}. ${spend} Attempts with unknown cost ${summary.unknownCosts}.\n`,
+      `\n${summary.completion}, ${summary.saved} trials saved. ${summary.accepted} accepted, ${summary.rejected} rejected by the contract, ${summary.providerErrors} ${errors}. ${spend} Saved trials with unknown cost ${summary.unknownCosts}.\n`,
     );
+    const stopped = run.report.recovery?.stopped;
+    if (stopped) {
+      console.log(
+        `Stopped at ${stopped.result.id}/${stopped.result.trial} after provider HTTP ${stopped.httpStatus}.\n`,
+      );
+      printResult(run.label, stopped.result, markdown);
+    }
   }
   console.log("Calibration rejected a fabricated quote outside the trial counts.");
 };

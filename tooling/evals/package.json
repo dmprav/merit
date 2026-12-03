@@ -7,6 +7,7 @@
   "exports": {
     "./checkpoint": "./src/checkpoint.ts",
     "./fingerprint": "./src/fingerprint.ts",
+    "./recovery": "./src/recovery.ts",
     "./report": "./src/report.ts"
   },
   "dependencies": {
