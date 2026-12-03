@@ -47,8 +47,10 @@ deployment.
 
 Set `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_REGION`, `FILE_STORAGE_BUCKET`,
 `FILE_STORAGE_ACCESS_KEY_ID`, and `FILE_STORAGE_SECRET_ACCESS_KEY` in the Node
-server environment. Use HTTPS outside loopback. For local development,
-`docker compose up -d --wait` starts a private SeaweedFS bucket in a named volume.
+server environment. Restart the server after changing these settings. Missing or
+invalid settings cause file operations to fail. Use HTTPS outside loopback. For
+local development, `docker compose up -d --wait` starts a private SeaweedFS bucket
+in a named volume.
 The [environment example](../../app/.env.example) contains the matching settings.
 
 ## Retention and recovery
