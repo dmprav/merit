@@ -2,7 +2,12 @@ import { AwsClient } from "aws4fetch";
 import { z } from "zod";
 
 import { isLoopbackHostname } from "@merit/http";
-import { fileByteLength, fileObjectKey, type FileObjects } from "@merit/storage";
+import {
+  fileByteLength,
+  fileObjectKey,
+  type FileObjectMaintenance,
+  type FileObjects,
+} from "@merit/storage";
 
 const settings = z.object({
   FILE_STORAGE_ENDPOINT: z.url({ protocol: /^https?$/u }),
@@ -128,11 +133,7 @@ const signedRequest = async (
   return response;
 };
 
-export const createFileObjects = (
-  env: NodeJS.ProcessEnv,
-): FileObjects & {
-  list(prefix: string): AsyncIterable<{ key: string; modifiedAt: Date }>;
-} => {
+export const createFileObjects = (env: NodeJS.ProcessEnv): FileObjects & FileObjectMaintenance => {
   const request = (
     pathname: string,
     init: RequestInit,
@@ -165,10 +166,14 @@ export const createFileObjects = (
       );
       await response.body?.cancel();
     },
-    async *list(prefix) {
+    async *list() {
       let token: string | null = null;
       do {
-        const query = new URLSearchParams({ "list-type": "2", prefix, "max-keys": "1000" });
+        const query = new URLSearchParams({
+          "list-type": "2",
+          prefix: "files/",
+          "max-keys": "1000",
+        });
         if (token) {
           query.set("continuation-token", token);
         }

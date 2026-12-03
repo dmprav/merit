@@ -1,8 +1,8 @@
 import { expect } from "vite-plus/test";
 
+import { reclaimApplicationFiles } from "@merit/applications/server/maintenance";
+import { requireMaintenanceDatabase } from "@merit/db";
 import { databaseTest as it } from "@merit/test-support/database";
-
-import { reclaimApplicationFiles } from "../src/server/application-pdfs/reclaim.server";
 
 const queued = "files/11111111-1111-4111-8111-111111111111";
 
@@ -14,8 +14,9 @@ it("keeps a queued object when deletion fails and removes the receipt after it s
     queued,
   ]);
   const quiet = { async *list() {} };
+  const maintenance = await requireMaintenanceDatabase(db);
   await expect(
-    reclaimApplicationFiles(db, {
+    reclaimApplicationFiles(maintenance, {
       ...quiet,
       delete: async () => {
         throw new Error("unavailable");
@@ -31,7 +32,7 @@ it("keeps a queued object when deletion fails and removes the receipt after it s
     ).rows,
   ).toEqual([{ object_key: queued }]);
 
-  await reclaimApplicationFiles(db, { ...quiet, delete: async () => undefined });
+  await reclaimApplicationFiles(maintenance, { ...quiet, delete: async () => undefined });
   expect(
     (
       await database.client.query(

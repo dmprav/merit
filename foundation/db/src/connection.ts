@@ -16,6 +16,34 @@ export type RequestDatabase = {
 
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
+class CheckedMaintenanceDatabase {
+  readonly #connection: Database;
+
+  constructor(connection: Database) {
+    this.#connection = connection;
+  }
+
+  get connection(): Database {
+    return this.#connection;
+  }
+}
+
+export type MaintenanceDatabase = CheckedMaintenanceDatabase;
+
+/** Global sweeps need an unfiltered view on the same connection that performs the work. */
+export const requireMaintenanceDatabase = async (
+  connection: Database,
+): Promise<MaintenanceDatabase> => {
+  const result = await connection.execute<{ filtered: boolean | null }>(
+    sql`select bool_or(row_security_active(oid)) as filtered from pg_class
+        where relnamespace = 'public'::regnamespace and relrowsecurity`,
+  );
+  if (result.rows[0]?.filtered !== false) {
+    throw new Error("This operation requires the maintenance database credential.");
+  }
+  return new CheckedMaintenanceDatabase(connection);
+};
+
 export const allocatePublicId = async (tx: Transaction) => {
   const result = await tx.execute<{ id: string }>(sql`SELECT merit_public_id() AS id`);
   const row = result.rows[0];

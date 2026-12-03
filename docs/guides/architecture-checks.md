@@ -191,6 +191,8 @@ service composition in `app/src/server/services.server.ts`, demo composition in
 `app/src/server/demo.server.ts` and `app/src/server/demo-workspace.server.ts`,
 and demo cleanup in `app/src/server/demo-cleanup.server.ts`, which
 `app/scripts/clean-demos.ts` runs.
+Demo cleanup checks its database credential through `@merit/db` and passes
+the checked connection to `@merit/applications/server/maintenance` for file reclamation.
 Each location has its own permitted entries.
 Interface adapters use the services supplied by assembly and browser-safe API
 types; they cannot instantiate capability services through direct server imports.

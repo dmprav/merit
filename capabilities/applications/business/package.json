@@ -14,6 +14,7 @@
     "./server/grant-work": "./src/server/grant-work.ts",
     "./server/demo": "./src/server/demo.ts",
     "./server/integrations": "./src/server/integrations.ts",
+    "./server/maintenance": "./src/server/commands/reclaim-files.ts",
     "./history": "./src/server/persistence/history-format.ts",
     "./testing": "./tests/application-test.ts",
     "./testing/fixtures": "./tests/fixtures.ts",

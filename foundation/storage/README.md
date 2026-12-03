@@ -61,9 +61,11 @@ resuming cleanup.
 Deleting an `application_pdfs` row, including a cascade from its round, case, or
 demo workspace, inserts the object key into `pending_file_deletions` in the same
 transaction. Sample rows have no key and enqueue nothing.
-`vp run @merit/app#demo:cleanup` deletes those objects and then the queue rows.
-It also deletes objects under `files/` that are at least a day old and are not
-referenced by `application_pdfs`. That age leaves an in-flight upload alone.
+`vp run @merit/app#demo:cleanup` invokes the Applications maintenance command
+after removing expired demos and guest accounts. Applications deletes queued
+objects before acknowledging them. It also deletes objects under `files/` that
+are at least a day old and have no `application_pdfs` reference. That age leaves
+an in-flight upload alone.
 Run it only with the maintenance credential of the PostgreSQL primary that owns
 this bucket, together with that bucket's file-storage settings. The command stops
 when row security would hide attachment rows. A restored, copied, or staging

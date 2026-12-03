@@ -1,40 +1,34 @@
-import { sql } from "drizzle-orm";
-
+import { reclaimApplicationFiles } from "@merit/applications/server/maintenance";
 import { removeDemoAudit } from "@merit/audit/server/demo";
 import { removeExpiredGuestBatch } from "@merit/auth/server";
 import { removeDemoContacts } from "@merit/contacts/server/demo";
-import type { Database } from "@merit/db";
+import { requireMaintenanceDatabase, type Database } from "@merit/db";
 import { removeDemoFunding } from "@merit/grantmaking/server/demo";
 import { canRemoveGuest, removeExpiredDemos } from "@merit/organizations/server/demo";
+import type { FileObjectMaintenance } from "@merit/storage";
 
-import type { DemoCleanup } from "./application-pdfs/reclaim.server";
+/** Verify access to storage before deleting any rows and reclaim files after their owners. */
+export const removeExpiredDemoData = async (db: Database, objects: FileObjectMaintenance) => {
+  const listing = objects.list()[Symbol.asyncIterator]();
+  await listing.next();
+  await listing.return?.();
 
-/** Operator composition that removes expired demo content, then expired guest identities. */
-export const expiredDemoCleanup = (db: Database): DemoCleanup => ({
-  assertMaintenance: async () => {
-    const privileges = await db.execute<{ filtered: boolean }>(
-      sql`select bool_or(row_security_active(oid)) as filtered from pg_class
-          where relnamespace = 'public'::regnamespace and relrowsecurity`,
+  const maintenance = await requireMaintenanceDatabase(db);
+  await removeExpiredDemos(maintenance.connection, async (tx, id) => {
+    await removeDemoAudit(tx, id);
+    await removeDemoFunding(tx, id);
+    await removeDemoContacts(tx, id);
+  });
+
+  let guestCursor: string | null = null;
+  do {
+    const batch = await removeExpiredGuestBatch(
+      maintenance.connection,
+      canRemoveGuest,
+      guestCursor ?? undefined,
     );
-    if (privileges.rows[0]?.filtered !== false) {
-      throw new Error("Demo cleanup requires the maintenance database credential.");
-    }
-  },
-  removeDemos: async () => {
-    let removed;
-    do {
-      removed = await removeExpiredDemos(db, async (tx, id) => {
-        await removeDemoAudit(tx, id);
-        await removeDemoFunding(tx, id);
-        await removeDemoContacts(tx, id);
-      });
-    } while (removed === 100);
-  },
-  removeGuests: async () => {
-    let guestCursor: string | null = null;
-    do {
-      const batch = await removeExpiredGuestBatch(db, canRemoveGuest, guestCursor ?? undefined);
-      guestCursor = batch.nextCursor;
-    } while (guestCursor !== null);
-  },
-});
+    guestCursor = batch.nextCursor;
+  } while (guestCursor !== null);
+
+  await reclaimApplicationFiles(maintenance, objects);
+};

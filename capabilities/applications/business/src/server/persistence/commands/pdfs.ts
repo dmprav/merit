@@ -57,17 +57,25 @@ export const insertApplicationPdf = (tx: Transaction, row: typeof applicationPdf
   tx.insert(applicationPdfs).values(row);
 
 /** The next object keys recorded for deletion. Cleanup removes the object, then the row. */
-export const nextQueuedFileDeletions = async (db: Database) =>
-  (
-    await db.execute<{ object_key: string }>(
-      sql`select ${pendingFileDeletions.objectKey} from ${pendingFileDeletions} order by ${pendingFileDeletions.enqueuedAt}, ${pendingFileDeletions.objectKey} limit 100`,
-    )
-  ).rows;
+export const nextQueuedFileDeletions = async (db: Database) => {
+  const result = await db.execute<{ object_key: string }>(
+    sql`select ${pendingFileDeletions.objectKey} from ${pendingFileDeletions} order by ${pendingFileDeletions.enqueuedAt}, ${pendingFileDeletions.objectKey} limit 100`,
+  );
+  return result.rows.map(({ object_key }) => object_key);
+};
 
 export const forgetQueuedFileDeletion = (db: Database, objectKey: string) =>
   db.execute(
     sql`delete from ${pendingFileDeletions} where ${pendingFileDeletions.objectKey} = ${objectKey}`,
   );
+
+/** Includes staged uploads and references from historical application material. */
+export const retainedApplicationFileKeys = async (db: Database) => {
+  const result = await db.execute<{ object_key: string }>(
+    sql`select ${applicationPdfs.objectKey} from ${applicationPdfs} where ${applicationPdfs.objectKey} is not null`,
+  );
+  return new Set(result.rows.map(({ object_key }) => object_key));
+};
 
 /** Removes one unattached file staged by the current actor. The trigger records any object key. */
 export const discardOwnedStagedPdf = async (tx: Transaction, id: string) => {

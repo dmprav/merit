@@ -116,11 +116,16 @@ it("removes the receipt on expired workspace cleanup even when a late settlement
     .update(organizations)
     .set({ kind: "demo", demoSeedVersion: 1, demoExpiresAt: new Date(0) })
     .where(eq(organizations.id, identity.organizationId));
+  await removeExpiredDemos(db, async (tx, id) => {
+    await removeDemoAudit(tx, id);
+  });
   expect(
-    await removeExpiredDemos(db, async (tx, id) => {
-      await removeDemoAudit(tx, id);
-    }),
-  ).toBe(1);
+    await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.id, identity.organizationId)),
+  ).toEqual([]);
+  expect(await db.select().from(aiProviderAttempts)).toEqual([]);
   await settleProviderAttempt(runtime, identity, result);
   expect(await db.select().from(aiProviderAttempts)).toEqual([]);
 });
