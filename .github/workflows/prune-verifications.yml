@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   prune:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -41,47 +42,4 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # Capture stdout directly so a script error aborts under `set -e` (process substitution hides exit codes).
-          output="$(node tooling/agents/prune-verifications.ts --paths --ref origin/main)"
-          files=()
-          if [ -n "$output" ]; then
-            mapfile -t files <<< "$output"
-          fi
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "No verification records eligible for pruning."
-            exit 0
-          fi
-
-          branch="chore/prune-verifications"
-          gh auth setup-git
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$branch" origin/main
-          git rm -- "${files[@]}"
-
-          if git diff --cached --quiet; then
-            echo "No staged changes after pruning."
-            exit 0
-          fi
-
-          git commit -m "chore(verifications): prune old verification records"
-          git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
-          git push --force-with-lease origin "HEAD:$branch"
-
-          count="${#files[@]}"
-          first="${files[0]}"
-          last="${files[$((count - 1))]}"
-          body=$(printf '## Why\n\nRemove %d verification record(s) already read by the `records` scout run and at least 7 days old.\n\n## What changed\n\n- Deleted %d verification record(s) (`%s` through `%s`).\n\n> If GitHub asks for approval, select **Approve workflows to run** to start the required `verify` check.\n' "$count" "$count" "$first" "$last")
-
-          existing_pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
-          if [ -n "$existing_pr" ]; then
-            gh pr edit "$existing_pr" --body "$body"
-          else
-            gh pr create \
-              --base main \
-              --head "$branch" \
-              --title "chore(verifications): prune old verification records" \
-              --body "$body"
-          fi
+        run: node tooling/agents/publish-pruned-verifications.ts

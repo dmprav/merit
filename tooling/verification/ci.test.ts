@@ -186,6 +186,9 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   }
   expect(checkoutWith.get("persist-credentials")).toBe("false");
   expect(checkoutWith.get("fetch-depth")).toBe("0");
+  expect(pruneWorkflow).toMatch(/prune:\n    if: github.ref == 'refs\/heads\/main'/);
+  expect(pruneWorkflow).toContain("run-install: false");
+  expect(pruneWorkflow).toContain("run: node tooling/agents/publish-pruned-verifications.ts");
   const setupWorkspaceAction = await readFile(
     `${REPO_ROOT}/.github/actions/setup-workspace/action.yml`,
     "utf8",
