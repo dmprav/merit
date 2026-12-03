@@ -4,6 +4,7 @@ import { text } from "node:stream/consumers";
 
 import { createDatabasePool } from "@merit/db";
 
+import { readInvitationKey } from "../../src/server/runtime-config.server";
 import { createWebServices } from "../../src/server/services.server";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -11,6 +12,7 @@ assert(databaseUrl);
 const pool = createDatabasePool(databaseUrl);
 const { organizations } = createWebServices({
   database: pool.run,
+  invitationKey: () => readInvitationKey(process.env, false),
   identity: {
     isOperator: async (actor) => actor.userId === "operator",
     verifiedEmails: async (actor) => [`${actor.userId}@example.test`],

@@ -1,45 +1,44 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, assert, expect, it, vi } from "vite-plus/test";
 
+import type { ApplicationRequestContext } from "../request-context";
 import { webRequestMiddleware } from "./middleware";
 
-const { clerkMiddleware } = vi.hoisted(() => ({
-  clerkMiddleware: vi.fn((options: () => { authorizedParties: string[] }) => ({ options })),
-}));
+const { authenticate, clerkMiddleware } = vi.hoisted(() => {
+  const authenticate = vi.fn();
+  const clerkMiddleware = vi.fn(() => ({ options: { server: authenticate } }));
+  return { authenticate, clerkMiddleware };
+});
 vi.mock("@clerk/tanstack-react-start/server", () => ({ clerkMiddleware }));
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.clearAllMocks();
+afterEach(() => vi.clearAllMocks());
+
+const server = (clerkOrigin?: string) => {
+  const middleware = webRequestMiddleware.options.server;
+  assert(middleware);
+  const next = vi.fn();
+  const request = {
+    request: new Request("https://merit.example"),
+    pathname: "/",
+    handlerType: "router",
+    context: { ...({} as ApplicationRequestContext), clerkOrigin },
+    next,
+  } as Parameters<typeof middleware>[0];
+  return { result: middleware(request), next, request };
+};
+
+it("serves requests without browser authentication when the runtime omits it", async () => {
+  const { result, next } = server();
+  await result;
+  expect(next).toHaveBeenCalledOnce();
+  expect(clerkMiddleware).not.toHaveBeenCalled();
 });
 
-describe("web authentication configuration", () => {
-  it("does not start Clerk in explicit local workspace mode even with keys present", () => {
-    vi.stubEnv("MERIT_LOCAL_WORKSPACE", "true");
-    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_example");
-
-    expect(webRequestMiddleware(() => "http://localhost:3000")).toEqual([]);
-    expect(clerkMiddleware).not.toHaveBeenCalled();
+it("uses the supplied origin and passes the request through Clerk", async () => {
+  const { result, request, next } = server("https://merit.example");
+  await result;
+  expect(clerkMiddleware).toHaveBeenCalledExactlyOnceWith({
+    authorizedParties: ["https://merit.example"],
   });
-
-  it("keeps the public demo independent of server configuration when sign-in is disabled", () => {
-    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "");
-    const appOrigin = vi.fn(() => "https://merit.example");
-
-    expect(webRequestMiddleware(appOrigin)).toEqual([]);
-    expect(appOrigin).not.toHaveBeenCalled();
-    expect(clerkMiddleware).not.toHaveBeenCalled();
-  });
-
-  it("uses the host-provided origin when authenticating a request", () => {
-    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_example");
-    const appOrigin = vi.fn(() => "https://merit.example");
-
-    expect(webRequestMiddleware(appOrigin)).toHaveLength(1);
-    expect(appOrigin).not.toHaveBeenCalled();
-
-    const options = clerkMiddleware.mock.calls[0]![0];
-
-    expect(options()).toEqual({ authorizedParties: ["https://merit.example"] });
-    expect(appOrigin).toHaveBeenCalledOnce();
-  });
+  expect(authenticate).toHaveBeenCalledExactlyOnceWith(request);
+  expect(next).not.toHaveBeenCalled();
 });

@@ -333,8 +333,13 @@ policy above defines the browsers Merit supports. The
 ### Runtime and request flow
 
 The public website, product, operator administration, and MCP share one origin
-and one Node.js process. [Application assembly](../../app/src/server.ts)
-creates services per request and supplies identity and external-service adapters.
+and one Node.js process. The [server entry](../../app/src/server.ts) reads build
+and process settings when it creates the [web runtime](../../app/src/server/web-runtime.server.ts).
+The runtime owns its PostgreSQL pool and opens the Temporal connection on its
+first handoff. It creates services and an identity adapter for each web request
+and supplies one origin policy to host checks, Start middleware, and HTTP handlers.
+The standalone listener verifies the database and renders the public page before
+serving traffic. It drains requests before closing the runtime.
 Browser and MCP transports call the same business operations. A separate
 [worker process](../../app/src/worker/main.ts) runs [Temporal](../decisions/0016-temporal-background-work.md)
 workflows for committed email deliveries, assistant turns, and AI reviews.

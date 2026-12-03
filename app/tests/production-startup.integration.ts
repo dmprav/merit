@@ -38,7 +38,8 @@ it("starts the Node listener with the release request body ceiling", async () =>
   vi.doMock("srvx/node", () => ({ serve }));
   vi.doMock("@merit/telemetry/server", () => ({ shutdownServerTelemetry: shutdownTelemetry }));
   vi.doMock("../dist/server/server.js", () => ({
-    default: {
+    createApplication: () => ({
+      origin: "https://merit.example",
       verifyDatabase,
       close: closeApplication,
       fetch: (request: Request) => {
@@ -47,13 +48,14 @@ it("starts the Node listener with the release request body ceiling", async () =>
         }
         return new Response("", { headers: { "Content-Type": "text/html" } });
       },
-    },
+    }),
   }));
   const signals = vi.spyOn(process, "once");
   vi.stubEnv("DATABASE_URL", database);
   vi.stubEnv("APP_ORIGIN", "https://merit.example");
   try {
-    await import("../scripts/serve");
+    const { startWeb } = await import("../scripts/serve");
+    await startWeb({});
     expect(verifyDatabase).toHaveBeenCalledOnce();
     expect(serve).toHaveBeenCalledWith(
       expect.objectContaining({ maxRequestBodySize: 26 * 1024 * 1024 }),
@@ -82,6 +84,20 @@ it("starts the Node listener with the release request body ceiling", async () =>
   }
 });
 
+it("imports the production server entry without runtime configuration", () => {
+  const run = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", "await import('./dist/server/server.js')"],
+    {
+      cwd: new URL("..", import.meta.url),
+      env: { ...process.env, MERIT_LOCAL_PREVIEW: "", APP_ORIGIN: "", DATABASE_URL: "" },
+      encoding: "utf8",
+    },
+  );
+
+  expect(run.status, run.stderr).toBe(0);
+});
+
 it.each([
   { DATABASE_URL: undefined, APP_ORIGIN: "https://merit.example", missing: "DATABASE_URL" },
   { DATABASE_URL: database, APP_ORIGIN: undefined, missing: "APP_ORIGIN" },
@@ -94,7 +110,11 @@ it.each([
   ({ missing, ...settings }) => {
     const run = spawnSync(
       process.execPath,
-      ["--input-type=module", "-e", "await import('./dist/server/server.js')"],
+      [
+        "--input-type=module",
+        "-e",
+        "const { createApplication } = await import('./dist/server/server.js'); createApplication(process.env);",
+      ],
       {
         cwd: new URL("..", import.meta.url),
         env: { ...process.env, MERIT_LOCAL_PREVIEW: "", ...settings },

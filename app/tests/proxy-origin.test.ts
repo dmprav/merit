@@ -1,8 +1,7 @@
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 
+import { readWebOrigin } from "../src/server/runtime-config.server";
 import { startInstance } from "../src/start";
-
-afterEach(() => vi.unstubAllEnvs());
 
 it.each([
   [
@@ -29,10 +28,14 @@ it.each([
 ] as const)(
   "checks fallback browser metadata against the configured public origin (%j)",
   async (headers, origin, url, status) => {
-    vi.stubEnv("APP_ORIGIN", origin);
+    const appOrigin = readWebOrigin(
+      { APP_ORIGIN: origin },
+      { development: true, localWorkspace: false },
+    ).forRequest(new URL(url));
     const { requestMiddleware } = await startInstance.getOptions();
     const response = await requestMiddleware![0]!.options.server!({
       handlerType: "serverFn",
+      context: { appOrigin },
       request: new Request(url, {
         headers: new Headers(headers as HeadersInit),
       }),

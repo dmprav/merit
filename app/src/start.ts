@@ -1,15 +1,12 @@
 import {
   createCsrfMiddleware,
   createMiddleware,
-  createServerOnlyFn,
   createStart,
+  type Register,
 } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 
 import { webRequestMiddleware } from "./server/middleware";
-import { readAppOrigin } from "./server/runtime-config.server";
-
-const appOrigin = createServerOnlyFn((request?: Request) => readAppOrigin(request));
 
 const privateServerFunction = createMiddleware({ type: "function" }).server(({ next }) => {
   setResponseHeader("Cache-Control", "private, no-store");
@@ -19,10 +16,10 @@ const privateServerFunction = createMiddleware({ type: "function" }).server(({ n
 export const startInstance = createStart(() => ({
   functionMiddleware: [privateServerFunction],
   requestMiddleware: [
-    createCsrfMiddleware({
+    createCsrfMiddleware<Register, undefined>({
       filter: (context) => context.handlerType === "serverFn",
-      origin: (candidate, { request }) => candidate === appOrigin(request),
+      origin: (candidate, { context }) => candidate === context.appOrigin,
     }),
-    ...webRequestMiddleware(appOrigin),
+    webRequestMiddleware,
   ],
 }));

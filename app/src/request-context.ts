@@ -29,6 +29,12 @@ export interface ApplicationRequestContext {
 
 declare module "@tanstack/react-start" {
   interface Register {
-    server: { requestContext: ApplicationRequestContext & { nonce?: string } };
+    server: {
+      requestContext: ApplicationRequestContext & {
+        nonce?: string;
+        appOrigin?: string;
+        clerkOrigin?: string;
+      };
+    };
   }
 }
