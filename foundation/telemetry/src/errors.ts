@@ -3,11 +3,12 @@ import { describeHttpRoute } from "./route-label.ts";
 export type ErrorSurface = "server" | "web" | "mcp" | "auth" | "email" | "demo" | "admin";
 
 type DiagnosticTags = {
-  provider?: "Mailpit" | "Resend" | "OpenAI";
+  provider?: "Mailpit" | "Resend" | "OpenAI" | "Anthropic";
   status?: number;
   providerOutcome?: string;
   route?: string;
   method?: string;
+  diagnosticId?: string;
 };
 
 export type ErrorReportContext = {
@@ -61,7 +62,12 @@ const httpMethods = new Set([
 
 const pickTags = (tags: NonNullable<ErrorReportContext["tags"]>): DiagnosticTags => {
   const allowed: DiagnosticTags = {};
-  if (tags.provider === "Mailpit" || tags.provider === "Resend" || tags.provider === "OpenAI") {
+  if (
+    tags.provider === "Mailpit" ||
+    tags.provider === "Resend" ||
+    tags.provider === "OpenAI" ||
+    tags.provider === "Anthropic"
+  ) {
     allowed.provider = tags.provider;
   }
   if (typeof tags.providerOutcome === "string" && providerFailures.has(tags.providerOutcome)) {
@@ -75,6 +81,15 @@ const pickTags = (tags: NonNullable<ErrorReportContext["tags"]>): DiagnosticTags
   }
   if (typeof tags.method === "string" && httpMethods.has(tags.method)) {
     allowed.method = tags.method;
+  }
+  // Tool failures expose this generated UUID to the caller so support can find its report.
+  if (
+    typeof tags.diagnosticId === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
+      tags.diagnosticId,
+    )
+  ) {
+    allowed.diagnosticId = tags.diagnosticId;
   }
   return allowed;
 };

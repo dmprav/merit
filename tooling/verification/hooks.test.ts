@@ -70,6 +70,20 @@ it("blocks edits to committed SQL migrations while allowing new and feature-bran
     );
     expect(blockedByEventCwd.status).toBe(2);
 
+    git(repo, ["worktree", "add", "-q", join(repo, ".tmp/worktrees/x"), "-b", "feat/x"]);
+    const blockedInNestedWorktree = runHook(
+      "guard-migrations.mjs",
+      {
+        cwd: repo,
+        tool_name: "Edit",
+        tool_input: {
+          file_path: join(repo, ".tmp/worktrees/x/foundation/db/database/migrations/0001_init.sql"),
+        },
+      },
+      { cwd: repo },
+    );
+    expect(blockedInNestedWorktree.status, blockedInNestedWorktree.stderr).toBe(2);
+
     const allowedNew = runHook(
       "guard-migrations.mjs",
       {
@@ -82,7 +96,7 @@ it("blocks edits to committed SQL migrations while allowing new and feature-bran
 
     git(repo, ["checkout", "-b", "feat/new-migration"]);
     writeFileSync(join(repo, "foundation/db/database/migrations/0002_new.sql"), "-- branch\n");
-    git(repo, ["add", "."]);
+    git(repo, ["add", "foundation"]);
     git(repo, ["commit", "-m", "feat: new migration"]);
 
     const allowedBranchEdit = runHook(

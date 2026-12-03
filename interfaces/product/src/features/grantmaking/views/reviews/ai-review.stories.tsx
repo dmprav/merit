@@ -95,7 +95,7 @@ const startRun = async ({ canvas, userEvent }: Context) => {
   const section = within(canvas.getByRole("region", { name: "AI review" }));
   await expect(
     section.getByText(
-      "Sends this application's current material and the round's criteria to OpenAI (gpt-5.1). Takes up to about two minutes.",
+      "Sends this application's entered fields and the round's criteria to OpenAI (gpt-5.1). Attached PDFs and their filenames stay in Merit. Takes up to about two minutes.",
     ),
   ).toBeVisible();
   await userEvent.click(section.getByRole("button", { name: "Run AI review" }));

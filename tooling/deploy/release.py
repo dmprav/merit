@@ -29,7 +29,13 @@ ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 SHARED_ENV = frozenset({
     "APP_ORIGIN",
     "INVITATION_TOKEN_KEY",
+    "MERIT_AI_CHAT_MODEL",
+    "MERIT_AI_CHAT_PROVIDER",
     "MERIT_AI_MODEL",
+    "MERIT_AI_REVIEW_MODEL",
+    "MERIT_AI_REVIEW_PROVIDER",
+    "MERIT_ANTHROPIC_API_KEY",
+    "MERIT_ANTHROPIC_WORKSPACE_ID",
     "MERIT_POSTHOG_TRACING",
     "MERIT_RECONCILE_SCHEDULE_ID",
     "MERIT_TASK_QUEUE",
@@ -422,7 +428,8 @@ def deploy(image, web_env_file, worker_env_file):
         for role in ("worker", "web"):
             container = f"{name}-{slot}-{role}"
             if inspect(container):
-                docker("stop", "--time", "-1", container)
+                # Leave ten seconds beyond the worker force deadline for its DB and telemetry drain.
+                docker("stop", "--time", "200", container)
                 docker("rm", container)
 
     def write_config(path, slot):

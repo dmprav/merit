@@ -38,13 +38,11 @@ explains navigation and pin controls.
 
 ## Search the workspace
 
-**Search**, at the top of workspace navigation or with Ctrl+K (⌘K on Apple platforms),
-finds a funding round or application by name or applicant, opens workspace pages,
-and starts the existing funding-round creation form. Current program
-managers can use it, as they can open Applications, including in a demo workspace; it is not
-offered to reviewers or to members who only manage settings. MCP clients use
-`search_workspace`, which returns records with the same matching, limits, and access.
-Its response retains separate record groups; browser pages and actions are local choices.
+Program managers can search funding rounds and applications by name or applicant,
+including in demo workspaces. In the browser they can also find pages they can
+access and start or resume creating a round. Reviewers and members with only
+settings access cannot search grant work. MCP clients can search records under
+the same access, matching, and result limits.
 
 A round matches on its title. An application matches on its title and its applicant, as
 recorded in its **current recorded version**: unrecorded working revisions and superseded
@@ -62,26 +60,15 @@ Within applications, active records precede withdrawn records, then titles and
 identifiers settle ties. Applications open as they do from a pin, with a back link to
 their round.
 
-An empty browser palette offers Funding rounds, Applications, Activity, Contacts,
-My work outside demos, and Workspace settings when directory access permits it.
-Typing matches these page names and the explicit **Go to** labels alongside records.
-**Create funding round** opens the existing creation form and resumes its unfinished
-draft, without saving a record. These choices follow current workspace access; they
-add no contacts search, filters, or recent-search history. Local choices remain usable
-when remote record search is pending or unavailable.
-
-The typed text travels only in a request body, never a URL, history entry, or log. Each
-application stores its current title and applicant beside the recorded version in the same
-transaction that records it; renaming a round needs no extra writes. The
-[web integration guide](../../capabilities/grantmaking/web/README.md#search-the-workspace)
-explains the box's keyboard, loading, and failure behavior, and its
-[stories](../../capabilities/grantmaking/web/src/views/search/workspace-search.stories.tsx)
-show each state.
+Page and action suggestions remain usable while remote record search is pending
+or unavailable. Starting or resuming a round draft creates no round until the manager saves it. Search text stays out of URLs, history, and logs.
+The [search integration guide](../../capabilities/grantmaking/web/README.md#search-the-workspace)
+and [stories](../../capabilities/grantmaking/web/src/views/search/workspace-search.stories.tsx)
+cover page choices, keyboard use, ranking and recovery.
 
 ## Catch up on shared changes
 
-Activity, after Applications in the workspace navigation, lists who changed shared
-grant work, newest first, so a program manager can catch up without visiting every
+Activity lists who changed shared grant work, newest first, so a program manager can catch up without visiting every
 record. Only current program managers can read it, through web and through MCP with
 the `workspace:read` scope. Other members are sent to Members & access.
 
@@ -104,16 +91,15 @@ Members & access shows team changes. Merit writes each Activity entry in the
 same transaction as its grant-work change, so a rejected or
 conflicting write leaves none and a failure to record it leaves the change unsaved.
 
-Activity loads 50 entries at a time and loads the next page as the reader approaches
-the end, with a manual loading control also available (MCP: follow `nextPage`).
-A failed read keeps loaded entries visible and offers a retry. The **Round** filter matches the round and its
-applications, including their review requests, reviewer responses, assessments,
-recommendations, and committee decisions; **Person** matches the
-recorded person. The filters belong to the page and reset when it is left. Unlike
-Applications' round filter they never appear in the address, so a person's
-identifier stays out of URLs, browser history, and logs. Changing a filter starts
-again from the newest entry. Entries keep the round recorded when they were written,
-so a deleted application's entries still match its round.
+Managers can read older entries. A failed read preserves loaded entries and can
+be retried. Filtering by round includes changes to the round, its applications,
+their reviews, recommendations and decisions, including entries for deleted
+applications. Filtering by person uses the recorded actor. Changing a filter
+starts again from the newest entry. Leaving Activity clears its filters. A
+person’s identifier stays out of URLs, browser history and logs. The
+[Activity presentation guide](../../capabilities/grantmaking/web/README.md#show-workspace-activity)
+and [stories](../../capabilities/grantmaking/web/src/views/activity/workspace-activity.stories.tsx)
+cover paging, filters, and recovery.
 
 ## Access and shared guarantees
 

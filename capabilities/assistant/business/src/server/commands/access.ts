@@ -74,6 +74,7 @@ export type TurnDependencies = {
     | "getConsent"
     | "create"
     | "list"
+    | "resume"
     | "evidence"
     | "read"
     | "save"
@@ -110,9 +111,12 @@ export class AssistantTurnConflict extends Error {
   }
 }
 
+export const turnPending = (status: Stored["status"]) =>
+  status === "running" || status === "awaiting_approval";
+
 export const view = ({ state, ...row }: Stored) => ({
   ...row,
-  ...publicState(state),
+  ...publicState(state, !turnPending(row.status)),
 });
 
 export const change = (state: ConversationState, status: Stored["status"]) => ({ state, status });

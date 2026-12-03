@@ -27,16 +27,21 @@ import { retireGuestBearer } from "./server/guest-retirement.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./server/http-headers.server";
 import { createWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
-import { openAiProvider } from "./server/openai-request.server";
 import { acceptPublicHost } from "./server/request-host.server";
-import { readAppOrigin, readCspReportUri, readDatabaseUrl } from "./server/runtime-config.server";
+import {
+  readAiProviderConfig,
+  readAppOrigin,
+  readCspReportUri,
+  readDatabaseUrl,
+} from "./server/runtime-config.server";
 import { createApplicationServices, createPdfRepository } from "./server/services.server";
 import { readTracingConfig } from "./server/tracing-config.server";
 import { readWorkSettings } from "./worker/task-queue";
 
 const fileStorage = createFileStorage(createFileObjects(env));
 const origin = readAppOrigin();
-const database = createDatabasePool(readDatabaseUrl());
+const pool = createDatabasePool(readDatabaseUrl());
+const database = pool.run;
 const analytics = createServerAnalytics(readAnalyticsConfig());
 
 const clerkConfig = {
@@ -77,10 +82,11 @@ const {
     )),
 });
 
-const modelProvider = { apiKey: env.OPENAI_API_KEY ?? "", model: env.MERIT_AI_MODEL ?? "" };
+const modelProvider = readAiProviderConfig(env);
+const reviewConfig = readAiProviderConfig(env, "ai_review");
 const aiReviewProvider =
-  modelProvider.apiKey && modelProvider.model
-    ? { provider: openAiProvider, model: modelProvider.model }
+  reviewConfig.apiKey && reviewConfig.model
+    ? { provider: reviewConfig.provider, model: reviewConfig.model }
     : undefined;
 
 // Requests wake a conversation's workflow; the worker process runs its turns.
@@ -104,7 +110,7 @@ const assistant = createAssistantHost(
 const peerAddress = (request: Request) =>
   "ip" in request && typeof request.ip === "string" && request.ip ? request.ip : undefined;
 
-export default createServerEntry({
+const server = createServerEntry({
   async fetch(request, options) {
     const accepted = acceptPublicHost(request);
     if (accepted instanceof Response) {
@@ -143,17 +149,32 @@ export default createServerEntry({
           await requestDatabase.close();
         }
       } catch (error) {
+        if (error instanceof Response) {
+          return error;
+        }
         reportError(error, {
           surface: "server",
           operation: "server.fetch",
           tags: { route: url.pathname, method: accepted.method },
         });
-        throw error;
+        return new Response("Internal Server Error", {
+          status: 500,
+          headers: { "Cache-Control": "no-store" },
+        });
       }
     });
     return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
   },
 });
+
+/** The standalone listener uses the same pool as requests and closes the resources after drain. */
+export default {
+  ...server,
+  verifyDatabase: () => database(async () => undefined),
+  close: async () => {
+    await Promise.all([pool.close(), workflowClient?.connection.close()]);
+  },
+};
 
 const handleWebRequest = async (
   request: Request,

@@ -1,4 +1,4 @@
-import { createElement, type ReactNode } from "react";
+import { createElement, type ReactNode, type Ref } from "react";
 
 import styles from "./panel.module.css";
 
@@ -22,6 +22,9 @@ export const Panel = ({
   padding?: 4 | 5 | 6;
   children: ReactNode;
   id?: string;
+  ref?: Ref<HTMLElement>;
+  tabIndex?: -1;
+  "aria-describedby"?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
 }) => createElement(as, { ...props, className: styles.panel, "data-padding": padding }, children);

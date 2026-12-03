@@ -13,15 +13,15 @@ import {
   type AiReviewOperationResult,
 } from "../../api/commands/ai-reviews";
 import type { AiReviewer } from "../../domain/ai-review";
-import { reviewAdmissionRefusal } from "../persistence/ai-review-leases";
+import { readRunResult, findRun } from "../persistence/ai-review-runs";
+import { readSavedRun } from "../persistence/ai-reviews";
+import { reviewAdmissionRefusal } from "../persistence/commands/ai-review-leases";
 import {
   readPinnedRunBasis,
-  readRunResult,
-  findRun,
   insertRun,
   transitionRun,
-} from "../persistence/ai-review-runs";
-import { readAiReviewVersions, readSavedRun } from "../persistence/ai-reviews";
+} from "../persistence/commands/ai-review-runs";
+import { readAiReviewVersions } from "../persistence/commands/ai-reviews";
 import { differsFromExpected, runAvailability } from "./ai-reviews";
 
 type WorkSignal = (work: AiReviewRunWork) => Promise<unknown>;

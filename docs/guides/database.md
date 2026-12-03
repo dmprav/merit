@@ -76,15 +76,38 @@ fields that revocation and worker discovery can query. The conversation store
 reads these parts as one revision and commits them together with any approved
 grant change.
 
-Automated schema checks in
-[database schema tests](../../app/tests/database-schema.integration.ts) inspect a
-migrated database through `pg_catalog` to enforce primary keys, covering foreign-key
-indexes, SQL `CHECK` constraints on enum-like, currency, money minor-unit, and
-counter columns, row-level security policies on tenant-scoped tables, `search_path`
-and `PUBLIC` execute hardening on `SECURITY DEFINER` functions, and the
-`audit_events` immutability trigger. Run both:
+## Diagnose a failed schema check
+
+`db:check` validates Drizzle migration metadata. The
+[database schema tests](../../app/tests/database-schema.integration.ts) inspect
+the catalog of a newly migrated test database, including constraints, indexes,
+tenant policies, function permissions and audit immutability. With the
+[local PostgreSQL service](development.md#start-and-seed-postgresql) available,
+run both checks:
 
 ```sh
 vp run @merit/db#db:check
 vp run @merit/app#test:integration
 ```
+
+Both should pass. If the metadata check fails, compare the affected migration
+and snapshot with the owning Drizzle definition, then follow the
+[schema change procedure](development.md#schema-changes) to bring them back
+into agreement. Preserve the handwritten parts of the migration when regenerating it.
+
+For a catalog failure, use the test name and the table, constraint, column or
+function in its output to find the missing database rule. For example, an
+unindexed foreign key needs a non-partial index whose leading columns match
+the reported foreign key in order. A status column without a SQL check needs
+an allowed-values constraint in its owning schema. For a missing tenant policy
+or trigger, inspect the handwritten migration SQL as well. After correcting
+the schema and migration, rerun the failing suite:
+
+```sh
+vp run @merit/app#test:integration tests/database-schema.integration.ts
+```
+
+If the checks pass on a fresh test database but a disposable local workspace
+still behaves as though it has an older baseline, follow
+[local database recovery](development.md#local-database-recovery) for that
+checkout. Deployed databases receive forward migrations.

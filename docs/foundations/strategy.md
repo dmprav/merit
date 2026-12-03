@@ -19,10 +19,31 @@ committee discussion. This gives development concrete people, information, and
 consequences to reason about. It is a starting context for exploration; the
 audience and broader coverage remain open.
 
+The demo opens a workspace with fictional data and uses the product’s layouts and
+interactions. Its committee-preparation example puts changed evidence, differing
+reviewer judgments, and budget trade-offs into the same decision. The
+[grantmaking workflows](../workflows/review-and-decide.md) describe what visitors
+can try, including where the current workflow ends.
+
+### Evaluate the current demo
+
+Use this example to check whether visitors can:
+
+- Find useful work without an explanation from the project owner.
+- Move between overview, detail, and editing without losing context.
+- Understand the results of their actions and resume saved work.
+
+Practical adoption needs evidence from grants teams using their own processes.
+Investigate whether Merit reduces effort while keeping source material traceable,
+uncertainty and disagreements visible, and decisions accountable. A successful
+fictional example establishes what the product can demonstrate; real use is needed
+to assess whether the approach fits a team's work.
+
 ## Enduring commitments
 
-Keep source material distinguishable from interpretations and judgments, preserve
-attribution and relevant versions, and make missing information and disagreements
+**Keep source material, judgment, and commitment distinguishable as work changes.**
+
+Preserve attribution and relevant versions, and make missing information and disagreements
 visible. People should understand what an action commits, who has authority to
 carry it out, and how to recover when work changes or an operation fails. The
 [domain concepts](../domain/concepts.md) define these distinctions.
@@ -34,9 +55,10 @@ guide choices as the audience, capabilities, and technology evolve.
 
 ## Choose work and resolve trade-offs
 
-Choose work that improves a meaningful grant task, makes the product's behavior
-understandable through use, or answers a consequential product or technical
-question. Explain the intended benefit and the assumption being tested before
+**Choose work that improves a meaningful grant task, makes the product understandable
+through use, or answers a consequential question.**
+
+Explain the intended benefit and the assumption being tested before
 choosing the scope. Complete the affected behavior, experience, and documentation
 so the result can be evaluated as part of the application.
 
@@ -54,20 +76,17 @@ demonstrated needs and explicit hypotheses guide flexibility and scope.
 
 ## Build a connected application
 
-The focus is an application people can find their way around, use, and return to.
+**Let people move between tasks and return to work with their context intact.**
+
 Develop the shared product structure and everyday interactions so individual
 features feel like parts of one working environment. The
 [experience principles](experience.md) guide those choices.
 
-The demo is a way to experience the product. It opens a workspace with fictional
-data and uses the product's layouts and interactions. The
-[demo workflow](../workflows/public-demo-and-access.md) explains how visitors
-enter, explore, and keep their progress.
-
 ## Be useful wherever teams are in their process
 
-Teams should be able to use Merit for a meaningful part of their grant work with
-minimal setup and disruption. Design around the information they already have
+**Make each supported task useful within a team’s existing grant process.**
+
+Design around the information they already have
 and the places their work goes next, so each supported task delivers value within
 their existing process.
 
@@ -75,30 +94,6 @@ The adoption hypothesis is that teams could start with one useful part of their
 work and choose more of Merit as the capabilities prove valuable together. Test
 the entry and handoff as well as the work inside Merit: understand what information
 people already have, what must be prepared, and where the result goes next.
-
-## Use grant work to develop the experience
-
-The committee-preparation example develops the working context through changed
-evidence, differing reviewer judgments, and budget trade-offs.
-
-Use this example to improve the shared product experience. The
-[grantmaking workflows](../workflows/review-and-decide.md) describe current behavior,
-with [future committee work](../workflows/committee-decisions.md) recorded separately.
-Broader product scope remains open.
-
-## Judge product quality
-
-Evaluate the current demo through believable grant work. Visitors should be able to:
-
-- Find useful work without an explanation from the project owner.
-- Move between overview, detail, and editing without losing context.
-- Understand the results of their actions and resume saved work.
-
-Practical adoption needs evidence from grants teams using their own processes.
-Investigate whether Merit reduces effort while keeping source material traceable,
-uncertainty and disagreements visible, and decisions accountable. A successful
-fictional example establishes what the product can demonstrate; real use is needed
-to assess whether the approach fits a team's work.
 
 ## Open questions
 

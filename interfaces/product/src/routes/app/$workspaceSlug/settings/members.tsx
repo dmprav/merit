@@ -4,9 +4,10 @@ import { useTranslation } from "react-i18next";
 
 import { AppPage } from "../../../../app/app-shell";
 import { webTranslator } from "../../../../app/messages";
-import { WorkspaceStatusPage } from "../../../../app/workspace-page";
+import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import { teamOptions } from "../../../../features/team/data/queries";
 import { TeamView } from "../../../../features/team/team-view";
+import { MeritAiSettings } from "../../../../features/workspace/merit-ai-settings";
 
 const TeamPage = () => {
   const { t } = useTranslation(["team", "web"]);
@@ -29,6 +30,10 @@ const TeamPage = () => {
 
   return (
     <AppPage width="full" breadcrumb={[t("web:navigation.settings"), t("title")]}>
+      {(result.value.subject.administration === "owner" ||
+        result.value.subject.administration === "administrator") && (
+        <MeritAiSettings slug={params.workspaceSlug} />
+      )}
       <TeamView key={result.value.organization.id} initial={result.value} />
     </AppPage>
   );

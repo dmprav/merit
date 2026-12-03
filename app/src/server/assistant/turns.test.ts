@@ -4,7 +4,7 @@ import { z } from "zod";
 import { address, fixture, ok } from "@merit/assistant/testing";
 
 import { observeProviderAttempt } from "../ai-provider-attempt.server";
-import { createOpenAiAssistantModel } from "./openai.server";
+import { createAssistantModel } from "./model.server";
 
 const observedFixture = async () => {
   const persistAttempt = vi.fn(async () => {});
@@ -134,7 +134,7 @@ it("pages a large saved private draft through provider calls and cites the origi
     });
   try {
     ctx.model.mockImplementation(
-      createOpenAiAssistantModel({ apiKey: "test-only", model: "merit-test" }),
+      createAssistantModel({ provider: "OpenAI", apiKey: "test-only", model: "merit-test" }),
     );
     await ctx.run();
     expect(await ctx.open()).toMatchObject({

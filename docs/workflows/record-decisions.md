@@ -46,13 +46,13 @@ the recommendation stays editable afterwards.
 
 ## When a decision can be saved
 
-The operation checks, under the round and application locks:
+The round must be in progress. Each request must also meet these conditions.
 
-- the actor is a current program manager (MCP also needs the `grants:write` scope);
-- the application is not withdrawn (`application_withdrawn`);
-- Fund and Fund with conditions need [ready application material](record-applications.md#save-preparation-and-mark-it-ready)
-  (`application_not_ready`); Defer and Decline do not;
-- the decision revision the person saw is still current, otherwise the save is a conflict.
+- The actor is a current program manager. MCP clients also need the `grants:write` scope.
+- The application is still participating.
+- Fund and Fund with conditions require [ready application material](record-applications.md#save-preparation-and-mark-it-ready).
+  A manager can defer or decline during preparation.
+- The decision revision the manager reviewed is current. An intervening amendment requires review.
 
 ## Committed funding and the round budget
 
@@ -73,34 +73,26 @@ for a budget change still applies. See [Prepare a round](prepare-round.md#set-th
 
 ## Effects on other work
 
-- An application whose current decision is Fund or Fund with conditions cannot be withdrawn
-  (`application_has_commitment`). Record a new version first, such as Decline with an
-  explanation.
-- An application with a current Defer or Decline can be withdrawn. Its decision then stays
-  readable but cannot change, as a recommendation does, and reinstating the application makes
-  it editable again.
-- An application with any decision cannot be deleted
-  ([Record applications](record-applications.md#delete-unused-preparation)).
+A current funding decision prevents withdrawal. A deferral or decline stays
+readable if the applicant withdraws. Any recorded decision prevents deletion.
+[Application withdrawal and reinstatement](record-applications.md#withdraw-or-reinstate-an-application)
+and [deletion of unused preparation](record-applications.md#delete-unused-preparation)
+explain how the manager can proceed.
 
 ## In the browser
 
-The application panel shows **Committee decision** above **Recommendation**: the outcome,
-amount, conditions, reason, who decided and when, who recorded it and when, and the version
-history, newest first. **Record decision** and **Change decision** open an in-panel editor
-that starts from the current decision or, for the first one, from the manager recommendation's
-position and amount (Fund with a condition becomes Fund with conditions). The editor shows
-the recommendation for comparison and previews the committed and available funding, or the
-excess, before saving. It asks for a change explanation only when a saved decision is being changed. A
-withdrawn application shows its decision. A manager with an unfinished local decision can
-recover the draft to copy or discard it.
+When recording a first decision, a manager can start from the recommendation’s
+position and amount, including any conditional funding position. An amendment
+starts from the current decision. Before saving, the manager can compare the
+recommendation, inspect decision history and see how much would be committed,
+available, or over budget.
 
-A draft is kept in this browser like a recommendation draft. If the decision changed while it
-was open, a notification explains the change. **Record amended decision** submits the
-retained writing against the displayed revision with the usual amendment validation. If that
-revision changes again, the editor keeps the draft and asks again. **Retry loading latest**
-retries a failed read before another amendment can be recorded. The round's application list adds a **Decision** column beside the recommendation,
-and its budget summary adds Committed and Available beside Proposed, with the same note on
-withdrawn applications.
+An unfinished decision stays in the browser. If another manager changes the
+decision, the draft is retained. The manager must read the latest version and
+explicitly amend it. Another intervening change requires another review. A failed
+read can be retried. After withdrawal, the manager can still copy or discard
+unfinished writing. The [decision editor guide](../../capabilities/decisions/web/src/views/decisions/README.md)
+links to examples of these states.
 
 ## End a funding round
 
@@ -122,21 +114,19 @@ the completed rounds.
 
 ## In MCP
 
-`record_committee_decision` takes the application, outcome, amount, conditions, reason,
-`decidedBy`, `decisionDate`, `changeExplanation` when amending, and
-`expectedDecisionRevision` from the application's `decisionRevision` (0 for the first).
-`get_application` returns the current decision with its revision and recorder. Round reads return committed and available totals wherever
-they return proposed totals. Sections `decision` and `decision_change` and history `decision`
-read the versions.
+An MCP client can read the application’s current decision, revision, recorder,
+and history. Recording or amending a decision checks the version the client
+read. Round reads include committed and available funding alongside proposed
+totals. The [decision tool contract](../../capabilities/decisions/ai/src/tools.ts)
+defines its inputs and results.
 
 ## Audit and analytics
 
-Each new version writes a `decision.recorded` (first) or `decision.amended` audit event, with
-the decision revision and the round and application, in the same transaction; a failure to
-record it leaves the decision unsaved. [Activity](review-and-decide.md#catch-up-on-shared-changes)
-shows **Decision recorded** and **Decision amended** with the explanation beside the entry.
-Each saved version also emits the `committee_decision_recorded` outcome, by web, assistant or MCP surface
-and workspace kind.
+Each saved version and its audit entry commit together. If the entry cannot be
+recorded, the decision remains unchanged. Managers can see who recorded or
+amended the decision and the amendment explanation in
+[Activity](review-and-decide.md#catch-up-on-shared-changes).
+The [analytics catalog](../../foundation/analytics/README.md) defines the measured outcome.
 
 Committee packs, voting, approval routing, committee readers, award terms, and payments are
 not implemented. [Future committee design](committee-decisions.md) covers the rest.

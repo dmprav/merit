@@ -9,18 +9,32 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, posix, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 
 import { z } from "zod";
 
 import { errorMessage, normalizeRepoPath, parseCliArgs, parseWholeNumber } from "../cli.ts";
 import { runGit as runSharedGit } from "../git.ts";
 import { REPO_ROOT } from "../paths.ts";
+import { VISUAL_TARGETS } from "../visual-targets.ts";
+import { diffPngFiles } from "./pr-screenshots-diff.ts";
 import { readChangedFiles, resolvePrRange } from "./verification-record.ts";
 
-export const SCREENSHOT_BRANCH = "ci/pr-screenshots";
-export const MAX_SCREENSHOT_STORIES = 8;
+const sanitizeStoryStem = (storyId: string): string =>
+  storyId
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/gu, "-")
+    .replace(/^-+|-+$/gu, "") || "story";
 
+export const SCREENSHOT_BRANCH = "ci/pr-screenshots";
+export const MAX_CANDIDATE_STORIES = 40;
+export const MAX_DISPLAYED_VISUAL_CHANGES = 6;
+
+/** i18n barrel files that aggregate messages across views; do not fan out through them transitively. */
+const isMessageAggregator = (path: string): boolean => /(?:^|\/)messages\.tsx$/u.test(path);
+
+const VISUAL_TARGET_IDS = VISUAL_TARGETS.map((target) => target.id);
+const BROAD_INDIRECT_THRESHOLD = 10;
 const STORYBOOK_REL_DIR = "tooling/storybook";
 const MAX_PUSH_RETRIES = 3;
 
@@ -38,29 +52,85 @@ export const storybookIndexSchema = z.object({
 
 export type StorybookIndexEntry = z.infer<typeof storybookIndexEntrySchema>;
 
-export const prScreenshotSchema = z.object({
-  storyId: z.string().min(1),
-  title: z.string(),
-  name: z.string(),
-  storyFile: z.string().min(1),
-  url: z.string().url(),
-  passed: z.boolean(),
-});
-
 /** How many story files a change affects, and how many of those it affects directly. */
 export const affectedStoryFilesSchema = z.object({
   storyFiles: z.number().int().nonnegative(),
   directStoryFiles: z.number().int().nonnegative(),
 });
 
-export const prScreenshotManifestSchema = z.object({
-  screenshots: z.array(prScreenshotSchema),
-  affected: affectedStoryFilesSchema,
+export type AffectedStoryFiles = z.infer<typeof affectedStoryFilesSchema>;
+
+const visualChangeBaseSchema = z.object({
+  storyId: z.string().min(1),
+  title: z.string(),
+  name: z.string(),
+  storyFile: z.string().min(1),
+  direct: z.boolean(),
 });
 
-export type PrScreenshot = z.infer<typeof prScreenshotSchema>;
+export const prVisualChangeSchema = z.discriminatedUnion("kind", [
+  visualChangeBaseSchema.extend({
+    kind: z.literal("changed"),
+    changedRatio: z.number().min(0).max(1),
+    dimensionChanged: z.boolean(),
+    beforeUrl: z.string().url(),
+    afterUrl: z.string().url(),
+    diffUrl: z.string().url(),
+  }),
+  visualChangeBaseSchema.extend({
+    kind: z.literal("new"),
+    afterUrl: z.string().url(),
+  }),
+]);
 
-export type AffectedStoryFiles = z.infer<typeof affectedStoryFilesSchema>;
+export type PrVisualChange = z.infer<typeof prVisualChangeSchema>;
+
+export const removedStorySchema = z.object({
+  storyId: z.string().min(1),
+  title: z.string(),
+  name: z.string(),
+  storyFile: z.string().min(1),
+});
+
+export type RemovedStory = z.infer<typeof removedStorySchema>;
+
+export const prHeadScreenshotSchema = z.object({
+  storyId: z.string().min(1),
+  title: z.string(),
+  name: z.string(),
+  storyFile: z.string().min(1),
+  url: z.string().url(),
+});
+
+export type PrHeadScreenshot = z.infer<typeof prHeadScreenshotSchema>;
+
+export const prDiffManifestSchema = z.object({
+  mode: z.literal("diff"),
+  checkedCount: z.number().int().nonnegative(),
+  unchangedCount: z.number().int().nonnegative(),
+  uncomparableCount: z.number().int().nonnegative().default(0),
+  totalChanges: z.number().int().nonnegative(),
+  affected: affectedStoryFilesSchema,
+  changes: z.array(prVisualChangeSchema),
+  removed: z.array(removedStorySchema),
+});
+
+export const prHeadOnlyManifestSchema = z.object({
+  mode: z.literal("head-only"),
+  fallbackReason: z.string().optional(),
+  checkedCount: z.number().int().nonnegative(),
+  affected: affectedStoryFilesSchema,
+  screenshots: z.array(prHeadScreenshotSchema),
+});
+
+export const prScreenshotManifestSchema = z.discriminatedUnion("mode", [
+  prDiffManifestSchema,
+  prHeadOnlyManifestSchema,
+]);
+
+export type PrDiffManifest = z.infer<typeof prDiffManifestSchema>;
+
+export type PrHeadOnlyManifest = z.infer<typeof prHeadOnlyManifestSchema>;
 
 export type PrScreenshotManifest = z.infer<typeof prScreenshotManifestSchema>;
 
@@ -76,18 +146,20 @@ export const previewStatsSchema = z.object({
 
 export type PreviewStats = z.infer<typeof previewStatsSchema>;
 
-const uiVerifySubsetSchema = z.object({
-  targets: z.array(
+export const storyCaptureReportSchema = z.object({
+  baseAvailable: z.boolean(),
+  captures: z.array(
     z.object({
-      kind: z.enum(["story", "route"]),
-      target: z.string(),
-      name: z.string(),
-      viewport: z.enum(["desktop", "mobile"]),
-      passed: z.boolean(),
-      screenshot: z.string().nullable(),
+      storyId: z.string().min(1),
+      existsInBase: z.boolean(),
+      headPath: z.string().nullable(),
+      basePath: z.string().nullable(),
+      error: z.string().optional(),
     }),
   ),
 });
+
+export type StoryCaptureReport = z.infer<typeof storyCaptureReportSchema>;
 
 /** Resolves a Storybook `index.json` `importPath` (relative to `tooling/storybook`) to a repo path. */
 export const resolveStoryImportPath = (importPath: string): string =>
@@ -130,7 +202,7 @@ export const buildImporterGraph = (stats: PreviewStats): Map<string, Set<string>
   return importers;
 };
 
-/** What `select` prints and `publish` reads: the chosen stories and the files the change affects. */
+/** What `select` prints and `publish` reads: the candidate stories and affected file counts. */
 export const prStorySelectionSchema = z.object({
   storyIds: z.array(z.string().min(1)),
   selected: z.array(
@@ -139,20 +211,32 @@ export const prStorySelectionSchema = z.object({
       title: z.string(),
       name: z.string(),
       storyFile: z.string().min(1),
+      direct: z.boolean(),
     }),
   ),
   affected: affectedStoryFilesSchema,
+  changedStoryFiles: z.array(z.string().min(1)).default([]),
 });
 
 export type PrStorySelection = z.infer<typeof prStorySelectionSchema>;
 
 export type SelectedStory = PrStorySelection["selected"][number];
 
+type IndexedStory = Omit<SelectedStory, "direct">;
+
+const isStoryFile = (path: string) => path.endsWith(".stories.tsx");
+
+const isNonStoryTestFile = (path: string) =>
+  /\.(?:test|spec|integration|eval)\.[cm]?[jt]sx?$/u.test(path);
+
+const isColocatedMessageFile = (path: string) =>
+  !isMessageAggregator(path) && /(?:^|\/)messages(?:\.[^/]+)?\.[cm]?[jt]sx?$/u.test(path);
+
 /** Groups Storybook stories by the repository path of the file that defines them. */
 const groupStoriesByFile = (
   indexEntries: Readonly<Record<string, StorybookIndexEntry>>,
-): Map<string, SelectedStory[]> => {
-  const storiesByFile = new Map<string, SelectedStory[]>();
+): Map<string, IndexedStory[]> => {
+  const storiesByFile = new Map<string, IndexedStory[]>();
   for (const entry of Object.values(indexEntries)) {
     if (entry.type !== "story" || !entry.importPath) {
       continue;
@@ -165,24 +249,74 @@ const groupStoriesByFile = (
   return storiesByFile;
 };
 
-/** Counts the import steps from each module back to the nearest changed module. */
-const importDistances = (
+/**
+ * Adds sibling rendered modules in the same folder when a co-located `messages*.ts` file changes,
+ * because capability copy files are wired through i18n barrels rather than directly imported by
+ * their sibling views.
+ */
+const expandChangedSeeds = (
   changed: readonly string[],
   importers: ReadonlyMap<string, ReadonlySet<string>>,
-): Map<string, number> => {
-  const distance = new Map(changed.map((path) => [path, 0]));
-  let frontier = [...changed];
-  for (let steps = 1; frontier.length > 0; steps += 1) {
-    const next: string[] = [];
-    for (const path of frontier) {
-      for (const importer of importers.get(path) ?? []) {
-        if (!distance.has(importer)) {
-          distance.set(importer, steps);
-          next.push(importer);
-        }
-      }
+): string[] => {
+  const seeds = new Set(changed);
+  const messageDirs = new Set(changed.filter(isColocatedMessageFile).map((p) => posix.dirname(p)));
+  if (messageDirs.size === 0) {
+    return [...seeds];
+  }
+  for (const modulePath of importers.keys()) {
+    if (
+      modulePath !== EVERY_STORY &&
+      messageDirs.has(posix.dirname(modulePath)) &&
+      !isColocatedMessageFile(modulePath) &&
+      !isMessageAggregator(modulePath) &&
+      !isNonStoryTestFile(modulePath)
+    ) {
+      seeds.add(modulePath);
     }
-    frontier = next;
+  }
+  return [...seeds];
+};
+
+const expandFrontierStep = ({
+  frontier,
+  steps,
+  distance,
+  importers,
+  directlyChanged,
+}: {
+  frontier: readonly string[];
+  steps: number;
+  distance: Map<string, number>;
+  importers: ReadonlyMap<string, ReadonlySet<string>>;
+  directlyChanged: ReadonlySet<string>;
+}): string[] => {
+  const next: string[] = [];
+  for (const path of frontier) {
+    for (const importer of importers.get(path) ?? []) {
+      const blockedHub = isMessageAggregator(importer) && !directlyChanged.has(importer);
+      if (blockedHub || distance.has(importer)) {
+        continue;
+      }
+      distance.set(importer, steps);
+      next.push(importer);
+    }
+  }
+  return next;
+};
+
+/**
+ * Counts the import steps from each module back to the nearest changed seed.
+ * Stops transitive traversal at i18n message barrels unless the barrel itself changed.
+ */
+const importDistances = (
+  seeds: readonly string[],
+  importers: ReadonlyMap<string, ReadonlySet<string>>,
+  directlyChanged: ReadonlySet<string>,
+): Map<string, number> => {
+  const distance = new Map(seeds.map((path) => [path, 0]));
+  let frontier = [...seeds];
+  for (let steps = 1; frontier.length > 0; steps += 1) {
+    frontier = expandFrontierStep({ frontier, steps, distance, importers, directlyChanged });
   }
   return distance;
 };
@@ -195,28 +329,38 @@ const rankAffectedStoryFiles = (
   changed: readonly string[],
   storyFiles: readonly string[],
   importers: ReadonlyMap<string, ReadonlySet<string>>,
-): Array<{ storyFile: string; distance: number }> => {
-  const distance = importDistances(changed, importers);
+): {
+  ranked: Array<{ storyFile: string; distance: number; explicitDistance: number }>;
+  reachesEveryStory: boolean;
+} => {
+  const seeds = expandChangedSeeds(changed, importers);
+  const distance = importDistances(seeds, importers, new Set(changed));
   // No story imports the preview, so stories it reaches sit one step beyond the annotations.
   const throughPreview = (distance.get(EVERY_STORY) ?? Infinity) + 1;
   // Only modules stories render count: a changed test or story says nothing about its neighbors.
-  const rendered = changed.filter((path) => importers.has(path) && !storyFiles.includes(path));
+  const rendered = seeds.filter((path) => importers.has(path) && !storyFiles.includes(path));
   const changedDirs = new Set(rendered.map((path) => posix.dirname(path)));
 
   const beside = (storyFile: string) => (changedDirs.has(posix.dirname(storyFile)) ? 0 : 1);
 
-  return storyFiles
-    .map((storyFile) => ({
-      storyFile,
-      distance: Math.min(distance.get(storyFile) ?? Infinity, throughPreview),
-    }))
-    .filter((ranked) => Number.isFinite(ranked.distance))
+  const ranked = storyFiles
+    .map((storyFile) => {
+      const explicitDistance = distance.get(storyFile) ?? Infinity;
+      return {
+        storyFile,
+        explicitDistance,
+        distance: Math.min(explicitDistance, throughPreview),
+      };
+    })
+    .filter((entry) => Number.isFinite(entry.distance))
     .sort(
       (a, b) =>
         a.distance - b.distance ||
+        (a.explicitDistance === b.explicitDistance ? 0 : a.explicitDistance - b.explicitDistance) ||
         beside(a.storyFile) - beside(b.storyFile) ||
         a.storyFile.localeCompare(b.storyFile),
     );
+  return { ranked, reachesEveryStory: Number.isFinite(throughPreview) };
 };
 
 /** Takes one story from each queue in turn until `max` are taken or every queue is empty. */
@@ -234,36 +378,289 @@ const takeRoundRobin = <T>(queues: readonly T[][], max: number): T[] => {
   return taken;
 };
 
+const takeCuratedIndirect = (
+  indirectFiles: readonly string[],
+  storiesByFile: ReadonlyMap<string, IndexedStory[]>,
+  priorityStoryIds: readonly string[],
+  seen: Set<string>,
+  limit: number,
+): SelectedStory[] => {
+  const indirectById = new Map(
+    indirectFiles
+      .flatMap((file) => storiesByFile.get(file) ?? [])
+      .map((story) => [story.id, story]),
+  );
+  const taken: SelectedStory[] = [];
+  for (const id of priorityStoryIds) {
+    const story = indirectById.get(id);
+    if (!story || seen.has(story.id) || taken.length >= limit) {
+      continue;
+    }
+    taken.push({ ...story, direct: false });
+    seen.add(story.id);
+  }
+  return taken;
+};
+
+/** Picks curated visual baseline stories from `indirectStories` before general round-robin fill. */
+const pickIndirectCandidates = ({
+  indirectFiles,
+  storiesByFile,
+  priorityStoryIds,
+  prioritizeCurated,
+  alreadySelectedIds,
+  limit,
+}: {
+  indirectFiles: readonly string[];
+  storiesByFile: ReadonlyMap<string, IndexedStory[]>;
+  priorityStoryIds: readonly string[];
+  prioritizeCurated: boolean;
+  alreadySelectedIds: ReadonlySet<string>;
+  limit: number;
+}): SelectedStory[] => {
+  if (limit <= 0 || indirectFiles.length === 0) {
+    return [];
+  }
+  const seen = new Set(alreadySelectedIds);
+  const curated = prioritizeCurated
+    ? takeCuratedIndirect(indirectFiles, storiesByFile, priorityStoryIds, seen, limit)
+    : [];
+  const remaining = limit - curated.length;
+  if (remaining <= 0) {
+    return curated;
+  }
+  const queues = indirectFiles.map((file) =>
+    (storiesByFile.get(file) ?? []).filter((story) => !seen.has(story.id)),
+  );
+  const fill = takeRoundRobin(queues, remaining).map((story): SelectedStory => ({
+    ...story,
+    direct: false,
+  }));
+  return [...curated, ...fill];
+};
+
 /**
- * Selects desktop Storybook stories for changed PR paths from the preview's import graph:
- * a story file is affected when it changed or imports a changed module, however indirectly,
- * and every story is affected when `.storybook/preview` does. Affected files are ranked by
- * import distance, then whether they sit beside a changed module, then path, and stories are
- * taken one per file in turn, so the closest
- * screens are shown before any file contributes a second variant.
- * "Direct" files changed themselves or import a changed module.
+ * Selects candidate desktop Storybook stories to screen for visual diffs:
+ * - Breaks transitive fan-out through i18n `messages.tsx` barrels while seeding sibling view modules
+ *   when a co-located `messages*.ts` file changes.
+ * - Takes all variants of the nearest story files first (direct imports `distance <= 1`, or the
+ *   closest non-preview distance when a CSS module or capability entrypoint sits between the edited
+ *   file and its owning story), then fills remaining candidate budget from indirect files—prioritizing
+ *   curated `VISUAL_TARGETS` when a change reaches every story or fans out broadly.
  */
 export const selectStoriesForPr = ({
   changedPaths,
   indexEntries,
   importers,
-  maxStories = MAX_SCREENSHOT_STORIES,
+  maxStories = MAX_CANDIDATE_STORIES,
+  priorityStoryIds = VISUAL_TARGET_IDS,
 }: {
   changedPaths: readonly string[];
   indexEntries: Readonly<Record<string, StorybookIndexEntry>>;
   importers: ReadonlyMap<string, ReadonlySet<string>>;
   maxStories?: number;
+  priorityStoryIds?: readonly string[];
 }): { selected: SelectedStory[]; affected: AffectedStoryFiles } => {
   const changed = [...new Set(changedPaths.map(normalizeRepoPath).filter(Boolean))];
   const storiesByFile = groupStoriesByFile(indexEntries);
-  const ranked = rankAffectedStoryFiles(changed, [...storiesByFile.keys()], importers);
-  const queues = ranked.map(({ storyFile }) => storiesByFile.get(storyFile) ?? []);
+  const { ranked, reachesEveryStory } = rankAffectedStoryFiles(
+    changed,
+    [...storiesByFile.keys()],
+    importers,
+  );
+  const directCount = ranked.filter((r) => r.explicitDistance <= 1).length;
+  const nearestExplicit = Math.min(...ranked.map((r) => r.explicitDistance));
+  // Use explicit import distance so local story tiers stay primary even when preview also changes.
+  const primaryThreshold = Number.isFinite(nearestExplicit) ? Math.max(1, nearestExplicit) : 1;
+  const primaryFiles = ranked
+    .filter((r) => r.explicitDistance <= primaryThreshold)
+    .map((r) => r.storyFile);
+  const indirectFiles = ranked
+    .filter((r) => r.explicitDistance > primaryThreshold)
+    .map((r) => r.storyFile);
+
+  const primarySelected = takeRoundRobin(
+    primaryFiles.map((file) => storiesByFile.get(file) ?? []),
+    maxStories,
+  ).map((story): SelectedStory => ({ ...story, direct: true }));
+
+  const indirectSelected = pickIndirectCandidates({
+    indirectFiles,
+    storiesByFile,
+    priorityStoryIds,
+    prioritizeCurated: reachesEveryStory || indirectFiles.length > BROAD_INDIRECT_THRESHOLD,
+    alreadySelectedIds: new Set(primarySelected.map((story) => story.id)),
+    limit: maxStories - primarySelected.length,
+  });
+
   return {
-    selected: takeRoundRobin(queues, maxStories),
+    selected: [...primarySelected, ...indirectSelected],
     affected: {
       storyFiles: ranked.length,
-      directStoryFiles: ranked.filter(({ distance }) => distance <= 1).length,
+      directStoryFiles: directCount,
     },
+  };
+};
+
+/** Finds stories present in `baseIndexEntries` for changed story files that no longer exist in `headIndexEntries`. */
+export const findRemovedStories = (
+  changedStoryFiles: readonly string[],
+  baseIndexEntries: Readonly<Record<string, StorybookIndexEntry>>,
+  headIndexEntries: Readonly<Record<string, StorybookIndexEntry>>,
+): RemovedStory[] => {
+  if (changedStoryFiles.length === 0) {
+    return [];
+  }
+  const changedSet = new Set(changedStoryFiles.map(normalizeRepoPath));
+  const headStoryIds = new Set(
+    Object.values(headIndexEntries)
+      .filter((entry) => entry.type === "story")
+      .map((entry) => entry.id),
+  );
+  const removed: RemovedStory[] = [];
+  for (const entry of Object.values(baseIndexEntries)) {
+    if (entry.type !== "story" || !entry.importPath || headStoryIds.has(entry.id)) {
+      continue;
+    }
+    const storyFile = resolveStoryImportPath(entry.importPath);
+    if (!changedSet.has(storyFile)) {
+      continue;
+    }
+    removed.push({
+      storyId: entry.id,
+      title: entry.title || entry.id,
+      name: entry.name || entry.id,
+      storyFile,
+    });
+  }
+  return removed.sort((a, b) => a.storyId.localeCompare(b.storyId));
+};
+
+export type EvaluatedDiffItem =
+  | {
+      kind: "changed";
+      story: SelectedStory;
+      changedRatio: number;
+      dimensionChanged: boolean;
+      beforePath: string;
+      afterPath: string;
+      diffPath: string;
+    }
+  | {
+      kind: "new";
+      story: SelectedStory;
+      afterPath: string;
+    };
+
+export type DiffEvaluation = {
+  checkedCount: number;
+  unchangedCount: number;
+  uncomparableCount: number;
+  totalChanges: number;
+  displayed: EvaluatedDiffItem[];
+  removed: RemovedStory[];
+};
+
+const compareEvaluatedItems = (a: EvaluatedDiffItem, b: EvaluatedDiffItem): number => {
+  if (a.story.direct !== b.story.direct) {
+    return a.story.direct ? -1 : 1;
+  }
+  if (a.kind !== b.kind) {
+    return a.kind === "changed" ? -1 : 1;
+  }
+  if (a.kind === "changed" && b.kind === "changed" && a.changedRatio !== b.changedRatio) {
+    return b.changedRatio - a.changedRatio;
+  }
+  return a.story.id.localeCompare(b.story.id);
+};
+
+type StoryDiffOutcome =
+  | { kind: "uncomparable" }
+  | { kind: "unchanged" }
+  | { kind: "item"; item: EvaluatedDiffItem };
+
+const evaluateStoryCapture = (
+  story: SelectedStory,
+  entry: StoryCaptureReport["captures"][number] | undefined,
+  diffDir: string,
+): StoryDiffOutcome => {
+  if (!entry || !entry.headPath || !existsSync(entry.headPath)) {
+    return { kind: "uncomparable" };
+  }
+  if (!entry.existsInBase) {
+    return { kind: "item", item: { kind: "new", story, afterPath: entry.headPath } };
+  }
+  if (!entry.basePath || !existsSync(entry.basePath)) {
+    return { kind: "uncomparable" };
+  }
+  const diffPath = join(diffDir, `${sanitizeStoryStem(story.id)}-diff.png`);
+  const diff = diffPngFiles(entry.basePath, entry.headPath, diffPath);
+  if (!diff.changed) {
+    return { kind: "unchanged" };
+  }
+  return {
+    kind: "item",
+    item: {
+      kind: "changed",
+      story,
+      changedRatio: diff.changedRatio,
+      dimensionChanged: diff.dimensionChanged,
+      beforePath: entry.basePath,
+      afterPath: entry.headPath,
+      diffPath,
+    },
+  };
+};
+
+/** Diffs captured base/head screenshots, drops pixel-identical stories, and ranks the top changes. */
+export const evaluateCapturedDiffs = ({
+  selection,
+  capture,
+  diffDir,
+  baseIndexEntries,
+  headIndexEntries,
+  maxDisplayed = MAX_DISPLAYED_VISUAL_CHANGES,
+}: {
+  selection: PrStorySelection;
+  capture: StoryCaptureReport;
+  diffDir: string;
+  baseIndexEntries?: Readonly<Record<string, StorybookIndexEntry>>;
+  headIndexEntries?: Readonly<Record<string, StorybookIndexEntry>>;
+  maxDisplayed?: number;
+}): DiffEvaluation => {
+  const captureById = new Map(capture.captures.map((entry) => [entry.storyId, entry]));
+  const items: EvaluatedDiffItem[] = [];
+  let checkedCount = 0;
+  let unchangedCount = 0;
+  let uncomparableCount = 0;
+
+  for (const story of selection.selected) {
+    const outcome = evaluateStoryCapture(story, captureById.get(story.id), diffDir);
+    if (outcome.kind === "uncomparable") {
+      uncomparableCount += 1;
+      continue;
+    }
+    checkedCount += 1;
+    if (outcome.kind === "unchanged") {
+      unchangedCount += 1;
+    } else {
+      items.push(outcome.item);
+    }
+  }
+
+  items.sort(compareEvaluatedItems);
+  const removed =
+    baseIndexEntries && headIndexEntries
+      ? findRemovedStories(selection.changedStoryFiles, baseIndexEntries, headIndexEntries)
+      : [];
+
+  return {
+    checkedCount,
+    unchangedCount,
+    uncomparableCount,
+    totalChanges: items.length,
+    displayed: items.slice(0, maxDisplayed),
+    removed,
   };
 };
 
@@ -571,7 +968,7 @@ export const parseSelectArgs = (args: readonly string[], env: NodeJS.ProcessEnv 
     index: values.index ?? DEFAULT_STORYBOOK_INDEX,
     stats: values.stats ?? DEFAULT_PREVIEW_STATS,
     maxStories:
-      values.max === undefined ? MAX_SCREENSHOT_STORIES : parseWholeNumber(values.max, "--max"),
+      values.max === undefined ? MAX_CANDIDATE_STORIES : parseWholeNumber(values.max, "--max"),
   };
 };
 
@@ -594,44 +991,9 @@ const runSelectCli = (repoRoot: string, args: readonly string[]) => {
   const selection: PrStorySelection = {
     storyIds: result.selected.map((story) => story.id),
     ...result,
+    changedStoryFiles: [...new Set(changedFiles.map((f) => f.path).filter(isStoryFile))].sort(),
   };
   process.stdout.write(`${JSON.stringify(selection, null, 2)}\n`);
-};
-
-/**
- * Filters `ui:verify` targets to desktop story screenshots whose exact `target` ID
- * appears in `selectedStoryIds` (when supplied), preventing substring matches from
- * exceeding the screenshot cap.
- */
-export const filterSelectedDesktopTargets = <
-  T extends {
-    kind: "story" | "route";
-    target: string;
-    viewport: "desktop" | "mobile";
-    screenshot: string | null;
-  },
->(
-  targets: readonly T[],
-  selectedStoryIds?: readonly string[],
-): T[] => {
-  const allowed =
-    selectedStoryIds && selectedStoryIds.length > 0 ? new Set(selectedStoryIds) : null;
-  const filtered = targets.filter(
-    (item) =>
-      item.kind === "story" &&
-      item.viewport === "desktop" &&
-      Boolean(item.screenshot) &&
-      (!allowed || allowed.has(item.target)),
-  );
-  if (!selectedStoryIds || selectedStoryIds.length === 0) {
-    return filtered;
-  }
-  const order = new Map(selectedStoryIds.map((id, idx) => [id, idx]));
-  return [...filtered].sort(
-    (a, b) =>
-      (order.get(a.target) ?? Number.MAX_SAFE_INTEGER) -
-      (order.get(b.target) ?? Number.MAX_SAFE_INTEGER),
-  );
 };
 
 /** Reads a pull request number from `--pr` or `PR_NUMBER`, rejecting malformed values. */
@@ -641,7 +1003,7 @@ const readPrNumber = (flag: string | undefined, env: NodeJS.ProcessEnv): number 
 };
 
 const PUBLISH_USAGE =
-  "Usage: pr-screenshots.ts publish --results <results.json> --selection <selection.json> --out-manifest <path> [--pr <number>] [--repo <owner/name>]";
+  "Usage: pr-screenshots.ts publish --capture <capture.json> --selection <selection.json> --out-manifest <path> [--base-index <path>] [--head-index <path>] [--fallback-reason <text>] [--pr <number>] [--repo <owner/name>]";
 
 /** Reads `publish` flags strictly; the pull request and repository may come from CI's environment. */
 export const parsePublishArgs = (args: readonly string[], env: NodeJS.ProcessEnv = process.env) => {
@@ -649,85 +1011,277 @@ export const parsePublishArgs = (args: readonly string[], env: NodeJS.ProcessEnv
     options: {
       pr: { type: "string" },
       repo: { type: "string" },
-      results: { type: "string" },
+      capture: { type: "string" },
       selection: { type: "string" },
+      "base-index": { type: "string" },
+      "head-index": { type: "string" },
+      "fallback-reason": { type: "string" },
       "out-manifest": { type: "string" },
     },
     usage: PUBLISH_USAGE,
   });
   const prNumber = readPrNumber(values.pr, env);
   const repo = values.repo ?? env.GITHUB_REPOSITORY ?? "";
-  const { results, selection, "out-manifest": outManifest } = values;
-  if (!prNumber || !repo || !results || !selection || !outManifest) {
+  const { capture, selection, "out-manifest": outManifest } = values;
+  if (!prNumber || !repo || !capture || !selection || !outManifest) {
     throw new Error(
-      `publish requires --pr, --repo (or GITHUB_REPOSITORY), --results, --selection, and --out-manifest.\n${PUBLISH_USAGE}`,
+      `publish requires --pr, --repo (or GITHUB_REPOSITORY), --capture, --selection, and --out-manifest.\n${PUBLISH_USAGE}`,
     );
   }
-  return { prNumber, repo, results, selection, outManifest };
+  return {
+    prNumber,
+    repo,
+    capture,
+    selection,
+    baseIndex: values["base-index"],
+    headIndex: values["head-index"],
+    fallbackReason: values["fallback-reason"]?.trim() || undefined,
+    outManifest,
+  };
 };
 
-export type CapturedScreenshot = Omit<PrScreenshot, "url"> & {
-  filename: string;
-  sourcePath: string;
-};
-
-/** Pairs each selected story's captured desktop screenshot with its selection details. */
-export const collectCapturedScreenshots = (
-  resultsPath: string,
-  selection: PrStorySelection,
-): CapturedScreenshot[] => {
-  const results = uiVerifySubsetSchema.parse(JSON.parse(readFileSync(resultsPath, "utf8")));
-  const stories = new Map(selection.selected.map((story) => [story.id, story]));
-  const captured: CapturedScreenshot[] = [];
-  for (const target of filterSelectedDesktopTargets(results.targets, selection.storyIds)) {
-    const story = stories.get(target.target);
-    const sourcePath = target.screenshot ? resolve(dirname(resultsPath), target.screenshot) : null;
-    if (!story || !sourcePath || !existsSync(sourcePath)) {
-      continue;
-    }
-    captured.push({
-      storyId: story.id,
-      title: story.title || story.id,
-      name: story.name || target.name,
-      storyFile: story.storyFile,
-      passed: target.passed,
-      filename: basename(sourcePath),
-      sourcePath,
-    });
+const readOptionalIndex = (
+  repoRoot: string,
+  flag: string | undefined,
+): Record<string, StorybookIndexEntry> | undefined => {
+  if (!flag) {
+    return undefined;
   }
-  return captured;
+  const abs = resolve(repoRoot, flag);
+  if (!existsSync(abs)) {
+    return undefined;
+  }
+  return storybookIndexSchema.parse(JSON.parse(readFileSync(abs, "utf8"))).entries;
 };
 
 const writeManifest = (path: string, manifest: PrScreenshotManifest) =>
   writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
-const runPublishCli = (repoRoot: string, args: readonly string[]) => {
-  const options = parsePublishArgs(args);
-  const { prNumber, repo } = options;
-  const outManifest = resolve(repoRoot, options.outManifest);
-  const selection = prStorySelectionSchema.parse(
-    JSON.parse(readFileSync(resolve(repoRoot, options.selection), "utf8")),
+type UploadFile = { filename: string; sourcePath: string };
+
+type DiffUploadEntry = {
+  item: EvaluatedDiffItem;
+  beforeFilename?: string;
+  afterFilename: string;
+  diffFilename?: string;
+};
+
+const planDiffUploads = (
+  displayed: readonly EvaluatedDiffItem[],
+): { files: UploadFile[]; entries: DiffUploadEntry[] } => {
+  const files: UploadFile[] = [];
+  const entries: DiffUploadEntry[] = [];
+  for (const item of displayed) {
+    const stem = sanitizeStoryStem(item.story.id);
+    const afterFilename = `${stem}-after.png`;
+    files.push({ filename: afterFilename, sourcePath: item.afterPath });
+    if (item.kind === "changed") {
+      const beforeFilename = `${stem}-before.png`;
+      const diffFilename = `${stem}-diff.png`;
+      files.push({ filename: beforeFilename, sourcePath: item.beforePath });
+      files.push({ filename: diffFilename, sourcePath: item.diffPath });
+      entries.push({ item, beforeFilename, afterFilename, diffFilename });
+    } else {
+      entries.push({ item, afterFilename });
+    }
+  }
+  return { files, entries };
+};
+
+const toVisualChange = (
+  entry: DiffUploadEntry,
+  urlFor: (filename: string) => string,
+): PrVisualChange => {
+  const { item } = entry;
+  const common = {
+    storyId: item.story.id,
+    title: item.story.title || item.story.id,
+    name: item.story.name || item.story.id,
+    storyFile: item.story.storyFile,
+    direct: item.story.direct,
+  };
+  if (item.kind === "changed" && entry.beforeFilename && entry.diffFilename) {
+    return {
+      ...common,
+      kind: "changed",
+      changedRatio: item.changedRatio,
+      dimensionChanged: item.dimensionChanged,
+      beforeUrl: urlFor(entry.beforeFilename),
+      afterUrl: urlFor(entry.afterFilename),
+      diffUrl: urlFor(entry.diffFilename),
+    };
+  }
+  return { ...common, kind: "new", afterUrl: urlFor(entry.afterFilename) };
+};
+
+const publishDiffManifest = ({
+  repoRoot,
+  repo,
+  prNumber,
+  selection,
+  capture,
+  baseIndexEntries,
+  headIndexEntries,
+  diffDir,
+  outManifest,
+}: {
+  repoRoot: string;
+  repo: string;
+  prNumber: number;
+  selection: PrStorySelection;
+  capture: StoryCaptureReport;
+  baseIndexEntries?: Readonly<Record<string, StorybookIndexEntry>>;
+  headIndexEntries?: Readonly<Record<string, StorybookIndexEntry>>;
+  diffDir: string;
+  outManifest: string;
+}) => {
+  const evaluation = evaluateCapturedDiffs({
+    selection,
+    capture,
+    diffDir,
+    baseIndexEntries,
+    headIndexEntries,
+  });
+  const baseFields = {
+    mode: "diff" as const,
+    checkedCount: evaluation.checkedCount,
+    unchangedCount: evaluation.unchangedCount,
+    uncomparableCount: evaluation.uncomparableCount,
+    totalChanges: evaluation.totalChanges,
+    affected: selection.affected,
+    removed: evaluation.removed,
+  };
+  if (evaluation.displayed.length === 0) {
+    writeManifest(outManifest, { ...baseFields, changes: [] });
+    const uncomparableNote =
+      evaluation.uncomparableCount > 0
+        ? ` (${evaluation.uncomparableCount} could not be compared)`
+        : "";
+    process.stdout.write(
+      `Checked ${evaluation.checkedCount} candidate story(s); no visual differences${uncomparableNote}.\n`,
+    );
+    return;
+  }
+
+  const { files, entries } = planDiffUploads(evaluation.displayed);
+  const { commitSha } = publishScreenshotsToOrphanBranch({
+    remoteUrl: resolveRemoteUrl(repoRoot),
+    prNumber,
+    files,
+    token: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
+  });
+
+  const urlFor = (filename: string) =>
+    buildScreenshotRawUrl({ repo, commitSha, prNumber, filename });
+
+  const changes = entries.map((entry) => toVisualChange(entry, urlFor));
+
+  writeManifest(outManifest, { ...baseFields, changes });
+  process.stdout.write(
+    `Published ${changes.length} visual change(s) (${evaluation.unchangedCount} unchanged omitted) at ${commitSha}.\n`,
   );
-  const captured = collectCapturedScreenshots(resolve(repoRoot, options.results), selection);
-  if (captured.length === 0) {
-    writeManifest(outManifest, { screenshots: [], affected: selection.affected });
+};
+
+const publishHeadOnlyManifest = ({
+  repoRoot,
+  repo,
+  prNumber,
+  selection,
+  capture,
+  fallbackReason,
+  outManifest,
+}: {
+  repoRoot: string;
+  repo: string;
+  prNumber: number;
+  selection: PrStorySelection;
+  capture: StoryCaptureReport;
+  fallbackReason?: string;
+  outManifest: string;
+}) => {
+  const storyById = new Map(selection.selected.map((story) => [story.id, story]));
+  const available: Array<{ story: SelectedStory; headPath: string; filename: string }> = [];
+  for (const entry of capture.captures) {
+    const story = storyById.get(entry.storyId);
+    if (story && entry.headPath && existsSync(entry.headPath)) {
+      available.push({
+        story,
+        headPath: entry.headPath,
+        filename: `${sanitizeStoryStem(story.id)}-desktop.png`,
+      });
+    }
+  }
+  const displayed = available.slice(0, MAX_DISPLAYED_VISUAL_CHANGES);
+
+  if (displayed.length === 0) {
+    writeManifest(outManifest, {
+      mode: "head-only",
+      ...(fallbackReason ? { fallbackReason } : {}),
+      checkedCount: 0,
+      affected: selection.affected,
+      screenshots: [],
+    });
     return;
   }
 
   const { commitSha } = publishScreenshotsToOrphanBranch({
     remoteUrl: resolveRemoteUrl(repoRoot),
     prNumber,
-    files: captured.map(({ filename, sourcePath }) => ({ filename, sourcePath })),
+    files: displayed.map(({ filename, headPath }) => ({ filename, sourcePath: headPath })),
     token: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
   });
+
   writeManifest(outManifest, {
-    screenshots: captured.map(({ filename, sourcePath: _sourcePath, ...shot }) => ({
-      ...shot,
+    mode: "head-only",
+    ...(fallbackReason ? { fallbackReason } : {}),
+    checkedCount: available.length,
+    affected: selection.affected,
+    screenshots: displayed.map(({ story, filename }) => ({
+      storyId: story.id,
+      title: story.title || story.id,
+      name: story.name || story.id,
+      storyFile: story.storyFile,
       url: buildScreenshotRawUrl({ repo, commitSha, prNumber, filename }),
     })),
-    affected: selection.affected,
   });
-  process.stdout.write(`Published ${captured.length} desktop screenshot(s) at ${commitSha}.\n`);
+  process.stdout.write(
+    `Published ${displayed.length} head-only desktop screenshot(s) at ${commitSha}.\n`,
+  );
+};
+
+const runPublishCli = (repoRoot: string, args: readonly string[]) => {
+  const options = parsePublishArgs(args);
+  const capturePath = resolve(repoRoot, options.capture);
+  const selection = prStorySelectionSchema.parse(
+    JSON.parse(readFileSync(resolve(repoRoot, options.selection), "utf8")),
+  );
+  const capture = storyCaptureReportSchema.parse(JSON.parse(readFileSync(capturePath, "utf8")));
+  const outManifest = resolve(repoRoot, options.outManifest);
+
+  if (capture.baseAvailable) {
+    publishDiffManifest({
+      repoRoot,
+      repo: options.repo,
+      prNumber: options.prNumber,
+      selection,
+      capture,
+      baseIndexEntries: readOptionalIndex(repoRoot, options.baseIndex),
+      headIndexEntries: readOptionalIndex(repoRoot, options.headIndex),
+      diffDir: join(dirname(capturePath), "diffs"),
+      outManifest,
+    });
+    return;
+  }
+
+  publishHeadOnlyManifest({
+    repoRoot,
+    repo: options.repo,
+    prNumber: options.prNumber,
+    selection,
+    capture,
+    fallbackReason: options.fallbackReason,
+    outManifest,
+  });
 };
 
 const CLEANUP_USAGE = "Usage: pr-screenshots.ts cleanup [--pr <number>]";

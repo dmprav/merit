@@ -1,8 +1,12 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { sql } from "drizzle-orm";
 import { PgTransaction } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { readTransaction, type Database, type Transaction } from "@merit/db";
+
+import { demoWorkspaceSlug } from "./demo-schema";
 
 const memberScopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("workspace"), userId: z.string(), slug: z.string() }),
@@ -39,15 +43,18 @@ const bindScope =
       : undefined;
     if (previous) {
       const parent = tenantScopeSchema.parse(JSON.parse(previous));
-      if (parent.kind === "workspace") {
-        if (
-          scope.kind !== "workspace" ||
-          parent.userId !== scope.userId ||
-          parent.slug !== scope.slug
-        ) {
-          throw new Error("A workspace transaction cannot change its actor or workspace.");
-        }
+      if (isDeepStrictEqual(parent, scope)) {
         return operation(tx);
+      }
+      // Demo creation seeds only the newly inserted workspace under its creating account.
+      const seedsNewDemo =
+        parent.kind === "demo" &&
+        parent.newId !== undefined &&
+        scope.kind === "workspace" &&
+        scope.userId === parent.userId &&
+        scope.slug === demoWorkspaceSlug(parent.newId);
+      if (!seedsNewDemo) {
+        throw new Error("A scoped transaction cannot change its actor or scope.");
       }
     }
     await tx.execute(sql`select set_config('merit.scope', ${JSON.stringify(scope)}, true)`);

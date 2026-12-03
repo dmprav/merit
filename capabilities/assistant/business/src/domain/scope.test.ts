@@ -15,6 +15,13 @@ const empty = (): ReadScope => ({ scope: [], bodyReads: 0 });
 it("seeds ids the person named and ignores ids written only as prose later", () => {
   const page = "/app/alder/applications/k7m2p9x4n6rt";
   expect(seedIds("Summarize this application", page)).toEqual(["k7m2p9x4n6rt"]);
+  expect(
+    seedIds("What changed?", "/app/alder/applications/workshop-saturdays-k7m2p9x4n6rt"),
+  ).toEqual(["k7m2p9x4n6rt"]);
+  expect(seedIds("What changed?", "/app/alder/rounds/local-connections-k7m2p9x4n6rt")).toEqual([
+    "k7m2p9x4n6rt",
+  ]);
+  expect(seedIds("What changed?", "/app/alder/applications/invalid")).toEqual([]);
   expect(seedIds("Look at 3f540e1d-ce19-4e97-aa88-9db6bbc4a476")).toEqual([
     "3f540e1d-ce19-4e97-aa88-9db6bbc4a476",
   ]);

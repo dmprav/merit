@@ -61,6 +61,8 @@ test("permits composition within grantmaking, app assembly, interfaces and test 
       "capabilities/reviews/web/node_modules/external/index.js": "not valid $#@!",
       "capabilities/reviews/web/dist/assets/main.js": composition,
       "capabilities/reviews/web/src/testing/examples.ts": composition,
+      "capabilities/reviews/web/src/testing.ts": composition,
+      "capabilities/reviews/web/src/probe.fixtures.ts": composition,
       "capabilities/reviews/web/src/probe.story-fixtures.tsx": composition,
       "capabilities/reviews/web/src/probe.stories.tsx": composition,
       "capabilities/reviews/web/src/probe.test.tsx": composition,

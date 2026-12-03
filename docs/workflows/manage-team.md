@@ -29,9 +29,7 @@ access to an ordinary member or to themselves. This is trusted access
 administration, not a confidentiality boundary against administrators granting
 themselves access.
 
-An owner or administrator can grant or withdraw workspace consent for Merit AI through
-the [assistant API](../guides/merit-ai.md#enable-the-model) using `set_consent`.
-This setting is currently API-only.
+An owner or administrator can grant or withdraw workspace consent for Merit AI in **Workspace settings**. One setting covers chats and saved AI reviews. The [assistant API](../guides/merit-ai.md#enable-the-model) exposes the same operation.
 
 Every organization has one owner after initial onboarding. The first recipient
 explicitly accepts both ownership and program-manager access. The owner cannot be
@@ -64,11 +62,11 @@ One outstanding invitation is allowed per email and organization. Invitations
 expire after seven days. **Resend** creates a new link and invalidates the previous
 one, without affecting other invitations. **Revoke** asks for confirmation. Sending
 failure, unconfirmed sending, expiry, and acceptance are distinct; sender acceptance
-does not prove inbox delivery. After the invitation is saved, Merit sends the email in the
-background and tries again automatically for about fifteen minutes; the invitation shows as
-unconfirmed meanwhile and as failed only after the last attempt. Merit stops trying when the
-invitation is revoked, accepted, or expired. Resend remains available at any time, including for
-an invitation whose sending was never started. Resend creates a new link and its own delivery.
+does not prove inbox delivery. After the invitation is saved, it shows as unconfirmed
+while Merit [retries delivery](../guides/emails.md#ownership-and-delivery) and as
+failed only after the last attempt. Merit stops trying when the
+invitation is revoked, accepted, or expired. An owner or administrator can also resend an invitation whose sending never started,
+subject to the limits below. Each resend starts its own delivery.
 
 To protect recipients and shared email delivery, wait one minute between invitations
 to the same email within an organization. Each organization can issue at most 20

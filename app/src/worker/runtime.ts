@@ -4,12 +4,13 @@ import { createServerAnalytics } from "@merit/analytics/server";
 import { createDatabasePool } from "@merit/db";
 import { createWorkflowClient, readTemporalConfig, type TemporalConfig } from "@merit/workflows";
 
-import { prepareOpenAiAttempt } from "../server/ai-provider-attempt.server";
-import { createOpenAiReviewer } from "../server/ai-reviewer.server";
+import { prepareAiAttempt } from "../server/ai-provider-attempt.server";
+import { createAiReviewer } from "../server/ai-reviewer.server";
 import { createAssistantRuntime } from "../server/assistant/host.server";
 import { createBackgroundWork } from "../server/background-work.server";
 import { createEmailSender } from "../server/email-delivery.server";
 import {
+  readAiProviderConfig,
   readAppOrigin,
   readInvitationKey,
   readWorkerDatabaseUrl,
@@ -38,7 +39,8 @@ export const createWorkerRuntime = (
 ) => {
   const config: TemporalConfig = readTemporalConfig(env, { local });
   const invitationOrigin = readAppOrigin(undefined, env);
-  const database = createDatabasePool(readWorkerDatabaseUrl(env, local));
+  const pool = createDatabasePool(readWorkerDatabaseUrl(env, local));
+  const database = pool.run;
   const client = createWorkflowClient(config);
   const sendEmail = workerEmailSender(env, local);
   const queues = readWorkSettings(env);
@@ -47,7 +49,7 @@ export const createWorkerRuntime = (
     taskQueue: queues.taskQueue,
     turnTaskQueue: queues.turnTaskQueue,
   });
-  const modelProvider = { apiKey: env.OPENAI_API_KEY ?? "", model: env.MERIT_AI_MODEL ?? "" };
+  const modelProvider = readAiProviderConfig(env);
 
   const invitationKey = () => readInvitationKey(env);
 
@@ -55,7 +57,8 @@ export const createWorkerRuntime = (
     apiKey: env.VITE_POSTHOG_KEY,
     host: env.VITE_POSTHOG_HOST,
   });
-  const reviewer = createOpenAiReviewer(modelProvider);
+  const reviewConfig = readAiProviderConfig(env, "ai_review");
+  const reviewer = createAiReviewer(reviewConfig);
   // Turns run here, so this process owns what a turn's grant changes report and deliver.
   const assistant = createAssistantRuntime(
     {
@@ -71,11 +74,13 @@ export const createWorkerRuntime = (
     },
     modelProvider,
   );
+  const delivery = { database, invitationOrigin, sendEmail };
   const { activities, executeReviewRun } = createActivities({
     database,
     aiReviews: {
       reviewer,
-      prepareAttempt: (tx, identity) => prepareOpenAiAttempt(database, tx, identity),
+      prepareAttempt: (tx, identity) =>
+        prepareAiAttempt(database, tx, identity, reviewConfig.provider),
       start: background.startReviewWork,
       onSaved: (workspace) =>
         analytics?.captureGrantOutcome({ event: "ai_review_saved", ...workspace }),
@@ -85,16 +90,8 @@ export const createWorkerRuntime = (
       needingWork: assistant.store.needingWork,
       wake: background.wakeAssistantConversation,
     },
-    reviewerMessages: reviewerMessageDelivery({
-      database,
-      invitationOrigin,
-      sendEmail,
-    }),
-    invitations: organizationInvitationDelivery({
-      database,
-      invitationOrigin,
-      sendEmail,
-    }),
+    reviewerMessages: reviewerMessageDelivery(delivery),
+    invitations: organizationInvitationDelivery(delivery),
     invitationDispatch: { invitationKey, start: background.startOrganizationInvitation },
     reconcileReviewerMessage: background.reconcileReviewerMessage,
   });
@@ -107,6 +104,9 @@ export const createWorkerRuntime = (
   ];
   return {
     config,
+    close: async () => {
+      await Promise.all([pool.close(), client.connection.close()]);
+    },
     client,
     activities,
     activityQueues,

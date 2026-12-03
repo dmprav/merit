@@ -41,7 +41,7 @@ const countAdmissions = async (tx: Transaction, organizationId: string) => {
   await lockProviderAdmissions(tx, organizationId);
   // The runtime role can insert and finish a call. Dropping a day-old row is the one delete,
   // and it stays with the table owner so a member cannot clear the workspace's budget.
-  await tx.execute(sql`select merit_prune_provider_admissions(${organizationId})`);
+  await tx.execute(sql`select merit_prune_provider_admissions()`);
   const [counts] = await tx
     .select({
       inFlight: sql<number>`count(*) filter (where ${providerAdmissions.finishedAt} is null and ${providerAdmissions.startedAt} > statement_timestamp() - ${leaseWindow})::int`,
@@ -123,9 +123,9 @@ export const finishProviderCall = async (tx: Transaction, id: string) => {
  * Running assistant conversations for this person in every workspace. Row security would hide
  * the other workspaces, so the count is a security-definer function.
  */
-export const countRunningAssistantConversations = async (tx: Transaction, userId: string) => {
+export const countRunningAssistantConversations = async (tx: Transaction) => {
   const counted = await tx.execute<{ count: number }>(
-    sql`select merit_user_running_assistant_conversations(${userId})::int as count`,
+    sql`select merit_user_running_assistant_conversations()::int as count`,
   );
   return counted.rows[0]?.count ?? 0;
 };
@@ -136,5 +136,5 @@ export const countRunningAssistantConversations = async (tx: Transaction, userId
  */
 export const assistantConversationBusy = async (tx: Transaction, userId: string) => {
   await tx.execute(userLock(userId));
-  return (await countRunningAssistantConversations(tx, userId)) > 0;
+  return (await countRunningAssistantConversations(tx)) > 0;
 };

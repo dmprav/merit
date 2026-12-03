@@ -22,6 +22,31 @@ const persistence = () => ({
   write: vi.fn<DraftPersistence<string>["write"]>().mockResolvedValue(committed()),
 });
 
+it.each(["fields", "epoch"] as const)(
+  "recovers a failed %s observer only when the subscription delivers again",
+  async (stream) => {
+    const latest = { ...recovered(), drafts: { record: "Stored writing" } };
+    const storage = {
+      ...persistence(),
+      readCurrent: stream === "fields" ? vi.fn().mockResolvedValue(latest) : undefined,
+    };
+    const store = new DraftStore(storage);
+    store.start();
+    await store.whenIdle();
+    store.noteObservationFailure();
+    store.update(() => ({ record: "Stored writing" }));
+    await store.whenIdle();
+    expect(store.getSnapshot().status).toBe("unavailable");
+
+    if (stream === "fields") {
+      store.observe(latest);
+    } else {
+      store.noteScopeEpoch(latest.epoch);
+    }
+    expect(store.getSnapshot()).toMatchObject({ drafts: latest.drafts, status: "saved" });
+  },
+);
+
 it("does not carry editing state into a newer draft lifetime after missing its discard", async () => {
   const storage = persistence();
   storage.restore.mockResolvedValue({
@@ -403,6 +428,43 @@ it("keeps an incompatible stored draft unavailable when resolving with use_store
     storageUnavailable: true,
     drafts: { record: "Local edit" },
   });
+});
+
+it("marks a key unavailable when a live observation reports it incompatible", async () => {
+  const storage = persistence();
+  const store = new DraftStore(storage);
+  store.start();
+  await store.whenIdle();
+  store.update(() => ({ record: "Local edit" }));
+  await store.whenIdle();
+
+  store.observe({ ...recovered(), incompatible: new Set(["record"]) });
+
+  expect(store.getSnapshot()).toMatchObject({
+    status: "unavailable",
+    storageUnavailable: true,
+    drafts: { record: "Local edit" },
+  });
+});
+
+it("writes the next edit to an incompatible key after the person discards it", async () => {
+  const storage = persistence();
+  const store = new DraftStore(storage);
+  store.start();
+  await store.whenIdle();
+  store.update(() => ({ record: "Local edit" }));
+  await store.whenIdle();
+  store.observe({ ...recovered(), incompatible: new Set(["record"]) });
+
+  store.update(() => ({ record: undefined }));
+  await store.whenIdle();
+  store.update(() => ({ record: "Fresh edit" }));
+  await store.whenIdle();
+
+  expect(storage.write).toHaveBeenLastCalledWith(
+    "account-session",
+    expect.arrayContaining([expect.objectContaining({ key: "record", value: "Fresh edit" })]),
+  );
 });
 
 it("preserves newer local edits entered while loading the stored draft", async () => {

@@ -124,57 +124,27 @@ coding agents use to find guidance, while Git, formatting, the documentation che
 and secret scanning still include the records. The regression tests assert that
 entry remains.
 
-The separate [Review Packet workflow](../../.github/workflows/review-packet.yml)
-runs [`pr-review-packet.ts`](../../tooling/verification/pr-review-packet.ts) on
-same-repo pull requests with `pull-requests: write` while keeping `verify.yml`
-read-only. When a change touches source the Storybook preview may bundle (any
-non-test file under a package's `src/`, a story, or `.storybook/`), its
-`ui-screenshots` job uses
-[`pr-screenshots.ts`](../../tooling/verification/pr-screenshots.ts) and
-`ui:verify --viewport desktop` to capture affected desktop stories, publish them
-to a single squashed orphan commit on `ci/pr-screenshots`, and embed them in the
-same sticky comment behind a collapsed disclosure whose label counts screenshots
-with audit warnings; `cleanup-screenshots` removes `pr-<number>/` when
-the pull request closes. The packet names up to three paths in a list and counts
-longer lists by folder. It lists a shared mechanism only when the change touches
-its contract, with the mechanism's summary. When it finds nothing, it posts no
-comment, but it still replaces an earlier revision's comment so stale findings do
-not remain.
+The [Review Packet workflow](../../.github/workflows/review-packet.yml) has permission
+to update a sticky comment on same-repository pull requests. The required verification
+workflow stays read-only. The packet updates earlier findings when a revision removes
+them. Read the job summary for the full packet if the comment is truncated.
 
-The packet's schema section comes from
-[`schema-delta.ts`](../../tooling/verification/schema-delta.ts), which compares
-the combined migrations and runtime grants at the base and head statement by
-statement in apply order, as a line diff does, so squashed migrations report only
-their net change, and a statement edited in place or moved past another shows as
-removed and added. It sorts statements by their opening
-words and interprets nothing else, so it can be noisy but never reports less than
-the SQL changed. Statements that change who can read, write, or run something
-(policies, row-level security, grants and revocations, roles, views and their
-security options, ownership, default privileges, enabled, disabled, or dropped
-triggers, `DO` blocks, and
-security-definer routines, shown without their bodies) are quoted as written and
-never capped; one longer than 160 characters is collapsed under its opening words
-with its original layout. Each table then gets one line counting its added and
-removed statements by kind, up to 12 tables, and every other statement is listed.
-A packet longer than a comment allows is trimmed, and the job summary keeps all
-of it.
-
-`pr-screenshots.ts select` chooses stories from the import graph in the
-`preview-stats.json` that the Storybook `build` task writes beside `index.json`.
-A story file is affected when it changed or imports a changed module, however
-indirectly. A change to the [Storybook preview](../../tooling/storybook/.storybook/preview.tsx) or a module it imports affects
-every story, and none of them directly. Changed files the preview does not
-bundle, such as tests and server code, select nothing. Affected story files are
-ranked by import distance, then by whether they sit beside a changed module,
-then by path. Stories are taken one per file in turn, up to eight, so a file
-contributes a second story only after every affected file has contributed one.
-The packet states how many affected story files the screenshots cover and how
-many of those changed or import a changed module directly. After
-`vp run @merit/storybook#build`, run
-`vpx tooling/verification/pr-screenshots.ts select --base origin/main` to see
-the selection for the current branch. Run
-`vp run ci:review-packet -- --base origin/main --head HEAD --pr <number>` to
-preview the sticky comment locally, and run `vp run test:ci` after changing it.
+- To investigate a schema change, compare the migrations and runtime grants at base and
+  head. The [schema comparison](../../tooling/verification/schema-delta.ts) reports net
+  SQL changes in apply order and includes changes to access controls.
+- To investigate a missing or unexpected visual diff, build Storybook with
+  `vp run @merit/storybook#build`, then run
+  `vpx tooling/verification/pr-screenshots.ts select --base origin/main`. The
+  [selector](../../tooling/verification/pr-screenshots.ts) follows the preview's import
+  graph without fanning out through global app message barrels, screens up to 40
+  candidate stories against the base Storybook build via
+  [capture-stories](../../tooling/storybook/capture-stories.ts), omits pixel-identical
+  stories, and publishes up to 6 Before/After/Diff entries to `ci/pr-screenshots` until
+  the pull request closes. When dependencies change or the base Storybook build fails,
+  the workflow falls back to head-only screenshots.
+- To preview the comment, run
+  `vp run ci:review-packet -- --base origin/main --head HEAD --pr <number>`.
+  Run `vp run test:ci` after changing the [packet](../../tooling/verification/pr-review-packet.ts).
 
 ## Check architecture enforcement
 

@@ -1,15 +1,17 @@
 import { describe, expect, test } from "vite-plus/test";
 
 import {
-  describeScreenshotCoverage,
+  buildReviewPacket,
+  describeVisualChangesDisclosure,
+  describeVisualChangesSummary,
   EMPTY_REVIEW_PACKET_NOTE,
   fitCommentBody,
+  formatChangedPercent,
   mayAffectStorybook,
   parseAddedDiffLines,
   parseNumstatZ,
   parseReviewPacketArgs,
   renderReviewPacket,
-  buildReviewPacket,
   REVIEW_PACKET_MARKER,
   summarizeDiffSize,
   summarizePaths,
@@ -17,6 +19,7 @@ import {
   type ReviewPacketCommentClient,
   type ReviewPacketInput,
 } from "./pr-review-packet.ts";
+import type { PrDiffManifest, PrScreenshotManifest } from "./pr-screenshots.ts";
 
 describe("pr-review-packet", () => {
   test("parses NUL-delimited numstat output including renames and binary files", () => {
@@ -289,99 +292,182 @@ None.
     expect(markdown).toContain("Live Temporal Cloud connection");
   });
 
-  test("embeds desktop UI screenshots and how many affected story files they cover", () => {
-    const screenshot = (storyId: string, storyFile: string) => ({
-      storyId,
-      title: "Components/Button",
-      name: "Overview",
-      storyFile,
-      url: `https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/${storyId}-desktop.png`,
-      passed: true,
+  test("renders Before | After | Diff tables, new stories, and removed stories in diff mode", () => {
+    const manifest: PrDiffManifest = {
+      mode: "diff",
+      checkedCount: 18,
+      unchangedCount: 16,
+      uncomparableCount: 0,
+      totalChanges: 2,
+      affected: { storyFiles: 5, directStoryFiles: 2 },
+      changes: [
+        {
+          kind: "changed",
+          storyId: "components-button--overview",
+          title: "Components/Button",
+          name: "Overview",
+          storyFile: "foundation/ui/src/button/button.stories.tsx",
+          direct: true,
+          changedRatio: 0.014,
+          dimensionChanged: true,
+          beforeUrl:
+            "https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--overview-before.png",
+          afterUrl:
+            "https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--overview-after.png",
+          diffUrl:
+            "https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--overview-diff.png",
+        },
+        {
+          kind: "new",
+          storyId: "components-button--loading",
+          title: "Components/Button",
+          name: "Loading",
+          storyFile: "foundation/ui/src/button/button.stories.tsx",
+          direct: true,
+          afterUrl:
+            "https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--loading-after.png",
+        },
+      ],
+      removed: [
+        {
+          storyId: "components-button--legacy",
+          title: "Components/Button",
+          name: "Legacy",
+          storyFile: "foundation/ui/src/button/button.stories.tsx",
+        },
+      ],
+    };
+
+    const markdown = renderReviewPacket({
+      changedFiles: [
+        { status: "modified", path: "foundation/ui/src/components/button/button.tsx" },
+      ],
+      numstat: [
+        { path: "foundation/ui/src/components/button/button.tsx", additions: 4, deletions: 2 },
+      ],
+      addedLines: [],
+      baseMigrationSql: "",
+      headMigrationSql: "",
+      screenshotManifest: manifest,
     });
 
-    const packet = (screenshots: ReturnType<typeof screenshot>[]) =>
-      renderReviewPacket({
-        changedFiles: [
-          { status: "modified", path: "foundation/ui/src/components/button/button.tsx" },
-        ],
-        numstat: [
-          { path: "foundation/ui/src/components/button/button.tsx", additions: 4, deletions: 2 },
-        ],
-        addedLines: [],
-        baseMigrationSql: "",
-        headMigrationSql: "",
-        screenshots,
-        affectedStoryFiles: { storyFiles: 5, directStoryFiles: 2 },
-      });
-
-    const markdown = packet([
-      screenshot("components-button--overview", "foundation/ui/src/button/button.stories.tsx"),
-    ]);
-
-    expect(markdown).toContain("#### Desktop Screenshots");
+    expect(markdown).toContain("#### Visual Changes");
     expect(markdown).toContain(
-      "_Showing 1 of 5 affected story files, nearest to the change first. 2 changed or import a changed module directly._",
+      "_Showing 2 visual changes across 18 checked stories (16 unchanged omitted)._",
     );
     expect(markdown).toContain(
-      "**Components/Button — Overview** (`components-button--overview` · passed)",
+      "<details>\n<summary>Show 2 visual changes (1 modified, 1 new)</summary>",
+    );
+    expect(markdown).not.toContain("<details open>");
+    expect(markdown).toContain(
+      "**Components/Button — Overview** (`components-button--overview` · 1.4% changed · resized)",
+    );
+    expect(markdown).toContain("| Before | After | Diff |");
+    expect(markdown).toContain(
+      "| ![Before: Components/Button — Overview](https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--overview-before.png) | ![After: Components/Button — Overview](https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--overview-after.png) | ![Diff: Components/Button — Overview](https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--overview-diff.png) |",
     );
     expect(markdown).toContain(
-      "![Components/Button — Overview](https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--overview-desktop.png)",
+      "**Components/Button — Loading** (`components-button--loading` · new)",
     );
-
-    // The coverage line stays visible; the images sit in a collapsed disclosure after it.
-    const coverageAt = markdown.indexOf("_Showing 1 of 5");
-    const openAt = markdown.indexOf("<details>\n<summary>Show 1 desktop screenshot</summary>\n");
-    const imageAt = markdown.indexOf("![Components/Button");
-    const closeAt = markdown.indexOf("\n</details>");
-    expect(coverageAt).toBeGreaterThan(-1);
-    expect(openAt).toBeGreaterThan(coverageAt);
-    expect(imageAt).toBeGreaterThan(openAt);
-    expect(closeAt).toBeGreaterThan(imageAt);
-
-    const warned = packet([
-      screenshot("components-button--overview", "foundation/ui/src/button/button.stories.tsx"),
-      {
-        ...screenshot("components-button--disabled", "foundation/ui/src/button/button.stories.tsx"),
-        passed: false,
-      },
-    ]);
-    expect(warned).toContain(
-      "<summary>Show 2 desktop screenshots (1 with audit warnings)</summary>",
+    expect(markdown).toContain(
+      "![After: Components/Button — Loading](https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--loading-after.png)",
     );
+    expect(markdown).toContain("- **Removed stories:** `components-button--legacy`");
 
-    const variants = [
-      screenshot("components-button--overview", "foundation/ui/src/button/button.stories.tsx"),
-      screenshot("components-button--disabled", "foundation/ui/src/button/button.stories.tsx"),
-    ];
-    expect(describeScreenshotCoverage(variants, { storyFiles: 1, directStoryFiles: 1 })).toBe(
-      "_Showing 1 of 1 affected story file, nearest to the change first. 1 changed or imports a changed module directly._",
+    // Verify percentage formatting and capped summaries.
+    expect(formatChangedPercent(0.00004)).toBe("<0.01%");
+    expect(formatChangedPercent(0.0042)).toBe("0.42%");
+    expect(formatChangedPercent(0.037)).toBe("3.7%");
+    expect(formatChangedPercent(0.246)).toBe("25%");
+
+    const capped: PrDiffManifest = { ...manifest, totalChanges: 14, uncomparableCount: 2 };
+    expect(describeVisualChangesSummary(capped)).toBe(
+      "_Showing 2 of 14 visual changes across 18 checked stories (16 unchanged omitted; 2 could not be compared), direct files and largest changes first._",
     );
-    expect(describeScreenshotCoverage(variants, { storyFiles: 9, directStoryFiles: 0 })).toBe(
-      "_Showing 1 of 9 affected story files, nearest to the change first. None imports a changed module directly; each reaches the change through shared code._",
+    expect(describeVisualChangesDisclosure(capped)).toBe(
+      "Show 2 of 14 visual changes (1 modified, 1 new)",
     );
   });
 
-  test("reports affected story files even when no screenshot was captured", () => {
-    const packet = (changedPath: string) =>
+  test("renders a single-line no-differences note with zero images when unchanged and reports incomplete comparisons", () => {
+    const packet = (changedPath: string, manifest: PrScreenshotManifest) =>
       renderReviewPacket({
         changedFiles: [{ status: "modified", path: changedPath }],
         numstat: [{ path: changedPath, additions: 1, deletions: 1 }],
         addedLines: [],
         baseMigrationSql: "",
         headMigrationSql: "",
-        screenshots: [],
-        affectedStoryFiles: { storyFiles: 4, directStoryFiles: 1 },
+        screenshotManifest: manifest,
       });
 
     // A shared package reaches stories without being a UI module the section lists.
-    const markdown = packet("foundation/money/src/index.ts");
-    expect(markdown).toContain("### UI Touched");
-    expect(markdown).toContain(
-      "_Showing 0 of 4 affected story files, nearest to the change first. 1 changed or imports a changed module directly._",
+    const unchanged = packet("foundation/money/src/index.ts", {
+      mode: "diff",
+      checkedCount: 12,
+      unchangedCount: 12,
+      uncomparableCount: 0,
+      totalChanges: 0,
+      affected: { storyFiles: 4, directStoryFiles: 1 },
+      changes: [],
+      removed: [],
+    });
+    expect(unchanged).toContain("### UI Touched");
+    expect(unchanged).toContain("#### Visual Changes");
+    expect(unchanged).toContain(
+      "_Checked 12 candidate stories against base — no visual differences._",
     );
-    expect(markdown).not.toContain("![");
-    expect(markdown).not.toContain("<details>");
+    expect(unchanged).not.toContain("![");
+    expect(unchanged).not.toContain("<details>");
+
+    // Incomplete comparisons are reported explicitly instead of claiming full no-differences.
+    const partial = packet("foundation/money/src/index.ts", {
+      mode: "diff",
+      checkedCount: 1,
+      unchangedCount: 1,
+      uncomparableCount: 1,
+      totalChanges: 0,
+      affected: { storyFiles: 2, directStoryFiles: 1 },
+      changes: [],
+      removed: [],
+    });
+    expect(partial).toContain(
+      "_Checked 1 candidate story against base with no visual differences; 1 story could not be compared._",
+    );
+
+    const allUncomparable = packet("foundation/money/src/index.ts", {
+      mode: "diff",
+      checkedCount: 0,
+      unchangedCount: 0,
+      uncomparableCount: 2,
+      totalChanges: 0,
+      affected: { storyFiles: 2, directStoryFiles: 1 },
+      changes: [],
+      removed: [],
+    });
+    expect(allUncomparable).toContain("_Could not compare 2 candidate stories against base._");
+
+    // Head-only fallback clearly notes why base comparison was skipped.
+    const fallback = packet("foundation/ui/src/components/button/button.tsx", {
+      mode: "head-only",
+      fallbackReason: "dependencies changed",
+      checkedCount: 1,
+      affected: { storyFiles: 1, directStoryFiles: 1 },
+      screenshots: [
+        {
+          storyId: "components-button--overview",
+          title: "Components/Button",
+          name: "Overview",
+          storyFile: "foundation/ui/src/button/button.stories.tsx",
+          url: "https://raw.githubusercontent.com/dmprav/merit/abc123/pr-42/components-button--overview-desktop.png",
+        },
+      ],
+    });
+    expect(fallback).toContain("#### Desktop Screenshots");
+    expect(fallback).toContain(
+      "_Base Storybook could not be built for comparison (dependencies changed); showing 1 desktop screenshot from head only._",
+    );
+    expect(fallback).toContain("<details>\n<summary>Show 1 desktop screenshot</summary>");
+
     expect(
       renderReviewPacket({
         changedFiles: [{ status: "modified", path: "docs/README.md" }],
@@ -389,7 +475,16 @@ None.
         addedLines: [],
         baseMigrationSql: "",
         headMigrationSql: "",
-        affectedStoryFiles: { storyFiles: 0, directStoryFiles: 0 },
+        screenshotManifest: {
+          mode: "diff",
+          checkedCount: 0,
+          unchangedCount: 0,
+          uncomparableCount: 0,
+          totalChanges: 0,
+          affected: { storyFiles: 0, directStoryFiles: 0 },
+          changes: [],
+          removed: [],
+        },
       }),
     ).not.toContain("### UI Touched");
   });

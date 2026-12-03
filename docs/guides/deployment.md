@@ -93,7 +93,11 @@ driver records the verified candidate as the confirmed route, exits with an erro
 and retains both slots. The next invocation keeps that release serving while
 it drains the old workers before reusing their slot.
 When the old nginx workers exit,
-the driver sends SIGTERM to the retired processes and waits for them to exit.
+the driver sends SIGTERM to each retiring process. The worker allows 190 seconds for
+in-flight work (a review attempt has a three-minute deadline), then up to five seconds
+to close database and Temporal connections and flush telemetry. The standalone worker
+exits with its recorded status by 195 seconds after the signal. Docker terminates any
+remaining process at 200 seconds so release and rollback can complete.
 The active release continues serving if candidate readiness fails. If the new
 route fails verification after the switch, the driver restores the last confirmed
 configuration before removing the candidate. Rerun with
@@ -213,7 +217,7 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
 - **A worker process.** Start the release image with the `worker` command, as the one-host deploy does,
   with its own environment file, the shared Temporal settings, and
   `WORKER_DATABASE_URL` set to the worker login described below. Keep `MERIT_LOCAL_WORKER` unset. It needs outbound
-  access to Temporal, the database, and the email (Resend) and AI (OpenAI) providers its
+  access to Temporal, the database, and the email (Resend) and configured AI (Anthropic or OpenAI) providers its
   activities use. Stop it with `SIGTERM` so it finishes work in flight.
 - **Recovery interval.** Invitation requests hand off to Temporal immediately after commit.
   If that handoff is lost, the worker recovers it on its next scheduled sweep or at worker startup.
@@ -231,7 +235,8 @@ runtime privileges using the steps below.
 Set the Node server's `DATABASE_URL` to the application credential. The server
 shares a PostgreSQL connection pool across requests. Each web process and each worker has a
 pool capped at 10 connections. Budget up to 20 connections for the two main pools in one slot
-and 40 during release overlap, with additional room for startup probes, migrations, and operations.
+and 40 during release overlap, with additional room for migrations and operations.
+The startup database probe uses the web process’s pool.
 On sampled traces, `db.connect` measures acquisition time, `merit.db.pool.waiting` records
 the number already waiting before checkout, and `db.pool.use` measures operation time holding the client.
 Keep the migration credential separate.
@@ -266,92 +271,64 @@ every role.
 
 ### Check runtime privileges
 
-Use dedicated logins with `NOSUPERUSER` and `NOBYPASSRLS`. The migration
-credential owns the tables and policy functions. Keep the web and worker outside the
-owner role and grant them database `CONNECT`. `merit_app` is a `NOLOGIN` group that
-holds the shared table grants. `merit_web` is the web server's `DATABASE_URL`.
-`merit_worker` is the worker's `WORKER_DATABASE_URL`; it is the only login that can
-execute the cross-tenant reconciliation functions. Apply the
-[runtime grants](../../foundation/db/database/runtime-grants.sql) and
-[worker grants](../../foundation/db/database/worker-grants.sql) after migration:
+The migration credential owns the tables and policy functions. Create two runtime
+logins, both `NOSUPERUSER` and `NOBYPASSRLS`, outside the owner role. Grant both
+`CONNECT` on the application database. Both inherit shared privileges from the
+`merit_app` group. Set the web server’s `DATABASE_URL` to the `merit_web` login
+and the worker’s `WORKER_DATABASE_URL` to `merit_worker`. Only the worker login
+may execute the cross-tenant discovery and delivery functions. The local Compose
+migration provisions these roles automatically.
+
+Create the roles once, using a login allowed to manage roles and grant database
+access. Connect to the target database and replace the example passwords with
+the two runtime credentials.
 
 ```sh
-psql "$MIGRATION_DATABASE_URL" <<'SQL'
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE merit_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
 CREATE ROLE merit_web LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;
 CREATE ROLE merit_worker LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS;
 GRANT merit_app TO merit_web, merit_worker;
+GRANT CONNECT ON DATABASE :"DBNAME" TO merit_web, merit_worker;
 SQL
+```
+
+After migrating, apply the [runtime grants](../../foundation/db/database/runtime-grants.sql)
+to the shared group and the [worker grants](../../foundation/db/database/worker-grants.sql)
+to the worker login, in that order. Both commands must succeed before starting the
+processes. Reapply these files when upgrading. The runtime file also revokes former
+identifier-update and worker-function privileges from the shared group.
+
+```sh
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v runtime_role=merit_app -f foundation/db/database/runtime-grants.sql
 psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -v worker_role=merit_worker -f foundation/db/database/worker-grants.sql
 ```
 
-Re-applying the runtime grant file revokes `UPDATE` on `app_users.id` and
-`memberships.user_id`, and revokes the worker functions, from that role. The web
-process reads `DATABASE_URL` only. `WORKER_DATABASE_URL` is the worker
-container's login. Apply both grant files before starting the worker. Its grant
-file includes `merit_settle_ai_provider_attempt`, which records a provider
-attempt after the worker holds its receipt.
+When a process cannot connect or an authorized operation fails, use the
+reported error to choose the next check.
 
-New application pool connections verify that row security applies to every public
-table except the global identity, access-request and rate-limit tables. The local
-Compose migration provisions `merit_web` and `merit_worker` automatically.
-The [access contract](../../capabilities/access/README.md#isolate-a-workspace-operation)
-explains transaction scope, action checks and the isolation tests.
+- **The pool says the role must enforce workspace row security.** Verify the
+  process’s login, its role memberships, and that the database has the current
+  policies. The [pool check](../../foundation/db/src/connection.ts) rejects a
+  connection that bypasses the workspace boundary.
+- **A write, audit insert, history read or row lock gets a permission error.**
+  Check membership in `merit_app` and reapply the matching release’s runtime grants.
+  An audit insert failure rolls back the save. Row locks use update privileges on
+  ordinary writable columns. Keep user and membership identifiers protected.
+- **A worker function is missing or its execution is denied.** Check that the release
+  migration succeeded, that the worker uses its own login, and that its grant
+  file ran against the same database. A denial with the web login is expected.
 
-Personal navigation pins require reads, insertion, reordering, and removal. The
-[navigation integration tests](../../capabilities/grantmaking/business/tests/navigation.integration.ts)
-check these operations with restricted runtime grants.
+Recorded versions are append-only. Eligible case and round deletion cascades to
+their owned versions and preserves audit history. Deleting expired demo audit
+records requires a separate maintenance credential with `DELETE` on
+`audit_events`. Follow the [demo cleanup procedure](#operate-demo-workspaces) for
+its privileges and scope.
 
-Application and round creation receipts and reviewer command receipts do not carry
-audit payloads.
-Grant `INSERT` on `audit_events` for audited writes and `SELECT` for every history
-view, including the Activity page and its MCP tool. A missing `INSERT` grant fails the entire save. Audit events reject updates; deletion is restricted to expired
-demos and the cleanup operator requires `DELETE` on `audit_events`. The
-[audit capability guide](../../capabilities/audit/business/README.md) explains its
-recording and retention contract.
-Public access requests use the two `access_request` tables and their listed runtime
-grants. The application uses the Node socket peer address for rate limiting; local development uses a shared
-local bucket. Missing production address information fails closed.
-
-Application intake updates the funder's case and appends material versions when
-recorded content changes. Working revisions use `material_drafts`; review requests
-have mutable completion state, while received assessments and recommendations
-append versions. Reads compose these records, so the runtime needs `SELECT` on
-all the listed grantmaking tables even for operations that write only one of them.
-
-Recorded material, criteria, assessment, and recommendation versions reject
-updates and direct deletion while their owner exists. Grant the runtime `SELECT` and `INSERT`, with
-no direct version deletion. Deleting an eligible case or empty round removes its
-owned version records through foreign-key cascades; the business operations check
-eligibility first. Case and round audit records remain after those deletions, and
-the runtime does not need to update or delete them. Operator cleanup separately
-owns deletion of disposable demo history.
-
-Contacts require profile reads and writes. The [contact and review integration tests](../../capabilities/grantmaking/business/tests/reviews.integration.ts)
-exercise those operations with restricted runtime grants.
-
-PostgreSQL row locks also require `UPDATE` privilege on at least one column of the
-locked round, case, organization, user, and membership rows. The runtime grant uses
-a column the application already updates (`name` on users, `version` on memberships)
-so a lock does not also grant `UPDATE` on `app_users.id` or `memberships.user_id`.
-Those identifier grants would be real update privileges, not lock-only permissions.
-The [recommendation tests](../../capabilities/recommendations/business/tests/recommendations.integration.ts)
-verify these locks and append-only recommendation writes. The
-[round preparation tests](../../capabilities/rounds/business/tests/round-preparation.integration.ts)
-verify creation, budget edits, history reads, deletion, and safe retries with a
-restricted role. The [applications storage tests](../../capabilities/applications/business/tests/storage.integration.ts)
-verify immutable versions and organization-scoped contact links. The
-[grantmaking write tests](../../capabilities/grantmaking/business/tests/grantmaking-write.integration.ts)
-verify that material and review bases belong to the same case.
-The
-[organization integration tests](../../capabilities/organizations/business/tests/organizations.integration.ts)
-exercise provisioning with the additional grants. Organization provisioning additionally
-inserts users and memberships, updates names and invitation state, and appends
-organization events. Invitation acceptance locks the organization and user rows;
-retain the listed column-level update grants. Team management updates membership
-attributes and deletes membership rows on removal, while preserving users and
-audit records. Acceptance stores the verified contact email and display name.
+The [runtime grant tests](../../app/tests/runtime-grants.integration.ts) exercise
+the web and worker roles, privilege revocation and row locking. The
+[access contract](../../capabilities/access/README.md#isolate-a-workspace-operation)
+explains how individual operations are scoped within those privileges.
 
 ## Operate demo workspaces
 
@@ -383,6 +360,10 @@ Expiry denies access independently of cleanup. Standard workspaces and account
 users are never removed by this command.
 
 ## Configure identity and the public address
+
+Before publishing the invitation request form, set the project owner’s contact
+email in the [public privacy notice](../../interfaces/site/src/app/messages.en.ts)
+and verify that visitors can find it at `/privacy`.
 
 Use a Clerk application configured for the deployed site. Set these values in
 the Node process environment:

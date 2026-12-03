@@ -2,22 +2,22 @@ import { lockApplicationCase } from "@merit/applications/locks";
 import { decodeProvenanceColumns, type Actor } from "@merit/auth";
 import type { DatabaseRunner } from "@merit/db";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
+import { ProviderSpendLimitError } from "@merit/organizations/domain/provider-attempt";
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 import { setSpanAttributes, withSpan } from "@merit/telemetry";
 
 import type { AiReviewRunWork } from "../../api/commands/ai-reviews";
-import type { AiReviewer } from "../../domain/ai-review";
 import {
   claimAiReviewRun,
   releaseAiReviewLease,
   reviewLeaseRemainingMs,
-} from "../persistence/ai-review-leases";
+} from "../persistence/commands/ai-review-leases";
 import {
   lockRun,
   readPinnedRunBasis,
   reviewRunAddress,
   transitionRun,
-} from "../persistence/ai-review-runs";
+} from "../persistence/commands/ai-review-runs";
 import { askProvider, runAvailability, saveRun, type AiReviewDependencies } from "./ai-reviews";
 
 /** Commit the one allowed claim before any external side effect. */
@@ -25,6 +25,7 @@ const claimRun = async (
   database: DatabaseRunner,
   work: AiReviewRunWork,
   deps: AiReviewDependencies,
+  signal?: AbortSignal,
 ) => {
   const address = await database((db) => reviewRunAddress(db, work));
   if (!address) {
@@ -73,7 +74,7 @@ const claimRun = async (
           deps.reviewer.model !== run.model ||
           deps.reviewer.provider !== run.provider ||
           (await runAvailability(tx, access, true)) !== "available" ||
-          deps.reviewer.signal?.aborted
+          signal?.aborted
         ) {
           await releaseAiReviewLease(tx, work.organizationId, run.runId, claimed.admissionId);
           await transitionRun(tx, work, ["running"], "failed");
@@ -93,12 +94,14 @@ const claimRun = async (
 };
 
 /** Bound the call by the lease as the database measured it, not by this process's clock. */
-const leaseBoundedReviewer = (reviewer: AiReviewer, remainingMs: number) => {
+const reviewLeaseDeadline = (remainingMs: number, signal?: AbortSignal) => {
   const lease = new AbortController();
   const timer = setTimeout(() => lease.abort(), remainingMs);
   timer.unref();
-  const signal = reviewer.signal ? AbortSignal.any([reviewer.signal, lease.signal]) : lease.signal;
-  return { reviewer: { ...reviewer, signal }, stop: () => clearTimeout(timer) };
+  return {
+    signal: signal ? AbortSignal.any([signal, lease.signal]) : lease.signal,
+    stop: () => clearTimeout(timer),
+  };
 };
 
 /** Starting the request shares a lock with revocation. Return the promise inside the handoff
@@ -108,6 +111,7 @@ const sendClaimedRun = async (
   work: AiReviewRunWork,
   claim: NonNullable<Awaited<ReturnType<typeof claimRun>>>,
   reviewer: AiReviewDependencies["reviewer"],
+  signal?: AbortSignal,
 ) => {
   let response: ReturnType<typeof askProvider> | undefined;
 
@@ -137,7 +141,7 @@ const sendClaimedRun = async (
         const remaining = await reviewLeaseRemainingMs(tx, work.organizationId, work.runId);
         if (
           !basis ||
-          reviewer.signal?.aborted ||
+          signal?.aborted ||
           remaining === undefined ||
           remaining < providerAdmissionLimits.providerTimeoutMs ||
           JSON.stringify(basis.input).length > providerAdmissionLimits.reviewInputCharacters
@@ -145,14 +149,21 @@ const sendClaimedRun = async (
           await transitionRun(tx, work, ["running"], "failed");
           return;
         }
-        const bounded = leaseBoundedReviewer(reviewer, remaining);
-        stopLease = bounded.stop;
-        response = askProvider(bounded.reviewer, basis, claim.attempt);
-        void response.catch(() => undefined);
-        return { basis, reviewer: bounded.reviewer, response };
+        const deadline = reviewLeaseDeadline(remaining, signal);
+        stopLease = deadline.stop;
+        response = askProvider(reviewer, basis, deadline.signal, claim.attempt);
+        const completed = response.catch(() => undefined);
+        if (claim.attempt?.dispatched) {
+          await Promise.race([claim.attempt.dispatched, completed]);
+        }
+        return { basis, reviewer, signal: deadline.signal, response };
       }),
     );
-    return sent && { basis: sent.basis, reviewer: sent.reviewer, output: await sent.response };
+    if (!sent) {
+      return;
+    }
+    const { response: pending, ...run } = sent;
+    return { ...run, output: await pending };
   } finally {
     // Keep the lease deadline until the provider answers, including when the handoff transaction
     // fails after the request has already started.
@@ -172,8 +183,9 @@ export const executeAiReviewRun = async (
   database: DatabaseRunner,
   work: AiReviewRunWork,
   deps: AiReviewDependencies,
+  signal?: AbortSignal,
 ) => {
-  const claim = await claimRun(database, work, deps);
+  const claim = await claimRun(database, work, deps, signal);
   if (!claim) {
     return;
   }
@@ -186,12 +198,12 @@ export const executeAiReviewRun = async (
     );
 
   try {
-    const sent = await sendClaimedRun(database, work, claim, deps.reviewer);
+    const sent = await sendClaimedRun(database, work, claim, deps.reviewer, signal);
     if (!sent) {
       return;
     }
     const { actor, request } = claim;
-    const { basis, reviewer, output } = sent;
+    const { basis, reviewer, signal: requestSignal, output } = sent;
     await database((db) =>
       writeObservedWorkspace(db, actor, request, deps.onSaved, async (tx, changed) => {
         const access = await lockApplicationCase(tx, actor.userId, request);
@@ -202,20 +214,30 @@ export const executeAiReviewRun = async (
         if (run?.state !== "running") {
           return;
         }
+        if (output instanceof ProviderSpendLimitError) {
+          await transitionRun(tx, work, ["running"], "failed", output.retryAt);
+          return;
+        }
         if (
           !output ||
-          reviewer.signal?.aborted ||
+          requestSignal.aborted ||
           (await runAvailability(tx, access, true)) !== "available"
         ) {
           await transitionRun(
             tx,
             work,
             ["running"],
-            reviewer.signal?.aborted ? "unconfirmed" : "failed",
+            requestSignal.aborted ? "unconfirmed" : "failed",
           );
           return;
         }
-        const saved = await saveRun(tx, { actor, request }, { access, reviewer }, basis, output);
+        const saved = await saveRun(
+          tx,
+          { actor, request },
+          { access, reviewer, signal: requestSignal },
+          basis,
+          output,
+        );
         if (!saved || "stopped" in saved) {
           await transitionRun(tx, work, ["running"], saved ? "unconfirmed" : "failed");
           return;

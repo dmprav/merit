@@ -1,4 +1,4 @@
-import { useDraftEditor } from "@merit/drafts";
+import { useDraftEditor } from "@merit/drafts/editor";
 import type { Recommendation } from "@merit/recommendations/domain";
 
 import type {

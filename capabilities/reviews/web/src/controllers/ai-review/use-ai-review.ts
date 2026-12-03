@@ -11,6 +11,7 @@ import type {
 
 type AiReviewFailure =
   | { kind: "failed" | "unconfirmed" | "interrupted" | "accessLost" }
+  | { kind: "spendLimit"; retryAt: string }
   | { kind: "not_available"; availability: Exclude<AiReviewAvailability, "available"> };
 
 const reloadsPage = (availability: Exclude<AiReviewAvailability, "available">) =>
@@ -33,6 +34,12 @@ const terminalFailure = {
   cancelled: null,
   saved: null,
 } as const;
+
+const settledFailure = (
+  state: keyof typeof terminalFailure,
+  retryAt?: string,
+): AiReviewFailure | null =>
+  state === "failed" && retryAt ? { kind: "spendLimit", retryAt } : terminalFailure[state];
 
 type Attempt = { runId: string; state: "queued" | "running" | "unconfirmed" };
 
@@ -57,7 +64,7 @@ const observation = (
   const confirmed = observed?.state === "queued" || observed?.state === "running";
 
   const latest = data?.latestReviewOutcome;
-  const previous = latest && !observed && !settled.has(latest.runId) ? latest.state : null;
+  const previous = latest && !observed && !settled.has(latest.runId) ? latest : null;
 
   return {
     observedId,
@@ -122,7 +129,7 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
       return;
     }
     finish(runId);
-    setFailure(terminalFailure[state]);
+    setFailure(settledFailure(state, state === "failed" ? response.run.retryAt : undefined));
     setCancelled(state === "cancelled");
     if (state === "saved") {
       setSaved((value) => value + 1);
@@ -134,9 +141,9 @@ const useRunOutcome = (data: AiReviewData | null | undefined) => {
     ...observed,
     receive,
     awaitingCurrent,
-    failure: failure ?? (previous && terminalFailure[previous]),
+    failure: failure ?? (previous && settledFailure(previous.state, previous.retryAt)),
     saved,
-    cancelled: cancelled || previous === "cancelled",
+    cancelled: cancelled || previous?.state === "cancelled",
     refreshError,
     refresh,
     refreshing,
@@ -240,6 +247,7 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
   return {
     reviews: data.reviews,
     availability,
+    canEnable: availability === "consent_required" && !!data.requestConsent,
     provider: data.provider,
     pending: busy || refreshing,
     awaitingCurrent: outcome.awaitingCurrent,
@@ -251,8 +259,16 @@ export const useAiReview = (data: AiReviewData | null | undefined) => {
     saved: outcome.saved,
     refreshError,
     run: async () => {
-      if (availability === "available" && !confirmed && !outcome.awaitingCurrent) {
-        await perform(data.run, crypto.randomUUID());
+      if (confirmed || outcome.awaitingCurrent) {
+        return;
+      }
+
+      const start = () => perform(data.run, crypto.randomUUID());
+
+      if (availability === "available") {
+        await start();
+      } else if (availability === "consent_required") {
+        data.requestConsent?.(start);
       }
     },
     retry:

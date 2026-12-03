@@ -47,6 +47,8 @@ export type ApplicationCompanion = {
   width?: number;
   /** Receives each width the person commits by resizing. */
   onWidthChange?: (width: number) => void;
+  /** Utilities that stay beside the title when the person scrolls. */
+  headerActions?: ReactNode;
   /**
    * Content is mounted only while the panel is open, and again when the screen crosses 1400 pixels,
    * so keep its state with the caller. Focus moves to an element with `autoFocus`, else to the panel.
@@ -275,9 +277,13 @@ const CompanionSheet = ({
   opener,
   label,
   closeLabel,
+  headerActions,
   footer,
   children,
-}: Pick<ApplicationCompanion, "isOpen" | "onClose" | "closeLabel" | "footer" | "children"> & {
+}: Pick<
+  ApplicationCompanion,
+  "isOpen" | "onClose" | "closeLabel" | "headerActions" | "footer" | "children"
+> & {
   opener: Element | null;
   label: string;
 }) => (
@@ -299,7 +305,7 @@ const CompanionSheet = ({
     {(close) => (
       <>
         <ReturnFocusWhenSheetUnmounts opener={opener} />
-        <FrameHeader title={label} closeLabel={closeLabel} close={close} />
+        <FrameHeader title={label} closeLabel={closeLabel} close={close} actions={headerActions} />
         <PanelBody label={label} footer={footer}>
           {children}
         </PanelBody>
@@ -378,7 +384,13 @@ export const CompanionPanel = ({
         onResize={setWidth}
         onCommit={(committed) => onWidthChange?.(committed)}
       />
-      <FrameHeader title={label} titleId={titleId} closeLabel={closeLabel} close={onClose} />
+      <FrameHeader
+        title={label}
+        titleId={titleId}
+        closeLabel={closeLabel}
+        close={onClose}
+        actions={content.headerActions}
+      />
       <PanelBody label={label} {...content} />
     </aside>
   ) : (

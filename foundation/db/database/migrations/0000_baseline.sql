@@ -651,6 +651,7 @@ CREATE TABLE "ai_review_runs" (
 	"provider" text NOT NULL,
 	"model" text NOT NULL,
 	"state" text NOT NULL,
+	"retry_at" timestamp with time zone,
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "ai_review_runs_organization_id_run_id_pk" PRIMARY KEY("organization_id","run_id"),
 	CONSTRAINT "ai_review_runs_application_version_check" CHECK ("ai_review_runs"."application_version" > 0),
@@ -826,32 +827,59 @@ ALTER TABLE assessments ADD CONSTRAINT assessments_previous_fk
   FOREIGN KEY (case_id, previous_id) REFERENCES assessments(case_id, id);
 CREATE UNIQUE INDEX review_requests_outstanding_key ON review_requests(case_id, contact_id) WHERE status = 'outstanding';
 --> statement-breakpoint
-CREATE FUNCTION grantmaking_preserve_version() RETURNS trigger LANGUAGE plpgsql AS $$
+-- Only the inserting transaction can see a recording marker. Its deferred trigger removes it
+-- before commit. No transaction identifier survives to collide after wraparound or restore.
+-- A version's tuple location is stable for the transaction: its parent is immutable and the
+-- insert holds a relation lock that prevents rewrites. Application roles have no table grants.
+CREATE TABLE version_recordings (
+  parent_table oid NOT NULL,
+  parent_row tid NOT NULL,
+  CONSTRAINT version_recordings_parent_table_parent_row_pk PRIMARY KEY (parent_table, parent_row)
+);
+ALTER TABLE version_recordings ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION merit_begin_version_recording() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.version_recordings VALUES (TG_RELID, NEW.ctid);
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION merit_begin_version_recording() FROM PUBLIC;
+CREATE FUNCTION merit_finish_version_recording() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  DELETE FROM public.version_recordings WHERE parent_table = NEW.parent_table AND parent_row = NEW.parent_row;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION merit_finish_version_recording() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER finish_recording AFTER INSERT ON version_recordings
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION merit_finish_version_recording();
+CREATE FUNCTION merit_version_is_recording(parent oid, row_location tid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.version_recordings WHERE parent_table = parent AND parent_row = row_location)
+$$;
+REVOKE ALL ON FUNCTION merit_version_is_recording(oid, tid) FROM PUBLIC;
+CREATE TRIGGER begin_recording AFTER INSERT ON criteria_versions FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
+CREATE TRIGGER begin_recording AFTER INSERT ON material_versions FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
+CREATE TRIGGER begin_recording AFTER INSERT ON assessment_versions FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
+CREATE TRIGGER begin_recording AFTER INSERT ON ai_reviews FOR EACH ROW EXECUTE FUNCTION merit_begin_version_recording();
+--> statement-breakpoint
+CREATE FUNCTION grantmaking_preserve_version() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   owner_exists boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF TG_TABLE_NAME = 'criteria_version_items' THEN
-      IF EXISTS (
-        SELECT 1 FROM criteria_versions
-        WHERE round_id = NEW.round_id AND version = NEW.version AND age(xmin) > 0
-      ) THEN
-        RAISE EXCEPTION 'Recorded grantmaking versions cannot be changed while their owner exists' USING ERRCODE = '23514';
-      END IF;
+      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM criteria_versions
+        WHERE round_id = NEW.round_id AND version = NEW.version;
     ELSIF TG_TABLE_NAME IN ('material_version_answers', 'material_version_evidence') THEN
-      IF EXISTS (
-        SELECT 1 FROM material_versions
-        WHERE case_id = NEW.case_id AND version = NEW.material_version AND age(xmin) > 0
-      ) THEN
-        RAISE EXCEPTION 'Recorded grantmaking versions cannot be changed while their owner exists' USING ERRCODE = '23514';
-      END IF;
+      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM material_versions
+        WHERE case_id = NEW.case_id AND version = NEW.material_version;
     ELSIF TG_TABLE_NAME = 'assessment_version_observations' THEN
-      IF EXISTS (
-        SELECT 1 FROM assessment_versions
-        WHERE case_id = NEW.case_id AND assessment_id = NEW.assessment_id AND version = NEW.version AND age(xmin) > 0
-      ) THEN
-        RAISE EXCEPTION 'Recorded grantmaking versions cannot be changed while their owner exists' USING ERRCODE = '23514';
-      END IF;
+      SELECT merit_version_is_recording(tableoid, ctid) INTO owner_exists FROM assessment_versions
+        WHERE case_id = NEW.case_id AND assessment_id = NEW.assessment_id AND version = NEW.version;
+    END IF;
+    IF owner_exists IS NOT TRUE THEN
+      RAISE EXCEPTION 'Recorded grantmaking versions cannot be changed while their owner exists' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
   END IF;
@@ -868,13 +896,19 @@ BEGIN
   RAISE EXCEPTION 'Recorded grantmaking versions cannot be changed while their owner exists' USING ERRCODE = '23514';
 END $$;
 --> statement-breakpoint
+-- Check the child insert after the parent insert has registered its row, including when a
+-- writable CTE passes the new parent to its children in the same statement.
 CREATE TRIGGER material_versions_immutable BEFORE UPDATE OR DELETE ON material_versions FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
-CREATE TRIGGER material_version_answers_immutable BEFORE INSERT OR UPDATE OR DELETE ON material_version_answers FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
-CREATE TRIGGER material_version_evidence_immutable BEFORE INSERT OR UPDATE OR DELETE ON material_version_evidence FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
+CREATE TRIGGER material_version_answers_recording AFTER INSERT ON material_version_answers FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
+CREATE TRIGGER material_version_answers_immutable BEFORE UPDATE OR DELETE ON material_version_answers FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
+CREATE TRIGGER material_version_evidence_recording AFTER INSERT ON material_version_evidence FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
+CREATE TRIGGER material_version_evidence_immutable BEFORE UPDATE OR DELETE ON material_version_evidence FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 CREATE TRIGGER criteria_versions_immutable BEFORE UPDATE OR DELETE ON criteria_versions FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
-CREATE TRIGGER criteria_version_items_immutable BEFORE INSERT OR UPDATE OR DELETE ON criteria_version_items FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
+CREATE TRIGGER criteria_version_items_recording AFTER INSERT ON criteria_version_items FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
+CREATE TRIGGER criteria_version_items_immutable BEFORE UPDATE OR DELETE ON criteria_version_items FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 CREATE TRIGGER assessment_versions_immutable BEFORE UPDATE OR DELETE ON assessment_versions FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
-CREATE TRIGGER assessment_version_observations_immutable BEFORE INSERT OR UPDATE OR DELETE ON assessment_version_observations FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
+CREATE TRIGGER assessment_version_observations_recording AFTER INSERT ON assessment_version_observations FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
+CREATE TRIGGER assessment_version_observations_immutable BEFORE UPDATE OR DELETE ON assessment_version_observations FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 CREATE TRIGGER recommendation_versions_immutable BEFORE UPDATE OR DELETE ON recommendation_versions FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 CREATE TRIGGER committee_decision_versions_immutable BEFORE UPDATE OR DELETE ON committee_decision_versions FOR EACH ROW EXECUTE FUNCTION grantmaking_preserve_version();
 CREATE TRIGGER decision_condition_confirmations_immutable BEFORE UPDATE OR DELETE
@@ -1545,7 +1579,7 @@ CREATE POLICY member_consent_read ON assistant_consents FOR SELECT USING (
 CREATE POLICY administrator_consent_write ON assistant_consents FOR ALL USING (
   (SELECT merit_scope()->>'kind') = 'workspace' AND organization_id IN (SELECT merit_workspace_ids())
   AND EXISTS (SELECT 1 FROM memberships m WHERE m.organization_id = assistant_consents.organization_id
-    AND m.user_id = (SELECT merit_scope()->>'userId') AND m.administration IN ('administrator', 'owner'))
+    AND m.user_id = (SELECT merit_scope()->>'userId') AND (m.administration IN ('administrator', 'owner') OR EXISTS (SELECT 1 FROM public.organizations o WHERE o.id = assistant_consents.organization_id AND o.kind = 'demo')))
 );
 --> statement-breakpoint
 CREATE TABLE "assistant_sources" (
@@ -1844,7 +1878,7 @@ BEGIN
         SELECT 1 FROM public.memberships m
         WHERE m.organization_id = c.organization_id
           AND m.user_id = public.merit_scope()->>'userId'
-          AND m.administration IN ('administrator', 'owner'))
+          AND (m.administration IN ('administrator', 'owner') OR EXISTS (SELECT 1 FROM public.organizations o WHERE o.id = c.organization_id AND o.kind = 'demo')))
     ORDER BY c.id
     FOR UPDATE OF c
   LOOP
@@ -1917,19 +1951,13 @@ REVOKE ALL ON FUNCTION merit_acknowledge_invitation_dispatch(text, text) FROM PU
 -- A saved run and everything under it is immutable while its application exists. Children are
 -- written with their run and never later; removal happens only with their application (an
 -- in-preparation application deleted) or their workspace.
-CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION ai_reviews_preserve() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   owner_exists boolean;
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    -- Only the transaction that inserted the run may add children. A run visible to this statement
-    -- whose inserting transaction (or savepoint) is still in progress was inserted by this one; a
-    -- run committed by anyone else, however recently, is sealed. (age(xmin) cannot tell: an older
-    -- writer sees a newer commit with a negative age.)
     IF NOT EXISTS (
-      SELECT 1 FROM ai_reviews WHERE id = NEW.ai_review_id
-        AND pg_xact_status((((pg_current_xact_id()::text::bigint >> 32) << 32)
-          | xmin::text::bigint)::text::xid8) = 'in progress'
+      SELECT 1 FROM ai_reviews WHERE id = NEW.ai_review_id AND merit_version_is_recording(tableoid, ctid)
     ) THEN
       RAISE EXCEPTION 'Recorded AI reviews cannot be changed while their application exists' USING ERRCODE = '23514';
     END IF;
@@ -1995,27 +2023,30 @@ CREATE POLICY member_write ON provider_admissions FOR ALL USING (
 --> statement-breakpoint
 -- Row security hides another workspace's conversations, so one person could otherwise start a
 -- running turn in each workspace. The count sees every workspace.
-CREATE FUNCTION merit_user_running_assistant_conversations(user_id text)
+CREATE FUNCTION merit_user_running_assistant_conversations()
 RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT count(*)::integer FROM public.assistant_conversations c
-  WHERE c.user_id = merit_user_running_assistant_conversations.user_id
+  WHERE public.merit_scope()->>'kind' = 'workspace'
+    AND EXISTS (SELECT 1 FROM public.merit_workspace_ids())
+    AND c.user_id = public.merit_scope()->>'userId'
     AND c.status = 'running'
 $$;
-REVOKE ALL ON FUNCTION merit_user_running_assistant_conversations(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION merit_user_running_assistant_conversations() FROM PUBLIC;
 --> statement-breakpoint
 -- The runtime role may insert a call and finish it, not delete the log. Pruning a day-old row
 -- is the one delete, and it runs as the table owner.
-CREATE FUNCTION merit_prune_provider_admissions(organization_id text)
+CREATE FUNCTION merit_prune_provider_admissions()
 RETURNS void
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
   DELETE FROM public.provider_admissions
-  WHERE organization_id = merit_prune_provider_admissions.organization_id
+  WHERE public.merit_scope()->>'kind' = 'workspace'
+    AND organization_id IN (SELECT public.merit_workspace_ids())
     AND started_at < statement_timestamp() - interval '24 hours'
 $$;
-REVOKE ALL ON FUNCTION merit_prune_provider_admissions(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION merit_prune_provider_admissions() FROM PUBLIC;
 --> statement-breakpoint
 CREATE TABLE "ai_review_run_leases" (
 	"organization_id" text NOT NULL,
@@ -2072,7 +2103,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WHERE r.state IN ('queued','running') AND public.merit_scope()->>'kind'='workspace'
     AND r.organization_id IN (SELECT public.merit_workspace_ids())
     AND EXISTS (SELECT 1 FROM public.memberships m WHERE m.organization_id=r.organization_id
-      AND m.user_id=public.merit_scope()->>'userId' AND m.administration IN ('administrator','owner'))
+      AND m.user_id=public.merit_scope()->>'userId' AND (m.administration IN ('administrator','owner') OR EXISTS (SELECT 1 FROM public.organizations o WHERE o.id = r.organization_id AND o.kind = 'demo')))
 $$;
 REVOKE ALL ON FUNCTION merit_workspace_active_ai_review_runs() FROM PUBLIC;
 --> statement-breakpoint
@@ -2148,7 +2179,7 @@ CREATE TABLE "ai_provider_attempts" (
 	"cached_input_tokens" integer,
 	"returned_model" text,
 	CONSTRAINT "ai_provider_attempts_feature_check" CHECK ("ai_provider_attempts"."feature" IN ('assistant', 'ai_review')),
-	CONSTRAINT "ai_provider_attempts_provider_check" CHECK ("ai_provider_attempts"."provider" IN ('openai')),
+	CONSTRAINT "ai_provider_attempts_provider_check" CHECK ("ai_provider_attempts"."provider" IN ('openai', 'anthropic')),
 	CONSTRAINT "ai_provider_attempts_outcome_check" CHECK ("ai_provider_attempts"."outcome" IN ('succeeded', 'http_error', 'network_error', 'timeout', 'cancelled', 'invalid_response', 'invalid_output', 'criteria_mismatch', 'unverifiable_citation', 'amount_exceeds_request', 'not_sent')),
 	CONSTRAINT "ai_provider_attempts_origin_check" CHECK (("ai_provider_attempts"."feature" = 'assistant' AND "ai_provider_attempts"."conversation_id" IS NOT NULL AND "ai_provider_attempts"."turn_number" IS NOT NULL AND "ai_provider_attempts"."turn_number" > 0 AND "ai_provider_attempts"."run_id" IS NULL)
         OR ("ai_provider_attempts"."feature" = 'ai_review' AND "ai_provider_attempts"."run_id" IS NOT NULL AND "ai_provider_attempts"."conversation_id" IS NULL AND "ai_provider_attempts"."turn_number" IS NULL)),
@@ -2171,6 +2202,19 @@ CREATE TABLE "ai_provider_attempts" (
 ALTER TABLE "ai_provider_attempts" ADD CONSTRAINT "ai_provider_attempts_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "ai_provider_attempts_workspace_time_idx" ON "ai_provider_attempts" USING btree ("organization_id","started_at");
 --> statement-breakpoint
+CREATE TABLE "ai_provider_spend" (
+	"attempt_id" uuid PRIMARY KEY NOT NULL,
+	"demo_organization_id" text,
+	"reserved_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"amount_micros" integer NOT NULL,
+	CONSTRAINT "ai_provider_spend_amount_check" CHECK ("ai_provider_spend"."amount_micros" >= 0)
+);
+--> statement-breakpoint
+ALTER TABLE "ai_provider_spend" ADD CONSTRAINT "ai_provider_spend_demo_organization_id_organizations_id_fk" FOREIGN KEY ("demo_organization_id") REFERENCES "public"."organizations"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "ai_provider_spend_time_idx" ON "ai_provider_spend" USING btree ("reserved_at");--> statement-breakpoint
+CREATE INDEX "ai_provider_spend_demo_time_idx" ON "ai_provider_spend" USING btree ("demo_organization_id","reserved_at");--> statement-breakpoint
+ALTER TABLE ai_provider_spend ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
 ALTER TABLE ai_provider_attempts ENABLE ROW LEVEL SECURITY;
 -- Each parent SELECT uses its own tenant and actor policies under the runtime role.
 CREATE POLICY prepare_provider_attempt ON ai_provider_attempts FOR INSERT WITH CHECK (
@@ -2187,21 +2231,81 @@ CREATE POLICY prepare_provider_attempt ON ai_provider_attempts FOR INSERT WITH C
   )
 );
 --> statement-breakpoint
+-- Only a worker holding the private id of a live attempt may reserve a request.
+-- All workspaces and both AI features serialize this short check-and-insert.
+CREATE FUNCTION public.merit_reserve_ai_spend(org text, receipt uuid, requested_micros bigint)
+RETURNS TABLE(allowed boolean, retry_at timestamptz)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  now_at timestamptz;
+  month_start timestamptz;
+  demo boolean;
+  next_time timestamptz;
+BEGIN
+  IF requested_micros IS NULL OR requested_micros <= 0 THEN
+    RAISE EXCEPTION 'Invalid AI spending reservation';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('merit:ai-provider-spend', 0));
+  SELECT o.kind = 'demo' INTO demo FROM public.ai_provider_attempts a
+    JOIN public.organizations o ON o.id = a.organization_id
+    WHERE a.organization_id = org AND a.attempt_id = receipt AND a.outcome IS NULL;
+  IF NOT FOUND THEN RETURN; END IF;
+  IF requested_micros > 6000000 OR (demo AND requested_micros > 2000000) THEN
+    RETURN QUERY SELECT false, NULL::timestamptz;
+    RETURN;
+  END IF;
+
+  now_at := clock_timestamp();
+  month_start := date_trunc('month', now_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+  DELETE FROM public.ai_provider_spend
+    WHERE reserved_at < least(month_start, now_at - interval '24 hours');
+
+  -- Reading newest-first identifies the newest reservation that has to expire for the
+  -- requested amount to fit. A month boundary never shortens a rolling 24-hour window.
+  WITH spending AS (
+    SELECT reserved_at,
+      sum(amount_micros) FILTER (WHERE reserved_at >= month_start) OVER () AS monthly,
+      sum(amount_micros) OVER recent AS daily,
+      sum(amount_micros) FILTER (WHERE demo_organization_id = org) OVER recent AS demo_daily
+    FROM public.ai_provider_spend
+    WINDOW recent AS (ORDER BY reserved_at DESC RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+  )
+  SELECT greatest(
+    CASE WHEN max(monthly) + requested_micros > 90000000 THEN
+      ((month_start AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC' END,
+    max(reserved_at) FILTER (WHERE reserved_at > now_at - interval '24 hours'
+      AND (daily + requested_micros > 6000000 OR (demo AND demo_daily + requested_micros > 2000000)))
+      + interval '24 hours'
+  ) INTO next_time FROM spending;
+  IF next_time IS NOT NULL THEN
+    RETURN QUERY SELECT false, next_time;
+    RETURN;
+  END IF;
+  INSERT INTO public.ai_provider_spend(attempt_id, demo_organization_id, reserved_at, amount_micros)
+    VALUES (receipt, CASE WHEN demo THEN org END, now_at, requested_micros);
+  RETURN QUERY SELECT true, NULL::timestamptz;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.merit_reserve_ai_spend(text,uuid,bigint) FROM PUBLIC;
+--> statement-breakpoint
 -- A worker holds a fresh attempt UUID from the authorized claim. Its receipt remains valid
 -- after access changes. Repeated settlement and late settlement after workspace deletion are no-ops.
 CREATE FUNCTION public.merit_settle_ai_provider_attempt(
   org text, receipt uuid, result text, duration_ms integer, response_status integer,
   provider_request_id text, backoff_ms integer, inputs integer, outputs integer,
-  cached_inputs integer, response_model text
+  cached_inputs integer, response_model text, settled_micros bigint
 ) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  UPDATE public.ai_provider_attempts
+  WITH settled AS (UPDATE public.ai_provider_attempts
   SET outcome = result, completed_at = clock_timestamp(), elapsed_ms = duration_ms,
     http_status = response_status, request_id = provider_request_id, retry_after_ms = backoff_ms,
     input_tokens = inputs, output_tokens = outputs, cached_input_tokens = cached_inputs,
     returned_model = response_model
-  WHERE organization_id = org AND attempt_id = receipt AND outcome IS NULL;
+  WHERE organization_id = org AND attempt_id = receipt AND outcome IS NULL
+  RETURNING attempt_id)
+  UPDATE public.ai_provider_spend s SET amount_micros = settled_micros
+  FROM settled WHERE s.attempt_id = settled.attempt_id AND settled_micros IS NOT NULL;
 $$;
-REVOKE ALL ON FUNCTION public.merit_settle_ai_provider_attempt(text,uuid,text,integer,integer,text,integer,integer,integer,integer,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.merit_settle_ai_provider_attempt(text,uuid,text,integer,integer,text,integer,integer,integer,integer,text,bigint) FROM PUBLIC;
 
 --> statement-breakpoint
 -- The submission holds the case lock. Read the next case-wide position and previous

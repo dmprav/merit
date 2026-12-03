@@ -41,22 +41,21 @@ show its task suggestions, workspace actions, and recovery states.
 
 ## Try Merit AI beside a page
 
-Demo workspaces offer **Ask Merit AI** after Search, and ⌘J (Ctrl+J elsewhere)
-opens or closes the panel beside any page. Other workspaces do not show it. The
-panel stays open as the visitor moves between pages, and its conversation and
-open state last until the tab reloads; only its width is remembered in the browser.
-Pages that name a record, such as an application, attach it as a removable
-context chip.
+**Ask Merit AI** opens beside the current page in demos and signed-in workspaces.
+A visitor's first chat message or AI review request asks them to enable both
+features for this demo. The disclosure names Anthropic and OpenAI and explains
+what Merit may send. Dismissing it leaves the request unsent.
 
-The demo panel answers two suggested
-questions about the Workshop Saturdays example with recorded replies, shows the
-steps it took, and proposes one message to the applicant for the visitor to
-approve or decline. The proposal says beside its actions that nothing is sent in
-the demo, and the panel confirms it after approval. Any other
-question is answered with a note that the demo only has recorded examples.
-Recorded replies describe the example as provided, not the visitor's later
-edits. The [Merit AI stories](../../interfaces/product/src/features/merit-ai/merit-ai.stories.tsx)
-show each state.
+Ask a free-form question or select a suggested question. The assistant uses
+the visitor's current fictional records, including edits. Follow a citation to
+inspect its evidence, or approve or decline a proposed action. An invitation
+preview in a demo shows the recipient and explains that delivery is simulated.
+
+Navigating to another application keeps the chat open and updates the removable
+application chip. Reopening the panel resumes unfinished work first, then a chat
+with a message or approval in the last hour. **Recent chats** opens an older
+conversation. When a spending limit is reached, the conversation is readable
+and Merit gives the next time a live request can run.
 
 ## Keep the visitor's progress
 
@@ -74,8 +73,7 @@ received elsewhere, edit recommendations,
 and record or amend a committee decision. Neighbour Table starts with €24,000 committed.
 Search finds records and Activity shows changes made in this copy. Applications include
 [prepared AI reviews](review-applications.md#ask-merit-ai-for-another-perspective);
-live runs and the [assistant backend](../guides/merit-ai.md) require a configured
-standard workspace and workspace consent. Guidance describes the authored
+live runs and [chat](../guides/merit-ai.md) require a configured provider and workspace consent. Guidance describes the authored
 starting situation and does not restrict or repair the visitor's changes. Prepared
 history remains attributed to fictional authors or explicitly unknown sources;
 visitor changes record the current user and interface.
@@ -111,8 +109,8 @@ capability's policy when introduced.
 project, not a live grant-management service. Visitors can ask to explore an
 invited workspace with sample data. A **Privacy notice** link opens `/privacy`
 in a new tab, preserving the form and any entered email. The notice explains
-what invitation requests store, their purpose, access, retention, and privacy
-choices. Configure the project owner’s privacy contact email before publishing it.
+who is responsible for invitation requests, what Merit stores and why, who can
+access it, how long it is retained, and what privacy choices visitors have.
 
 Submission saves a real request without creating an account, granting access, or
 sending email. Only Merit operators can read requests in **Administration → Access

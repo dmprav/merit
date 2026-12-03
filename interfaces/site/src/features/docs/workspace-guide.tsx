@@ -9,7 +9,7 @@ export const WorkspaceGuide = () => {
   return (
     <DocsArticle
       page="workspaces"
-      next="recommendations"
+      next="team"
       sections={[
         {
           id: "joining",

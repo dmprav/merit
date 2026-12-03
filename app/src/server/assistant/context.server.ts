@@ -67,3 +67,43 @@ export const providerHistory = (messages: Message[], window?: HistoryWindow): Wi
   }
   return entries;
 };
+
+/** Messages API pairs each tool result with the exact preceding tool use. */
+export const anthropicHistory = (
+  history: WireMessage[],
+  instructions: string,
+  guidance?: string,
+) => {
+  const system = [instructions];
+  const messages: Array<{ role: "user" | "assistant"; content: unknown }> = [];
+  for (const item of history) {
+    if (item.role === "system") {
+      system.push(item.content);
+    } else if (item.role === "tool") {
+      messages.push({
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: item.tool_call_id, content: item.content }],
+      });
+    } else if ("tool_calls" in item) {
+      messages.push({
+        role: "assistant",
+        content: item.tool_calls.map(({ id, function: fn }) => ({
+          type: "tool_use",
+          id,
+          name: fn.name,
+          input: JSON.parse(fn.arguments) as unknown,
+        })),
+      });
+    } else {
+      messages.push({ role: item.role, content: item.content });
+    }
+  }
+  // Truncation can leave a retained observation before the earliest retained user message.
+  if (messages[0]?.role === "assistant") {
+    messages.unshift({ role: "user", content: "Earlier conversation context follows." });
+  }
+  if (guidance) {
+    system.push(guidance);
+  }
+  return { system: system.join("\n\n"), messages };
+};

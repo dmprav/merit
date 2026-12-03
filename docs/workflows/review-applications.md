@@ -30,12 +30,10 @@ grant work requires starting the request again against current state. A follow-u
 request for a known reviewer can act directly. Existing request drafts remain
 resumable.
 
-Withdrawing the application closes its outstanding requests, which read **Closed:
-application withdrawn**, separately from a manager's cancellation. While it is
-withdrawn, no review work can be recorded; reinstating it does not reopen the
-closed requests, so managers request again or use **Reinstate assignment**.
-[Withdraw or reinstate an application](record-applications.md#withdraw-or-reinstate-an-application)
-explains what withdrawal keeps and which writes it refuses.
+[Withdrawing an application](record-applications.md#withdraw-or-reinstate-an-application)
+closes its outstanding requests and prevents further review changes on the case. Each
+closure records the withdrawal as its reason. After reinstatement the manager
+must request a new review or reinstate the assignment to resume that work.
 
 **Request history** keeps the reviewer, status, submission and criteria versions, and dated
 creation and closure events together, including the people and interfaces responsible.
@@ -114,7 +112,10 @@ model reads the entered fields only, so it neither reads nor cites a PDF, and it
 are not sent either. Each of those fields can be cited,
 and every quotation must appear in the field it cites. A quote is the whole field
 or at least 20 characters of it, and an answer citation says whether it quotes the
-question or the response. The proposed amount cannot exceed the requested amount.
+question or the response. Each claim needs evidence from an application field
+or an applicant response. A question quotation can accompany that evidence for
+context. An unanswered question belongs among the gaps. The proposed amount
+cannot exceed the requested amount.
 A review with an unverifiable citation is rejected.
 
 Runs happen only on request through the web or the `run_ai_review` MCP tool,
@@ -127,7 +128,6 @@ tool returns `not_available` with the reason:
 | `consent_required`      | An organization owner or administrator has not turned on Merit AI for the workspace.           |
 | `provider_unconfigured` | The server has no model provider.                                                              |
 | `withdrawn`             | Withdrawn applications are not reviewed.                                                       |
-| `demo`                  | A public demo shows a prepared example for each application and runs no new review.            |
 | `rate_limited`          | The workspace has reached its Merit AI limit. Nothing was sent. A later request can run again. |
 | `too_large`             | The application is too long to review in one pass. Nothing was sent.                           |
 
@@ -142,9 +142,7 @@ records the application and criteria versions selected when the run was accepted
 provider and model, who ran it and through which interface. Saved reviews are
 immutable and are removed only with their application, when an application still in preparation is deleted, or with their workspace.
 
-Owners and administrators use the
-[assistant API’s `set_consent` action](../guides/merit-ai.md#enable-the-model) to enable or disable
-both assistant conversations and AI reviews. Consent is currently managed through the API.
+Owners and administrators enable or disable assistant conversations and AI reviews together in **Workspace settings**. Demo visitors see the same disclosure on their first request. The [assistant API](../guides/merit-ai.md#enable-the-model) exposes the same consent.
 The grant records who gave consent and when. Granting or withdrawing consent records an organization audit
 event. Turning consent off cancels outstanding runs and blocks new ones. Saved
 reviews stay readable.

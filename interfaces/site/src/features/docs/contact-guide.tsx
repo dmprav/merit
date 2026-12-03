@@ -1,6 +1,6 @@
-import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import { RoutedLink } from "../../app/routed-link";
 import { DocsArticle } from "./docs-layout";
 import styles from "./docs.module.css";
 
@@ -10,7 +10,7 @@ export const ContactGuide = () => {
   return (
     <DocsArticle
       page="contacts"
-      next="recommendations"
+      next="applications"
       sections={[
         {
           id: "find",
@@ -34,9 +34,9 @@ export const ContactGuide = () => {
             <>
               <p>{t("docs.pages.contacts.details.shared")}</p>
               <p>{t("docs.pages.contacts.details.assignment")}</p>
-              <Link to="/docs/applications" hash="prepare" className={styles.textLink}>
+              <RoutedLink variant="standalone" to="/docs/applications" hash="prepare">
                 {t("docs.pages.contacts.details.applicationsAction")}
-              </Link>
+              </RoutedLink>
             </>
           ),
         },

@@ -16,8 +16,9 @@ It can follow relevant evidence across applications, reviews, rounds, and
 contacts within the person's authority in that workspace.
 
 An organization administrator must opt in before Merit sends workspace material
-to the configured provider. Merit supplies the provider account. Start with one
-model integration. At acceptance, provider and model selection were open.
+to the configured provider. Merit supplies the provider account. At acceptance,
+the plan was to start with one model integration, with provider and model
+selection still open.
 
 Support the full [workspace AI tool catalog](../../capabilities/grantmaking/ai/src/workspace.ts)
 by reusing the capability-owned tools with the current actor. Business
@@ -38,8 +39,8 @@ A single confirmation can cover independent actions of one tool when the person
 can review each target and effect up front. Consequential actions such as a
 committee decision need their own preview. If an action depends on an earlier
 result, wait for that result before presenting it. Apply the same approval
-boundary before sending an unnamed record to the provider unless it is identified by a singular link
-from a record the conversation has already read. The
+boundary before sending an unnamed record to the provider unless it is identified
+by a singular link from a record the conversation has already read. The
 [client contract](../guides/merit-ai.md#use-the-endpoint) defines grouping,
 selection, and which reads require approval.
 
@@ -70,4 +71,6 @@ their ordinary grant and audit retention rules.
 requests. [AI reviews](0018-ai-review.md) bind a separate provider action to the
 material the manager approved. [Provider admission](0019-provider-admission.md)
 bounds the work a conversation and review can share. The
-[client guide](../guides/merit-ai.md) covers configuration and observable outcomes.
+[client guide](../guides/merit-ai.md) covers configuration and observable outcomes. The
+[public demo](../workflows/public-demo-and-access.md#try-merit-ai-beside-a-page)
+uses the same live chat.

@@ -69,10 +69,14 @@ describe("defineActorTool", () => {
       .object({ status: z.literal("unavailable"), diagnosticId: z.uuid() })
       .parse(response);
     expect(JSON.stringify(response)).not.toContain("database connection refused");
-    expect(log).toHaveBeenCalledExactlyOnceWith("Workspace tool failed.", {
-      tool: "sample_tool",
-      stage: "operation",
-      diagnosticId: result.diagnosticId,
-    });
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      "[merit:error]",
+      JSON.stringify({
+        surface: "server",
+        operation: "tool.sample_tool.operation",
+        errorType: "Error",
+        tags: { diagnosticId: result.diagnosticId },
+      }),
+    );
   });
 });

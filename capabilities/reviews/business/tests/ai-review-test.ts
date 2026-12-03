@@ -152,6 +152,7 @@ export const aiReviewTest = reviewerTest.extend(
           runId?: string;
           publicId?: string;
           runner?: DatabaseRunner;
+          signal?: AbortSignal;
           /** The versions a caller showed a person before asking for the run. */
           expected?: { applicationVersion?: number; criteriaVersion?: number };
         } = {},
@@ -176,7 +177,12 @@ export const aiReviewTest = reviewerTest.extend(
           database,
           reviewer,
           startReviewWork: (work) =>
-            executeAiReviewRun(database, work, { reviewer, onSaved: options.onSaved }),
+            executeAiReviewRun(
+              database,
+              work,
+              { reviewer, onSaved: options.onSaved },
+              options.signal,
+            ),
         });
         const accepted = await service.startAiReviewRun(as, request);
         if (accepted.status !== "ok") {

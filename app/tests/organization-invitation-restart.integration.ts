@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { createServer as createSocketServer } from "node:net";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +21,16 @@ const mailpitMessage = z.object({
   To: z.array(z.object({ Email: z.string() })),
   Text: z.string(),
 });
+
+const freePort = async () => {
+  const server = createSocketServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  server.close();
+  await once(server, "close");
+  return address.port;
+};
 
 const test = databaseTest
   .extend("runtime", { scope: "file" }, async ({ database }) => ({
@@ -89,6 +100,8 @@ const test = databaseTest
     cleanup.defer(() => client.connection.close());
     const schedule = client.schedule.getHandle(env.MERIT_RECONCILE_SCHEDULE_ID);
 
+    const readinessPort = await freePort();
+
     const startWorker = async ({ paused }: { paused: boolean }) => {
       // A distinct initial interval lets the test observe that the worker installed its own settings.
       await client.schedule.create({
@@ -106,7 +119,11 @@ const test = databaseTest
       );
       const worker = spawn(vpx, ["src/worker/main.ts"], {
         cwd: app,
-        env: { ...env, WORKER_DATABASE_URL: runtime.worker },
+        env: {
+          ...env,
+          WORKER_DATABASE_URL: runtime.worker,
+          MERIT_WORKER_READINESS_PORT: String(readinessPort),
+        },
       });
       const closed = once(worker, "close");
       let output = "";
@@ -153,12 +170,7 @@ const test = databaseTest
         .poll(invitations, { timeout: 20_000 })
         .toEqual([{ id, delivery: "sent", accepted_by: null }]);
 
-    // Allow exactly one natural tick, then wait for the reconciliation it started to finish.
-    const runNextSweep = async (index: number) => {
-      await schedule.update((previous) => ({
-        ...previous,
-        state: { ...previous.state, paused: false, remainingActions: 1 },
-      }));
+    const sweepResult = async (index: number): Promise<unknown> => {
       const workflow = await vi.waitFor(
         async () => {
           const action = (await schedule.describe()).info.recentActions[index];
@@ -170,7 +182,21 @@ const test = databaseTest
       const result: unknown = await client.connection.withDeadline(Date.now() + 20_000, () =>
         client.workflow.getHandle(workflow.workflowId, workflow.firstExecutionRunId).result(),
       );
-      expect(result).toMatchObject({ organizationInvitations: "ok" });
+      return result;
+    };
+
+    // Allow exactly one natural tick, then wait for the reconciliation it started to finish.
+    const runNextSweep = async (index: number) => {
+      await schedule.update((previous) => ({
+        ...previous,
+        state: { ...previous.state, paused: false, remainingActions: 1 },
+      }));
+      expect(await sweepResult(index)).toEqual({
+        reviewerMessages: "ok",
+        conversations: "ok",
+        organizationInvitations: "ok",
+        reviewRuns: "ok",
+      });
     };
 
     const acceptOnlyEmail = async (id: string) => {
@@ -190,7 +216,36 @@ const test = databaseTest
       expect(await invitations()).toEqual([{ id, delivery: "sent", accepted_by: "recipient" }]);
     };
 
-    return { startWorker, issueAndCrash, expectSent, runNextSweep, acceptOnlyEmail };
+    // One envelope that no longer opens, as after a damaged row or a payload key rotation.
+    const damagePendingEnvelope = async () => {
+      const damaged = await database.client.query(
+        "UPDATE organization_invitations SET dispatch_ciphertext = 'damaged' WHERE dispatch_ciphertext IS NOT NULL",
+      );
+      expect(damaged.rowCount).toBe(1);
+    };
+
+    const expectReady = () =>
+      expect
+        .poll(
+          () =>
+            fetch(`http://127.0.0.1:${readinessPort}/_ready`).then(
+              (response) => response.status,
+              () => "refused",
+            ),
+          { timeout: 30_000, interval: 500 },
+        )
+        .toBe(204);
+
+    return {
+      startWorker,
+      issueAndCrash,
+      damagePendingEnvelope,
+      expectReady,
+      expectSent,
+      runNextSweep,
+      sweepResult,
+      acceptOnlyEmail,
+    };
   });
 
 test(
@@ -201,7 +256,8 @@ test(
     // Zero scheduled actions isolates the startup recovery until the invitation is sent.
     await scenario.startWorker({ paused: false });
     await scenario.expectSent(id);
-    await scenario.runNextSweep(0);
+    // The active worker triggered action 0 at startup. Wait for the next, scheduled action.
+    await scenario.runNextSweep(1);
     await scenario.acceptOnlyEmail(id);
   },
 );
@@ -218,5 +274,24 @@ test(
     // The invitation is still unaccepted during the next sweep, so a duplicate would reach the receiver.
     await scenario.runNextSweep(1);
     await scenario.acceptOnlyEmail(id);
+  },
+);
+
+test(
+  "a damaged pending invitation envelope does not keep a polling worker from reporting ready",
+  { timeout: 120_000 },
+  async ({ scenario }) => {
+    await scenario.issueAndCrash();
+    await scenario.damagePendingEnvelope();
+    // The worker polls and its Schedule exists; only the damaged invitation's recovery fails.
+    await scenario.startWorker({ paused: false });
+    await scenario.expectReady();
+    // The failed reconciler has a durable result, while the independent startup checks finish.
+    expect(await scenario.sweepResult(0)).toEqual({
+      reviewerMessages: "ok",
+      conversations: "ok",
+      organizationInvitations: "failed",
+      reviewRuns: "ok",
+    });
   },
 );

@@ -190,11 +190,11 @@ export const MECHANISMS: readonly Mechanism[] = [
       "capabilities/organizations/business/src/server/persistence/commands/ai-consent.ts",
       "capabilities/organizations/business/src/server/persistence/provider-*.ts",
       "capabilities/organizations/business/src/server/persistence/commands/provider-attempts.ts",
-      "app/src/server/openai-request.server.ts",
+      "app/src/server/provider-request.server.ts",
     ],
     adapters: [
       "app/src/server/ai-provider-attempt.server.ts",
-      "app/src/server/assistant/openai.server.ts",
+      "app/src/server/assistant/model.server.ts",
       "app/src/server/ai-reviewer.server.ts",
     ],
     docs: ["docs/guides/merit-ai.md#provider-accounting"],
@@ -207,6 +207,23 @@ export const MECHANISMS: readonly Mechanism[] = [
       "Check workspace consent, current authority and shared admission limits before sending provider requests.",
       "Withdraw consent and end affected work atomically. Re-enabling consent never resumes the stopped turn.",
       "Commit the attempt before dispatch and settle it independently of permission to save the provider output.",
+    ],
+  },
+  {
+    id: "application-pdf-storage",
+    summary:
+      "Private file storage, application attachment registration, PDF validation and object reclamation.",
+    contracts: [
+      "foundation/storage/src/**",
+      "capabilities/applications/business/src/domain/pdf.ts",
+      "capabilities/applications/business/src/server/{commands,persistence/commands}/pdfs.ts",
+    ],
+    adapters: ["app/src/server/application-pdfs/**", "app/src/server/file-objects.server.ts"],
+    docs: ["foundation/storage/README.md"],
+    decisions: ["docs/decisions/0006-postgresql-and-drizzle.md"],
+    invariants: [
+      "Authorize access through the application registry and verify stored length and digest before returning private bytes.",
+      "Reserve a reference before uploading. Preserve objects referenced by staged uploads and historical material.",
     ],
   },
   {

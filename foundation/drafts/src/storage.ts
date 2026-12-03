@@ -61,11 +61,17 @@ export const readCurrentDrafts = <T>(scope: string, kind: string, format: DraftF
 export const observeDrafts = <T>(
   read: () => Promise<DraftRecovery<T> | undefined>,
   receive: (current: DraftRecovery<T> | undefined) => void,
-) => liveQuery(read).subscribe(receive);
+  error: () => void,
+) => liveQuery(read).subscribe({ next: receive, error });
 
-export const observeScopeEpoch = (scope: string, receive: (epoch: string | undefined) => void) =>
+export const observeScopeEpoch = (
+  scope: string,
+  receive: (epoch: string | undefined) => void,
+  error: () => void,
+) =>
   liveQuery(async () => (await database.scopes.get(scope))?.epoch).subscribe({
     next: receive,
+    error,
   });
 
 /** Demo work for an account stays with that account. Other accounts do not. */
@@ -82,6 +88,7 @@ const clearReviewedCopy = <T>(
   current: StoredDraft | undefined,
   change: DraftWrite,
   format: DraftFormat<T>,
+  stored: T | undefined,
 ) => {
   if (current?.token !== change.token) {
     return "skip";
@@ -89,8 +96,7 @@ const clearReviewedCopy = <T>(
   if (
     current?.value !== undefined &&
     (change.previous === undefined ||
-      JSON.stringify(decodeDraft(current, format)) !==
-        JSON.stringify(format.schema.parse(change.previous)))
+      JSON.stringify(stored) !== JSON.stringify(format.schema.parse(change.previous)))
   ) {
     return "skip";
   }
@@ -113,38 +119,57 @@ const writeReviewedToken = (
   return { value: change.value, token };
 };
 
+const mergeStoredFields = <T>(
+  current: StoredDraft,
+  stored: T,
+  change: DraftWrite,
+  format: DraftFormat<T>,
+) => {
+  if (draftLifetime(current.token) !== draftLifetime(change.token)) {
+    return "skip";
+  }
+  const previous = change.previous === undefined ? undefined : format.schema.parse(change.previous);
+  const merged = mergeDraftFields(
+    previous,
+    format.schema.parse(change.value),
+    stored,
+    current.mixedBasis,
+    change.editedFields,
+  );
+  return {
+    value: format.schema.parse(merged.value),
+    mixedBasis: merged.mixedBasis,
+    token: nextToken(current),
+  };
+};
+
 const prepareWrite = <T>(
   current: StoredDraft | undefined,
   change: DraftWrite,
   format: DraftFormat<T>,
 ) => {
+  let stored: T | undefined;
+  // An unchanged synchronized seed may retry using only its token. Preserve unreadable writing there too.
+  if (
+    current?.value !== undefined &&
+    ("previous" in change || (format.syncFields && change.value !== undefined))
+  ) {
+    try {
+      stored = decodeDraft(current, format);
+    } catch {
+      return "incompatible";
+    }
+  }
   if (!("previous" in change)) {
     return writeReviewedToken(current, change, format.syncFields);
   }
   if (change.value === undefined) {
-    return clearReviewedCopy(current, change, format);
+    return clearReviewedCopy(current, change, format, stored);
+  }
+  if (current && stored !== undefined) {
+    return mergeStoredFields(current, stored, change, format);
   }
   const sameLifetime = draftLifetime(current?.token) === draftLifetime(change.token);
-  if (current?.value !== undefined) {
-    const stored = decodeDraft(current, format);
-    if (!sameLifetime) {
-      return "skip";
-    }
-    const previous =
-      change.previous === undefined ? undefined : format.schema.parse(change.previous);
-    const merged = mergeDraftFields(
-      previous,
-      format.schema.parse(change.value),
-      stored,
-      current.mixedBasis,
-      change.editedFields,
-    );
-    return {
-      value: format.schema.parse(merged.value),
-      mixedBasis: merged.mixedBasis,
-      token: nextToken(current),
-    };
-  }
   if (current?.cleanClose ? !sameLifetime : current?.token !== change.token) {
     return "skip";
   }
@@ -165,11 +190,14 @@ export const writeDrafts = <T>(
     }
     const tokens = new Map<string, string>();
     const conflicts = new Set<string>();
+    const incompatible = new Set<string>();
     for (const change of changes) {
       const current = await database.drafts.get([scope, kind, change.key]);
       const write = prepareWrite(current, change, format);
       if (write === "conflict") {
         conflicts.add(change.key);
+      } else if (write === "incompatible") {
+        incompatible.add(change.key);
       }
       if (typeof write === "string") {
         continue;
@@ -183,7 +211,7 @@ export const writeDrafts = <T>(
       });
       tokens.set(change.key, write.token);
     }
-    return { status: "saved", tokens, conflicts } as const;
+    return { status: "saved", tokens, conflicts, incompatible } as const;
   });
 
 export const clearStoredDrafts = (scope?: string) =>

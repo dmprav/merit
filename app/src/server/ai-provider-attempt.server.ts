@@ -8,14 +8,15 @@ import type {
 } from "@merit/organizations/domain/provider-attempt";
 import {
   prepareProviderAttempt,
+  reserveProviderSpend,
   settleProviderAttempt,
 } from "@merit/organizations/server/provider-attempts";
 import { reportError } from "@merit/telemetry/errors";
 
-export const openAiProvider = "OpenAI";
+import type { AiProviderConfig } from "./runtime-config.server";
 
-export type AiProviderStart = Omit<ProviderAttemptIdentity, "organizationId"> & {
-  provider: typeof openAiProvider;
+export type AiProviderStart = Omit<ProviderAttemptIdentity, "organizationId" | "provider"> & {
+  provider: AiProviderConfig["provider"];
   startedAt: Date;
   workspaceKey: string;
 };
@@ -45,7 +46,7 @@ const reportCompletion = (
       surface: "server",
       operation: start.feature === "ai_review" ? "aiReview.request" : "assistant.request",
       tags: {
-        provider: openAiProvider,
+        provider: start.provider,
         status: result.httpStatus,
         providerOutcome: result.outcome,
       },
@@ -73,6 +74,7 @@ const persistCompletion = async (
 export const observeProviderAttempt = (
   identity: ProviderAttemptIdentity,
   persist: (result: ProviderAttemptResult) => Promise<void>,
+  reserve: ProviderAttempt["reserve"] = async () => {},
 ): ProviderAttempt => {
   const { feature, requestedModel, attemptId, conversationId, turnNumber, runId } = identity;
   const metadata: Partial<ProviderAttemptResult> = {};
@@ -80,12 +82,21 @@ export const observeProviderAttempt = (
   let started = 0;
   let completed: ReturnType<Observer>;
   let settlement: Promise<void> | undefined;
+  let signalDispatch!: () => void;
+  const dispatched = new Promise<void>((resolve) => {
+    signalDispatch = resolve;
+  });
+  const provider = identity.provider === "anthropic" ? "Anthropic" : "OpenAI";
   return {
+    reserve,
+    provider,
+    dispatched,
     start() {
+      signalDispatch();
       started = performance.now();
       start = {
         workspaceKey: createHash("sha256").update(identity.organizationId).digest("hex"),
-        provider: openAiProvider,
+        provider,
         feature,
         requestedModel,
         attemptId,
@@ -104,6 +115,7 @@ export const observeProviderAttempt = (
       Object.assign(metadata, fields);
     },
     finish(outcome) {
+      signalDispatch();
       if (!settlement) {
         const elapsedMs =
           metadata.elapsedMs ?? (start ? Math.round(performance.now() - started) : 0);
@@ -118,13 +130,20 @@ export const observeProviderAttempt = (
   };
 };
 
-export const prepareOpenAiAttempt = async (
+export const prepareAiAttempt = async (
   database: DatabaseRunner,
   tx: Transaction,
-  identity: ProviderAttemptIdentity,
+  input: ProviderAttemptIdentity,
+  provider: AiProviderConfig["provider"],
 ) => {
+  const identity: ProviderAttemptIdentity = {
+    ...input,
+    provider: provider === "Anthropic" ? "anthropic" : "openai",
+  };
   await prepareProviderAttempt(tx, identity);
-  return observeProviderAttempt(identity, (result) =>
-    settleProviderAttempt(database, identity, result),
+  return observeProviderAttempt(
+    identity,
+    (result) => settleProviderAttempt(database, identity, result),
+    (estimate) => reserveProviderSpend(database, identity, estimate),
   );
 };

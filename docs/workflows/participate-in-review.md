@@ -40,12 +40,14 @@ person and assignment. A reviewer who already has it open can still accept it.
 Changes to participation, including a withdrawal or reinstatement, require a fresh
 review of the assignment. The assignment URL is not a bearer credential: the server
 checks the signed-in member and current access on every operation. Reviewer invitations
-have a one-minute per-recipient cooldown within the organization and limits of 20
-per hour and 100 per day. Inviting a reviewer returns once the first delivery attempt
-finishes, or after about five seconds. An email that cannot be sent is retried automatically
-for about fifteen minutes and shows as pending meanwhile. After that it shows as failed, and a
-manager can resend the invitation. Sending failure does not erase the assignment; its status
-is visible to managers. Sender acceptance does not prove delivery to the inbox.
+have their own sending allowance, separate from [membership invitations](manage-team.md#invite-and-join).
+Within the organization, a recipient can be invited once per minute. Across
+recipients, the limit is 20 assignment invitations per hour and 100 per day.
+The manager may see a pending status while Merit
+[tries to deliver the invitation](../guides/emails.md#ownership-and-delivery).
+If all attempts fail, the assignment remains visible and the manager can resend.
+Merit stops trying when the invitation is withdrawn, accepted, or expired.
+Sender acceptance does not establish inbox delivery.
 
 ## Read, draft, and submit
 
@@ -83,9 +85,8 @@ Merit emails the requesting manager about submissions and amendments. It queues
 at most one submission email per assignment per minute and at most 100 per hour
 and 500 per day across the workspace. Invitations have a separate allowance.
 When a limit is reached, Merit skips that email entirely. The manager can read
-every submitted version in the application. A queued email that fails is retried
-automatically for about fifteen minutes; if it still fails, a manager can retry it from the
-assignment. Merit stops retrying an invitation that was withdrawn, accepted, or has expired.
+every submitted version in the application. A manager can retry a failed notice from
+the assignment once automatic attempts have finished.
 A resend or manual notification retry runs under the program manager who requested it.
 Each delivery attempt checks that manager’s current workspace authority.
 

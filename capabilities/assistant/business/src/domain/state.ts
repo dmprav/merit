@@ -84,8 +84,10 @@ export const conversationState = z.object({
   scope: z.array(z.string()).default([]),
   /** Record-body reads already performed in the current turn. */
   bodyReads: z.number().int().nonnegative().default(0),
+  lastInteractionAt: z.iso.datetime().optional(),
   steps: z.number().int().nonnegative(),
   error: z.string().optional(),
+  retryAt: z.iso.datetime().optional(),
   modelAttempt: z
     .object({
       id: z.string(),
@@ -199,6 +201,7 @@ export const recordAnswer = (
     return false;
   }
   state.messages.push({ role: "assistant", text, citations });
+  state.lastInteractionAt = new Date().toISOString();
   return true;
 };
 
@@ -215,19 +218,27 @@ export const savedEvidence = (state: ConversationState, key: string) => {
   return { citation, observations };
 };
 
-export const publicState = (state: ConversationState) => ({
+/** A committed message whose worker may still record its outcome after Stop. */
+export const unsettledDelivery = (state: ConversationState) =>
+  state.groups
+    .flatMap((group) => group.actions)
+    .find((action) => action.status === "stopped" && action.delivery && action.deliveryAttempt);
+
+export const publicState = (state: ConversationState, allowRetry: boolean) => ({
   messages: state.messages.filter((entry) => entry.role !== "tool"),
+  ...(unsettledDelivery(state) && { pendingDelivery: true as const }),
   groups: state.groups.map((item) => ({
     id: item.id,
     actions: item.actions.map(({ retry, delivery, deliveryAttempt: _attempt, ...action }) => ({
       ...action,
-      canRetry: action.status === "failed" && Boolean(retry || delivery),
+      canRetry: allowRetry && action.status === "failed" && Boolean(retry || delivery),
     })),
   })),
   progress: state.messages
     .filter((entry) => entry.role === "tool")
     .map(({ name, result, citations }) => ({ name, status: result.status, citations })),
   error: state.error,
+  ...(state.retryAt && { retryAt: state.retryAt }),
 });
 
 /**

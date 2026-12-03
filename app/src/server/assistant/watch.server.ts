@@ -1,13 +1,21 @@
 import { setTimeout as delay } from "node:timers/promises";
 
+import { shouldWatchConversation } from "@merit/assistant/conversation";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { setSpanAttributes, startSpan } from "@merit/telemetry";
 
 import { assistantJson } from "./http.server";
 
-type Head = { revision: number; status: string };
+type Head = { revision: number; status: string; pendingDelivery?: boolean };
 
-type WatchEvent = { name: "conversation" | "reconnect" | "unavailable"; data: unknown };
+type WatchEvent = { name: "conversation" | "reconnect" | "paused" | "unavailable"; data: unknown };
+
+type WatchPoll<Snapshot> = {
+  stop: boolean;
+  events: WatchEvent[];
+  unchanged?: boolean;
+  snapshot?: Snapshot | null;
+};
 
 type WatchRead<Snapshot> = {
   open: () => Promise<Snapshot | null>;
@@ -45,31 +53,28 @@ const observeWatch = (signal: AbortSignal) => {
   return { close, unchanged: () => unchangedPolls++ };
 };
 
-/** Wait out one quiet interval. A lifetime, a missing head, or a finished head ends the stream. */
+/** Only reload a full snapshot when its revision changes. */
 const pollHead = async <Snapshot extends Head>(
   read: WatchRead<Snapshot>,
   signal: AbortSignal,
   started: number,
-  revision: number,
+  snapshot: Snapshot,
 ) => {
   await delay(750, undefined, { signal });
   if (Date.now() - started >= providerAdmissionLimits.watchLifetimeMs) {
-    return "reconnect" as const;
+    return snapshot.status === "running" ? ("reconnect" as const) : ("paused" as const);
   }
   const head = await read.poll();
   if (!head) {
     return "unavailable" as const;
   }
-  if (head.revision !== revision) {
-    return "reload" as const;
-  }
-  return head.status === "running" ? ("wait" as const) : ("stop" as const);
+  return head.revision === snapshot.revision ? ("wait" as const) : ("reload" as const);
 };
 
 /** The snapshot event for a revision the stream has not sent yet. */
 const published = (snapshot: Head, revision: number) => ({
   revision: snapshot.revision === revision ? revision : snapshot.revision,
-  running: snapshot.status === "running",
+  watching: shouldWatchConversation(snapshot),
   events: snapshot.revision === revision ? [] : [{ name: "conversation" as const, data: snapshot }],
 });
 
@@ -81,19 +86,19 @@ const followHead = async <Snapshot extends Head>(
   read: WatchRead<Snapshot>,
   signal: AbortSignal,
   started: number,
-  revision: number,
-) => {
-  const advance = await pollHead(read, signal, started, revision);
-  if (advance === "reconnect" || advance === "unavailable") {
-    return { stop: true, events: [{ name: advance, data: {} }] };
+  snapshot: Snapshot,
+): Promise<WatchPoll<Snapshot>> => {
+  const advance = await pollHead(read, signal, started, snapshot);
+  if (advance === "wait") {
+    return { stop: false, unchanged: true, events: [] };
   }
   if (advance !== "reload") {
-    return { stop: advance === "stop", unchanged: true, events: [] as WatchEvent[] };
+    return { stop: true, events: [{ name: advance, data: {} }] };
   }
   const opened = await read.open();
   return opened
-    ? { stop: false, events: [] as WatchEvent[], snapshot: opened }
-    : { stop: true, events: [{ name: "unavailable" as const, data: {} }], snapshot: opened };
+    ? { stop: false, events: [], snapshot: opened }
+    : { stop: true, events: [{ name: "unavailable", data: {} }], snapshot: opened };
 };
 
 const eventStream = (events: AsyncGenerator<Uint8Array>, reader: AbortController) =>
@@ -158,10 +163,10 @@ export const watchAssistant = async <Snapshot extends Head>(
         const shown = published(snapshot, revision);
         yield* written(shown.events);
         revision = shown.revision;
-        if (!shown.running) {
+        if (!shown.watching) {
           return;
         }
-        const next = await followHead(read, signal, started, revision);
+        const next: WatchPoll<Snapshot> = await followHead(read, signal, started, snapshot);
         if (next.unchanged) {
           watch.unchanged();
         }

@@ -181,10 +181,10 @@ test(
 
     await guide
       .getByRole("article")
-      .getByRole("link", { name: /Join a workspace/ })
+      .getByRole("link", { name: /Explore the demo/ })
       .click();
 
-    await expect(guide).toHaveTitle("Join a workspace · Merit");
+    await expect(guide).toHaveTitle("Explore the demo · Merit");
 
     await checkPage(guide);
     await guide.getByRole("link", { name: "Continue with Review and recommend" }).click();
@@ -208,6 +208,25 @@ test(
     ).toBeEnabled();
   },
 );
+
+test("the decision budget guide preserves an unfinished amendment", async ({ page }, testInfo) => {
+  await openDemoApplication(page, "Neighbour Table", true);
+  await page.getByRole("button", { name: "Change decision for Neighbour Table" }).click();
+  const reason = page.getByRole("textbox", { name: "Reason", exact: true });
+  await reason.fill("The committee is reconsidering the award.");
+  const popup = page.waitForEvent("popup");
+  const help = page.getByRole("link", {
+    name: "How decisions commit funding (opens in a new tab)",
+  });
+  await help.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("decision-budget-help.png") });
+  await help.click();
+  const guide = await popup;
+  await expect(guide).toHaveURL(/\/docs\/decisions#budget$/);
+  await expect(guide.getByRole("heading", { name: "Read the round budget" })).toBeInViewport();
+  await guide.close();
+  await expect(reason).toHaveValue("The committee is reconsidering the award.");
+});
 
 test(
   "marketing introduces grant work and leads into the demo workspace",
@@ -636,17 +655,13 @@ test("recommendation amount rejects invalid native clipboard content without rep
   await expect(page.getByText("Amount unchanged. Use up to two decimal places.")).toBeVisible();
 });
 
-test("demo shows a prepared AI review and explains why a new one cannot be run", async ({
+test("demo keeps prepared AI reviews readable when the provider is unconfigured", async ({
   page,
 }, testInfo) => {
   await openDemoApplication(page, "Neighbour Table", true);
   const section = page.getByRole("region", { name: "AI review", exact: true });
 
-  await expect(
-    section.getByText(
-      "The demo shows a prepared example. Running new AI reviews isn't available in the demo.",
-    ),
-  ).toBeVisible();
+  await expect(section.getByText("Merit AI isn't set up on this server.")).toBeVisible();
   await expect(section.getByRole("button", { name: /^Run/ })).toHaveCount(0);
 
   await section.getByRole("button", { name: /Merit AI/ }).click();
@@ -656,7 +671,7 @@ test("demo shows a prepared AI review and explains why a new one cannot be run",
   await expect(review.getByText("Prepared example", { exact: true })).toBeVisible();
   await expect(
     review.getByText(
-      "AI review. Merit AI's interpretation of the application material, not an assessment by a reviewer.",
+      "AI review. Merit AI interpreted the entered application fields. The review excludes attached PDFs and their filenames. Reviewer assessments appear separately.",
     ),
   ).toBeVisible();
   await expect(review.getByRole("heading", { name: "Questions for the applicant" })).toBeVisible();

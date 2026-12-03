@@ -9,10 +9,14 @@ import { setWorkspaceAiConsent } from "../src/server/ai-consent";
 import { removeExpiredDemos } from "../src/server/demo";
 import {
   prepareProviderAttempt,
+  reserveProviderSpend,
   settleProviderAttempt,
 } from "../src/server/persistence/commands/provider-attempts";
 import { memberships, organizations } from "../src/server/persistence/membership-schema";
-import { aiProviderAttempts } from "../src/server/persistence/provider-attempt-schema";
+import {
+  aiProviderAttempts,
+  aiProviderSpend,
+} from "../src/server/persistence/provider-attempt-schema";
 import { writeWorkspace } from "../src/server/persistence/tenant";
 import { actor, workspaceTest } from "./workspace-test";
 
@@ -187,4 +191,129 @@ it("rejects unsafe receipt metadata while retaining the authorized attempt and n
       outputTokens: null,
     },
   ]);
+});
+
+it("serializes the last shared budget across two independently connected workers", async ({
+  db,
+  runtime,
+  identity,
+}) => {
+  const other = { organizationId: "alder", attemptId: crypto.randomUUID() };
+  await prepare(runtime, identity);
+  await db.insert(aiProviderAttempts).values({
+    ...other,
+    feature: "ai_review",
+    runId: crypto.randomUUID(),
+    requestedModel: "claude-haiku-5-5",
+    provider: "anthropic",
+  });
+  await db.execute(
+    sql`INSERT INTO ai_provider_spend VALUES (gen_random_uuid(), NULL, clock_timestamp(), 4500000)`,
+  );
+
+  const reserve = ({ organizationId, attemptId }: typeof other) =>
+    runtime((conn) =>
+      conn.execute<{ allowed: boolean; retry_at: string }>(
+        sql`SELECT * FROM merit_reserve_ai_spend(${organizationId}, ${attemptId}, 1000000)`,
+      ),
+    );
+
+  const both = await Promise.all([reserve(identity), reserve(other)]);
+  expect(both.filter((r) => r.rows[0]?.allowed)).toHaveLength(1);
+  expect(both.find((r) => !r.rows[0]?.allowed)?.rows[0]?.retry_at).toBeTruthy();
+});
+
+it("keeps unknown charges across demo deletion and releases only confirmed savings", async ({
+  db,
+  runtime,
+  identity,
+}) => {
+  const attempts = [
+    identity,
+    { ...identity, attemptId: crypto.randomUUID() },
+    { ...identity, attemptId: crypto.randomUUID() },
+  ];
+  for (const attempt of attempts) {
+    await prepare(runtime, attempt);
+  }
+  await db
+    .update(organizations)
+    .set({ kind: "demo", demoSeedVersion: 1, demoExpiresAt: new Date(0) })
+    .where(eq(organizations.id, identity.organizationId));
+
+  const reserve = async (id: string, amount: number) =>
+    (
+      await runtime((conn) =>
+        conn.execute<{ allowed: boolean; retry_at: string | null }>(
+          sql`SELECT * FROM merit_reserve_ai_spend('birch', ${id}, ${amount})`,
+        ),
+      )
+    ).rows[0];
+
+  const [a, b, c] = attempts;
+  assert(a && b && c);
+  expect(await reserve(a.attemptId, 1200000)).toMatchObject({ allowed: true });
+  expect(await reserve(b.attemptId, 1200000)).toMatchObject({ allowed: false });
+  await settleProviderAttempt(runtime, a, { outcome: "not_sent", elapsedMs: 1 });
+  expect(await reserve(b.attemptId, 1200000)).toMatchObject({ allowed: true });
+  await settleProviderAttempt(runtime, b, { outcome: "timeout", elapsedMs: 90_000 });
+  await settleProviderAttempt(runtime, b, { outcome: "not_sent", elapsedMs: 1 });
+  expect(await reserve(c.attemptId, 900000)).toMatchObject({ allowed: false });
+  await removeExpiredDemos(db, async (tx, id) => {
+    await removeDemoAudit(tx, id);
+  });
+  const held = await db
+    .select({ amount: aiProviderSpend.amountMicros, demo: aiProviderSpend.demoOrganizationId })
+    .from(aiProviderSpend)
+    .where(eq(aiProviderSpend.attemptId, b.attemptId));
+  expect(held).toEqual([{ amount: 1200000, demo: null }]);
+});
+
+it("combines calendar-month and rolling-day limits and returns the later release time", async ({
+  db,
+  runtime,
+  identity,
+}) => {
+  await prepare(runtime, identity);
+  await db.execute(sql`INSERT INTO ai_provider_spend VALUES
+    (gen_random_uuid(), NULL, date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', 90000000),
+    (gen_random_uuid(), NULL, now(), 6000000)`);
+  const result = await runtime((conn) =>
+    conn.execute<{ correct: boolean }>(
+      sql`SELECT NOT allowed AND retry_at >=
+      ((date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC')
+      AND retry_at >= now() + interval '23 hours' AS correct
+      FROM merit_reserve_ai_spend('birch', ${identity.attemptId}, 1)`,
+    ),
+  );
+  expect(result.rows).toEqual([{ correct: true }]);
+});
+
+it("charges actual usage once and surfaces an ISO retry time for a spend-limited request", async ({
+  db,
+  runtime,
+  identity,
+}) => {
+  const pending = { ...identity, attemptId: crypto.randomUUID() };
+  const bounds = { inputBytes: 200, maxOutputTokens: 256 };
+  await prepare(runtime, identity);
+  await prepare(runtime, pending);
+  await reserveProviderSpend(runtime, identity, bounds);
+  await settleProviderAttempt(runtime, identity, result);
+  await settleProviderAttempt(runtime, identity, { outcome: "not_sent", elapsedMs: 1 });
+  expect(
+    (
+      await db.execute(
+        sql`SELECT amount_micros FROM ai_provider_spend WHERE attempt_id = ${identity.attemptId}`,
+      )
+    ).rows,
+  ).toEqual([{ amount_micros: 464 }]);
+  const inserted = await db.execute<{ release: string | Date }>(sql`
+    INSERT INTO ai_provider_spend VALUES (gen_random_uuid(), NULL, clock_timestamp(), 5999536)
+    RETURNING reserved_at + interval '24 hours' AS release`);
+  const release = inserted.rows[0]?.release;
+  assert(release);
+  await expect(reserveProviderSpend(runtime, pending, bounds)).rejects.toMatchObject({
+    retryAt: new Date(release).toISOString(),
+  });
 });

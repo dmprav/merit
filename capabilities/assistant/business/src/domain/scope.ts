@@ -1,3 +1,5 @@
+import { publicIdFromRef } from "@merit/db/identifiers";
+
 import type { AssistantPreview } from "./tools";
 
 /**
@@ -69,8 +71,15 @@ export const seedIds = (message: string, page?: string) => {
     add(match[0]);
   }
   if (page) {
-    for (const segment of page.split(/[/?#]/)) {
+    const segments = page.split(/[/?#]/);
+    for (const [index, segment] of segments.entries()) {
       add(segment);
+      if (segments[index - 1] === "applications" || segments[index - 1] === "rounds") {
+        const id = publicIdFromRef(segment);
+        if (id) {
+          ids.add(id);
+        }
+      }
     }
   }
   return [...ids];

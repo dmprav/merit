@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { AuthenticationError } from "@merit/auth";
 
+import { actor } from "../../tests/client";
 import { testOperations } from "../../tests/operations";
 import { mcpScopes } from "../contracts";
 import { handleWorkspaceMcp, mcpResourceMetadata } from "../index";
@@ -100,4 +101,45 @@ it("supports modern MCP preflight without authenticating the browser", async () 
   expect(response.headers.get("Access-Control-Allow-Headers")).toContain("Mcp-Method");
   expect(response.headers.get("Access-Control-Allow-Headers")).toContain("Mcp-Name");
   expect(authenticate).not.toHaveBeenCalled();
+});
+
+it("returns a private 413 for a POST beyond the workspace MCP byte budget", async () => {
+  const request = new Request(config.resource, {
+    method: "POST",
+    headers: { host: "localhost:3000", "content-length": String(4 * 1024 * 1024 + 1) },
+    body: "{}",
+  });
+  const response = await handleWorkspaceMcp(request, config.resource, {
+    ...testOperations(),
+    authenticate: async () => actor,
+  });
+  expect(response.status).toBe(413);
+  expect(await response.json()).toEqual({ error: "Request body too large" });
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3000");
+});
+
+it("returns the MCP parse error and private headers when a POST body cannot be read", async () => {
+  const request = new Request(config.resource, {
+    method: "POST",
+    headers: { host: "localhost:3000" },
+    body: "{}",
+  });
+  const reader = request.body!.getReader();
+  try {
+    const response = await handleWorkspaceMcp(request, config.resource, {
+      ...testOperations(),
+      authenticate: async () => actor,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32700, message: "Parse error: the request body could not be read" },
+    });
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3000");
+  } finally {
+    reader.releaseLock();
+  }
 });

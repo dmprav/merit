@@ -238,7 +238,8 @@ when placing interface code, app composition, and test helpers.
 The [web feature guide](web-features.md) maps editing behavior, data/cache effects,
 and typed navigation to their owners. See [UI development](ui.md) for components, interface copy, and Storybook,
 [email development](emails.md) for invitation templates and previews, and
-[documentation](documentation.md) when changing written guidance.
+[documentation](documentation.md) when changing written guidance. For unfinished
+edits that survive a browser reload, follow the [browser draft contract](../../foundation/drafts/README.md).
 
 ### Define run commands
 
@@ -267,93 +268,61 @@ vp run worktree:list
 vp run worktree:clean feat-example
 ```
 
-`worktree:create` branches from `origin/main` (or `main` if no remote exists),
-allocates collision-free local ports (`MERIT_DEV_PORT`, `MERIT_APP_PORT`,
-`MERIT_WORKSPACE_PORT`, `MERIT_STORYBOOK_DEV_PORT`, `MERIT_STORYBOOK_PORT`),
-avoiding the defaults, any ports set in the `.env.local` or `app/.env.local` of
-the primary checkout or any linked worktree, and the ports of every registered
-worktree that still exists, including one moved with `git worktree move`, and
-a dedicated `merit_<slug>` database on the shared Compose PostgreSQL instance,
-writes `.env.local` in the worktree, installs dependencies from the local pnpm
-store, and activates `.vite-hooks` via `vp config --no-agent`. Pass `--base`,
-`--branch`, `--dir`, `--with-db`, `--no-db`, `--doctor`, or `--json` as needed.
-In default auto mode, database creation is skipped with a warning if Compose
-PostgreSQL is not running; start services with `vp run services:start` and pass
-`--with-db` when a database is required. If database creation was skipped, run
-`vp run db:reset` inside the worktree once Compose is running to create,
-migrate, and seed its database—`db:migrate` connects to the target database and
-does not create it. An exported shell `DATABASE_URL` takes precedence over
-`.env.local` for `db:reset`, `db:migrate`, and `db:seed`, so before running any
-of them check `echo "$DATABASE_URL"`, run `unset DATABASE_URL` if it is set,
-and confirm the worktree's `.env.local` names its own `merit_<slug>` database on
-`127.0.0.1:55432`; inside a worktree, `db:reset` refuses to run while an
-exported value differs from the worktree's `.env.local` database or while
-`.env.local` sets no `DATABASE_URL`, but `db:migrate` and `db:seed` do not
-check. `db:reset` drops `merit_<slug>` first if it already exists,
-such as one left by an earlier worktree with the same slug, which deletes its
-data. If that database holds data you need and was created from the current
-schema baseline, keep it and run `vp run @merit/db#db:migrate` followed by
-`vp run @merit/app#db:seed` instead. Migrations and the seed do not upgrade a
-database from before the baseline (see
-[Local database recovery](#local-database-recovery)), so preserve such data
-separately, for example with `pg_dump`, before creating a fresh database.
-When the database was created during `worktree:create`, run
-`vp run db:reset` or `vp run @merit/db#db:migrate` followed by
-`vp run @merit/app#db:seed` inside the worktree to initialize its schema and
-seed data, after the same `DATABASE_URL` check.
+`worktree:create` branches from `origin/main` (or local `main` when there is no remote),
+reserves separate ports and a `merit_<slug>` database on the shared Compose instance,
+writes the worktree's `.env.local`, installs dependencies, and activates the Git hooks.
+Pass `--base`, `--branch`, or `--dir` to choose another starting point, branch, or
+location. Use `--no-db` to skip database creation, `--doctor` for diagnostics, and
+`--json` for machine-readable output.
 
-`worktree:clean` idempotently force-removes the checkout directory, prunes stale
-worktrees, drops the dedicated database when its registry record confirms that
-Merit created it, and deletes the worktree branch with `git branch -D` unless
-`--keep-branch` is passed. Force-removing the checkout discards uncommitted
-changes and `git branch -D` discards unmerged commits (`--keep-branch` preserves
-the branch, not uncommitted files). `worktree:create` stores a per-checkout
-token in the worktree's Git metadata. `worktree:clean` refuses to clean a
-checkout that `git worktree move` relocated, before dropping its database, and
-names its new path so you can move it back; it also refuses a directory that no
-longer holds the registered checkout (such as a replacement checkout at the same
-path), that contains another worktree, or that Git refuses to remove, such as a
-locked worktree. A registered checkout without a recorded token or Git metadata
-path requires manual cleanup. Inspect the checkout, branch, and database named
-in the refusal before retiring their registry entry.
+#### Initialize the worktree database
 
-If bootstrap fails after a move, rollback keeps the moved checkout, branch,
-database, and registry record. Rollback briefly locks the checkout during
-removal. If the process exits while holding that lock, check its reason with
-`git worktree list --verbose` and release it with `git worktree unlock <path>`
-before cleanup. If the original path is a symlink to the moved checkout, verify
-its destination and unlink that symlink first. Move the checkout back and run
-`vp run worktree:clean <slug>` to finish cleanup.
+Start Compose with `vp run services:start` and pass `--with-db` on creation when
+the task requires a database. Without that flag, creation skips the database with
+a warning if PostgreSQL is unavailable.
 
-A failed `worktree:create` leaves the branch for inspection because Git can
-reuse its name while setup runs. Inspect the reported branch before reusing
-the name, or retry with a different `--branch`. Cleanup of a retained record
-from that attempt also preserves the branch, including database cleanup retries.
-If recovery may already have finished, pass `--keep-branch` when repeating
-`worktree:clean`: once the record is gone, the command treats the slug as
-unregistered and can delete the default `worktree/<slug>` branch.
-Older records already marked as cleaning also keep their branch when the
-registry cannot distinguish a failed create from an interrupted clean.
-If `worktree:create` fails after creating the checkout and Git
-refuses to remove it, the checkout and its registry record stay for
-`worktree:clean <slug>` once the cause is fixed. If a `worktree:create` process
-exits before finishing, `worktree:clean <slug>` cleans the identifiable checkout
-and database and leaves the branch for inspection. Clean skips the database when
-create reused an existing one, when creation was skipped, or when the slug has
-no registry record. If create exited
-between creating the database and recording that success, inspect the named
-database manually. A successful `db:reset` in a registered worktree records
-ownership of the database it recreated.
-If Git removed a custom `--dir` checkout's `.git` but not its files,
-`worktree:clean` does not delete that directory outside `.tmp/worktrees/`
-itself: check it, delete it, and rerun `vp run worktree:clean <slug>`. If
-PostgreSQL is stopped when cleaning an owned database, clean keeps the branch and
-registry record for a retry. Start services with `vp run services:start` and rerun
-`vp run worktree:clean <slug>` before reusing the slug. Pass `--keep-branch`
-again on the retry if you want to retain the branch. Once clean attempts a
-drop, it consumes the ownership record for that database. If the command is
-interrupted during the drop, inspect the named database before removing it
-manually.
+Before running a database command, unset any exported `DATABASE_URL` and verify
+that the worktree's `.env.local` points to its own `merit_<slug>` on
+`127.0.0.1:55432`. An exported URL takes precedence. Worktree reset checks for
+a mismatch, but migration and seed commands use the URL they receive.
+
+- If creation skipped the database, start services and run `vp run db:reset`
+  inside the worktree. This creates, migrates, and seeds it. Reset drops an existing
+  database with that name, including one left by an earlier checkout.
+- To initialize a database that creation supplied or to keep data from a compatible
+  schema, run `vp run @merit/db#db:migrate` followed by `vp run @merit/app#db:seed`.
+  Migration requires the target database to exist.
+- For data from an earlier prototype baseline, preserve what you need with
+  `pg_dump` before following [local database recovery](#local-database-recovery).
+
+#### Clean up or recover a worktree
+
+Save changes you need before running `vp run worktree:clean <slug>`. Cleanup removes
+the checkout, drops the database if registered as Merit-created, and deletes the
+branch, including unmerged commits. Pass `--keep-branch` to retain commits. Both
+forms remove uncommitted changes. A reused or unregistered database stays in place.
+
+If cleanup stops, inspect the reported checkout, branch, and database before retrying:
+
+- **Moved or locked checkout.** Check `git worktree list --verbose`. If a failed
+  rollback left its lock, release it with `git worktree unlock <path>`. If the
+  original path is a symlink to the moved checkout, verify where it points before
+  unlinking it. Move the checkout back before retrying cleanup.
+- **Checkout identity unclear.** A replacement, nested worktree, missing identity
+  record, or Git refusal requires inspection. Retire a stale registry entry only
+  after identifying the retained resources. If Git removed a custom checkout's
+  `.git` but left files outside `.tmp/worktrees/`, inspect and remove those files
+  yourself before retrying.
+- **Failed or interrupted creation.** Inspect the retained branch or use a different
+  `--branch` for a new attempt. Fix any reported refusal and run
+  `vp run worktree:clean <slug> --keep-branch`. Include `--keep-branch` on each
+  retry if commits matter. After the registry entry is gone, cleanup can still
+  delete the default `worktree/<slug>` branch.
+- **Database cleanup incomplete.** If PostgreSQL is stopped, run
+  `vp run services:start` and repeat cleanup before reusing the slug. If creation
+  or a database drop was interrupted, manually inspect the named database before
+  deciding whether to remove it. Only a recorded database is eligible for automatic
+  removal. A successful worktree reset records the database it recreated.
 
 ## Schema changes
 
@@ -373,7 +342,12 @@ initialized with an earlier revision of the baseline need
 [recreation](#local-database-recovery). When regenerating the baseline, carry forward
 the handwritten SQL for public IDs, deferred foreign keys, content checks, the
 outstanding-review index, the audit organization foreign key, and immutability
-triggers. Keep the search extensions and indexes, workspace row-security policies
+triggers. Immutable version parents open a database-private `version_recordings` row; a
+deferred trigger closes it before commit. One short-lived insert and delete per
+parent lets the database recognize children written in the same transaction,
+including through savepoints, without persisting transaction IDs in history or
+backups. Forcing deferred constraints to run immediately seals open versions early.
+Keep the search extensions and indexes, workspace row-security policies
 and helpers, the assignment and reviewer-draft policies (assignment reads match
 the case together with the request or assessment id), the per-kind onboarding
 policies, the invitation organization lock, the organization-kind trigger that
@@ -419,32 +393,13 @@ Restart the development server afterward. Repeat the
 [Clerk user-linking step](#configure-real-sign-in) if using real sign-in;
 resetting removes those membership links too.
 
-Browser drafts use IndexedDB through [`@merit/drafts`](../../foundation/drafts/README.md).
-They recover in the same browser profile after reload or reopening the browser.
-Features own versioned draft formats; only the current version is accepted.
-Incompatible payloads remain stored and produce a recovery warning. Sign-out,
-account changes, and demo reset clear the appropriate drafts.
-
 ## Verification
 
-For ordinary tasks, choose targeted checks and stop when they pass, following the
-[verification policy](verification.md#verification). Browser commands default to
-desktop Chromium; include other supported browsers when the changed behavior
-requires them.
-
-At the full verification milestones defined by that policy, run the workspace
-checks with the Compose services (PostgreSQL, Mailpit, storage, and Temporal) running. Install the browsers once, and again
-after upgrading Playwright:
-
-```sh
-pnpm --filter @merit/test-support exec playwright install chromium firefox webkit
-vp run ready
-```
-
-[Verify a change](verification.md) explains targeted checks, browser compatibility,
-performance, and database integration. [Write and maintain tests](testing.md)
-covers test design, fixtures, and coverage. Use [coding conventions](coding-conventions.md)
-when writing or reviewing code.
+[Verify a change](verification.md#verification) explains when to run targeted or full
+checks and which services to start. For browser tests, follow the
+[engine installation and matrix instructions](verification.md#browser-compatibility).
+Consult [test design and coverage](testing.md) and [coding conventions](coding-conventions.md)
+when choosing tests for a change.
 
 ## Commit changes
 

@@ -2,9 +2,10 @@ import type { lockApplicationCase } from "@merit/applications/locks";
 import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
-import type {
-  ProviderAttempt,
-  ProviderAttemptIdentity,
+import {
+  ProviderSpendLimitError,
+  type ProviderAttempt,
+  type ProviderAttemptIdentity,
 } from "@merit/organizations/domain/provider-attempt";
 
 import type { AiReviewRunRequest } from "../../api/commands/ai-reviews";
@@ -19,14 +20,13 @@ import {
   type AiReviewOutput,
 } from "../../domain/ai-review";
 import { reviewAuditActions } from "../../domain/audit-actions";
-import type { readPinnedRunBasis } from "../persistence/ai-review-runs";
+import { readAiReviewByRun, readCurrentAiReviewBasis } from "../persistence/ai-reviews";
+import type { readPinnedRunBasis } from "../persistence/commands/ai-review-runs";
 import {
   insertAiReview,
-  readAiReviewByRun,
   readAiReviewConsent,
-  readCurrentAiReviewBasis,
   readLatestAiReviewBasis,
-} from "../persistence/ai-reviews";
+} from "../persistence/commands/ai-reviews";
 import { recordReviewAuditEvent } from "../persistence/commands/audit-events";
 
 export type AiReviewDependencies = {
@@ -65,6 +65,7 @@ type RunBasis = NonNullable<Awaited<ReturnType<typeof readPinnedRunBasis>>>;
 export const askProvider = async (
   reviewer: AiReviewer,
   basis: RunBasis,
+  signal: AbortSignal,
   attempt?: ProviderAttempt,
 ) => {
   let reply: unknown;
@@ -74,9 +75,12 @@ export const askProvider = async (
       instructions: aiReviewInstructions,
       input: basis.input,
       outputSchema: aiReviewOutputJsonSchema,
-      signal: reviewer.signal,
+      signal,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ProviderSpendLimitError) {
+      return error;
+    }
     await attempt?.finish("invalid_response");
     return undefined;
   }
@@ -89,13 +93,13 @@ export const askProvider = async (
 export const saveRun = async (
   tx: Transaction,
   { actor, request }: { actor: Actor; request: AiReviewRunRequest },
-  { access, reviewer }: { access: Access; reviewer: AiReviewer },
+  { access, reviewer, signal }: { access: Access; reviewer: AiReviewer; signal: AbortSignal },
   basis: RunBasis,
   output: AiReviewOutput,
 ) => {
   const prior = await readPrior(tx, access.organizationId, request.publicId);
   // The save may have waited on the case lock; a Stop that arrived meanwhile saves nothing.
-  if (reviewer.signal?.aborted) {
+  if (signal.aborted) {
     return { stopped: true } as const;
   }
   const id = await insertAiReview(tx, {

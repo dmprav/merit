@@ -29,7 +29,7 @@ vi.mock("@merit/db", async (importOriginal) => {
 
   return {
     ...actual,
-    createDatabasePool: () => run,
+    createDatabasePool: () => ({ run, close: vi.fn() }),
     createRequestDatabase: () => ({ run, close: async () => {} }),
   };
 });

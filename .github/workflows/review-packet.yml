@@ -90,7 +90,7 @@ jobs:
       - name: Build Storybook
         run: vp run --no-cache @merit/storybook#build
 
-      - name: Capture desktop screenshots and update Review Packet
+      - name: Capture visual diffs and update Review Packet
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -101,9 +101,15 @@ jobs:
         run: |
           set -euo pipefail
           out_dir="$(mktemp -d)"
-          trap 'rm -rf "$out_dir"' EXIT
+          head_ref="$(git rev-parse HEAD)"
+          cleanup() {
+            git checkout --quiet "$head_ref" 2>/dev/null || true
+            rm -rf "$out_dir"
+          }
+          trap cleanup EXIT
+
           selection="$out_dir/selection.json"
-          # Ranks stories by import distance from changed modules in the build's preview-stats.json.
+          # Ranks candidate stories from preview-stats.json without fanning out through app message barrels.
           vpx tooling/verification/pr-screenshots.ts select > "$selection"
           story_ids="$(node -e 'const d = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(d.storyIds.join(","));' "$selection")"
           if [ -z "$story_ids" ]; then
@@ -111,18 +117,53 @@ jobs:
             exit 0
           fi
 
-          # Capture screenshots even when a story has audit warnings; verify.yml gates pass/fail.
-          vpx tooling/storybook/ui-verify.ts --viewport desktop --story "$story_ids" --out "$out_dir/shots" --json > /dev/null || true
-          if [ ! -f "$out_dir/shots/results.json" ]; then
-            echo "ui:verify did not produce results.json; skipping screenshot publish."
+          head_dist="$out_dir/head-dist"
+          mv tooling/storybook/dist "$head_dist"
+
+          base_dist=""
+          fallback_reason=""
+          if ! git diff --quiet "$PR_BASE_SHA" "$head_ref" -- pnpm-lock.yaml pnpm-workspace.yaml; then
+            fallback_reason="dependencies changed"
+          else
+            candidate_base_dist="$out_dir/base-dist"
+            git checkout --detach --quiet "$PR_BASE_SHA"
+            rm -rf tooling/storybook/node_modules/.cache
+            if pnpm --dir tooling/storybook exec storybook build --output-dir "$candidate_base_dist"; then
+              base_dist="$candidate_base_dist"
+            else
+              fallback_reason="base Storybook build failed"
+            fi
+            git checkout --quiet "$head_ref"
+          fi
+
+          capture_args=(
+            --head-dist "$head_dist"
+            --selection "$selection"
+            --out "$out_dir/capture"
+          )
+          if [ -n "$base_dist" ]; then
+            capture_args+=(--base-dist "$base_dist")
+          fi
+          vpx tooling/storybook/capture-stories.ts "${capture_args[@]}"
+          if [ ! -f "$out_dir/capture/capture.json" ]; then
+            echo "capture-stories did not produce capture.json; skipping screenshot publish."
             exit 0
           fi
 
           manifest="$out_dir/manifest.json"
-          vpx tooling/verification/pr-screenshots.ts publish \
-            --results "$out_dir/shots/results.json" \
-            --selection "$selection" \
+          publish_args=(
+            --capture "$out_dir/capture/capture.json"
+            --selection "$selection"
+            --head-index "$head_dist/index.json"
             --out-manifest "$manifest"
+          )
+          if [ -n "$base_dist" ]; then
+            publish_args+=(--base-index "$base_dist/index.json")
+          fi
+          if [ -n "$fallback_reason" ]; then
+            publish_args+=(--fallback-reason "$fallback_reason")
+          fi
+          vpx tooling/verification/pr-screenshots.ts publish "${publish_args[@]}"
           vpx tooling/verification/pr-review-packet.ts --post --screenshots-manifest "$manifest"
 
   cleanup-screenshots:

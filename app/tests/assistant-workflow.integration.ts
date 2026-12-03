@@ -207,9 +207,7 @@ const harness = (
       const controller = new AbortController();
       controllers.set(work.runId, controller);
       attempts.push(
-        executeAiReviewRun(database_, work, {
-          reviewer: aiReviewer && { ...aiReviewer, signal: controller.signal },
-        }).then(
+        executeAiReviewRun(database_, work, { reviewer: aiReviewer }, controller.signal).then(
           () => aiReviewer?.attemptEnded?.(),
           (error: unknown) => {
             failures.push(error);
@@ -227,7 +225,7 @@ const harness = (
     startReviewerMessage: deliverInline,
     startOrganizationInvitation: async () => true,
   };
-  const model = { apiKey: "test", model: "scripted" };
+  const model = { provider: "OpenAI", apiKey: "test", model: "gpt-4.1-mini" } as const;
   // The workflow's own tests cover Temporal; here a wake drives the same turns in process.
   const driver = createAssistantRuntime(dependencies, model);
 
@@ -651,7 +649,7 @@ it(
     expect(group.actions[0]?.preview).toMatchObject({
       name: "run_ai_review",
       effects: [
-        "Sends this application's current material and the round's criteria to OpenAI (scripted).",
+        "Sends this application's entered fields and the round's criteria to OpenAI (scripted). Attached PDFs and their filenames stay in Merit.",
         "Saves a new AI review.",
       ],
       targets: [

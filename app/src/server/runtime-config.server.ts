@@ -14,6 +14,43 @@ const viteDevelopment = () => (import.meta as { env?: { DEV?: boolean } }).env?.
 const localDefaults = (env: Environment) =>
   viteDevelopment() || localPreview(env) || env.MERIT_LOCAL_WORKER === "1";
 
+export type AiProviderConfig = {
+  provider: "Anthropic" | "OpenAI";
+  anthropicWorkspaceId?: string;
+  apiKey: string;
+  model: string;
+};
+
+/** Server and worker select the same provider independently for chat and saved reviews. */
+export const readAiProviderConfig = (
+  env: Environment = processEnvironment,
+  feature: "assistant" | "ai_review" = "assistant",
+): AiProviderConfig => {
+  const prefix = feature === "assistant" ? "MERIT_AI_CHAT" : "MERIT_AI_REVIEW";
+  const anthropicKey = env.MERIT_ANTHROPIC_API_KEY?.trim() ?? "";
+  const openAiKey = env.OPENAI_API_KEY?.trim() ?? "";
+  const provider =
+    env[`${prefix}_PROVIDER`]?.trim().toLowerCase() ||
+    (anthropicKey || !openAiKey ? "anthropic" : "openai");
+  const model = env[`${prefix}_MODEL`]?.trim();
+  if (provider === "anthropic") {
+    return {
+      provider: "Anthropic",
+      anthropicWorkspaceId: env.MERIT_ANTHROPIC_WORKSPACE_ID?.trim() || undefined,
+      apiKey: anthropicKey,
+      model: model || "claude-haiku-5-5",
+    };
+  }
+  if (provider === "openai") {
+    return {
+      provider: "OpenAI",
+      apiKey: openAiKey,
+      model: model || env.MERIT_AI_MODEL?.trim() || "",
+    };
+  }
+  throw new Error(`${prefix}_PROVIDER must be anthropic or openai.`);
+};
+
 export const readAppOrigin = (request?: Request, env: Environment = processEnvironment) => {
   if (
     request &&

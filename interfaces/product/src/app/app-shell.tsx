@@ -7,13 +7,11 @@ import {
   useRef,
   type RefObject,
   type ReactNode,
-  type ComponentProps,
 } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
   ApplicationShell,
-  ApplicationPage,
   ApplicationContext,
   ApplicationContextOption,
   ApplicationDocumentationLink,
@@ -82,13 +80,10 @@ export type ShellContext = { kind: "workspace"; workspace: ShellWorkspace };
 export const AppShell = (props: { current: ShellContext; children: ReactNode }) => {
   const { workspace } = props.current;
 
-  // Merit AI is only offered in demo workspaces, where its answers are recorded examples.
-  return workspace.kind === "demo" ? (
-    <MeritAi key={workspace.id} workspaceSlug={workspace.slug}>
+  return (
+    <MeritAi key={workspace.id} workspaceSlug={workspace.slug} isDemo={workspace.kind === "demo"}>
       <Shell {...props} />
     </MeritAi>
-  ) : (
-    <Shell {...props} />
   );
 };
 
@@ -178,20 +173,7 @@ const ContextIdentity = ({ name, workspace }: { name: string; workspace: ShellWo
   );
 };
 
-export const AppPage = (
-  props: Omit<ComponentProps<typeof ApplicationPage>, "locationKey" | "breadcrumbLabel">,
-) => {
-  const { t } = useTranslation("web");
-  const pathname = useLocation({ select: (location) => location.pathname });
-
-  return (
-    <ApplicationPage
-      {...props}
-      locationKey={pathname}
-      breadcrumbLabel={t("navigation.breadcrumb")}
-    />
-  );
-};
+export { AppPage } from "./app-page";
 
 const AppNavigation = ({
   workspace,

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { realpathSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -199,7 +199,6 @@ const check = async (files: Record<string, string>, message?: string, viaVp = fa
       );
     }
     for (const [dependency, owner] of [
-      ["@tanstack/ai", "interfaces/product"],
       ["@tanstack/ai-mcp", "interfaces/mcp"],
       ["@tanstack/react-query", "interfaces/admin"],
       ["@tanstack/react-router", "interfaces/product"],
@@ -215,6 +214,15 @@ const check = async (files: Record<string, string>, message?: string, viaVp = fa
       mkdirSync(dirname(target), { recursive: true });
       symlinkSync(dependencyDirectory, target, "dir");
     }
+    // The MCP adapter now owns the installation of its underlying AI library.
+    const mcpPackage = fileURLToPath(
+      new URL("../../../interfaces/mcp/node_modules/@tanstack/ai-mcp", import.meta.url),
+    );
+    symlinkSync(
+      join(dirname(realpathSync(mcpPackage)), "ai"),
+      join(root, "node_modules/@tanstack/ai"),
+      "dir",
+    );
     for (const [path, text] of Object.entries(contents)) {
       if (path.endsWith("/package.json")) {
         const { name } = z.object({ name: z.string() }).parse(JSON.parse(text));
@@ -454,13 +462,65 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     );
   });
 
-  test("production code cannot import a colocated test", async () => {
+  test.each(["probe.test", "probe.story-fixtures", "probe.fixtures", "testing"])(
+    "production code cannot import %s",
+    async (fixture) => {
+      await check(
+        {
+          [source]: `export { value } from "./${fixture}";`,
+          [`capabilities/grantmaking/web/src/views/${fixture}.ts`]: "export const value = 1;",
+        },
+        "Production code",
+      );
+    },
+  );
+
+  test.each([
+    [source, "Browser code cannot import server implementation"],
+    [
+      "app/src/request-context.ts",
+      "Business rules and contracts cannot depend on UI or infrastructure",
+    ],
+    [
+      "app/src/analytics-config.ts",
+      "Business rules and contracts cannot depend on UI or infrastructure",
+    ],
+    ["app/src/server/tracing.server.ts", undefined],
+  ])("checks access to the server analytics entry from %s", async (consumer, message) => {
     await check(
       {
-        [source]: 'export { value } from "./probe.test";',
-        "capabilities/grantmaking/web/src/views/probe.test.ts": "export const value = 1;",
+        "foundation/analytics/package.json": JSON.stringify({
+          name: "@merit/analytics",
+          exports: { "./server": "./src/server.ts" },
+        }),
+        "foundation/analytics/src/server.ts": 'export { randomUUID } from "node:crypto";',
+        [consumer]: 'export { randomUUID } from "@merit/analytics/server";',
       },
-      "Production code",
+      message,
+    );
+  });
+
+  test("admin controllers cannot import notice presentation", async () => {
+    await check(
+      {
+        "foundation/ui/package.json": JSON.stringify({
+          name: "@merit/ui",
+          exports: { "./notice": "./src/notice.ts" },
+        }),
+        "foundation/ui/src/notice.ts": "export const Notice = 1;",
+        "interfaces/admin/src/features/organizations/controllers/probe.ts":
+          'export { Notice } from "@merit/ui/notice";',
+      },
+      "Controllers own workflow state",
+    );
+  });
+
+  test("access domain uses the pure business allowlist", async () => {
+    await check(
+      {
+        "capabilities/access/src/domain/value.ts": 'export { randomUUID } from "node:crypto";',
+      },
+      "Pure business code may use only approved",
     );
   });
 

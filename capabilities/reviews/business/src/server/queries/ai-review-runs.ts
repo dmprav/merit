@@ -10,7 +10,7 @@ import {
 import { findRun, readRunResult } from "../persistence/ai-review-runs";
 import { readAiReviewWorkspace } from "../persistence/queries/ai-reviews";
 
-export { listPendingAiReviewRuns } from "../persistence/ai-review-runs";
+export { listPendingAiReviewRuns } from "../persistence/queries/ai-reviews";
 
 const missing = { status: "not_found" } as const;
 

@@ -192,7 +192,9 @@ export const docs = {
       },
       delete: {
         title: "Delete unused preparation",
-        body: "Delete application is available in Application actions only for an application never marked ready and with no review requests, assessments, manager recommendation, or committee decision. Confirming deletes its preparation details while keeping audit history. Archiving and moving applications between rounds are not available.",
+        body: "Delete application is available in Application actions only for an application never marked ready and with no review requests, assessments, manager recommendation, or committee decision. Archiving and moving applications between rounds are not available.",
+        consequence:
+          "Confirming deletes the preparation details permanently. The audit history remains available.",
       },
       withdraw: {
         title: "Withdraw or reinstate an application",
@@ -491,7 +493,9 @@ export const docs = {
       },
       access: {
         title: "Change or remove access",
-        body: "Use a person’s actions menu to Edit access or Remove from organization. Removal ends workspace access and the member’s review assignments while preserving their existing work, account, and other memberships. If the person rejoins with review access, a program manager must reinstate their assignment in an in-progress round. Removing a member or their administration also revokes outstanding invitations they issued; review those consequences before saving. Contact the Merit operator for ownership changes.",
+        body: "Use a person’s actions menu to Edit access or Remove from organization. Contact the Merit operator for ownership changes.",
+        consequence:
+          "Removal ends workspace access and review assignments. Existing work, the account, and other memberships are preserved. Removing a member or their administration also revokes outstanding invitations they issued. If the person rejoins with review access, a program manager must reinstate their assignment in an in-progress round.",
       },
     },
     mcp: {
