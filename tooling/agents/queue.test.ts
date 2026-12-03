@@ -5,6 +5,7 @@ import type { ChangedFile } from "../verification/verification-record.ts";
 import type { GitHubRestClient, IssueComment } from "./github.ts";
 import {
   areasOfIssue,
+  applyAutoMerge,
   DISPATCH_TIMEOUT_HOURS,
   HUMAN_COMMENT_WAIT_HOURS,
   findStalePrs,
@@ -484,6 +485,8 @@ type FakePull = {
   threads?: Array<{ resolved: boolean; commentIds: number[] }>;
   /** Null stands for a listing GitHub cut short. */
   files?: string[] | null;
+  /** Whether GitHub auto-merge is on. */
+  autoMerge?: boolean;
 };
 
 /**
@@ -502,6 +505,7 @@ const fakeRepository = (
 } => {
   const writes: string[] = [];
   const reads: string[] = [];
+  const autoMergeOn = new Map<number, boolean>();
   const store = items.map((entry) => ({
     title: `Item ${entry.number}`,
     body: "",
@@ -538,6 +542,7 @@ const fakeRepository = (
     reviews: [],
     reviewComments: [],
     files: [],
+    autoMerge: false,
     ...pulls[number],
   });
 
@@ -581,6 +586,7 @@ const fakeRepository = (
         closedAt: data.closedAt,
         draft: data.draft,
         mergeable: data.mergeable,
+        autoMerge: autoMergeOn.get(number) ?? data.autoMerge,
         labels: entry.labels,
         headRefName: data.headRefName,
         headSha: data.headSha,
@@ -626,6 +632,14 @@ const fakeRepository = (
         throw new Error("no ccr endpoint");
       }
       return threads;
+    },
+    enableAutoMerge: (number) => {
+      writes.push(`auto-merge on ${number}`);
+      autoMergeOn.set(number, true);
+    },
+    disableAutoMerge: (number) => {
+      writes.push(`auto-merge off ${number}`);
+      autoMergeOn.set(number, false);
     },
     postIssueComment: (number, body) => {
       writes.push(`comment ${number} ${body}`);
@@ -2423,6 +2437,214 @@ describe("runQueueCommand", () => {
     expect(marker).toContain(dispatchedAt);
   });
 
+  describe("auto-merge step", () => {
+    const DAY = 24 * HOUR;
+
+    const checks = (names: string[]) =>
+      names.map((name, index) => ({
+        id: index + 1,
+        name,
+        status: "completed",
+        conclusion: "success",
+        completedAt: hoursAgo(4),
+      }));
+
+    const ALL_CHECKS = ["verify", "agent-policy", "CodeRabbit"];
+
+    const skimPr = (number: number): FakeItem => ({
+      number,
+      isPullRequest: true,
+      labels: [AGENT_LABELS.pr, AGENT_LABELS.skim],
+      createdAt: new Date(NOW - 2 * DAY).toISOString(),
+      // The session reported after the head commit.
+      comments: [commentAgo(3, agentText("Ready for review."))],
+    });
+
+    const merged = (number: number): FakeItem => ({
+      ...skimPr(number),
+      state: "closed",
+      mergedAt: new Date(NOW - DAY).toISOString(),
+      closedAt: new Date(NOW - DAY).toISOString(),
+    });
+
+    const deskIssue = (labels: string[]): FakeItem => ({
+      number: 5,
+      title: "Agent desk",
+      body: `<!-- merit-desk: {"pilotStartedAt":"${new Date(NOW - 3 * DAY).toISOString()}"} -->`,
+      labels: [AGENT_LABELS.desk, ...labels],
+      createdAt: new Date(NOW - 5 * DAY).toISOString(),
+    });
+
+    /** #301 qualifies, #302 qualifies and has auto-merge on, #303 lacks CodeRabbit and has it on. */
+    const check = ({
+      deskLabels,
+      mergedSkim,
+      apply = true,
+      failReviews = false,
+      failPull = null,
+    }: {
+      deskLabels: string[];
+      mergedSkim: number;
+      apply?: boolean;
+      /** Makes every review read fail, as GitHub sometimes does. */
+      failReviews?: boolean;
+      /** Makes the pull request read of this number fail. */
+      failPull?: number | null;
+    }) => {
+      const { client, writes } = fakeRepository(
+        [
+          deskIssue(deskLabels),
+          ...Array.from({ length: mergedSkim }, (_, index) => merged(201 + index)),
+          skimPr(301),
+          skimPr(302),
+          skimPr(303),
+        ],
+        {
+          301: { headSha: "sha301", committedAt: hoursAgo(5), checkRuns: checks(ALL_CHECKS) },
+          302: {
+            headSha: "sha302",
+            committedAt: hoursAgo(5),
+            checkRuns: checks(ALL_CHECKS),
+            autoMerge: true,
+          },
+          303: {
+            headSha: "sha303",
+            committedAt: hoursAgo(5),
+            checkRuns: checks(["verify", "agent-policy"]),
+            autoMerge: true,
+          },
+        },
+      );
+      const getPull = client.getPull;
+      client.getPull = (number) => {
+        if (number === failPull) {
+          throw new Error("GitHub is down");
+        }
+        return getPull(number);
+      };
+      const listReviews = client.listReviews;
+      client.listReviews = (number) => {
+        if (failReviews && number > 300) {
+          throw new Error("GitHub is down");
+        }
+        return listReviews(number);
+      };
+      const { notes } = JSON.parse(
+        runQueueCommand(parseQueueArgs(["check", ...(apply ? ["--apply"] : [])]), {
+          client,
+          now: () => NOW,
+          readFile: () => "",
+          changedFiles: () => [],
+          warn: () => {},
+          scoutPorts: noScoutPorts,
+        }),
+      ) as { notes: string[] };
+      return {
+        notes: notes.filter((note) => note.startsWith("auto-merge")),
+        writes: writes.filter((write) => write.startsWith("auto-merge")),
+      };
+    };
+
+    test("without the desk label, turns nothing on and turns every agent pull request off", () => {
+      expect(check({ deskLabels: [], mergedSkim: 10 })).toEqual({
+        notes: [
+          "auto-merge off #302: the desk issue does not carry agent:auto-merge",
+          "auto-merge off #303: the desk issue does not carry agent:auto-merge",
+          "auto-merge not applied to 1 qualifying pull request(s): the desk issue does not carry agent:auto-merge.",
+        ],
+        writes: ["auto-merge off 302", "auto-merge off 303"],
+      });
+    });
+
+    test("with the label but the gate not passed, holds back and says so", () => {
+      expect(check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 3 })).toEqual({
+        notes: [
+          "auto-merge off #302: the Tier 1 gate has not passed",
+          "auto-merge off #303: the Tier 1 gate has not passed",
+          "auto-merge not applied to 1 qualifying pull request(s): the Tier 1 gate has not passed.",
+        ],
+        writes: ["auto-merge off 302", "auto-merge off 303"],
+      });
+    });
+
+    test("with the label and the gate passed, turns on what qualifies and off what stopped", () => {
+      expect(check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10 })).toEqual({
+        notes: [
+          "auto-merge on #301",
+          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+        ],
+        writes: ["auto-merge on 301", "auto-merge off 303"],
+      });
+    });
+
+    test("turns auto-merge off when it cannot read whether a pull request still qualifies", () => {
+      expect(
+        check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, failReviews: true }),
+      ).toEqual({
+        notes: [
+          "auto-merge #301 failed: GitHub is down",
+          "auto-merge off #302: its eligibility could not be read (GitHub is down)",
+          "auto-merge off #303: its eligibility could not be read (GitHub is down)",
+        ],
+        writes: ["auto-merge off 302", "auto-merge off 303"],
+      });
+    });
+
+    test("turns auto-merge off for a pull request it cannot read, and carries on", () => {
+      expect(
+        check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, failPull: 302 }),
+      ).toEqual({
+        notes: [
+          "auto-merge on #301",
+          "auto-merge #302 failed: GitHub is down",
+          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+        ],
+        writes: ["auto-merge on 301", "auto-merge off 302", "auto-merge off 303"],
+      });
+    });
+
+    test("writes nothing for a pull request it cannot read without apply", () => {
+      const dry = check({
+        deskLabels: [AGENT_LABELS.autoMerge],
+        mergedSkim: 10,
+        apply: false,
+        failPull: 302,
+      });
+      expect(dry.notes).toContain("auto-merge #302 failed: GitHub is down");
+      expect(dry.writes).toEqual([]);
+    });
+
+    test("notes a failed turn-off of a pull request it cannot read", () => {
+      const { client } = fakeRepository([deskIssue([AGENT_LABELS.autoMerge]), skimPr(301)], {
+        301: { headSha: "sha301" },
+      });
+      client.getPull = () => {
+        throw new Error("GitHub is down");
+      };
+      client.disableAutoMerge = () => {
+        throw new Error("forbidden");
+      };
+      expect(applyAutoMerge(client, { apply: true, blockedBy: null })).toEqual([
+        "auto-merge #301 failed: GitHub is down",
+        "auto-merge #301 could not be turned off: forbidden",
+      ]);
+    });
+
+    test("holds a pull request until its session reports on the head commit", () => {
+      const { client, writes } = fakeRepository([skimPr(301)], {
+        301: { headSha: "sha301", committedAt: hoursAgo(2), checkRuns: checks(ALL_CHECKS) },
+      });
+      expect(applyAutoMerge(client, { apply: true, blockedBy: null })).toEqual([]);
+      expect(writes).toEqual([]);
+    });
+
+    test("without apply, reports the same changes and writes nothing", () => {
+      const dry = check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, apply: false });
+      expect(dry.notes).toContain("auto-merge on #301");
+      expect(dry.writes).toEqual([]);
+    });
+  });
+
   test("escalates by labeling and commenting, printing one JSON line", () => {
     const { client, writes } = fakeRepository([ready(221)]);
 
@@ -2829,9 +3051,9 @@ describe("updateDesk", () => {
       expect(measure(report, "auto-merge-gate")?.result).toBe(
         total < 10 ? "not enough data" : passes ? "pass" : "fail",
       );
-      expect(
-        report.body.includes("Tier 1 auto-merge gate passed: enable it per decision 0017"),
-      ).toBe(passes && total >= 10);
+      expect(report.body.includes("Tier 1 auto-merge gate passed: add the")).toBe(
+        passes && total >= 10,
+      );
     },
   );
 

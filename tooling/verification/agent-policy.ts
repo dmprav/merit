@@ -32,6 +32,8 @@ export const AGENT_LABELS = {
   maintenance: "type:maintenance",
   /** The one standing issue the check rewrites to list what needs the maintainer. */
   desk: "agent:desk",
+  /** On the desk issue: the maintainer's opt-in for the check to turn on auto-merge for Tier 1 pull requests. */
+  autoMerge: "agent:auto-merge",
   /** A merged agent pull request the maintainer reverted or had to fix; the maintainer applies it. */
   badMerge: "agent:bad-merge",
   wontfix: "wontfix",

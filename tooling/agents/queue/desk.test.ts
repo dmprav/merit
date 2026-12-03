@@ -174,6 +174,7 @@ describe("auto-merge gate", () => {
       rejected: [],
       pilotPrs,
       skippedFindings: 0,
+      autoMergeSwitch: false,
     });
 
   test("passes with eleven untouched skim PRs and shows the note", () => {
@@ -181,6 +182,40 @@ describe("auto-merge gate", () => {
 
     expect(desk.gatePassed).toBe(true);
     expect(desk.body).toContain(GATE_PASSED_NOTE);
+  });
+
+  test.each([
+    { switchOn: false, passed: false, line: "Auto-merge is off. Add the `agent:auto-merge` label" },
+    { switchOn: false, passed: true, line: GATE_PASSED_NOTE },
+    {
+      switchOn: true,
+      passed: false,
+      line: "Auto-merge is on (`agent:auto-merge`) but the Tier 1 gate",
+    },
+    { switchOn: true, passed: true, line: "Auto-merge is on: eligible `agent:skim`" },
+  ])("states auto-merge as switch $switchOn, gate passed $passed", ({ switchOn, passed, line }) => {
+    const desk = buildDesk({
+      pilotStartedAt: STARTED,
+      nowMs: NOW,
+      needsAnswer: [],
+      readySkim: [],
+      readyRead: [],
+      rejected: [],
+      pilotPrs: passed ? skimPrs() : [],
+      skippedFindings: 0,
+      autoMergeSwitch: switchOn,
+    });
+
+    expect(
+      desk.body
+        .split("\n")
+        .filter(
+          (text) =>
+            text.startsWith("Auto-merge is on") ||
+            text.startsWith("Auto-merge is off") ||
+            text.startsWith("Tier 1 auto-merge"),
+        ),
+    ).toEqual([expect.stringContaining(line)]);
   });
 
   test("does not pass when a merged agent PR was a bad merge", () => {
@@ -213,6 +248,7 @@ describe("auto-merge gate", () => {
       rejected: [],
       pilotPrs: [],
       skippedFindings: 0,
+      autoMergeSwitch: false,
     });
     const line = desk.body.split("\n").find((text) => text.startsWith("- #3 "));
 
@@ -232,6 +268,7 @@ describe("desk body", () => {
       rejected: [{ number: 4, title: "No", detail: "Too big." }],
       pilotPrs: [pr(9, { state: "open", touches: null })],
       skippedFindings: 0,
+      autoMergeSwitch: false,
     });
 
     expect(desk.body).toBe(
@@ -257,6 +294,7 @@ describe("desk body", () => {
               "| Test lines added per production line added | no merged agent PRs yet | none | tracked |",
               "| Skipped findings (minor, not filed) | 0 | none | tracked |",
             ].join("\n"),
+            "Auto-merge is off. Add the `agent:auto-merge` label to this issue to turn it on; it acts only once the Tier 1 gate passes.",
             "Pilot started 2026-11-25; day 4 of 7.",
           ].join("\n\n"),
         ].join("\n\n"),

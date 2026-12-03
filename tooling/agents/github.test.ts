@@ -291,6 +291,7 @@ describe("GitHub REST client", () => {
       state: "closed",
       mergedAt: null,
       closedAt: "2026-01-02T00:00:00Z",
+      autoMerge: false,
     });
     expect(client.listCommitChecks("abc1234")).toEqual({
       checkRuns: [
@@ -414,6 +415,40 @@ describe("GitHub REST client", () => {
         "PATCH",
         "-f",
         "body=B2",
+      ],
+    ]);
+  });
+
+  test("turns squash auto-merge on and off through the ccr endpoint and reads whether it is on", () => {
+    const { calls, exec } = fakeGh((args) =>
+      endpointOf(args).endsWith("/pulls/221")
+        ? { ...restPull, auto_merge: { merge_method: "squash" } }
+        : null,
+    );
+    const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
+
+    expect(client.getPull(221).autoMerge).toBe(true);
+    client.enableAutoMerge(221);
+    client.disableAutoMerge(221);
+
+    expect(calls.slice(-2)).toEqual([
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/pulls/221/ccr/auto_merge",
+        "-X",
+        "PUT",
+        "-f",
+        "merge_method=squash",
+      ],
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        "repos/dmprav/merit/pulls/221/ccr/auto_merge",
+        "-X",
+        "DELETE",
       ],
     ]);
   });

@@ -211,6 +211,8 @@ type RestPull = {
   draft: boolean;
   /** GitHub computes this lazily: `null` until it has checked the PR against its base. */
   mergeable: boolean | null;
+  /** Whether GitHub auto-merge is on for the pull request. */
+  autoMerge: boolean;
   labels: string[];
   headRefName: string;
   headSha: string;
@@ -278,6 +280,7 @@ const restPullSchema = z.object({
   closed_at: z.string().nullable().default(null),
   draft: z.boolean().default(false),
   mergeable: z.boolean().nullable().default(null),
+  auto_merge: z.unknown().default(null),
   labels: z.array(restLabelSchema),
   head: z.object({
     ref: z.string(),
@@ -380,6 +383,7 @@ const toRestPull = (pr: z.output<typeof restPullSchema>): RestPull => ({
   closedAt: pr.closed_at,
   draft: pr.draft,
   mergeable: pr.mergeable,
+  autoMerge: pr.auto_merge !== null,
   labels: labelNames(pr.labels),
   headRefName: pr.head.ref,
   headSha: pr.head.sha,
@@ -397,7 +401,7 @@ type RestContext = {
   paginate: <T extends z.ZodType>(endpoint: string, pageSchema: T) => z.output<T>[];
   /** Sends `fields` as `-f` form fields to `endpoint` with the given method. */
   send: (
-    method: "POST" | "PATCH" | "DELETE",
+    method: "POST" | "PATCH" | "PUT" | "DELETE",
     endpoint: string,
     fields?: readonly string[],
   ) => unknown;
@@ -629,6 +633,16 @@ const restPullOperations = ({ repo, endpoint, api, paginate, send }: RestContext
       .array(restReviewThreadSchema)
       .parse(api([endpoint(`pulls/${prNumber}/ccr/review_threads`)]))
       .map((thread) => ({ resolved: thread.resolved, commentIds: thread.comment_ids })),
+
+  /** Turns on squash auto-merge, through the cloud session proxy's `ccr` endpoint. */
+  enableAutoMerge: (prNumber: number) => {
+    send("PUT", endpoint(`pulls/${prNumber}/ccr/auto_merge`), ["merge_method=squash"]);
+  },
+
+  /** Turns auto-merge off, through the same endpoint. */
+  disableAutoMerge: (prNumber: number) => {
+    send("DELETE", endpoint(`pulls/${prNumber}/ccr/auto_merge`));
+  },
 
   /** Lists every open pull request, labeled or not. */
   listOpenPulls: (): RestPull[] =>
