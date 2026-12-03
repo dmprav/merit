@@ -162,6 +162,7 @@ export const MECHANISMS: readonly Mechanism[] = [
       "A durable review run pins application material and criteria and verifies citations before saving.",
     contracts: [
       "capabilities/reviews/business/src/domain/ai-review.ts",
+      "capabilities/reviews/business/src/domain/ai-review-prompt.ts",
       "capabilities/reviews/business/src/api/commands/ai-reviews.ts",
       "capabilities/reviews/business/src/server/**/ai-review*.ts",
       "capabilities/reviews/business/src/server/commands/execute-ai-review-run.ts",

@@ -11,7 +11,6 @@ import {
 import type { AiReviewRunRequest } from "../../api/commands/ai-reviews";
 import {
   aiReviewAvailability,
-  aiReviewInstructions,
   aiReviewPrior,
   aiReviewOutputJsonSchema,
   verifyAiReviewOutput,
@@ -19,6 +18,7 @@ import {
   type AiReviewer,
   type AiReviewOutput,
 } from "../../domain/ai-review";
+import { aiReviewInstructions } from "../../domain/ai-review-prompt";
 import { reviewAuditActions } from "../../domain/audit-actions";
 import { readAiReviewByRun, readCurrentAiReviewBasis } from "../persistence/ai-reviews";
 import type { readPinnedRunBasis } from "../persistence/commands/ai-review-runs";

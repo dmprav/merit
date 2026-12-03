@@ -44,6 +44,14 @@ export default defineConfig({
         command: "node app/tests/evals/mcp/report.ts",
         cache: false,
       },
+      "eval:ai-review": {
+        command: "vp exec --filter @merit/app -- node --import tsx tests/evals/ai-review/run.ts",
+        cache: false,
+      },
+      "eval:ai-review:report": {
+        command: "vp exec --filter @merit/app -- node --import tsx tests/evals/ai-review/report.ts",
+        cache: false,
+      },
       "test:stories": "vp run @merit/storybook#test",
       "test:stories:watch": "vp run @merit/storybook#test:watch",
       "test:browser:app": "vp run @merit/app#test:demo-browser",
