@@ -432,6 +432,29 @@ it("preserves the invitation and confirmation after a failed revocation, then re
   await waitFor(() => expect(screen.getByRole("tab", { name: /Invitations/ })).toHaveFocus());
 });
 
+it.each([
+  { status: "already_joined", message: /already been accepted/ },
+  { status: "revoked", message: /already been revoked or replaced/ },
+] as const)(
+  "keeps the $status explanation when the refresh removes the invitation being revoked",
+  async ({ status, message }) => {
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("tab", { name: /Invitations/ }));
+    await user.click(
+      screen.getByRole("button", { name: "Actions for invitation to colleague@example.test" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Revoke" }));
+    const dialog = screen.getByRole("dialog", { name: "Revoke invitation?" });
+    transport.revoke.mockResolvedValueOnce({ status });
+    transport.read.mockResolvedValue({ status: "ok", value: { ...initial, invitations: [] } });
+    await user.click(within(dialog).getByRole("button", { name: "Revoke" }));
+
+    expect(await screen.findByRole("dialog")).toHaveTextContent(message);
+    expect(transport.read).toHaveBeenCalledOnce();
+  },
+);
+
 it("resends an invitation from its action menu and keeps failed sending recoverable", async () => {
   const user = userEvent.setup();
   show();
