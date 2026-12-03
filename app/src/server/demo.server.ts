@@ -46,9 +46,10 @@ export const createDemoServices = (
 
         const result = await database((db) => readDemoWorkspace(db, current.actor));
         return result.status === "ready"
-          ? demoDestination(database, result.workspace, current.actor)
+          ? await demoDestination(database, result.workspace, current.actor)
           : result;
-      } catch {
+      } catch (error) {
+        reportError(error, { surface: "demo", operation: "demo.read" });
         return { status: "unavailable" };
       }
     },

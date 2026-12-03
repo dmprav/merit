@@ -23,7 +23,7 @@ import { applySecurityHeaders, createDocumentPolicy } from "./http-headers.serve
 import { createClerkWebIdentity, type WebIdentity } from "./identity.server";
 import { handleMcp } from "./mcp.server";
 import { createWebAuthentication } from "./middleware";
-import { acceptPublicHost } from "./request-host.server";
+import { validateAndSanitizeRequestHost } from "./request-host.server";
 import type { readWebRuntimeConfig } from "./runtime-config.server";
 import { createPdfRepository, createWebServices } from "./services.server";
 
@@ -149,9 +149,14 @@ const createRuntimeFetch =
   async (request, options) => {
     const url = new URL(request.url);
     const requestOrigin = origin.forRequest(url);
-    const accepted = acceptPublicHost(request, requestOrigin);
+    const securityPolicy = {
+      publicHttps: web.publicHttps,
+      documentPolicy,
+      reportUri: cspReportUri,
+    };
+    const accepted = validateAndSanitizeRequestHost(request, requestOrigin);
     if (accepted instanceof Response) {
-      return applySecurityHeaders(accepted, undefined, documentPolicy);
+      return applySecurityHeaders(accepted, securityPolicy);
     }
     const nonce = web.publicHttps ? randomBytes(16).toString("base64") : undefined;
     const response = await traceServerRequest(accepted, tracing, async () => {
@@ -199,7 +204,7 @@ const createRuntimeFetch =
         });
       }
     });
-    return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
+    return applySecurityHeaders(response, { ...securityPolicy, nonce });
   };
 
 const createWebRequestAdapter = (

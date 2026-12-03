@@ -43,8 +43,9 @@ snapshots, and workspace consent keep their current meaning.
 
 ## Retry deliveries for a bounded time
 
-A failed email send retries with backoff for about fifteen minutes, and the
-message shows as retrying meanwhile. It is then marked failed, and the existing
+A retryable email failure uses backoff for about fifteen minutes, and the message
+shows as retrying meanwhile. Invalid sender configuration and Resend authentication
+or permission failures are recorded as failed after one attempt. The existing
 manual retry and resend actions remain available. Invitation expiry is checked
 before each attempt.
 

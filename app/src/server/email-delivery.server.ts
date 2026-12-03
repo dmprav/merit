@@ -1,12 +1,28 @@
 import { isLoopbackHostname } from "@merit/http";
 import { SpanKind, SpanStatusCode, withSpan } from "@merit/telemetry";
-import { reportError } from "@merit/telemetry/errors";
 
 type OutgoingEmail = { id: string; to: string; subject: string; html: string; text: string };
 
 export type EmailSender = (message: OutgoingEmail) => Promise<void>;
 
-const sendRequest = (provider: "Mailpit" | "Resend", url: string | URL, options: RequestInit) =>
+type EmailProvider = "Mailpit" | "Resend";
+
+type EmailFailure =
+  | { kind: "configuration"; provider: EmailProvider; status?: number }
+  | { kind: "network"; provider: EmailProvider }
+  | { kind: "rejected"; provider: EmailProvider; status: number }
+  | { kind: "rendering" };
+
+export class EmailDeliveryError extends Error {
+  readonly failure: EmailFailure;
+
+  constructor(message: string, failure: EmailFailure) {
+    super(message);
+    this.failure = failure;
+  }
+}
+
+const sendRequest = (provider: EmailProvider, url: string | URL, options: RequestInit) =>
   withSpan(
     "email.send",
     async (span) => {
@@ -19,27 +35,29 @@ const sendRequest = (provider: "Mailpit" | "Resend", url: string | URL, options:
           // before Temporal retries the attempt and two never overlap.
           signal: AbortSignal.timeout(9000),
         });
-      } catch (error) {
+      } catch {
         span.setStatus({ code: SpanStatusCode.ERROR, message: "EmailDeliveryNetworkError" });
-        reportError(error, {
-          surface: "email",
-          operation: "email.sendRequest",
-          tags: { provider },
+        throw new EmailDeliveryError("Email delivery request failed.", {
+          kind: "network",
+          provider,
         });
-        throw new Error("Email delivery request failed.");
       }
 
       // Delivery is decided by the response status even if discarding its body fails.
       await response.body?.cancel().catch(() => undefined);
       span.setAttribute("http.response.status_code", response.status);
       if (!response.ok) {
-        span.setStatus({ code: SpanStatusCode.ERROR, message: `HTTP ${response.status}` });
-        reportError(new Error("Email was not accepted by the sender."), {
-          surface: "email",
-          operation: "email.sendRequest",
-          tags: { provider, status: response.status },
+        const { status } = response;
+        span.setStatus({ code: SpanStatusCode.ERROR, message: `HTTP ${status}` });
+        const kind =
+          provider === "Resend" && (status === 401 || status === 403)
+            ? "configuration"
+            : "rejected";
+        throw new EmailDeliveryError("Email was not accepted by the sender.", {
+          kind,
+          provider,
+          status,
         });
-        throw new Error("Email was not accepted by the sender.");
       }
     },
     {
@@ -53,18 +71,16 @@ const createMailpitSender =
   async (message) => {
     const url = URL.parse(config.url);
     if (!url || url.protocol !== "http:" || !isLoopbackHostname(url.hostname)) {
-      reportError(new Error("Mailpit must use a local HTTP endpoint."), {
-        surface: "email",
-        operation: "email.mailpitConfig",
+      throw new EmailDeliveryError("Mailpit must use a local HTTP endpoint.", {
+        kind: "configuration",
+        provider: "Mailpit",
       });
-      throw new Error("Mailpit must use a local HTTP endpoint.");
     }
     if (!config.from) {
-      reportError(new Error("Mailpit email configuration is missing."), {
-        surface: "email",
-        operation: "email.mailpitConfig",
+      throw new EmailDeliveryError("Email delivery is not configured.", {
+        kind: "configuration",
+        provider: "Mailpit",
       });
-      throw new Error("Email delivery is not configured.");
     }
 
     await sendRequest("Mailpit", new URL("/api/v1/send", url), {
@@ -84,11 +100,10 @@ const createResendSender =
   (config: { key: string; from: string }): EmailSender =>
   async (message) => {
     if (!config.key || !config.from) {
-      reportError(new Error("Resend email configuration is missing."), {
-        surface: "email",
-        operation: "email.resendConfig",
+      throw new EmailDeliveryError("Email delivery is not configured.", {
+        kind: "configuration",
+        provider: "Resend",
       });
-      throw new Error("Email delivery is not configured.");
     }
 
     await sendRequest("Resend", "https://api.resend.com/emails", {

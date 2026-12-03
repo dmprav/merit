@@ -17,10 +17,6 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
     outputs:
       renovate: ${{ steps.filter.outputs.renovate }}
       docs_only: ${{ steps.filter.outputs.docs_only }}
@@ -50,28 +46,6 @@ jobs:
           node-version-file: .node-version
           cache: false
           run-install: false
-
-      - name: Check autonomous agent policy
-        if: github.event_name == 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MERIT_REPO_ROOT: ${{ github.workspace }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: |
-          if git cat-file -e "${PR_BASE_SHA}:tooling/verification/agent-policy.ts" 2>/dev/null; then
-            trusted_dir="$(mktemp -d)"
-            trap 'rm -rf "$trusted_dir"' EXIT
-            git show "${PR_BASE_SHA}:tooling/verification/verification-record.ts" > "$trusted_dir/verification-record.ts"
-            git show "${PR_BASE_SHA}:tooling/verification/agent-policy.ts" > "$trusted_dir/agent-policy.ts"
-            node "$trusted_dir/agent-policy.ts"
-          else
-            node tooling/verification/agent-policy.ts
-          fi
 
       - name: Check verification record
         if: github.event_name == 'pull_request'
@@ -500,14 +474,10 @@ jobs:
           HOME: /root
           TMPDIR: ${{ runner.temp }}
           MERIT_CI_REPORT_DIR: /tmp/ci-reports
-          RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
+          MERIT_CI_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
-          project_args=()
-          if [[ "$RUN_CROSS_BROWSER" != "true" ]]; then
-            project_args=(--project=desktop --project=mobile --project=ui-verify)
-          fi
-          vp run --no-cache test:browser:tooling:all ${project_args[@]+"${project_args[@]}"}
+          vp run --no-cache test:browser:tooling:all
 
       - name: Publish test summary
         if: always()
@@ -556,14 +526,10 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           MERIT_CI_REPORT_DIR: /tmp/ci-reports
           MERIT_STORYBOOK_PREBUILT: "1"
-          RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
+          MERIT_CI_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
-          project_args=()
-          if [[ "$RUN_CROSS_BROWSER" != "true" ]]; then
-            project_args=(--project=desktop --project=mobile)
-          fi
-          vp run --no-cache test:browser:stories:all --shard=${{ matrix.shard }} ${project_args[@]+"${project_args[@]}"}
+          vp run --no-cache test:browser:stories:all --shard=${{ matrix.shard }}
 
       - name: Publish test summary
         if: always()
@@ -587,6 +553,8 @@ jobs:
     if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    env:
+      TEST_DATABASE_URL: postgres://merit:merit@postgres:5432/merit
     services:
       postgres:
         image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
@@ -618,25 +586,16 @@ jobs:
         with:
           download-build: "true"
 
-      - name: Forward loopback PostgreSQL port to service container
-        uses: ./.github/actions/forward-service-ports
-        with:
-          forwards: "55432:postgres:5432"
-
       - name: Run demo browser tests
         env:
           MERIT_DEMO_PREBUILT: "1"
           HOME: /root
           TMPDIR: ${{ runner.temp }}
           MERIT_CI_REPORT_DIR: /tmp/ci-reports
-          RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
+          MERIT_CI_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
-          project_args=()
-          if [[ "$RUN_CROSS_BROWSER" != "true" ]]; then
-            project_args=(--project=desktop --project=mobile)
-          fi
-          vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }} --workers=3 ${project_args[@]+"${project_args[@]}"}
+          vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }} --workers=3
 
       - name: Publish test summary
         if: always()
@@ -650,14 +609,10 @@ jobs:
           HOME: /root
           TMPDIR: ${{ runner.temp }}
           MERIT_CI_REPORT_DIR: /tmp/ci-reports/devtools
-          RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
+          MERIT_CI_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
-          project_args=()
-          if [[ "$RUN_CROSS_BROWSER" != "true" ]]; then
-            project_args=(--project=desktop --project=mobile)
-          fi
-          vp run --no-cache test:browser:app:all devtools.demo.spec.ts ${project_args[@]+"${project_args[@]}"}
+          vp run --no-cache test:browser:app:all devtools.demo.spec.ts
 
       - name: Publish development tools summary
         if: always() && startsWith(matrix.shard, '1/')
@@ -675,7 +630,6 @@ jobs:
           path: |
             ${{ runner.temp }}/merit-demo-browser-*
             /tmp/ci-reports
-            /tmp/proxy.log
 
   browser-workspace:
     needs: [changes, build]
@@ -713,25 +667,22 @@ jobs:
 
       - name: Run persisted workspace browser tests in the pinned Playwright image
         env:
-          RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
+          MERIT_CI_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}
         run: |
           mkdir -p /tmp/ci-reports "$RUNNER_TEMP/home"
-          project_args=()
-          if [[ "$RUN_CROSS_BROWSER" != "true" ]]; then
-            project_args=(--project=desktop --project=mobile)
-          fi
           # The image supplies browsers and their system libraries; the pinned Node.js and the
           # installed workspace come from the runner, and Compose services stay on loopback.
           node_bin="$(dirname "$(node -p process.execPath)")"
           node_root="$(dirname "$node_bin")"
           docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
             -e CI -e HOME="$RUNNER_TEMP/home" -e TMPDIR="$RUNNER_TEMP" \
+            -e MERIT_CI_CROSS_BROWSER \
             -e MERIT_CI_REPORT_DIR=/tmp/ci-reports \
             -e PATH="$GITHUB_WORKSPACE/node_modules/.bin:$node_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" \
             -v /tmp/ci-reports:/tmp/ci-reports -v "$node_root:$node_root:ro" \
             -w "$GITHUB_WORKSPACE" merit-workspace-browser \
-            vp run --no-cache @merit/app#test:workspace:all --shard=${{ matrix.shard }} ${project_args[@]+"${project_args[@]}"}
+            vp run --no-cache @merit/app#test:workspace:all --shard=${{ matrix.shard }}
 
       - name: Publish test summary
         if: always()

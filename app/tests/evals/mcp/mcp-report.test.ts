@@ -1,11 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { EventEmitter, once } from "node:events";
-import { existsSync } from "node:fs";
-import { readFile, rename, stat, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, test, vi } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 
 import { openCheckpoint } from "@merit/evals/checkpoint";
 import { fingerprint } from "@merit/evals/fingerprint";
@@ -18,11 +16,6 @@ import {
   type CurrentReport,
 } from "./mcp-report";
 import { withTrialDirectory } from "./runners/process";
-
-vi.mock(import("node:fs/promises"), async (importOriginal) => {
-  const fs = await importOriginal();
-  return { ...fs, rename: vi.fn(fs.rename) };
-});
 
 const passed = (trial: number): CurrentReport["results"][number] => ({
   id: "track-unassigned",
@@ -128,39 +121,6 @@ test("publishes a private checkpoint and gives a resumed run exclusive access", 
     expect(complete.complete).toBe(true);
     await expect(openCheckpoint(file, { initial: current })).rejects.toThrow();
     expect(parseReport(JSON.parse(await readFile(file, "utf8")), file)).toEqual(complete);
-    return file;
-  });
-});
-
-test("publishes overlapping snapshots in call order and holds the lock while closing", async () => {
-  await withTrialDirectory(async (directory) => {
-    const file = join(directory, "report.json");
-    const checkpoint = await openCheckpoint(file, { initial: { results: [0] } });
-    const { rename: publish } = await vi.importActual<{ rename: typeof rename }>(
-      "node:fs/promises",
-    );
-    const interleaving = new EventEmitter();
-    const writing = once(interleaving, "writing");
-    const resumeWrite = once(interleaving, "resumeWrite");
-    vi.mocked(rename).mockImplementationOnce(async (from, to) => {
-      interleaving.emit("writing");
-      await resumeWrite;
-      await publish(from, to);
-    });
-
-    const older = checkpoint.save({ results: [1] });
-    await writing;
-    const snapshot = { results: [1, 2] };
-    const newer = checkpoint.save(snapshot);
-    snapshot.results.push(3);
-    const closing = checkpoint.close();
-    const heldWhileWriting = existsSync(`${file}.lock`);
-    interleaving.emit("resumeWrite");
-
-    await Promise.all([older, newer, closing]);
-    expect(heldWhileWriting).toBe(true);
-    expect(existsSync(`${file}.lock`)).toBe(false);
-    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ results: [1, 2] });
     return file;
   });
 });

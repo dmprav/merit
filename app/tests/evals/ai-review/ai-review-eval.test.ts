@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, assert, expect, it, vi } from "vite-plus/test";
 
@@ -18,6 +19,7 @@ import {
   type LiveSubject,
   type ReviewReport,
 } from "./review-report";
+import { reviewSubjectSources } from "./subject-sources";
 import { calibrateVerifier, liveReviewer, runTrial, scriptedReviewer } from "./trial";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -35,6 +37,18 @@ const inputFor = (id: string) => {
   assert(item);
   return aiReviewInput(item.material, item.criteria);
 };
+
+it("includes the provider implementations in the evaluated subject sources", () => {
+  const repository = fileURLToPath(new URL("../../../../", import.meta.url));
+  expect(reviewSubjectSources(repository)).toEqual(
+    expect.arrayContaining([
+      "app/src/server/ai-providers/adapter.server.ts",
+      "app/src/server/ai-providers/anthropic.server.ts",
+      "app/src/server/ai-providers/openai.server.ts",
+      "app/src/server/ai-providers/review-payload.server.ts",
+    ]),
+  );
+});
 
 it("runs the complete fictional catalog without credentials and rejects the fabricated calibration quote", async () => {
   const fetch = vi.fn<typeof globalThis.fetch>();

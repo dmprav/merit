@@ -1,11 +1,13 @@
 import { Buffer } from "node:buffer";
 
-/** Returns null for cancellation or overflow. Read failures propagate to the caller. */
+type BodyRead = { status: "ok"; body: Buffer } | { status: "aborted" } | { status: "too_large" };
+
+/** Read failures propagate to the caller. */
 export const readBoundedBody = async (
   body: ReadableStream<Uint8Array>,
   maxBytes: number,
   signal?: AbortSignal,
-) => {
+): Promise<BodyRead> => {
   const reader = body.getReader();
 
   const cancel = () => {
@@ -21,13 +23,16 @@ export const readBoundedBody = async (
   try {
     for (;;) {
       const chunk = await reader.read();
+      if (signal?.aborted) {
+        return { status: "aborted" };
+      }
       if (chunk.done) {
-        return signal?.aborted ? null : bytes.subarray(0, size);
+        return { status: "ok", body: bytes.subarray(0, size) };
       }
       const nextSize = size + chunk.value.byteLength;
       if (nextSize > maxBytes) {
         cancel();
-        return null;
+        return { status: "too_large" };
       }
       // A stream of small chunks must also fit the memory budget.
       if (nextSize > bytes.length) {

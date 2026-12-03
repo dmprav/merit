@@ -245,8 +245,9 @@ receives fictional data and charges the configured account.
 Each run prints the path to its private checkpoint under `.tmp/evals/assistant`.
 Pass one path to inspect the results or compare complete runs with the same
 case and grader fingerprint, run mode, case selection, and trial counts. The
-report records provider attempt outcomes separately from case grades. A failed
-or ungraded trial gives a nonzero exit.
+report shows errors, replies on failed or ungraded trials, and provider attempt
+outcomes with available timing, HTTP status, token counts, and returned model.
+A failed or ungraded trial gives a nonzero exit.
 
 ## Use the endpoint
 

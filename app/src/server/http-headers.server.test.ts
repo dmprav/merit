@@ -20,8 +20,7 @@ it("protects HTML while preserving stricter route headers", () => {
         "Referrer-Policy": "no-referrer",
       },
     }),
-    "request-nonce",
-    policy,
+    { publicHttps: true, documentPolicy: policy, nonce: "request-nonce" },
   );
   expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
   expect(headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
@@ -54,9 +53,12 @@ it("reports enforced policy violations when a collector is configured", () => {
   );
   const { headers } = applySecurityHeaders(
     new Response("page", { headers: { "Content-Type": "text/html" } }),
-    "request-nonce",
-    reporting,
-    "https://csp.merit.example/report",
+    {
+      publicHttps: true,
+      documentPolicy: reporting,
+      nonce: "request-nonce",
+      reportUri: "https://csp.merit.example/report",
+    },
   );
   expect(headers.get("Content-Security-Policy")).toContain("report-to merit-csp");
   expect(headers.get("Reporting-Endpoints")).toBe('merit-csp="https://csp.merit.example/report"');
@@ -70,7 +72,11 @@ it.each([
   const response = new Response(null, {
     headers: { "Content-Type": type, "Content-Disposition": disposition },
   });
-  const { headers } = applySecurityHeaders(response, "request-nonce", policy);
+  const { headers } = applySecurityHeaders(response, {
+    publicHttps: true,
+    documentPolicy: policy,
+    nonce: "request-nonce",
+  });
   const csp = headers.get("Content-Security-Policy") ?? "";
   expect(csp).toContain(`frame-ancestors ${ancestors}`);
   expect(csp.includes("script-src 'none'")).toBe(type === "application/pdf");

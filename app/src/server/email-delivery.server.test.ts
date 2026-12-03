@@ -1,6 +1,6 @@
 import { assert, afterEach, expect, it, vi } from "vite-plus/test";
 
-import { createEmailSender } from "./email-delivery.server";
+import { createEmailSender, EmailDeliveryError } from "./email-delivery.server";
 
 const message = {
   id: "invitation-id",
@@ -105,7 +105,6 @@ it.each(senders)("rejects redirects and discards response bodies for $name", asy
     .mockResolvedValueOnce(accepted)
     .mockResolvedValueOnce(rejected);
   vi.stubGlobal("fetch", fetch);
-  vi.spyOn(console, "error").mockImplementation(() => {});
   await send(message);
   await expect(send(message)).rejects.toThrow("Email was not accepted by the sender.");
   expect(fetch.mock.calls.map(([, options]) => options?.redirect)).toEqual(["error", "error"]);
@@ -124,47 +123,51 @@ it("preserves provider acceptance when discarding its response fails", async () 
 });
 
 it.each(senders)(
-  "reports $name rejection without exposing provider details",
+  "describes $name rejection without exposing the response",
   async ({ name, send }) => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(new Response("private provider detail", { status: 503 })),
     );
 
-    await expect(send(message)).rejects.toThrow("Email was not accepted by the sender.");
-    expect(log).toHaveBeenCalledOnce();
-    const [prefix, rawPayload] = log.mock.calls[0] as [unknown, unknown];
-    expect(prefix).toBe("[merit:error]");
-    expect(String(rawPayload)).not.toContain("private provider detail");
-    expect(JSON.parse(String(rawPayload))).toEqual({
-      surface: "email",
-      operation: "email.sendRequest",
-      errorType: "Error",
-      tags: { provider: name, status: 503 },
+    const error = await send(message).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(EmailDeliveryError);
+    expect(error).toMatchObject({
+      message: "Email was not accepted by the sender.",
+      failure: { kind: "rejected", provider: name, status: 503 },
     });
+    expect(error).not.toHaveProperty("cause");
   },
 );
 
 it.each(senders)(
-  "reports $name network failure without exposing the raw error",
+  "describes $name network failure without exposing the raw error",
   async ({ name, send }) => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("private URL and credentials")));
 
-    await expect(send(message)).rejects.toThrow("Email delivery request failed.");
-    expect(log).toHaveBeenCalledOnce();
-    const [prefix, rawPayload] = log.mock.calls[0] as [unknown, unknown];
-    expect(prefix).toBe("[merit:error]");
-    expect(String(rawPayload)).not.toContain("private URL and credentials");
-    expect(JSON.parse(String(rawPayload))).toEqual({
-      surface: "email",
-      operation: "email.sendRequest",
-      errorType: "Error",
-      tags: { provider: name },
+    const error = await send(message).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(EmailDeliveryError);
+    expect(error).toMatchObject({
+      message: "Email delivery request failed.",
+      failure: { kind: "network", provider: name },
     });
+    expect(error).not.toHaveProperty("cause");
   },
 );
+
+it.each([
+  [401, "configuration"],
+  [403, "configuration"],
+  [409, "rejected"],
+  [429, "rejected"],
+])("classifies a Resend HTTP %s response as %s", async (status, kind) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status })));
+  const send = createEmailSender({ from: "invite@merit.example", resendKey: "test-only" });
+
+  await expect(send(message)).rejects.toMatchObject({
+    failure: { kind, provider: "Resend", status },
+  });
+});
 
 it.each([
   "https://example.com",
@@ -173,7 +176,6 @@ it.each([
   "http://localhost.example.com",
   "invalid-url",
 ])("refuses the Mailpit target %s before making a request", async (url) => {
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
 
@@ -181,47 +183,33 @@ it.each([
     createEmailSender({ from: "invite@merit.local", resendKey: "test-only", mailpitUrl: url })(
       message,
     ),
-  ).rejects.toThrow("Mailpit must use a local HTTP endpoint.");
-  expect(fetch).not.toHaveBeenCalled();
-  expect(log).toHaveBeenCalledOnce();
-  const [prefix, rawPayload] = log.mock.calls[0] as [unknown, unknown];
-  expect(prefix).toBe("[merit:error]");
-  expect(JSON.parse(String(rawPayload))).toEqual({
-    surface: "email",
-    operation: "email.mailpitConfig",
-    errorType: "Error",
+  ).rejects.toMatchObject({
+    message: "Mailpit must use a local HTTP endpoint.",
+    failure: { kind: "configuration", provider: "Mailpit" },
   });
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it.each([
   {
     name: "Mailpit",
-    operation: "email.mailpitConfig",
     send: createEmailSender({ from: "", resendKey: "", mailpitUrl: "http://localhost:8025" }),
   },
   {
     name: "Resend",
-    operation: "email.resendConfig",
     send: createEmailSender({ from: "invite@merit.example", resendKey: "" }),
   },
   {
     name: "Resend",
-    operation: "email.resendConfig",
     send: createEmailSender({ from: "", resendKey: "test-only" }),
   },
-])("checks missing $name configuration only when sending", async ({ operation, send }) => {
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+])("checks missing $name configuration only when sending", async ({ name, send }) => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
 
-  await expect(send(message)).rejects.toThrow("Email delivery is not configured.");
-  expect(fetch).not.toHaveBeenCalled();
-  expect(log).toHaveBeenCalledOnce();
-  const [prefix, rawPayload] = log.mock.calls[0] as [unknown, unknown];
-  expect(prefix).toBe("[merit:error]");
-  expect(JSON.parse(String(rawPayload))).toEqual({
-    surface: "email",
-    operation,
-    errorType: "Error",
+  await expect(send(message)).rejects.toMatchObject({
+    message: "Email delivery is not configured.",
+    failure: { kind: "configuration", provider: name },
   });
+  expect(fetch).not.toHaveBeenCalled();
 });

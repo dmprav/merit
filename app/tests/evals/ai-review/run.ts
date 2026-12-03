@@ -15,6 +15,7 @@ import {
 
 import { reviewCases, selectCases } from "./cases";
 import { liveSubject, type ReviewReport } from "./review-report";
+import { reviewSubjectSources } from "./subject-sources";
 import { calibrateVerifier, liveReviewer, runTrial, scriptedReviewer } from "./trial";
 
 const usage =
@@ -55,15 +56,7 @@ const setupReport = async (
       subject,
       instructions: aiReviewInstructions,
       schema: aiReviewOutputJsonSchema,
-      sources: sourceContents([
-        "app/src/server/ai-reviewer.server.ts",
-        "app/src/server/provider-request.server.ts",
-        "app/src/server/ai-provider-attempt.server.ts",
-        "app/src/server/runtime-config.server.ts",
-        "app/src/server/bounded-body.server.ts",
-        "capabilities/organizations/business/src/domain/provider-spend.ts",
-        "capabilities/reviews/business/src/domain/ai-review-prompt.ts",
-      ]),
+      sources: sourceContents(reviewSubjectSources(repository)),
     }),
     complete: false,
     subject,

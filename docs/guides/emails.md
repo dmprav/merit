@@ -74,10 +74,11 @@ Reviewer invitations and submission notices are sent by the [worker](../../app/s
 not inside the request. After the message commits, the web server starts the
 `reviewer-message:<messageId>` workflow, which Reviews owns, and the request waits about five seconds
 for the first outcome. Each attempt rereads the assignment and the message and sends with a
-10-second timeout and the message ID as the provider's idempotency key. A failed attempt is retried with
-backoff for about fifteen minutes while the message stays pending, then recorded as failed. If a
-manager retries a failed submission notice (which resets it to pending) while that run is still
-open, the run delivers it again before it closes. Reconciliation restarts any pending message whose
+10-second timeout and the message ID as the provider's idempotency key. Retryable failures use
+backoff for about fifteen minutes while the message stays pending, then the workflow records a
+failure. Invalid sender configuration and Resend authentication or permission failures are recorded
+as failed after one attempt. If a manager retries a failed submission notice (which resets it to
+pending) while that run is still open, the run delivers it again before it closes. Reconciliation restarts any pending message whose
 run has closed, listing only messages whose acting member is still active with a membership in an
 active workspace; each run rereads the message, so one already sent is never sent twice. Merit AI
 starts the same workflow for an approved invitation and then only reads the message's status; it
@@ -100,13 +101,13 @@ reads and records under the invitation's token-hash scope, as invitation deliver
 the inviter's own access can change while it runs; a late failure never overwrites a recorded send.
 Temporal keeps workflow history, including that encrypted token, for the namespace's retention period.
 
-Sending failures leave the saved invitation available for recovery. Application diagnostics
-distinguish rendering, sender configuration, network requests, and provider rejection.
-They include only fixed messages, provider names, and HTTP status codes, never
-recipients, invitation links, message content, credentials, or raw errors. If the outcome
-cannot be recorded even after the recording activity's retries, the workflow fails in Temporal;
-the invitation then remains delivery-unconfirmed. Sender configuration is checked when sending, so missing email
-credentials do not prevent unrelated requests from running.
+Sending failures leave the saved invitation available for recovery. Each failed delivery attempt
+reports one diagnostic. The activity identifies rendering, sender configuration, network requests,
+and provider rejection through fixed operation names and may include the provider and HTTP status.
+Only fixed failure messages and types cross the Temporal activity boundary. If the outcome
+cannot be recorded after the recording activity's retries, the workflow fails in Temporal and the
+invitation remains delivery-unconfirmed. Checking sender configuration when sending lets unrelated
+requests run without email credentials.
 
 ## Verify a change
 

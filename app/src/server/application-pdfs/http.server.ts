@@ -9,14 +9,11 @@ import type { FileReference } from "@merit/storage";
 import { readBoundedBody } from "../bounded-body.server";
 import type { createPdfRepository } from "../services.server";
 import { readDemoPdf } from "./samples.server";
-import { inspectSubmittedPdf } from "./validate.server";
+import { stageUploadedPdf, type PdfUploadStorage } from "./upload.server";
 
 type Repository = ReturnType<typeof createPdfRepository>;
 
-type Storage = {
-  prepareFile: (bytes: Uint8Array) => FileReference;
-  putFile: (reference: FileReference, bytes: Uint8Array) => Promise<void>;
-  deleteFile: (objectKey: string) => Promise<void>;
+type Storage = PdfUploadStorage & {
   readFile: (reference: FileReference) => Promise<Uint8Array<ArrayBuffer>>;
 };
 
@@ -42,7 +39,20 @@ const savedPdf = (saved: Awaited<ReturnType<Repository["register"]>>) => {
     : fail(404);
 };
 
-const createUploadStore = (storage: Storage) => {
+const uploadResponse = (result: Awaited<ReturnType<typeof stageUploadedPdf>>) => {
+  switch (result.status) {
+    case "aborted":
+      return fail(408);
+    case "invalid_pdf":
+      return fail(415);
+    case "intake_unavailable":
+      return fail(503);
+    default:
+      return savedPdf(result);
+  }
+};
+
+const createUploadHandler = (storage: PdfUploadStorage) => {
   let activeUploads = 0;
 
   return async (
@@ -70,49 +80,19 @@ const createUploadStore = (storage: Storage) => {
     activeUploads++;
     try {
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]);
-      const bytes = await readBoundedBody(request.body, intakeLimits.pdfBytes, signal);
-      if (signal.aborted) {
+      const read = await readBoundedBody(request.body, intakeLimits.pdfBytes, signal);
+      if (read.status === "aborted") {
         return fail(408);
       }
-      if (!bytes) {
+      if (read.status === "too_large") {
         return fail(413);
       }
-      if (
-        !/^%PDF-\d\.\d/u.test(bytes.toString("latin1", 0, 8)) ||
-        !/%%EOF\s*$/u.test(bytes.toString("latin1", Math.max(0, bytes.length - 1024)))
-      ) {
-        return fail(415);
-      }
-      const verdict = await inspectSubmittedPdf(bytes, request.signal);
-      if (request.signal.aborted) {
-        return fail(408);
-      }
-      if (verdict === "unavailable") {
-        return fail(503);
-      }
-      if (verdict === "invalid") {
-        return fail(415);
-      }
-      const reference = storage.prepareFile(bytes);
-      const saved = await repo.register(actor, target, { filename: name.data, reference });
-      if (saved.status !== "saved") {
-        return savedPdf(saved);
-      }
-      try {
-        await storage.putFile(reference, bytes);
-      } catch {
-        const discarded = await repo
-          .discard(actor, { workspaceSlug: target.workspaceSlug, id: saved.pdf.id })
-          .then(
-            (removed) => removed,
-            () => false,
-          );
-        if (discarded) {
-          await storage.deleteFile(reference.objectKey).catch(() => undefined);
-        }
-        return fail(503);
-      }
-      return savedPdf(saved);
+      return uploadResponse(
+        await stageUploadedPdf(
+          { repo, storage },
+          { actor, target, filename: name.data, bytes: read.body, signal: request.signal },
+        ),
+      );
     } finally {
       activeUploads--;
     }
@@ -136,7 +116,7 @@ const stagePdf = async (
   workspaceSlug: string,
   actor: Actor,
   repo: Repository,
-  storeUpload: ReturnType<typeof createUploadStore>,
+  handleUpload: ReturnType<typeof createUploadHandler>,
 ) => {
   const params = new URL(request.url).searchParams;
   const sample = params.get("sample");
@@ -173,7 +153,7 @@ const stagePdf = async (
         )
       : fail(400);
   }
-  return storeUpload(request, filename, actor, target, repo);
+  return handleUpload(request, filename, actor, target, repo);
 };
 
 const openPdf = async (
@@ -222,7 +202,7 @@ const openPdf = async (
 };
 
 export const createApplicationPdfHttp = (storage: Storage) => {
-  const storeUpload = createUploadStore(storage);
+  const upload = createUploadHandler(storage);
 
   return async (
     request: Request,
@@ -245,7 +225,7 @@ export const createApplicationPdfHttp = (storage: Storage) => {
       return fail(identity.status === "signed_out" ? 401 : 503);
     }
     return request.method === "POST"
-      ? stagePdf(request, workspaceSlug, identity.actor, repo, storeUpload)
+      ? stagePdf(request, workspaceSlug, identity.actor, repo, upload)
       : openPdf(request, workspaceSlug, identity.actor, repo, storage);
   };
 };
