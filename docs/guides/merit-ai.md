@@ -198,6 +198,7 @@ vp run eval ai-review --list
 vp run eval ai-review --partition adversarial
 vp run eval ai-review --partition held-out
 vp run eval ai-review anthropic claude-haiku-5-5 --case clear-fit --trials 2
+vp run eval ai-review --resume REPORT.json
 vp run eval report ai-review --markdown BASE.json CANDIDATE.json
 ```
 
@@ -212,7 +213,8 @@ Save the baseline before changing the prompt or model, then rerun the same cases
 and trial count. Pass one path to inspect a run or pass both paths to compare
 complete runs with matching case and grader fingerprints, identical case inputs,
 partitions and checklists, and the same run mode. A contract rejection or
-provider failure gives a nonzero exit and still leaves a report. Use the
+provider failure gives a nonzero exit and still leaves a report. See
+[resume an eval](#resume-an-eval) to continue an interrupted run. Use the
 per-case checklist to assess whether the accepted prose accurately uses the
 evidence, identifies gaps, and distinguishes what the application states from
 what it infers. Each attempt reports elapsed time, the usage the provider
@@ -232,6 +234,7 @@ are unnecessary for a scripted run.
 vp run eval assistant --list
 vp run eval assistant --case changed-recipient --trials 2
 vp run eval assistant anthropic claude-haiku-5-5 --case saved-observation
+vp run eval assistant --resume REPORT.json
 vp run eval report assistant --markdown BASE.json CANDIDATE.json
 ```
 
@@ -248,6 +251,19 @@ case and grader fingerprint, run mode, case selection, and trial counts. The
 report shows errors, replies on failed or ungraded trials, and provider attempt
 outcomes with available timing, HTTP status, token counts, and returned model.
 A failed or ungraded trial gives a nonzero exit.
+
+### Resume an eval
+
+Live AI Review and Assistant batches stop on provider HTTP 401, 402, 403, or 429. The checkpoint keeps the stop diagnostic alongside the saved trials. After
+fixing credentials, billing, or rate limits, pass the checkpoint to the same
+suite with `--resume REPORT.json` as its sole argument. Resume uses the original
+provider, model, cases, trial count, and source fingerprints. The suite takes
+credentials from the current environment and retries the first unfinished
+trial. An interrupted scripted run can resume the same way.
+
+If every trial was saved before an interruption, resume marks the run complete
+without calling a provider. Resume requires an incomplete checkpoint with
+recovery metadata. Older reports still work with the report command.
 
 ## Use the endpoint
 

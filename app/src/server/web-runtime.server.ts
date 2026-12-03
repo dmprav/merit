@@ -21,7 +21,7 @@ import { retireGuestBearer } from "./demo/guest-retirement.server";
 import { createFileObjects } from "./file-objects.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./http/http-headers.server";
 import { createWebAuthentication } from "./http/middleware";
-import { acceptPublicHost } from "./http/request-host.server";
+import { validateAndSanitizeRequestHost } from "./http/request-host.server";
 import { createClerkWebIdentity, type WebIdentity } from "./identity.server";
 import { handleMcp } from "./mcp.server";
 import type { readWebRuntimeConfig } from "./runtime-config.server";
@@ -149,9 +149,14 @@ const createRuntimeFetch =
   async (request, options) => {
     const url = new URL(request.url);
     const requestOrigin = origin.forRequest(url);
-    const accepted = acceptPublicHost(request, requestOrigin);
+    const securityPolicy = {
+      publicHttps: web.publicHttps,
+      documentPolicy,
+      reportUri: cspReportUri,
+    };
+    const accepted = validateAndSanitizeRequestHost(request, requestOrigin);
     if (accepted instanceof Response) {
-      return applySecurityHeaders(accepted, undefined, documentPolicy);
+      return applySecurityHeaders(accepted, securityPolicy);
     }
     const nonce = web.publicHttps ? randomBytes(16).toString("base64") : undefined;
     const response = await traceServerRequest(accepted, tracing, async () => {
@@ -199,7 +204,7 @@ const createRuntimeFetch =
         });
       }
     });
-    return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
+    return applySecurityHeaders(response, { ...securityPolicy, nonce });
   };
 
 const createWebRequestAdapter = (

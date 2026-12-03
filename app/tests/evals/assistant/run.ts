@@ -1,21 +1,28 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { openCheckpoint } from "@merit/evals/checkpoint";
-import { fingerprint } from "@merit/evals/fingerprint";
-import { MAX_TRIALS, remainingTrials, trialCount } from "@merit/evals/report";
+import { evalFiles, fingerprint, worktreeIdentity } from "@merit/evals/fingerprint";
+import {
+  finishCheckpoint,
+  recoveryIdentity,
+  resumeCheckpoint,
+  resumePath,
+} from "@merit/evals/recovery";
+import { MAX_TRIALS, trialCount } from "@merit/evals/report";
 import { reserveCostMicros } from "@merit/organizations/domain/provider-spend";
 
 import type { AiProviderConfig } from "../../../src/server/runtime-config.server";
 import { caseIds, cases, isCaseId, type CaseId } from "./cases";
-import { liveSubject, type AssistantReport } from "./report";
+import { liveSubject, parseReport, stoppedStatus, type AssistantReport } from "./report";
 
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
-const usage =
-  "Usage: vp run eval assistant [anthropic|openai MODEL] [--case ID] [--trials N] [--list]";
+const usage = `Usage: vp run eval assistant [anthropic|openai MODEL] [--case ID] [--trials N] [--list]
+       vp run eval assistant --resume REPORT.json`;
+
+const scriptedModel = { provider: "openai", model: "gpt-4.1-mini" } as const;
 
 const caseSources = [
   "app/tests/evals/assistant/cases.ts",
@@ -49,17 +56,17 @@ const subjectSources = [
 const sourceContents = (paths: string[]) =>
   paths.map((path) => [path, readFileSync(join(repository, path), "utf8")]);
 
-const git = (args: string[]) => execFileSync("git", args, { cwd: repository, encoding: "utf8" });
-
 const productionSources = () => {
-  const paths = new Set(
-    git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...subjectSources])
-      .split("\0")
-      .filter(
-        (path) => /\.(?:ts|json|yaml|sql)$/.test(path) && !/\.(?:test|integration)\.ts$/.test(path),
-      ),
+  const paths = evalFiles(repository, [
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "--",
+    ...subjectSources,
+  ]).filter(
+    (path) => /\.(?:ts|json|yaml|sql)$/.test(path) && !/\.(?:test|integration)\.ts$/.test(path),
   );
-  return [...paths].sort().flatMap((path) => {
+  return paths.flatMap((path) => {
     try {
       return sourceContents([path]);
     } catch (error) {
@@ -71,14 +78,10 @@ const productionSources = () => {
   });
 };
 
-const executeRun = async (
-  subject: AssistantReport["subject"],
-  selected: CaseId[],
-  trials: number,
-) => {
+const runConfig = async (subject: AssistantReport["subject"]) => {
   const config: AiProviderConfig =
     subject.mode === "scripted"
-      ? { provider: "openai", apiKey: "scripted-eval", model: "gpt-4.1-mini" }
+      ? { ...scriptedModel, apiKey: "scripted-eval" }
       : (await import("../../../src/server/runtime-config.server")).readAiProviderConfig({
           ...process.env,
           MERIT_AI_CHAT_PROVIDER: subject.provider,
@@ -94,54 +97,91 @@ const executeRun = async (
       { inputBytes: 0, maxOutputTokens: 0 },
     );
   }
-  const report: AssistantReport = {
-    version: 1,
-    startedAt: new Date().toISOString(),
-    head: git(["rev-parse", "HEAD"]).trim(),
+  return config;
+};
+
+const reportPlan = (subject: AssistantReport["subject"], selected: CaseId[], trials: number) => {
+  const { head, sourceHash } = worktreeIdentity(repository);
+  const model = subject.mode === "scripted" ? scriptedModel : subject;
+  return {
+    head,
     casesHash: fingerprint(sourceContents(caseSources)),
     subjectHash: fingerprint({
       subject,
-      adapter: config.provider,
-      model: config.model,
+      adapter: model.provider,
+      model: model.model,
       sources: productionSources(),
     }),
-    complete: false,
     subject,
     selected,
     trials,
+    recovery: recoveryIdentity("assistant", sourceHash, { selected, trials }),
+  };
+};
+
+const executeRun = async (
+  path: string,
+  checkpoint: Awaited<ReturnType<typeof openCheckpoint<AssistantReport>>>,
+) => {
+  const { report } = checkpoint;
+  console.log(`Report: ${path}`);
+  const complete = await finishCheckpoint(
+    checkpoint,
+    path,
+    async ({ subject }) => {
+      const config = await runConfig(subject);
+      const { runTrial } = await import("./trial");
+      return async (trial) => {
+        if (!isCaseId(trial.id)) {
+          throw new Error(`Unknown Assistant case: ${trial.id}`);
+        }
+        const observation = await runTrial(trial.id, config, subject.mode === "scripted");
+        console.log(`${trial.id}/${trial.trial}: ${observation.grade ?? observation.status}`);
+        for (const { name, passed } of observation.checks) {
+          if (!passed) {
+            console.log(`  Failed: ${name}`);
+          }
+        }
+        if (observation.error) {
+          console.log(`  ${observation.error}`);
+        }
+        return { ...trial, ...observation };
+      };
+    },
+    stoppedStatus,
+  );
+  if (!complete || report.results.some(({ grade }) => grade !== "passed")) {
+    process.exitCode = 1;
+  }
+};
+
+const resumeRun = async (path: string) => {
+  const checkpoint = await resumeCheckpoint(path, parseReport, ({ subject, selected, trials }) =>
+    reportPlan(
+      subject,
+      caseIds.filter((id) => selected.includes(id)),
+      trials,
+    ),
+  );
+  await executeRun(path, checkpoint);
+};
+
+const startRun = async (
+  subject: AssistantReport["subject"],
+  selected: CaseId[],
+  trials: number,
+) => {
+  const report: AssistantReport = {
+    ...reportPlan(subject, selected, trials),
+    version: 1,
+    startedAt: new Date().toISOString(),
+    complete: false,
     results: [],
   };
   const root = join(repository, ".tmp", "evals", "assistant");
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const path = join(mkdtempSync(join(root, `${subject.mode}-`)), "report.json");
-  const checkpoint = await openCheckpoint(path, { initial: report });
-  console.log(`Report: ${path}`);
-  try {
-    const { runTrial } = await import("./trial");
-    for (const trial of remainingTrials(report)) {
-      if (!isCaseId(trial.id)) {
-        throw new Error(`Unknown Assistant case: ${trial.id}`);
-      }
-      const observation = await runTrial(trial.id, config, subject.mode === "scripted");
-      report.results.push({ ...trial, ...observation });
-      await checkpoint.save(report);
-      console.log(`${trial.id}/${trial.trial}: ${observation.grade ?? observation.status}`);
-      for (const { name, passed } of observation.checks) {
-        if (!passed) {
-          console.log(`  Failed: ${name}`);
-        }
-      }
-      if (observation.error) {
-        console.log(`  ${observation.error}`);
-      }
-    }
-    await checkpoint.save({ ...report, complete: true });
-  } finally {
-    await checkpoint.close();
-  }
-  if (report.results.some(({ grade }) => grade !== "passed")) {
-    process.exitCode = 1;
-  }
+  await executeRun(path, await openCheckpoint(path, { initial: report }));
 };
 
 try {
@@ -150,13 +190,16 @@ try {
     options: {
       case: { type: "string", multiple: true },
       trials: { type: "string" },
+      resume: { type: "string" },
       list: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
   const [provider, model] = positionals;
   const live = liveSubject.safeParse({ mode: "live", provider, model });
-  if (values.help) {
+  if (values.resume !== undefined) {
+    await resumeRun(resumePath(repository, values.resume, positionals, values));
+  } else if (values.help) {
     console.log(usage);
   } else {
     if (positionals.length !== 0 && (positionals.length !== 2 || !live.success)) {
@@ -176,7 +219,7 @@ try {
       if (!trials.success) {
         throw new Error(`--trials requires an integer from 1 to ${MAX_TRIALS}.`);
       }
-      await executeRun(live.success ? live.data : { mode: "scripted" }, selected, trials.data);
+      await startRun(live.success ? live.data : { mode: "scripted" }, selected, trials.data);
     }
   }
 } catch (error) {

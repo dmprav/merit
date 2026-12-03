@@ -31,8 +31,9 @@ Run git with `runGit` from [`tooling/git.ts`](../../tooling/git.ts) rather than 
 List a pull request's changed files with `readChangedFiles` and
 `resolvePrRange` from `verification/verification-record.ts`, which reports a rename's old and new
 path; CI runs it before installing dependencies and copies it with `agent-policy.ts` from the base
-commit, so it imports only Node built-ins. A label change reruns only the policy, in the
-[`agent-policy`](../../.github/workflows/agent-policy.yml) check.
+commit, so it imports only Node built-ins. A label change reruns the required
+[`agent-policy`](../../.github/workflows/agent-policy.yml) check independently of
+the Verify workflow.
 Parse a CLI's arguments with `parseCliArgs` from `cli.ts`, a strict `util.parseArgs` wrapper:
 declare every option, and unknown flags, missing values, and unexpected positionals
 fail with the command's usage before any side effect. Read issue numbers, counts,
@@ -73,7 +74,8 @@ workspace source rather than each other's outputs. In CI, the
 stages into jobs, and `test:ci` verifies that every `ready` stage and
 workflow invariant remains covered. `ci:summary` ([`ci-summary.ts`](../../tooling/verification/ci-summary.ts))
 publishes structured Playwright and Vitest step summaries on CI, marking each failed
-browser test as failed or flaky.
+browser test as failed or flaky. After parallel package tests finish, CI stages each
+package's Vitest report in `MERIT_CI_REPORT_DIR` for the summary and failure artifact.
 Database and browser checks start after package tests locally to limit competing workers.
 The application browser suites remain sequential locally, and the persisted workspace
 suite retains its single worker. The coverage and lint probes run last, on their

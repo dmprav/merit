@@ -25,6 +25,17 @@ const print = (label: string, report: AssistantReport, markdown: boolean) => {
   console.log(
     `${complete ? "Complete" : "Incomplete"} · ${results.length}/${report.selected.length * report.trials} saved · ${summary.passed} passed · ${summary.flagged} failed · ${summary.pending} ungraded\n`,
   );
+  const stopped = report.recovery?.stopped;
+  if (stopped) {
+    const { id, trial, error, attempts } = stopped.result;
+    console.log(
+      `Stopped at ${diagnosticText(id, markdown)}/${trial} after provider HTTP ${stopped.httpStatus}.\n`,
+    );
+    if (error) {
+      console.log(`  - Error · ${diagnosticText(error, markdown)}`);
+    }
+    printAttempts(attempts, markdown);
+  }
 };
 
 const diagnosticText = (value: string, markdown: boolean) => {

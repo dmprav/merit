@@ -39,28 +39,30 @@ test("ready:tests caps package concurrency cleanly", async () => {
   });
 });
 
+test("main protection requires verification and agent policy from GitHub Actions", async () => {
+  const ruleset = JSON.parse(await readFile(`${REPO_ROOT}/.github/rulesets/main.json`, "utf8")) as {
+    rules: Array<{
+      type: string;
+      parameters?: { required_status_checks?: Array<{ context: string; integration_id: number }> };
+    }>;
+  };
+
+  const requiredChecks = ruleset.rules
+    .filter((rule) => rule.type === "required_status_checks")
+    .flatMap((rule) => rule.parameters?.required_status_checks ?? []);
+
+  expect(requiredChecks).toContainEqual({ context: "verify", integration_id: 15368 });
+  expect(requiredChecks).toContainEqual({ context: "agent-policy", integration_id: 15368 });
+});
+
 test("CI verify workflow covers every ready stage and sharded browser suite", async () => {
   const tasks = await loadTasks();
   const ready = tasks.ready;
   assert(ready && typeof ready === "object" && !Array.isArray(ready) && ready.dependsOn);
   const workflow = await readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
-  const ruleset = JSON.parse(await readFile(`${REPO_ROOT}/.github/rulesets/main.json`, "utf8")) as {
-    rules: Array<{
-      type: string;
-      parameters?: { required_status_checks?: Array<{ context: string }> };
-    }>;
-  };
 
   expect(workflow).not.toContain("ready:ci");
   expect(workflow).not.toContain("MERIT_BROWSER_RETRIES");
-
-  // Required check context from .github/rulesets/main.json must stay the aggregator job.
-  const requiredContexts = ruleset.rules
-    .filter((rule) => rule.type === "required_status_checks")
-    .flatMap(
-      (rule) => rule.parameters?.required_status_checks?.map((check) => check.context) ?? [],
-    );
-  expect(requiredContexts).toContain("verify");
 
   // Every stage listed in `ready.dependsOn` must map explicitly to verify.yml jobs.
   const stages = ready.dependsOn.filter((stage): stage is string => typeof stage === "string");
@@ -356,19 +358,34 @@ test("CI builds and checks release images selected by the preflight", async () =
   expect(release).toContain("python3 -B tooling/deploy/test_release_origin.py");
 });
 
-test("CI uploads package Vitest reports from each workspace package without walking node_modules", async () => {
-  const uploadPaths = uploadPathsIn(await readWorkflow());
-  const workspace = await readFile(`${REPO_ROOT}/pnpm-workspace.yaml`, "utf8");
-
+test("CI publishes staged package reports even after package tests fail", async () => {
+  const workflow = await readWorkflow();
   // upload-artifact reads the whole tree for a `**` pattern, including node_modules, and hangs.
-  expect(uploadPaths.filter((path) => path.startsWith("**"))).toEqual([]);
+  expect(uploadPathsIn(workflow).filter((path) => path.startsWith("**"))).toEqual([]);
 
-  const packagesBlock = workspace.match(/^packages:\r?\n((?: {2}- .*\r?\n)+)/m)?.[1] ?? "";
-  const packageGlobs = [...packagesBlock.matchAll(/^ {2}- (\S+)/gm)]
-    .map(([, glob]) => glob)
-    .filter((glob): glob is string => glob !== undefined);
-  const reportPaths = uploadPaths.filter((path) => path.endsWith("/.vitest-report.json"));
-  expect(reportPaths).toEqual(packageGlobs.map((glob) => `${glob}/.vitest-report.json`));
+  const steps = jobBlock(workflow, "package-tests").split("      - name: ");
+  const run = steps.findIndex((step) => step.startsWith("Run package unit and component tests"));
+  const stage = steps.findIndex((step) => step.startsWith("Stage package test reports"));
+  const summary = steps.findIndex((step) => step.startsWith("Publish test summary"));
+  const upload = steps.findIndex((step) => step.startsWith("Upload failure evidence"));
+
+  expect(run).toBeGreaterThan(0);
+  expect(stage).toBeGreaterThan(run);
+  expect(summary).toBeGreaterThan(stage);
+  expect(upload).toBeGreaterThan(summary);
+  expect(steps[run]).toContain("--outputFile.json=.vitest-report.json");
+  expect(steps[stage]).toContain("if: always()");
+  expect(steps[stage]).toContain('export MERIT_CI_REPORT_DIR="$RUNNER_TEMP/ci-reports"');
+  expect(steps[stage]).toContain(
+    'echo "MERIT_CI_REPORT_DIR=$MERIT_CI_REPORT_DIR" >> "$GITHUB_ENV"',
+  );
+  expect(steps[stage]).toContain("node tooling/verification/ci-stage-package-reports.ts");
+  expect(steps[summary]).toContain("if: always()");
+  expect(steps[summary]).toContain('ci:summary "Package tests"');
+  const uploadStep = steps[upload];
+  assert(uploadStep);
+  expect(uploadStep).toContain("if: failure()");
+  expect(uploadPathsIn(uploadStep)).toEqual(["${{ env.MERIT_CI_REPORT_DIR }}"]);
 });
 
 test("CI uploads every Playwright suite's output directory from the job that runs it", async () => {
@@ -414,14 +431,11 @@ test("pull request checks start only once the verification record passes", async
 
   const preflight = jobBlock(workflow, "changes");
   const steps = preflight.split("      - name: ");
-  const policy = steps.findIndex((step) => step.startsWith("Check autonomous agent policy"));
   const record = steps.findIndex((step) => step.startsWith("Check verification record"));
   const classify = steps.findIndex((step) => step.startsWith("Classify changes"));
 
-  expect(policy).toBeGreaterThan(0);
-  expect(record).toBeGreaterThan(policy);
+  expect(record).toBeGreaterThan(0);
   expect(classify).toBeGreaterThan(record);
-  expect(steps[policy]).toContain("if: github.event_name == 'pull_request'");
   expect(steps[record]).toContain("if: github.event_name == 'pull_request'");
   expect(steps[classify]).not.toContain("if:");
 
@@ -467,6 +481,7 @@ test("a review label change reruns only the agent policy, loaded from the base r
     "on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited, labeled, unlabeled]\n\n",
   );
   expect(verify).not.toMatch(/\b(?:un)?labeled\b/);
+  expect(verify).not.toContain("tooling/verification/agent-policy.ts");
 
   // Only the agent-policy job, with read-only access under an empty top-level grant.
   expect(lines.filter((line) => line.startsWith("permissions:"))).toEqual(["permissions: {}"]);
@@ -481,23 +496,17 @@ test("a review label change reruns only the agent policy, loaded from the base r
   ]);
   expect(workflow).toContain("persist-credentials: false");
 
-  // The same policy step as verify.yml's preflight, which loads it from the base.
-  // Only verify.yml also runs on pushes, so only it guards the step by event.
-  const step = (text: string) => {
-    const start = text.indexOf("      - name: Check autonomous agent policy\n");
-    expect(start).toBeGreaterThan(-1);
-    const end = text.indexOf("\n\n", start);
-    const body = end === -1 ? text.slice(start).trimEnd() : text.slice(start, end);
-    return body.replace("\n        if: github.event_name == 'pull_request'", "");
-  };
-
-  expect(step(workflow)).toBe(step(verify));
-  expect(step(workflow)).toContain(
-    'git show "${PR_BASE_SHA}:tooling/verification/agent-policy.ts" > "$trusted_dir/agent-policy.ts"',
-  );
+  const policy = jobBlock(workflow, "agent-policy");
+  expect(policy).toContain("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}");
+  for (const file of ["agent-policy.ts", "verification-record.ts"]) {
+    expect(policy).toContain(
+      `git show "\${PR_BASE_SHA}:tooling/verification/${file}" > "$trusted_dir/${file}"`,
+    );
+  }
+  expect(policy).toContain('node "$trusted_dir/agent-policy.ts"');
 });
 
-test("browser jobs scope PR runs to Chromium projects and dynamic shards while preserving full cross-browser runs", async () => {
+test("browser jobs pass the classified coverage and shards to their runners", async () => {
   const workflow = await readWorkflow();
   const changesJob = jobBlock(workflow, "changes");
   expect(changesJob).toContain("run_cross_browser: ${{ steps.filter.outputs.run_cross_browser }}");
@@ -511,10 +520,8 @@ test("browser jobs scope PR runs to Chromium projects and dynamic shards while p
   );
 
   const toolingJob = jobBlock(workflow, "browser-tooling");
-  expect(toolingJob).toContain("RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}");
-  expect(toolingJob).toContain(
-    "project_args=(--project=desktop --project=mobile --project=ui-verify)",
-  );
+  const crossBrowserEnv = "MERIT_CI_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}";
+  expect(toolingJob).toContain(crossBrowserEnv);
 
   for (const [job, shardsOutput] of [
     ["browser-storybook", "storybook_shards"],
@@ -523,8 +530,7 @@ test("browser jobs scope PR runs to Chromium projects and dynamic shards while p
   ] as const) {
     const block = jobBlock(workflow, job);
     expect(block).toContain(`shard: \${{ fromJson(needs.changes.outputs.${shardsOutput}) }}`);
-    expect(block).toContain("RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}");
-    expect(block).toContain("project_args=(--project=desktop --project=mobile)");
+    expect(block).toContain(crossBrowserEnv);
   }
 
   // Devtools must run on shard 1/ so it executes under both the 2-shard PR and 3-shard full matrices.
@@ -532,10 +538,13 @@ test("browser jobs scope PR runs to Chromium projects and dynamic shards while p
   expect(demoJob).toContain("if: startsWith(matrix.shard, '1/')");
   expect(demoJob).toContain("if: always() && startsWith(matrix.shard, '1/')");
   expect(demoJob).not.toContain("matrix.shard == '3/3'");
+  const devtoolsStep = demoJob.split("- name: Check development tools on the dev server")[1];
+  expect(devtoolsStep).toContain(crossBrowserEnv);
 
   const workspaceJob = jobBlock(workflow, "browser-workspace");
   expect(workspaceJob).toContain(
     "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
   );
   expect(workspaceJob).not.toContain("ghcr.io");
+  expect(workspaceJob).toContain("-e MERIT_CI_CROSS_BROWSER \\");
 });

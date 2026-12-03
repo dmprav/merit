@@ -38,12 +38,10 @@ off-limits.
 During the pilot the maintainer merges every agent pull request. The authoring
 session applies `agent:read` itself, so the label is a review-effort hint, not
 proof of maintainer review; that is safe only because the maintainer merges every
-pull request. The agent policy runs in its own `agent-policy` check on every head commit and on
-every label change; `verify` also runs it on each push, in its `changes`
-preflight job, and keeps the result of its last full run, so after correcting a label on a pull
-request whose `verify` failed on the label, re-run its failed `verify` jobs. Before
-Tier 1 merges automatically, a GitHub branch rule must require `verify`,
-`agent-policy`, and `CodeRabbit` to pass on the head commit. Agents open pull requests
+pull request. The required `agent-policy` check runs on every head commit and
+refreshes independently of `verify` after a label change. Before Tier 1 merges
+automatically, the GitHub branch rule must require `CodeRabbit` alongside
+`verify` and `agent-policy` on the head commit. Agents open pull requests
 under the maintainer's login, so GitHub cannot require the maintainer's approval of
 them; `agent-policy` is the guard instead, failing `agent:skim` on a protected-path
 change and so keeping those pull requests `agent:read`.

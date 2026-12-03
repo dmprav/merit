@@ -1,17 +1,17 @@
 import { expect, it } from "vite-plus/test";
 
 import { readWebOrigin } from "../runtime-config.server";
-import { acceptPublicHost } from "./request-host.server";
+import { validateAndSanitizeRequestHost } from "./request-host.server";
 
 const canonical = "https://merit.example";
 
 const accept = (url: string, headers?: HeadersInit, origin = canonical) =>
-  acceptPublicHost(new Request(url, headers ? { headers } : undefined), origin);
+  validateAndSanitizeRequestHost(new Request(url, headers ? { headers } : undefined), origin);
 
 it("accepts the configured host, including its default port and letter case", () => {
   for (const headers of [undefined, { host: "merit.example:443" }, { host: "Merit.Example" }]) {
     const request = new Request("https://merit.example/app", headers ? { headers } : undefined);
-    expect(acceptPublicHost(request, canonical)).toBe(request);
+    expect(validateAndSanitizeRequestHost(request, canonical)).toBe(request);
   }
 });
 
@@ -43,7 +43,7 @@ it("drops forwarded host and scheme headers after the public host matches", () =
     },
   });
 
-  expect(acceptPublicHost(request, canonical)).toBe(request);
+  expect(validateAndSanitizeRequestHost(request, canonical)).toBe(request);
   expect(request.headers.get("x-forwarded-host")).toBeNull();
   expect(request.headers.get("x-forwarded-proto")).toBeNull();
   expect(request.headers.get("forwarded")).toBeNull();

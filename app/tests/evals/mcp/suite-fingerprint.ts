@@ -1,10 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { fingerprint } from "@merit/evals/fingerprint";
+import { evalFiles, fingerprint, sourceDigests, worktreeIdentity } from "@merit/evals/fingerprint";
 
 import type { EvalCase } from "./definition.ts";
 import type { EvalSubject } from "./mcp-report.ts";
@@ -50,38 +46,10 @@ const subjectSources = [
   "pnpm-lock.yaml",
 ];
 
-const git = (args: string[]) =>
-  execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-
-const files = (args: string[]) =>
-  [
-    ...new Set(
-      git(["ls-files", "-z", ...args])
-        .split("\0")
-        .filter(Boolean),
-    ),
-  ].sort();
-
-const sourceDigests = (paths: string[]) =>
-  paths.map((path) => {
-    try {
-      return [
-        path,
-        createHash("sha256")
-          .update(readFileSync(join(root, path)))
-          .digest("hex"),
-      ];
-    } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-        return [path, null];
-      }
-      throw error;
-    }
-  });
-
 const trackedSources = (paths: string[]) =>
   sourceDigests(
-    files(["--cached", "--others", "--exclude-standard", "--", ...paths]).filter(
+    root,
+    evalFiles(root, ["--cached", "--others", "--exclude-standard", "--", ...paths]).filter(
       (path) => !/\.(?:test|integration)\.ts$/.test(path),
     ),
   );
@@ -91,7 +59,7 @@ export const fingerprintSuite = (
   readOnlyTools: readonly string[],
   subject: EvalSubject,
 ) => {
-  const head = git(["rev-parse", "HEAD"]).trim();
+  const identity = worktreeIdentity(root);
   const casesHash = fingerprint({
     // Bump when changing shared fixture behavior outside the case source list.
     graderVersion: 17,
@@ -100,25 +68,5 @@ export const fingerprintSuite = (
     sources: trackedSources(caseSources),
   });
   const subjectHash = fingerprint({ ...subject, sources: trackedSources(subjectSources) });
-  return {
-    head,
-    casesHash,
-    subjectHash,
-    sourceHash: fingerprint({
-      head,
-      edits: git(["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD", "--"]),
-      untracked: sourceDigests(
-        files([
-          "--others",
-          "--exclude-standard",
-          "--",
-          ":(glob)app/**/*.ts",
-          ":(glob)capabilities/**/*.ts",
-          ":(glob)foundation/**/*.ts",
-          ":(glob)interfaces/**/*.ts",
-          ":(glob)tooling/**/*.ts",
-        ]),
-      ),
-    }),
-  };
+  return { ...identity, casesHash, subjectHash };
 };

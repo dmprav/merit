@@ -13,9 +13,9 @@ write access to the upstream repository.
 
 Two rulesets enforce this policy together:
 
-- [Protect main](../../.github/rulesets/main.json) requires pull requests
-  and resolved review conversations and a passing `verify` check from GitHub
-  Actions, and blocks force pushes and deletion of `main`.
+- [Protect main](../../.github/rulesets/main.json) requires pull requests,
+  resolved review conversations, and passing `verify` and `agent-policy` checks
+  from GitHub Actions. It blocks force pushes and deletion of `main`.
   It requires no approving reviews so a sole maintainer can merge their own work.
   The bypass list is empty, so administrators follow the same merge rules.
 - [Restrict main merges](../../.github/rulesets/main-merge-access.json) restricts
@@ -30,9 +30,10 @@ owner's access. Keep the merge restriction separate from **Protect main** so its
 exception cannot bypass the shared protections. GitHub applies
 [both rulesets together](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets).
 
-**Protect main** requires the [PR verification workflow](../../.github/workflows/verify.yml)
-to report a passing `verify` check from GitHub Actions (integration ID `15368`).
-A pending or failed check blocks merging into `main`, including for administrators.
+**Protect main** requires the [Verify](../../.github/workflows/verify.yml) and
+[Agent Policy](../../.github/workflows/agent-policy.yml) workflows to report passing
+`verify` and `agent-policy` checks from GitHub Actions (integration ID `15368`).
+A pending or failed required check blocks merging into `main`, including for administrators.
 
 A pull request does not have to be up to date with `main` to merge. Requiring it
 made every merge rerun the full suite on every other open pull request, which
@@ -137,11 +138,15 @@ intended updates.
 
 The [Verify workflow](../../.github/workflows/verify.yml) runs on pull requests
 targeting any branch, pushes to `main`, and manual dispatch. On a pull request it
-starts with the `changes` preflight job, which checks the agent policy and verification
-record before classifying changes. A failure there blocks dependent jobs. The same
+starts with the `changes` preflight job, which checks the verification record
+before classifying changes. A failure there blocks dependent jobs. The same
 job runs the classifier on pushes and manual dispatches. On pull requests,
 [`ci-changes.ts`](../../tooling/verification/ci-changes.ts) compares the head and
 base commits to select checks.
+
+The Agent Policy workflow evaluates the pull request on each new head commit,
+when its base is edited, and when labels change. Label edits refresh the required
+`agent-policy` check independently of the Verify workflow.
 
 - Documentation-only pull requests (including package `README.md` files and
   verification records) route through `docs-verify` (`check:docs`, the
@@ -187,6 +192,9 @@ Pushes to `main`, manual dispatches, pull requests labelled `ci:cross-browser`, 
 pull requests changing browser-test, Playwright, container, or `verify.yml`
 configuration run the full cross-browser matrix (`firefox`, `webkit`, and
 `webkit-mobile` on `@cross-browser` checks) across the full shards (`5`, `3`, `6`).
+The change classifier passes the coverage decision to Playwright through
+`MERIT_CI_CROSS_BROWSER`. The [shared Playwright config](../../tooling/testing/browser/config.ts)
+selects Chromium projects when the flag is `false` and defaults to all projects.
 Browser jobs retry a failure once, fail on flaky tests, and retain the failed trace.
 
 The build verifies the frozen lockfile online and includes pnpm’s verdict in

@@ -56,6 +56,7 @@ it("refuses a foreign host before rendering and drops forwarded host headers", a
   expect(refused.status).toBe(421);
   expect(await refused.text()).toBe("");
   expect(refused.headers.get("cache-control")).toContain("no-store");
+  expect(refused.headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
   expect(render.mock.calls.length).toBe(calls);
 
   const response = await fetch("https://merit.example/app", {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, assert, beforeAll, describe, expect } from "vite-plus/test";
+import { afterAll, assert, beforeAll, describe, expect, vi } from "vite-plus/test";
 
 import { withDatabase, type Database } from "@merit/db";
 import type { InvitationMessage } from "@merit/organizations/api";
@@ -21,6 +21,8 @@ import {
 } from "@merit/workflows/testing";
 
 import { createBackgroundWork } from "../src/server/background-work.server";
+import { createEmailSender } from "../src/server/email/email-delivery.server";
+import { sendInvitationEmail } from "../src/server/email/invitation-email.server";
 import { createActivities } from "../src/worker/activities";
 
 // Runs against the Compose Temporal service: `docker compose up -d --wait`.
@@ -46,6 +48,7 @@ let background: ReturnType<typeof createBackgroundWork>;
 let mail: InvitationMessage[];
 let works: InvitationWork[];
 let sendingFails: boolean;
+let sendWithProvider: ((message: InvitationMessage) => Promise<void>) | undefined;
 
 const invitationKey = () => singleKey(new Uint8Array(32).fill(11));
 
@@ -56,6 +59,7 @@ const sendInvitation = async (message: InvitationMessage) => {
   if (sendingFails) {
     throw new Error("Sender unavailable");
   }
+  await sendWithProvider?.(message);
 };
 
 const tokenOf = (message: InvitationMessage | undefined) => message?.url.split("/").at(-1) ?? "";
@@ -160,6 +164,7 @@ const it = databaseTest
     mail = [];
     works = [];
     sendingFails = false;
+    sendWithProvider = undefined;
 
     // Provisioning is the first invitation: the operator creates the organization, the owner joins.
     const created = await serviceWith().create(operator, {
@@ -220,6 +225,26 @@ describe("organization invitation workflow", () => {
     expect(await delivery(newId)).toBe("sent");
     expect(mail.map((message) => message.id)).toEqual([id, newId]);
     expect(tokenOf(mail.at(-1))).not.toBe(tokenOf(first));
+  });
+
+  it("records a missing email credential as failed after one attempt", async () => {
+    using diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+    const sender = createEmailSender({ from: "invite@merit.example", resendKey: "" });
+    sendWithProvider = (message) => sendInvitationEmail(message, sender);
+
+    const id = await inviteMember();
+    expect(await closed(id)).toBe("failed");
+    expect(await delivery(id)).toBe("failed");
+    expect(mail).toHaveLength(1);
+    expect(diagnostic).toHaveBeenCalledExactlyOnceWith(
+      "[merit:error]",
+      JSON.stringify({
+        surface: "email",
+        operation: "organizationInvitation.send.configuration",
+        errorType: "Error",
+        tags: { provider: "Resend" },
+      }),
+    );
   });
 
   it("retries a failing send, leaves the invitation pending meanwhile, then records failed", async () => {

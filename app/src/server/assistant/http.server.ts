@@ -60,11 +60,11 @@ const readCommand = async (request: Request) => {
     return null;
   }
   try {
-    const bytes = await readBoundedBody(request.body, 96 * 1024);
-    if (!bytes) {
+    const read = await readBoundedBody(request.body, 96 * 1024);
+    if (read.status !== "ok") {
       return null;
     }
-    const json = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const json = new TextDecoder("utf-8", { fatal: true }).decode(read.body);
     return command.parse(JSON.parse(json));
   } catch {
     return null;
