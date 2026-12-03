@@ -149,7 +149,12 @@ export const inviteReviewer = async (
     if (!queued) {
       return { status: "limited" } as const;
     }
-    await recordReviewerReceipt(tx, { assignmentId: id, commandId: id, revision: 0 });
+    await recordReviewerReceipt(tx, {
+      assignmentId: id,
+      commandId: id,
+      action: "invite",
+      revision: 0,
+    });
     await recordReviewerEvent(tx, {
       assignmentId: id,
       actor,
@@ -176,8 +181,11 @@ export const manageReviewer = async (
       return { status: "not_found" } as const;
     }
     const { record, actor: manager } = locked;
-    if (await reviewerReceipt(tx, request.assignmentId, request.commandId)) {
-      return { status: "ok", id: request.assignmentId } as const;
+    const receipt = await reviewerReceipt(tx, request.assignmentId, request.commandId);
+    if (receipt) {
+      return receipt.action === request.action
+        ? ({ status: "ok", id: request.assignmentId } as const)
+        : ({ status: "conflict" } as const);
     }
     if (manager.roundEnded) {
       return { status: "invalid", error: "round_ended" } as const;
@@ -229,8 +237,11 @@ export const respondToReview = async (
       return { status: "not_found" } as const;
     }
     const { locked, user, record } = access;
-    if (await reviewerReceipt(tx, request.assignmentId, request.commandId)) {
-      return { status: "ok", id: request.assignmentId } as const;
+    const receipt = await reviewerReceipt(tx, request.assignmentId, request.commandId);
+    if (receipt) {
+      return receipt.action === request.action
+        ? ({ status: "ok", id: request.assignmentId } as const)
+        : ({ status: "conflict" } as const);
     }
     if (locked.roundEnded) {
       return { status: "invalid", error: "round_ended" } as const;
@@ -359,7 +370,9 @@ export const submitReviewerAssessment = async (
     // A confirmed submission is replayed even if the application was withdrawn since.
     const receipt = await reviewerReceipt(tx, request.assignmentId, request.commandId);
     if (receipt) {
-      return { status: "ok", value: { revision: receipt.resultRevision } };
+      return receipt.action === "submit"
+        ? { status: "ok", value: { revision: receipt.resultRevision } }
+        : { status: "conflict" };
     }
     if (access.locked.roundEnded) {
       return { status: "invalid", error: "round_ended" } as const;
@@ -634,7 +647,12 @@ const completeReviewerSubmission = async (
     assessmentId: assignment.assessmentId ?? assignment.id,
     revision: assignment.revision + 1,
   });
-  await recordReviewerReceipt(tx, { assignmentId: assignment.id, commandId, revision });
+  await recordReviewerReceipt(tx, {
+    assignmentId: assignment.id,
+    commandId,
+    action: "submit",
+    revision,
+  });
   await queueSubmissionMessage(tx, assignment, commandId);
   return { status: "ok", value: { revision } };
 };

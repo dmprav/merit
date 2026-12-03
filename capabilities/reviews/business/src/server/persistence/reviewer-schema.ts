@@ -17,7 +17,11 @@ import { applicationCases } from "@merit/applications/schema";
 import { appUsers } from "@merit/auth/schema";
 import { enumCheck, nonNegativeCheck, optimisticRevision } from "@merit/db/schema";
 
-import type { ReviewerStatus } from "../../domain/reviewer";
+import {
+  reviewerManagementActions,
+  reviewerResponseActions,
+  type ReviewerStatus,
+} from "../../domain/reviewer";
 import { reviewRequests, assessments } from "./schema";
 
 export const reviewAssignments = pgTable(
@@ -129,6 +133,13 @@ export const reviewerDraftObservations = pgTable(
   ],
 );
 
+const reviewerReceiptActions = [
+  "invite",
+  ...reviewerManagementActions,
+  ...reviewerResponseActions,
+  "submit",
+] as const;
+
 export const reviewerCommandReceipts = pgTable(
   "reviewer_command_receipts",
   {
@@ -136,10 +147,12 @@ export const reviewerCommandReceipts = pgTable(
       .notNull()
       .references(() => reviewAssignments.id, { onDelete: "cascade" }),
     commandId: uuid("command_id").notNull(),
+    action: text({ enum: reviewerReceiptActions }).notNull(),
     resultRevision: integer("result_revision").notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.assignmentId, t.commandId] }),
+    enumCheck("reviewer_command_receipts_action_check", t.action, reviewerReceiptActions),
     nonNegativeCheck("reviewer_command_receipts_revision_check", t.resultRevision),
   ],
 );

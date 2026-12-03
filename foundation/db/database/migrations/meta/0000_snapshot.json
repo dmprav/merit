@@ -3736,6 +3736,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "result_revision": {
           "name": "result_revision",
           "type": "integer",
@@ -3764,6 +3770,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "reviewer_command_receipts_action_check": {
+          "name": "reviewer_command_receipts_action_check",
+          "value": "\"reviewer_command_receipts\".\"action\" IN ('invite', 'cancel', 'reinstate', 'clear_conflict', 'resend', 'retry_notification', 'accept', 'decline', 'report_conflict', 'submit')"
+        },
         "reviewer_command_receipts_revision_check": {
           "name": "reviewer_command_receipts_revision_check",
           "value": "\"reviewer_command_receipts\".\"result_revision\" >= 0"
