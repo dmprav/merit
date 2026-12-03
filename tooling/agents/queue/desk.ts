@@ -139,6 +139,8 @@ export type DeskInput = {
   pilotPrs: readonly PilotPr[];
   /** Skipped-finding lines the scout recorded in state comments since the pilot started. */
   skippedFindings: number;
+  /** Whether the desk issue carries `agent:auto-merge`, the maintainer's opt-in. */
+  autoMergeSwitch: boolean;
 };
 
 export type Desk = {
@@ -150,6 +152,8 @@ export type Desk = {
   /** Pilot pull requests whose touches could not be read; the measures leave them out. */
   unreadablePrs: DeskItem[];
   gatePassed: boolean;
+  /** Whether the desk issue carries `agent:auto-merge`. */
+  autoMergeSwitch: boolean;
   body: string;
 };
 
@@ -171,7 +175,7 @@ type TouchSources = {
 };
 
 /** Text a maintainer wrote: a trusted author, not a bot, and not an agent under the shared login. */
-const isMaintainerText = (comment: {
+export const isMaintainerText = (comment: {
   body: string | null | undefined;
   authorAssociation: string;
   isBot: boolean;
@@ -408,8 +412,19 @@ const renderMeasures = (measures: readonly DeskMeasure[]): string =>
 export const pilotDay = (pilotStartedAt: string, nowMs: number): number =>
   Math.max(1, Math.floor((nowMs - Date.parse(pilotStartedAt)) / MS_PER_DAY) + 1);
 
-export const GATE_PASSED_NOTE =
-  "Tier 1 auto-merge gate passed: enable it per decision 0017 after the branch rule is in place.";
+export const GATE_PASSED_NOTE = `Tier 1 auto-merge gate passed: add the \`${AGENT_LABELS.autoMerge}\` label to this issue to turn auto-merge on.`;
+
+/** The one line under the measures table that says whether auto-merge is on. */
+const autoMergeState = (switchOn: boolean, gatePassed: boolean): string => {
+  if (!switchOn) {
+    return gatePassed
+      ? GATE_PASSED_NOTE
+      : `Auto-merge is off. Add the \`${AGENT_LABELS.autoMerge}\` label to this issue to turn it on; it acts only once the Tier 1 gate passes.`;
+  }
+  return gatePassed
+    ? `Auto-merge is on: eligible \`${AGENT_LABELS.skim}\` pull requests merge by themselves. Remove the \`${AGENT_LABELS.autoMerge}\` label to stop.`
+    : `Auto-merge is on (\`${AGENT_LABELS.autoMerge}\`) but the Tier 1 gate has not passed, so nothing merges by itself.`;
+};
 
 /** Builds the desk from what the loader read: its sections, the measures, and the rendered body. */
 export const buildDesk = (input: DeskInput): Desk => {
@@ -430,9 +445,9 @@ export const buildDesk = (input: DeskInput): Desk => {
       [
         `## Pilot measures`,
         renderMeasures(measures),
+        autoMergeState(input.autoMergeSwitch, gatePassed),
         ...(unreadablePrs.length > 0 ? [unreadablePrs.map(renderItem).join("\n")] : []),
         `Pilot started ${input.pilotStartedAt.slice(0, 10)}; day ${pilotDay(input.pilotStartedAt, input.nowMs)} of ${PILOT_DAYS}.`,
-        ...(gatePassed ? [GATE_PASSED_NOTE] : []),
       ].join("\n\n"),
     ].join("\n\n"),
   );
@@ -444,6 +459,7 @@ export const buildDesk = (input: DeskInput): Desk => {
     measures,
     unreadablePrs,
     gatePassed,
+    autoMergeSwitch: input.autoMergeSwitch,
     body,
   };
 };

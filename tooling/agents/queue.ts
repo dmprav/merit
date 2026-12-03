@@ -27,6 +27,7 @@ import {
   type RestPullReviewComment,
 } from "./github.ts";
 import { classifyProposalTier } from "./proposal.ts";
+import { autoMergeBlocker } from "./queue/auto-merge.ts";
 import { type CheckReport, runCheck } from "./queue/check.ts";
 import {
   buildDesk,
@@ -1310,6 +1311,8 @@ export type DeskReport = Pick<
   /** Set once, when the desk is created: REST cannot pin an issue. */
   pin?: string;
   gatePassed: boolean;
+  /** Whether the desk issue carries `agent:auto-merge`, the maintainer's opt-in. */
+  autoMergeSwitch: boolean;
 };
 
 /**
@@ -1339,6 +1342,7 @@ export const updateDesk = (
     rejected: readRecentRejections(client, nowMs),
     pilotPrs: readPilotPrs(client, openAgentPrs, pilotStartedAt),
     skippedFindings: countSkippedFindings(client, pilotStartedAt),
+    autoMergeSwitch: existing?.labels.includes(AGENT_LABELS.autoMerge) ?? false,
   });
   const report: DeskReport = {
     applied: apply,
@@ -1349,6 +1353,7 @@ export const updateDesk = (
     measures: desk.measures,
     unreadablePrs: desk.unreadablePrs,
     gatePassed: desk.gatePassed,
+    autoMergeSwitch: desk.autoMergeSwitch,
     desk: {
       number: existing?.number ?? null,
       action: !existing ? "create" : deskBodyChanged(existing.body, desk.body) ? "update" : "none",
@@ -1368,6 +1373,66 @@ export const updateDesk = (
     client.updateIssueBody(existing.number, desk.body);
   }
   return report;
+};
+
+/**
+ * Settles auto-merge for one pull request, writing only with `apply`: the note for a change it
+ * made, and whether `blockedBy` alone kept a qualifying pull request from it.
+ */
+const settleAutoMerge = (
+  client: GitHubRestClient,
+  { number, apply, blockedBy }: { number: number; apply: boolean; blockedBy: string | null },
+): { note?: string; heldBack: boolean } => {
+  const pull = client.getPull(number);
+  const blocker = autoMergeBlocker(pull, () => ({
+    files: client.listPullFiles(number),
+    checks: normalizeRestChecks(client.listCommitChecks(pull.headSha)),
+    comments: client.listIssueComments(number),
+    reviews: client.listReviews(number),
+    reviewComments: client.listReviewComments(number),
+  }));
+  const reason = blocker ?? blockedBy;
+  if (reason === null && !pull.autoMerge) {
+    if (apply) {
+      client.enableAutoMerge(number);
+    }
+    return { note: `auto-merge on #${number}`, heldBack: false };
+  }
+  if (reason !== null && pull.autoMerge) {
+    if (apply) {
+      client.disableAutoMerge(number);
+    }
+    return { note: `auto-merge off #${number}: ${reason}`, heldBack: false };
+  }
+  return { heldBack: reason !== null && blocker === null };
+};
+
+/**
+ * Turns GitHub squash auto-merge on for each open `agent:pr` pull request that qualifies for Tier 1,
+ * and off for each that has it on but does not qualify, or while `blockedBy` (why the switch or the
+ * gate holds everything back) is set. Returns one note per change, one when `blockedBy` holds back
+ * pull requests that would otherwise qualify, and one per pull request that could not be read or
+ * changed. Without `apply`, reports the same and writes nothing.
+ */
+export const applyAutoMerge = (
+  client: GitHubRestClient,
+  { apply, blockedBy }: { apply: boolean; blockedBy: string | null },
+): string[] => {
+  const notes: string[] = [];
+  let heldBack = 0;
+  for (const { number } of onlyPullRequests(client.listOpenIssues(AGENT_LABELS.pr))) {
+    try {
+      const settled = settleAutoMerge(client, { number, apply, blockedBy });
+      heldBack += settled.heldBack ? 1 : 0;
+      notes.push(...(settled.note ? [settled.note] : []));
+    } catch (error) {
+      notes.push(`auto-merge #${number} failed: ${errorMessage(error)}`);
+    }
+  }
+  if (heldBack > 0) {
+    notes.push(`auto-merge not applied to ${heldBack} qualifying pull request(s): ${blockedBy}.`);
+  }
+  return notes;
 };
 
 type QueueCommandOptions = {
@@ -1555,6 +1620,14 @@ export type QueueDeps = {
   scoutPorts: () => ScoutPorts;
 };
 
+/** Why auto-merge is held back for every pull request, or null when the switch is on and the gate passed. */
+const autoMergeBlockedBy = (desk: { autoMergeSwitch: boolean; gatePassed: boolean } | null) =>
+  desk?.autoMergeSwitch !== true
+    ? `the desk issue does not carry ${AGENT_LABELS.autoMerge}`
+    : desk.gatePassed
+      ? null
+      : "the Tier 1 gate has not passed";
+
 /**
  * Everything the scheduled check does except starting sessions, in the order its protocol always
  * ran. Reads the scout's runs through `scout.ts`'s own functions, which fetch `origin/main` first.
@@ -1575,6 +1648,8 @@ const runDispatchCheck = (
       scoutDue: () => buildDue(scoutPorts()),
       scoutStart: (runIds) => startRuns(scoutPorts(), { runIds }),
       desk: (applied) => updateDesk(client, { apply: applied, nowMs: now() }),
+      autoMerge: (state, applied) =>
+        applyAutoMerge(client, { apply: applied, blockedBy: autoMergeBlockedBy(state) }),
     },
     { apply },
   );

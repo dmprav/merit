@@ -32,7 +32,11 @@ const createSteps = (over: Partial<CheckSteps> = {}) => {
     },
     desk: (apply) => {
       calls.push(`desk ${apply}`);
-      return { duplicates: [] };
+      return { duplicates: [], autoMergeSwitch: false, gatePassed: false };
+    },
+    autoMerge: (_desk, apply) => {
+      calls.push(`auto-merge ${apply}`);
+      return [];
     },
     ...over,
   };
@@ -49,7 +53,7 @@ describe("runCheck", () => {
   test("starts nothing and notes nothing when there is no work", () => {
     const { steps, calls } = createSteps();
     expect(runCheck(steps, { apply: true })).toEqual({ sessions: [], notes: [], closedTags: [] });
-    expect(calls).toEqual(["sweep true", "desk true"]);
+    expect(calls).toEqual(["sweep true", "desk true", "auto-merge true"]);
   });
 
   test("lists a takeover, a work session, and a scout run with their prompts, branches, and tags", () => {
@@ -62,6 +66,7 @@ describe("runCheck", () => {
       "take 12",
       "start area:tooling/agents",
       "desk true",
+      "auto-merge true",
     ]);
     expect(sessions).toEqual([
       {
@@ -135,6 +140,7 @@ describe("runCheck", () => {
       scoutDue: failing("scout"),
       closedTags: failing("tags"),
       desk: failing("desk"),
+      autoMerge: failing("auto-merge"),
     });
     expect(runCheck(steps, { apply: true })).toEqual({
       sessions: [],
@@ -145,6 +151,7 @@ describe("runCheck", () => {
         "ready failed: ready down",
         "scout due failed: scout down",
         "desk failed: desk down",
+        "auto-merge failed: auto-merge down",
         "closed tags failed: tags down",
       ],
     });
@@ -167,7 +174,12 @@ describe("runCheck", () => {
   test("names unmarked in-progress issues, the desk pin, and duplicate desks for the maintainer", () => {
     const { steps } = createSteps({
       sweep: () => ({ unmarked: [4, 9] }),
-      desk: () => ({ pin: "Pin the new agent desk issue #7.", duplicates: [8] }),
+      desk: () => ({
+        pin: "Pin the new agent desk issue #7.",
+        duplicates: [8],
+        autoMergeSwitch: false,
+        gatePassed: false,
+      }),
     });
     expect(runCheck(steps, { apply: true }).notes).toEqual([
       "Issues labeled agent:in-progress without a dispatch marker: #4, #9.",
@@ -176,10 +188,34 @@ describe("runCheck", () => {
     ]);
   });
 
+  test("hands the desk's switch and gate to the auto-merge step, and none when the desk failed", () => {
+    const seen: unknown[] = [];
+
+    const autoMerge: CheckSteps["autoMerge"] = (desk) => {
+      seen.push(desk);
+      return ["auto-merge on #7"];
+    };
+
+    const { steps } = createSteps({
+      desk: () => ({ duplicates: [], autoMergeSwitch: true, gatePassed: true }),
+      autoMerge,
+    });
+    expect(runCheck(steps, { apply: true }).notes).toEqual(["auto-merge on #7"]);
+
+    const failed = createSteps({
+      desk: () => {
+        throw new Error("desk down");
+      },
+      autoMerge,
+    });
+    runCheck(failed.steps, { apply: true });
+    expect(seen).toEqual([{ duplicates: [], autoMergeSwitch: true, gatePassed: true }, null]);
+  });
+
   test("without apply reports the sessions it would start and writes nothing", () => {
     const { steps, calls } = createSteps(busy);
     const { sessions, notes } = runCheck(steps, { apply: false });
-    expect(calls).toEqual(["sweep false", "desk false"]);
+    expect(calls).toEqual(["sweep false", "desk false", "auto-merge false"]);
     expect(notes).toEqual(["Dry run: nothing was written."]);
     expect(sessions.map((s) => s.tags)).toEqual([
       ["merit-agent", "pr:130"],

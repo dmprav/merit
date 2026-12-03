@@ -48,7 +48,17 @@ export type CheckSteps = {
   };
   scoutDue: () => { status: string; runs?: Array<{ id: string }> };
   scoutStart: (runIds: string[]) => { runs: Array<{ id: string; claim: string }> };
-  desk: (apply: boolean) => { pin?: string; duplicates: number[] };
+  desk: (apply: boolean) => {
+    pin?: string;
+    duplicates: number[];
+    autoMergeSwitch: boolean;
+    gatePassed: boolean;
+  };
+  /** Turns auto-merge on or off per pull request; `desk` is null when the desk step failed, which holds it all off. */
+  autoMerge: (
+    desk: { autoMergeSwitch: boolean; gatePassed: boolean } | null,
+    apply: boolean,
+  ) => string[];
 };
 
 const session = (
@@ -159,7 +169,7 @@ const scoutSessions = (steps: CheckSteps, apply: boolean, notes: string[]): Chec
 
 /**
  * Settles the loop's stale state and decides which sessions to start, in the order the
- * [check](../../../.agents/tasks/check.md) always ran: sweep, takeovers, issues, scout runs, desk.
+ * [check](../../../.agents/tasks/check.md) always ran: sweep, takeovers, issues, scout runs, desk, auto-merge.
  * It starts no session itself, since only an agent can; it returns exactly the ones to create.
  * Each step's failure becomes a note and the later steps still run, because the next check repeats
  * them. Without `apply`, nothing is written: no sweep, reservation, scout start, or desk change,
@@ -188,6 +198,7 @@ export const runCheck = (steps: CheckSteps, { apply }: { apply: boolean }): Chec
   if (desk?.duplicates.length) {
     notes.push(`Duplicate agent desk issues: ${desk.duplicates.map((n) => `#${n}`).join(", ")}.`);
   }
+  notes.push(...(attempt(notes, "auto-merge", () => steps.autoMerge(desk, apply)) ?? []));
   const closedTags = attempt(notes, "closed tags", steps.closedTags) ?? [];
   return { sessions, notes, closedTags };
 };

@@ -142,7 +142,9 @@ over: stop, and do not reply or push.
   wake you again. A later review, comment, or CI failure reaches the
   [check](check.md)'s stale step, which starts a takeover session once it has waited
   `HUMAN_COMMENT_WAIT_HOURS` (a trusted human's comment) or `DISPATCH_TIMEOUT_HOURS`
-  (anything else).
+  (anything else). An `agent:skim` pull request may merge by itself once the check
+  enables auto-merge, so never push after reporting it clean without saying so in the
+  pull request.
 
 ### On close without merge
 

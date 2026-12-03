@@ -479,11 +479,15 @@ type FakePull = {
     createdAt: string;
     authorAssociation?: string;
     login?: string;
+    /** Null marks an outdated comment; defaults to a position on the current diff. */
+    position?: number | null;
   }>;
   /** The review threads, by the 1-based position of their comments in `reviewComments`; unset fails the read. */
   threads?: Array<{ resolved: boolean; commentIds: number[] }>;
   /** Null stands for a listing GitHub cut short. */
   files?: string[] | null;
+  /** Whether GitHub auto-merge is on. */
+  autoMerge?: boolean;
 };
 
 /**
@@ -502,6 +506,7 @@ const fakeRepository = (
 } => {
   const writes: string[] = [];
   const reads: string[] = [];
+  const autoMergeOn = new Map<number, boolean>();
   const store = items.map((entry) => ({
     title: `Item ${entry.number}`,
     body: "",
@@ -538,6 +543,7 @@ const fakeRepository = (
     reviews: [],
     reviewComments: [],
     files: [],
+    autoMerge: false,
     ...pulls[number],
   });
 
@@ -581,6 +587,7 @@ const fakeRepository = (
         closedAt: data.closedAt,
         draft: data.draft,
         mergeable: data.mergeable,
+        autoMerge: autoMergeOn.get(number) ?? data.autoMerge,
         labels: entry.labels,
         headRefName: data.headRefName,
         headSha: data.headSha,
@@ -614,6 +621,7 @@ const fakeRepository = (
       pull(number).reviewComments.map((comment, index) => ({
         id: index + 1,
         path: "a.ts",
+        position: comment.position === undefined ? 1 : comment.position,
         author_association: comment.authorAssociation ?? "OWNER",
         user: { login: comment.login ?? "someone" },
         isBot: comment.login?.endsWith("[bot]") ?? false,
@@ -626,6 +634,14 @@ const fakeRepository = (
         throw new Error("no ccr endpoint");
       }
       return threads;
+    },
+    enableAutoMerge: (number) => {
+      writes.push(`auto-merge on ${number}`);
+      autoMergeOn.set(number, true);
+    },
+    disableAutoMerge: (number) => {
+      writes.push(`auto-merge off ${number}`);
+      autoMergeOn.set(number, false);
     },
     postIssueComment: (number, body) => {
       writes.push(`comment ${number} ${body}`);
@@ -2423,6 +2439,124 @@ describe("runQueueCommand", () => {
     expect(marker).toContain(dispatchedAt);
   });
 
+  describe("auto-merge step", () => {
+    const DAY = 24 * HOUR;
+
+    const checks = (names: string[]) =>
+      names.map((name, index) => ({
+        id: index + 1,
+        name,
+        status: "completed",
+        conclusion: "success",
+      }));
+
+    const ALL_CHECKS = ["verify", "agent-policy", "CodeRabbit"];
+
+    const skimPr = (number: number): FakeItem => ({
+      number,
+      isPullRequest: true,
+      labels: [AGENT_LABELS.pr, AGENT_LABELS.skim],
+      createdAt: new Date(NOW - 2 * DAY).toISOString(),
+    });
+
+    const merged = (number: number): FakeItem => ({
+      ...skimPr(number),
+      state: "closed",
+      mergedAt: new Date(NOW - DAY).toISOString(),
+      closedAt: new Date(NOW - DAY).toISOString(),
+    });
+
+    const deskIssue = (labels: string[]): FakeItem => ({
+      number: 5,
+      title: "Agent desk",
+      body: `<!-- merit-desk: {"pilotStartedAt":"${new Date(NOW - 3 * DAY).toISOString()}"} -->`,
+      labels: [AGENT_LABELS.desk, ...labels],
+      createdAt: new Date(NOW - 5 * DAY).toISOString(),
+    });
+
+    /** #301 qualifies, #302 qualifies and has auto-merge on, #303 lacks CodeRabbit and has it on. */
+    const check = ({
+      deskLabels,
+      mergedSkim,
+      apply = true,
+    }: {
+      deskLabels: string[];
+      mergedSkim: number;
+      apply?: boolean;
+    }) => {
+      const { client, writes } = fakeRepository(
+        [
+          deskIssue(deskLabels),
+          ...Array.from({ length: mergedSkim }, (_, index) => merged(201 + index)),
+          skimPr(301),
+          skimPr(302),
+          skimPr(303),
+        ],
+        {
+          301: { headSha: "sha301", checkRuns: checks(ALL_CHECKS) },
+          302: { headSha: "sha302", checkRuns: checks(ALL_CHECKS), autoMerge: true },
+          303: {
+            headSha: "sha303",
+            checkRuns: checks(["verify", "agent-policy"]),
+            autoMerge: true,
+          },
+        },
+      );
+      const { notes } = JSON.parse(
+        runQueueCommand(parseQueueArgs(["check", ...(apply ? ["--apply"] : [])]), {
+          client,
+          now: () => NOW,
+          readFile: () => "",
+          changedFiles: () => [],
+          warn: () => {},
+          scoutPorts: noScoutPorts,
+        }),
+      ) as { notes: string[] };
+      return {
+        notes: notes.filter((note) => note.startsWith("auto-merge")),
+        writes: writes.filter((write) => write.startsWith("auto-merge")),
+      };
+    };
+
+    test("without the desk label, turns nothing on and turns every agent pull request off", () => {
+      expect(check({ deskLabels: [], mergedSkim: 10 })).toEqual({
+        notes: [
+          "auto-merge off #302: the desk issue does not carry agent:auto-merge",
+          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+          "auto-merge not applied to 1 qualifying pull request(s): the desk issue does not carry agent:auto-merge.",
+        ],
+        writes: ["auto-merge off 302", "auto-merge off 303"],
+      });
+    });
+
+    test("with the label but the gate not passed, holds back and says so", () => {
+      expect(check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 3 })).toEqual({
+        notes: [
+          "auto-merge off #302: the Tier 1 gate has not passed",
+          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+          "auto-merge not applied to 1 qualifying pull request(s): the Tier 1 gate has not passed.",
+        ],
+        writes: ["auto-merge off 302", "auto-merge off 303"],
+      });
+    });
+
+    test("with the label and the gate passed, turns on what qualifies and off what stopped", () => {
+      expect(check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10 })).toEqual({
+        notes: [
+          "auto-merge on #301",
+          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+        ],
+        writes: ["auto-merge on 301", "auto-merge off 303"],
+      });
+    });
+
+    test("without apply, reports the same changes and writes nothing", () => {
+      const dry = check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, apply: false });
+      expect(dry.notes).toContain("auto-merge on #301");
+      expect(dry.writes).toEqual([]);
+    });
+  });
+
   test("escalates by labeling and commenting, printing one JSON line", () => {
     const { client, writes } = fakeRepository([ready(221)]);
 
@@ -2829,9 +2963,9 @@ describe("updateDesk", () => {
       expect(measure(report, "auto-merge-gate")?.result).toBe(
         total < 10 ? "not enough data" : passes ? "pass" : "fail",
       );
-      expect(
-        report.body.includes("Tier 1 auto-merge gate passed: enable it per decision 0017"),
-      ).toBe(passes && total >= 10);
+      expect(report.body.includes("Tier 1 auto-merge gate passed: add the")).toBe(
+        passes && total >= 10,
+      );
     },
   );
 

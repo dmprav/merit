@@ -73,6 +73,17 @@ claim; use it to look, never to start work.
    `origin main` first, so a stale clone never decides what is due.
 5. **Desk** (`desk --apply`): rewrites the [agent desk](#agent-desk). A newly created desk
    and duplicate desks are named in `notes`.
+6. **Auto-merge**: only while the desk issue carries `agent:auto-merge` and the desk's Tier 1
+   gate passed, turns on squash auto-merge for each open `agent:pr` pull request that is
+   `agent:skim` (not `agent:read` or `agent:needs-human`), not a draft, changes no protected
+   path, has `verify`, `agent-policy`, and `CodeRabbit` completed with success on its head
+   commit, has no bot review comment still on the diff or review requesting changes, and has no
+   comment, review, or review comment from the maintainer. It turns auto-merge off for every
+   open `agent:pr` pull request that has it but no longer qualifies, or while the label is
+   missing or the gate has not passed; pull requests without `agent:pr` are left alone. Each
+   change is a line in `notes` (`auto-merge on #<n>`, `auto-merge off #<n>: <reason>`), and one
+   more names the missing label or gate when it holds back a pull request that would qualify.
+   Without `--apply` it reports the same and changes nothing.
 
 Every session carries the tag `merit-agent` too, so
 [Archive finished sessions](#archive-finished-sessions) can tell what each was for, and
@@ -126,7 +137,8 @@ The body lists, one line per item:
 - **Pilot measures**: yield, maintainer touches per merged `agent:skim` and `agent:read`
   pull request, substance, bad merges, and the Tier 1 auto-merge gate, each with its
   value, threshold, and pass, fail, or not enough data. The thresholds live in
-  [desk.ts](../../tooling/agents/queue/desk.ts).
+  [desk.ts](../../tooling/agents/queue/desk.ts). One line under the table says whether
+  auto-merge is off (and how to turn it on), on but waiting for the gate, or on.
 
 The body carries a marker `<!-- merit-desk: {"pilotStartedAt": "<ISO>"} -->`, written when
 the desk is first created and kept on every rewrite; a missing or corrupt marker falls
