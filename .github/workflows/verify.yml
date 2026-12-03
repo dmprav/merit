@@ -398,6 +398,19 @@ jobs:
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json="$MERIT_CI_REPORT_DIR/vitest.json"
 
+      - name: Run scripted eval smoke
+        if: matrix.shard == '1/3'
+        env:
+          TMPDIR: ${{ runner.temp }}
+          ANTHROPIC_API_KEY: ""
+          CODEX_API_KEY: ""
+          MERIT_ANTHROPIC_API_KEY: ""
+          OPENAI_API_KEY: ""
+        run: |
+          vp run eval mcp --case compose-invite
+          vp run eval ai-review --case clear-fit
+          vp run eval assistant --case changed-recipient
+
       - name: Publish test summary
         if: always()
         env:
@@ -415,9 +428,11 @@ jobs:
           name: verification-failure-integration-${{ strategy.job-index }}
           retention-days: 7
           if-no-files-found: ignore
+          include-hidden-files: true
           path: |
             ${{ runner.temp }}/services.log
             ${{ runner.temp }}/ci-reports
+            .tmp/evals/*/scripted-*/report.json
 
       - name: Stop test services
         if: always()

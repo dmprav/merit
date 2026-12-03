@@ -304,6 +304,27 @@ test("source integration shards start before build and built-app integration use
   expect(builtApp).toContain("vp run --no-cache @merit/app#test:integration --project=built-app");
 });
 
+test("one source integration shard runs credential-free scripted cases through the eval CLI", async () => {
+  const workflow = await readWorkflow();
+  const integration = jobBlock(workflow, "integration");
+  const steps = integration.split("      - name: ");
+  const services = steps.findIndex((step) => step.startsWith("Start Compose services"));
+  const smoke = steps.findIndex((step) => step.startsWith("Run scripted eval smoke"));
+  const failureUpload = steps.find((step) => step.startsWith("Upload failure evidence"));
+  expect(services).toBeGreaterThan(0);
+  expect(smoke).toBeGreaterThan(services);
+  expect(steps[smoke]).toContain("if: matrix.shard == '1/3'");
+  expect(steps[smoke]).not.toMatch(/secrets\.|continue-on-error/);
+  expect(failureUpload).toContain("if: failure()");
+  expect(failureUpload).toContain("include-hidden-files: true");
+  expect(failureUpload).toContain(".tmp/evals/*/scripted-*/report.json");
+  expect(workflow.match(/^\s+vp run eval .+$/gm)?.map((line) => line.trim())).toEqual([
+    "vp run eval mcp --case compose-invite",
+    "vp run eval ai-review --case clear-fit",
+    "vp run eval assistant --case changed-recipient",
+  ]);
+});
+
 test("CI uses one Storybook selection for the build and both test jobs", async () => {
   const workflow = await readWorkflow();
   const storybookOutput = "needs.changes.outputs.run_storybook";

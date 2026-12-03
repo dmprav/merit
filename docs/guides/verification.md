@@ -380,3 +380,30 @@ With the app running in ordinary mode (`vp run dev`), `vp run @merit/app#smoke` 
 and verifies that unauthenticated workspace requests return no tenant data. Run
 it against the [production preview](deployment.md#build-and-preview) as well; set `MERIT_BASE_URL`
 when testing a different port or a deployed instance.
+
+## Scripted and live evals
+
+From the repository root, use `vp run eval --help` to see the available suites
+and `vp run eval report --help` for the report command. Each suite defaults to
+scripted runs and prints the path to its report under `.tmp/evals/`. Use
+`vp run eval report <suite> REPORT.json` to inspect a run or pass two report
+paths to compare. The six `eval:<suite>` and `eval:<suite>:report` tasks also
+accept the same suite arguments.
+
+One source integration shard in Verify runs these scripted cases with the
+Compose PostgreSQL service and without provider credentials. If the smoke step
+fails, its saved reports are in the shard's `verification-failure-integration-*`
+artifact. Use the same commands locally with PostgreSQL running.
+`TEST_DATABASE_URL` can point at a
+dedicated test server for the MCP and Assistant cases.
+
+```sh
+vp run eval mcp --case compose-invite
+vp run eval ai-review --case clear-fit
+vp run eval assistant --case changed-recipient
+```
+
+Run the full suites and live models on demand. See the options and prerequisites
+for [MCP catalog use](../../interfaces/mcp/README.md#evaluate-how-an-assistant-uses-the-catalog),
+[AI reviews](merit-ai.md#evaluate-ai-review-prompts-or-models), and
+[Assistant conversations](merit-ai.md#evaluate-assistant-conversations).

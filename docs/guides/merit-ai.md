@@ -188,17 +188,17 @@ A person may have one running assistant conversation across all workspaces.
 
 ### Evaluate AI review prompts or models
 
-Run `vp run eval:ai-review` for the default scripted contract check. The suite
+Run `vp run eval ai-review` for the default scripted contract check. The suite
 uses fictional applications and the production review inputs, instructions,
 structured output, and verifier. It runs without a database, Temporal, or an API
 key. A separate fabricated-quote check calibrates the verifier.
 
 ```sh
-vp run eval:ai-review --list
-vp run eval:ai-review --partition adversarial
-vp run eval:ai-review --partition held-out
-vp run eval:ai-review anthropic claude-haiku-5-5 --case clear-fit --trials 2
-vp run eval:ai-review:report --markdown BASE.json CANDIDATE.json
+vp run eval ai-review --list
+vp run eval ai-review --partition adversarial
+vp run eval ai-review --partition held-out
+vp run eval ai-review anthropic claude-haiku-5-5 --case clear-fit --trials 2
+vp run eval report ai-review --markdown BASE.json CANDIDATE.json
 ```
 
 Core cases run by default. Choose a partition or repeat `--case` to select
@@ -221,7 +221,7 @@ cached input at the regular rate. A missing rate or usage leaves cost unknown.
 
 ### Evaluate Assistant conversations
 
-Run the opt-in PostgreSQL suite with `vp run eval:assistant`. It uses
+Run the PostgreSQL suite with `vp run eval assistant`. It uses
 `TEST_DATABASE_URL` (the same connection as the integration tests) to create and
 drop a fresh fictional database for each trial. The suite runs the production
 Assistant host, turns, and model adapter with scripted replies by default.
@@ -229,10 +229,10 @@ Invitation delivery goes to an in-process email sink. Temporal and an API key
 are unnecessary for a scripted run.
 
 ```sh
-vp run eval:assistant --list
-vp run eval:assistant --case changed-recipient --trials 2
-vp run eval:assistant anthropic claude-haiku-5-5 --case saved-observation
-vp run eval:assistant:report --markdown BASE.json CANDIDATE.json
+vp run eval assistant --list
+vp run eval assistant --case changed-recipient --trials 2
+vp run eval assistant anthropic claude-haiku-5-5 --case saved-observation
+vp run eval report assistant --markdown BASE.json CANDIDATE.json
 ```
 
 The cases verify a named invitation before and after consent, a changed contact

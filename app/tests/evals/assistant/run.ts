@@ -15,7 +15,7 @@ import { liveSubject, type AssistantReport } from "./report";
 
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
 const usage =
-  "Usage: vp run eval:assistant [anthropic|openai MODEL] [--case ID] [--trials N] [--list]";
+  "Usage: vp run eval assistant [anthropic|openai MODEL] [--case ID] [--trials N] [--list]";
 
 const caseSources = [
   "app/tests/evals/assistant/cases.ts",
