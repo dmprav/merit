@@ -79,22 +79,24 @@ When a choice has lasting trade-offs, include a
 
 ## 4. Pre-code architect review
 
-After the requester approves the brief — and **before** delegating to a builder —
-start one fresh read-only `architecture-reviewer` subagent following
+Once the brief is drafted — before presenting it for final requester approval (or
+before delegating if a brief was revised) — start one fresh read-only
+`architecture-reviewer` subagent following
 [architecture-review.md](architecture-review.md#pre-code-brief-review).
 
 Pass **only**:
 
-- the approved brief (including contracts, data model, and access paths);
+- the drafted brief (including contracts, data model, and access paths);
 - the candidate paths and `mechanisms.ts` output;
 - the base branch.
 
 Do not pass your design-it-twice reasoning or conversation transcript. Triage
-findings before building:
+findings before asking the requester for final approval:
 
 - **Revise the brief** for any ownership, type-erasure, lock/query, or mechanism
-  issue; reconfirm with the requester only when the revision changes agreed
-  behavior or a consequential trade-off.
+  issue. If the brief was already approved, obtain the requester's explicit
+  agreement on every revision per [grill](../grill/SKILL.md#write-and-approve-the-brief)
+  before delegating.
 - **Reject** only with a concrete citation from a guide, ADR, or brief requirement.
-- If the brief now spans multiple vertical concerns or exceeds one clean builder
-  context, run [slice-feature](../slice-feature/SKILL.md) before delegating.
+- If the approved brief spans multiple vertical concerns or exceeds one clean
+  builder context, run [slice-feature](../slice-feature/SKILL.md) before delegating.

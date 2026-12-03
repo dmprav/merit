@@ -76,9 +76,12 @@ By default, write one file per slice under `.tmp/slices/<slug>/<NN>-<slice>.md`
 untracked and gitignored — never commit slice files.
 
 Only publish slices as GitHub issues when the requester explicitly asks for
-issue-tracker visibility (use `vpx tooling/agents/queue.ts` in cloud sessions or
-`gh` locally; never apply `agent:ready` unless the requester explicitly wants the
-autonomous loop to pick up a precedent-backed slice).
+issue-tracker visibility: use `gh issue create` locally, or REST
+(`gh api repos/<owner>/<repo>/issues -f title=... -f body=...`) where GraphQL is
+blocked; if issue creation is unavailable in the current environment, keep the
+slice files local under `.tmp/slices/` and report that publication was skipped.
+Never apply `agent:ready` unless the requester explicitly wants the autonomous
+loop to pick up a precedent-backed slice.
 
 Use this shape for each slice file:
 
@@ -112,10 +115,23 @@ out-of-scope items deferred to later slices>
 
 ## 5. Execute the frontier
 
+Before delegating a novel capability or foundation slice (when `slice-feature`
+was invoked directly from a spec or ADR rather than after
+[build-feature](../build-feature/SKILL.md#2b-architecture-gate-when-precedent-fit-is-weak-or-none)),
+confirm the parent feature completed [design.md](../build-feature/design.md)
+(or run the architecture gate for the novel boundary first). Keep already-settled
+product behavior approved without re-grilling it.
+
 Work slices whose `Blocked by` entries are all `done`:
 
-1. Create an isolated worktree per slice with `vp run worktree:create <slug>-<NN>`
-   based on `origin/main` (for sequential PRs) or the integration branch.
+1. Refresh the remote landing branch first so dependent slices include merged
+   prerequisites, then create an isolated worktree per slice:
+   - **Sequential PRs to `main`:**
+     `git fetch origin main && vp run worktree:create <slug>-<NN> --base origin/main`
+   - **Integration branch:**
+     `git fetch origin <integration-branch> && vp run worktree:create <slug>-<NN> --base origin/<integration-branch>`
+     (or omit `git fetch` and pass `--base <integration-branch>` when the
+     integration branch is local-only)
 2. Run [build-feature](../build-feature/SKILL.md) phases 3–5 for that slice using
    its tagged builder (`foundation-builder` or `feature-builder`) and parallel
    `architecture-reviewer` + `feature-reviewer` reviews. Skip re-grilling behavior

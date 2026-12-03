@@ -91,9 +91,10 @@ Whenever Step 1.6 classified precedent fit as **Weak / None**, follow
    recommendation.
 2. Run a short **Architecture & Interface** grill to settle ownership,
    type-preserving contracts, access paths/locks, and test seams.
-3. After the requester approves the brief, run a **Pre-code architect review**
-   with a fresh read-only `architecture-reviewer` subagent and triage findings
-   before delegating the build.
+3. Run a **Pre-code architect review** on the drafted brief with a fresh
+   read-only `architecture-reviewer` subagent and fold triaged fixes into the
+   brief before requesting final approval (if run after approval, confirm any
+   brief revision with the requester per [grill](../grill/SKILL.md#write-and-approve-the-brief)).
 
 ### 2c. Slice large features
 
