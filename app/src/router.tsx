@@ -21,10 +21,12 @@ export const getRouter = () => {
     defaultPreloadStaleTime: 0,
     scrollRestoration: true,
     // Restore collection positions through return links as well as browser Back.
-    getScrollRestorationKey: (location) =>
-      /\/(?:rounds\/[^/]+|applications)\/?$/.test(location.pathname)
+    getScrollRestorationKey: (location): string => {
+      const [, params, route] = router.getMatchedRoutes(location.pathname);
+      return !params["**"] && route?.options.staticData?.restoreScrollByUrl
         ? location.href
-        : (location.state.__TSR_key ?? location.href),
+        : (location.state.__TSR_key ?? location.href);
+    },
     // On desktop the page scrolls in the shell's main region rather than the window, and a contained
     // record scrolls its layout, side panel, or tab panel, depending on width.
     scrollToTopSelectors: [
@@ -41,5 +43,11 @@ export const getRouter = () => {
 declare module "@tanstack/react-router" {
   interface Register {
     router: ReturnType<typeof getRouter>;
+  }
+
+  interface StaticDataRouteOption {
+    documentTheme?: "product";
+    activateAccountProvider?: boolean;
+    restoreScrollByUrl?: boolean;
   }
 }

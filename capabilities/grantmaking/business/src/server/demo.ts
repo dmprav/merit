@@ -19,6 +19,7 @@ import { insertExampleApplication, deleteDemoFunding } from "./persistence/comma
 
 export const exampleSeedVersion = 2;
 export const fundingExampleAuthor = { id: "merit-example-author", name: exampleRound.manager };
+const workshopApplication = "A3";
 
 /** Fixture labels stay in the scenario; each workspace gets its own stable record identities. */
 export const fundingExampleIds = async (organizationId: string) => {
@@ -34,15 +35,17 @@ export const fundingExampleIds = async (organizationId: string) => {
     ).join("");
   };
 
-  return {
-    roundId: await id(example.id),
-    applications: Object.fromEntries(
-      await Promise.all(
-        example.applications.map(
-          async (application) => [application.id, await id(application.id)] as const,
-        ),
+  const applications = Object.fromEntries(
+    await Promise.all(
+      example.applications.map(
+        async (application) => [application.id, await id(application.id)] as const,
       ),
     ),
+  );
+  return {
+    roundId: await id(example.id),
+    applications,
+    workshopApplicationId: applications[workshopApplication],
   };
 };
 
@@ -125,7 +128,7 @@ const seedExampleApplication = async (
   const exampleDecision = exampleDecisions[application.id];
   const seededAt = new Date();
   const earlierMaterial =
-    application.id === "A3" ? originalWorkshopMaterial(example, content) : undefined;
+    application.id === workshopApplication ? originalWorkshopMaterial(example, content) : undefined;
   const saved = await insertExampleApplication(db, {
     organizationId,
     roundId,
@@ -229,9 +232,9 @@ const originalWorkshopMaterial = (
   example: ReturnType<typeof getExampleRound>,
   content: ReturnType<typeof encodeRoundOverview>["applications"][number],
 ) => {
-  const source = example.applications.find((item) => item.id === "A3");
+  const source = example.applications.find((item) => item.id === workshopApplication);
   if (!source?.submission) {
-    throw new Error("Missing example A3 submission.");
+    throw new Error("Missing Workshop Saturdays example submission.");
   }
   return applicationRecordSchema.parse({
     ...source,

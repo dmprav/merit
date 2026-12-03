@@ -111,6 +111,7 @@ const WorkspaceApplications = () => {
 };
 
 export const Route = createFileRoute("/_product/app/$workspaceSlug/applications/")({
+  staticData: { restoreScrollByUrl: true },
   validateSearch: applicationsSearch,
   loaderDeps: ({ search }) => ({
     round: search.round,

@@ -22,5 +22,6 @@ const ProductLayout = () => (
 );
 
 export const Route = createFileRoute("/_product")({
+  staticData: { documentTheme: "product", activateAccountProvider: true },
   component: ProductLayout,
 });
