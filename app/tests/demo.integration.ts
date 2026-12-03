@@ -453,3 +453,11 @@ test("cleanup removes every expired demo when more than one batch is due", async
 
   expect(await db.select().from(organizations)).toHaveLength(0);
 });
+
+test("cleanup refuses the web runtime credential", async ({ database }) => {
+  await withDatabase(await database.createRuntimeConnection("web"), (runtime) =>
+    expect(expiredDemoCleanup(runtime).assertMaintenance()).rejects.toThrow(
+      "Demo cleanup requires the maintenance database credential.",
+    ),
+  );
+});
