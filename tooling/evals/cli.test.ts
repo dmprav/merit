@@ -166,6 +166,22 @@ test.each(["text", "markdown"])(
 );
 
 test.each([
+  { args: ["--scripted-provider", "codex", "--list"], error: "must be openai or anthropic" },
+  {
+    args: ["anthropic", "claude-haiku-5-5", "--scripted-provider", "openai"],
+    error: "can only be used for scripted runs",
+  },
+  {
+    args: ["--resume", "unused.json", "--scripted-provider", "anthropic"],
+    error: "Use only --resume REPORT.json",
+  },
+])("rejects incompatible Assistant scripted provider arguments $args", ({ args, error }) => {
+  const run = runTask("eval", "assistant", ...args);
+  expect(run.status).toBe(1);
+  expect(run.stderr).toContain(error);
+});
+
+test.each([
   ["mcp", "compose-invite"],
   ["ai-review", "clear-fit"],
   ["assistant", "changed-recipient"],
