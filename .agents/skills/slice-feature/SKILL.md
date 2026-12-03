@@ -145,7 +145,9 @@ Work slices whose `Blocked by` entries are all `done`:
    `origin/main` and the integration branch (`git fetch origin main <integration-branch>`
    when remote), check out the refreshed integration branch (or open a worktree
    at `origin/<integration-branch>`, or `<integration-branch>` when local-only)
-   so `HEAD` holds all merged slices, then run
+   so `HEAD` holds all merged slices, and remove any slice `verifications/*.md`
+   files added on the integration branch so the diff against `origin/main`
+   carries only the final PR's own verification record. Then run
    [build-feature](../build-feature/SKILL.md#4-review-independently) phases 4–5
    against `origin/main` (parallel review, triage/fixes, verification record,
    and final PR into `main`) before considering the feature complete.
