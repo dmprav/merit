@@ -12,7 +12,7 @@ import { traceServerRequest } from "@merit/telemetry/server";
 import { createWorkflowClient, type WorkflowClient } from "@merit/workflows/client";
 
 import type { ApplicationRequestContext } from "../request-context";
-import { handleApplicationPdfHttp } from "./application-pdfs/http.server";
+import { createApplicationPdfHttp } from "./application-pdfs/http.server";
 import { createAssistantHost } from "./assistant/host.server";
 import { handleAssistantHttp } from "./assistant/http.server";
 import { createBackgroundWork } from "./background-work.server";
@@ -20,7 +20,7 @@ import { createDemoServices, demoCookie } from "./demo.server";
 import { createFileObjects } from "./file-objects.server";
 import { retireGuestBearer } from "./guest-retirement.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./http-headers.server";
-import { createClerkWebIdentity } from "./identity.server";
+import { createClerkWebIdentity, type WebIdentity } from "./identity.server";
 import { handleMcp } from "./mcp.server";
 import { createWebAuthentication } from "./middleware";
 import { acceptPublicHost } from "./request-host.server";
@@ -32,7 +32,7 @@ type WebTransport = {
   createLocalIdentity?: (
     request: Request,
     database: DatabaseRunner,
-  ) => Promise<ReturnType<typeof createClerkWebIdentity> | Response>;
+  ) => Promise<WebIdentity | Response>;
 };
 
 // TanStack's Vite adapter supplies the socket peer on the request.
@@ -44,8 +44,8 @@ type WebRuntimeConfig = ReturnType<typeof readWebRuntimeConfig>;
 type WebServices = Omit<Parameters<typeof createWebServices>[0], "identity">;
 
 type WebRequestAdapter = WebTransport & {
-  clerk: WebRuntimeConfig["clerk"];
-  fileStorage: ReturnType<typeof createFileStorage>;
+  clerkIdentity: ReturnType<typeof createClerkWebIdentity>;
+  applicationPdfs: ReturnType<typeof createApplicationPdfHttp>;
   assistant: ReturnType<typeof createAssistantHost>;
   publicHttps: boolean;
   development: boolean;
@@ -72,10 +72,10 @@ const handleWebRequest = async (
   dependencies: WebServices,
 ) => {
   const {
-    clerk,
+    clerkIdentity,
     createLocalIdentity,
     handleStart,
-    fileStorage,
+    applicationPdfs,
     assistant,
     publicHttps,
     development,
@@ -84,12 +84,7 @@ const handleWebRequest = async (
   const guestToken = demoCookie(request);
   const identity = createLocalIdentity
     ? await createLocalIdentity(request, dependencies.database)
-    : createClerkWebIdentity({
-        database: dependencies.database,
-        guestToken,
-        clerk,
-        operatorUserIds: clerk.operatorUserIds,
-      });
+    : clerkIdentity({ database: dependencies.database, guestToken });
   if (identity instanceof Response) {
     return identity;
   }
@@ -99,13 +94,12 @@ const handleWebRequest = async (
   });
   const context: ApplicationRequestContext = {
     applicationPdfs: (request, workspace) =>
-      handleApplicationPdfHttp(
+      applicationPdfs(
         request,
         workspace,
         requestOrigin,
         identity.currentIdentity,
         createPdfRepository(dependencies.database),
-        fileStorage,
       ),
     assistant: (request, workspace) =>
       handleAssistantHttp(
@@ -208,14 +202,28 @@ const createRuntimeFetch =
     return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
   };
 
+const createWebRequestAdapter = (
+  { clerk, development, fileStorageEnv, origin }: WebRuntimeConfig,
+  transport: WebTransport,
+  assistant: WebRequestAdapter["assistant"],
+): WebRequestAdapter => ({
+  ...transport,
+  clerkIdentity: createClerkWebIdentity({ clerk, operatorUserIds: clerk.operatorUserIds }),
+  applicationPdfs: createApplicationPdfHttp(createFileStorage(createFileObjects(fileStorageEnv))),
+  assistant,
+  publicHttps: new URL(origin.canonical).protocol === "https:",
+  development,
+  authenticateWeb: transport.createLocalIdentity
+    ? undefined
+    : createWebAuthentication(origin.canonical, clerk),
+});
+
 export const createWebRuntime = (config: WebRuntimeConfig, transport: WebTransport) => {
   const {
     analytics: analyticsConfig,
     clerk,
     cspReportUri,
     databaseUrl,
-    development,
-    fileStorageEnv,
     invitationKey,
     modelProvider,
     origin,
@@ -223,12 +231,7 @@ export const createWebRuntime = (config: WebRuntimeConfig, transport: WebTranspo
     reviewProvider,
     temporal,
   } = config;
-  const fileStorage = createFileStorage(createFileObjects(fileStorageEnv));
   const analytics = createServerAnalytics(analyticsConfig);
-  const publicHttps = new URL(origin.canonical).protocol === "https:";
-  const authenticateWeb = transport.createLocalIdentity
-    ? undefined
-    : createWebAuthentication(origin.canonical, clerk);
   const documentPolicy = createDocumentPolicy(
     clerk.issuer,
     analyticsConfig,
@@ -272,7 +275,7 @@ export const createWebRuntime = (config: WebRuntimeConfig, transport: WebTranspo
   const fetch = createRuntimeFetch(config, {
     database,
     documentPolicy,
-    web: { ...transport, clerk, publicHttps, development, authenticateWeb, fileStorage, assistant },
+    web: createWebRequestAdapter(config, transport, assistant),
     services: {
       ...grantServices,
       startOrganizationInvitation: background.startOrganizationInvitation,

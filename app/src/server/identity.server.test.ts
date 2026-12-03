@@ -7,7 +7,7 @@ import type { Database } from "@merit/db";
 import * as telemetry from "@merit/telemetry";
 
 import { createLocalWebIdentity } from "../development/local-workspace.server";
-import { createClerkIdentitySupport, createClerkWebIdentity } from "./identity.server";
+import { createClerkWebIdentity } from "./identity.server";
 
 vi.mock("@merit/auth/server", () => ({
   resolveAccountUser: vi.fn(),
@@ -19,11 +19,10 @@ vi.mock("@merit/auth/clerk-users", () => ({ createClerkProfileReader: vi.fn() })
 const database = async <T>(operation: (db: Database) => Promise<T>) => operation({} as Database);
 
 const options = {
-  database,
   clerk: { secretKey: "secret", publishableKey: "key", browserPublishableKey: "key" },
   operatorUserIds: " other, account-a ",
-  guestToken: "guest-token",
 };
+const request = { database, guestToken: "guest-token" };
 const actor = { userId: "user-a" };
 
 const localRequest = (person: string) =>
@@ -46,7 +45,9 @@ beforeEach(() => {
 afterEach(() => vi.resetAllMocks());
 
 it("resolves lazily once per request and binds profile and operator access to that actor", async () => {
-  const session = createClerkWebIdentity(options);
+  const forRequest = createClerkWebIdentity(options);
+  const session = forRequest(request);
+  expect(createClerkProfileReader).not.toHaveBeenCalled();
   expect(currentAccount).not.toHaveBeenCalled();
 
   const [identity, emails, name] = await Promise.all([
@@ -70,20 +71,22 @@ it("resolves lazily once per request and binds profile and operator access to th
     clerkUserId: "account-b",
   });
   vi.mocked(resolveAccountUser).mockResolvedValue({ status: "active", userId: "user-b" });
-  const next = createClerkWebIdentity(options);
+  const next = forRequest(request);
   expect(await next.currentIdentity()).toEqual({
     status: "authenticated",
     actor: { userId: "user-b" },
   });
   expect(await session.currentIdentity()).toEqual(identity);
   expect(await next.organizationIdentity.isOperator({ userId: "user-b" })).toBe(false);
+  expect(await next.organizationIdentity.displayName({ userId: "user-b" })).toBe("account-b");
+  expect(createClerkProfileReader).toHaveBeenCalledTimes(2);
 });
 
 it.each([
   { secretKey: "", publishableKey: "key", browserPublishableKey: "key" },
   { secretKey: "secret", publishableKey: "", browserPublishableKey: "" },
 ])("does not fall back to a guest for incomplete Clerk configuration: %j", async (clerk) => {
-  const session = createClerkWebIdentity({ ...options, clerk });
+  const session = createClerkWebIdentity({ ...options, clerk })(request);
   expect(await session.currentIdentity()).toEqual({ status: "unavailable" });
   expect(await session.isGuest()).toBe(false);
   expect(currentAccount).not.toHaveBeenCalled();
@@ -92,12 +95,12 @@ it.each([
 
 it("keeps provider failures and disabled accounts unavailable even with a valid guest cookie", async () => {
   vi.mocked(currentAccount).mockRejectedValueOnce(new Error("provider failed"));
-  expect(await createClerkWebIdentity(options).currentIdentity()).toEqual({
+  expect(await createClerkWebIdentity(options)(request).currentIdentity()).toEqual({
     status: "unavailable",
   });
 
   vi.mocked(resolveAccountUser).mockResolvedValueOnce({ status: "disabled" });
-  const disabled = createClerkWebIdentity(options);
+  const disabled = createClerkWebIdentity(options)(request);
   expect(await disabled.currentIdentity()).toEqual({ status: "unavailable" });
   expect(await disabled.organizationIdentity.isOperator(actor)).toBe(false);
   expect(await disabled.organizationIdentity.verifiedEmails(actor)).toEqual([]);
@@ -106,7 +109,7 @@ it("keeps provider failures and disabled accounts unavailable even with a valid 
 
 it("reports identity unavailable without a guest fallback when the account lookup fails", async () => {
   vi.mocked(resolveAccountUser).mockRejectedValueOnce(new Error("database unavailable"));
-  const session = createClerkWebIdentity(options);
+  const session = createClerkWebIdentity(options)(request);
 
   expect(await session.currentIdentity()).toEqual({ status: "unavailable" });
   expect(await session.isGuest()).toBe(false);
@@ -116,7 +119,7 @@ it("reports identity unavailable without a guest fallback when the account looku
 
 it("resolves guest sessions when signed out, including when Clerk is unconfigured", async () => {
   vi.mocked(currentAccount).mockResolvedValue({ status: "signed_out" });
-  const session = createClerkWebIdentity(options);
+  const session = createClerkWebIdentity(options)(request);
   expect(await session.currentIdentity()).toEqual({
     status: "authenticated",
     actor: { userId: "guest" },
@@ -129,12 +132,14 @@ it("resolves guest sessions when signed out, including when Clerk is unconfigure
   const anonymous = createClerkWebIdentity({
     ...options,
     clerk: { secretKey: "", publishableKey: "" },
-  });
+  })(request);
   expect(await anonymous.isGuest()).toBe(true);
   expect(currentAccount).toHaveBeenCalledOnce();
 
   vi.mocked(resolveGuestSession).mockResolvedValue(null);
-  expect(await createClerkWebIdentity(options).currentIdentity()).toEqual({ status: "signed_out" });
+  expect(await createClerkWebIdentity(options)(request).currentIdentity()).toEqual({
+    status: "signed_out",
+  });
 });
 
 it("reports both local identity modes without consulting Clerk", async () => {
@@ -190,8 +195,9 @@ it("keeps a disabled local provisioning account unavailable", async () => {
   expect(await session.organizationIdentity.isOperator(actor)).toBe(false);
 });
 
-it("ignores blank operator entries so an empty account id never gains operator authority", () => {
-  const { isOperatorAccount } = createClerkIdentitySupport("secret", " , ");
+it("ignores blank operator entries so an empty account id never gains operator authority", async () => {
+  vi.mocked(currentAccount).mockResolvedValue({ status: "authenticated", clerkUserId: "" });
+  const session = createClerkWebIdentity({ ...options, operatorUserIds: " , " })(request);
 
-  expect(isOperatorAccount("")).toBe(false);
+  expect(await session.organizationIdentity.isOperator(actor)).toBe(false);
 });
