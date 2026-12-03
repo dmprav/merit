@@ -329,11 +329,15 @@ export const useReviewer = (
     if (alreadySaved(reviewedRevision)) {
       return saved;
     }
+    return sendDraft(draft, saved?.revision ?? 0, reviewedRevision);
+  };
+
+  const sendDraft = async (target: Draft, revision: number, reviewedRevision?: number) => {
     const input = draftSaveCommand(
       pendingSave.current,
       page.assignment.id,
-      draft,
-      saved?.revision ?? 0,
+      target,
+      revision,
       reviewedRevision,
     );
     if (!saveReviewerDraftSchema.safeParse(input).success) {
@@ -381,7 +385,13 @@ export const useReviewer = (
   };
 
   const saveCurrentDraft = async () => {
-    const snapshot = await persist();
+    const replaying = pendingSave.current !== null;
+    let snapshot = await persist();
+    const latest = latestDraft.current;
+    if (replaying && snapshot && latest && !sameDraftValue(snapshot.content, latest)) {
+      // A replayed unconfirmed save carries older writing; save the editor's current writing on top of it.
+      snapshot = await sendDraft(latest, snapshot.revision);
+    }
     return snapshot && sameDraftValue(snapshot.content, latestDraft.current) ? snapshot : null;
   };
 
