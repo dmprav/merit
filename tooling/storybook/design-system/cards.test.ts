@@ -282,6 +282,65 @@ test("follows Pick, Omit, interfaces and imported types, and leaves out what nod
   expect(readme).not.toContain("isDisabled");
 });
 
+test("makes a prop optional when only some union branches declare it", () => {
+  const readme =
+    build(
+      { Alert: ["Alert"] },
+      {
+        "index.tsx": `
+          type AlertProps =
+            | { kind: "link"; href: string; label: string }
+            | { kind: "button"; label: string; onPress: () => void };
+
+          /** An alert. */
+          export const Alert = (props: AlertProps) => props.label;
+        `,
+      },
+    ).get("Alert") ?? "";
+
+  expect(readme).toContain("- `href?: string`");
+  expect(readme).toContain("- `onPress?: () => void`");
+  expect(readme).toContain("- `label: string`");
+});
+
+test("follows Partial, Required and Readonly to the props they wrap", () => {
+  const readme =
+    build(
+      { Form: ["Form"] },
+      {
+        "index.tsx": `
+          type Base = { a: string; b?: number };
+
+          /** A form. */
+          export const Form = (
+            props: Partial<Pick<Base, "a">> & Required<Pick<Base, "b">> & Readonly<{ c: boolean }>,
+          ) => props.a;
+        `,
+      },
+    ).get("Form") ?? "";
+
+  expect(readme).toContain("- `a?: string`");
+  expect(readme).toContain("- `b: number`");
+  expect(readme).toContain("- `c: boolean`");
+});
+
+test("takes defaults from the spread target when the wrapper sets attributes around the spread", () => {
+  const readme =
+    build(
+      { Wrapper: ["Wrapper"] },
+      {
+        "index.tsx": `
+          const Base = ({ tone = "calm" }: { tone?: string }) => tone;
+
+          /** A wrapper. */
+          export const Wrapper = (props: { tone?: string }) => <Base id="before" {...props} data-after="x" />;
+        `,
+      },
+    ).get("Wrapper") ?? "";
+
+  expect(readme).toContain('- `tone?: string` (default `"calm"`)');
+});
+
 test("follows ComponentProps to the component it names and keeps its defaults", () => {
   const readme =
     build(
