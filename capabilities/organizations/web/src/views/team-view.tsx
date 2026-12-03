@@ -191,7 +191,13 @@ const TeamDialogs = ({
               {t("refreshFailedWhileStale")}
             </Notice>
           ) : (
-            <p>{t("actionUnavailable")}</p>
+            <p>
+              {t(
+                workflow.error === "already_joined" || workflow.error === "revoked"
+                  ? `errors.${workflow.error}`
+                  : "actionUnavailable",
+              )}
+            </p>
           )}
         </DialogContent>
       </FormDialog>
