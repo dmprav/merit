@@ -1,8 +1,7 @@
 import { useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 
 import type { RoundClosureSummary } from "@merit/grantmaking/api";
-import { showToast } from "@merit/ui/toast";
+import { useWorkflowRefresh } from "@merit/query/refresh";
 
 import type { RoundClosureData } from "../../contracts/pages";
 
@@ -10,22 +9,16 @@ type Unresolved = RoundClosureSummary["unresolved"][number];
 
 /** Always confirm against the preview the manager saw. A stale read cannot replace a reopened dialog. */
 export const useRoundClosure = (data: RoundClosureData) => {
-  const { t } = useTranslation("fundingRounds");
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState<RoundClosureSummary>();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const pending = loading || saving;
   const [error, setError] = useState<"loadFailed" | "saveFailed" | "changed">();
+  const [endedCount, setEndedCount] = useState(0);
   const request = useRef(0);
 
-  const refresh = async () => {
-    try {
-      await data.refresh();
-    } catch {
-      showToast({ tone: "warning", message: t("closure.refreshFailed") });
-    }
-  };
+  const { refresh, refreshError } = useWorkflowRefresh(() => data.refresh());
 
   const load = async (message?: "saveFailed" | "changed") => {
     const id = ++request.current;
@@ -39,7 +32,7 @@ export const useRoundClosure = (data: RoundClosureData) => {
     if (result.status === "ok") {
       setSummary(result.summary);
       if (result.summary.endedAt) {
-        await refresh();
+        await refresh("saved");
       }
     } else {
       setError("loadFailed");
@@ -71,9 +64,9 @@ export const useRoundClosure = (data: RoundClosureData) => {
     } else {
       setSummary(undefined);
       setOpen(false);
-      showToast({ tone: "success", message: t("closure.ended") });
+      setEndedCount((count) => count + 1);
     }
-    await refresh();
+    await refresh("saved");
     setSaving(false);
   };
 
@@ -86,5 +79,17 @@ export const useRoundClosure = (data: RoundClosureData) => {
     }
   };
 
-  return { open, changeOpen, summary, pending, saving, error, load, save };
+  return {
+    open,
+    changeOpen,
+    summary,
+    pending,
+    saving,
+    error,
+    refreshError,
+    endedCount,
+    load,
+    save,
+    retryRefresh: () => refresh(refreshError ?? "saved"),
+  };
 };
