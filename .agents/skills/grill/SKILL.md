@@ -27,8 +27,13 @@ can correct, not as a question.
   decisions that depend on it.
 - Ask **one question at a time**, with your recommended answer and its reason, so
   the requester can reply with a word.
-- Ask about behavior and product meaning. Leave implementation choices that the
-  guides and precedents decide to those sources.
+- Ask about behavior and product meaning first. Leave routine implementation
+  choices that the guides and precedents already decide to those sources.
+- When the calling skill flags weak or no precedent (for example, a new
+  capability, ownership move, persistence/locking model, or external trust
+  boundary), also run a concise **Architecture & Interface** round to settle
+  consequential trade-offs in ownership, contracts, access paths, and test seams
+  before writing code.
 - Use the terms in [domain concepts](../../../docs/domain/concepts.md). When the
   requester's term differs, ask which one is meant rather than adopting both.
 - Stop when no open question would change the result.

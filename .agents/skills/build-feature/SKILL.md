@@ -1,6 +1,6 @@
 ---
 name: build-feature
-description: Plan, build, and review a Merit product feature end to end. Grills the requester about behavior until a self-contained feature brief is approved, anchors the work to the best existing screen, controller, and tests, delegates implementation to a builder subagent, then has an independent reviewer subagent check UI, reuse, architecture, code, and tests before opening a pull request. Use when asked to implement a user story, product feature, or new screen or workflow in Merit.
+description: Plan, build, and review a Merit product feature end to end. Grills the requester on behavior (and runs Design-It-Twice plus a pre-code architecture review when no strong precedent fits), slices large features when needed, delegates to a tiered builder subagent, and runs parallel independent architecture and feature reviewers before opening a pull request. Use when asked to implement a user story, product feature, or new screen or workflow in Merit.
 ---
 
 # Build a feature
@@ -18,23 +18,29 @@ Read [AGENTS.md](../../../AGENTS.md) first. Its guidance applies throughout.
 
 ## Roles
 
-**Three agents share the work so that judgment stays with the session that talked
+**Separate agents share the work so judgment stays with the session that talked
 to the requester, and each check starts without the context that would bias it.**
 
-| Role         | Owns                                                             | Instructions           |
-| ------------ | ---------------------------------------------------------------- | ---------------------- |
-| This session | Grounding, grilling, the brief, decisions, triage, the PR        | This file              |
-| Builder      | Implementing the approved brief, its tests, checks, screenshots  | [build.md](build.md)   |
-| Reviewer     | Independently checking the change against the brief and the code | [review.md](review.md) |
+| Role                  | Owns                                                                           | Instructions                                     |
+| --------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------ |
+| This session          | Grounding, design gate, grilling, brief, slicing, triage, the PR               | This file & [design.md](design.md)               |
+| Builder               | Implementing the approved brief, its tests, checks, screenshots                | [build.md](build.md)                             |
+| Architecture reviewer | Pre-code brief review and post-code ownership, depth, types, locks, and smells | [architecture-review.md](architecture-review.md) |
+| Feature reviewer      | Independently checking behavior, scope, reuse, mechanisms, tests, and UI       | [review.md](review.md)                           |
 
-Delegate the Builder and Reviewer to separate subagents told to follow the
-instructions file and given only the inputs for that role. Keep the Reviewer
-read-only where your harness supports tool restrictions, and use a faster or
-lower-cost model tier for the Builder if desired. Harnesses that read
-preconfigured agent definitions (such as `feature-builder` and
-`feature-reviewer` in `.claude/agents/`) can start those directly. Without
-subagents, do both yourself, rereading files from disk for review, and say in
-the PR that the review was not independent.
+Delegate the Builder and both Reviewers to separate subagents told to follow
+their instructions file and given only the inputs for that role. Keep both
+Reviewers read-only where your harness supports tool restrictions. Harnesses that
+read preconfigured agent definitions in `.claude/agents/` can start:
+
+- `foundation-builder` (Opus) for novel-architecture or foundation slices (weak/no
+  precedent, new capability, schema/lock model, or shared contract);
+- `feature-builder` (Sonnet) for precedent-backed features and follow-on slices;
+- `architecture-reviewer` (Opus) and `feature-reviewer` (Opus) in parallel for
+  post-code review, and `architecture-reviewer` alone for pre-code brief review.
+
+Without subagents, do these yourself, rereading files from disk for review, and
+say in the PR that the review was not independent.
 
 ## 1. Ground the request
 
@@ -58,6 +64,8 @@ Before asking anything, learn what the codebase already answers.
 5. Run `vpx tooling/verification/architecture/mechanisms.ts --paths <candidate paths>`
    for the packages you expect to touch so relevant guides and active decision
    records inform the brief.
+6. **Assess precedent fit** as **Strong** or **Weak / None** using the triggers in
+   [design.md](design.md#1-assess-precedent-fit).
 
 ## 2. Grill until the brief is approved
 
@@ -73,6 +81,28 @@ approve the brief. For a feature, the interview also covers:
 - Show the chosen UI precedent and the runner-up, and ask which the new screen
   should match. This question prevents most UI that looks worse than its neighbors.
 
+### 2b. Architecture gate (when precedent fit is weak or none)
+
+Whenever Step 1.6 classified precedent fit as **Weak / None**, follow
+[design.md](design.md) before writing code:
+
+1. Run **Design it twice** (2–3 parallel fresh subagents with competing design
+   constraints) and present a concise comparison with one opinionated
+   recommendation.
+2. Run a short **Architecture & Interface** grill to settle ownership,
+   type-preserving contracts, access paths/locks, and test seams.
+3. After the requester approves the brief, run a **Pre-code architect review**
+   with a fresh read-only `architecture-reviewer` subagent and triage findings
+   before delegating the build.
+
+### 2c. Slice large features
+
+If the approved brief spans multiple new layers or concerns (for example, new
+persistence + worker runtime + tool catalog + UI) and would strain one builder
+context, run [slice-feature](../slice-feature/SKILL.md) to split it into vertical
+tracer-bullet slices (defaulting to sequential PRs to `main`, with an
+integration-branch option when slices cannot land independently) before building.
+
 The builder is the brief's reader. Write it in this shape:
 
 ```markdown
@@ -83,6 +113,10 @@ The builder is the brief's reader. Write it in this shape:
 **Evidence:** <what product decision could change after release, which existing
 metric, new signal, or observation would inform it, and who will revisit it
 when>
+
+**Precedent fit:** <Strong | Weak / None — and why>
+
+**Builder:** <feature-builder (Sonnet) | foundation-builder (Opus)>
 
 **Behavior:** <agreed rules, states, edge cases, and interface effects, as
 checkable bullets>
@@ -95,9 +129,20 @@ checkable bullets>
 - Behavior: <controller, data adapter, business operation>
 - Tests: <test files, fixtures, and helpers to mirror>
 
+**Ownership & contracts:** <owning capability/layer, public interfaces, and
+concrete TypeScript type/registry sketches for new seams; "Precedent-defined" when
+precedent fit is Strong>
+
 **Data model:** <tables/columns added or altered, PK/FK strategy, SQL `CHECK`
 invariants, covering FK/query indexes, and cascade/retention behavior; "None" when
 persistence is unchanged>
+
+**Access paths & concurrency:** <bounded/indexed read and recovery queries, lock
+scope, external I/O boundaries, and retry/failure convergence; "Precedent-defined"
+or "None" when unchanged>
+
+**Test seams:** <fewest, highest seams at which each invariant is verified;
+"Precedent-defined" when precedent fit is Strong>
 
 **Plan:** <owning capability and layer for each change, from the web features
 guide; the business operation; shared components to use or extend>
@@ -109,17 +154,18 @@ requirement that justifies it; "None" is a good answer>
 suites to CI; UI states and widths to screenshot beside the precedent>
 ```
 
-The approved brief is the contract for the builder, the reviewer, and the PR.
+The approved brief is the contract for the builder, the reviewers, and the PR.
 
 ## 3. Delegate the build
 
-Start the builder with the approved brief, the base branch, and a screenshot
-directory outside the repository. Send nothing else: no conversation summary or
-extra advice. Anything the builder needs belongs in the brief. When running
-parallel workers or isolating a mutating worker from the primary checkout, create
-a dedicated worktree with `vp run worktree:create <slug>` (which allocates
-collision-free ports and a dedicated Postgres database), inspect active worktrees
-with `vp run worktree:list`, and remove it afterward with
+Start the chosen builder (`foundation-builder` when **Builder** is Opus / novel
+foundation, `feature-builder` otherwise) with the approved brief, the base branch,
+and a screenshot directory outside the repository. Send nothing else: no
+conversation summary or extra advice. Anything the builder needs belongs in the
+brief. When running parallel workers or isolating a mutating worker from the
+primary checkout, create a dedicated worktree with `vp run worktree:create <slug>`
+(which allocates collision-free ports and a dedicated Postgres database), inspect
+active worktrees with `vp run worktree:list`, and remove it afterward with
 `vp run worktree:clean <slug>`.
 
 The builder stops and returns a question instead of guessing when it meets a
@@ -142,10 +188,18 @@ When the builder reports completion, check its work before review:
 
 ## 4. Review independently
 
-Start a fresh reviewer with the brief, the base branch, and its own screenshot
-directory. Do not pass the builder's report, reasoning, or screenshots, or your
-view of the change. The reviewer's value is reading what the code does rather than
-what its author meant.
+Start **two fresh read-only reviewers in parallel** so structural critique and
+behavior/test/UI verification do not crowd each other out:
+
+1. **`architecture-reviewer`** following
+   [architecture-review.md](architecture-review.md#post-code-architecture-review),
+   given only the brief and the base branch.
+2. **`feature-reviewer`** following [review.md](review.md), given only the brief,
+   the base branch, and its own screenshot directory (when UI changed).
+
+Do not pass the builder's report, reasoning, or screenshots, or your view of the
+change, to either reviewer. Keep their findings separate under **Architecture**
+and **Behavior, Tests & UI** rather than merging or reranking across axes.
 
 Triage each finding:
 
@@ -155,12 +209,14 @@ Triage each finding:
   architecture, code, or tests.
 - **Ask the requester** when a finding questions agreed behavior.
 
-A review with no findings counts only if it shows what it checked: the precedents
-it read, the `mechanisms.ts` output, the screenshots it compared, and each
-rubric section. Confirm `git status --porcelain` is unchanged after review.
-Otherwise run it again. After fixes beyond a few lines, start another fresh
-reviewer. Stop after two rounds and carry what remains to **Follow-ups**. For
-multi-round reviews, log triage rulings (`fix`, `reject`, or `ask`) with
+A review with no findings counts only if it shows what it checked: the files and
+precedents it read, the `mechanisms.ts` output, the screenshots it compared (for
+`feature-reviewer`), and each rubric section. Confirm `git status --porcelain` is
+unchanged after both reviews. Otherwise run the incomplete review again. After
+fixes beyond a few lines, rerun fresh reviewer(s) for the affected axis (both axes
+when fixes touch boundaries or interfaces). Stop after two rounds and carry what
+remains to **Follow-ups**. For multi-round reviews, log triage rulings (`fix`,
+`reject`, or `ask`) with
 `vp run agent:ledger -- log --slug <slug> --run-id <run-id> --phase review ...`
 so `summary` feeds `verifications/<pr>.md` and any later handoff cleanly.
 
@@ -202,8 +258,9 @@ in the same pull request:
 - When no automated check can decide it, tighten the owning guide and, for a
   cross-cutting mechanism, add a single-line invariant in
   [mechanisms.config.ts](../../../tooling/verification/architecture/mechanisms.config.ts)
-  (capped at 3 per mechanism). Keep [review.md](review.md) universal rather than
+  (capped at 3 per mechanism). Keep [review.md](review.md) and
+  [architecture-review.md](architecture-review.md) universal rather than
   accumulating domain-specific escape lists.
-- When the cause was a weak brief or precedent choice, tighten
-  [grounding](#1-ground-the-request) or the
+- When the cause was a weak brief, architecture gate, or precedent choice, tighten
+  [grounding](#1-ground-the-request), [design.md](design.md), or the
   [brief](#2-grill-until-the-brief-is-approved) here instead.
