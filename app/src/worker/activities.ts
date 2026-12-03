@@ -18,6 +18,7 @@ import {
 import type { AiReviewRunInput, ReviewRunActivities } from "@merit/reviews/workflow/ai-review";
 import { withHeartbeat, type StartOutcome } from "@merit/workflows";
 
+import { emailDeliveryActivity } from "./delivery";
 import { reported } from "./reported";
 
 /** Activities run in the worker process with full Node.js access, outside the workflow sandbox. */
@@ -125,14 +126,21 @@ export const createActivities = (dependencies: WorkerActivityDependencies) => {
   const activities = {
     confirmWorkerHealth,
     ...reviewRunMaintenance,
-    // A send failure is reported by the email sender and retried; recording an outcome is not.
     ...reviewerMessages,
+    sendReviewerMessage: emailDeliveryActivity(
+      "reviewerMessage.send",
+      reviewerMessages.sendReviewerMessage,
+    ),
     failReviewerMessage: reported("reviewerMessage.fail", reviewerMessages.failReviewerMessage),
     reviewerMessageRetried: reported(
       "reviewerMessage.retried",
       reviewerMessages.reviewerMessageRetried,
     ),
     ...invitations,
+    sendOrganizationInvitation: emailDeliveryActivity(
+      "organizationInvitation.send",
+      invitations.sendOrganizationInvitation,
+    ),
     failOrganizationInvitation: reported(
       "organizationInvitation.fail",
       invitations.failOrganizationInvitation,
