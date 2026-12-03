@@ -294,7 +294,7 @@ const serverImports: DependenciesPolicy[] = [
         path: [
           "app/src/server/demo.server.ts",
           "app/src/server/demo-workspace.server.ts",
-          "app/scripts/clean-demos.ts",
+          "app/src/server/demo-cleanup.server.ts",
         ],
       },
     },

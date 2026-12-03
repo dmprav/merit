@@ -1313,7 +1313,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   test("audit cleanup is available to the operator", async () => {
     await check({
       ...auditFiles,
-      "app/scripts/clean-demos.ts": 'export { value } from "@merit/audit/server/demo";',
+      "app/src/server/demo-cleanup.server.ts": 'export { value } from "@merit/audit/server/demo";',
     });
   });
 
@@ -1453,7 +1453,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
         'export { value as contacts } from "@merit/contacts/server"; export { value as grants } from "@merit/grantmaking/server"; export { value as organizations } from "@merit/organizations/server"; export { value as applicationContacts } from "@merit/applications/server/integrations"; export { value as reviewContacts } from "@merit/reviews/server/integrations";',
       "app/src/server/demo.server.ts":
         'export { value as service } from "@merit/grantmaking/server"; export { value as seed } from "@merit/grantmaking/server/demo"; export { value as lifecycle } from "@merit/organizations/server/demo";',
-      "app/scripts/clean-demos.ts":
+      "app/src/server/demo-cleanup.server.ts":
         'export { value as contacts } from "@merit/contacts/server/demo"; export { value as grants } from "@merit/grantmaking/server/demo"; export { value as workspaces } from "@merit/organizations/server/demo";',
       [`${grantmakingRoot}/tests/scenario.integration.ts`]:
         'export { value } from "@merit/organizations/server";',
@@ -1521,7 +1521,8 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
         'export { value as org } from "@merit/organizations/schema"; export { value as policy } from "@merit/access/scope";',
       "app/src/server/services.server.ts":
         'export { value as service } from "@merit/new-capability/server"; export { value as integrations } from "@merit/new-capability/server/integrations";',
-      "app/scripts/clean-demos.ts": 'export { value } from "@merit/new-capability/server/demo";',
+      "app/src/server/demo-cleanup.server.ts":
+        'export { value } from "@merit/new-capability/server/demo";',
     });
   });
 
