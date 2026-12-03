@@ -128,7 +128,7 @@ overrides:
   vite@*: "catalog:"
   # Patch tooling dependencies until their parents adopt fixed versions.
   # https://github.com/advisories/GHSA-3g3m-2fjr-6pw4
-  "glob@>=9.0.0 <=14.0.1": 14.0.6
+  "glob@>=9.0.0 <=14.0.1": 14.0.7
   # https://github.com/advisories/GHSA-g3hv-75wg-m249
   # https://github.com/advisories/GHSA-cf2h-pxjq-68xw
   "minimatch@>=7.0.0 <11.0.7": 11.0.9
