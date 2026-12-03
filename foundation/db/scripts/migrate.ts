@@ -5,6 +5,7 @@ import { Client } from "pg";
 
 import { migrate } from "../database/migrate";
 import { grantRuntimePrivileges, grantWorkerPrivileges } from "../database/runtime-grants";
+import { isLocalComposeOwner } from "./local-compose-owner";
 
 const rootEnvFile = resolve(import.meta.dirname, "../../..", ".env.local");
 if (existsSync(rootEnvFile)) {
@@ -13,25 +14,6 @@ if (existsSync(rootEnvFile)) {
 
 const composeDatabase = "postgres://merit:merit@127.0.0.1:55432/merit";
 const connectionString = process.env.DATABASE_URL ?? composeDatabase;
-
-const forbiddenConnectionParams = new Set(["host", "hostaddr", "port", "user"]);
-
-const hasForbiddenConnectionParam = (url: URL) =>
-  Array.from(url.searchParams.keys()).some((key) =>
-    forbiddenConnectionParams.has(key.toLowerCase()),
-  );
-
-const isLocalComposeOwner = (value: string) => {
-  const url = URL.parse(value);
-  return Boolean(
-    url &&
-    (url.protocol === "postgres:" || url.protocol === "postgresql:") &&
-    !hasForbiddenConnectionParam(url) &&
-    (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
-    url.port === "55432" &&
-    url.username === "merit",
-  );
-};
 
 const client = new Client({ connectionString, connectionTimeoutMillis: 5000 });
 try {
