@@ -470,4 +470,10 @@ test("browser jobs scope PR runs to Chromium projects and dynamic shards while p
   expect(demoJob).toContain("if: startsWith(matrix.shard, '1/')");
   expect(demoJob).toContain("if: always() && startsWith(matrix.shard, '1/')");
   expect(demoJob).not.toContain("matrix.shard == '3/3'");
+
+  const workspaceJob = jobBlock(workflow, "browser-workspace");
+  expect(workspaceJob).toContain(
+    "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
+  );
+  expect(workspaceJob).not.toContain("ghcr.io");
 });

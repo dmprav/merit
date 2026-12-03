@@ -675,23 +675,14 @@ jobs:
         with:
           download-build: "true"
 
-      - name: Start Compose services (PostgreSQL, Mailpit, storage, Temporal)
-        run: docker compose up -d --wait
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Build the workspace browser image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: "false"
-        with:
-          context: tooling/verification/workspace-browser
-          load: true
-          tags: merit-workspace-browser
-          cache-from: type=gha,scope=merit-workspace-browser
-          # Only one shard needs to export the shared cache.
-          cache-to: ${{ startsWith(matrix.shard, '1/') && 'type=gha,scope=merit-workspace-browser,mode=min,ignore-error=true,timeout=30s' || '' }}
+      - name: Start Compose services and build the workspace browser image
+        run: |
+          docker compose up -d --wait &
+          services_pid=$!
+          image_status=0
+          docker build -t merit-workspace-browser tooling/verification/workspace-browser || image_status=$?
+          wait "$services_pid"
+          exit "$image_status"
 
       - name: Run persisted workspace browser tests in the pinned Playwright image
         env:

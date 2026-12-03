@@ -187,9 +187,8 @@ its build artifact. Jobs that download the artifact reuse that run’s result.
 Jobs that start independently, including Review Packet, check the lockfile online.
 
 Workspace shards use the [PDF-enabled Playwright image recipe](../../tooling/verification/workspace-browser/Dockerfile).
-BuildKit imports matching layers from the GitHub Actions cache. The first shard
-exports the cache for later runs, and a fresh runner builds the checked-out
-recipe on a cache miss.
+Each runner builds the checked-out recipe from the pinned Playwright base while
+its Compose services start.
 
 On every pull request, the `changes` preflight job
 ([`verification-record.ts`](../../tooling/verification/verification-record.ts)) checks
