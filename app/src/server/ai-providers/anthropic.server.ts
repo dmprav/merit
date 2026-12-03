@@ -7,6 +7,7 @@ import {
   type AssistantDecision,
   type AssistantModel,
 } from "@merit/assistant/model";
+import { providerModelFamily } from "@merit/organizations/domain/provider-attempt";
 import type { AiReviewer } from "@merit/reviews/domain";
 
 import { anthropicHistory } from "../assistant/context.server";
@@ -108,7 +109,7 @@ export const createAnthropicProvider = (config: AiProviderConfig) => {
     readMetadata,
   });
   // Merit reconstructs tool history from durable receipts and cannot replay signed thinking blocks.
-  const disableThinking = config.model === "claude-haiku-5-5";
+  const disableThinking = providerModelFamily(config.model) === "claude-haiku-5-5";
 
   const assistant: AssistantModel = async (
     messages,

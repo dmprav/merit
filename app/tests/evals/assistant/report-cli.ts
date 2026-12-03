@@ -27,6 +27,31 @@ const print = (label: string, report: AssistantReport, markdown: boolean) => {
   );
 };
 
+const diagnosticText = (value: string, markdown: boolean) => {
+  const text = JSON.stringify(value).slice(1, -1);
+  return markdown ? text.replace(/[\\`*_[\]<>]/g, "\\$&") : text;
+};
+
+const printAttempts = (
+  attempts: AssistantReport["results"][number]["attempts"],
+  markdown: boolean,
+) => {
+  for (const [index, attempt] of attempts.entries()) {
+    const { outcome, elapsedMs, httpStatus, inputTokens, outputTokens, returnedModel } = attempt;
+    const details = [
+      outcome ?? "unsettled",
+      elapsedMs === null ? null : `${elapsedMs} ms`,
+      httpStatus === null ? null : `HTTP ${httpStatus}`,
+      inputTokens === null ? null : `${inputTokens} input tokens`,
+      outputTokens === null ? null : `${outputTokens} output tokens`,
+      returnedModel === null ? null : diagnosticText(returnedModel, markdown),
+    ];
+    console.log(
+      `  - Attempt ${index + 1} · ${details.filter((detail) => detail !== null).join(" · ")}`,
+    );
+  }
+};
+
 const printCases = (selected: string[], runs: NamedRun[], markdown: boolean) => {
   for (const id of selected) {
     console.log(`\n${markdown ? "### " : ""}${id}\n`);
@@ -42,6 +67,13 @@ const printCases = (selected: string[], runs: NamedRun[], markdown: boolean) => 
       for (const { name, passed } of result.checks) {
         console.log(`  - ${passed ? "Pass" : "Fail"} · ${name}`);
       }
+      if (result.error) {
+        console.log(`  - Error · ${diagnosticText(result.error, markdown)}`);
+      }
+      if (result.grade !== "passed" && result.answer) {
+        console.log(`  - Answer · ${diagnosticText(result.answer, markdown)}`);
+      }
+      printAttempts(result.attempts, markdown);
     }
   }
   console.log();
