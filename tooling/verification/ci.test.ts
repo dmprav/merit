@@ -39,28 +39,30 @@ test("ready:tests caps package concurrency cleanly", async () => {
   });
 });
 
+test("main protection requires verification and agent policy from GitHub Actions", async () => {
+  const ruleset = JSON.parse(await readFile(`${REPO_ROOT}/.github/rulesets/main.json`, "utf8")) as {
+    rules: Array<{
+      type: string;
+      parameters?: { required_status_checks?: Array<{ context: string; integration_id: number }> };
+    }>;
+  };
+
+  const requiredChecks = ruleset.rules
+    .filter((rule) => rule.type === "required_status_checks")
+    .flatMap((rule) => rule.parameters?.required_status_checks ?? []);
+
+  expect(requiredChecks).toContainEqual({ context: "verify", integration_id: 15368 });
+  expect(requiredChecks).toContainEqual({ context: "agent-policy", integration_id: 15368 });
+});
+
 test("CI verify workflow covers every ready stage and sharded browser suite", async () => {
   const tasks = await loadTasks();
   const ready = tasks.ready;
   assert(ready && typeof ready === "object" && !Array.isArray(ready) && ready.dependsOn);
   const workflow = await readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
-  const ruleset = JSON.parse(await readFile(`${REPO_ROOT}/.github/rulesets/main.json`, "utf8")) as {
-    rules: Array<{
-      type: string;
-      parameters?: { required_status_checks?: Array<{ context: string }> };
-    }>;
-  };
 
   expect(workflow).not.toContain("ready:ci");
   expect(workflow).not.toContain("MERIT_BROWSER_RETRIES");
-
-  // Required check context from .github/rulesets/main.json must stay the aggregator job.
-  const requiredContexts = ruleset.rules
-    .filter((rule) => rule.type === "required_status_checks")
-    .flatMap(
-      (rule) => rule.parameters?.required_status_checks?.map((check) => check.context) ?? [],
-    );
-  expect(requiredContexts).toContain("verify");
 
   // Every stage listed in `ready.dependsOn` must map explicitly to verify.yml jobs.
   const stages = ready.dependsOn.filter((stage): stage is string => typeof stage === "string");
@@ -414,14 +416,11 @@ test("pull request checks start only once the verification record passes", async
 
   const preflight = jobBlock(workflow, "changes");
   const steps = preflight.split("      - name: ");
-  const policy = steps.findIndex((step) => step.startsWith("Check autonomous agent policy"));
   const record = steps.findIndex((step) => step.startsWith("Check verification record"));
   const classify = steps.findIndex((step) => step.startsWith("Classify changes"));
 
-  expect(policy).toBeGreaterThan(0);
-  expect(record).toBeGreaterThan(policy);
+  expect(record).toBeGreaterThan(0);
   expect(classify).toBeGreaterThan(record);
-  expect(steps[policy]).toContain("if: github.event_name == 'pull_request'");
   expect(steps[record]).toContain("if: github.event_name == 'pull_request'");
   expect(steps[classify]).not.toContain("if:");
 
@@ -467,6 +466,7 @@ test("a review label change reruns only the agent policy, loaded from the base r
     "on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited, labeled, unlabeled]\n\n",
   );
   expect(verify).not.toMatch(/\b(?:un)?labeled\b/);
+  expect(verify).not.toContain("tooling/verification/agent-policy.ts");
 
   // Only the agent-policy job, with read-only access under an empty top-level grant.
   expect(lines.filter((line) => line.startsWith("permissions:"))).toEqual(["permissions: {}"]);
@@ -481,20 +481,14 @@ test("a review label change reruns only the agent policy, loaded from the base r
   ]);
   expect(workflow).toContain("persist-credentials: false");
 
-  // The same policy step as verify.yml's preflight, which loads it from the base.
-  // Only verify.yml also runs on pushes, so only it guards the step by event.
-  const step = (text: string) => {
-    const start = text.indexOf("      - name: Check autonomous agent policy\n");
-    expect(start).toBeGreaterThan(-1);
-    const end = text.indexOf("\n\n", start);
-    const body = end === -1 ? text.slice(start).trimEnd() : text.slice(start, end);
-    return body.replace("\n        if: github.event_name == 'pull_request'", "");
-  };
-
-  expect(step(workflow)).toBe(step(verify));
-  expect(step(workflow)).toContain(
-    'git show "${PR_BASE_SHA}:tooling/verification/agent-policy.ts" > "$trusted_dir/agent-policy.ts"',
-  );
+  const policy = jobBlock(workflow, "agent-policy");
+  expect(policy).toContain("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}");
+  for (const file of ["agent-policy.ts", "verification-record.ts"]) {
+    expect(policy).toContain(
+      `git show "\${PR_BASE_SHA}:tooling/verification/${file}" > "$trusted_dir/${file}"`,
+    );
+  }
+  expect(policy).toContain('node "$trusted_dir/agent-policy.ts"');
 });
 
 test("browser jobs pass the classified coverage and shards to their runners", async () => {
