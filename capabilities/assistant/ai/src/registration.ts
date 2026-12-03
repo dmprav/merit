@@ -60,7 +60,9 @@ type ActorTool<Name extends WorkspaceToolName> = {
   name: Name;
   description: string;
   inputSchema: z.ZodType<ToolInput<Name>>;
-  executeParsed(input: ToolInput<Name>): Promise<ToolSuccess<Name> | ToolFailure>;
+  executeParsed(
+    input: ToolInput<Name>,
+  ): Promise<(ToolSuccess<Name> & { reviewerDelivery?: DeliveryTicket }) | ToolFailure>;
 };
 
 const providerDefinition = <Name extends WorkspaceToolName>(
@@ -195,7 +197,6 @@ export const register = <Name extends WorkspaceToolName>(
   const execute = async (
     approved: AssistantPreview,
     propose: AssistantCatalog["preview"],
-    capturedDelivery?: () => DeliveryTicket | undefined,
   ): Promise<AssistantExecution> => {
     if (!policy.preview) {
       return executionReceipt(receipt("invalid_input"));
@@ -225,9 +226,8 @@ export const register = <Name extends WorkspaceToolName>(
     observation.dependencies.push(...current.dependencies);
     if (result.status === "ok") {
       // A replay can report the previous email failure while returning its original message ticket.
-      const ticket = capturedDelivery?.();
-      if (ticket) {
-        return { ...observation, kind: "delivering", delivery: ticket };
+      if (result.reviewerDelivery) {
+        return { ...observation, kind: "delivering", delivery: result.reviewerDelivery };
       }
       if (policy.onSuccess) {
         return policy.onSuccess(resolved.parsed, result, observation, propose);

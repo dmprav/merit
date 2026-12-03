@@ -2,7 +2,7 @@ import type { Database } from "@merit/db";
 import { assignmentScope, readScoped } from "@merit/organizations/transactions";
 import { waitForOutcome, type OutcomeWait } from "@merit/workflows/outcome";
 
-import type { ReviewerMessage } from "../../api/reviewer";
+import type { ReviewerDelivery, ReviewerMessage } from "../../api/reviewer";
 import {
   finishReviewerMessage,
   resetFailedReviewerMessage,
@@ -13,13 +13,6 @@ import {
   readDeliveryRecord,
   reviewerMessageActor,
 } from "../persistence/reviewer-records";
-
-/** The committed message a ticket names; the assistant saves one before it sends. */
-export type ReviewerDelivery = {
-  assignmentId: string;
-  kind: ReviewerMessage["kind"];
-  messageId: string;
-};
 
 /**
  * The committed delivery identifiers and acting member at handoff. Activities resolve the
@@ -73,8 +66,8 @@ export type ReviewerDeliveryDependencies = {
   start: (work: ReviewerMessageWork) => Promise<boolean>;
   /** How long a request waits for the first outcome. Tests inject short durations. */
   wait?: OutcomeWait;
-  /** A caller committing other state with the grant saves this ticket before delivering. */
-  deferDelivery?: (delivery: ReviewerDelivery) => void;
+  /** Return the message to a caller that must checkpoint it before dispatch. */
+  deferDelivery?: boolean;
   /** Reports a failed outcome read after the commit; the request still answers. */
   onOutcomeError?: () => void;
 };
@@ -134,11 +127,10 @@ const deliverable = ({ record, message }: Delivery, kind: ReviewerMessage["kind"
 };
 
 /**
- * Deliver the latest message of a kind after its record committed: start the workflow that
- * sends it, then wait briefly for the first outcome. The result is what the request can say
- * now; `pending` means the workflow is still retrying or Temporal has not yet started it.
+ * Start a committed message's workflow and briefly wait for its first outcome. A caller
+ * controlling the transaction instead gets the message to checkpoint and dispatch after commit.
  */
-export const deliverReviewerMessage = async (
+export const requestReviewerDelivery = async (
   dependencies: ReviewerDeliveryDependencies,
   userId: string,
   id: string,
@@ -150,34 +142,25 @@ export const deliverReviewerMessage = async (
     workspaceSlug?: string;
     submissionCommandId?: string;
   } = {},
-): Promise<"sent" | "failed" | "unavailable" | "pending"> => {
+): Promise<ReviewerDelivery | undefined> => {
   const current = await readDelivery(dependencies.database, userId, id, kind, workspaceSlug);
   const found = deliverable(current, kind);
-  if (!found) {
-    return "unavailable";
+  if (!found || found.message.status === "sent") {
+    return undefined;
   }
   const { message } = found;
-  if (message.status === "sent") {
-    return "sent";
-  }
   if (
     submissionCommandId &&
     (message.id !== submissionCommandId.toLowerCase() || message.status !== "pending")
   ) {
-    return "unavailable";
+    return undefined;
   }
+  const delivery = { assignmentId: id, kind, messageId: message.id };
   if (dependencies.deferDelivery) {
-    dependencies.deferDelivery({ assignmentId: id, kind, messageId: message.id });
-    return "pending";
+    return delivery;
   }
-  const started = await dependencies.start({
-    assignmentId: id,
-    kind,
-    messageId: message.id,
-    userId,
-  });
-  if (!started) {
-    return message.status === "failed" ? "failed" : "pending";
+  if (!(await dependencies.start({ ...delivery, userId }))) {
+    return undefined;
   }
 
   // A failed message is retried in place, so only a send counts as the new outcome.
@@ -185,7 +168,7 @@ export const deliverReviewerMessage = async (
     message.status === "failed" ? status === "sent" : status !== "pending";
 
   // The message is committed and the workflow delivers it: a failing read must not fail the request.
-  const outcome = await waitForOutcome(async () => {
+  await waitForOutcome(async () => {
     const latest = await readDelivery(dependencies.database, userId, id, kind, workspaceSlug);
     if (!deliverable(latest, kind) || latest.message?.id !== message.id) {
       return "unavailable" as const;
@@ -194,7 +177,7 @@ export const deliverReviewerMessage = async (
   }, dependencies.wait).catch(() => {
     dependencies.onOutcomeError?.();
   });
-  return outcome ?? (message.status === "failed" ? "failed" : "pending");
+  return undefined;
 };
 
 /**

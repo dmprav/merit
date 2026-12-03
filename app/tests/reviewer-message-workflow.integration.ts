@@ -9,13 +9,12 @@ import { withDatabase, type Database } from "@merit/db";
 import { contactWork } from "@merit/grantmaking/testing/contact-work";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
 import { actor } from "@merit/organizations/testing/workspace";
-import type { ReviewerMessage } from "@merit/reviews/api";
+import type { ReviewerDelivery, ReviewerMessage } from "@merit/reviews/api";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 import {
   createReviewerService,
   deliverCommittedReviewerMessage,
   saveApplicationReview,
-  type ReviewerDelivery,
 } from "@merit/reviews/server";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { singleKey } from "@merit/workflows/encryption";
@@ -162,15 +161,12 @@ const it = roundTest
     current.background = background;
     current.afterFailure = undefined;
 
-    const serviceWith = (
-      start = background.startReviewerMessage,
-      deferDelivery?: (d: ReviewerDelivery) => void,
-    ) =>
+    const serviceWith = (start = background.startReviewerMessage, deferDelivery = false) =>
       createReviewerService({
         database: run,
         start,
         wait,
-        ...(deferDelivery ? { deferDelivery } : {}),
+        deferDelivery,
       });
 
     const service = serviceWith();
@@ -609,16 +605,19 @@ const settle = async (
 it("delivers the assistant's committed invitation through the same workflow", async ({
   scenario: s,
 }) => {
-  let ticket: ReviewerDelivery | undefined;
-  const assistant = s.serviceWith(s.background.startReviewerMessage, (pending) => {
-    ticket = pending;
-  });
+  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
 
   // The assistant commits the invitation with the grant and saves a ticket; nothing is sent yet.
   const invited = await assistant.invite(actor, s.invitation);
   assert(invited.status === "ok");
   expect(invited.value.delivery).toBe("pending");
+  const ticket = invited.reviewerDelivery;
   assert(ticket);
+  expect(ticket).toEqual({
+    assignmentId: invited.value.id,
+    kind: "invitation",
+    messageId: s.invitation.commandId,
+  });
   expect(s.mail).toHaveLength(0);
 
   const dependencies = { database: s.run, start: s.background.startReviewerMessage };
@@ -635,12 +634,10 @@ it("records a failed assistant delivery once and never sends it again, and a new
   scenario: s,
 }) => {
   s.behavior.fail = true;
-  let ticket: ReviewerDelivery | undefined;
-  const assistant = s.serviceWith(s.background.startReviewerMessage, (pending) => {
-    ticket = pending;
-  });
+  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
   const invited = await assistant.invite(actor, s.invitation);
   assert(invited.status === "ok");
+  const ticket = invited.reviewerDelivery;
   assert(ticket);
 
   await settle(s, ticket, s.background.startReviewerMessage);
@@ -660,6 +657,10 @@ it("records a failed assistant delivery once and never sends it again, and a new
   ).toBe("failed");
   expect(s.mail).toHaveLength(attempts);
   expect(await s.status(ticket.messageId)).toBe("failed");
+  expect(await assistant.invite(actor, s.invitation)).toMatchObject({
+    status: "ok",
+    reviewerDelivery: ticket,
+  });
 
   // Even a run started for it, as a race with the failure recording could, sends nothing.
   await s.background.startReviewerMessage({

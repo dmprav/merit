@@ -39,17 +39,17 @@ export default defineConfig({
         "vp run test:browser:app:all",
       ],
       emails: "vp run @merit/emails#dev",
-      "eval:mcp": { command: "node app/tests/evals/mcp/run.ts", cache: false },
-      "eval:mcp:report": {
-        command: "node app/tests/evals/mcp/report.ts",
-        cache: false,
-      },
-      "eval:ai-review": {
-        command: "vp exec --filter @merit/app -- node --import tsx tests/evals/ai-review/run.ts",
-        cache: false,
-      },
+      eval: { command: "node tooling/evals/cli.ts", cache: false },
+      "eval:mcp": { command: "node tooling/evals/cli.ts mcp", cache: false },
+      "eval:mcp:report": { command: "node tooling/evals/cli.ts report mcp", cache: false },
+      "eval:ai-review": { command: "node tooling/evals/cli.ts ai-review", cache: false },
       "eval:ai-review:report": {
-        command: "vp exec --filter @merit/app -- node --import tsx tests/evals/ai-review/report.ts",
+        command: "node tooling/evals/cli.ts report ai-review",
+        cache: false,
+      },
+      "eval:assistant": { command: "node tooling/evals/cli.ts assistant", cache: false },
+      "eval:assistant:report": {
+        command: "node tooling/evals/cli.ts report assistant",
         cache: false,
       },
       "test:stories": "vp run @merit/storybook#test",
@@ -153,7 +153,7 @@ export default defineConfig({
       },
       "test:ci": {
         command:
-          "vp test tooling/verification/ci tooling/verification/verification-record.test.ts tooling/verification/agent-policy.test.ts tooling/verification/pr-review-packet.test.ts tooling/verification/schema-delta.test.ts tooling/verification/pr-screenshots.test.ts tooling/storybook/pr-screenshot-capture.test.ts",
+          "vp test tooling/verification/ci tooling/verification/verification-record.test.ts tooling/verification/agent-policy.test.ts tooling/verification/pr-review-packet.test.ts tooling/verification/schema-delta.test.ts tooling/verification/pr-screenshots.test.ts tooling/evals/cli.test.ts tooling/storybook/pr-screenshot-capture.test.ts",
         cache: false,
       },
       "ci:review-packet": {

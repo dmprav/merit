@@ -54,14 +54,17 @@ const findNonBuiltinImports = (entry: string) => {
 };
 
 describe("prune-verifications", () => {
-  test("reaches only Node built-ins so the pruning workflow runs without pnpm install", () => {
-    const { visited, violations } = findNonBuiltinImports(
-      fileURLToPath(new URL("./prune-verifications.ts", import.meta.url)),
-    );
+  test.each(["prune-verifications.ts", "publish-pruned-verifications.ts"])(
+    "%s reaches only Node built-ins so the pruning workflow runs without pnpm install",
+    (entry) => {
+      const { visited, violations } = findNonBuiltinImports(
+        fileURLToPath(new URL(`./${entry}`, import.meta.url)),
+      );
 
-    expect(visited.size).toBeGreaterThan(1);
-    expect(violations).toEqual([]);
-  });
+      expect(visited.size).toBeGreaterThan(1);
+      expect(violations).toEqual([]);
+    },
+  );
 
   test("collects static, side-effect, re-export, and dynamic imports", () => {
     expect(
@@ -178,7 +181,7 @@ describe("prune-verifications", () => {
     })} -->`;
 
     const issueView = JSON.stringify({
-      state: "OPEN",
+      state: "open",
       title: "chore: agent scout state",
       body: legacyBody,
     });
@@ -205,7 +208,7 @@ describe("prune-verifications", () => {
         if (args[0] === "api" && args.some((arg) => arg.includes("/issues/219/comments"))) {
           return JSON.stringify([comments.slice(0, 1), comments.slice(1)]);
         }
-        if (args[0] === "issue") {
+        if (args[0] === "api" && args[1] === "repos/{owner}/{repo}/issues/219") {
           return issueView;
         }
         throw new Error(`unexpected gh ${args.join(" ")}`);
@@ -216,7 +219,8 @@ describe("prune-verifications", () => {
 
     const cursor = { lastPrNumber: 260, lastRunAt: "2026-11-28T00:00:00Z" };
 
-    const read = (calls: string[]) => calls.some((call) => call.startsWith("issue"));
+    const read = (calls: string[]) =>
+      calls.some((call) => call === "api repos/{owner}/{repo}/issues/219");
 
     test("reads the cursor from the head of the comment chain", () => {
       const { gh, calls } = fakeGh([

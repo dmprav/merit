@@ -9,8 +9,8 @@ import { MAX_TRIALS, trialCount } from "@merit/evals/report";
 import { evalSubject, readReport, type EvalSubject } from "./mcp-report.ts";
 import { selectCases, toolsForCase } from "./select.ts";
 
-const usage = `Usage: vp run eval:mcp [codex|claude MODEL [--api-key]] [--workflow NAME] [--tool NAME] [--case ID] [--trials N] [--list]
-       vp run eval:mcp --resume REPORT.json`;
+const usage = `Usage: vp run eval mcp [codex|claude MODEL [--api-key]] [--workflow NAME] [--tool NAME] [--case ID] [--trials N] [--list]
+       vp run eval mcp --resume REPORT.json`;
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {

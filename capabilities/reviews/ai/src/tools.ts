@@ -1,11 +1,10 @@
-import type { z } from "zod";
-
 import { defineActorTool } from "@merit/ai";
 import { cursorPage } from "@merit/ai/contracts";
 import type { Actor } from "@merit/auth";
 import {
   type ReviewerService,
   reviewerAddressSchema,
+  reviewerDeliverySchema,
   reviewerAssignmentsPageInput,
   reviewerActionSchema,
   saveReviewerDraftSchema,
@@ -20,29 +19,7 @@ import {
   reviewerPageSchema,
   reviewerRevisionSchema,
 } from "./assignments";
-
-// The assistant keeps the query's disclosure fact alongside each visible assignment until it
-// builds the receipt. Public workspace tools strip that internal field at their output boundary.
-const defineReviewerTool = <
-  Name extends string,
-  Input,
-  Public extends { status: "ok" },
-  Internal extends Public,
->(
-  name: Name,
-  contract: {
-    inputSchema: z.ZodType<Input>;
-    outputSchema: z.ZodType<Public>;
-    errorSchema: typeof reviewerErrorSchema;
-    description: string;
-  },
-  assistantSchema: z.ZodType<Internal>,
-  operation: (input: Input) => Promise<NoInfer<Internal> | z.output<typeof reviewerErrorSchema>>,
-) => ({
-  ...defineActorTool(name, contract, operation),
-  forAssistant: () =>
-    defineActorTool(name, { ...contract, outputSchema: assistantSchema }, operation),
-});
+import { defineReviewerTool } from "./reviewer-tool";
 
 const reviewPageSchema = reviewerListSchema.extend({
   nextPage: reviewerAssignmentsPageInput.required({ after: true }).nullable(),
@@ -122,7 +99,7 @@ const reviewerWrites = (
           : result;
       },
     ),
-    defineActorTool(
+    defineReviewerTool(
       "submit_reviewer_assessment",
       {
         errorSchema: reviewerErrorSchema,
@@ -131,10 +108,15 @@ const reviewerWrites = (
         description:
           "Submit your saved draft or amendment against expectedDraftRevision. Records you as author. The manager can read each version. Submission email is rate-limited. Requires position and reasoning; funding positions require a positive amount. Amendments require a note. Reuse commandId on retry. Call get_reviewer_assignment for assignment.notification, the delivery status of the latest queued submission email (null if none was queued).",
       },
+      reviewerRevisionSchema.extend({ reviewerDelivery: reviewerDeliverySchema.optional() }),
       async (input) => {
         const result = await reviewer.submit(actor, input);
         return result.status === "ok"
-          ? { status: "ok" as const, draftRevision: result.value.revision }
+          ? {
+              status: "ok" as const,
+              draftRevision: result.value.revision,
+              reviewerDelivery: result.reviewerDelivery,
+            }
           : result;
       },
     ),

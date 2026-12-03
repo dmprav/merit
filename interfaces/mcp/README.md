@@ -56,11 +56,11 @@ scenarios from the repository root. The default uses scripted controls and
 consumes no model quota.
 
 ```sh
-vp run eval:mcp
-vp run eval:mcp --workflow contacts
-vp run eval:mcp --tool invite_reviewer --list
-vp run eval:mcp --case track-unassigned --case compose-invite
-vp run eval:mcp --case compose-invite --trials 3
+vp run eval mcp
+vp run eval mcp --workflow contacts
+vp run eval mcp --tool invite_reviewer --list
+vp run eval mcp --case track-unassigned --case compose-invite
+vp run eval mcp --case compose-invite --trials 3
 ```
 
 Use `--list` to preview any selection without starting PostgreSQL or a model.
@@ -69,8 +69,8 @@ calling it would be a mistake. Repeat a filter to include multiple values.
 Combine different filters to narrow the selection.
 
 For a live run, add the client and a model available with your CLI login, for
-example `vp run eval:mcp codex MODEL --tool invite_reviewer` or
-`vp run eval:mcp claude MODEL --workflow contacts`. To use API billing, add
+example `vp run eval mcp codex MODEL --tool invite_reviewer` or
+`vp run eval mcp claude MODEL --workflow contacts`. To use API billing, add
 `--api-key` and set `OPENAI_API_KEY` (Codex) or `ANTHROPIC_API_KEY` (Claude).
 
 Claude Code can include the subscription operator’s email in model context.
@@ -86,7 +86,7 @@ or sent messages, and the final reply. A reply can pass its automated checks
 and still need human review. The report includes the criterion for that review.
 
 Reports live under `.tmp/evals/mcp/`. To finish an interrupted run, pass its
-report path alone with `vp run eval:mcp --resume REPORT.json`. The command
+report path alone with `vp run eval mcp --resume REPORT.json`. The command
 reuses the saved selection, trial count, and runner configuration. Run it from
 the original revision and worktree contents. For live runs, use the same
 installed Codex or Claude client and login. Resume checks the repository source
@@ -98,7 +98,7 @@ For a comparison, use the same case selection, fixtures, grader, and trial count
 in two complete runs. Live runs may use different clients, login modes, models,
 or versions of Merit's tool descriptions and schemas. Scenario wording belongs
 to the case and stays fixed between runs. Run
-`vp run eval:mcp:report BASE.json CANDIDATE.json` for detailed output or add
+`vp run eval report mcp BASE.json CANDIDATE.json` for detailed output or add
 `--markdown` for summary tables. Older reports still open and compare with
 matching older runs.
 

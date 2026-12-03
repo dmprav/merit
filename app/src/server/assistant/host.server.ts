@@ -17,7 +17,6 @@ import { providerDisplayName } from "@merit/organizations/domain/provider-attemp
 import {
   deliverCommittedReviewerMessage,
   retryReviewerDelivery,
-  type ReviewerDelivery,
 } from "@merit/reviews/server/delivery";
 import { reportError } from "@merit/telemetry/errors";
 
@@ -59,8 +58,6 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
     transaction?: Database,
     afterCommit?: (notify: () => Promise<unknown>) => void,
   ): AssistantRuntimeCatalog => {
-    let ticket: ReviewerDelivery | undefined;
-
     const defer = (notify: AssistantRuntimeDependencies["startReviewWork"]) =>
       notify && afterCommit
         ? async (work: Parameters<typeof notify>[0]) => afterCommit(() => notify(work))
@@ -72,13 +69,8 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
         startReviewWork: defer(dependencies.startReviewWork),
         stopReviewWork: defer(dependencies.stopReviewWork),
         database: transaction ? (use) => use(transaction) : dependencies.database,
-        deferReviewerDelivery: transaction
-          ? (pending) => {
-              ticket = pending;
-            }
-          : undefined,
       },
-      { linkBase: dependencies.invitationOrigin },
+      { linkBase: dependencies.invitationOrigin, deferReviewerDelivery: transaction !== undefined },
     );
     const tools = createAssistantCatalog(actor, workspace, {
       ...operations,
@@ -86,10 +78,6 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
     });
     return {
       ...tools,
-      async execute(preview) {
-        ticket = undefined;
-        return tools.execute(preview, () => ticket);
-      },
       // The retry's own transaction, so the reset commits with the action returning to delivering.
       retryDelivery: async (pending) => {
         if (!transaction) {

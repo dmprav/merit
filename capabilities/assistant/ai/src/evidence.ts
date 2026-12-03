@@ -257,7 +257,13 @@ export const describeSuccess = async <Name extends WorkspaceToolName>(
   project: ProjectEvidence<Name>,
   sourceInput: Record<string, unknown> = input,
 ): Promise<AssistantReceipt> => {
-  const { citations, dependencies = [], result = success } = await project(input, success);
+  const {
+    citations,
+    dependencies = [],
+    result: projected = success,
+  } = await project(input, success);
+  const receipt: AssistantReceipt["result"] = projected;
+  const { reviewerDelivery: _delivery, ...result } = receipt;
   const address: Address = { ...input, workspaceSlug };
   const recordId =
     address.assignmentId ??

@@ -119,7 +119,7 @@ export const runTrial = async (
       organizationId: "fictional-ai-review-eval",
       feature: "ai_review",
       requestedModel: reviewer.model,
-      provider: subject.mode === "live" ? subject.provider : undefined,
+      provider: subject.mode === "live" ? subject.provider : "openai",
     },
     (result) => {
       receipt = result;

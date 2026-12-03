@@ -7,11 +7,13 @@ import {
   reviewerHistoryInput,
   reviewerApplicationSchema,
   inviteReviewerSchema,
+  reviewerDeliverySchema,
   manageReviewerSchema,
 } from "@merit/reviews/api";
 
 import { reviewerErrorSchema, reviewerListSchema, reviewerSavedSchema } from "./assignments";
 import { reviewerHistorySchema } from "./responses";
+import { defineReviewerTool } from "./reviewer-tool";
 
 export type ManagerAssignmentOperations = Pick<
   ReviewerService,
@@ -69,8 +71,12 @@ const createManagerReviewerReads = (actor: Actor, reviewer: ManagerAssignmentOpe
   ),
 ];
 
+const reviewerSavedForAssistant = reviewerSavedSchema.extend({
+  reviewerDelivery: reviewerDeliverySchema.optional(),
+});
+
 const createManagerAssignments = (actor: Actor, reviewer: ManagerAssignmentOperations) => [
-  defineActorTool(
+  defineReviewerTool(
     "invite_reviewer",
     {
       errorSchema: reviewerErrorSchema,
@@ -81,12 +87,19 @@ const createManagerAssignments = (actor: Actor, reviewer: ManagerAssignmentOpera
       description:
         "Send an invitation email when the user asks Merit to invite the contact on an existing review request. When the user asks what to say, draft the message directly from the supplied facts. Only refer to an earlier invitation or delivery if the user provided that history. Drafting requires no lookup or email. For sending, the contact email must match a current reviewer or program-manager membership. For a new member, ask a workspace owner or administrator to invite them through Members & access on the website first. Requires verified manager email and a standard workspace. Reuse commandId on retry. Check assignment.delivery after saving. For 'sent', tell the manager the invitation was sent. Inbox receipt is unverified.",
     },
+    reviewerSavedForAssistant,
     async ({ applicationId, ...input }) => {
       const result = await reviewer.invite(actor, { ...input, publicId: applicationId });
-      return result.status === "ok" ? { status: "ok" as const, assignment: result.value } : result;
+      return result.status === "ok"
+        ? {
+            status: "ok" as const,
+            assignment: result.value,
+            reviewerDelivery: result.reviewerDelivery,
+          }
+        : result;
     },
   ),
-  defineActorTool(
+  defineReviewerTool(
     "manage_reviewer_assignment",
     {
       errorSchema: reviewerErrorSchema,
@@ -97,9 +110,16 @@ const createManagerAssignments = (actor: Actor, reviewer: ManagerAssignmentOpera
       description:
         "Manage an assignment: cancel ends access, reinstate restores it, clear_conflict requires a reason and renewed reviewer acceptance, resend retries the invitation, retry_notification retries submission notification. Preserve expectedRevision and commandId on retry.",
     },
+    reviewerSavedForAssistant,
     async ({ applicationId, ...input }) => {
       const result = await reviewer.manage(actor, { ...input, publicId: applicationId });
-      return result.status === "ok" ? { status: "ok" as const, assignment: result.value } : result;
+      return result.status === "ok"
+        ? {
+            status: "ok" as const,
+            assignment: result.value,
+            reviewerDelivery: result.reviewerDelivery,
+          }
+        : result;
     },
   ),
 ];

@@ -131,6 +131,7 @@ export const MECHANISMS: readonly Mechanism[] = [
     adapters: ["capabilities/*/ai/src/**"],
     docs: [
       "interfaces/mcp/README.md",
+      "interfaces/mcp/README.md#evaluate-how-an-assistant-uses-the-catalog",
       "docs/guides/mcp.md",
       "docs/foundations/architecture.md#authority-across-interfaces",
     ],
@@ -152,7 +153,7 @@ export const MECHANISMS: readonly Mechanism[] = [
       "app/src/server/ai-providers/{adapter,anthropic,openai}.server.ts",
       "app/src/worker/assistant*.ts",
     ],
-    docs: ["docs/guides/merit-ai.md"],
+    docs: ["docs/guides/merit-ai.md", "docs/guides/merit-ai.md#evaluate-assistant-conversations"],
     decisions: ["docs/decisions/0015-merit-ai-assistant.md"],
     invariants: [
       "Bind approval to the named actions and their exact previews, including record reads that need permission to send.",
@@ -178,7 +179,10 @@ export const MECHANISMS: readonly Mechanism[] = [
       "capabilities/reviews/ai/src/ai-reviews.ts",
       "capabilities/reviews/web/src/**/ai-review/**",
     ],
-    docs: ["docs/guides/merit-ai.md#run-ai-reviews"],
+    docs: [
+      "docs/guides/merit-ai.md#run-ai-reviews",
+      "docs/guides/merit-ai.md#evaluate-ai-review-prompts-or-models",
+    ],
     decisions: ["docs/decisions/0018-ai-review.md"],
     invariants: [
       "Send only the pinned application material and criteria. Verify every cited quote before committing the review.",

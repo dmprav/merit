@@ -6,7 +6,6 @@ export {
   deliverCommittedReviewerMessage,
   listPendingReviewerMessageWork,
   reviewerMessageWorkflowId,
-  type ReviewerDelivery,
   type ReviewerMessageInput,
   type ReviewerMessageActivityDependencies,
   type ReviewerMessageWork,
