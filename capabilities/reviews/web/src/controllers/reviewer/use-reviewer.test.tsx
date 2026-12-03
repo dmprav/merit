@@ -211,6 +211,35 @@ it("does not submit a stale snapshot if the reviewer types during the final save
   expect(result.current.draft?.reasoning).toBe("One more detail");
 });
 
+it.each([
+  {
+    operation: "submits",
+    run: (result: ReturnType<typeof setup>["result"]) => result.current.submit(),
+    sent: (data: ReturnType<typeof setup>["data"]) => data.submit,
+  },
+  {
+    operation: "declines",
+    run: (result: ReturnType<typeof setup>["result"]) => result.current.respond("decline", ""),
+    sent: (data: ReturnType<typeof setup>["data"]) => data.respond,
+  },
+])("$operation with the latest writing after an unconfirmed autosave", async ({ run, sent }) => {
+  const { result, data } = setup();
+  data.submit.mockResolvedValue({ status: "ok", value: { revision: 2 } });
+  data.respond.mockResolvedValue({ status: "ok", value: { revision: 2 } } as never);
+  data.save.mockResolvedValueOnce({ status: "unavailable" });
+  act(() => result.current.update({ ...result.current.draft!, reasoning: "A" }));
+  await act(() => result.current.save());
+  expect(result.current.error).toBe("unavailable");
+
+  act(() => result.current.update({ ...result.current.draft!, reasoning: "AB" }));
+  await act(async () => {
+    await run(result);
+  });
+
+  expect(data.save.mock.lastCall?.[0]).toMatchObject({ draft: { reasoning: "AB" } });
+  expect(sent(data)).toHaveBeenCalledOnce();
+});
+
 it("replays an uncertain submission after a refresh and only reads once it is confirmed", async () => {
   const { result, data, page } = setup();
   data.submit
