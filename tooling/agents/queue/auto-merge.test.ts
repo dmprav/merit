@@ -41,6 +41,10 @@ const clean: AutoMergeActivity = {
   comments: [issueComment({ body: withAgentFooter("Clean."), authorAssociation: "OWNER" })],
   reviews: [review()],
   reviewComments: [],
+  headMs: 1000,
+  checksDoneMs: 2000,
+  ownerTextMs: 3000,
+  takeoverMs: null,
 };
 
 const skim = { labels: [AGENT_LABELS.pr, AGENT_LABELS.skim], draft: false };
@@ -122,6 +126,20 @@ describe("autoMergeBlocker", () => {
       blocker: "verify did not pass",
     },
     {
+      rule: "refuses a check outside the required three that is still running",
+      activity: {
+        checks: [...clean.checks, { name: "lint", status: "IN_PROGRESS", conclusion: null }],
+      },
+      blocker: "lint did not finish or failed",
+    },
+    {
+      rule: "refuses a check outside the required three that failed",
+      activity: {
+        checks: [...clean.checks, { name: "e2e", status: "COMPLETED", conclusion: "FAILURE" }],
+      },
+      blocker: "e2e did not finish or failed",
+    },
+    {
       rule: "refuses a bot finding, even an outdated or resolved one",
       activity: { reviewComments: [reviewComment()] },
       blocker: "a bot left an inline review finding",
@@ -154,6 +172,60 @@ describe("autoMergeBlocker", () => {
       },
       blocker: "maintainer",
     },
+    {
+      rule: "refuses a comment from a person who is not trusted",
+      activity: { comments: [issueComment({ authorAssociation: "NONE", body: "Hi." })] },
+      blocker: "a person commented or reviewed",
+    },
+    {
+      rule: "refuses a footer typed by a person who is not trusted",
+      activity: {
+        comments: [issueComment({ authorAssociation: "NONE", body: withAgentFooter("Fixed.") })],
+      },
+      blocker: "a person commented or reviewed",
+    },
+    {
+      rule: "refuses a review comment from a person who is not trusted",
+      activity: {
+        reviewComments: [reviewComment({ author_association: "NONE", isBot: false, body: "Why?" })],
+      },
+      blocker: "a person commented or reviewed",
+    },
+    {
+      rule: "needs the session to have reported at all",
+      activity: { ownerTextMs: null },
+      blocker: "its session has not reported on the head commit since CI finished",
+    },
+    {
+      rule: "needs the session's report to follow the head commit",
+      activity: { ownerTextMs: 500 },
+      blocker: "its session has not reported on the head commit since CI finished",
+    },
+    {
+      rule: "needs the session's report to follow the last check's completion",
+      activity: { ownerTextMs: 1500 },
+      blocker: "its session has not reported on the head commit since CI finished",
+    },
+    {
+      rule: "needs the session's report to follow a check with no completion date",
+      activity: { checksDoneMs: Infinity },
+      blocker: "its session has not reported on the head commit since CI finished",
+    },
+    {
+      rule: "refuses an unreadable report date",
+      activity: { ownerTextMs: Number.NaN },
+      blocker: "its session has not reported",
+    },
+    {
+      rule: "refuses while a takeover follows the session's report",
+      activity: { takeoverMs: 4000 },
+      blocker: "a takeover holds it",
+    },
+    {
+      rule: "refuses a takeover when the session never reported",
+      activity: { takeoverMs: 500, ownerTextMs: null },
+      blocker: "a takeover holds it",
+    },
   ] satisfies Array<{
     rule: string;
     pull?: { labels: readonly string[]; draft: boolean };
@@ -169,6 +241,22 @@ describe("autoMergeBlocker", () => {
         comments: [
           issueComment({ body: withAgentFooter("Fixed.") }),
           issueComment({ isBot: true }),
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  test("lets a pull request through once the session reported after a takeover", () => {
+    expect(blockerOf(skim, { takeoverMs: 2500 })).toBeNull();
+  });
+
+  test("lets neutral and skipped checks beside the required ones through", () => {
+    expect(
+      blockerOf(skim, {
+        checks: [
+          ...clean.checks,
+          { name: "docs", status: "COMPLETED", conclusion: "NEUTRAL" },
+          { name: "e2e", status: "COMPLETED", conclusion: "SKIPPED" },
         ],
       }),
     ).toBeNull();

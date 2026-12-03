@@ -53,14 +53,23 @@ requests merged without a maintainer change, and none needed a revert or a fix, 
 only while the maintainer has opted in by labeling the agent desk issue
 `agent:auto-merge`. CodeRabbit is Tier 1's independent review: the check turns on
 squash auto-merge for an `agent:skim` pull request only when `verify`, `agent-policy`,
-and `CodeRabbit` passed on its head commit and no protected path changed. Any inline
-CodeRabbit finding blocks it, resolved or outdated, because neither an agent resolving
-a thread nor a moved line shows the finding was fixed; so does any maintainer comment
-or review, which leaves that pull request to the maintainer to merge. Each check turns
-auto-merge off again for a pull request that stops qualifying or whose activity it
-cannot read, and for every agent pull request while the label is missing or the gate
-fails. A session turns auto-merge off before it pushes, so a new head waits for the
-next check to judge it.
+and `CodeRabbit` passed on its head commit, every other check on it finished without
+failing, and no protected path changed. Any inline CodeRabbit finding blocks it, resolved
+or outdated, because neither an agent resolving a thread nor a moved line shows the
+finding was fixed; so does any comment or review from a person, trusted or not, that no
+agent session wrote, which leaves that pull request to the maintainer to merge. Each
+check turns auto-merge off again for a pull request that stops qualifying or whose
+activity or state it cannot read, and for every agent pull request while the label is
+missing or the gate fails. That includes auto-merge the maintainer set by hand on an
+agent pull request that does not qualify, because the check cannot tell who armed it.
+
+The check enables auto-merge only once the pull request's session has reported on the
+head commit after CI finished: an agent-written comment, review, or reply later than the
+head commit and than the completion of every check run on it. Nothing since then could
+send a session back to push, and no takeover holds the pull request (a takeover marker
+later than the session's report blocks it). A session that is still working therefore
+never races the check, whatever event sent it back. A session also turns auto-merge off
+before it pushes, as a second guard.
 
 ## Require evidence before filing
 

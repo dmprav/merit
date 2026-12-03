@@ -77,10 +77,15 @@ claim; use it to look, never to start work.
    gate passed, turns on squash auto-merge for each open `agent:pr` pull request that is
    `agent:skim` (not `agent:read` or `agent:needs-human`), not a draft, changes no protected
    path, has `verify`, `agent-policy`, and `CodeRabbit` completed with success on its head
-   commit, has no inline bot finding (resolved or outdated) or review requesting changes, and has no
-   comment, review, or review comment from the maintainer. It turns auto-merge off for every
-   open `agent:pr` pull request that has it but no longer qualifies or cannot be read, or while
-   the label is missing or the gate has not passed; pull requests without `agent:pr` are left alone. Each
+   commit and every other check on it completed without failing, has no inline bot finding
+   (resolved or outdated) or review requesting changes, has no comment, review, or review
+   comment from any person that no agent session wrote, and whose session reported last: an
+   agent-written comment, review, or reply later than the head commit and than every check
+   run's completion, with no takeover marker after it. It turns auto-merge off for every
+   open `agent:pr` pull request that has it but no longer qualifies or cannot be read (an
+   unreadable pull request is turned off blind), including one the maintainer armed by hand,
+   or while the label is missing or the gate has not passed; pull requests without `agent:pr`
+   are left alone. Each
    change is a line in `notes` (`auto-merge on #<n>`, `auto-merge off #<n>: <reason>`), and one
    more names the missing label or gate when it holds back a pull request that would qualify.
    Without `--apply` it reports the same and changes nothing.

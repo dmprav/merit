@@ -5,6 +5,7 @@ import type { ChangedFile } from "../verification/verification-record.ts";
 import type { GitHubRestClient, IssueComment } from "./github.ts";
 import {
   areasOfIssue,
+  applyAutoMerge,
   DISPATCH_TIMEOUT_HOURS,
   HUMAN_COMMENT_WAIT_HOURS,
   findStalePrs,
@@ -2445,6 +2446,7 @@ describe("runQueueCommand", () => {
         name,
         status: "completed",
         conclusion: "success",
+        completedAt: hoursAgo(4),
       }));
 
     const ALL_CHECKS = ["verify", "agent-policy", "CodeRabbit"];
@@ -2454,6 +2456,8 @@ describe("runQueueCommand", () => {
       isPullRequest: true,
       labels: [AGENT_LABELS.pr, AGENT_LABELS.skim],
       createdAt: new Date(NOW - 2 * DAY).toISOString(),
+      // The session reported after the head commit and after CI finished.
+      comments: [commentAgo(3, agentText("Ready for review."))],
     });
 
     const merged = (number: number): FakeItem => ({
@@ -2477,12 +2481,15 @@ describe("runQueueCommand", () => {
       mergedSkim,
       apply = true,
       failReviews = false,
+      failPull = null,
     }: {
       deskLabels: string[];
       mergedSkim: number;
       apply?: boolean;
       /** Makes every review read fail, as GitHub sometimes does. */
       failReviews?: boolean;
+      /** Makes the pull request read of this number fail. */
+      failPull?: number | null;
     }) => {
       const { client, writes } = fakeRepository(
         [
@@ -2493,15 +2500,28 @@ describe("runQueueCommand", () => {
           skimPr(303),
         ],
         {
-          301: { headSha: "sha301", checkRuns: checks(ALL_CHECKS) },
-          302: { headSha: "sha302", checkRuns: checks(ALL_CHECKS), autoMerge: true },
+          301: { headSha: "sha301", committedAt: hoursAgo(5), checkRuns: checks(ALL_CHECKS) },
+          302: {
+            headSha: "sha302",
+            committedAt: hoursAgo(5),
+            checkRuns: checks(ALL_CHECKS),
+            autoMerge: true,
+          },
           303: {
             headSha: "sha303",
+            committedAt: hoursAgo(5),
             checkRuns: checks(["verify", "agent-policy"]),
             autoMerge: true,
           },
         },
       );
+      const getPull = client.getPull;
+      client.getPull = (number) => {
+        if (number === failPull) {
+          throw new Error("GitHub is down");
+        }
+        return getPull(number);
+      };
       const listReviews = client.listReviews;
       client.listReviews = (number) => {
         if (failReviews && number > 300) {
@@ -2568,6 +2588,58 @@ describe("runQueueCommand", () => {
         ],
         writes: ["auto-merge off 302", "auto-merge off 303"],
       });
+    });
+
+    test("turns auto-merge off for a pull request it cannot read, and carries on", () => {
+      expect(
+        check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, failPull: 302 }),
+      ).toEqual({
+        notes: [
+          "auto-merge on #301",
+          "auto-merge #302 failed: GitHub is down",
+          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+        ],
+        writes: ["auto-merge on 301", "auto-merge off 302", "auto-merge off 303"],
+      });
+    });
+
+    test("writes nothing for a pull request it cannot read without apply", () => {
+      const dry = check({
+        deskLabels: [AGENT_LABELS.autoMerge],
+        mergedSkim: 10,
+        apply: false,
+        failPull: 302,
+      });
+      expect(dry.notes).toContain("auto-merge #302 failed: GitHub is down");
+      expect(dry.writes).toEqual([]);
+    });
+
+    test("notes a failed turn-off of a pull request it cannot read", () => {
+      const { client } = fakeRepository([deskIssue([AGENT_LABELS.autoMerge]), skimPr(301)], {
+        301: { headSha: "sha301" },
+      });
+      client.getPull = () => {
+        throw new Error("GitHub is down");
+      };
+      client.disableAutoMerge = () => {
+        throw new Error("forbidden");
+      };
+      expect(applyAutoMerge(client, { apply: true, blockedBy: null })).toEqual([
+        "auto-merge #301 failed: GitHub is down",
+        "auto-merge #301 could not be turned off: forbidden",
+      ]);
+    });
+
+    test("holds a pull request until its session reports after CI finished", () => {
+      const { client, writes } = fakeRepository([skimPr(301)], {
+        301: {
+          headSha: "sha301",
+          committedAt: hoursAgo(5),
+          checkRuns: checks(ALL_CHECKS).map((run) => ({ ...run, completedAt: hoursAgo(2) })),
+        },
+      });
+      expect(applyAutoMerge(client, { apply: true, blockedBy: null })).toEqual([]);
+      expect(writes).toEqual([]);
     });
 
     test("without apply, reports the same changes and writes nothing", () => {

@@ -175,7 +175,7 @@ type TouchSources = {
 };
 
 /** Text a maintainer wrote: a trusted author, not a bot, and not an agent under the shared login. */
-export const isMaintainerText = (comment: {
+const isMaintainerText = (comment: {
   body: string | null | undefined;
   authorAssociation: string;
   isBot: boolean;
