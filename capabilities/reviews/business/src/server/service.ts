@@ -9,7 +9,11 @@ import {
   reviewerAddressSchema,
   reviewerListInput,
   reviewerApplicationSchema,
+  type ReviewerDelivery,
+  type ReviewerResult,
   type ReviewerService,
+  type ReviewerSummary,
+  type ReviewerWriteResult,
 } from "../api/reviewer";
 import type { ReviewService } from "../api/service";
 import { acceptAiReviewRun, cancelAiReviewRun } from "./commands/ai-review-runs";
@@ -21,7 +25,7 @@ import {
   submitReviewerAssessment,
 } from "./commands/reviewer";
 import {
-  deliverReviewerMessage,
+  requestReviewerDelivery,
   type ReviewerDeliveryDependencies,
 } from "./commands/reviewer-delivery";
 import { saveApplicationReview } from "./commands/reviews";
@@ -44,11 +48,20 @@ type ReviewerDependencies = ReviewerDeliveryDependencies & {
 
 const reviewerReads = ({
   database,
-}: Dependencies): Pick<ReviewerService, "read" | "list" | "listPage" | "forApplicationPage"> => ({
+}: Dependencies): Pick<
+  ReviewerService,
+  "read" | "list" | "listPage" | "forApplication" | "forApplicationPage"
+> => ({
   listPage: async (actor, input) => {
     const parsed = reviewerAssignmentsPageInput.safeParse(input);
     return parsed.success
       ? database((db) => listAssignmentPage(db, actor, parsed.data))
+      : { status: "invalid", error: "invalid_input" };
+  },
+  forApplication: async (actor, input) => {
+    const parsed = reviewerApplicationSchema.safeParse(input);
+    return parsed.success
+      ? database((db) => managerReviewerAssignments(db, actor, parsed.data))
       : { status: "invalid", error: "invalid_input" };
   },
   forApplicationPage: async (actor, input) => {
@@ -76,23 +89,22 @@ const reviewerReads = ({
   },
 });
 
+const withDelivery = <T>(
+  result: ReviewerResult<T>,
+  reviewerDelivery: ReviewerDelivery | undefined,
+): ReviewerWriteResult<T> =>
+  result.status === "ok" && reviewerDelivery ? { ...result, reviewerDelivery } : result;
+
 export const createReviewerService = (dependencies: ReviewerDependencies): ReviewerService => {
   const { database } = dependencies;
   const reads = reviewerReads(dependencies);
-
-  const forApplication: ReviewerService["forApplication"] = (actor, input) => {
-    const parsed = reviewerApplicationSchema.safeParse(input);
-    return parsed.success
-      ? database((db) => managerReviewerAssignments(db, actor, parsed.data))
-      : Promise.resolve({ status: "invalid", error: "invalid_input" });
-  };
 
   const managerAssignment = async (
     actor: Actor,
     { workspaceSlug, publicId }: { workspaceSlug: string; publicId: string },
     id: string,
-  ) => {
-    const rows = await forApplication(actor, { workspaceSlug, publicId });
+  ): Promise<ReviewerResult<ReviewerSummary>> => {
+    const rows = await reads.forApplication(actor, { workspaceSlug, publicId });
     const value = rows.status === "ok" ? rows.value.find((row) => row.id === id) : undefined;
     return value ? ({ status: "ok", value } as const) : ({ status: "not_found" } as const);
   };
@@ -102,32 +114,38 @@ export const createReviewerService = (dependencies: ReviewerDependencies): Revie
     assignmentAuthority: (actor, slug, ids) =>
       database((db) => readAssignmentAuthority(db, actor, slug, ids)),
     ...reads,
-    forApplication,
     invite: async (actor, input) => {
       const result = await database((db) => inviteReviewer(db, actor, input));
       if (result.status !== "ok") {
         return result;
       }
-      await deliverReviewerMessage(dependencies, actor.userId, result.id, "invitation", {
-        workspaceSlug: input.workspaceSlug,
-      });
-      return managerAssignment(actor, input, result.id);
+      const delivery = await requestReviewerDelivery(
+        dependencies,
+        actor.userId,
+        result.id,
+        "invitation",
+        {
+          workspaceSlug: input.workspaceSlug,
+        },
+      );
+      return withDelivery(await managerAssignment(actor, input, result.id), delivery);
     },
     manage: async (actor, input) => {
       const result = await database((db) => manageReviewer(db, actor, input));
       if (result.status !== "ok") {
         return result;
       }
-      if (input.action === "resend" || input.action === "retry_notification") {
-        await deliverReviewerMessage(
-          dependencies,
-          actor.userId,
-          result.id,
-          input.action === "resend" ? "invitation" : "submission",
-          { workspaceSlug: input.workspaceSlug },
-        );
-      }
-      return managerAssignment(actor, input, result.id);
+      const delivery =
+        input.action === "resend" || input.action === "retry_notification"
+          ? await requestReviewerDelivery(
+              dependencies,
+              actor.userId,
+              result.id,
+              input.action === "resend" ? "invitation" : "submission",
+              { workspaceSlug: input.workspaceSlug },
+            )
+          : undefined;
+      return withDelivery(await managerAssignment(actor, input, result.id), delivery);
     },
     respond: async (actor, input) => {
       const result = await database((db) => respondToReview(db, actor, input));
@@ -145,13 +163,17 @@ export const createReviewerService = (dependencies: ReviewerDependencies): Revie
       const result = await database((db) =>
         submitReviewerAssessment(db, actor, input, dependencies.onSubmitted),
       );
-      if (result.status === "ok") {
-        await deliverReviewerMessage(dependencies, actor.userId, input.assignmentId, "submission", {
-          workspaceSlug: input.workspaceSlug,
-          submissionCommandId: input.commandId,
-        });
+      if (result.status !== "ok") {
+        return result;
       }
-      return result;
+      const delivery = await requestReviewerDelivery(
+        dependencies,
+        actor.userId,
+        input.assignmentId,
+        "submission",
+        { workspaceSlug: input.workspaceSlug, submissionCommandId: input.commandId },
+      );
+      return withDelivery(result, delivery);
     },
   };
 };

@@ -330,6 +330,7 @@ it("preserves the original delivery ticket when replaying an invitation whose em
   const ticket = { assignmentId: commandId, messageId: requestId, kind: "invitation" } as const;
   vi.mocked(ops.reviewer.invite).mockResolvedValue({
     status: "ok",
+    reviewerDelivery: ticket,
     value: {
       ...reviewerAssignment(commandId, "invited", false),
       endedAt: null,
@@ -337,8 +338,9 @@ it("preserves the original delivery ticket when replaying an invitation whose em
     },
   });
   vi.mocked(ops.reviewer.forApplication).mockResolvedValue({ status: "ok", value: [] });
-  const result = await catalog.execute(preview, () => ticket);
+  const result = await catalog.execute(preview);
   expect(result).toMatchObject({ kind: "delivering", delivery: ticket });
+  expect(result.result).not.toHaveProperty("reviewerDelivery");
   expect(ops.reviewer.forApplication).not.toHaveBeenCalled();
 });
 

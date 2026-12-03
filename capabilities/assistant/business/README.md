@@ -26,10 +26,12 @@ The chat list reads authorized summaries. A worker loads the current turn, up to
 Settled actions contribute their identity and status so a later step can check
 prerequisites without loading old previews and results.
 
-An approved grant change and its receipt commit in one transaction. Notifications
-run after commit. Stopping a turn ends pending work while preserving an accepted
-review or committed delivery that still needs a receipt. The worker discovers
-eligible conversations by address and reopens them under the owner's permissions.
+An approved grant change and its receipt commit in one transaction. When a reviewer
+write queues email, Reviews returns the delivery ticket and Assistant saves it in
+the same checkpoint. Notifications run after commit. Stopping a turn ends pending
+work while preserving an accepted review or committed delivery that still needs a
+receipt. The worker discovers eligible conversations by address and reopens them
+under the owner's permissions.
 Organizations owns consent and provider admission for both Assistant and Reviews.
 
 The [backend guide](../../../docs/guides/merit-ai.md) describes the HTTP interface,

@@ -83,3 +83,35 @@ it("lists only the signed-in reviewer's assignments without workspace or MCP ser
     { status: "ok", assignments: [jules], nextPage: null },
   ]);
 });
+
+it("exposes a submission's delivery ticket only to Assistant execution", async () => {
+  const input = {
+    assignmentId: crypto.randomUUID(),
+    commandId: crypto.randomUUID(),
+    expectedDraftRevision: 1,
+  };
+  const reviewerDelivery = {
+    assignmentId: input.assignmentId,
+    messageId: input.commandId,
+    kind: "submission" as const,
+  };
+
+  const submit: ReviewerService["submit"] = async () => ({
+    status: "ok",
+    value: { revision: 2 },
+    reviewerDelivery,
+  });
+
+  const tools = createReviewerTools(
+    { userId: "reviewer" },
+    { listPage: vi.fn(), read: vi.fn(), respond: vi.fn(), saveDraft: vi.fn(), submit },
+  );
+  const tool = tools.find((entry) => entry.name === "submit_reviewer_assessment");
+  assert(tool && "forAssistant" in tool);
+  expect(await tool.execute(input)).toEqual({ status: "ok", draftRevision: 2 });
+  expect(await tool.forAssistant().execute(input)).toEqual({
+    status: "ok",
+    draftRevision: 2,
+    reviewerDelivery,
+  });
+});
