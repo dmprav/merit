@@ -149,22 +149,23 @@ describe("ci-changes", () => {
     expect(result.run_app).toBe(false);
   });
 
-  test.each([".github/workflows/verify.yml", "tooling/verification/workspace-browser/Dockerfile"])(
-    "triggers full_run for CI infrastructure %s",
-    (file) => {
-      const result = classifyChangedFiles({
-        eventName: "pull_request",
-        changedFiles: [file],
-        workspacePackages,
-      });
-      expect(result.full_run).toBe(true);
-      expect(result.renovate).toBe(false);
-      expect(result.run_app).toBe(true);
-      expect(result.run_storybook).toBe(true);
-      expect(result.run_release_image).toBe(file === ".github/workflows/verify.yml");
-      expect(result.run_tooling).toBe(true);
-    },
-  );
+  test.each([
+    ".github/workflows/verify.yml",
+    "tooling/verification/workspace-browser/Dockerfile",
+    "tooling/verification/workspace-browser/run-ci-shard.sh",
+  ])("triggers full_run for CI infrastructure %s", (file) => {
+    const result = classifyChangedFiles({
+      eventName: "pull_request",
+      changedFiles: [file],
+      workspacePackages,
+    });
+    expect(result.full_run).toBe(true);
+    expect(result.renovate).toBe(false);
+    expect(result.run_app).toBe(true);
+    expect(result.run_storybook).toBe(true);
+    expect(result.run_release_image).toBe(file === ".github/workflows/verify.yml");
+    expect(result.run_tooling).toBe(true);
+  });
 
   test("builds and tests stories for transitive changes to packages they import", () => {
     const result = classifyChangedFiles({
@@ -357,6 +358,7 @@ describe("ci-changes", () => {
       ["app/tests/browser/playwright.config.ts"],
       ["app/tests/browser/workspace.playwright.config.ts"],
       ["tooling/verification/workspace-browser/Dockerfile"],
+      ["tooling/verification/workspace-browser/run-ci-shard.sh"],
       [".github/workflows/verify.yml"],
     ]) {
       const result = classifyChangedFiles({

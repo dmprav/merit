@@ -10,7 +10,7 @@ export type WorkspacePackage = {
   deps: string[];
 };
 
-/** The `changes` job outputs `.github/workflows/verify.yml` reads, named as the workflow spells them. */
+/** The `preflight` job outputs `.github/workflows/verify.yml` reads, named as the workflow spells them. */
 export type ChangeClassification = {
   renovate: boolean;
   docs_only: boolean;
@@ -71,10 +71,11 @@ const GITHUB_INFRA_PATTERN = /^\.github\/(workflows|actions|rulesets)\//;
 const DEPENDENCY_FILE_PATTERN = /(^|\/)package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$/;
 const RELEASE_IMAGE_INPUT_PATTERN =
   /^(?:Dockerfile$|\.dockerignore$|\.github\/workflows\/verify\.yml$|app\/runtime\/|app\/scripts\/serve\.ts$|tooling\/deploy\/)/;
+const WORKSPACE_BROWSER_DIR = "tooling/verification/workspace-browser/";
 // Changes to browser matrix config, Playwright containers, or the Verify workflow itself must prove
 // all engines before merging.
 const CROSS_BROWSER_INFRA_PATTERN =
-  /^(?:tooling\/testing\/browser\/|tooling\/verification\/workspace-browser\/Dockerfile$|\.github\/workflows\/verify\.yml$)|(?:^|[/.])playwright\.config\.ts$/;
+  /^(?:tooling\/testing\/browser\/|\.github\/workflows\/verify\.yml$)|(?:^|[/.])playwright\.config\.ts$/;
 
 // Storybook loads stories directly from these source trees without declaring them as package.json dependencies.
 const STORYBOOK_SOURCE_PATTERN =
@@ -86,11 +87,12 @@ const isDocFile = (file: string) =>
   DOC_FILE_PATTERN.test(file) || README_OR_ROOT_MD_PATTERN.test(file) || isRecordFile(file);
 
 const isRootOrInfraFile = (file: string) =>
-  file === "tooling/verification/workspace-browser/Dockerfile" ||
+  file.startsWith(WORKSPACE_BROWSER_DIR) ||
   ROOT_OR_INFRA_PATTERN.test(file) ||
   GITHUB_INFRA_PATTERN.test(file);
 
-const isCrossBrowserInfraFile = (file: string) => CROSS_BROWSER_INFRA_PATTERN.test(file);
+const isCrossBrowserInfraFile = (file: string) =>
+  file.startsWith(WORKSPACE_BROWSER_DIR) || CROSS_BROWSER_INFRA_PATTERN.test(file);
 
 type PackageManifest = {
   name?: unknown;

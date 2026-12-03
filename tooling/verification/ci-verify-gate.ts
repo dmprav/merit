@@ -32,9 +32,9 @@ export const evaluateVerificationGate = (needs: VerificationNeeds) => {
   const ranMain = needs.build?.result === "success";
   const ranDocs = needs["docs-verify"]?.result === "success";
   const ranRenovateOnly =
-    needs.changes?.outputs?.renovate_only === "true" && needs.renovate?.result === "success";
+    needs.preflight?.outputs?.renovate_only === "true" && needs.renovate?.result === "success";
 
-  if (needs.changes?.result !== "success") {
+  if (needs.preflight?.result !== "success") {
     failures.push("preflight did not succeed");
   } else if (!ranMain && !ranDocs && !ranRenovateOnly) {
     failures.push("no verification path ran");
