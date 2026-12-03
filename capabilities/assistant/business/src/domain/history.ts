@@ -2,6 +2,9 @@ import { messagePosition, type Message, type HistoryWindow } from "./state";
 
 export const modelHistoryLimits = { recent: 128, outcomes: 8 } as const;
 
+export const historyOmissionGuidance =
+  "Some earlier history or large tool outputs were omitted from this request. Use read_observation with the observation number or a saved citation key (for example E1) to read omitted details or evidence keys. Saved evidence keys identify the original versions.";
+
 const encoder = new TextEncoder();
 
 const encodedSize = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;

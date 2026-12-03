@@ -6,6 +6,11 @@ reads and writes need a preview, and execute only actions the person approved.
 The host supplies an actor-bound tool catalog and model. The same operations
 serve the web request and the worker that advances a turn.
 
+Assistant owns the model instructions, clarification, and tool decision
+contract. The app translates those requests and the saved messages into the
+configured provider's format. History selection preserves recent outcomes and
+uses the byte size of that provider's encoded messages.
+
 A tool receipt records every permission used to produce its contents, including
 uncited results. Membership or assignment loss invalidates affected conversations
 in the transaction that removes access. Reinstatement leaves them unavailable.

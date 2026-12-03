@@ -251,6 +251,111 @@ it("sends a native Messages request with paired evidence, and translates Claude'
   expect(body).not.toHaveProperty("store");
 });
 
+it("budgets Claude history in native bytes and pairs retained receipts by conversation position", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+    Response.json({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "The invitation was sent." }],
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const claude = createAssistantModel({
+    provider: "Anthropic",
+    apiKey: "test",
+    model: "claude-haiku-5-5",
+  });
+  const quoted = '"'.repeat(12_000);
+  await claude(
+    [
+      {
+        role: "tool",
+        name: "invite",
+        input: { note: quoted },
+        result: { status: "succeeded", phase: "execution", delivery: "sent" },
+        citations: [],
+      },
+      { role: "user", text: "What was sent?" },
+      {
+        role: "tool",
+        name: "inspect",
+        input: {},
+        result: { status: "ok", details: "x".repeat(40_000) },
+        citations: [
+          { kind: "material", recordId: "A", version: "2", label: "Submission", key: "E7" },
+        ],
+      },
+    ],
+    [],
+    undefined,
+    undefined,
+    observeProviderAttempt(
+      {
+        provider: "anthropic",
+        feature: "assistant",
+        organizationId: "alder",
+        attemptId: "test",
+        conversationId: "chat",
+        turnNumber: 1,
+        requestedModel: "claude-haiku-5-5",
+      },
+      async () => {},
+    ),
+    { total: 130, positions: [4, 128, 129], turns: 2 },
+  );
+
+  const request = fetch.mock.calls[0]?.[1]?.body;
+  assert(typeof request === "string");
+  expect(JSON.parse(request)).toMatchObject({
+    system: expect.stringContaining("Use read_observation") as unknown,
+    messages: [
+      { role: "user", content: "Earlier conversation context follows." },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "merit_4",
+            input: { input: { note: expect.stringMatching(/^"{12000}$/u) as unknown } },
+          },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "merit_4",
+            content: JSON.stringify({
+              result: { status: "succeeded", phase: "execution", delivery: "sent" },
+              evidence: [],
+            }),
+          },
+        ],
+      },
+      { role: "user", content: "What was sent?" },
+      { role: "assistant", content: [{ type: "tool_use", id: "merit_129" }] },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "merit_129",
+            content: JSON.stringify({
+              result: {
+                status: "ok",
+                detailsOmitted: true,
+                observation: 129,
+                evidenceKeys: ["E7"],
+              },
+              evidence: [],
+            }),
+          },
+        ],
+      },
+    ],
+  });
+});
+
 it("accepts a complete Claude answer or clarification and rejects partial answers", async () => {
   const fetch = vi
     .fn<typeof globalThis.fetch>()
