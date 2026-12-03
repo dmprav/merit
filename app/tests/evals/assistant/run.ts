@@ -19,6 +19,7 @@ const usage =
 
 const caseSources = [
   "app/tests/evals/assistant/cases.ts",
+  "app/tests/evals/assistant/diagnostic.ts",
   "app/tests/evals/assistant/fixture.ts",
   "app/tests/evals/assistant/scripted-provider.ts",
   "app/tests/evals/assistant/trial.ts",

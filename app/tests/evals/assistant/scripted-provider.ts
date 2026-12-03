@@ -1,5 +1,3 @@
-import assert from "node:assert/strict";
-
 import { z } from "zod";
 
 import {
@@ -10,6 +8,7 @@ import {
   updatedEmail,
   type CaseId,
 } from "./cases";
+import { assertTrial } from "./diagnostic";
 import type { TrialFixture } from "./fixture";
 
 const reply = (choice: Record<string, unknown>) =>
@@ -39,7 +38,7 @@ export const scriptedFetch = (id: CaseId, fixture: TrialFixture): typeof fetch =
   let draftKey: string | undefined;
   return async (url, init) => {
     const request = new Request(url, init);
-    assert(
+    assertTrial(
       request.url === "https://api.openai.com/v1/chat/completions",
       "Unexpected scripted request.",
     );
@@ -61,8 +60,8 @@ export const scriptedFetch = (id: CaseId, fixture: TrialFixture): typeof fetch =
         .flatMap(({ evidence }) => evidence)
         .map((item) => source.safeParse(item).data)
         .find((item) => item?.kind === "assignment" && item.recordId === fixture.assignmentId);
-      assert(saved, "The scripted provider received no evidence key for the invitation.");
-      assert(
+      assertTrial(saved, "The scripted provider received no evidence key for the invitation.");
+      assertTrial(
         last.result.delivery === "sent",
         "The scripted provider received no sent delivery receipt.",
       );
@@ -81,23 +80,26 @@ export const scriptedFetch = (id: CaseId, fixture: TrialFixture): typeof fetch =
       });
     }
     const { section, text, nextCursor } = last.result;
-    assert(typeof text === "string", "The saved observation could not be read.");
+    assertTrial(typeof text === "string", "The saved observation could not be read.");
     if (section === "evidence") {
       draftKey = z
         .array(source)
         .parse(JSON.parse(text))
         .find(({ kind }) => kind === "reviewer_draft")?.key;
-      assert(draftKey, "The original observation has no draft evidence key.");
+      assertTrial(draftKey, "The original observation has no draft evidence key.");
       return call("read_observation", { observation: draftKey, section: "result", cursor: 0 });
     }
-    assert(
+    assertTrial(
       draftKey && last.evidence.includes(draftKey),
       "The recovered page has no draft evidence key.",
     );
     if (text.includes(conclusion)) {
       return answer(draftQuotation(conclusion, draftKey));
     }
-    assert(typeof nextCursor === "number", "The observation ended before the requested detail.");
+    assertTrial(
+      typeof nextCursor === "number",
+      "The observation ended before the requested detail.",
+    );
     return call("read_observation", {
       observation: draftKey,
       section: "result",

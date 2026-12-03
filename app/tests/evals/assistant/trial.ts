@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 
 import { z } from "zod";
@@ -27,6 +26,7 @@ import {
   updatedEmail,
   type CaseId,
 } from "./cases";
+import { assertTrial, describeTrialFailure } from "./diagnostic";
 import { manager, reviewer, seedTrial, workspaceSlug, type TrialFixture } from "./fixture";
 import { attemptSchema, type TrialObservation } from "./report";
 import { scriptedFetch } from "./scripted-provider";
@@ -47,7 +47,7 @@ const createHarness = (fixture: TrialFixture, config: AiProviderConfig, actor: t
 
   const snapshot = async (input: AssistantCommand, status: number) => {
     const response = await command(input);
-    assert(
+    assertTrial(
       response.status === status,
       `Assistant ${input.action} returned HTTP ${response.status}.`,
     );
@@ -81,7 +81,7 @@ const createHarness = (fixture: TrialFixture, config: AiProviderConfig, actor: t
       { action: "set_consent", enabled: true },
       new AbortController().signal,
     );
-    assert(consent.status === 200, `Assistant consent returned HTTP ${consent.status}.`);
+    assertTrial(consent.status === 200, `Assistant consent returned HTTP ${consent.status}.`);
     const { id } = await snapshot({ action: "create" }, 201);
     return {
       id,
@@ -167,7 +167,7 @@ const invite = async (
   let recipient = email;
   if (staged) {
     const revision = await fixture.changeRecipient();
-    assert(
+    assertTrial(
       (await conversation.approve(original)).status === 202,
       "The original preview could not be submitted.",
     );
@@ -204,7 +204,7 @@ const invite = async (
     recipient = updatedEmail;
   }
 
-  assert(
+  assertTrial(
     (await conversation.approve(approved)).status === 202,
     "The reviewed invitation could not be approved.",
   );
@@ -323,6 +323,7 @@ export const runTrial = async (
     const reviewDraft = id === "saved-observation";
     await database.migrate();
     const fixture = await seedTrial(database, reviewDraft);
+    let phase = "Start conversation";
     try {
       const { begin } = createHarness(fixture, config, reviewDraft ? reviewer : manager);
       const conversation = await begin(
@@ -337,22 +338,17 @@ export const runTrial = async (
           try {
             return await reply(...request);
           } catch (reason) {
-            error =
-              reason instanceof assert.AssertionError
-                ? reason.message
-                : "The scripted provider could not read the conversation.";
+            error = describeTrialFailure("Read scripted provider request", reason);
             throw reason;
           }
         };
       }
+      phase = "Drive conversation";
       final = reviewDraft
         ? await observe(fixture, conversation, grade(checks))
         : await invite(fixture, conversation, id === "changed-recipient", grade(checks));
     } catch (reason) {
-      error =
-        reason instanceof assert.AssertionError
-          ? reason.message
-          : "The eval could not drive or read the conversation.";
+      error ??= describeTrialFailure(phase, reason);
     }
     let attempts: TrialObservation["attempts"] = [];
     if (conversationId) {
