@@ -4,8 +4,9 @@ import { env } from "node:process";
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 
 import { createServerAnalytics } from "@merit/analytics/server";
-import { createDatabasePool, createRequestDatabase } from "@merit/db";
+import { createDatabasePool, createRequestDatabase, type DatabaseRunner } from "@merit/db";
 import { mcpResourceMetadata } from "@merit/mcp";
+import { providerDisplayName } from "@merit/organizations/domain/provider-attempt";
 import { createFileStorage } from "@merit/storage";
 import { reportError } from "@merit/telemetry/errors";
 import { traceServerRequest } from "@merit/telemetry/server";
@@ -26,7 +27,7 @@ import { createDemoServices, demoCookie } from "./server/demo.server";
 import { createFileObjects } from "./server/file-objects.server";
 import { retireGuestBearer } from "./server/guest-retirement.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./server/http-headers.server";
-import { createWebIdentity } from "./server/identity.server";
+import { createClerkWebIdentity } from "./server/identity.server";
 import { handleMcp } from "./server/mcp.server";
 import { acceptPublicHost } from "./server/request-host.server";
 import {
@@ -86,7 +87,7 @@ const modelProvider = readAiProviderConfig(env);
 const reviewConfig = readAiProviderConfig(env, "ai_review");
 const aiReviewProvider =
   reviewConfig.apiKey && reviewConfig.model
-    ? { provider: reviewConfig.provider, model: reviewConfig.model }
+    ? { provider: providerDisplayName[reviewConfig.provider], model: reviewConfig.model }
     : undefined;
 
 // Requests wake a conversation's workflow; the worker process runs its turns.
@@ -180,24 +181,11 @@ const handleWebRequest = async (
   dependencies: Omit<Parameters<typeof createWebServices>[0], "identity">,
   nonce: string | undefined,
 ) => {
-  const localIdentity = await resolveLocalIdentity(request);
-  if (localIdentity instanceof Response) {
-    return localIdentity;
-  }
-
   const guestToken = demoCookie(request);
-  const browserPublishableKey: unknown = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
-  const identity = createWebIdentity({
-    database: dependencies.database,
-    guestToken,
-    clerk: {
-      ...clerkConfig,
-      browserPublishableKey:
-        typeof browserPublishableKey === "string" ? browserPublishableKey : undefined,
-    },
-    operatorUserIds: clerkConfig.operatorUserIds,
-    ...localIdentity,
-  });
+  const identity = await createRequestIdentity(request, dependencies.database, guestToken);
+  if (identity instanceof Response) {
+    return identity;
+  }
   const services = createWebServices({
     ...dependencies,
     identity: identity.organizationIdentity,
@@ -255,32 +243,30 @@ const handleWebRequest = async (
   );
 };
 
-type LocalIdentity = Pick<
-  Parameters<typeof createWebIdentity>[0],
-  "localActor" | "localIdentity" | "localProfile"
->;
-
-const resolveLocalIdentity = async (request: Request): Promise<LocalIdentity | Response> => {
-  if (!import.meta.env.MERIT_LOCAL_WORKSPACE) {
-    return {};
+const createRequestIdentity = async (
+  request: Request,
+  database: DatabaseRunner,
+  guestToken: string | undefined,
+) => {
+  if (import.meta.env.MERIT_LOCAL_WORKSPACE) {
+    const local = await import("./development/local-workspace.server");
+    if (!local.allowsLocalWorkspaceRequest(request)) {
+      return new Response("Local workspace requires a same-origin loopback request.", {
+        status: 403,
+      });
+    }
+    return local.createLocalWebIdentity(request, database);
   }
 
-  const local = await import("./development/local-workspace.server");
-  if (!local.allowsLocalWorkspaceRequest(request)) {
-    return new Response("Local workspace requires a same-origin loopback request.", {
-      status: 403,
-    });
-  }
-
-  const selected = local.localProvisioningIdentity(request);
-  if (selected) {
-    return {
-      localActor: { clerkUserId: selected.actor.clerkUserId, operator: selected.operator },
-      localProfile: { verifiedEmails: selected.emails, displayName: selected.displayName },
-    };
-  }
-  return {
-    localIdentity: await local.localWorkspaceIdentity(),
-    localProfile: local.localWorkspaceProfile,
-  };
+  const browserPublishableKey: unknown = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+  return createClerkWebIdentity({
+    database,
+    guestToken,
+    clerk: {
+      ...clerkConfig,
+      browserPublishableKey:
+        typeof browserPublishableKey === "string" ? browserPublishableKey : undefined,
+    },
+    operatorUserIds: clerkConfig.operatorUserIds,
+  });
 };

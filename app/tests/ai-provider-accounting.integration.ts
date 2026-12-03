@@ -17,7 +17,7 @@ import type { AiProviderConfig } from "../src/server/runtime-config.server";
 import { readTracingConfig } from "../src/server/tracing-config.server";
 
 const config = {
-  provider: "OpenAI",
+  provider: "openai",
   apiKey: "test-only-private-key",
   model: "gpt-4.1-mini",
 } as const;
@@ -246,7 +246,7 @@ it("settles Claude's reported cache, geography and token counts on the chat atte
   const { runtime } = await aiReviewSetup();
   const model = "claude-haiku-5-5";
   const { turns, chat } = await assistant(runtime, {
-    provider: "Anthropic",
+    provider: "anthropic",
     apiKey: "test-only",
     model,
   });

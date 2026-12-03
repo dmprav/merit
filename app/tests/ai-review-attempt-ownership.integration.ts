@@ -35,6 +35,7 @@ it("allows only the requesting manager to prepare an attempt for a shared review
           attemptId: randomUUID(),
           runId,
           requestedModel: reviewer.model,
+          provider: "openai",
         }),
       ),
     );

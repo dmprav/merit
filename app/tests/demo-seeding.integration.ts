@@ -22,7 +22,7 @@ import { loadFundingRoundPage } from "@merit/product/grantmaking";
 import { loadWorkspace } from "@merit/product/workspace";
 import { databaseTest } from "@merit/test-support/database";
 
-import { localWorkspaceIdentity } from "../src/development/local-workspace.server";
+import { createLocalWebIdentity } from "../src/development/local-workspace.server";
 import { createWebServices } from "../src/server/services.server";
 import { createTransport } from "./fixtures/transport-test";
 
@@ -43,7 +43,10 @@ it("keeps local access independent of Clerk linking and enforces current permiss
   seeded: pageInput,
 }) => {
   const { services } = createTransport(db);
-  const local = { ...services, currentIdentity: localWorkspaceIdentity };
+  const { currentIdentity } = createLocalWebIdentity(new Request("http://127.0.0.1/app"), (use) =>
+    use(db),
+  );
+  const local = { ...services, currentIdentity };
   await seedExampleRounds(db, "user_linked");
   await seedExampleRounds(db);
 

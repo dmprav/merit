@@ -40,7 +40,7 @@ describe("local workspace isolation", () => {
       const source = await readFile(join(output.pathname, file), "utf8");
 
       expect(source, file).not.toMatch(
-        /seed_local_workspace|allowsLocalWorkspaceRequest|localWorkspaceIdentity|merit-local-person|local_operator|local_recipient|local_reviewer|TanStack Devtools|Merit development tooling/,
+        /seed_local_workspace|allowsLocalWorkspaceRequest|createLocalWebIdentity|merit-local-person|local_operator|local_recipient|local_reviewer|TanStack Devtools|Merit development tooling/,
       );
     }
   });

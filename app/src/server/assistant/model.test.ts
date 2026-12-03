@@ -1,13 +1,13 @@
 import { assert, afterEach, expect, it, vi } from "vite-plus/test";
 
 import { observeProviderAttempt } from "../ai-provider-attempt.server";
-import { createAssistantModel } from "./model.server";
+import { createProviderAdapter } from "../ai-providers/adapter.server";
 
-const configured = createAssistantModel({
-  provider: "OpenAI",
+const configured = createProviderAdapter({
+  provider: "openai",
   apiKey: "test-only",
   model: "merit-test",
-});
+}).assistant;
 
 const model = (
   messages: Parameters<typeof configured>[0],
@@ -25,6 +25,7 @@ const model = (
         conversationId: "chat",
         turnNumber: 1,
         requestedModel: "merit-test",
+        provider: "openai",
         feature: "assistant",
       },
       async () => {},
@@ -43,6 +44,20 @@ it("rejects truncated provider generations and oversized response bodies", async
   vi.stubGlobal("fetch", fetch);
   await expect(model([], [])).rejects.toThrow();
   await expect(model([], [])).rejects.toThrow("exceeded its limit");
+});
+
+it.each([
+  {
+    finish_reason: "stop",
+    message: {
+      content: null,
+      tool_calls: [{ type: "function", function: { name: "inspect", arguments: '{"input":{}}' } }],
+    },
+  },
+  { finish_reason: "tool_calls", message: { content: "Unexpected answer" } },
+])("rejects an OpenAI choice whose $finish_reason disagrees with its payload", async (choice) => {
+  vi.stubGlobal("fetch", async () => Response.json({ choices: [choice] }));
+  await expect(model([], [])).rejects.toThrow();
 });
 
 it("forwards the configured model and evidence history with provider storage disabled", async () => {
@@ -186,12 +201,12 @@ it("sends a native Messages request with paired evidence, and translates Claude'
     ),
   );
   vi.stubGlobal("fetch", fetch);
-  const claude = createAssistantModel({
-    provider: "Anthropic",
+  const claude = createProviderAdapter({
+    provider: "anthropic",
     apiKey: "claude-key",
     anthropicWorkspaceId: "wrkspc_test",
     model: "claude-haiku-5-5",
-  });
+  }).assistant;
   const decision = await claude(
     [
       { role: "user", text: "What changed?" },
@@ -259,11 +274,11 @@ it("budgets Claude history in native bytes and pairs retained receipts by conver
     }),
   );
   vi.stubGlobal("fetch", fetch);
-  const claude = createAssistantModel({
-    provider: "Anthropic",
+  const claude = createProviderAdapter({
+    provider: "anthropic",
     apiKey: "test",
     model: "claude-haiku-5-5",
-  });
+  }).assistant;
   const quoted = '"'.repeat(12_000);
   await claude(
     [
@@ -384,11 +399,11 @@ it("accepts a complete Claude answer or clarification and rejects partial answer
       }),
     );
   vi.stubGlobal("fetch", fetch);
-  const model = createAssistantModel({
-    provider: "Anthropic",
+  const model = createProviderAdapter({
+    provider: "anthropic",
     apiKey: "test",
     model: "claude-haiku-5-5",
-  });
+  }).assistant;
 
   const run = () =>
     model(

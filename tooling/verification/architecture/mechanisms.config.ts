@@ -147,7 +147,11 @@ export const MECHANISMS: readonly Mechanism[] = [
     summary:
       "Private workspace conversations bind evidence and approvals to authorized, recoverable actions.",
     contracts: ["capabilities/assistant/business/src/**", "capabilities/assistant/ai/src/**"],
-    adapters: ["app/src/server/assistant/**", "app/src/worker/assistant*.ts"],
+    adapters: [
+      "app/src/server/assistant/**",
+      "app/src/server/ai-providers/{adapter,anthropic,openai}.server.ts",
+      "app/src/worker/assistant*.ts",
+    ],
     docs: ["docs/guides/merit-ai.md"],
     decisions: ["docs/decisions/0015-merit-ai-assistant.md"],
     invariants: [
@@ -169,6 +173,7 @@ export const MECHANISMS: readonly Mechanism[] = [
     ],
     adapters: [
       "app/src/server/ai-reviewer.server.ts",
+      "app/src/server/ai-providers/**",
       "capabilities/reviews/ai/src/ai-reviews.ts",
       "capabilities/reviews/web/src/**/ai-review/**",
     ],
@@ -194,7 +199,7 @@ export const MECHANISMS: readonly Mechanism[] = [
     ],
     adapters: [
       "app/src/server/ai-provider-attempt.server.ts",
-      "app/src/server/assistant/model.server.ts",
+      "app/src/server/ai-providers/**",
       "app/src/server/ai-reviewer.server.ts",
     ],
     docs: ["docs/guides/merit-ai.md#provider-accounting"],

@@ -46,6 +46,7 @@ const it = workspaceTest
       conversationId: conversation.id,
       turnNumber: 1,
       requestedModel: "gpt-4.1",
+      provider: "openai",
     } satisfies ProviderAttemptIdentity;
   });
 
@@ -73,7 +74,7 @@ it("prepares one pending receipt per attempt with unknown usage", async ({
   await prepare(runtime, identity);
   await expect(prepare(runtime, identity)).rejects.toMatchObject({ cause: { code: "23505" } });
   expect(await db.select().from(aiProviderAttempts)).toMatchObject([
-    { ...identity, provider: "openai", outcome: null, completedAt: null, inputTokens: null },
+    { ...identity, outcome: null, completedAt: null, inputTokens: null },
   ]);
 });
 

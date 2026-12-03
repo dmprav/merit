@@ -3,7 +3,7 @@ import { createClerkProfileReader } from "@merit/auth/clerk-users";
 import { resolveAccountUser, resolveGuestSession } from "@merit/auth/server";
 import { currentAccount } from "@merit/auth/session";
 import type { DatabaseRunner } from "@merit/db";
-import { setSpanAttributes, withSpan, type Span } from "@merit/telemetry";
+import { setSpanAttributes, withSpan } from "@merit/telemetry";
 
 export type OrganizationIdentity = {
   isOperator: (actor: Actor) => Promise<boolean>;
@@ -26,37 +26,29 @@ export const createClerkIdentitySupport = (secretKey: string, operatorUserIds: s
   };
 };
 
-type WebIdentityOptions = {
+type ClerkWebIdentityOptions = {
   database: DatabaseRunner;
   guestToken?: string;
   clerk: { secretKey: string; publishableKey: string; browserPublishableKey?: string };
   operatorUserIds: string;
-  localActor?: { clerkUserId: string; operator: boolean };
-  localIdentity?: Identity;
-  localProfile?: { verifiedEmails: string[]; displayName: string | null };
 };
 
-type ResolvedWebSession = {
-  identity: Identity;
-  accountId: string | undefined;
-  isGuest: boolean;
+type Profile = { verifiedEmails: string[]; displayName: string | null };
+
+type AccountSession = {
+  source: "clerk" | "local";
   operator: boolean;
+  readProfile: () => Promise<Profile>;
 };
 
-const emptySession = (identity: Identity): ResolvedWebSession => ({
-  identity,
-  accountId: undefined,
-  isGuest: false,
-  operator: false,
-});
+type AuthenticatedSession = Extract<Identity, { status: "authenticated" }> &
+  (AccountSession | { source: "guest"; operator?: never; readProfile?: never });
 
-const resolveAccountSource = async (
-  clerk: WebIdentityOptions["clerk"],
-  localActor: WebIdentityOptions["localActor"],
-) => {
-  if (localActor) {
-    return { status: "authenticated" as const, clerkUserId: localActor.clerkUserId };
-  }
+type ResolvedWebSession = AuthenticatedSession | Exclude<Identity, { status: "authenticated" }>;
+
+type ResolveWebSession = () => Promise<ResolvedWebSession>;
+
+const resolveClerkAccount = async (clerk: ClerkWebIdentityOptions["clerk"]) => {
   const hasAnyClerkKey = Boolean(
     clerk.secretKey || clerk.publishableKey || clerk.browserPublishableKey,
   );
@@ -69,148 +61,63 @@ const resolveAccountSource = async (
   return currentAccount();
 };
 
-const resolveAuthenticatedSession = async (
+export const resolveAccountSession = async (
   database: DatabaseRunner,
   clerkUserId: string,
-  operator: boolean,
+  session: AccountSession,
 ): Promise<ResolvedWebSession> => {
   const user = await database((db) => resolveAccountUser(db, clerkUserId));
   if (user.status === "disabled") {
-    return emptySession({ status: "unavailable" });
+    return { status: "unavailable" };
   }
   return {
-    identity: { status: "authenticated", actor: { userId: user.userId } },
-    accountId: clerkUserId,
-    isGuest: false,
-    operator,
+    status: "authenticated",
+    actor: { userId: user.userId },
+    ...session,
   };
 };
 
-const resolveWebSessionUncached = async (
-  span: Span,
-  {
-    database,
-    guestToken,
-    clerk,
-    isOperatorAccount,
-    localActor,
-    localIdentity,
-  }: Pick<
-    WebIdentityOptions,
-    "database" | "guestToken" | "clerk" | "localActor" | "localIdentity"
-  > & {
-    isOperatorAccount: (clerkUserId: string) => boolean;
-  },
-): Promise<ResolvedWebSession> => {
-  try {
-    if (localIdentity) {
-      return {
-        identity: localIdentity,
-        accountId: localActor?.clerkUserId,
-        isGuest: false,
-        operator: localIdentity.status === "authenticated" && Boolean(localActor?.operator),
-      };
-    }
-
-    const account = await resolveAccountSource(clerk, localActor);
-    if (account.status === "unavailable") {
-      return emptySession({ status: "unavailable" });
-    }
-    if (account.status === "authenticated") {
-      const operator = localActor ? localActor.operator : isOperatorAccount(account.clerkUserId);
-      return await resolveAuthenticatedSession(database, account.clerkUserId, operator);
-    }
-
-    const session = guestToken ? await database((db) => resolveGuestSession(db, guestToken)) : null;
-    if (!session) {
-      return emptySession({ status: "signed_out" });
-    }
-    return {
-      identity: { status: "authenticated", actor: { userId: session.userId } },
-      accountId: undefined,
-      isGuest: true,
-      operator: false,
-    };
-  } catch {
-    span.setAttribute("error.type", "SessionResolutionError");
-    return emptySession({ status: "unavailable" });
-  }
-};
-
-const resolveWebSessionState = (
-  options: Pick<
-    WebIdentityOptions,
-    "database" | "guestToken" | "clerk" | "localActor" | "localIdentity"
-  > & {
-    isOperatorAccount: (clerkUserId: string) => boolean;
-  },
-): Promise<ResolvedWebSession> =>
+const resolveWebSessionState = (resolve: ResolveWebSession) =>
   withSpan("auth.resolve_web_session", async (span) => {
-    const resolved = await resolveWebSessionUncached(span, options);
-    const mode = options.localIdentity
-      ? "local"
-      : resolved.isGuest
-        ? "guest"
-        : resolved.identity.status === "authenticated"
-          ? "clerk"
-          : resolved.identity.status;
+    let session: ResolvedWebSession;
+    try {
+      session = await resolve();
+    } catch {
+      span.setAttribute("error.type", "SessionResolutionError");
+      session = { status: "unavailable" };
+    }
+
+    const authenticated = session.status === "authenticated" ? session : undefined;
     setSpanAttributes(span, {
-      "merit.auth.mode": mode,
-      "merit.auth.status": resolved.identity.status,
-      "merit.auth.operator": resolved.operator,
+      "merit.auth.mode": authenticated?.source ?? session.status,
+      "merit.auth.status": session.status,
+      "merit.auth.operator": authenticated?.operator ?? false,
     });
-    return resolved;
+    return session;
   });
 
 /** Resolve lazily inside Start's request context; never share this instance across requests. */
-export const createWebIdentity = ({
-  database,
-  guestToken,
-  clerk,
-  operatorUserIds,
-  localActor,
-  localIdentity,
-  localProfile,
-}: WebIdentityOptions) => {
-  const { isOperatorAccount, readProfile } = createClerkIdentitySupport(
-    clerk.secretKey,
-    operatorUserIds,
-  );
+export const createWebIdentity = (resolve: ResolveWebSession) => {
   let sessionPromise: Promise<ResolvedWebSession> | undefined;
 
-  const resolveSession = () =>
-    (sessionPromise ??= resolveWebSessionState({
-      database,
-      guestToken,
-      clerk,
-      isOperatorAccount,
-      localActor,
-      localIdentity,
-    }));
+  const resolveSession = () => (sessionPromise ??= resolveWebSessionState(resolve));
 
-  const currentIdentity = async () => (await resolveSession()).identity;
+  const currentIdentity = async (): Promise<Identity> => {
+    const session = await resolveSession();
+    return session.status === "authenticated"
+      ? { status: session.status, actor: session.actor }
+      : session;
+  };
 
   const sessionForActor = async (actor: Actor) => {
     const session = await resolveSession();
-    return session.identity.status === "authenticated" &&
-      session.identity.actor.userId === actor.userId
+    return session.status === "authenticated" && session.actor.userId === actor.userId
       ? session
       : undefined;
   };
 
-  const profile = async (actor: Actor) => {
-    const session = await sessionForActor(actor);
-    if (!session) {
-      return { verifiedEmails: [], displayName: null };
-    }
-    if (localProfile) {
-      return localProfile;
-    }
-
-    return session.accountId
-      ? readProfile(session.accountId)
-      : { verifiedEmails: [], displayName: null };
-  };
+  const profile = async (actor: Actor): Promise<Profile> =>
+    (await sessionForActor(actor))?.readProfile?.() ?? { verifiedEmails: [], displayName: null };
 
   const organizationIdentity: OrganizationIdentity = {
     isOperator: async (actor) => (await sessionForActor(actor))?.operator ?? false,
@@ -220,7 +127,41 @@ export const createWebIdentity = ({
 
   return {
     currentIdentity,
-    isGuest: async () => (await resolveSession()).isGuest,
+    isGuest: async () => {
+      const session = await resolveSession();
+      return session.status === "authenticated" && session.source === "guest";
+    },
     organizationIdentity,
   };
+};
+
+export const createClerkWebIdentity = ({
+  database,
+  guestToken,
+  clerk,
+  operatorUserIds,
+}: ClerkWebIdentityOptions) => {
+  const { isOperatorAccount, readProfile } = createClerkIdentitySupport(
+    clerk.secretKey,
+    operatorUserIds,
+  );
+
+  return createWebIdentity(async () => {
+    const account = await resolveClerkAccount(clerk);
+    if (account.status === "unavailable") {
+      return account;
+    }
+    if (account.status === "authenticated") {
+      return resolveAccountSession(database, account.clerkUserId, {
+        source: "clerk",
+        operator: isOperatorAccount(account.clerkUserId),
+        readProfile: () => readProfile(account.clerkUserId),
+      });
+    }
+
+    const guest = guestToken ? await database((db) => resolveGuestSession(db, guestToken)) : null;
+    return guest
+      ? { status: "authenticated", actor: { userId: guest.userId }, source: "guest" }
+      : { status: "signed_out" };
+  });
 };

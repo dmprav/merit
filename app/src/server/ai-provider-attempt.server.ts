@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 
 import type { DatabaseRunner, Transaction } from "@merit/db";
-import type {
-  ProviderAttempt,
-  ProviderAttemptIdentity,
-  ProviderAttemptResult,
+import {
+  providerDisplayName,
+  type AiProviderId,
+  type ProviderAttempt,
+  type ProviderAttemptIdentity,
+  type ProviderAttemptResult,
+  type ProviderAttemptSource,
 } from "@merit/organizations/domain/provider-attempt";
 import {
   prepareProviderAttempt,
@@ -13,10 +16,7 @@ import {
 } from "@merit/organizations/server/provider-attempts";
 import { reportError } from "@merit/telemetry/errors";
 
-import type { AiProviderConfig } from "./runtime-config.server";
-
-export type AiProviderStart = Omit<ProviderAttemptIdentity, "organizationId" | "provider"> & {
-  provider: AiProviderConfig["provider"];
+export type AiProviderStart = Omit<ProviderAttemptIdentity, "organizationId"> & {
   startedAt: Date;
   workspaceKey: string;
 };
@@ -46,7 +46,7 @@ const reportCompletion = (
       surface: "server",
       operation: start.feature === "ai_review" ? "aiReview.request" : "assistant.request",
       tags: {
-        provider: start.provider,
+        provider: providerDisplayName[start.provider],
         status: result.httpStatus,
         providerOutcome: result.outcome,
       },
@@ -76,7 +76,8 @@ export const observeProviderAttempt = (
   persist: (result: ProviderAttemptResult) => Promise<void>,
   reserve: ProviderAttempt["reserve"] = async () => {},
 ): ProviderAttempt => {
-  const { feature, requestedModel, attemptId, conversationId, turnNumber, runId } = identity;
+  const { feature, requestedModel, attemptId, conversationId, turnNumber, runId, provider } =
+    identity;
   const metadata: Partial<ProviderAttemptResult> = {};
   let start: AiProviderStart | undefined;
   let started = 0;
@@ -86,7 +87,6 @@ export const observeProviderAttempt = (
   const dispatched = new Promise<void>((resolve) => {
     signalDispatch = resolve;
   });
-  const provider = identity.provider === "anthropic" ? "Anthropic" : "OpenAI";
   return {
     reserve,
     provider,
@@ -133,13 +133,10 @@ export const observeProviderAttempt = (
 export const prepareAiAttempt = async (
   database: DatabaseRunner,
   tx: Transaction,
-  input: ProviderAttemptIdentity,
-  provider: AiProviderConfig["provider"],
+  source: ProviderAttemptSource,
+  provider: AiProviderId,
 ) => {
-  const identity: ProviderAttemptIdentity = {
-    ...input,
-    provider: provider === "Anthropic" ? "anthropic" : "openai",
-  };
+  const identity: ProviderAttemptIdentity = { ...source, provider };
   await prepareProviderAttempt(tx, identity);
   return observeProviderAttempt(
     identity,

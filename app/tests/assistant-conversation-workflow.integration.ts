@@ -215,7 +215,7 @@ const it = roundTest
       startReviewWork: background.startReviewWork,
       stopReviewWork: background.stopReviewWork,
     };
-    const model = { provider: "OpenAI", apiKey: "test", model: "gpt-4.1-mini" } as const;
+    const model = { provider: "openai", apiKey: "test", model: "gpt-4.1-mini" } as const;
     const driver = createAssistantRuntime(dependencies, model);
     const advance = vi.fn(driver.turns.advance);
 
