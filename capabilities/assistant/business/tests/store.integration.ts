@@ -15,6 +15,7 @@ import {
   savedEvidence,
   type Action,
 } from "../src/domain/state";
+import { assistantConversations } from "../src/server/persistence/assistant-schema";
 import {
   AssistantConversationBusy,
   createAssistantStore,
@@ -480,6 +481,52 @@ it("records withdrawn consent as a stop and does not resume that turn", async ({
   assert(resumed);
   expect(await store.read(actor, "birch", delivering.id)).toEqual(resumed);
   expect((await store.needingWork()).map(({ id }) => id)).toContain(delivering.id);
+});
+
+it("keeps a model call's authority only for the caller's running attempt under live consent and membership", async ({
+  db,
+  store,
+}) => {
+  await db
+    .insert(memberships)
+    .values({ organizationId: "birch", userId: actor.userId, role: "reviewer" });
+  await store.setConsent(admin, "birch", true);
+  const chat = await store.create(actor, "birch", {
+    status: "running",
+    state: { ...initialState(), modelAttempt: { id: "attempt", until: 1 } },
+  });
+
+  const current = (attemptId = "attempt", caller = actor, slug = "birch") =>
+    store.hasCurrentModelAttempt(caller, slug, chat.id, attemptId);
+
+  // The store clears the attempt when it stops or invalidates a chat, so each predicate below
+  // is isolated by editing one fact directly and leaving the attempt id in place.
+  const chats = eq(assistantConversations.id, chat.id);
+
+  expect(await current()).toBe(true);
+  expect(await current("other-attempt")).toBe(false);
+  expect(await current("attempt", admin)).toBe(false);
+  expect(await current("attempt", actor, workspaceSlug)).toBe(false);
+
+  await db.update(assistantConversations).set({ status: "stopped" }).where(chats);
+  expect(await current()).toBe(false);
+  await db.update(assistantConversations).set({ status: "running" }).where(chats);
+  expect(await current()).toBe(true);
+
+  await db.execute(sql`delete from assistant_consents where organization_id = 'birch'`);
+  expect(await current()).toBe(false);
+  await store.setConsent(admin, "birch", true);
+  expect(await current()).toBe(true);
+
+  await db.delete(memberships).where(eq(memberships.userId, actor.userId));
+  await db
+    .insert(memberships)
+    .values({ organizationId: "birch", userId: actor.userId, role: "reviewer" });
+  await db
+    .update(assistantConversations)
+    .set({ status: "running", modelAttemptId: "attempt", modelAttemptUntil: 1 })
+    .where(chats);
+  expect(await current()).toBe(false);
 });
 
 it("settles the latest locked conversation once across concurrent workers", async ({ store }) => {
