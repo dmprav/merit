@@ -199,13 +199,18 @@ it("keeps AGENTS.md within its concise routing-map budget", () => {
   expect(Buffer.byteLength(contents, "utf8")).toBeLessThanOrEqual(4096);
 });
 
-it("keeps review.md within its concise universal rubric budget", () => {
-  const contents = readFileSync(join(REPO_ROOT, ".agents/skills/build-feature/review.md"), "utf8");
-  const lines = contents.trimEnd().split(/\r?\n/);
+it("keeps review rubrics within their concise universal rubric budgets", () => {
+  for (const rubricPath of [
+    ".agents/skills/build-feature/review.md",
+    ".agents/skills/build-feature/architecture-review.md",
+  ]) {
+    const contents = readFileSync(join(REPO_ROOT, rubricPath), "utf8");
+    const lines = contents.trimEnd().split(/\r?\n/);
 
-  expect(lines.length).toBeLessThanOrEqual(95);
-  expect(Buffer.byteLength(contents, "utf8")).toBeLessThanOrEqual(4800);
-  expect(contents).not.toMatch(/^## Known escapes$/m);
+    expect(lines.length, rubricPath).toBeLessThanOrEqual(95);
+    expect(Buffer.byteLength(contents, "utf8"), rubricPath).toBeLessThanOrEqual(4800);
+    expect(contents, rubricPath).not.toMatch(/^## Known escapes$/m);
+  }
 });
 
 const greptileFilesSchema = z.object({
@@ -341,6 +346,7 @@ it("keeps Greptile and CodeRabbit review guide lists valid and aligned", () => {
   expect(new Set(coderabbitPaths).size).toBe(coderabbitPaths.length);
 
   expect(greptilePaths).toContain(".agents/skills/build-feature/review.md");
+  expect(greptilePaths).toContain(".agents/skills/build-feature/architecture-review.md");
   expect([...coderabbitPaths].sort()).toEqual([...greptilePaths].sort());
 
   const coderabbitByPath = new Map(coderabbitEntries.map((entry) => [entry.files, entry]));

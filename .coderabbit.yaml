@@ -135,6 +135,8 @@ knowledge_base:
     filePatterns:
       - files: ".agents/skills/build-feature/review.md"
         applyTo: "capabilities/**, interfaces/**, foundation/**, app/**"
+      - files: ".agents/skills/build-feature/architecture-review.md"
+        applyTo: "capabilities/**, interfaces/**, foundation/**, app/**"
       - files: "docs/foundations/architecture.md"
         applyTo: "capabilities/**, interfaces/**, foundation/**, app/**"
       - files: "docs/guides/coding-conventions.md"

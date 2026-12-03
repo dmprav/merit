@@ -6,6 +6,11 @@
       "scope": ["capabilities/**", "interfaces/**", "foundation/**", "app/**"]
     },
     {
+      "path": ".agents/skills/build-feature/architecture-review.md",
+      "description": "Architecture review rubric: capability ownership, module depth, type preservation across seams, query and lock bounds, and design smells.",
+      "scope": ["capabilities/**", "interfaces/**", "foundation/**", "app/**"]
+    },
+    {
       "path": "docs/foundations/architecture.md",
       "description": "Architecture principles: where business rules live and how capabilities, interfaces, and shared foundations depend on each other.",
       "scope": ["capabilities/**", "interfaces/**", "foundation/**", "app/**"]

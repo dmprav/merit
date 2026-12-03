@@ -16,6 +16,7 @@ and examples maintained beside the code.
 - **Deploy or provision access:** [deployment](guides/deployment.md) and
   [organization operations](guides/organizations.md).
 - **Use agent workflows:** [feature building](../.agents/skills/build-feature/SKILL.md),
+  [feature slicing](../.agents/skills/slice-feature/SKILL.md),
   [bug fixing](../.agents/skills/fix-bug/SKILL.md),
   [proposal implementation](../.agents/skills/implement-proposal/SKILL.md), with their shared
   [grilling](../.agents/skills/grill/SKILL.md) and [diagnosis](../.agents/skills/diagnose/SKILL.md) steps. Use [drive-merit](../.agents/skills/drive-merit/SKILL.md) to verify a user flow and

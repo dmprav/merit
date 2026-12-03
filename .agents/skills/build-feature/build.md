@@ -47,6 +47,11 @@ uncommitted but in place.
    [testing](../../../docs/guides/testing.md#choose-the-owning-layer), shaped like
    the precedent's tests. Each rule under **Behavior** needs a test that would fail
    if the rule broke.
+   - **Seam-first TDD (foundation / novel slices):** when the brief marks
+     precedent fit as weak/none or names new **Test seams** and **Ownership &
+     contracts**, write failing behavioral tests against the agreed external seam
+     first (or in tight red–green slices) before filling in internal helpers, so
+     awkward or type-erased interfaces surface immediately.
 5. Run the checks under **Verification** and those the
    [verification guide](../../../docs/guides/verification.md#verification) selects.
    After a later fix, rerun only the checks covering what it touched, and do not
