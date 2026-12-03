@@ -57,6 +57,21 @@ it("asks before reading a record outside the turn and then admits only its singu
   expect(readGate(state, "get_funding_round", { roundId: "m2p9x4n6rthj" })).toBe("allow");
 });
 
+it("gates a round's closure summary like the round and admits only its own id", () => {
+  const state = empty();
+  expect(readGate(state, "get_funding_round_closure", { roundId: "m2p9x4n6rthj" })).toBe("approve");
+  state.scope.push("m2p9x4n6rthj");
+  expect(readGate(state, "get_funding_round_closure", { roundId: "m2p9x4n6rthj" })).toBe("allow");
+
+  noteRead(
+    state,
+    "get_funding_round_closure",
+    { roundId: "m2p9x4n6rthj" },
+    { status: "ok", summary: { unresolved: [{ publicId: "h7m2p9x4n6rt" }] } },
+  );
+  expect(state).toEqual({ scope: ["m2p9x4n6rthj"], bodyReads: 1 });
+});
+
 it("stops automatic record reads at the turn cap", () => {
   const state = empty();
   state.scope.push("k7m2p9x4n6rt");

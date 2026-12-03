@@ -12,6 +12,7 @@ const bodyReads = {
   get_application_content: "applicationId",
   get_contact: "contactId",
   get_funding_round: "roundId",
+  get_funding_round_closure: "roundId",
   get_funding_round_content: "roundId",
   get_reviewer_assignment: "assignmentId",
   read_ai_reviews: "applicationId",
