@@ -244,3 +244,22 @@ it.each([
   }
   expect((await send(roundUpload, upload)).status).toBe(201);
 });
+
+it("kills the inspector and answers 408 when the client disconnects during inspection", async () => {
+  const { send, storage } = transport();
+  const dir = await mkdtemp(join(tmpdir(), "merit-pdf-test-"));
+  try {
+    await writeFile(join(dir, "pdfinfo"), "#!/bin/sh\nexec /bin/sleep 30\n", { mode: 0o700 });
+    vi.stubEnv("PATH", dir);
+    const abort = new AbortController();
+    const started = performance.now();
+    const pending = send(roundUpload, { ...upload, signal: abort.signal });
+    setTimeout(() => abort.abort(), 200);
+    expect((await pending).status).toBe(408);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(storage.putFile).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

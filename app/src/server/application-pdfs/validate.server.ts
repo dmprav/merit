@@ -15,6 +15,7 @@ type InspectorResult = {
 
 const pageReportBytes = 2 * 1024 * 1024;
 const structureReportBytes = 8 * 1024 * 1024;
+const inspectorDeadlineMs = 10_000;
 
 // Names that make a viewer run code, navigate on open, submit, launch, or carry another file.
 // /EF is the embedded stream on a file specification, including a page file attachment
@@ -166,6 +167,7 @@ const runInspector = (
   bytes: Uint8Array,
   signal: AbortSignal,
   maxBuffer: number,
+  deadlineMs: number,
 ) =>
   new Promise<InspectorResult>((resolve) => {
     const mac = process.platform === "darwin";
@@ -176,7 +178,7 @@ const runInspector = (
       [...limits, ...args],
       {
         env: { PATH: process.env.PATH, LC_ALL: "C" },
-        timeout: 10_000,
+        timeout: deadlineMs,
         killSignal: "SIGKILL",
         maxBuffer,
       },
@@ -206,22 +208,28 @@ const runInspector = (
 export const inspectSubmittedPdf = async (
   bytes: Uint8Array,
   signal: AbortSignal,
+  deadlineMs = inspectorDeadlineMs,
 ): Promise<PdfVerdict> => {
   const pages = await runInspector(
     ["pdfinfo", "-box", "-f", "1", "-l", "2147483647", "-"],
     bytes,
     signal,
     pageReportBytes,
+    deadlineMs,
   );
   const readable = pageVerdict(pages.error, pages.stdout, pages.stderr, signal);
   if (readable !== "valid") {
     return readable;
   }
-  return inspectStructure(bytes, signal);
+  return inspectStructure(bytes, signal, deadlineMs);
 };
 
 // qpdf seeks to the cross-reference table, so the PDF has to be a file rather than a pipe.
-const inspectStructure = async (bytes: Uint8Array, signal: AbortSignal): Promise<PdfVerdict> => {
+const inspectStructure = async (
+  bytes: Uint8Array,
+  signal: AbortSignal,
+  deadlineMs: number,
+): Promise<PdfVerdict> => {
   const dir = await mkdtemp(join(tmpdir(), "merit-pdf-"));
   try {
     const path = join(dir, "document.pdf");
@@ -231,6 +239,7 @@ const inspectStructure = async (bytes: Uint8Array, signal: AbortSignal): Promise
       new Uint8Array(),
       signal,
       structureReportBytes,
+      deadlineMs,
     );
     return structureVerdict(structure.error, structure.stdout, signal);
   } catch {
