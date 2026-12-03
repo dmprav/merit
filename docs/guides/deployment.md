@@ -449,7 +449,8 @@ a 3D instantiation script, automatic actions, launches, form submissions, rich
 media, embedded files (including a file specification outside the EmbeddedFiles
 name tree), and XFA.
 
-When the public origin uses HTTPS, the application sends one year of HSTS.
+When the public origin uses HTTPS, the application sends one year of HSTS on all
+responses it serves, including host rejections.
 Configure the TLS ingress to serve HSTS on all HTTPS responses, including
 static assets, redirects, and errors that bypass the application. Preserve the
 application's route-specific headers and serve each nonce-bearing HTML response

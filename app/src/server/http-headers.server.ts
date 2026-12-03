@@ -62,11 +62,16 @@ const contentSecurityPolicy = (
   return baseline("'none'");
 };
 
+type SecurityHeaderPolicy = {
+  publicHttps: boolean;
+  documentPolicy: (nonce: string) => string;
+  nonce?: string;
+  reportUri?: string;
+};
+
 export const applySecurityHeaders = (
   response: Response,
-  nonce: string | undefined,
-  documentPolicy: (nonce: string) => string,
-  reportUri?: string,
+  { publicHttps, documentPolicy, nonce, reportUri }: SecurityHeaderPolicy,
 ) => {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
@@ -80,7 +85,7 @@ export const applySecurityHeaders = (
   const inlinePdf =
     contentType === "application/pdf" &&
     headers.get("Content-Disposition")?.split(";")[0]?.trim().toLowerCase() === "inline";
-  if (nonce) {
+  if (publicHttps) {
     headers.set("Strict-Transport-Security", "max-age=31536000");
   }
   headers.append(
