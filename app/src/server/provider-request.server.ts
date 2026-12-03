@@ -19,11 +19,11 @@ const readReply = async (response: Response, limit = replyLimit): Promise<unknow
   if (!response.body) {
     throw new Error("Provider returned no response body.");
   }
-  const bytes = await readBoundedBody(response.body, limit);
-  if (!bytes) {
+  const read = await readBoundedBody(response.body, limit);
+  if (read.status !== "ok") {
     throw new Error("Provider response exceeded its limit.");
   }
-  return JSON.parse(bytes.toString("utf8"));
+  return JSON.parse(read.body.toString("utf8"));
 };
 
 const retryAfterMs = (header: string | null) => {
