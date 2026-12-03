@@ -1,20 +1,20 @@
 import {
-  CancellationScope,
   condition,
   continueAsNew,
   defineSignal,
   isCancellation,
-  patched,
   proxyActivities,
   setHandler,
 } from "@temporalio/workflow";
 
-import type {
-  AssistantConversationInput,
-  AssistantTiming,
-  AssistantWork,
-} from "../server/assistant/conversation-work.ts";
-import type { AssistantActivities } from "./assistant-activities.ts";
+import {
+  assistantWakeSignal,
+  type AssistantActivities,
+  type AssistantConversationInput,
+  type AssistantTiming,
+  type AssistantWakeArgs,
+  type AssistantWork,
+} from "../api/workflow.ts";
 
 const defaultTiming: AssistantTiming = {
   stepTimeoutMs: 20 * 60_000,
@@ -25,14 +25,7 @@ const defaultTiming: AssistantTiming = {
   stepsPerRun: 100,
 };
 
-type StepResult =
-  | Awaited<ReturnType<AssistantActivities["advanceAssistantConversation"]>>
-  | "cancelled"
-  | "failed";
-
-// A workflow cannot import server code at run time, so the name repeats `assistantWakeSignal`.
-const wake = defineSignal<[traceparent?: string]>("wake");
-const cancelTurn = defineSignal("cancelTurn");
+const wake = defineSignal<AssistantWakeArgs>(assistantWakeSignal);
 
 /**
  * Drive one Merit AI conversation: an activity runs one step at a time under the owner's
@@ -62,41 +55,22 @@ export const assistantConversation = async (input: AssistantConversationInput) =
     conversationId: input.conversationId,
     ...(input.traceparent ? { traceparent: input.traceparent } : {}),
   };
-  const state: { woken: boolean; cancelled: boolean; step?: CancellationScope } = {
-    woken: false,
-    cancelled: false,
-  };
+  const state = { woken: false };
   setHandler(wake, (traceparent) => {
     if (traceparent) {
       conversation.traceparent = traceparent;
     }
     state.woken = true;
   });
-  // Older web processes can send this after a new turn starts. Treat it as a wake.
-  // Replay the old cancel command only for histories that recorded it.
-  setHandler(cancelTurn, () => {
-    state.woken = true;
-    if (!patched("assistant-attempt-scoped-stop")) {
-      state.cancelled = true;
-      state.step?.cancel();
-    }
-  });
 
-  const runStep = async (): Promise<StepResult> => {
-    state.step = new CancellationScope({ cancellable: true });
+  const runStep = async () => {
     try {
-      return await state.step.run(() => advanceAssistantConversation(conversation));
+      return await advanceAssistantConversation(conversation);
     } catch (error) {
-      if (!isCancellation(error)) {
-        return "failed";
+      if (isCancellation(error)) {
+        throw error;
       }
-      // Only the step was cancelled: look at the conversation again right away.
-      if (state.cancelled && !CancellationScope.current().consideredCancelled) {
-        return "cancelled";
-      }
-      throw error;
-    } finally {
-      state.step = undefined;
+      return "failed" as const;
     }
   };
 
@@ -104,9 +78,8 @@ export const assistantConversation = async (input: AssistantConversationInput) =
   let idle = timing.idleInitialMs;
   for (let steps = 0; steps < timing.stepsPerRun; steps += 1) {
     state.woken = false;
-    state.cancelled = false;
     const result = await runStep();
-    failures = result === "failed" ? failures + 1 : result === "cancelled" ? failures : 0;
+    failures = result === "failed" ? failures + 1 : 0;
     if (failures >= timing.maxFailures) {
       return "unavailable";
     }
@@ -114,7 +87,7 @@ export const assistantConversation = async (input: AssistantConversationInput) =
     if (result === "finished" && !state.woken) {
       return "finished";
     }
-    if (result === "progressed" || result === "cancelled" || state.woken) {
+    if (result === "progressed" || state.woken) {
       idle = timing.idleInitialMs;
       continue;
     }

@@ -5,6 +5,7 @@ import { assert, expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { materialVersionSchema } from "@merit/applications/domain";
+import { assistantConversationWorkflowId } from "@merit/assistant/workflow";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import { withDatabase, type Database } from "@merit/db";
 import { contactWork } from "@merit/grantmaking/testing/contact-work";
@@ -34,14 +35,13 @@ import {
   type TestWorker,
 } from "@merit/workflows/testing";
 
-import { assistantConversationWorkflowId } from "../src/server/assistant/conversation-work";
 import { createAssistantHost, createAssistantRuntime } from "../src/server/assistant/host.server";
 import type { AssistantCommand } from "../src/server/assistant/http.server";
+import { assistantTurnConcurrency } from "../src/server/background-work-config.server";
 import { createBackgroundWork } from "../src/server/background-work.server";
 import { reviewerMessageDelivery } from "../src/server/services.server";
 import { createActivities } from "../src/worker/activities";
 import { createAssistantActivities } from "../src/worker/assistant-activities";
-import { assistantTurnConcurrency } from "../src/worker/task-queue";
 
 // Runs against the Compose Temporal service: `docker compose up -d --wait`.
 const config = readTestTemporalConfig(process.env);
@@ -665,7 +665,7 @@ it(
   },
 );
 
-it.for(["Stop", "withdrawn consent", "legacy Stop"] as const)(
+it.for(["Stop", "withdrawn consent"] as const)(
   "keeps a fresh request alive when a delayed %s notification arrives",
   { timeout: 40_000 },
   async (ending, { scenario: s }) => {
@@ -674,14 +674,7 @@ it.for(["Stop", "withdrawn consent", "legacy Stop"] as const)(
     s.notifyStopped.mockImplementationOnce(async (id) => {
       committed.resolve();
       await deliver.promise;
-      if (ending === "legacy Stop") {
-        await s
-          .client()
-          .workflow.getHandle(assistantConversationWorkflowId(id))
-          .signal("cancelTurn");
-      } else {
-        await s.background.notifyAssistantConversationStopped(id);
-      }
+      await s.background.notifyAssistantConversationStopped(id);
     });
     const first: AbortSignal[] = [];
     const fresh = deferred<AbortSignal>();
@@ -733,7 +726,7 @@ it.for(["Stop", "withdrawn consent", "legacy Stop"] as const)(
       expect(
         handled.find((event) => event.workflowExecutionSignaledEventAttributes)
           ?.workflowExecutionSignaledEventAttributes?.signalName,
-      ).toBe(ending === "legacy Stop" ? "cancelTurn" : "wake");
+      ).toBe("wake");
       expect(signal.aborted).toBe(false);
     } finally {
       deliver.resolve();

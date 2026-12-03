@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { readReconcileIntervalMs, readWorkSettings } from "./task-queue";
+import { readReconcileIntervalMs, readWorkSettings } from "./background-work-config.server";
 
 it("uses the shared names unless the environment names others", () => {
   expect(readWorkSettings({})).toEqual({

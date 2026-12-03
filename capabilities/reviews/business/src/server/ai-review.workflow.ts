@@ -7,14 +7,13 @@ import {
   setHandler,
 } from "@temporalio/workflow";
 
-import type { ReviewRunActivities } from "./activities.ts";
+import {
+  cancelAiReviewSignal,
+  type AiReviewRunInput,
+  type ReviewRunActivities,
+} from "../api/ai-review-workflow.ts";
 
-const cancel = defineSignal("cancelReview");
-
-export type AiReviewRunInput = {
-  work: Parameters<ReviewRunActivities["executeReviewRun"]>[0];
-  turnTaskQueue: string;
-};
+const cancel = defineSignal(cancelAiReviewSignal);
 
 /** One provider attempt. Postgres decides the outcome even when Temporal loses an activity reply. */
 export const aiReviewRun = async ({ work, turnTaskQueue }: AiReviewRunInput) => {

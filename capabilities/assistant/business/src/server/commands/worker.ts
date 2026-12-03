@@ -5,6 +5,7 @@ import {
 import { reportError } from "@merit/telemetry/errors";
 
 import type { AssistantDecision, AssistantModel } from "../../api/model";
+import type { TurnStep } from "../../api/workflow";
 import { observationTool } from "../../domain/observation";
 import { unsettledDelivery, messagePosition, type ConversationState } from "../../domain/state";
 import { change, type Access, type AdmissionScope, type LockedUpdate, type Stored } from "./access";
@@ -284,13 +285,6 @@ const step = async (
     return Boolean(await access.locked(row, "conversation", failNext));
   }
 };
-
-/**
- * What one step did. `finished` means there is nothing to drive: the conversation is gone,
- * unavailable or no longer running, or consent was withdrawn; a stopped conversation finishes
- * once its started deliveries have settled.
- */
-export type TurnStep = "progressed" | "waiting" | "finished";
 
 /** Run at most one step of a running conversation. */
 export const advanceTurn = async (

@@ -121,8 +121,8 @@ describe("starting work", () => {
 describe("signaling work", () => {
   const request = {
     workflowId: "assistant-conversation:1",
-    signal: "cancelTurn",
-    operation: "x.cancel",
+    signal: "wake",
+    operation: "x.wake",
   };
 
   it("signals the workflow under the ID without starting one", async () => {
@@ -132,7 +132,7 @@ describe("signaling work", () => {
     expect(await starter().signal(request)).toBe("signaled");
 
     expect(workflow.getHandle).toHaveBeenCalledWith("assistant-conversation:1");
-    expect(signal).toHaveBeenCalledWith("cancelTurn");
+    expect(signal).toHaveBeenCalledWith("wake");
     expect(workflow.start).not.toHaveBeenCalled();
     expect(workflow.signalWithStart).not.toHaveBeenCalled();
     expect(report).not.toHaveBeenCalled();
@@ -151,7 +151,7 @@ describe("signaling work", () => {
     signal.mockRejectedValue(new Error("jo@example.test unreachable"));
 
     expect(await starter().signal(request)).toBe("failed");
-    expect(report).toHaveBeenCalledExactlyOnceWith("x.cancel");
+    expect(report).toHaveBeenCalledExactlyOnceWith("x.wake");
   });
 
   it("gives up on a signal that never answers", async () => {
@@ -163,6 +163,6 @@ describe("signaling work", () => {
     await vi.advanceTimersByTimeAsync(20);
 
     expect(await waiting).toBe("failed");
-    expect(report).toHaveBeenCalledExactlyOnceWith("x.cancel");
+    expect(report).toHaveBeenCalledExactlyOnceWith("x.wake");
   });
 });

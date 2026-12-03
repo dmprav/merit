@@ -1856,6 +1856,19 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     checkTimeout(2),
   );
 
+  test.each([
+    ["app/src/server.ts", "./worker/activity", "export { activity }"],
+    ["app/src/server/probe.server.ts", "../worker/activity", "export type { Input }"],
+  ])("prevents %s from importing worker code", async (path, source, reExport) => {
+    await check(
+      {
+        "app/src/worker/activity.ts": "export const activity = 1; export type Input = string;",
+        [path]: `${reExport} from "${source}";`,
+      },
+      "Application server code uses shared workflow contracts and settings",
+    );
+  });
+
   describe("workflow modules", () => {
     const workflow = "app/src/worker/probe.workflow.ts";
     const sandboxMessage = "Workflow code is deterministic and sandboxed";

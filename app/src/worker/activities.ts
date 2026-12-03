@@ -1,3 +1,4 @@
+import type { AssistantWork } from "@merit/assistant/workflow";
 import type { Database, DatabaseRunner } from "@merit/db";
 import {
   createInvitationActivities,
@@ -14,9 +15,9 @@ import {
   type ReviewerMessageActivityDependencies,
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
+import type { AiReviewRunInput, ReviewRunActivities } from "@merit/reviews/workflow/ai-review";
 import { withHeartbeat, type StartOutcome } from "@merit/workflows";
 
-import type { AssistantWork } from "../server/assistant/conversation-work";
 import { reported } from "./reported";
 
 /** Activities run in the worker process with full Node.js access, outside the workflow sandbox. */
@@ -166,10 +167,10 @@ export type ReconcileActivities = Pick<
 const createReviewRunActivities = (
   database: DatabaseRunner,
   { start, ...deps }: WorkerActivityDependencies["aiReviews"],
-) => ({
+): ReviewRunActivities & { reconcileReviewRuns: () => Promise<void> } => ({
   executeReviewRun: reported(
     "aiReviewRun.execute",
-    (work: AiReviewRunWork & { traceparent?: string }) =>
+    (work: AiReviewRunInput["work"]) =>
       withHeartbeat((signal) => executeAiReviewRun(database, work, deps, signal)),
     (work) => work.traceparent,
   ),
@@ -191,5 +192,3 @@ const createReviewRunActivities = (
     }
   }),
 });
-
-export type ReviewRunActivities = ReturnType<typeof createReviewRunActivities>;

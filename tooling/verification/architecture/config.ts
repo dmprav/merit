@@ -217,6 +217,20 @@ const serverImports: DependenciesPolicy[] = [
   // The worker bundles each capability's workflow module from its own entry.
   permitServer(
     { file: { path: "app/src/worker/workflows.workflow.ts" } },
+    "@merit/assistant/server/workflow",
+    {
+      file: {
+        path: "capabilities/assistant/business/src/server/assistant-conversation.workflow.ts",
+      },
+    },
+  ),
+  permitServer(
+    { file: { path: "app/src/worker/workflows.workflow.ts" } },
+    "@merit/reviews/server/workflow/ai-review",
+    { file: { path: "capabilities/reviews/business/src/server/ai-review.workflow.ts" } },
+  ),
+  permitServer(
+    { file: { path: "app/src/worker/workflows.workflow.ts" } },
     "@merit/reviews/server/workflow",
     { file: { path: "capabilities/reviews/business/src/server/reviewer-message.workflow.ts" } },
   ),
@@ -468,6 +482,11 @@ const policies = [
     },
     [category("{test,tooling}"), { element: { type: "tooling" } }],
     "Production code cannot depend on tests or tooling.",
+  ),
+  forbid(
+    { file: { path: ["app/src/server.ts", "app/src/server/**"] } },
+    { file: { path: "app/src/worker/**" } },
+    "Application server code uses shared workflow contracts and settings instead of worker implementation.",
   ),
   // Workflow code replays deterministically in a sandbox: no Node.js, database, or server entries.
   forbid(

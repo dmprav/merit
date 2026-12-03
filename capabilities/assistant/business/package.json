@@ -11,7 +11,9 @@
     "./model": "./src/api/model.ts",
     "./history": "./src/domain/history.ts",
     "./observation": "./src/domain/observation.ts",
+    "./workflow": "./src/api/workflow.ts",
     "./server": "./src/server/index.ts",
+    "./server/workflow": "./src/server/assistant-conversation.workflow.ts",
     "./server/store": "./src/server/persistence/commands/store.ts",
     "./schema": "./src/server/persistence/assistant-schema.ts",
     "./testing": "./tests/turn-fixture.ts"
@@ -22,6 +24,7 @@
     "@merit/organizations": "workspace:*",
     "@merit/reviews": "workspace:*",
     "@merit/telemetry": "workspace:*",
+    "@temporalio/workflow": "catalog:",
     "drizzle-orm": "catalog:",
     "zod": "catalog:"
   },

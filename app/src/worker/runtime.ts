@@ -7,6 +7,10 @@ import { createWorkflowClient, readTemporalConfig, type TemporalConfig } from "@
 import { prepareAiAttempt } from "../server/ai-provider-attempt.server";
 import { createAiReviewer } from "../server/ai-reviewer.server";
 import { createAssistantRuntime } from "../server/assistant/host.server";
+import {
+  assistantTurnConcurrency,
+  readWorkSettings,
+} from "../server/background-work-config.server";
 import { createBackgroundWork } from "../server/background-work.server";
 import { createEmailSender } from "../server/email-delivery.server";
 import {
@@ -18,7 +22,6 @@ import {
 import { organizationInvitationDelivery, reviewerMessageDelivery } from "../server/services.server";
 import { createActivities } from "./activities";
 import { createAssistantActivities } from "./assistant-activities";
-import { assistantTurnConcurrency, readWorkSettings } from "./task-queue";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 

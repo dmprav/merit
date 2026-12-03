@@ -1,7 +1,7 @@
-import type { createAssistantTurns, TurnStep } from "@merit/assistant/server";
+import type { createAssistantTurns } from "@merit/assistant/server";
+import type { AssistantActivities } from "@merit/assistant/workflow";
 import { withHeartbeat } from "@merit/workflows";
 
-import type { AssistantWork } from "../server/assistant/conversation-work";
 import { reported } from "./reported";
 
 export type AssistantActivityDependencies = {
@@ -19,10 +19,10 @@ export type AssistantActivityDependencies = {
 export const createAssistantActivities = ({
   configured,
   turns,
-}: AssistantActivityDependencies) => ({
+}: AssistantActivityDependencies): AssistantActivities => ({
   advanceAssistantConversation: reported(
     "assistant.advance",
-    async ({ userId, workspaceSlug, conversationId }: AssistantWork): Promise<TurnStep> =>
+    async ({ userId, workspaceSlug, conversationId }) =>
       configured
         ? withHeartbeat((cancellation) =>
             turns.advance({ userId }, workspaceSlug, conversationId, cancellation),
@@ -31,5 +31,3 @@ export const createAssistantActivities = ({
     (work) => work.traceparent,
   ),
 });
-
-export type AssistantActivities = ReturnType<typeof createAssistantActivities>;

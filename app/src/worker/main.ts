@@ -8,10 +8,10 @@ import { ensureSchedule, runWorker, type WorkerLogger } from "@merit/workflows";
 
 import { setAiProviderObserver } from "../server/ai-provider-attempt.server.ts";
 import { observeAiGeneration } from "../server/ai-tracing.server.ts";
+import { readReconcileIntervalMs } from "../server/background-work-config.server.ts";
 import { readTracingConfig } from "../server/tracing-config.server.ts";
 import { listenForWorkerReadiness } from "./readiness.ts";
 import { createWorkerRuntime } from "./runtime.ts";
-import { readReconcileIntervalMs } from "./task-queue.ts";
 
 const logger: WorkerLogger = {
   info: (message) => console.log(`[worker] ${message}`),
