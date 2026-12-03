@@ -423,33 +423,11 @@ describe("GitHub REST client", () => {
     const { calls, exec } = fakeGh((args) =>
       endpointOf(args).endsWith("/pulls/221")
         ? { ...restPull, auto_merge: { merge_method: "squash" } }
-        : endpointOf(args).includes("/pulls/221/comments?")
-          ? [
-              [
-                {
-                  id: 1,
-                  path: "a.ts",
-                  position: 4,
-                  user: { login: "x[bot]" },
-                  body: "b",
-                  created_at: "t",
-                },
-                {
-                  id: 2,
-                  path: "a.ts",
-                  position: null,
-                  user: { login: "x[bot]" },
-                  body: "b",
-                  created_at: "t",
-                },
-              ],
-            ]
-          : null,
+        : null,
     );
     const client = createGitHubRestClient({ repoRoot: "/repo", repo, exec });
 
     expect(client.getPull(221).autoMerge).toBe(true);
-    expect(client.listReviewComments(221).map((comment) => comment.position)).toEqual([4, null]);
     client.enableAutoMerge(221);
     client.disableAutoMerge(221);
 

@@ -17,9 +17,10 @@ export type AutoMergeActivity = {
 
 /**
  * Why an `agent:pr` pull request may not auto-merge, or null when it may (Tier 1). `activity` is
- * read only once the labels and draft state allow it. A trusted human's text of any kind, a bot's
- * inline finding still on the current diff (resolved or not), or a review requesting changes
- * leaves the merge to the maintainer.
+ * read only once the labels and draft state allow it. A trusted human's text of any kind, any
+ * inline finding from a bot (resolved or outdated, since neither an agent resolving its thread nor
+ * a moved line shows it was fixed), or a review requesting changes leaves the merge to the
+ * maintainer.
  */
 export const autoMergeBlocker = (
   pull: { labels: readonly string[]; draft: boolean },
@@ -55,8 +56,8 @@ export const autoMergeBlocker = (
   if (notPassed.length > 0) {
     return `${notPassed.join(", ")} did not pass on the head commit`;
   }
-  if (reviewComments.some((comment) => comment.isBot && (comment.position ?? null) !== null)) {
-    return "a bot review comment is still on the diff";
+  if (reviewComments.some((comment) => comment.isBot)) {
+    return "a bot left an inline review finding";
   }
   if (reviews.some((review) => review.state.toUpperCase() === "CHANGES_REQUESTED")) {
     return "a review requests changes";

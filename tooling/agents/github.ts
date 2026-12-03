@@ -148,8 +148,6 @@ export type RestPullReviewComment = {
   path: string;
   line?: number | null;
   original_line?: number | null;
-  /** Null once the line the comment is on has changed since: the comment is outdated. */
-  position?: number | null;
   author_association: string;
   user: { login: string } | null;
   /** Whether a bot wrote the comment. */
@@ -317,7 +315,6 @@ const restPullReviewCommentSchema = z.object({
   path: z.string(),
   line: z.number().nullable().optional(),
   original_line: z.number().nullable().optional(),
-  position: z.number().nullable().optional(),
   author_association: z.string().default(""),
   user: z.object({ login: z.string(), type: z.string().optional() }).nullable(),
   body: z.string(),

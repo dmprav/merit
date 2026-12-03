@@ -479,8 +479,6 @@ type FakePull = {
     createdAt: string;
     authorAssociation?: string;
     login?: string;
-    /** Null marks an outdated comment; defaults to a position on the current diff. */
-    position?: number | null;
   }>;
   /** The review threads, by the 1-based position of their comments in `reviewComments`; unset fails the read. */
   threads?: Array<{ resolved: boolean; commentIds: number[] }>;
@@ -621,7 +619,6 @@ const fakeRepository = (
       pull(number).reviewComments.map((comment, index) => ({
         id: index + 1,
         path: "a.ts",
-        position: comment.position === undefined ? 1 : comment.position,
         author_association: comment.authorAssociation ?? "OWNER",
         user: { login: comment.login ?? "someone" },
         isBot: comment.login?.endsWith("[bot]") ?? false,
@@ -2479,10 +2476,13 @@ describe("runQueueCommand", () => {
       deskLabels,
       mergedSkim,
       apply = true,
+      failReviews = false,
     }: {
       deskLabels: string[];
       mergedSkim: number;
       apply?: boolean;
+      /** Makes every review read fail, as GitHub sometimes does. */
+      failReviews?: boolean;
     }) => {
       const { client, writes } = fakeRepository(
         [
@@ -2502,6 +2502,13 @@ describe("runQueueCommand", () => {
           },
         },
       );
+      const listReviews = client.listReviews;
+      client.listReviews = (number) => {
+        if (failReviews && number > 300) {
+          throw new Error("GitHub is down");
+        }
+        return listReviews(number);
+      };
       const { notes } = JSON.parse(
         runQueueCommand(parseQueueArgs(["check", ...(apply ? ["--apply"] : [])]), {
           client,
@@ -2522,7 +2529,7 @@ describe("runQueueCommand", () => {
       expect(check({ deskLabels: [], mergedSkim: 10 })).toEqual({
         notes: [
           "auto-merge off #302: the desk issue does not carry agent:auto-merge",
-          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+          "auto-merge off #303: the desk issue does not carry agent:auto-merge",
           "auto-merge not applied to 1 qualifying pull request(s): the desk issue does not carry agent:auto-merge.",
         ],
         writes: ["auto-merge off 302", "auto-merge off 303"],
@@ -2533,7 +2540,7 @@ describe("runQueueCommand", () => {
       expect(check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 3 })).toEqual({
         notes: [
           "auto-merge off #302: the Tier 1 gate has not passed",
-          "auto-merge off #303: CodeRabbit did not pass on the head commit",
+          "auto-merge off #303: the Tier 1 gate has not passed",
           "auto-merge not applied to 1 qualifying pull request(s): the Tier 1 gate has not passed.",
         ],
         writes: ["auto-merge off 302", "auto-merge off 303"],
@@ -2547,6 +2554,19 @@ describe("runQueueCommand", () => {
           "auto-merge off #303: CodeRabbit did not pass on the head commit",
         ],
         writes: ["auto-merge on 301", "auto-merge off 303"],
+      });
+    });
+
+    test("turns auto-merge off when it cannot read whether a pull request still qualifies", () => {
+      expect(
+        check({ deskLabels: [AGENT_LABELS.autoMerge], mergedSkim: 10, failReviews: true }),
+      ).toEqual({
+        notes: [
+          "auto-merge #301 failed: GitHub is down",
+          "auto-merge off #302: its eligibility could not be read (GitHub is down)",
+          "auto-merge off #303: its eligibility could not be read (GitHub is down)",
+        ],
+        writes: ["auto-merge off 302", "auto-merge off 303"],
       });
     });
 

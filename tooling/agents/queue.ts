@@ -1376,21 +1376,40 @@ export const updateDesk = (
 };
 
 /**
+ * Why `pull` may not auto-merge, or null. A pull request with auto-merge on counts a failed read as
+ * a reason, so the check never leaves auto-merge on for one it could not judge.
+ */
+const readAutoMergeBlocker = (
+  client: GitHubRestClient,
+  pull: ReturnType<GitHubRestClient["getPull"]>,
+): string | null => {
+  try {
+    return autoMergeBlocker(pull, () => ({
+      files: client.listPullFiles(pull.number),
+      checks: normalizeRestChecks(client.listCommitChecks(pull.headSha)),
+      comments: client.listIssueComments(pull.number),
+      reviews: client.listReviews(pull.number),
+      reviewComments: client.listReviewComments(pull.number),
+    }));
+  } catch (error) {
+    if (!pull.autoMerge) {
+      throw error;
+    }
+    return `its eligibility could not be read (${errorMessage(error)})`;
+  }
+};
+
+/**
  * Settles auto-merge for one pull request, writing only with `apply`: the note for a change it
- * made, and whether `blockedBy` alone kept a qualifying pull request from it.
+ * made, and whether `blockedBy` alone kept a qualifying pull request from it. While `blockedBy` is
+ * set, auto-merge goes off before anything else is read, so no failed read can leave it on.
  */
 const settleAutoMerge = (
   client: GitHubRestClient,
   { number, apply, blockedBy }: { number: number; apply: boolean; blockedBy: string | null },
 ): { note?: string; heldBack: boolean } => {
   const pull = client.getPull(number);
-  const blocker = autoMergeBlocker(pull, () => ({
-    files: client.listPullFiles(number),
-    checks: normalizeRestChecks(client.listCommitChecks(pull.headSha)),
-    comments: client.listIssueComments(number),
-    reviews: client.listReviews(number),
-    reviewComments: client.listReviewComments(number),
-  }));
+  const blocker = pull.autoMerge && blockedBy !== null ? null : readAutoMergeBlocker(client, pull);
   const reason = blocker ?? blockedBy;
   if (reason === null && !pull.autoMerge) {
     if (apply) {

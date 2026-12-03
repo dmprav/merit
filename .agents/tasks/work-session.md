@@ -116,7 +116,11 @@ over: stop, and do not reply or push.
   `verifications/<pr>.md` does not count), and so the labels are right before CI reads
   them. Without `--dispatched-at` it never creates a pull request: if it refuses
   because no open pull request matches, the maintainer closed it, so follow
-  [On close without merge](#on-close-without-merge). Then push.
+  [On close without merge](#on-close-without-merge). If the pull request has auto-merge
+  on (the [check](check.md) turned it on), turn it off first with
+  `gh api -X DELETE repos/dmprav/merit/pulls/<pr>/ccr/auto_merge`, so the new head
+  cannot merge before CodeRabbit reviews it; the next check turns it back on only if
+  the new head still qualifies. Then push.
 - **Reject** a finding only with a concrete citation from the brief, a guide, or a
   precedent, reply with it, and record it under `## Dismissed review findings`.
 - **Escalate** with `queue.ts escalate <pr> --reason "<reason>"` when a fix would
@@ -142,9 +146,7 @@ over: stop, and do not reply or push.
   wake you again. A later review, comment, or CI failure reaches the
   [check](check.md)'s stale step, which starts a takeover session once it has waited
   `HUMAN_COMMENT_WAIT_HOURS` (a trusted human's comment) or `DISPATCH_TIMEOUT_HOURS`
-  (anything else). An `agent:skim` pull request may merge by itself once the check
-  enables auto-merge, so never push after reporting it clean without saying so in the
-  pull request.
+  (anything else).
 
 ### On close without merge
 

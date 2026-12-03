@@ -53,12 +53,14 @@ requests merged without a maintainer change, and none needed a revert or a fix, 
 only while the maintainer has opted in by labeling the agent desk issue
 `agent:auto-merge`. CodeRabbit is Tier 1's independent review: the check turns on
 squash auto-merge for an `agent:skim` pull request only when `verify`, `agent-policy`,
-and `CodeRabbit` passed on its head commit and no protected path changed. A CodeRabbit
-finding still on the diff, resolved or not, blocks it, because an agent resolving a
-thread is not a fix; so does any maintainer comment or review, which leaves that pull
-request to the maintainer to merge. Each check turns auto-merge off again for a pull
-request that stops qualifying, and for every agent pull request while the label is
-missing or the gate fails.
+and `CodeRabbit` passed on its head commit and no protected path changed. Any inline
+CodeRabbit finding blocks it, resolved or outdated, because neither an agent resolving
+a thread nor a moved line shows the finding was fixed; so does any maintainer comment
+or review, which leaves that pull request to the maintainer to merge. Each check turns
+auto-merge off again for a pull request that stops qualifying or whose activity it
+cannot read, and for every agent pull request while the label is missing or the gate
+fails. A session turns auto-merge off before it pushes, so a new head waits for the
+next check to judge it.
 
 ## Require evidence before filing
 

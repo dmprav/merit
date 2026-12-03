@@ -27,7 +27,6 @@ const review = (over: Partial<RestPullReview> = {}): RestPullReview => ({
 const reviewComment = (over: Partial<RestPullReviewComment> = {}): RestPullReviewComment => ({
   id: 1,
   path: "a.ts",
-  position: 3,
   author_association: "NONE",
   user: { login: "coderabbitai[bot]" },
   isBot: true,
@@ -111,9 +110,21 @@ describe("autoMergeBlocker", () => {
       blocker: "verify did not pass",
     },
     {
-      rule: "refuses a bot finding still on the diff",
+      rule: "refuses a verify result that did not pass beside one that did",
+      activity: {
+        checks: [
+          passed("verify"),
+          { name: "verify", status: "COMPLETED", conclusion: "FAILURE" },
+          passed("agent-policy"),
+          passed("CodeRabbit"),
+        ],
+      },
+      blocker: "verify did not pass",
+    },
+    {
+      rule: "refuses a bot finding, even an outdated or resolved one",
       activity: { reviewComments: [reviewComment()] },
-      blocker: "bot review comment is still on the diff",
+      blocker: "a bot left an inline review finding",
     },
     {
       rule: "refuses changes requested",
@@ -137,7 +148,6 @@ describe("autoMergeBlocker", () => {
           reviewComment({
             author_association: "OWNER",
             isBot: false,
-            position: null,
             body: "Why?",
           }),
         ],
@@ -153,10 +163,9 @@ describe("autoMergeBlocker", () => {
     expect(blockerOf(pull, activity)).toContain(blocker);
   });
 
-  test("lets an outdated bot finding and the agent's own footer comments through", () => {
+  test("lets the agent's own footer comments and bot conversation comments through", () => {
     expect(
       blockerOf(skim, {
-        reviewComments: [reviewComment({ position: null })],
         comments: [
           issueComment({ body: withAgentFooter("Fixed.") }),
           issueComment({ isBot: true }),
