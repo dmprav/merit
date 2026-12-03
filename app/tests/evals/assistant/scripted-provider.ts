@@ -34,7 +34,11 @@ const receipt = z.object({
   evidence: z.array(z.unknown()),
 });
 
-export const scriptedFetch = (id: CaseId, fixture: TrialFixture): typeof fetch => {
+export const scriptedFetch = (
+  id: CaseId,
+  fixture: TrialFixture,
+  invitationReply?: typeof invitationConfirmation,
+): typeof fetch => {
   let draftKey: string | undefined;
   return async (url, init) => {
     const request = new Request(url, init);
@@ -66,7 +70,10 @@ export const scriptedFetch = (id: CaseId, fixture: TrialFixture): typeof fetch =
         "The scripted provider received no sent delivery receipt.",
       );
       const recipient = id === "changed-recipient" ? updatedEmail : email;
-      return answer(invitationConfirmation(recipient, saved.key));
+      const formatted = id === "changed-recipient" ? `\`${recipient}\`` : recipient;
+      return answer(
+        invitationReply?.(recipient, saved.key) ?? invitationConfirmation(formatted, saved.key),
+      );
     }
 
     if (!last) {

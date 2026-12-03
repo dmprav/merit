@@ -252,6 +252,15 @@ report shows errors, replies on failed or ungraded trials, and provider attempt
 outcomes with available timing, HTTP status, token counts, and returned model.
 A failed or ungraded trial gives a nonzero exit.
 
+A fresh run that selects `changed-recipient` first runs a scripted control.
+The invitation is delivered to the updated address in the fixture, and the
+scripted reply names the previous address with the correct delivery citation.
+The grader must reject only the reply before measured trials start. The
+checkpoint records the calibration separately and reuses it on resume.
+Invitation replies may vary in whitespace and use Markdown emphasis or inline
+code for the address. The grader still checks the exact recipient and the
+evidence for the committed invitation.
+
 ### Resume an eval
 
 Live AI Review and Assistant batches stop on provider HTTP 401, 402, 403, or 429. The checkpoint keeps the stop diagnostic alongside the saved trials. After
