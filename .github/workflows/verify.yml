@@ -298,6 +298,7 @@ jobs:
             capabilities/*/business/.vitest-report.json
             capabilities/*/web/.vitest-report.json
             tooling/checkly/.vitest-report.json
+            tooling/evals/.vitest-report.json
             tooling/storybook/.vitest-report.json
             tooling/testing/.vitest-report.json
 
