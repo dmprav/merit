@@ -200,11 +200,18 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   expect(pruneWorkflow).toMatch(/prune:\n    if: github.ref == 'refs\/heads\/main'/);
   expect(pruneWorkflow).toContain("run-install: false");
   expect(pruneWorkflow).toContain("run: node tooling/agents/publish-pruned-verifications.ts");
-  const setupWorkspaceAction = await readFile(
-    `${REPO_ROOT}/.github/actions/setup-workspace/action.yml`,
-    "utf8",
+  const actionsRoot = `${REPO_ROOT}/.github/actions`;
+  const compositeActions = new Map(
+    await Promise.all(
+      readdirSync(actionsRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map(
+          async ({ name }) =>
+            [name, await readFile(`${actionsRoot}/${name}/action.yml`, "utf8")] as const,
+        ),
+    ),
   );
-  const actionFiles = [...workflowContents, setupWorkspaceAction];
+  const actionFiles = [...workflowContents, ...compositeActions.values()];
   for (const contents of actionFiles) {
     for (const [, ref] of contents.matchAll(/^[ \t]+(?:-\s+)?uses:[ \t]+["']?([^"'\s#]+)["']?/gm)) {
       assert(ref);
@@ -223,6 +230,7 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
       expect(image).toMatch(/@sha256:[0-9a-f]{64}$/);
     }
   }
+  const setupWorkspaceAction = compositeActions.get("setup-workspace");
   expect(setupWorkspaceAction).toContain("download-build:");
   // A consumer can only reuse the policy check from its own successful build.
   expect(workflow).toMatch(

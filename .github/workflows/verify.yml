@@ -280,11 +280,9 @@ jobs:
 
       - name: Upload failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-failure-evidence
         with:
           name: verification-failure-package-tests
-          retention-days: 7
-          if-no-files-found: ignore
           path: ${{ env.MERIT_CI_REPORT_DIR }}
 
   storybook-vitest:
@@ -324,11 +322,9 @@ jobs:
 
       - name: Upload failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-failure-evidence
         with:
           name: verification-failure-storybook-vitest
-          retention-days: 7
-          if-no-files-found: ignore
           path: /tmp/ci-reports
 
   integration:
@@ -391,11 +387,9 @@ jobs:
 
       - name: Upload failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-failure-evidence
         with:
           name: verification-failure-integration-${{ strategy.job-index }}
-          retention-days: 7
-          if-no-files-found: ignore
           include-hidden-files: true
           path: |
             ${{ runner.temp }}/services.log
@@ -487,11 +481,9 @@ jobs:
 
       - name: Upload failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-failure-evidence
         with:
           name: verification-failure-browser-tooling
-          retention-days: 7
-          if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/merit-browser-results
             /tmp/ci-reports
@@ -539,11 +531,9 @@ jobs:
 
       - name: Upload failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-failure-evidence
         with:
           name: verification-failure-storybook-${{ strategy.job-index }}
-          retention-days: 7
-          if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/merit-storybook-results-*
             /tmp/ci-reports
@@ -622,11 +612,9 @@ jobs:
 
       - name: Upload failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-failure-evidence
         with:
           name: verification-failure-demo-${{ strategy.job-index }}
-          retention-days: 7
-          if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/merit-demo-browser-*
             /tmp/ci-reports
@@ -696,11 +684,9 @@ jobs:
 
       - name: Upload failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-failure-evidence
         with:
           name: verification-failure-workspace-${{ strategy.job-index }}
-          retention-days: 7
-          if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/merit-workspace-browser-*
             ${{ runner.temp }}/services.log
