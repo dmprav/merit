@@ -13,7 +13,6 @@ const host = (apiKey: string) => {
       database,
       invitationOrigin: "https://merit.test",
       startReviewerMessage: async () => true,
-      startOrganizationInvitation: async () => true,
       notifyConversationStopped: async () => {},
       wakeConversation,
     },

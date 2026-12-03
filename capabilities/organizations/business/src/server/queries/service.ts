@@ -15,9 +15,10 @@ import {
   workspacePageInput,
   type Workspace,
 } from "../../api/queries";
+import type { OrganizationService } from "../../api/service";
 import { invitationProblem } from "../../domain/index";
 import type { Dependencies } from "../dependencies";
-import { createExecution } from "../execution";
+import { createExecution, organizationResult } from "../execution";
 import { findInvitation } from "../persistence/invitations";
 import { listAccessRequests } from "../persistence/queries/access-requests";
 import * as persistence from "../persistence/queries/provisioning";
@@ -80,20 +81,7 @@ export const createQueries = (
         return readInvitation(dependencies, actor, input);
       }),
 
-    readWorkspace: (actor: Actor, slug?: string) =>
-      dependencies.database((db) => getWorkspace(db, actor, slug)),
-
-    workspacesPage: async (actor: Actor, input: z.input<typeof workspacePageInput>) => {
-      const page = workspacePageInput.parse(input);
-      const rows = await dependencies.database((db) =>
-        readScoped(db, { kind: "discovery", userId: actor.userId }, (tx) =>
-          listWorkspaces(tx, actor.userId, undefined, page),
-        ),
-      );
-      const { entries, next } = pageOf(rows, page.limit, (row) => row.id);
-      return { status: "ok" as const, value: entries, nextCursor: next };
-    },
-
+    ...createOrganizationWorkspaceQueries(dependencies),
     ...createTeamQueries(dependencies),
 
     workspaces: async (actor: Actor) => ({
@@ -106,6 +94,31 @@ export const createQueries = (
     }),
   };
 };
+
+export const createOrganizationWorkspaceQueries = ({
+  database,
+}: Pick<Dependencies, "database">): Pick<
+  OrganizationService,
+  "readWorkspace" | "workspacesPage" | "membersPage"
+> => ({
+  readWorkspace: (actor, slug) => database((db) => getWorkspace(db, actor, slug)),
+
+  workspacesPage: async (actor, input) => {
+    const page = workspacePageInput.parse(input);
+    const rows = await database((db) =>
+      readScoped(db, { kind: "discovery", userId: actor.userId }, (tx) =>
+        listWorkspaces(tx, actor.userId, undefined, page),
+      ),
+    );
+    const { entries, next } = pageOf(rows, page.limit, (row) => row.id);
+    return { status: "ok", value: entries, nextCursor: next };
+  },
+
+  membersPage: (actor, input) =>
+    organizationResult(() =>
+      database((db) => team.readMemberPage(db, actor.userId, teamPageInput.parse(input))),
+    ),
+});
 
 export const getWorkspace = (
   db: Database,
@@ -161,13 +174,6 @@ const createTeamQueries = (dependencies: Pick<Dependencies, "database" | "isOper
       run(actor, false, () =>
         dependencies.database((db) =>
           team.readTeamOverview(db, teamInput.parse(input).workspaceSlug, actor.userId),
-        ),
-      ),
-
-    membersPage: (actor: Actor, input: z.input<typeof teamPageInput>) =>
-      run(actor, false, () =>
-        dependencies.database((db) =>
-          team.readMemberPage(db, actor.userId, teamPageInput.parse(input)),
         ),
       ),
 

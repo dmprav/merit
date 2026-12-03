@@ -43,7 +43,6 @@ const assistant = async (runtime: DatabaseRunner, provider: AiProviderConfig = c
       database: runtime,
       invitationOrigin: "https://merit.test",
       startReviewerMessage: async () => true,
-      startOrganizationInvitation: async () => true,
     },
     provider,
   );

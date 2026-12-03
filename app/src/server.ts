@@ -35,7 +35,7 @@ import {
   readCspReportUri,
   readDatabaseUrl,
 } from "./server/runtime-config.server";
-import { createApplicationServices, createPdfRepository } from "./server/services.server";
+import { createPdfRepository, createWebServices } from "./server/services.server";
 import { readTracingConfig } from "./server/tracing-config.server";
 
 const fileStorage = createFileStorage(createFileObjects(env));
@@ -97,7 +97,6 @@ const assistant = createAssistantHost(
     startReviewerMessage,
     startReviewWork,
     stopReviewWork,
-    startOrganizationInvitation,
     wakeConversation: wakeAssistantConversation,
     notifyConversationStopped: notifyAssistantConversationStopped,
     invitationOrigin: origin,
@@ -128,7 +127,6 @@ const server = createServerEntry({
           aiReviewProvider,
           networkAddress: import.meta.env.DEV ? "local" : peerAddress(accepted),
           startReviewerMessage,
-          startOrganizationInvitation,
           startReviewWork,
           stopReviewWork,
         };
@@ -142,7 +140,7 @@ const server = createServerEntry({
           return await handleWebRequest(
             accepted,
             options,
-            { ...dependencies, database: requestDatabase.run },
+            { ...dependencies, database: requestDatabase.run, startOrganizationInvitation },
             nonce,
           );
         } finally {
@@ -179,7 +177,7 @@ export default {
 const handleWebRequest = async (
   request: Request,
   options: Parameters<typeof handler.fetch>[1],
-  dependencies: Omit<Parameters<typeof createApplicationServices>[0], "identity">,
+  dependencies: Omit<Parameters<typeof createWebServices>[0], "identity">,
   nonce: string | undefined,
 ) => {
   const localIdentity = await resolveLocalIdentity(request);
@@ -200,7 +198,7 @@ const handleWebRequest = async (
     operatorUserIds: clerkConfig.operatorUserIds,
     ...localIdentity,
   });
-  const services = createApplicationServices({
+  const services = createWebServices({
     ...dependencies,
     identity: identity.organizationIdentity,
   });

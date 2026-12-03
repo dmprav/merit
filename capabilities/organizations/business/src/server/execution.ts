@@ -3,29 +3,30 @@ import type { Actor } from "@merit/auth";
 
 import type { Result } from "../api/result";
 import type { Dependencies } from "./dependencies";
-import { OrganizationError } from "./result";
+import { fail, OrganizationError } from "./result";
+
+export const organizationResult = async <T>(operation: () => Promise<T>): Promise<Result<T>> => {
+  try {
+    return { status: "ok", value: await operation() };
+  } catch (error) {
+    if (error instanceof OrganizationError) {
+      return { status: error.problem };
+    }
+    throw error;
+  }
+};
 
 export const createExecution = (dependencies: Pick<Dependencies, "isOperator">) => {
   const canAdminister = async (actor: Actor) =>
     permits({ operator: await dependencies.isOperator(actor) }, "administer_organizations");
 
-  const run = async <T>(
-    actor: Actor,
-    operator: boolean,
-    operation: () => Promise<T>,
-  ): Promise<Result<T>> => {
-    try {
+  const run = <T>(actor: Actor, operator: boolean, operation: () => Promise<T>) =>
+    organizationResult(async () => {
       if (operator && !(await canAdminister(actor))) {
-        return { status: "forbidden" };
+        return fail("forbidden");
       }
-      return { status: "ok", value: await operation() };
-    } catch (error) {
-      if (error instanceof OrganizationError) {
-        return { status: error.problem };
-      }
-      throw error;
-    }
-  };
+      return operation();
+    });
 
   return { canAdminister, run };
 };

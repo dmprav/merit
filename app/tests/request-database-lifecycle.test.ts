@@ -66,7 +66,7 @@ vi.mock("../src/server/mcp.server", () => ({
 
 vi.mock("../src/server/services.server", async (original) => ({
   ...(await original<typeof Services>()),
-  createApplicationServices: ({
+  createWebServices: ({
     database,
   }: {
     database: <T>(operation: (db: unknown) => Promise<T>) => Promise<T>;

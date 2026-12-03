@@ -25,10 +25,9 @@ const config = {
 const dependencies = (db: Database) => ({
   database: async <T>(operation: (db: Database) => Promise<T>) => operation(db),
   startReviewerMessage: async () => true,
-  startOrganizationInvitation: async () => true,
 });
 
-it("assembles real MCP services with each bearer's workspace and scopes despite browser cookies", async ({
+it("uses the bearer for workspace discovery and member reads despite browser cookies", async ({
   db,
   onTestFinished,
 }) => {
@@ -48,7 +47,7 @@ it("assembles real MCP services with each bearer's workspace and scopes despite 
   await server.ready();
   const resource = new URL(endpoint.pathname, server.url);
 
-  const discover = async (subject: string) => {
+  const browseAs = async (subject: string) => {
     const client = await createMCPClient({
       name: "assembly-test",
       transport: {
@@ -61,20 +60,32 @@ it("assembles real MCP services with each bearer's workspace and scopes despite 
       },
     });
     try {
-      return (await client.callTool("list_workspaces", {})).structuredContent;
+      const discovery = await client.callTool("list_workspaces", {});
+      const members = await client.callTool("list_team_members", { workspaceSlug: "alder" });
+      return { discovery: discovery.structuredContent, members };
     } finally {
       await client.close();
     }
   };
 
-  expect(await discover("seed_alder")).toMatchObject({
+  const alder = await browseAs("seed_alder");
+  expect(alder.discovery).toMatchObject({
     status: "ok",
     workspaces: [{ slug: "alder", url: `${resource.origin}/app/alder/rounds` }],
     grantedScopes: ["workspace:read"],
   });
-  expect(await discover("seed_birch")).toMatchObject({
+  expect(alder.members.structuredContent).toMatchObject({
+    status: "ok",
+    members: [{ userId: "dana" }],
+  });
+  const birch = await browseAs("seed_birch");
+  expect(birch.discovery).toMatchObject({
     status: "ok",
     workspaces: [{ slug: "birch" }],
+  });
+  expect(birch.members).toMatchObject({
+    isError: true,
+    structuredContent: { status: "forbidden" },
   });
   expect(currentAccount).not.toHaveBeenCalled();
 });

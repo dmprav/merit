@@ -19,9 +19,9 @@ import {
   readInvitationKey,
   readWorkerDatabaseUrl,
 } from "../server/runtime-config.server";
-import { organizationInvitationDelivery, reviewerMessageDelivery } from "../server/services.server";
 import { createActivities } from "./activities";
 import { createAssistantActivities } from "./assistant-activities";
+import { organizationInvitationDelivery, reviewerMessageDelivery } from "./delivery";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -70,8 +70,6 @@ export const createWorkerRuntime = (
       startReviewWork: background.startReviewWork,
       stopReviewWork: background.stopReviewWork,
       startReviewerMessage: background.startReviewerMessage,
-      invitationKey,
-      startOrganizationInvitation: background.startOrganizationInvitation,
       invitationOrigin,
       aiReviewProvider: reviewer,
     },

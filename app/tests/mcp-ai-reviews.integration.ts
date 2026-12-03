@@ -52,7 +52,6 @@ const it = roundTest.extend("aiReview", async ({ db, database, rounds }, { onCle
   const transport = createTransport(
     db,
     undefined,
-    undefined,
     { captureGrantOutcome, captureMcpToolFinished: vi.fn() },
     reviewer,
   );

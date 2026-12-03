@@ -22,16 +22,13 @@ import { reportError } from "@merit/telemetry/errors";
 
 import { prepareAiAttempt } from "../ai-provider-attempt.server";
 import type { AiProviderConfig } from "../runtime-config.server";
-import { createApplicationServices, toolIdentity, toolOperations } from "../services.server";
+import { createToolOperations, type GrantServiceDependencies } from "../services.server";
 import { assistantJson, type AssistantCommand } from "./http.server";
 import { createAssistantModel } from "./model.server";
 import { watchAssistant } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */
-export type AssistantRuntimeDependencies = Omit<
-  Parameters<typeof createApplicationServices>[0],
-  "identity"
-> & {
+export type AssistantRuntimeDependencies = GrantServiceDependencies & {
   /** The origin of the workspace links Merit AI shows. */
   invitationOrigin: string;
 };
@@ -68,21 +65,23 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
         ? async (work: Parameters<typeof notify>[0]) => afterCommit(() => notify(work))
         : notify;
 
-    const services = createApplicationServices({
-      ...dependencies,
-      startReviewWork: defer(dependencies.startReviewWork),
-      stopReviewWork: defer(dependencies.stopReviewWork),
-      database: transaction ? (use) => use(transaction) : dependencies.database,
-      deferReviewerDelivery: transaction
-        ? (pending) => {
-            ticket = pending;
-          }
-        : undefined,
-      identity: toolIdentity,
-    });
+    const operations = createToolOperations(
+      {
+        ...dependencies,
+        startReviewWork: defer(dependencies.startReviewWork),
+        stopReviewWork: defer(dependencies.stopReviewWork),
+        database: transaction ? (use) => use(transaction) : dependencies.database,
+        deferReviewerDelivery: transaction
+          ? (pending) => {
+              ticket = pending;
+            }
+          : undefined,
+      },
+      { linkBase: dependencies.invitationOrigin },
+    );
     const tools = createAssistantCatalog(actor, workspace, {
-      ...toolOperations(services, { linkBase: dependencies.invitationOrigin }),
-      readWorkspace: services.organizations.readWorkspace,
+      ...operations,
+      readWorkspace: operations.organizations.readWorkspace,
     });
     return {
       ...tools,

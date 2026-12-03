@@ -6,7 +6,7 @@ import { handleWorkspaceMcp } from "@merit/mcp";
 import { setSpanAttributes, withSpan } from "@merit/telemetry";
 
 import { createAccountDemoServices } from "./demo-workspace.server";
-import { createApplicationServices, toolIdentity, toolOperations } from "./services.server";
+import { createToolOperations, type GrantServiceDependencies } from "./services.server";
 
 type McpConfig = Parameters<typeof verifyClerkOAuth>[1];
 
@@ -31,18 +31,11 @@ export const authenticateMcp = (request: Request, config: McpConfig, database: D
 export const handleMcp = (
   request: Request,
   config: McpConfig,
-  dependencies: Omit<Parameters<typeof createApplicationServices>[0], "identity">,
-) => {
-  const services = createApplicationServices({
-    ...dependencies,
-    // MCP uses workspace and member reads. Organization provisioning and invitations use web identity.
-    identity: toolIdentity,
-  });
-
-  return handleWorkspaceMcp(request, config.resource, {
+  dependencies: GrantServiceDependencies & { networkAddress?: string },
+) =>
+  handleWorkspaceMcp(request, config.resource, {
     captureMcpToolFinished: dependencies.analytics?.captureMcpToolFinished,
     authenticate: () => authenticateMcp(request, config, dependencies.database),
-    ...toolOperations(services, { linkBase: config.resource }),
+    ...createToolOperations(dependencies, { linkBase: config.resource }),
     demo: createAccountDemoServices(dependencies.database, dependencies.networkAddress),
   });
-};

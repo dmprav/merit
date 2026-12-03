@@ -18,11 +18,6 @@ const it = roundTest.extend("parity", async ({ db, database }, { onCleanup }) =>
   const captureGrantOutcome = vi.fn();
   const transport = createTransport(
     db,
-    {
-      isOperator: async (actor) => actor.userId === "dana",
-      verifiedEmails: async (actor) => [`${actor.userId}@example.test`],
-      displayName: async (actor) => actor.userId,
-    },
     async (message) => {
       messages.push(message);
     },

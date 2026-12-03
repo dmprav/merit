@@ -4,12 +4,12 @@ import { text } from "node:stream/consumers";
 
 import { createDatabasePool } from "@merit/db";
 
-import { createApplicationServices } from "../../src/server/services.server";
+import { createWebServices } from "../../src/server/services.server";
 
 const databaseUrl = process.env.DATABASE_URL;
 assert(databaseUrl);
 const pool = createDatabasePool(databaseUrl);
-const { organizations } = createApplicationServices({
+const { organizations } = createWebServices({
   database: pool.run,
   identity: {
     isOperator: async (actor) => actor.userId === "operator",
