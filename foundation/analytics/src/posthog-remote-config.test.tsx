@@ -5,6 +5,7 @@ import { createPostHogAnalytics } from "./posthog";
 
 afterEach(() => {
   window.history.replaceState(null, "", "/");
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -24,22 +25,26 @@ it("sends no raw page URL when the PostHog project switches on heatmaps, dead cl
             heatmaps: true,
             captureDeadClicks: true,
             autocaptureExceptions: true,
-            capturePerformance: true,
+            capturePerformance: { web_vitals: true },
           }
         : {},
     });
   });
   createPostHogAnalytics({ apiKey: "phc_test_key", load: async () => posthog });
   await vi.waitFor(() => expect(configAnswered).toBe(true));
+  vi.useFakeTimers();
   const sent: unknown[] = [];
   posthog.on("eventCaptured", (event) => sent.push(event));
 
   document.body.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 5, clientY: 5 }));
-  document.body.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 5, clientY: 5 }));
+  vi.advanceTimersByTime(5000);
 
-  // Heatmaps flush their buffer on a five-second timer.
-  await new Promise((resolve) => setTimeout(resolve, 6000));
-  expect(posthog.heatmaps?.isEnabled).toBeFalsy();
+  // Dead clicks and exceptions load from a separate script that
+  // `disable_external_dependency_loading` blocks, so check their switches, not only sent events.
+  expect(posthog.heatmaps?.isEnabled).toBe(false);
+  expect(posthog.deadClicksAutocapture?.isEnabled(posthog.deadClicksAutocapture)).toBe(false);
+  expect(posthog.exceptionObserver?.isEnabled).toBe(false);
+  expect(posthog.webVitalsAutocapture?.isEnabled).toBe(false);
   expect(JSON.stringify(sent)).not.toContain(token);
   expect(sent).toEqual([]);
-}, 10_000);
+});
