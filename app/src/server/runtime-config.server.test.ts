@@ -3,11 +3,11 @@ import { expect, it } from "vite-plus/test";
 import { readAiProviderConfig, readCspReportUri } from "./runtime-config.server";
 
 it("reads the shared provider settings for the server and worker", () => {
-  expect(readAiProviderConfig({})).toMatchObject({ provider: "Anthropic", apiKey: "" });
+  expect(readAiProviderConfig({})).toMatchObject({ provider: "anthropic", apiKey: "" });
   expect(
     readAiProviderConfig({ OPENAI_API_KEY: "test-only", MERIT_AI_MODEL: "merit-test" }),
   ).toEqual({
-    provider: "OpenAI",
+    provider: "openai",
     apiKey: "test-only",
     model: "merit-test",
   });
@@ -16,9 +16,9 @@ it("reads the shared provider settings for the server and worker", () => {
 it("chooses the default provider using trimmed credentials", () => {
   expect(
     readAiProviderConfig({ MERIT_ANTHROPIC_API_KEY: " ", OPENAI_API_KEY: " openai " }),
-  ).toMatchObject({ provider: "OpenAI", apiKey: "openai" });
+  ).toMatchObject({ provider: "openai", apiKey: "openai" });
   expect(readAiProviderConfig({ OPENAI_API_KEY: " " })).toMatchObject({
-    provider: "Anthropic",
+    provider: "anthropic",
     apiKey: "",
   });
 });
@@ -27,12 +27,12 @@ it("keeps the Claude Code credential separate from both Merit features", () => {
   const shell = { ANTHROPIC_API_KEY: "cli-only", ANTHROPIC_WORKSPACE_ID: "cli-workspace" };
   for (const feature of ["assistant", "ai_review"] as const) {
     expect(readAiProviderConfig(shell, feature)).toMatchObject({
-      provider: "Anthropic",
+      provider: "anthropic",
       apiKey: "",
       anthropicWorkspaceId: undefined,
     });
     expect(readAiProviderConfig({ ...shell, OPENAI_API_KEY: "openai-key" }, feature).provider).toBe(
-      "OpenAI",
+      "openai",
     );
     expect(
       readAiProviderConfig(
@@ -51,14 +51,14 @@ it("defaults both features to Haiku and routes their keys and models independent
   const keys = { MERIT_ANTHROPIC_API_KEY: "claude-key", OPENAI_API_KEY: "openai-key" };
   for (const feature of ["assistant", "ai_review"] as const) {
     expect(readAiProviderConfig(keys, feature)).toEqual({
-      provider: "Anthropic",
+      provider: "anthropic",
       apiKey: "claude-key",
       model: "claude-haiku-5-5",
     });
   }
   const split = { ...keys, MERIT_AI_REVIEW_PROVIDER: "openai", MERIT_AI_REVIEW_MODEL: "gpt-4.1" };
   expect(readAiProviderConfig(split, "ai_review")).toEqual({
-    provider: "OpenAI",
+    provider: "openai",
     apiKey: "openai-key",
     model: "gpt-4.1",
   });

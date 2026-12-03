@@ -49,7 +49,7 @@ it("groups attempts by turn and session and omits unavailable usage from failed 
   const start: AiProviderStart = {
     feature: "assistant",
     workspaceKey: "test-workspace-key",
-    provider: "OpenAI",
+    provider: "openai",
     requestedModel: "gpt-test",
     startedAt: new Date(),
     conversationId: "private-conversation",
@@ -151,7 +151,12 @@ it("isolates matching conversation, turn and review run IDs from other workspace
   setAiProviderObserver(observeAiGeneration);
   try {
     for (const organizationId of ["private-one", "private-two"]) {
-      const common = { organizationId, attemptId: "private-receipt", requestedModel: "gpt-test" };
+      const common = {
+        organizationId,
+        attemptId: "private-receipt",
+        requestedModel: "gpt-test",
+        provider: "openai",
+      } as const;
       for (const work of [
         { feature: "assistant", conversationId: "private-chat", turnNumber: 1 },
         { feature: "ai_review", runId: "private-run" },

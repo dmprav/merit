@@ -5,7 +5,7 @@ import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import {
   ProviderSpendLimitError,
   type ProviderAttempt,
-  type ProviderAttemptIdentity,
+  type ProviderAttemptSource,
 } from "@merit/organizations/domain/provider-attempt";
 
 import type { AiReviewRunRequest } from "../../api/commands/ai-reviews";
@@ -32,7 +32,7 @@ import { recordReviewAuditEvent } from "../persistence/commands/audit-events";
 export type AiReviewDependencies = {
   /** Absent when this server has no provider configured. */
   reviewer?: AiReviewer;
-  prepareAttempt?: (tx: Transaction, identity: ProviderAttemptIdentity) => Promise<ProviderAttempt>;
+  prepareAttempt?: (tx: Transaction, source: ProviderAttemptSource) => Promise<ProviderAttempt>;
   onSaved?: WorkspaceChangeObserver;
 };
 

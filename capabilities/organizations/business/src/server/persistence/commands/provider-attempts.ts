@@ -20,7 +20,7 @@ export const prepareProviderAttempt = async (
       (organization_id, attempt_id, feature, conversation_id, turn_number, run_id, requested_model, provider)
     VALUES (${identity.organizationId}, ${identity.attemptId}, ${identity.feature},
       ${identity.conversationId ?? null}, ${identity.turnNumber ?? null}, ${identity.runId ?? null},
-      ${identity.requestedModel}, ${identity.provider ?? "openai"})`);
+      ${identity.requestedModel}, ${identity.provider})`);
 };
 
 /** The worker commits this reservation before fetch, in a separate short transaction. */

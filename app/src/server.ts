@@ -6,6 +6,7 @@ import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { createServerAnalytics } from "@merit/analytics/server";
 import { createDatabasePool, createRequestDatabase } from "@merit/db";
 import { mcpResourceMetadata } from "@merit/mcp";
+import { providerDisplayName } from "@merit/organizations/domain/provider-attempt";
 import { createFileStorage } from "@merit/storage";
 import { reportError } from "@merit/telemetry/errors";
 import { traceServerRequest } from "@merit/telemetry/server";
@@ -86,7 +87,7 @@ const modelProvider = readAiProviderConfig(env);
 const reviewConfig = readAiProviderConfig(env, "ai_review");
 const aiReviewProvider =
   reviewConfig.apiKey && reviewConfig.model
-    ? { provider: reviewConfig.provider, model: reviewConfig.model }
+    ? { provider: providerDisplayName[reviewConfig.provider], model: reviewConfig.model }
     : undefined;
 
 // Requests wake a conversation's workflow; the worker process runs its turns.

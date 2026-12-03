@@ -1,11 +1,12 @@
 import { afterEach, assert, expect, it, vi } from "vite-plus/test";
 
+import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import { setErrorReporter, type ErrorReporter } from "@merit/telemetry/errors";
 
 import { observeProviderAttempt, setAiProviderObserver } from "./ai-provider-attempt.server";
-import { requestAiProvider } from "./provider-request.server";
+import { createProviderAdapter } from "./ai-providers/adapter.server";
 
-const config = { provider: "OpenAI", apiKey: "test-only-private", model: "test-model" } as const;
+const config = { provider: "openai", apiKey: "test-only-private", model: "test-model" } as const;
 const elapsedMs: unknown = expect.any(Number);
 
 const identity = {
@@ -15,7 +16,14 @@ const identity = {
   turnNumber: 1,
   feature: "assistant",
   requestedModel: config.model,
+  provider: config.provider,
 } as const;
+
+const model = createProviderAdapter(config).assistant;
+const answer = { choices: [{ finish_reason: "stop", message: { content: "Answer" } }] };
+
+const send = (attempt: ProviderAttempt, signal?: AbortSignal, text?: string) =>
+  model(text ? [{ role: "user", text }] : [], [], undefined, signal, attempt);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -42,9 +50,9 @@ it("settles a 429 exactly once with its bounded retry metadata and unknown usage
       }),
   );
   vi.stubGlobal("fetch", fetch);
-  await expect(
-    requestAiProvider(config, { messages: ["private input"] }, undefined, attempt),
-  ).rejects.toThrow("Provider request failed");
+  await expect(send(attempt, undefined, "private input")).rejects.toThrow(
+    "Provider request failed",
+  );
   await attempt.finish("invalid_response");
   expect(fetch).toHaveBeenCalledOnce();
   expect(started).toHaveBeenCalledOnce();
@@ -85,6 +93,7 @@ it("retains reported zero and discards malformed optional metadata without losin
   vi.stubGlobal("fetch", async () =>
     Response.json(
       {
+        ...answer,
         model: "untrusted model description",
         usage: {
           prompt_tokens: 0,
@@ -95,7 +104,7 @@ it("retains reported zero and discards malformed optional metadata without losin
       { headers: { "x-request-id": "untrusted long description", "retry-after": "garbage" } },
     ),
   );
-  await requestAiProvider(config, {}, undefined, attempt);
+  await send(attempt);
   await attempt.finish("succeeded");
   expect(persist).toHaveBeenCalledExactlyOnceWith({
     outcome: "succeeded",
@@ -116,9 +125,10 @@ it("keeps a successful response usable if an observer fails", async () => {
   setAiProviderObserver(() => () => {
     throw new Error("observer failed");
   });
-  vi.stubGlobal("fetch", async () => Response.json({ choices: [] }));
-  await expect(requestAiProvider(config, {}, undefined, attempt)).resolves.toEqual({
-    choices: [],
+  vi.stubGlobal("fetch", async () => Response.json(answer));
+  await expect(send(attempt)).resolves.toEqual({
+    kind: "answer",
+    text: "Answer",
   });
   await attempt.finish("succeeded");
   expect(persist).toHaveBeenCalledOnce();
@@ -137,9 +147,9 @@ it.each([false, true])(
     const report = vi.fn<ErrorReporter>();
     setAiProviderObserver(() => completed);
     setErrorReporter(report);
-    const fetch = vi.fn(async () => Response.json({ usage: { prompt_tokens: 120 } }));
+    const fetch = vi.fn(async () => Response.json({ ...answer, usage: { prompt_tokens: 120 } }));
     vi.stubGlobal("fetch", fetch);
-    await requestAiProvider(config, {}, undefined, attempt);
+    await send(attempt);
     await Promise.all([attempt.finish("succeeded"), attempt.finish("invalid_response")]);
     expect(fetch).toHaveBeenCalledOnce();
     expect(persist).toHaveBeenCalledTimes(2);
@@ -167,9 +177,7 @@ it("retains reported usage on an unsuccessful HTTP response", async () => {
       { status: 422 },
     ),
   );
-  await expect(requestAiProvider(config, {}, undefined, attempt)).rejects.toThrow(
-    "Provider request failed",
-  );
+  await expect(send(attempt)).rejects.toThrow("Provider request failed");
   expect(persist).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       httpStatus: 422,
@@ -203,7 +211,7 @@ it.each(["network_error", "timeout", "cancelled"] as const)(
     });
     vi.stubGlobal("fetch", fetch);
     try {
-      await expect(requestAiProvider(config, {}, cancellation.signal, attempt)).rejects.toThrow();
+      await expect(send(attempt, cancellation.signal)).rejects.toThrow();
       expect(persist).toHaveBeenCalledExactlyOnceWith({ outcome, elapsedMs });
       expect(report).toHaveBeenCalledTimes(outcome === "cancelled" ? 0 : 1);
       expect(fetch).toHaveBeenCalledOnce();
@@ -220,7 +228,7 @@ it("settles a prepared intent without starting a request when cancellation alrea
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   await expect(
-    requestAiProvider(config, {}, AbortSignal.abort(), observeProviderAttempt(identity, persist)),
+    send(observeProviderAttempt(identity, persist), AbortSignal.abort()),
   ).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
   expect(observer).not.toHaveBeenCalled();
@@ -234,12 +242,12 @@ it("reserves the serialized payload and output limit before sending", async () =
     assert(typeof init?.body === "string");
     expect(reserve).toHaveBeenCalledExactlyOnceWith({
       inputBytes: Buffer.byteLength(init.body),
-      maxOutputTokens: 256,
+      maxOutputTokens: 8192,
     });
-    return Response.json({});
+    return Response.json(answer);
   });
   vi.stubGlobal("fetch", fetch);
-  await requestAiProvider(config, { messages: ["€"] }, undefined, attempt, 256);
+  await send(attempt, undefined, "€");
   expect(fetch).toHaveBeenCalledOnce();
 });
 
@@ -252,16 +260,9 @@ it("keeps a denied reservation or a stop during reservation from dispatching", a
     .mockRejectedValueOnce(new Error("budget"))
     .mockImplementationOnce(async () => cancellation.abort());
   const persist = vi.fn(async () => {});
+  await expect(send(observeProviderAttempt(identity, persist, reserve))).rejects.toThrow("budget");
   await expect(
-    requestAiProvider(config, {}, undefined, observeProviderAttempt(identity, persist, reserve)),
-  ).rejects.toThrow("budget");
-  await expect(
-    requestAiProvider(
-      config,
-      {},
-      cancellation.signal,
-      observeProviderAttempt(identity, persist, reserve),
-    ),
+    send(observeProviderAttempt(identity, persist, reserve), cancellation.signal),
   ).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
   expect(persist.mock.calls).toEqual([

@@ -65,7 +65,7 @@ it("refuses invalid reservation bounds and leaves malformed usage for receipt va
   expect(() => reserveCostMicros(haiku, { inputBytes: 100, maxOutputTokens: -1 })).toThrow(
     /token bound/,
   );
-  const model = { requestedModel: "gpt-4.1" };
+  const model = { provider: "openai", requestedModel: "gpt-4.1" } as const;
   const failed = { outcome: "invalid_response", elapsedMs: 1 } as const;
   expect(settledCostMicros(model, { ...failed, inputTokens: 1, outputTokens: -1 })).toBeNull();
   expect(settledCostMicros(model, { ...failed, inputTokens: -1, outputTokens: 1 })).toBeNull();
