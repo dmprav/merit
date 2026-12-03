@@ -436,48 +436,52 @@ test.describe("no header or panel action wraps in any feature or pattern story",
   test.describe.configure({ mode: "parallel" });
 
   for (let chunk = 0; chunk < SWEEP_CHUNKS; chunk += 1) {
-    test(`chunk ${chunk + 1} of ${SWEEP_CHUNKS}`, async ({ page, request, browserErrors }) => {
-      const all = await sweptStories(request);
-      const size = Math.ceil(all.length / SWEEP_CHUNKS);
-      const stories = all.slice(chunk * size, chunk * size + size);
-      test.setTimeout(120_000);
-      const width = page.viewportSize()!.width;
-      const wrapped: string[] = [];
-      for (const story of stories) {
-        await page.goto(`/iframe.html?id=${story}&viewMode=story`);
-        // "error" marks a finding the story's own checks report, such as an accessibility rule;
-        // the story is rendered and measurable either way.
-        await expect(page.locator("#storybook-root"), story).toHaveAttribute(
-          "data-story-ready",
-          /^(true|error)$/,
-        );
-        for (const action of await headerActions(page)) {
-          if (action.height > action.single + 1) {
-            wrapped.push(`${story} @${width}: ${action.name} is ${action.height}px`);
+    test(
+      `chunk ${chunk + 1} of ${SWEEP_CHUNKS}`,
+      { tag: "@shard-sweep" },
+      async ({ page, request, browserErrors }) => {
+        const all = await sweptStories(request);
+        // Spread neighboring stories from the same feature across chunks.
+        const stories = all.filter((_, index) => index % SWEEP_CHUNKS === chunk);
+        test.setTimeout(120_000);
+        const width = page.viewportSize()!.width;
+        const wrapped: string[] = [];
+        for (const story of stories) {
+          await page.goto(`/iframe.html?id=${story}&viewMode=story`);
+          // "error" marks a finding the story's own checks report, such as an accessibility rule;
+          // the story is rendered and measurable either way.
+          await expect(page.locator("#storybook-root"), story).toHaveAttribute(
+            "data-story-ready",
+            /^(true|error)$/,
+          );
+          for (const action of await headerActions(page)) {
+            if (action.height > action.single + 1) {
+              wrapped.push(`${story} @${width}: ${action.name} is ${action.height}px`);
+            }
           }
         }
-      }
 
-      // At 390px only the known play-function failures are allowed; every other error fails.
-      if (width < 500) {
-        const known = (error: { message: string; url: string }) => {
-          const id = new URL(error.url).searchParams.get("id") ?? "";
-          const fragment = KNOWN_MOBILE_PLAY_FAILURES.get(id);
+        // At 390px only the known play-function failures are allowed; every other error fails.
+        if (width < 500) {
+          const known = (error: { message: string; url: string }) => {
+            const id = new URL(error.url).searchParams.get("id") ?? "";
+            const fragment = KNOWN_MOBILE_PLAY_FAILURES.get(id);
 
-          return (
-            fragment !== undefined && stripVTControlCharacters(error.message).includes(fragment)
+            return (
+              fragment !== undefined && stripVTControlCharacters(error.message).includes(fragment)
+            );
+          };
+
+          browserErrors.splice(
+            0,
+            browserErrors.length,
+            ...browserErrors.filter((error) => !known(error)),
           );
-        };
+        }
 
-        browserErrors.splice(
-          0,
-          browserErrors.length,
-          ...browserErrors.filter((error) => !known(error)),
-        );
-      }
-
-      expect(wrapped).toEqual([]);
-    });
+        expect(wrapped).toEqual([]);
+      },
+    );
   }
 });
 

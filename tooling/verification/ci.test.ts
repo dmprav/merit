@@ -276,6 +276,25 @@ const needsOf = (workflow: string, job: string) =>
 const jobConditionOf = (workflow: string, job: string) =>
   jobBlock(workflow, job).match(/^ {4}if: (.+)$/m)?.[1] ?? "";
 
+test("database integration shards start before build and the build checks production startup", async () => {
+  const workflow = await readWorkflow();
+  const integration = jobBlock(workflow, "integration");
+  expect(needsOf(workflow, "integration")).toEqual(["changes"]);
+  expect(integration).not.toContain("download-build");
+  expect(integration).toContain("shard: [1/3, 2/3, 3/3]");
+  expect(integration).toContain(
+    "--shard=${{ matrix.shard }} --exclude=tests/production-startup.integration.ts",
+  );
+  expect(integration).toContain("name: verification-failure-integration-${{ strategy.job-index }}");
+
+  const startup = jobBlock(workflow, "build").split("      - name: Check production startup")[1];
+  const startupStep = startup?.split("\n\n")[0];
+  expect(startupStep).toContain(`if: ${jobConditionOf(workflow, "integration")}`);
+  expect(startupStep).toContain(
+    "vp run --no-cache @merit/app#test:integration production-startup.integration.ts",
+  );
+});
+
 test("CI uploads package Vitest reports from each workspace package without walking node_modules", async () => {
   const uploadPaths = uploadPathsIn(await readWorkflow());
   const workspace = await readFile(`${REPO_ROOT}/pnpm-workspace.yaml`, "utf8");

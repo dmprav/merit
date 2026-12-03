@@ -163,12 +163,16 @@ base commits to select checks.
   warning in the job summary.
 
 The browser suites start after the build alongside static checks. The required
-`verify` job waits for both. The build always checks docs and emits the app. It
+`verify` job waits for both. The three database integration shards start after
+`changes` and each starts its own Compose services. The build runs the production
+startup check against the emitted app on the same changes that run integration.
+The build always checks docs and emits the app. It
 also bundles Storybook on full runs and when a change can reach a story through
 its host package. Demo browser tests exercise the built app in loopback preview;
 the development-tools test runs separately on the dev server. Workspace browser
 tests use the local-workspace dev server and one worker per isolated database.
 Storybook and workspace distribute stable test IDs across shards to mix browser engines.
+Storybook also spreads the action-wrap sweep across shards at each viewport.
 Ordinary pull requests run Chromium (`desktop` and `mobile`, plus `ui-verify` for
 tooling) across smaller shard matrices (`4` Storybook, `2` demo, `4` workspace) to
 keep feedback fast and preserve runner concurrency across parallel agent pull requests.
@@ -183,10 +187,9 @@ its build artifact. Jobs that download the artifact reuse that run’s result.
 Jobs that start independently, including Review Packet, check the lockfile online.
 
 Workspace shards use the [PDF-enabled Playwright image recipe](../../tooling/verification/workspace-browser/Dockerfile).
-BuildKit imports matching layers from the GHCR image pinned in `verify.yml`.
-A fresh runner can build the recipe when the cache is unavailable. To refresh
-the image, build for `linux/amd64` with `BUILDKIT_INLINE_CACHE=1`, publish the
-image to GHCR, and update the workflow to its published manifest digest.
+BuildKit imports matching layers from the GitHub Actions cache. The first shard
+exports the cache for later runs, and a fresh runner builds the checked-out
+recipe on a cache miss.
 
 On every pull request, the `changes` preflight job
 ([`verification-record.ts`](../../tooling/verification/verification-record.ts)) checks
