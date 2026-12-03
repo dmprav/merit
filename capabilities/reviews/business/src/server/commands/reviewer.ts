@@ -487,14 +487,16 @@ const changeReviewerParticipation = async (
     ...(action === "clear_conflict" ? { conflict: "", expiresAt: expires() } : {}),
     ...(status === "invited" ? { expiresAt: expires() } : {}),
   });
-  await updateParticipatingRequest(
-    tx,
-    assignment.caseId,
-    assignment.requestId,
-    assignment.assessmentId ? "received" : status === "cancelled" ? "cancelled" : "outstanding",
-    actor,
-    name,
-  );
+  if (!assignment.assessmentId) {
+    await updateParticipatingRequest(
+      tx,
+      assignment.caseId,
+      assignment.requestId,
+      status === "cancelled" ? "cancelled" : "outstanding",
+      actor,
+      name,
+    );
+  }
   return { status: "ok", revision } as const;
 };
 

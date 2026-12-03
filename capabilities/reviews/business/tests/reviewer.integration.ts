@@ -731,6 +731,36 @@ it("pauses conflicts and revokes immediately while preserving private drafts for
   expect(await s.respond("accept")).toMatchObject({ status: "ok", value: { status: "submitted" } });
 });
 
+it("keeps the reviewer as the closer of a received request through manager actions", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.save();
+  await s.submit();
+  await s.respond("report_conflict", "A new relationship has emerged");
+
+  const snapshot = async () =>
+    (
+      await database.client.query<Record<string, unknown>>(
+        `SELECT r.status, r.closed_by_user_id, r.closed_by_name, r.closed_by_recorded_at, r.closed_by_provenance_interface, r.closed_cause, st.revision
+         FROM review_requests r JOIN review_states st ON st.case_id = r.case_id WHERE r.id = $1`,
+        [s.requestId],
+      )
+    ).rows;
+
+  const received = await snapshot();
+  expect(received).toMatchObject([
+    { status: "received", closed_by_user_id: "sam", closed_by_name: "Sam Morgan" },
+  ]);
+  await s.manage("clear_conflict", "Relationship assessed; reviewer can proceed");
+  expect(await snapshot()).toEqual(received);
+  await s.manage("cancel");
+  expect(await snapshot()).toEqual(received);
+  await s.manage("reinstate");
+  expect(await snapshot()).toEqual(received);
+});
+
 it("sends an amendment notice after the assignment cooldown expires", async ({
   database,
   reviewerScenario: s,
