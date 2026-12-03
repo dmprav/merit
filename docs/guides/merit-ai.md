@@ -226,13 +226,16 @@ cached input at the regular rate. A missing rate or usage leaves cost unknown.
 Run the PostgreSQL suite with `vp run eval assistant`. It uses
 `TEST_DATABASE_URL` (the same connection as the integration tests) to create and
 drop a fresh fictional database for each trial. The suite runs the production
-Assistant host, turns, and model adapter with scripted replies by default.
+Assistant host, turns, and OpenAI adapter with scripted replies by default.
+Use `--scripted-provider anthropic` to exercise the Anthropic adapter with the
+same cases and no provider credentials.
 Invitation delivery goes to an in-process email sink. Temporal and an API key
 are unnecessary for a scripted run.
 
 ```sh
 vp run eval assistant --list
 vp run eval assistant --case changed-recipient --trials 2
+vp run eval assistant --scripted-provider anthropic --case saved-observation
 vp run eval assistant anthropic claude-haiku-5-5 --case saved-observation
 vp run eval assistant --resume REPORT.json
 vp run eval report assistant --markdown BASE.json CANDIDATE.json

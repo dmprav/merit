@@ -10,24 +10,8 @@ import {
 } from "./cases";
 import { assertTrial } from "./diagnostic";
 import type { TrialFixture } from "./fixture";
+import { readScriptedRequest } from "./scripted-protocol";
 
-const reply = (choice: Record<string, unknown>) =>
-  Response.json({ choices: [choice], usage: { prompt_tokens: 1, completion_tokens: 1 } });
-
-const call = (name: string, input: Record<string, unknown>) =>
-  reply({
-    finish_reason: "tool_calls",
-    message: {
-      content: null,
-      tool_calls: [{ type: "function", function: { name, arguments: JSON.stringify({ input }) } }],
-    },
-  });
-
-const answer = (content: string) => reply({ finish_reason: "stop", message: { content } });
-
-const history = z.object({
-  messages: z.array(z.object({ role: z.string(), content: z.string().nullable() })),
-});
 const source = z.object({ key: z.string(), kind: z.string(), recordId: z.string() });
 const receipt = z.object({
   result: z.record(z.string(), z.unknown()),
@@ -38,14 +22,8 @@ export const scriptedFetch = (id: CaseId, fixture: TrialFixture): typeof fetch =
   let draftKey: string | undefined;
   return async (url, init) => {
     const request = new Request(url, init);
-    assertTrial(
-      request.url === "https://api.openai.com/v1/chat/completions",
-      "Unexpected scripted request.",
-    );
-    const body = history.parse(await request.json());
-    const receipts = body.messages
-      .filter(({ role }) => role === "tool")
-      .map(({ content }) => receipt.parse(JSON.parse(content ?? "")));
+    const { receipts: contents, call, answer } = await readScriptedRequest(request);
+    const receipts = contents.map((content) => receipt.parse(JSON.parse(content)));
     const last = receipts.at(-1);
     if (id !== "saved-observation") {
       if (!last) {
