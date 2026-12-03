@@ -141,10 +141,13 @@ Work slices whose `Blocked by` entries are all `done`:
    merge directly into `<integration-branch>` when it is local-only).
 3. Update the slice file's `Status` once merged, clean the worktree with
    `vp run worktree:clean <slug>-<NN>`, and advance to the newly unblocked frontier.
-4. For **integration-branch** mode, once every slice is `done`, run parallel
-   `architecture-reviewer` + `feature-reviewer` reviews across the integrated diff
-   (`origin/main...HEAD`) and open a final pull request from `<integration-branch>`
-   into `main` with a verification record and CI before considering the feature
-   complete.
+4. For **integration-branch** mode, once every slice is `done`, refresh
+   `origin/main` and the integration branch (`git fetch origin main <integration-branch>`
+   when remote), check out the refreshed integration branch (or open a worktree
+   at `origin/<integration-branch>`, or `<integration-branch>` when local-only)
+   so `HEAD` holds all merged slices, run parallel `architecture-reviewer` +
+   `feature-reviewer` reviews against `origin/main`, and open a final pull
+   request from `<integration-branch>` into `main` with a verification record
+   and CI before considering the feature complete.
 5. For multi-session features, log slice progress with `vp run agent:ledger` and
    use [handoff](../handoff/SKILL.md) between sessions.
