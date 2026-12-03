@@ -386,8 +386,10 @@ paths to compare. The six `eval:<suite>` and `eval:<suite>:report` tasks also
 accept the same suite arguments.
 
 One source integration shard in Verify runs these scripted cases with the
-Compose PostgreSQL service and without provider credentials. Use the same
-commands locally with PostgreSQL running. `TEST_DATABASE_URL` can point at a
+Compose PostgreSQL service and without provider credentials. If the smoke step
+fails, its saved reports are in the shard's `verification-failure-integration-*`
+artifact. Use the same commands locally with PostgreSQL running.
+`TEST_DATABASE_URL` can point at a
 dedicated test server for the MCP and Assistant cases.
 
 ```sh

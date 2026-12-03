@@ -428,9 +428,11 @@ jobs:
           name: verification-failure-integration-${{ strategy.job-index }}
           retention-days: 7
           if-no-files-found: ignore
+          include-hidden-files: true
           path: |
             ${{ runner.temp }}/services.log
             ${{ runner.temp }}/ci-reports
+            .tmp/evals/*/scripted-*/report.json
 
       - name: Stop test services
         if: always()
