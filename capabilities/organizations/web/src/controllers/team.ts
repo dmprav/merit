@@ -90,7 +90,11 @@ const useTeamMutations = (
       const result = await operation();
       if (result.status !== "ok") {
         setError(result.status);
-        if (["conflict", "forbidden", "not_found"].includes(result.status)) {
+        if (
+          ["conflict", "forbidden", "not_found", "already_joined", "revoked"].includes(
+            result.status,
+          )
+        ) {
           setStale(true);
           await refresh("read");
         }
