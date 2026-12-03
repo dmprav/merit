@@ -11,7 +11,7 @@ it("returns every byte up to and including the limit", async () => {
     },
   });
 
-  expect(await readBoundedBody(body, 3)).toEqual(Buffer.from([1, 2, 3]));
+  expect(await readBoundedBody(body, 3)).toEqual({ status: "ok", body: Buffer.from([1, 2, 3]) });
   expect(body.locked).toBe(false);
 });
 
@@ -25,7 +25,19 @@ it("cancels the stream when a later chunk crosses the limit", async () => {
     cancel,
   });
 
-  expect(await readBoundedBody(body, 2)).toBeNull();
+  expect(await readBoundedBody(body, 2)).toEqual({ status: "too_large" });
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(body.locked).toBe(false);
+});
+
+it("distinguishes cancellation from a body that exceeds its limit", async () => {
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({ cancel });
+  const abort = new AbortController();
+  const pending = readBoundedBody(body, 2, abort.signal);
+  abort.abort();
+
+  expect(await pending).toEqual({ status: "aborted" });
   expect(cancel).toHaveBeenCalledOnce();
   expect(body.locked).toBe(false);
 });

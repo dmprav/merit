@@ -174,7 +174,9 @@ it("keeps the current request, citations and recent action outcomes within a bou
   expect(body).not.toContain("Earlier message 0:");
 });
 
-it("sends a native Messages request with paired evidence, and translates Claude's tool decisions", async () => {
+const haikuModels = ["claude-haiku-5-5", "claude-haiku-5-5-2026-11-01"];
+
+it.each(haikuModels)("sends native Messages with paired evidence for %s", async (model) => {
   const attempt = observeProviderAttempt(
     {
       provider: "anthropic",
@@ -183,14 +185,14 @@ it("sends a native Messages request with paired evidence, and translates Claude'
       conversationId: "chat",
       turnNumber: 1,
       feature: "assistant",
-      requestedModel: "claude-haiku-5-5",
+      requestedModel: model,
     },
     async () => {},
   );
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
     Response.json(
       {
-        model: "claude-haiku-5-5",
+        model,
         stop_reason: "tool_use",
         content: [
           { type: "thinking", thinking: "private" },
@@ -205,7 +207,7 @@ it("sends a native Messages request with paired evidence, and translates Claude'
     provider: "anthropic",
     apiKey: "claude-key",
     anthropicWorkspaceId: "wrkspc_test",
-    model: "claude-haiku-5-5",
+    model,
   }).assistant;
   const decision = await claude(
     [
@@ -244,6 +246,7 @@ it("sends a native Messages request with paired evidence, and translates Claude'
   assert(typeof options?.body === "string");
   const body: unknown = JSON.parse(options.body);
   expect(body).toMatchObject({
+    model,
     max_tokens: 8192,
     service_tier: "standard_only",
     thinking: { type: "disabled" },

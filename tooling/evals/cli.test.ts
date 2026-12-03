@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, test } from "vite-plus/test";
@@ -32,6 +34,80 @@ test("forwards a root-relative report path literally and preserves the report ex
   expect(status).toBe(1);
   expect(stderr).toContain(`ENOENT: no such file or directory, open '${join(REPO_ROOT, path)}'`);
 });
+
+test.each(["text", "markdown"])(
+  "shows the Assistant trial error and attempt telemetry in %s",
+  (format) => {
+    const directory = mkdtempSync(join(tmpdir(), "merit-assistant-report-"));
+    const file = join(directory, "report.json");
+    try {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          version: 1,
+          startedAt: "2026-12-03T00:00:00.000Z",
+          head: "revision",
+          casesHash: "a".repeat(64),
+          subjectHash: "b".repeat(64),
+          complete: true,
+          selected: ["reviewer-invitation"],
+          trials: 1,
+          subject: { mode: "scripted" },
+          results: [
+            {
+              id: "reviewer-invitation",
+              trial: 1,
+              status: "provider_error",
+              grade: null,
+              checks: [{ name: "Delivery took place", passed: false }],
+              error: "The assistant could not complete this step.",
+              answer: "The first line.\n<Extra details>",
+              attempts: [
+                {
+                  outcome: "succeeded",
+                  elapsedMs: 21,
+                  httpStatus: 200,
+                  inputTokens: 0,
+                  outputTokens: 6,
+                  returnedModel: "gpt-4.1-mini\n<Untrusted model>\t",
+                },
+                {
+                  outcome: "http_error",
+                  elapsedMs: 9,
+                  httpStatus: 503,
+                  inputTokens: null,
+                  outputTokens: null,
+                  returnedModel: null,
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const args = format === "markdown" ? ["--markdown"] : [];
+      const { status, stderr, stdout } = runTask("eval", "report", "assistant", file, ...args);
+      expect(stderr).toBe("");
+      expect(status).toBe(0);
+      expect(stdout).toContain("The assistant could not complete this step.");
+      expect(stdout).toContain("Answer · The first line.");
+      expect(stdout).not.toContain("The first line.\n<Extra details>");
+      if (format === "markdown") {
+        expect(stdout).not.toContain("<Extra details>");
+      }
+      const model =
+        format === "markdown"
+          ? String.raw`gpt-4.1-mini\\n\<Untrusted model\>\\t`
+          : String.raw`gpt-4.1-mini\n<Untrusted model>\t`;
+      expect(stdout).toContain(
+        `succeeded · 21 ms · HTTP 200 · 0 input tokens · 6 output tokens · ${model}\n`,
+      );
+      expect(stdout).toContain("http_error · 9 ms · HTTP 503");
+      expect(stdout).toContain("Fail · Delivery took place");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
 
 test.each([
   ["mcp", "compose-invite"],

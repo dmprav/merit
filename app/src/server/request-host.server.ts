@@ -62,7 +62,10 @@ const matchesPublicHost = (origin: URL, host: string | undefined, requestUrl: UR
   );
 };
 
-export const acceptPublicHost = (request: Request, origin: string): Request | Response => {
+export const validateAndSanitizeRequestHost = (
+  request: Request,
+  origin: string,
+): Request | Response => {
   const publicUrl = new URL(origin);
   const requestUrl = new URL(request.url);
   const header = request.headers.get("host");
@@ -70,6 +73,7 @@ export const acceptPublicHost = (request: Request, origin: string): Request | Re
   if (!matchesPublicHost(publicUrl, host, requestUrl)) {
     return misdirected();
   }
+  // Keep the original request's transport metadata, including its socket peer.
   for (const name of forwardedHostHeaders) {
     request.headers.delete(name);
   }

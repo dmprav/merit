@@ -16,7 +16,7 @@ export const mobileOptions = {
 };
 
 // Chromium runs the full suites; tagged journeys also run in the other engines.
-export const browserProjects: PlaywrightTestProject[] = [
+const sharedBrowserProjects: PlaywrightTestProject[] = [
   { name: "desktop", use: { browserName: "chromium", viewport: desktopViewport } },
   { name: "mobile", use: { browserName: "chromium", ...mobileOptions } },
   {
@@ -35,6 +35,13 @@ export const browserProjects: PlaywrightTestProject[] = [
     use: { browserName: "webkit", ...mobileOptions },
   },
 ];
+
+export const browserProjects = (additionalProjects: PlaywrightTestProject[] = []) => {
+  const projects = [...sharedBrowserProjects, ...additionalProjects];
+  return process.env.MERIT_CI_CROSS_BROWSER === "false"
+    ? projects.filter((project) => project.use?.browserName === "chromium")
+    : projects;
+};
 
 export const browserReporter = (
   options: { interleaveShards?: boolean } = {},
@@ -75,5 +82,5 @@ export const browserConfig = defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: browserProjects,
+  projects: browserProjects(),
 });
