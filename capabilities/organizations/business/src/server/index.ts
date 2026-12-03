@@ -1,5 +1,5 @@
 export { createOrganizationService } from "./service";
-export { getWorkspace } from "./queries/service";
+export { createOrganizationWorkspaceQueries, getWorkspace } from "./queries/service";
 export {
   createInvitationActivities,
   organizationInvitationWorkflowId,

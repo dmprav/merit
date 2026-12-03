@@ -6,15 +6,13 @@ import { decisionOf } from "@merit/decisions/testing";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
 import { actor } from "@merit/organizations/testing/workspace";
 
-import { createApplicationServices, toolIdentity } from "../src/server/services.server";
+import { createGrantServices } from "../src/server/services.server";
 
 const it = roundTest.extend("analytics", async ({ db }) => {
   const captureGrantOutcome = vi.fn();
-  const services = createApplicationServices({
+  const services = createGrantServices({
     database: (operation) => operation(db),
-    identity: toolIdentity,
     analytics: { captureGrantOutcome, captureMcpToolFinished: vi.fn() },
-    startOrganizationInvitation: async () => false,
     startReviewerMessage: async () => false,
   });
   return { services, captureGrantOutcome };

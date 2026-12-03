@@ -13,7 +13,7 @@ import { createOrganizationService } from "./service";
  * the send throws, as the workflow does once its retries end, and leaves the invitation pending
  * when recording fails. Production never uses it.
  */
-export const inlineInvitationDelivery = (dependencies: InvitationActivityDependencies) => {
+const inlineInvitationDelivery = (dependencies: InvitationActivityDependencies) => {
   const activities = createInvitationActivities(dependencies);
   return async (work: InvitationWork) => {
     try {

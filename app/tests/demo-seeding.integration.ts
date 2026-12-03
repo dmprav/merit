@@ -23,6 +23,7 @@ import { loadWorkspace } from "@merit/product/workspace";
 import { databaseTest } from "@merit/test-support/database";
 
 import { createLocalWebIdentity } from "../src/development/local-workspace.server";
+import { createWebServices } from "../src/server/services.server";
 import { createTransport } from "./fixtures/transport-test";
 
 const it = databaseTest.extend("seeded", async ({ db }) => {
@@ -360,18 +361,23 @@ databaseTest(
     await seedExampleRounds(db);
     const operator = { userId: "operator" };
     await db.insert(appUsers).values({ id: operator.userId, name: "Operator" });
-    const { team } = createTransport(db, {
-      isOperator: async (actor) => actor.userId === operator.userId,
-      verifiedEmails: async () => [],
-      displayName: async () => null,
+    const { organizations } = createWebServices({
+      database: async (operation) => operation(db),
+      identity: {
+        isOperator: async (actor) => actor.userId === operator.userId,
+        verifiedEmails: async () => [],
+        displayName: async () => null,
+      },
+      startReviewerMessage: async () => false,
+      startOrganizationInvitation: async () => false,
     });
 
-    expect(await team.read(operator, { organizationId: "alder" })).toMatchObject({
+    expect(await organizations.read(operator, { organizationId: "alder" })).toMatchObject({
       status: "ok",
       value: { hasOwner: true, owner: { name: "Dana Reed" }, invitation: null },
     });
     expect(
-      await team.invite(operator, { organizationId: "alder", email: "next@example.test" }),
+      await organizations.invite(operator, { organizationId: "alder", email: "next@example.test" }),
     ).toEqual({
       status: "already_joined",
     });
