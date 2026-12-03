@@ -226,7 +226,10 @@ it.each([
   const { result, data, page } = setup();
   data.submit.mockResolvedValue({ status: "ok", value: { revision: 2 } });
   data.respond.mockResolvedValue({ status: "ok", value: page.assignment });
-  data.save.mockResolvedValueOnce({ status: "unavailable" });
+  data.save
+    .mockResolvedValueOnce({ status: "unavailable" })
+    .mockResolvedValueOnce({ status: "ok", value: { revision: 5 } })
+    .mockResolvedValueOnce({ status: "ok", value: { revision: 6 } });
   act(() => result.current.update({ ...result.current.draft!, reasoning: "A" }));
   await act(() => result.current.save());
   expect(result.current.error).toBe("unavailable");
@@ -236,8 +239,14 @@ it.each([
     await run(result);
   });
 
-  expect(data.save.mock.lastCall?.[0]).toMatchObject({ draft: { reasoning: "AB" } });
+  const [unconfirmed, replay, latest] = data.save.mock.calls.map(([command]) => command);
+  expect(replay).toEqual(unconfirmed);
+  expect(latest).toMatchObject({ draft: { reasoning: "AB" }, expectedDraftRevision: 5 });
+  expect(latest!.commandId).not.toBe(unconfirmed!.commandId);
   expect(sent(data)).toHaveBeenCalledOnce();
+  if (sent(data) === data.submit) {
+    expect(data.submit.mock.lastCall?.[0]).toMatchObject({ expectedDraftRevision: 6 });
+  }
 });
 
 it("replays an uncertain submission after a refresh and only reads once it is confirmed", async () => {
