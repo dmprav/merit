@@ -98,13 +98,21 @@ export const reviewerSubmission = (
   return content.data;
 };
 
-export type ParticipationAction =
-  | "accept"
-  | "decline"
-  | "report_conflict"
-  | "clear_conflict"
-  | "cancel"
-  | "reinstate";
+export const reviewerResponseActions = ["accept", "decline", "report_conflict"] as const;
+export const reviewerManagementActions = [
+  "cancel",
+  "reinstate",
+  "clear_conflict",
+  "resend",
+  "retry_notification",
+] as const;
+
+export type ManagerAction = Exclude<
+  (typeof reviewerManagementActions)[number],
+  "resend" | "retry_notification"
+>;
+
+export type ParticipationAction = (typeof reviewerResponseActions)[number] | ManagerAction;
 
 const reinstatedStatus = (current: {
   accepted: boolean;
@@ -225,15 +233,13 @@ export const decideParticipation = (
   return { ok: true, status };
 };
 
-export type ManagerAction = Exclude<ParticipationAction, "accept" | "decline" | "report_conflict">;
-
 /**
  * Decides a manager's action on an assignment. Only an unanswered invitation can be
  * resent, and only a submitted assessment has a notification to retry.
  */
 export const decideManagerAction = (
   current: ParticipationState,
-  action: ManagerAction | "resend" | "retry_notification",
+  action: (typeof reviewerManagementActions)[number],
   note: string,
 ): Decision<{ status: ReviewerStatus }> => {
   if (action === "resend") {

@@ -405,6 +405,54 @@ it("replays an invitation without sending a second message", async ({ reviewerSc
   expect(s.messages).toHaveLength(1);
 });
 
+it("rejects a manager command that reuses the invitation command ID", async ({
+  reviewerScenario: s,
+  restricted,
+}) => {
+  const cancellation = {
+    ...s.address,
+    assignmentId: s.assignmentId,
+    commandId: s.invitation.commandId,
+    expectedRevision: 0,
+    action: "cancel",
+    note: "",
+  } as const;
+  expect(await restricted.manage(actor, cancellation)).toEqual({ status: "conflict" });
+  expect((await s.read()).assignment).toMatchObject({ status: "invited", revision: 0 });
+
+  const newCommand = { ...cancellation, commandId: randomUUID() };
+  expect(await restricted.manage(actor, newCommand)).toMatchObject({
+    status: "ok",
+    value: { status: "cancelled", revision: 1 },
+  });
+  expect(await restricted.manage(actor, newCommand)).toMatchObject({
+    status: "ok",
+    value: { status: "cancelled", revision: 1 },
+  });
+});
+
+it("rejects a response that reuses a different response command ID", async ({
+  reviewerScenario: s,
+  restricted,
+}) => {
+  const acceptance = {
+    assignmentId: s.assignmentId,
+    commandId: randomUUID(),
+    expectedRevision: 0,
+    action: "accept",
+    note: "",
+  } as const;
+  expect(await restricted.respond(sam, acceptance)).toMatchObject({ status: "ok" });
+  expect(await restricted.respond(sam, acceptance)).toMatchObject({ status: "ok" });
+
+  const withdrawal = { ...acceptance, action: "decline", expectedRevision: 1 } as const;
+  expect(await restricted.respond({ userId: "other" }, withdrawal)).toEqual({
+    status: "not_found",
+  });
+  expect(await restricted.respond(sam, withdrawal)).toEqual({ status: "conflict" });
+  expect((await s.read()).assignment).toMatchObject({ status: "accepted", revision: 1 });
+});
+
 it("withholds evidence and draft access until the reviewer accepts", async ({
   reviewerScenario: s,
 }) => {
@@ -481,6 +529,30 @@ it("replays a submission without another event or notification", async ({
     `assessment.submitted assessment/${s.assignmentId}@1`,
   ]);
   expect(s.messages.filter((message) => message.kind === "submission")).toHaveLength(1);
+});
+
+it("rejects a submission that reuses the acceptance command ID", async ({
+  database,
+  reviewerScenario: s,
+  restricted,
+}) => {
+  const commandId = randomUUID();
+  expect(
+    await restricted.respond(sam, {
+      assignmentId: s.assignmentId,
+      commandId,
+      expectedRevision: 0,
+      action: "accept",
+      note: "",
+    }),
+  ).toMatchObject({ status: "ok" });
+  expect(await s.save()).toMatchObject({ status: "ok" });
+
+  const submission = { assignmentId: s.assignmentId, commandId, expectedDraftRevision: 1 };
+  expect(await restricted.submit(sam, submission)).toEqual({ status: "conflict" });
+  expect((await s.read()).assessment).toBeNull();
+  expect(await recordedEvents(database.client, "target_type = 'assessment'")).toEqual([]);
+  expect(s.messages).toHaveLength(1);
 });
 
 it("attributes a submitted assessment to the reviewer", async ({
