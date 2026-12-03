@@ -73,6 +73,10 @@ Task file tracking with `EBUSY` (such as WSL2 or sandboxed runners), set
 fails that way: with caching off, every repeated run executes all of its tasks
 again. The [agent environment setup](../../.agents/install-environment.sh) sets it
 only when its probe run fails with `EBUSY`.
+App unit tests (`@merit/app#test`) always run untracked, because Vite Task file
+tracking aborts `pdfinfo` under the PDF inspector's 256 MB memory limit and fails the
+`application-pdfs` tests with `unavailable`. That failure is this tracking, not load or
+the container, so do not record it as one.
 
 To repeat a flaky test, select its file and line or test name and use
 `--repeat-each`. For example,

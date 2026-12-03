@@ -75,7 +75,9 @@ const run = {
     worker: { command: "env MERIT_LOCAL_WORKER=1 vpx src/worker/main.ts", cache: false },
     bundle: "vp build",
     build: { ...typecheckTask, dependsOn: ["bundle"] },
-    test: "vp test --config vitest.config.ts",
+    // Vite Task file tracking aborts pdfinfo under the inspector's 256 MB prlimit
+    // ("memory allocation failed", SIGABRT), so these tests run untracked.
+    test: { command: "vp test --config vitest.config.ts", cache: false },
     preview: {
       command: `env MERIT_LOCAL_PREVIEW=1 vpx scripts/with-worker.ts vp preview --host localhost --port ${devPort} --strictPort`,
       cache: false,
