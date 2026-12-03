@@ -2,6 +2,7 @@ import { WorkflowNotFoundError } from "@temporalio/client";
 import { WorkflowExecutionAlreadyStartedError, WorkflowIdReusePolicy } from "@temporalio/common";
 
 import type { WorkflowClient } from "./connection.ts";
+import { raceTimeout, timedOut } from "./race-timeout.ts";
 
 export type StartRequest = {
   /** Registered workflow type name. */
@@ -62,22 +63,6 @@ export type WorkflowStarterOptions = {
   timeoutMs?: number;
 };
 
-const timedOut = Symbol("timed out");
-
-const within = async <T>(work: Promise<T>, ms: number) => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<typeof timedOut>((resolve) => {
-    timer = setTimeout(() => resolve(timedOut), ms);
-  });
-  try {
-    return await Promise.race([work, limit]);
-  } finally {
-    clearTimeout(timer);
-    // A start that outlives its limit settles later; its outcome is no longer needed.
-    work.catch(() => undefined);
-  }
-};
-
 /**
  * Start workflows after the business change commits. Starting is idempotent: starting work that
  * is running, or that closed and may not run again, is a no-op (`exists`). It never throws, and
@@ -109,7 +94,7 @@ export const createWorkflowStarter = ({
             signalArgs: request.signal.args ?? [],
           })
         : workflows.start(request.workflowType, base);
-      const result = await within(action, timeoutMs);
+      const result = await raceTimeout(action, timeoutMs);
       if (result === timedOut) {
         report(request.operation);
         return "failed";
@@ -131,7 +116,7 @@ export const createWorkflowStarter = ({
   async signal(request: SignalRequest): Promise<SignalOutcome> {
     try {
       const handle = client().workflow.getHandle(request.workflowId);
-      const result = await within(handle.signal(request.signal), timeoutMs);
+      const result = await raceTimeout(handle.signal(request.signal), timeoutMs);
       if (result === timedOut) {
         report(request.operation);
         return "failed";

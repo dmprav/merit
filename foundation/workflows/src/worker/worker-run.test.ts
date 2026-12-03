@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import type * as timers from "node:timers/promises";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -140,6 +141,25 @@ describe("connecting", () => {
     expect(sdk.connect).toHaveBeenCalledOnce();
     expect(sdk.create).not.toHaveBeenCalled();
   });
+
+  it("closes a connection that arrives during shutdown before creating workers", async () => {
+    const abort = new AbortController();
+
+    let finishConnecting = () => {};
+
+    sdk.connect.mockImplementationOnce(
+      () => new Promise((resolve) => (finishConnecting = () => resolve(connection))),
+    );
+
+    const done = runWorker(settings, { logger: logger(), signal: abort.signal });
+    expect(sdk.connect).toHaveBeenCalledOnce();
+    abort.abort();
+    finishConnecting();
+    await done;
+
+    expect(connection.close).toHaveBeenCalledOnce();
+    expect(sdk.create).not.toHaveBeenCalled();
+  });
 });
 
 describe("running", () => {
@@ -252,7 +272,7 @@ describe("start-up work", () => {
       backoff: { initialMs: 5, maxMs: 20 },
     });
 
-    expect(pauses.waits).toEqual([5, 10, 20, 20, 20]);
+    expect(pauses.waits).toEqual([5, 10, 20, 20]);
   });
 
   it("rejects with the worker failure and closes the connection while start-up work keeps failing", async () => {
@@ -295,6 +315,8 @@ describe("start-up work", () => {
   });
 
   it("warns without failure details, keeps polling and retries until it succeeds", async () => {
+    const abort = new AbortController();
+    using combineSignals = vi.spyOn(AbortSignal, "any");
     const log = logger();
     const onConnected = vi
       .fn<() => Promise<void>>()
@@ -306,10 +328,18 @@ describe("start-up work", () => {
 
     worker = sdkWorker(() => new Promise<void>((resolve) => (finish = resolve)));
 
-    const done = runWorker(settings, { logger: log, onConnected, backoff });
-    await vi.waitFor(() => expect(onConnected).toHaveBeenCalledTimes(3));
-    finish();
-    await done;
+    const done = runWorker(settings, { logger: log, onConnected, backoff, signal: abort.signal });
+    try {
+      await vi.waitFor(() => expect(onConnected).toHaveBeenCalledTimes(3));
+      const startupSignal: unknown = combineSignals.mock.results[0]?.value;
+      if (!(startupSignal instanceof AbortSignal)) {
+        throw new Error("Expected a startup signal.");
+      }
+      expect(getEventListeners(startupSignal, "abort")).toEqual([]);
+    } finally {
+      finish();
+      await done;
+    }
 
     expect(log.warn).toHaveBeenCalledWith("Worker start-up work failed. Retrying in 0s.");
     expect(worker.run).toHaveBeenCalledOnce();

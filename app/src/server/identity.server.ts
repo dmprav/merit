@@ -135,11 +135,10 @@ export const createClerkWebIdentity = ({ clerk, operatorUserIds }: ClerkWebIdent
         return account;
       }
       if (account.status === "authenticated") {
-        const readProfile = createClerkProfileReader(clerk.secretKey);
         return resolveAccountSession(database, account.clerkUserId, {
           source: "clerk",
           operator: operators.has(account.clerkUserId),
-          readProfile: () => readProfile(account.clerkUserId),
+          readProfile: createClerkProfileReader(clerk.secretKey, account.clerkUserId),
         });
       }
 
