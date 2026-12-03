@@ -679,7 +679,17 @@ it("pauses conflicts and revokes immediately while preserving private drafts for
   const before = await s.read();
   assert(before.draft);
   expect(before.work).toEqual({ available: true });
+
+  const request = async () =>
+    (
+      await database.client.query<Record<string, unknown>>(
+        "SELECT status, closed_by_user_id FROM review_requests WHERE id = $1",
+        [s.requestId],
+      )
+    ).rows;
+
   await s.manage("cancel");
+  expect(await request()).toEqual([{ status: "cancelled", closed_by_user_id: "dana" }]);
   // Ended access reports no work, so the screen keeps unsent writing to copy.
   expect(await s.read()).toMatchObject({
     material: null,
@@ -702,6 +712,7 @@ it("pauses conflicts and revokes immediately while preserving private drafts for
     }),
   ).toEqual({ status: "not_found" });
   await s.manage("reinstate");
+  expect(await request()).toEqual([{ status: "outstanding", closed_by_user_id: null }]);
   expect((await s.read()).draft).toEqual(before.draft);
   await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
   expect(await s.service.read(sam, { assignmentId: s.assignmentId })).toEqual({
@@ -729,6 +740,38 @@ it("pauses conflicts and revokes immediately while preserving private drafts for
   expect((await s.read()).assignment).toMatchObject({ status: "invited", hasSubmitted: true });
   expect(await s.respond("decline")).toEqual({ status: "invalid", error: "action_unavailable" });
   expect(await s.respond("accept")).toMatchObject({ status: "ok", value: { status: "submitted" } });
+});
+
+it("keeps the reviewer as the closer of a received request through manager actions", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.save();
+  await s.submit();
+  await s.respond("report_conflict", "A new relationship has emerged");
+
+  const snapshot = async () =>
+    (
+      await database.client.query<Record<string, unknown>>(
+        `SELECT r.status, r.closed_by_user_id, r.closed_by_name, r.closed_by_recorded_at, r.closed_by_provenance_interface, r.closed_by_provenance_client_id, r.closed_cause, st.revision
+         FROM review_requests r JOIN review_states st ON st.case_id = r.case_id WHERE r.id = $1`,
+        [s.requestId],
+      )
+    ).rows;
+
+  const received = await snapshot();
+  expect(received).toMatchObject([
+    { status: "received", closed_by_user_id: "sam", closed_by_name: "Sam Morgan" },
+  ]);
+  expect(
+    await s.manage("clear_conflict", "Relationship assessed; reviewer can proceed"),
+  ).toMatchObject({ status: "ok" });
+  expect(await snapshot()).toEqual(received);
+  expect(await s.manage("cancel")).toMatchObject({ status: "ok" });
+  expect(await snapshot()).toEqual(received);
+  expect(await s.manage("reinstate")).toMatchObject({ status: "ok" });
+  expect(await snapshot()).toEqual(received);
 });
 
 it("sends an amendment notice after the assignment cooldown expires", async ({
