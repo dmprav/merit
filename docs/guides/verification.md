@@ -210,8 +210,13 @@ The `records` run of the
 [maintenance scout](../../.agents/tasks/scout.md#verification) reads new records
 once enough have accumulated and proposes fixes for recurring blockers or
 dismissals. A weekly
-[pruning workflow](../../.github/workflows/prune-verifications.yml) removes
-scouted records whose last change is at least 7 days old.
+[pruning workflow](../../.github/workflows/prune-verifications.yml) runs on `main`
+and opens or updates the pruning pull request for scouted records whose last
+change is at least 7 days old. To preview the selection, run
+`node tooling/agents/prune-verifications.ts --ref origin/main`. The
+[publisher](../../tooling/agents/publish-pruned-verifications.ts) preserves the
+pull request's head when the base and proposed deletions match, and stops if the
+pruning branch contains maintainer commits.
 
 ## Security checks
 
