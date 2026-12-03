@@ -138,7 +138,10 @@ export default defineConfig({
         cache: false,
       },
       "ui:verify": { command: "vpx tooling/storybook/ui-verify.ts", cache: false },
-      "check:code": { command: "vp check --deny-warnings", cache: { output: [] } },
+      "check:code": {
+        command: ["node tooling/verification/source-directories.ts", "vp check --deny-warnings"],
+        cache: { output: [] },
+      },
       "check:react-compiler": {
         command: "vpx tooling/verification/react-compiler.ts",
         cache: { output: [] },
@@ -202,7 +205,8 @@ export default defineConfig({
         cache: false,
       },
       "test:checks": {
-        command: "vp test tooling/verification/checks.test.ts tooling/scripts/",
+        command:
+          "vp test tooling/verification/checks.test.ts tooling/verification/source-directories.test.ts tooling/scripts/",
         cache: false,
       },
       "test:docs": {

@@ -29,7 +29,7 @@ import { Tooltip } from "@merit/ui/tooltip";
 import { VisuallyHidden } from "@merit/ui/visually-hidden";
 
 import { reconcileObservations } from "../../controllers/reviews/observations";
-import { AssessmentOutcome } from "../reviews/assessment-outcome";
+import { AssessmentOutcome } from "../reviews/reading/assessment-outcome";
 import { ReviewerFeedback, type ReviewerWork } from "./reviewer-feedback";
 import styles from "./reviewer.module.css";
 

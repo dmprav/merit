@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 
-import { webRequestMiddleware } from "./server/middleware";
+import { webRequestMiddleware } from "./server/http/middleware";
 
 const privateServerFunction = createMiddleware({ type: "function" }).server(({ next }) => {
   setResponseHeader("Cache-Control", "private, no-store");

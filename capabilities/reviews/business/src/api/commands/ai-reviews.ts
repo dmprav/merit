@@ -5,7 +5,7 @@ import { publicIdSchema } from "@merit/db/identifiers";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
-import { aiReviewEntrySchema, type AiReviewAvailability } from "../../domain/ai-review";
+import { aiReviewEntrySchema, type AiReviewAvailability } from "../../domain/ai-review/ai-review";
 
 /** Running and reading address one application, exactly like recording an assessment. */
 export const aiReviewRequestSchema = z.strictObject({
@@ -75,4 +75,4 @@ export type AiReviewOperationResult =
   | { status: "conflict" }
   | { status: "not_available"; availability: AiReviewUnavailable };
 
-export type { AiReviewRunWork } from "../../domain/ai-review";
+export type { AiReviewRunWork } from "../../domain/ai-review/ai-review";

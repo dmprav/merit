@@ -3,7 +3,7 @@ import type { Database } from "@merit/db";
 import { readWorkspace } from "@merit/organizations/transactions";
 
 import { aiReviewRequestSchema, type AiReviewRequest } from "../../api/commands/ai-reviews";
-import { aiReviewEntry } from "../../domain/ai-review";
+import { aiReviewEntry } from "../../domain/ai-review/ai-review";
 import { readAiReviewRecords, readCurrentAiReviewBasis } from "../persistence/ai-reviews";
 import { readAiReviewWorkspace } from "../persistence/queries/ai-reviews";
 

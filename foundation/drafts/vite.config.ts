@@ -6,7 +6,7 @@ import { typecheckTask } from "../../tooling/verification/typecheck";
 const policyTests = [
   "src/store.test.ts",
   "src/sessions.test.ts",
-  "src/format.test.ts",
+  "src/indexed-db/format.test.ts",
   "src/same-draft-value.test.ts",
 ];
 

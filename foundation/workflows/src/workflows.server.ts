@@ -1,12 +1,12 @@
 export * from "./client.ts";
 export { connectionOptions } from "./connection.ts";
-export { withHeartbeat } from "./heartbeat.ts";
+export { withHeartbeat } from "./worker/heartbeat.ts";
 export {
   createClientDataConverter,
   createDataConverter,
   createPayloadCodec,
   encryptedEncoding,
-} from "./payload-codec.ts";
+} from "./encryption/payload-codec.ts";
 export {
   createWorker,
   createWorkers,
@@ -17,4 +17,4 @@ export {
   type WorkerLogger,
   type WorkerSettings,
   type WorkflowSource,
-} from "./worker.ts";
+} from "./worker/worker.ts";

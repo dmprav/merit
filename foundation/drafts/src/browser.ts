@@ -1,11 +1,11 @@
-import { sessions } from "./sessions";
 import {
   observeDrafts,
   observeScopeEpoch,
   readCurrentDrafts,
   restoreDrafts,
   writeDrafts,
-} from "./storage";
+} from "./indexed-db/storage";
+import { sessions } from "./sessions";
 import { DraftStore } from "./store";
 import type { DraftFormat } from "./types";
 

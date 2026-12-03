@@ -17,10 +17,10 @@ import { permitsAll } from "./authority";
 import { canonicalJson } from "./canonical-json";
 import { describeSuccess, type ProjectEvidence } from "./evidence";
 import type { AssistantContext } from "./operations";
-import { prepareWrite } from "./preview";
-import type { PreviewContext } from "./preview-records";
 import { receipt } from "./receipt";
 import type { ToolInput, ToolResult, ToolSuccess } from "./tool-types";
+import { prepareWrite } from "./write-preview/preview";
+import type { PreviewContext } from "./write-preview/preview-records";
 
 export type Access = Exclude<AssistantDependency["kind"], "assignment">;
 

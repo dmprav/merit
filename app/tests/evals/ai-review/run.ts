@@ -50,7 +50,7 @@ const reportPlan = (
       cases,
       sources: sourceContents([
         "app/tests/evals/ai-review/trial.ts",
-        "capabilities/reviews/business/src/domain/ai-review.ts",
+        "capabilities/reviews/business/src/domain/ai-review/ai-review.ts",
         "capabilities/reviews/business/src/domain/reviews.ts",
         "foundation/money/src/index.ts",
       ]),

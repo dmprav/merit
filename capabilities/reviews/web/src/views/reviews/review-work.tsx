@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 
 import type { ReviewProps, ReviewApplication } from "../../contracts/reviews";
-import { EditableReviewWork } from "./editable-review-work";
-import { ReviewContent } from "./review-content";
-import { useReviewReading, type ReviewReading } from "./use-review-reading";
+import { EditableReviewWork } from "./editing/editable-review-work";
+import { ReviewContent } from "./reading/review-content";
+import { useReviewReading, type ReviewReading } from "./reading/use-review-reading";
 
-export { ReviewOverview } from "./review-overview";
+export { ReviewOverview } from "./reading/review-overview";
 
 export type ReviewWorkspace = {
   content: (onInspectVersion?: (version: ReviewApplication["version"]) => void) => ReactNode;

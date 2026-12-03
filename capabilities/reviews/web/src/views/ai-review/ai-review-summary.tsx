@@ -4,7 +4,7 @@ import { useFormat } from "@merit/i18n/format";
 import { decodeMoney } from "@merit/money";
 import type { AiReviewEntry } from "@merit/reviews/domain";
 
-import { reviewPositionKeys } from "../reviews/assessment-outcome";
+import { reviewPositionKeys } from "../reviews/reading/assessment-outcome";
 
 /**
  * The funding position of an AI review, with the amount only when it proposes an allocation, as a

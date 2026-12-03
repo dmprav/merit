@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import { address, fixture, ok } from "@merit/assistant/testing";
 
-import { observeProviderAttempt } from "../ai-provider-attempt.server";
 import { createProviderAdapter } from "../ai-providers/adapter.server";
+import { observeProviderAttempt } from "../ai-providers/ai-provider-attempt.server";
 
 const observedFixture = async () => {
   const persistAttempt = vi.fn(async () => {});

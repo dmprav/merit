@@ -12,9 +12,9 @@ import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry
 import {
   prepareAiAttempt,
   type AiProviderObserver,
-} from "../src/server/ai-provider-attempt.server";
-import { createAiReviewer } from "../src/server/ai-reviewer.server";
-import { observeAiGeneration } from "../src/server/ai-tracing.server";
+} from "../src/server/ai-providers/ai-provider-attempt.server";
+import { createAiReviewer } from "../src/server/ai-providers/ai-reviewer.server";
+import { observeAiGeneration } from "../src/server/ai-providers/ai-tracing.server";
 import { createAssistantRuntime } from "../src/server/assistant/host.server";
 import type { AiProviderConfig } from "../src/server/runtime-config.server";
 import { readTracingConfig } from "../src/server/tracing-config.server";

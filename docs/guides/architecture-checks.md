@@ -188,8 +188,8 @@ including activity types.
 
 Alongside the assistant and worker imports above, the application has permits for
 service composition in `app/src/server/services.server.ts`, demo composition in
-`app/src/server/demo.server.ts` and `app/src/server/demo-workspace.server.ts`,
-and demo cleanup in `app/src/server/demo-cleanup.server.ts`, which
+`app/src/server/demo/demo.server.ts` and `app/src/server/demo/demo-workspace.server.ts`,
+and demo cleanup in `app/src/server/demo/demo-cleanup.server.ts`, which
 `app/scripts/clean-demos.ts` runs.
 Demo cleanup checks its database credential through `@merit/db` and passes
 the checked connection to `@merit/applications/server/maintenance` for file reclamation.

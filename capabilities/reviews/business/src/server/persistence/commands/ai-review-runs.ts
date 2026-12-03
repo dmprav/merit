@@ -6,7 +6,7 @@ import type { Database, Transaction } from "@merit/db";
 import { criteriaVersionSchema, reviewCriteriaSchema } from "@merit/rounds/domain";
 import { criteriaVersionKey, readCriteriaByVersionsMap } from "@merit/rounds/scope";
 
-import { aiReviewInput, type AiReviewRunWork } from "../../../domain/ai-review";
+import { aiReviewInput, type AiReviewRunWork } from "../../../domain/ai-review/ai-review";
 import { runAddressFilter, type StoredRun } from "../ai-review-runs";
 import { aiReviewRuns } from "../schema";
 

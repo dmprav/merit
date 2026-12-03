@@ -166,16 +166,15 @@ export const MECHANISMS: readonly Mechanism[] = [
     summary:
       "A durable review run pins application material and criteria and verifies citations before saving.",
     contracts: [
-      "capabilities/reviews/business/src/domain/ai-review.ts",
-      "capabilities/reviews/business/src/domain/ai-review-prompt.ts",
+      "capabilities/reviews/business/src/domain/ai-review/ai-review.ts",
+      "capabilities/reviews/business/src/domain/ai-review/ai-review-prompt.ts",
       "capabilities/reviews/business/src/api/commands/ai-reviews.ts",
       "capabilities/reviews/business/src/api/ai-review-workflow.ts",
       "capabilities/reviews/business/src/server/**/ai-review*.ts",
       "capabilities/reviews/business/src/server/commands/execute-ai-review-run.ts",
     ],
     adapters: [
-      "app/src/server/ai-reviewer.server.ts",
-      "app/src/server/ai-providers/**",
+      "app/src/server/ai-providers/{adapter,ai-reviewer,anthropic,openai,review-payload}.server.ts",
       "capabilities/reviews/ai/src/ai-reviews.ts",
       "capabilities/reviews/web/src/**/ai-review/**",
     ],
@@ -200,12 +199,10 @@ export const MECHANISMS: readonly Mechanism[] = [
       "capabilities/organizations/business/src/server/persistence/commands/ai-consent.ts",
       "capabilities/organizations/business/src/server/persistence/provider-*.ts",
       "capabilities/organizations/business/src/server/persistence/commands/provider-attempts.ts",
-      "app/src/server/provider-request.server.ts",
+      "app/src/server/ai-providers/provider-request.server.ts",
     ],
     adapters: [
-      "app/src/server/ai-provider-attempt.server.ts",
-      "app/src/server/ai-providers/**",
-      "app/src/server/ai-reviewer.server.ts",
+      "app/src/server/ai-providers/{adapter,ai-provider-attempt,ai-reviewer,anthropic,openai,review-payload}.server.ts",
     ],
     docs: ["docs/guides/merit-ai.md#provider-accounting"],
     decisions: [
@@ -231,7 +228,7 @@ export const MECHANISMS: readonly Mechanism[] = [
     ],
     adapters: [
       "app/src/server/application-pdfs/**",
-      "app/src/server/demo-cleanup.server.ts",
+      "app/src/server/demo/demo-cleanup.server.ts",
       "app/src/server/file-objects.server.ts",
     ],
     docs: ["foundation/storage/README.md"],
@@ -245,7 +242,7 @@ export const MECHANISMS: readonly Mechanism[] = [
     id: "demo-lifecycle",
     summary:
       "Isolated disposable PostgreSQL demo workspaces built from capability example builders.",
-    contracts: ["app/src/server/demo*.ts", "app/scripts/clean-demos.ts"],
+    contracts: ["app/src/server/demo/demo*.ts", "app/scripts/clean-demos.ts"],
     adapters: ["capabilities/*/business/src/server/demo.ts"],
     docs: ["docs/guides/development.md#demo-lifecycle-checks-and-cleanup"],
     decisions: ["docs/decisions/0009-demo-workspaces.md"],

@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import type { AiReviewEntry } from "@merit/reviews/domain";
 
-import { ReviewBasisNotice, UnknownBasis } from "../reviews/review-basis-notice";
+import { ReviewBasisNotice, UnknownBasis } from "../reviews/reading/review-basis-notice";
 
 /** The short qualifications of what the AI review was based on, as separate spans. */
 export const AiReviewBasis = ({ review }: { review: AiReviewEntry }) => {

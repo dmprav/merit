@@ -247,6 +247,7 @@ next candidates for tooling.
 | Capability, role, and browser/server seams                                      | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
 | Dead code, unused exports, package cycles                                       | `vp run code-health` & `vp run architecture` ([Fallow config](../../.fallowrc.jsonc))                                                    |
 | Function length, complexity, unsafe `any`                                       | `vp run check:code` & `vp run check:complexity` ([lint rules](../../tooling/verification/lint.ts))                                       |
+| At most 15 direct files per source directory                                    | `vp run check:code` ([directory check](../../tooling/verification/source-directories.ts))                                                |
 | No `!`, unsafe `as`, or unreasoned suppressions                                 | `vp run check:code` ([lint rules](../../tooling/verification/lint.ts))                                                                   |
 | Business core branch coverage                                                   | `vp run <package>#test` ([probe tests](../../tooling/verification/checks.test.ts))                                                       |
 | Shared components expose no escape hatches                                      | `vp run @merit/ui#test`, `@merit/forms#test`, `@merit/tables#test` ([public contract](../../foundation/ui/src/public-contract.test.tsx)) |
@@ -260,3 +261,12 @@ next candidates for tooling.
 | Agent CLIs reach GitHub only via REST `gh api`, never GraphQL                   | `vp run test:agents` ([GitHub client tests](../../tooling/agents/github.test.ts))                                                        |
 | Autonomous `agent:pr` protected-path & migration policy                         | `node tooling/verification/agent-policy.ts` ([CI check](../../tooling/verification/agent-policy.ts)) & `vp run test:ci`                  |
 | Single-behavior tests, UI parity, benchmarks                                    | Prose/review ([testing](testing.md), [UI verification](ui-verification.md), [verification](verification.md))                             |
+
+The directory check counts regular files directly in or below a `src` directory,
+including colocated tests, styles, stories, and documentation. Git supplies tracked
+files and new, unignored files. Child directories have
+their own count. Three exact directories have exceptions.
+
+- `capabilities/grantmaking/business/src/api/queries` keeps related query contracts and their tests together.
+- `foundation/forms/src/form` keeps shared form code beside its tests, stories, and documentation.
+- `interfaces/site/src/features/docs` grows by one component per guide.

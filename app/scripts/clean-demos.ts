@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { withDatabase } from "@merit/db";
 import { loadEnvLocalFiles } from "@merit/test-support/env";
 
-import { removeExpiredDemoData } from "../src/server/demo-cleanup.server";
+import { removeExpiredDemoData } from "../src/server/demo/demo-cleanup.server";
 import { createFileObjects } from "../src/server/file-objects.server";
 
 loadEnvLocalFiles([

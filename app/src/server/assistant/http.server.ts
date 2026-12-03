@@ -4,7 +4,7 @@ import type { Actor, Identity } from "@merit/auth";
 import { publicIdSchema } from "@merit/db/identifiers";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 
-import { readBoundedBody } from "../bounded-body.server";
+import { readBoundedBody } from "../http/bounded-body.server";
 
 const id = publicIdSchema;
 const token = z.string().min(1).max(200);

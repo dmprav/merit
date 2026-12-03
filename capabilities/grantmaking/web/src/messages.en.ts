@@ -4,7 +4,7 @@ import { reviewStatusMessages } from "@merit/reviews-web/message-content";
 import { preparationMessages } from "@merit/rounds-web/message-content";
 
 import { activityMessages } from "./views/activity/messages.en";
-import { applicationHistoryMessages } from "./views/applications/application-history.messages";
+import { applicationHistoryMessages } from "./views/applications/history/application-history.messages";
 import { applicationsMessages } from "./views/applications/messages.en";
 import { creationMessages } from "./views/creation/messages.en";
 import { roundsMessages } from "./views/rounds/messages.en";

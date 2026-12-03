@@ -1,7 +1,7 @@
 import { Client, Connection } from "@temporalio/client";
 
 import type { TemporalConfig, TemporalTls } from "./config.ts";
-import { createClientDataConverter } from "./payload-codec.ts";
+import { createClientDataConverter } from "./encryption/payload-codec.ts";
 
 const tlsOptions = (tls: TemporalTls) => {
   if (tls === false || tls === true) {

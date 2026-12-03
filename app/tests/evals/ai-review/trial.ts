@@ -14,8 +14,8 @@ import {
   type AiReviewer,
 } from "@merit/reviews/domain";
 
-import { observeProviderAttempt } from "../../../src/server/ai-provider-attempt.server";
-import { createAiReviewer } from "../../../src/server/ai-reviewer.server";
+import { observeProviderAttempt } from "../../../src/server/ai-providers/ai-provider-attempt.server";
+import { createAiReviewer } from "../../../src/server/ai-providers/ai-reviewer.server";
 import { readAiProviderConfig } from "../../../src/server/runtime-config.server";
 import {
   providerError,

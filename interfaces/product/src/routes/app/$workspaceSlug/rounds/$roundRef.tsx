@@ -1,10 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 
-import { FundingRoundScreen } from "../../../../app/funding-round-screens";
 import { webTranslator } from "../../../../app/messages";
 import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import { publicIdFromRef } from "../../../../features/grantmaking/contracts/resource-url";
 import { useWorkspaceRoundData } from "../../../../features/grantmaking/data/workspace-data";
+import { FundingRoundScreen } from "../../../../features/grantmaking/funding-round-screens";
 import {
   loadPublicPage,
   workspaceRoundsLocation,

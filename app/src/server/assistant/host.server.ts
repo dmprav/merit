@@ -20,8 +20,11 @@ import {
 } from "@merit/reviews/server/delivery";
 import { reportError } from "@merit/telemetry/errors";
 
-import { prepareAiAttempt, type AiProviderObserver } from "../ai-provider-attempt.server";
 import { createProviderAdapter } from "../ai-providers/adapter.server";
+import {
+  prepareAiAttempt,
+  type AiProviderObserver,
+} from "../ai-providers/ai-provider-attempt.server";
 import type { AiProviderConfig } from "../runtime-config.server";
 import { createToolOperations, type GrantServiceDependencies } from "../services.server";
 import { assistantJson, type AssistantCommand } from "./http.server";

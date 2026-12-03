@@ -192,7 +192,7 @@ const serverImports: DependenciesPolicy[] = [
   ),
   // Operator cleanup reclaims application files through their owner's maintenance command.
   permitServer(
-    { file: { path: "app/src/server/demo-cleanup.server.ts" } },
+    { file: { path: "app/src/server/demo/demo-cleanup.server.ts" } },
     "@merit/applications/server/maintenance",
     { file: { path: "capabilities/applications/business/src/server/commands/reclaim-files.ts" } },
   ),
@@ -244,7 +244,7 @@ const serverImports: DependenciesPolicy[] = [
     },
   ),
   permitServer(
-    { file: { path: "app/src/server/ai-provider-attempt.server.ts" } },
+    { file: { path: "app/src/server/ai-providers/ai-provider-attempt.server.ts" } },
     "@merit/organizations/server/provider-attempts",
     business("organizations", "command-persistence"),
   ),
@@ -297,7 +297,12 @@ const serverImports: DependenciesPolicy[] = [
   ),
   permitServer(
     {
-      file: { path: ["app/src/server/demo.server.ts", "app/src/server/demo-workspace.server.ts"] },
+      file: {
+        path: [
+          "app/src/server/demo/demo.server.ts",
+          "app/src/server/demo/demo-workspace.server.ts",
+        ],
+      },
     },
     "@merit/grantmaking/server",
     business("grantmaking", "assembly"),
@@ -306,9 +311,9 @@ const serverImports: DependenciesPolicy[] = [
     {
       file: {
         path: [
-          "app/src/server/demo.server.ts",
-          "app/src/server/demo-workspace.server.ts",
-          "app/src/server/demo-cleanup.server.ts",
+          "app/src/server/demo/demo.server.ts",
+          "app/src/server/demo/demo-workspace.server.ts",
+          "app/src/server/demo/demo-cleanup.server.ts",
         ],
       },
     },

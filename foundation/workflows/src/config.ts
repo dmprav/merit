@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { isLoopbackHostname } from "@merit/http";
 
-import { readKeyring, type Keyring } from "./keyring.ts";
+import { readKeyring, type Keyring } from "./encryption/keyring.ts";
 
 /**
  * Fixed keys for local development and preview only. They are public in the repository, so

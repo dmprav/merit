@@ -1,0 +1,150 @@
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import type { RoundClosureSummary } from "@merit/grantmaking/api";
+import { useFormat } from "@merit/i18n/format";
+import { decodeMoney } from "@merit/money";
+import { Button } from "@merit/ui/button";
+import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
+import { DialogContent, ModalDialog } from "@merit/ui/dialog";
+import { Inline, Stack } from "@merit/ui/layout";
+import { Notice } from "@merit/ui/notice";
+import { Text } from "@merit/ui/text";
+import { useEventToast, useToastWhile } from "@merit/ui/toast";
+
+import type { RoundClosureData } from "../../../contracts/pages";
+import { useRoundClosure } from "../../../controllers/rounds/use-round-closure";
+
+type Props = {
+  data: RoundClosureData;
+  title: string;
+  renderApplicationLink?: (application: { id: string; title: string }) => ReactNode;
+};
+
+export const RoundClosure = ({ data, title, renderApplicationLink }: Props) => {
+  const { t } = useTranslation("fundingRounds");
+  const {
+    open,
+    changeOpen,
+    summary,
+    pending,
+    saving,
+    error,
+    refreshError,
+    endedCount,
+    load,
+    save,
+    retryRefresh,
+  } = useRoundClosure(data);
+  useEventToast(endedCount, { tone: "success", message: t("closure.ended") });
+  useToastWhile(
+    refreshError && {
+      tone: "warning",
+      message: t("closure.refreshError"),
+      action: { label: t("closure.refresh"), onPress: () => void retryRefresh() },
+    },
+  );
+  return (
+    <ModalDialog
+      title={t("closure.action")}
+      context={title}
+      contextLabel={t("rounds.round")}
+      trigger={<Button variant="secondary">{t("closure.action")}</Button>}
+      isOpen={open}
+      isDismissDisabled={saving}
+      onOpenChange={changeOpen}
+    >
+      <DialogContent
+        feedback={error && <Notice tone="warning">{t(`closure.${error}`)}</Notice>}
+        footer={
+          <Inline>
+            <Button variant="secondary" isDisabled={saving} onPress={() => changeOpen(false)}>
+              {t("closure.cancel")}
+            </Button>
+            {!pending && !summary && (
+              <Button onPress={() => void load()}>{t("closure.retry")}</Button>
+            )}
+            {summary && !summary.endedAt && summary.unresolved.length === 0 && (
+              <Button variant="primary" isDisabled={pending} onPress={() => void save()}>
+                {t("closure.confirm")}
+              </Button>
+            )}
+          </Inline>
+        }
+      >
+        {summary ? (
+          <ClosureSummary
+            summary={summary}
+            renderApplicationLink={renderApplicationLink}
+            pending={pending}
+            confirmConditions={save}
+          />
+        ) : (
+          pending && <p role="status">{t("closure.loading")}</p>
+        )}
+      </DialogContent>
+    </ModalDialog>
+  );
+};
+
+const ClosureSummary = ({
+  summary,
+  renderApplicationLink,
+  pending,
+  confirmConditions,
+}: Pick<Props, "renderApplicationLink"> & {
+  summary: RoundClosureSummary;
+  pending: boolean;
+  confirmConditions: (item: RoundClosureSummary["unresolved"][number]) => Promise<void>;
+}) => {
+  const { t } = useTranslation("fundingRounds");
+  const { money } = useFormat();
+  return (
+    <Stack gap={4}>
+      <DescriptionList layout="figures">
+        <DescriptionListItem label={t("closure.funded")}>{summary.funded}</DescriptionListItem>
+        <DescriptionListItem label={t("budget.committed")}>
+          {money(decodeMoney(summary.committed))}
+        </DescriptionListItem>
+        <DescriptionListItem label={t("closure.declined")}>{summary.declined}</DescriptionListItem>
+      </DescriptionList>
+      {summary.unresolved.length > 0 && (
+        <Stack as="section" gap={2}>
+          <h3>
+            <Text variant="emphasis">{t("closure.unresolved")}</Text>
+          </h3>
+          <ul>
+            {summary.unresolved.map((item) => (
+              <li key={item.publicId}>
+                <Stack gap={1}>
+                  {renderApplicationLink?.({ id: item.publicId, title: item.title }) ?? item.title}
+                  <Text variant="supporting">{t(`closure.${item.reason}`)}</Text>
+                  {item.reason === "conditions" && (
+                    <>
+                      <p>{item.conditions}</p>
+                      <div>
+                        <Button
+                          variant="secondary"
+                          isDisabled={pending}
+                          onPress={() => void confirmConditions(item)}
+                        >
+                          {t("closure.markMet")}
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </Stack>
+              </li>
+            ))}
+          </ul>
+        </Stack>
+      )}
+      {summary.outstandingReviews > 0 && (
+        <Notice tone="warning">
+          {t("closure.closingReviews", { count: summary.outstandingReviews })}
+        </Notice>
+      )}
+      <p>{t(summary.endedAt ? "closure.ended" : "closure.permanent")}</p>
+    </Stack>
+  );
+};

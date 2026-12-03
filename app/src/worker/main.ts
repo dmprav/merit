@@ -5,7 +5,7 @@ import { reportError } from "@merit/telemetry/errors";
 import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
 import { ensureSchedule, runWorker, type WorkerLogger } from "@merit/workflows";
 
-import { observeAiGeneration } from "../server/ai-tracing.server.ts";
+import { observeAiGeneration } from "../server/ai-providers/ai-tracing.server.ts";
 import { readReconcileIntervalMs } from "../server/background-work-config.server.ts";
 import { readTracingConfig } from "../server/tracing-config.server.ts";
 import { listenForWorkerReadiness } from "./readiness.ts";

@@ -7,9 +7,14 @@ import { GracefulShutdownPeriodExpiredError, NativeConnection } from "@temporali
 
 import { readTemporalConfig, type TemporalConfig } from "../src/config.ts";
 import { connectionOptions, createWorkflowClient } from "../src/connection.ts";
-import { singleKey } from "../src/keyring.ts";
-import { createClientDataConverter } from "../src/payload-codec.ts";
-import { createWorkers, quietRuntime, runWorkers, type WorkerSettings } from "../src/worker.ts";
+import { singleKey } from "../src/encryption/keyring.ts";
+import { createClientDataConverter } from "../src/encryption/payload-codec.ts";
+import {
+  createWorkers,
+  quietRuntime,
+  runWorkers,
+  type WorkerSettings,
+} from "../src/worker/worker.ts";
 
 /**
  * Settings for the Compose Temporal service, for tests that need a real server.

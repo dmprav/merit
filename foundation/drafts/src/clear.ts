@@ -1,8 +1,12 @@
 import { useEffect, useRef } from "react";
 
-import { deleteDraftDatabase } from "./database";
+import { deleteDraftDatabase } from "./indexed-db/database";
+import {
+  clearStoredDrafts,
+  retainStoredDrafts,
+  scopeBelongsToPrincipal,
+} from "./indexed-db/storage";
 import { sessions } from "./sessions";
-import { clearStoredDrafts, retainStoredDrafts, scopeBelongsToPrincipal } from "./storage";
 
 const commitCleanup = async (
   operation: () => Promise<void>,

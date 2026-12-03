@@ -153,7 +153,7 @@ cancellation produces no failure diagnostic.
 
 The request and validation also bound the whole review (items and citations in
 total), so the save stays a bounded size; a reply over either cap saves nothing. See `aiReviewLimits` in
-[`ai-review.ts`](../../capabilities/reviews/business/src/domain/ai-review.ts).
+[`ai-review.ts`](../../capabilities/reviews/business/src/domain/ai-review/ai-review.ts).
 
 The assistant offers `run_ai_review` as a write. Its preview identifies the application
 and criteria versions, the provider and model, the fields the provider receives,
