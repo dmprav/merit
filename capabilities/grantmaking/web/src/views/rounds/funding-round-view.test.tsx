@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { assert, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, assert, describe, expect, it, vi } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { roundView } from "@merit/grantmaking/api";
@@ -14,6 +14,7 @@ import {
 } from "@merit/grantmaking/testing/fixtures";
 import { fromMinorUnits } from "@merit/money";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
 import { Toasts } from "@merit/ui/toast";
 
 import type { RoundClosureData } from "../../contracts/pages";
@@ -82,8 +83,11 @@ const makeRoundWithReviewStates = () =>
   );
 
 describe("funding round overview", () => {
-  it("shows the remaining conditions and closes only after confirming the latest summary", async () => {
-    const user = userEvent.setup();
+  afterEach(() => vi.useRealTimers());
+
+  it("shows the remaining conditions and closes only after confirming the latest summary and recovers a failed refresh", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const summary: RoundClosureSummary = {
       token: "first",
       endedAt: null,
@@ -126,7 +130,7 @@ describe("funding round overview", () => {
     const refresh = vi
       .fn<RoundClosureData["refresh"]>()
       .mockReturnValueOnce(refreshing)
-      .mockRejectedValueOnce(new Error("Refresh failed"));
+      .mockRejectedValue(new Error("Refresh failed"));
     render(
       <>
         <Toasts />
@@ -161,6 +165,18 @@ describe("funding round overview", () => {
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "End round permanently" }));
     expect(end.mock.calls).toEqual([["settled"], ["new"]]);
+    expect(await screen.findByText("Round ended")).toBeVisible();
+    const warningName = "Saved, but the latest round could not be loaded.";
+    const recovery = await waitForWithTimers(() =>
+      screen.getByRole("alertdialog", { name: warningName }),
+    );
+    refresh.mockClear().mockResolvedValue(undefined);
+    await user.click(within(recovery).getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog", { name: warningName })).not.toBeInTheDocument(),
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(end).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
   it("keeps round properties available beside both sections", async () => {
