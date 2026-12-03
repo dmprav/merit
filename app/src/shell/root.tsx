@@ -81,19 +81,19 @@ const Root = ({ children }: { children: ReactNode }) => {
   const { locale } = Route.useRouteContext();
   // Theme the document from the server render onward so portaled controls inherit the page palette.
   const productTheme = useRouterState({
-    select: (state) =>
-      state.matches.some(
-        (match) => match.routeId === "/_product" || match.routeId === "/_administration",
-      ),
+    select: (state) => state.matches.some((match) => match.staticData.documentTheme === "product"),
+  });
+  const activatesAccount = useRouterState({
+    select: (state) => state.matches.some((match) => match.staticData.activateAccountProvider),
   });
 
-  // Once private data has been loaded, keep watching account changes across public navigation.
-  const [visitedPrivate, setVisitedPrivate] = useState(productTheme);
+  // Keep watching for account changes across public navigation once activated.
+  const [accountActivated, setAccountActivated] = useState(activatesAccount);
   useEffect(() => {
-    if (productTheme) {
-      setVisitedPrivate(true);
+    if (activatesAccount) {
+      setAccountActivated(true);
     }
-  }, [productTheme]);
+  }, [activatesAccount]);
 
   return (
     <html lang={locale.language} dir="ltr" data-product-theme={productTheme ? "" : undefined}>
@@ -103,7 +103,7 @@ const Root = ({ children }: { children: ReactNode }) => {
       <body>
         <MessagesProvider messages={appMessages} locale={locale}>
           <ShellAnalyticsProvider>
-            {publishableKey && (productTheme || visitedPrivate) ? (
+            {publishableKey && (activatesAccount || accountActivated) ? (
               <Suspense>
                 <AccountProvider publishableKey={publishableKey}>{children}</AccountProvider>
               </Suspense>

@@ -208,6 +208,7 @@ const Administration = () => (
 );
 
 export const Route = createFileRoute("/_administration")({
+  staticData: { documentTheme: "product", activateAccountProvider: true },
   loader: async ({ context }) => {
     await context.queryClient.fetchQuery(adminContextOptions());
     return Date.now();

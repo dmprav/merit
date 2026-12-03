@@ -279,7 +279,10 @@ MCP passes the SDK-validated arguments to the executor. Assistant validates its
 workspace-bound arguments before preview or execution.
 
 Browser interfaces own routes, page assembly, typed navigation, and concrete
-transport. Capability web packages own reusable interactions. Views present work,
+transport. Routes declare any document theme, account-provider activation, and
+URL-based scroll restoration they need. The application shell applies those
+settings and keeps watching for account changes across navigation once activated.
+Capability web packages own reusable interactions. Views present work,
 controllers coordinate drafts and commands, and data adapters own queries and
 cache effects. The [web feature guide](../guides/web-features.md) maps changes to
 these layers and their tests.
@@ -300,6 +303,8 @@ Organizations owns demo lifecycle and expiry. Application assembly coordinates
 capability-owned seeding and removal: creating the workspace and its fictional
 content commits together, and concurrent starts for one user serialize. Reset
 creates new record identities without changing the account or other workspaces.
+Grantmaking names the seeded records used by the guided demo. Application
+assembly checks that they are still available before returning references.
 
 ### Web platform
 

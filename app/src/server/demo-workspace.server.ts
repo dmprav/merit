@@ -30,15 +30,14 @@ export const demoDestination = async (
   workspace: { id: string; slug: string; demoExpiresAt: Date | null },
   actor: Actor,
 ) => {
-  const ids = await fundingExampleIds(workspace.id);
+  const { roundId, workshopApplicationId: applicationId } = await fundingExampleIds(workspace.id);
   const round = await database((db) =>
     getFundingRoundPage(db, actor, {
       workspaceSlug: workspace.slug,
-      publicId: ids.roundId,
+      publicId: roundId,
       kind: "round",
     }),
   );
-  const applicationId = ids.applications.A3;
   const application = applicationId
     ? await database((db) =>
         getFundingApplicationContext(db, actor, {
