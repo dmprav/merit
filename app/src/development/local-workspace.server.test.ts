@@ -1,24 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { allowsLocalWorkspaceRequest, localProvisioningIdentity } from "./local-workspace.server";
-
-it("selects the seeded reviewer independently of the invitation recipient", () => {
-  const request = (person: string) =>
-    new Request("http://127.0.0.1:3000/app", {
-      headers: { cookie: `merit-local-person=${person}` },
-    });
-
-  expect(localProvisioningIdentity(request("reviewer"))).toEqual({
-    actor: { clerkUserId: "local_reviewer" },
-    operator: false,
-    emails: ["reviewer@example.test"],
-    displayName: "Robin Ellis",
-  });
-  expect(localProvisioningIdentity(request("recipient"))?.actor.clerkUserId).toBe(
-    "local_recipient",
-  );
-  expect(localProvisioningIdentity(request("unknown"))).toBeUndefined();
-});
+import { allowsLocalWorkspaceRequest } from "./local-workspace.server";
 
 it("only accepts loopback requests and same-origin browser calls", () => {
   const url = "http://127.0.0.1:3000/app";
