@@ -185,7 +185,8 @@ export redirected to command persistence also fails the check.
 Alongside the assistant and worker imports above, the application has permits for
 service composition in `app/src/server/services.server.ts`, demo composition in
 `app/src/server/demo.server.ts` and `app/src/server/demo-workspace.server.ts`,
-and demo cleanup in `app/scripts/clean-demos.ts`.
+and demo cleanup in `app/src/server/demo-cleanup.server.ts`, which
+`app/scripts/clean-demos.ts` runs.
 Each location has its own permitted entries.
 Interface adapters use the services supplied by assembly and browser-safe API
 types; they cannot instantiate capability services through direct server imports.

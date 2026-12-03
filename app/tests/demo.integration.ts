@@ -2,15 +2,9 @@ import { eq } from "drizzle-orm";
 import { assert, expect, vi } from "vite-plus/test";
 
 import { createFundingApplication } from "@merit/applications/server";
-import { removeDemoAudit } from "@merit/audit/server/demo";
 import { appUsers, guestSessions } from "@merit/auth/schema";
-import {
-  ensureInactiveUser,
-  createGuestSession,
-  removeExpiredGuestBatch,
-} from "@merit/auth/server";
+import { ensureInactiveUser, createGuestSession } from "@merit/auth/server";
 import { listWorkspaceContacts } from "@merit/contacts/server";
-import { removeDemoContacts } from "@merit/contacts/server/demo";
 import { withDatabase, type Database, type DatabaseRunner } from "@merit/db";
 import { recordCommitteeDecision } from "@merit/decisions/server";
 import {
@@ -23,7 +17,6 @@ import {
   fundingExampleAuthor,
   fundingExampleIds,
   seedFundingExample,
-  removeDemoFunding,
 } from "@merit/grantmaking/server/demo";
 import { contactWork } from "@merit/grantmaking/testing/contact-work";
 import { encodeMoney } from "@merit/money";
@@ -31,10 +24,8 @@ import { organizations } from "@merit/organizations/schema";
 import { getWorkspace } from "@merit/organizations/server";
 import {
   allowDemoEntry,
-  canRemoveGuest,
   readDemoWorkspace,
   startDemoWorkspace,
-  removeExpiredDemos,
 } from "@merit/organizations/server/demo";
 import { seedWorkspace } from "@merit/organizations/testing";
 import { saveFundingRecommendation } from "@merit/recommendations/server";
@@ -42,6 +33,7 @@ import { aiReviews } from "@merit/reviews/schema";
 import { isCurrentAssessment } from "@merit/reviews/server/integrations";
 import { databaseTest as test } from "@merit/test-support/database";
 
+import { expiredDemoCleanup } from "../src/server/demo-cleanup.server";
 import { createAccountDemoServices } from "../src/server/demo-workspace.server";
 import { createDemoServices } from "../src/server/demo.server";
 
@@ -59,13 +51,6 @@ const users = (db: Database) =>
     { id: "alice", name: "Alice" },
     { id: "bob", name: "Bob" },
   ]);
-
-const remove = (db: Database) =>
-  removeExpiredDemos(db, async (tx, id) => {
-    await removeDemoAudit(tx, id);
-    await removeDemoFunding(tx, id);
-    await removeDemoContacts(tx, id);
-  });
 
 test("creates independent complete examples and resumes concurrent starts", async ({
   db,
@@ -240,7 +225,9 @@ test("reset is scoped and retryable, and old workspace requests cannot write", a
     ),
   ).toEqual({ status: "not_found" });
 
-  await remove(db);
+  const cleanup = expiredDemoCleanup(db);
+  await cleanup.assertMaintenance();
+  await cleanup.removeDemos();
 
   expect(
     await db.select().from(aiReviews).where(eq(aiReviews.organizationId, first.workspace.id)),
@@ -430,8 +417,10 @@ test("cleanup removes expired guest data while preserving account and sample aut
     .update(guestSessions)
     .set({ expiresAt: new Date(0) })
     .where(eq(guestSessions.userId, guest.userId));
-  await remove(db);
-  await removeExpiredGuestBatch(db, canRemoveGuest);
+  const cleanup = expiredDemoCleanup(db);
+  await cleanup.assertMaintenance();
+  await cleanup.removeDemos();
+  await cleanup.removeGuests();
 
   expect(
     (
@@ -446,4 +435,21 @@ test("cleanup removes expired guest data while preserving account and sample aut
   expect(
     await db.select().from(appUsers).where(eq(appUsers.id, "merit-example-author")),
   ).toHaveLength(1);
+});
+
+test("cleanup removes every expired demo when more than one batch is due", async ({ db }) => {
+  await db.insert(organizations).values(
+    Array.from({ length: 101 }, (_, index) => ({
+      id: crypto.randomUUID(),
+      slug: `expired-${index}`,
+      name: `Expired ${index}`,
+      kind: "demo" as const,
+      demoExpiresAt: new Date(0),
+      demoSeedVersion: exampleSeedVersion,
+    })),
+  );
+
+  await expiredDemoCleanup(db).removeDemos();
+
+  expect(await db.select().from(organizations)).toHaveLength(0);
 });

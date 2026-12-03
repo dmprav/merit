@@ -33,7 +33,7 @@ export const reclaimApplicationFiles = async (db: Database, objects: Objects, no
   }
 };
 
-type DemoCleanup = {
+export type DemoCleanup = {
   assertMaintenance: () => Promise<void>;
   removeDemos: () => Promise<void>;
   removeGuests: () => Promise<void>;
