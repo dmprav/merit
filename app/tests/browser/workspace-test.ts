@@ -3,6 +3,7 @@ import { Client } from "pg";
 
 import { seedExampleRounds } from "@merit/grantmaking/testing";
 import { test as base } from "@merit/test-support/browser";
+import { resetTestDatabase } from "@merit/test-support/test-database";
 
 export { expect } from "@playwright/test";
 
@@ -20,7 +21,7 @@ export const test = base.extend<{ workspaceDatabase: Client }>({
       await client.connect();
 
       try {
-        await truncateWorkspaceTables(client);
+        await resetWorkspaceDatabase(client);
         await seedExampleRounds(drizzle(client));
         await use(client);
       } finally {
@@ -31,10 +32,10 @@ export const test = base.extend<{ workspaceDatabase: Client }>({
   ],
 });
 
-const truncateWorkspaceTables = async (client: Client) => {
+const resetWorkspaceDatabase = async (client: Client) => {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
-      await client.query("TRUNCATE organizations, app_users CASCADE");
+      await resetTestDatabase(client);
       return;
     } catch (error) {
       const code =

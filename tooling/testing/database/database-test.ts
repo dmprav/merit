@@ -4,7 +4,7 @@ import { test } from "vite-plus/test";
 import { migrate } from "@merit/db/migrate";
 
 import { openLockSessions } from "./lock-sessions";
-import { createTestDatabase } from "./test-database";
+import { createTestDatabase, resetTestDatabase } from "./test-database";
 
 // Tests in a file share one database and must run sequentially.
 export const databaseTest = test
@@ -16,7 +16,7 @@ export const databaseTest = test
     return database;
   })
   .extend("db", { auto: true }, async ({ database }) => {
-    await database.client.query("TRUNCATE organizations, app_users CASCADE");
+    await resetTestDatabase(database.client);
     return drizzle(database.client);
   })
   .extend("locks", async ({ database }, { onCleanup }) => openLockSessions(database, onCleanup));
