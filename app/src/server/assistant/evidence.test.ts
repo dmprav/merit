@@ -3,7 +3,7 @@ import { expect, it } from "vite-plus/test";
 import { initialState, recordAnswer, recordReceipt } from "@merit/assistant/domain";
 import { readObservation } from "@merit/assistant/observation";
 
-import { providerHistory } from "./context.server";
+import { openAiHistory } from "./context.server";
 
 const submission = (recordId: string, version: string) => ({
   kind: "submission",
@@ -28,7 +28,7 @@ it("reopens a citation whose tool result has fallen outside the provider history
     state.messages.push({ role: "user", text: "Continue" });
   }
   expect(recordAnswer(state, "Submission B scored eight [E2].")).toBe(true);
-  const history = providerHistory(state.messages);
+  const history = openAiHistory(state.messages, "Instructions");
   expect(history).not.toContainEqual(expect.objectContaining({ role: "tool" }));
   expect(history).toContainEqual({ role: "assistant", content: "Submission B scored eight [E2]." });
 
