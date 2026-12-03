@@ -4,12 +4,15 @@ export const useFormFocus = (error: string | null) => {
   const formRef = useRef<HTMLFormElement>(null);
   const submitFocus = useRef<HTMLElement | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const handledAttempt = useRef(0);
 
   // Wait for validation feedback and enabled controls to commit before focusing.
   useEffect(() => {
-    if (attempt === 0) {
+    // Each submit attempt moves focus once; later error changes only update messages.
+    if (attempt === handledAttempt.current) {
       return;
     }
+    handledAttempt.current = attempt;
 
     // Controls mark their invalid input or trigger so focus follows DOM order.
     const invalid = formRef.current?.querySelector<HTMLElement>(
