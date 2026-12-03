@@ -34,7 +34,6 @@ import { createReviewService, readReviewerApplicationPdf } from "@merit/reviews/
 import {
   createReviewerService,
   type AiReviewRunWork,
-  type ReviewerDelivery,
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
 import {
@@ -63,7 +62,6 @@ export type GrantServiceDependencies = {
   startReviewerMessage: (work: ReviewerMessageWork) => Promise<boolean>;
   /** How long a request waits for the first delivery outcome. */
   deliveryWait?: OutcomeWait;
-  deferReviewerDelivery?: (delivery: ReviewerDelivery) => void;
   /** Absent when no model provider is configured on this server. */
   aiReviewProvider?: Pick<AiReviewer, "provider" | "model">;
   startReviewWork?: (work: AiReviewRunWork) => Promise<unknown>;
@@ -167,12 +165,12 @@ const createReviewServices = (
     database,
     startReviewerMessage,
     deliveryWait,
-    deferReviewerDelivery,
     aiReviewProvider,
     startReviewWork,
     stopReviewWork,
   }: GrantServiceDependencies,
   observe: Observe,
+  deferReviewerDelivery: boolean,
 ) => ({
   reviews: instrumentService(
     "reviews",
@@ -196,7 +194,10 @@ const createReviewServices = (
   ),
 });
 
-export const createGrantServices = (dependencies: GrantServiceDependencies) => {
+export const createGrantServices = (
+  dependencies: GrantServiceDependencies,
+  deferReviewerDelivery = false,
+) => {
   const { database, analytics, aiReviewProvider } = dependencies;
 
   const observe: Observe = (event) =>
@@ -204,7 +205,7 @@ export const createGrantServices = (dependencies: GrantServiceDependencies) => {
 
   return {
     ...createGrantWorkServices(database, observe, aiReviewProvider),
-    ...createReviewServices(dependencies, observe),
+    ...createReviewServices(dependencies, observe, deferReviewerDelivery),
     contacts: instrumentService(
       "contacts",
       createContactService({
@@ -248,9 +249,9 @@ export const createWebServices = ({
  */
 export const createToolOperations = (
   dependencies: GrantServiceDependencies,
-  { linkBase }: { linkBase: string },
+  { linkBase, deferReviewerDelivery }: { linkBase: string; deferReviewerDelivery?: boolean },
 ) => {
-  const services = createGrantServices(dependencies);
+  const services = createGrantServices(dependencies, deferReviewerDelivery);
   return {
     ...services,
     grantmaking: {

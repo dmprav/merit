@@ -130,6 +130,19 @@ export type ReviewerMessage = {
   url: string;
 };
 
+/** The exact message a transaction participant must checkpoint before dispatching it. */
+export const reviewerDeliverySchema = z.object({
+  assignmentId: z.string(),
+  kind: z.enum(["invitation", "submission"]),
+  messageId: z.string(),
+});
+
+export type ReviewerDelivery = z.infer<typeof reviewerDeliverySchema>;
+
+export type ReviewerWriteResult<T> =
+  | { status: "ok"; value: T; reviewerDelivery?: ReviewerDelivery }
+  | Exclude<ReviewerResult<T>, { status: "ok" }>;
+
 export const reviewerHistoryInput = reviewerApplicationSchema.extend({
   ...auditPageInput.shape,
   assignmentId: z.uuid(),
@@ -169,11 +182,11 @@ export interface ReviewerService {
   invite: (
     actor: Actor,
     input: z.infer<typeof inviteReviewerSchema>,
-  ) => Promise<ReviewerResult<ReviewerSummary>>;
+  ) => Promise<ReviewerWriteResult<ReviewerSummary>>;
   manage: (
     actor: Actor,
     input: z.infer<typeof manageReviewerSchema>,
-  ) => Promise<ReviewerResult<ReviewerSummary>>;
+  ) => Promise<ReviewerWriteResult<ReviewerSummary>>;
   respond: (
     actor: Actor,
     input: z.infer<typeof reviewerActionSchema>,
@@ -185,5 +198,5 @@ export interface ReviewerService {
   submit: (
     actor: Actor,
     input: z.infer<typeof submitReviewerSchema>,
-  ) => Promise<ReviewerResult<{ revision: number }>>;
+  ) => Promise<ReviewerWriteResult<{ revision: number }>>;
 }
