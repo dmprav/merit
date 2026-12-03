@@ -144,6 +144,15 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   expect(screenshotsJob.indexOf("sha256sum -c")).toBeLessThan(
     screenshotsJob.indexOf("pr-review-packet.ts --post"),
   );
+  const publishStep = screenshotsJob.indexOf("name: Publish screenshots and update Review Packet");
+  expect(publishStep).toBeGreaterThan(-1);
+  const captureSteps = screenshotsJob.slice(0, publishStep);
+  const publication = screenshotsJob.slice(publishStep);
+  expect(captureSteps).toContain("pr-screenshot-capture.ts --out");
+  expect(captureSteps).not.toContain("GH_TOKEN");
+  expect(publication).toContain("if: steps.capture.outputs.captured == 'true'");
+  expect(publication).toContain("GH_TOKEN:");
+  expect(publication).toContain("pr-screenshots.ts publish --capture-dir");
   const pruneWorkflow = await readFile(
     `${REPO_ROOT}/.github/workflows/prune-verifications.yml`,
     "utf8",
