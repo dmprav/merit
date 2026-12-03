@@ -1,10 +1,8 @@
-import type { Identity } from "@merit/auth";
-import {
-  defaultLocalPersona,
-  localPersona,
-  readLocalPersonCookie,
-} from "@merit/auth/local-personas";
+import { localPersona, readLocalPersonCookie } from "@merit/auth/local-personas";
+import type { DatabaseRunner } from "@merit/db";
 import { isLoopbackHostname } from "@merit/http";
+
+import { createWebIdentity, resolveAccountSession } from "../server/identity.server";
 
 export const allowsLocalWorkspaceRequest = (request: Request) => {
   const url = new URL(request.url);
@@ -17,26 +15,27 @@ export const allowsLocalWorkspaceRequest = (request: Request) => {
   );
 };
 
-export const localWorkspaceIdentity = async (): Promise<Identity> => ({
-  status: "authenticated",
-  actor: { userId: "local-workspace-manager" },
-});
-
-export const localWorkspaceProfile = {
-  verifiedEmails: [defaultLocalPersona.email],
-  displayName: defaultLocalPersona.name,
-};
-
 // These fictional identities are only selected inside the loopback-only development mode.
-export const localProvisioningIdentity = (request: Request) => {
+export const createLocalWebIdentity = (request: Request, database: DatabaseRunner) => {
   const person = localPersona(readLocalPersonCookie(request.headers.get("cookie")));
-  if (person.id === "manager") {
-    return undefined;
-  }
-  return {
-    actor: { clerkUserId: `local_${person.id}` },
-    operator: person.id === "operator",
-    emails: [person.email],
-    displayName: person.name,
-  };
+
+  const readProfile = async () => ({ verifiedEmails: [person.email], displayName: person.name });
+
+  return createWebIdentity(async () => {
+    if (person.id === "manager") {
+      return {
+        status: "authenticated",
+        actor: { userId: "local-workspace-manager" },
+        source: "local",
+        operator: false,
+        readProfile,
+      };
+    }
+
+    return resolveAccountSession(database, `local_${person.id}`, {
+      source: "local",
+      operator: person.id === "operator",
+      readProfile,
+    });
+  });
 };

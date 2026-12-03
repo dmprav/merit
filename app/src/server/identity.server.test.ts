@@ -4,8 +4,10 @@ import { createClerkProfileReader } from "@merit/auth/clerk-users";
 import { resolveAccountUser, resolveGuestSession } from "@merit/auth/server";
 import { currentAccount } from "@merit/auth/session";
 import type { Database } from "@merit/db";
+import * as telemetry from "@merit/telemetry";
 
-import { createClerkIdentitySupport, createWebIdentity } from "./identity.server";
+import { createLocalWebIdentity } from "../development/local-workspace.server";
+import { createClerkIdentitySupport, createClerkWebIdentity } from "./identity.server";
 
 vi.mock("@merit/auth/server", () => ({
   resolveAccountUser: vi.fn(),
@@ -24,6 +26,11 @@ const options = {
 };
 const actor = { userId: "user-a" };
 
+const localRequest = (person: string) =>
+  new Request("http://127.0.0.1:3000/app", {
+    headers: { cookie: `merit-local-person=${person}` },
+  });
+
 beforeEach(() => {
   vi.mocked(currentAccount).mockResolvedValue({
     status: "authenticated",
@@ -39,7 +46,7 @@ beforeEach(() => {
 afterEach(() => vi.resetAllMocks());
 
 it("resolves lazily once per request and binds profile and operator access to that actor", async () => {
-  const session = createWebIdentity(options);
+  const session = createClerkWebIdentity(options);
   expect(currentAccount).not.toHaveBeenCalled();
 
   const [identity, emails, name] = await Promise.all([
@@ -63,7 +70,7 @@ it("resolves lazily once per request and binds profile and operator access to th
     clerkUserId: "account-b",
   });
   vi.mocked(resolveAccountUser).mockResolvedValue({ status: "active", userId: "user-b" });
-  const next = createWebIdentity(options);
+  const next = createClerkWebIdentity(options);
   expect(await next.currentIdentity()).toEqual({
     status: "authenticated",
     actor: { userId: "user-b" },
@@ -76,7 +83,7 @@ it.each([
   { secretKey: "", publishableKey: "key", browserPublishableKey: "key" },
   { secretKey: "secret", publishableKey: "", browserPublishableKey: "" },
 ])("does not fall back to a guest for incomplete Clerk configuration: %j", async (clerk) => {
-  const session = createWebIdentity({ ...options, clerk });
+  const session = createClerkWebIdentity({ ...options, clerk });
   expect(await session.currentIdentity()).toEqual({ status: "unavailable" });
   expect(await session.isGuest()).toBe(false);
   expect(currentAccount).not.toHaveBeenCalled();
@@ -85,10 +92,12 @@ it.each([
 
 it("keeps provider failures and disabled accounts unavailable even with a valid guest cookie", async () => {
   vi.mocked(currentAccount).mockRejectedValueOnce(new Error("provider failed"));
-  expect(await createWebIdentity(options).currentIdentity()).toEqual({ status: "unavailable" });
+  expect(await createClerkWebIdentity(options).currentIdentity()).toEqual({
+    status: "unavailable",
+  });
 
   vi.mocked(resolveAccountUser).mockResolvedValueOnce({ status: "disabled" });
-  const disabled = createWebIdentity(options);
+  const disabled = createClerkWebIdentity(options);
   expect(await disabled.currentIdentity()).toEqual({ status: "unavailable" });
   expect(await disabled.organizationIdentity.isOperator(actor)).toBe(false);
   expect(await disabled.organizationIdentity.verifiedEmails(actor)).toEqual([]);
@@ -97,7 +106,7 @@ it("keeps provider failures and disabled accounts unavailable even with a valid 
 
 it("reports identity unavailable without a guest fallback when the account lookup fails", async () => {
   vi.mocked(resolveAccountUser).mockRejectedValueOnce(new Error("database unavailable"));
-  const session = createWebIdentity(options);
+  const session = createClerkWebIdentity(options);
 
   expect(await session.currentIdentity()).toEqual({ status: "unavailable" });
   expect(await session.isGuest()).toBe(false);
@@ -107,7 +116,7 @@ it("reports identity unavailable without a guest fallback when the account looku
 
 it("resolves guest sessions when signed out, including when Clerk is unconfigured", async () => {
   vi.mocked(currentAccount).mockResolvedValue({ status: "signed_out" });
-  const session = createWebIdentity(options);
+  const session = createClerkWebIdentity(options);
   expect(await session.currentIdentity()).toEqual({
     status: "authenticated",
     actor: { userId: "guest" },
@@ -117,44 +126,65 @@ it("resolves guest sessions when signed out, including when Clerk is unconfigure
   expect(await session.organizationIdentity.displayName({ userId: "guest" })).toBeNull();
   expect(await session.organizationIdentity.isOperator({ userId: "guest" })).toBe(false);
 
-  const anonymous = createWebIdentity({ ...options, clerk: { secretKey: "", publishableKey: "" } });
+  const anonymous = createClerkWebIdentity({
+    ...options,
+    clerk: { secretKey: "", publishableKey: "" },
+  });
   expect(await anonymous.isGuest()).toBe(true);
   expect(currentAccount).toHaveBeenCalledOnce();
 
   vi.mocked(resolveGuestSession).mockResolvedValue(null);
-  expect(await createWebIdentity(options).currentIdentity()).toEqual({ status: "signed_out" });
+  expect(await createClerkWebIdentity(options).currentIdentity()).toEqual({ status: "signed_out" });
 });
 
-it("uses explicit local identity and profile inputs without consulting Clerk", async () => {
-  const localProfile = { verifiedEmails: ["fixture@example.test"], displayName: "Fixture" };
-  const manager = createWebIdentity({
-    ...options,
-    localIdentity: { status: "authenticated", actor },
-    localProfile,
+it("reports both local identity modes without consulting Clerk", async () => {
+  using spans = vi.spyOn(telemetry, "setSpanAttributes");
+  const manager = createLocalWebIdentity(localRequest("unknown"), database);
+  const managerActor = { userId: "local-workspace-manager" };
+  expect(await manager.currentIdentity()).toEqual({
+    status: "authenticated",
+    actor: managerActor,
   });
-  expect(await manager.currentIdentity()).toEqual({ status: "authenticated", actor });
-  expect(await manager.organizationIdentity.verifiedEmails(actor)).toEqual(
-    localProfile.verifiedEmails,
-  );
-  expect(await manager.organizationIdentity.isOperator(actor)).toBe(false);
+  expect(await manager.organizationIdentity.verifiedEmails(managerActor)).toEqual([
+    "dana@example.test",
+  ]);
+  expect(await manager.organizationIdentity.isOperator(managerActor)).toBe(false);
+  expect(resolveAccountUser).not.toHaveBeenCalled();
 
-  const operator = createWebIdentity({
-    ...options,
-    localActor: { clerkUserId: "fixture", operator: true },
-    localProfile,
-  });
-  await operator.currentIdentity();
+  const operator = createLocalWebIdentity(localRequest("operator"), database);
+  expect(await operator.currentIdentity()).toEqual({ status: "authenticated", actor });
   expect(await operator.organizationIdentity.isOperator(actor)).toBe(true);
-  expect(await operator.organizationIdentity.displayName(actor)).toBe("Fixture");
+  expect(await operator.organizationIdentity.displayName(actor)).toBe("Merit operator");
+  expect(await operator.organizationIdentity.verifiedEmails(managerActor)).toEqual([]);
+  expect(await operator.organizationIdentity.isOperator(managerActor)).toBe(false);
+  expect(resolveAccountUser).toHaveBeenCalledExactlyOnceWith(expect.anything(), "local_operator");
   expect(currentAccount).not.toHaveBeenCalled();
+  expect(createClerkProfileReader).not.toHaveBeenCalled();
+  expect(resolveGuestSession).not.toHaveBeenCalled();
+  expect(spans.mock.calls.map(([, attributes]) => attributes["merit.auth.mode"])).toEqual([
+    "local",
+    "local",
+  ]);
 });
 
-it("gives a local identity without a profile no emails, display name, or operator authority", async () => {
-  const session = createWebIdentity({
-    ...options,
-    localIdentity: { status: "authenticated", actor },
-  });
+it.each([
+  { person: "reviewer", email: "reviewer@example.test", name: "Robin Ellis" },
+  { person: "recipient", email: "recipient@example.test", name: "Invitation recipient" },
+])("maps the local $person to its own account and profile", async ({ person, email, name }) => {
+  const session = createLocalWebIdentity(localRequest(person), database);
 
+  expect(await session.currentIdentity()).toEqual({ status: "authenticated", actor });
+  expect(resolveAccountUser).toHaveBeenCalledExactlyOnceWith(expect.anything(), `local_${person}`);
+  expect(await session.organizationIdentity.verifiedEmails(actor)).toEqual([email]);
+  expect(await session.organizationIdentity.displayName(actor)).toBe(name);
+  expect(await session.organizationIdentity.isOperator(actor)).toBe(false);
+});
+
+it("keeps a disabled local provisioning account unavailable", async () => {
+  vi.mocked(resolveAccountUser).mockResolvedValueOnce({ status: "disabled" });
+  const session = createLocalWebIdentity(localRequest("operator"), database);
+
+  expect(await session.currentIdentity()).toEqual({ status: "unavailable" });
   expect(await session.organizationIdentity.verifiedEmails(actor)).toEqual([]);
   expect(await session.organizationIdentity.displayName(actor)).toBeNull();
   expect(await session.organizationIdentity.isOperator(actor)).toBe(false);
