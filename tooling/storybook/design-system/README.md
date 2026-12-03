@@ -47,7 +47,7 @@ exports it documents, the first being the card's summary. For every card the bui
 `README.md` with the title, the first export's doc comment as the summary, each later export's doc comment (the first export lists only its props under Exports), the
 props Merit declares for components (name, type, default and comment; props inherited from
 React Aria or React are left out) and the design tokens the component's CSS modules use,
-grouped by family (the CSS modules the declaring file imports, directly or through the files beside it and the shared `foundations`, plus any module they `composes` from). Storybook-relative links in comments render as their text. MDX pages and story descriptions are not read, so guidance that belongs
+grouped by family (the CSS modules the declaring file imports, directly or through the internal modules it imports, stopping at any file that declares a card export, plus any module they `composes` from). Storybook-relative links in comments render as their text. MDX pages and story descriptions are not read, so guidance that belongs
 on the card goes in the doc comment, written as rules, one per sentence. The build fails,
 naming the card and export, when an export has no doc comment, is missing from the three
 entry points, or a card folder and its entry disagree. `vp run test:design-system`
