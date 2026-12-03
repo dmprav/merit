@@ -23,7 +23,7 @@ include long titles, unknown review bases and withdrawn applications.
 ## Request a review
 
 The review section's quiet **Add** menu offers **Request review** and **Record
-assessment**. **Request review** opens the searchable [request picker](request-picker.tsx)
+assessment**. **Request review** opens the searchable [request picker](editing/request-picker.tsx)
 on the same trigger and returns focus there when it closes. Explain above the
 choice that choosing a reviewer records the request immediately and sends no
 message. Replacement
@@ -45,7 +45,7 @@ together when changing request entry or recovery.
 
 ## Record received judgments
 
-The [assessment form](review-form.tsx) marks required fields consistently and leaves
+The [assessment form](editing/review-form.tsx) marks required fields consistently and leaves
 optional fields unmarked. An empty amount reads **Not stated**; show its currency
 prefix when an amount is entered. Keep contact creation and editing inside the
 reviewer selector.
@@ -85,7 +85,7 @@ participation is known. Recommendation editing disables review authoring
 while leaving reading available. Standalone review work uses the same shared
 reference workspace.
 
-The review-owned [reading navigation](use-review-reading.ts) owns overview
+The review-owned [reading navigation](reading/use-review-reading.ts) owns overview
 selection and the nested inspection trail together. The application switches
 reference panes and calls its open or show-all actions; it does not remount review
 content to reset navigation. The shared reading-navigation hook restores focus and

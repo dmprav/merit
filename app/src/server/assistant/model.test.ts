@@ -1,7 +1,7 @@
 import { assert, afterEach, expect, it, vi } from "vite-plus/test";
 
-import { observeProviderAttempt } from "../ai-provider-attempt.server";
 import { createProviderAdapter } from "../ai-providers/adapter.server";
+import { observeProviderAttempt } from "../ai-providers/ai-provider-attempt.server";
 
 const configured = createProviderAdapter({
   provider: "openai",

@@ -1,7 +1,7 @@
 export { sameDraftValue } from "./same-draft-value";
-export { useDrafts } from "./use-drafts";
+export { useDrafts } from "./editor/use-drafts";
 export { clearDrafts, retainDraftScopes, useRetainDraftPrincipal } from "./clear";
 export type { DraftFormat, DraftStatus } from "./types";
-export { createRecordDrafts } from "./record-drafts";
-export { createKeyedDrafts } from "./keyed-drafts";
-export { useDraftEditor } from "./use-draft-editor";
+export { createRecordDrafts } from "./editor/record-drafts";
+export { createKeyedDrafts } from "./editor/keyed-drafts";
+export { useDraftEditor } from "./editor/use-draft-editor";

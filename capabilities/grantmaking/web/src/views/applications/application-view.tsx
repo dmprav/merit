@@ -38,9 +38,9 @@ import {
 } from "@merit/ui/reference-workspace";
 import { SectionHeader } from "@merit/ui/section-header";
 
-import { ApplicationAuditHistory } from "./application-audit-history";
-import { ApplicationHistory } from "./application-history";
 import styles from "./application-view.module.css";
+import { ApplicationAuditHistory } from "./history/application-audit-history";
+import { ApplicationHistory } from "./history/application-history";
 import { useApplicationNavigation, type ApplicationReference } from "./use-application-navigation";
 
 type ApplicationViewProps = {

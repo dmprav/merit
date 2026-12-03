@@ -2,6 +2,9 @@ import type { ReadOnlyWorkspaceTool, WorkspaceToolName } from "@merit/grantmakin
 
 import { assignmentDelivery, invitationDelivery } from "./delivery";
 import * as evidence from "./evidence";
+import type { Access, AssistantPolicy, WritePreview } from "./registration";
+import { reviewOutcome } from "./review-run";
+import type { ToolInput } from "./tool-types";
 import {
   aiReviewPreview,
   assignmentPreview,
@@ -13,7 +16,7 @@ import {
   recordAssessmentPreview,
   requestReviewPreview,
   withdrawalPreview,
-} from "./preview-reviews";
+} from "./write-preview/preview-reviews";
 import {
   application,
   confirmConditions,
@@ -25,10 +28,7 @@ import {
   round,
   workingRevision,
   roundClosure,
-} from "./preview-targets";
-import type { Access, AssistantPolicy, WritePreview } from "./registration";
-import { reviewOutcome } from "./review-run";
-import type { ToolInput } from "./tool-types";
+} from "./write-preview/preview-targets";
 
 const read = <Project>(access: Access, project: Project) => ({ access, preview: null, project });
 

@@ -1,6 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
-import { ApplicationScreen } from "../../../../app/funding-round-screens";
 import { webTranslator } from "../../../../app/messages";
 import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import {
@@ -10,6 +9,7 @@ import {
 } from "../../../../features/grantmaking/contracts/applications-location";
 import { publicIdFromRef } from "../../../../features/grantmaking/contracts/resource-url";
 import { useWorkspaceApplicationData } from "../../../../features/grantmaking/data/workspace-data";
+import { ApplicationScreen } from "../../../../features/grantmaking/funding-round-screens";
 import {
   loadApplicationPage,
   workspaceRoundsLocation,

@@ -7,7 +7,7 @@ import { getFundingApplicationPage } from "@merit/grantmaking/server";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
 import type { ReviewerPage, ReviewerSummary } from "@merit/reviews/api";
 
-import type { EmailSender } from "../src/server/email-delivery.server";
+import type { EmailSender } from "../src/server/email/email-delivery.server";
 import { createTransport } from "./fixtures/transport-test";
 
 const it = roundTest.extend("parity", async ({ db, database }, { onCleanup }) => {

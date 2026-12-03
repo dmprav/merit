@@ -12,7 +12,7 @@ import {
   type AiReviewRunLookup,
   type AiReviewOperationResult,
 } from "../../api/commands/ai-reviews";
-import type { AiReviewer } from "../../domain/ai-review";
+import type { AiReviewer } from "../../domain/ai-review/ai-review";
 import { readRunResult, findRun } from "../persistence/ai-review-runs";
 import { readSavedRun } from "../persistence/ai-reviews";
 import { reviewAdmissionRefusal } from "../persistence/commands/ai-review-leases";

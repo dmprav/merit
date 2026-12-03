@@ -138,8 +138,8 @@ invalidates affected stores before account cleanup waits for completion. The
 [browser adapter](src/browser.ts) binds persistence and unload warnings; the React
 hook subscribes to the resulting store.
 
-[Storage restoration](src/storage.ts) reads the current scope and saved writing
-transactionally. [Payload decoding](src/format.ts) is pure; token checks,
+[Storage restoration](src/indexed-db/storage.ts) reads the current scope and saved writing
+transactionally. [Payload decoding](src/indexed-db/format.ts) is pure; token checks,
 scope epochs, and deletion tombstones stay inside storage transactions.
 
 ## Verify a consumer

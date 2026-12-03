@@ -12,7 +12,7 @@ import type { EvalSubject } from "./mcp-report.ts";
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
 const caseSources = [
-  "app/src/server/demo-workspace.server.ts",
+  "app/src/server/demo/demo-workspace.server.ts",
   "app/tests/evals/mcp/catalog-trial.ts",
   "app/tests/evals/mcp/definition.ts",
   "app/tests/evals/mcp/grade.ts",

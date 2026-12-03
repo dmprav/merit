@@ -7,7 +7,7 @@
   "exports": {
     ".": "./src/workflows.server.ts",
     "./client": "./src/client.ts",
-    "./encryption": "./src/encryption.ts",
+    "./encryption": "./src/encryption/encryption.ts",
     "./outcome": "./src/outcome.ts",
     "./testing": "./testing/index.ts"
   },

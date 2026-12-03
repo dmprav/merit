@@ -19,7 +19,7 @@ import { SectionHeader } from "@merit/ui/section-header";
 import { Text } from "@merit/ui/text";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 
-import { AssessmentOutcome } from "../reviews/assessment-outcome";
+import { AssessmentOutcome } from "../reviews/reading/assessment-outcome";
 import { AiReviewBasis, AiReviewBasisNotice } from "./ai-review-basis";
 import { AiReviewSummary } from "./ai-review-summary";
 import styles from "./ai-review.module.css";

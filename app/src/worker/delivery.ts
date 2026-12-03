@@ -4,8 +4,8 @@ import type { InvitationMessage } from "@merit/organizations/api";
 import { productLinks } from "@merit/product/links";
 import type { ReviewerMessage } from "@merit/reviews/api";
 
-import type { EmailSender } from "../server/email-delivery.server";
-import { sendInvitationEmail } from "../server/invitation-email.server";
+import type { EmailSender } from "../server/email/email-delivery.server";
+import { sendInvitationEmail } from "../server/email/invitation-email.server";
 
 type DeliveryDependencies = {
   database: DatabaseRunner;

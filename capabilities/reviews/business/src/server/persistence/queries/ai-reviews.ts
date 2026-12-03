@@ -4,7 +4,7 @@ import { applicationCases } from "@merit/applications/schema";
 import type { Database, Transaction } from "@merit/db";
 import { authorizedWorkspaces } from "@merit/organizations/scope";
 
-import type { AiReviewRunWork } from "../../../domain/ai-review";
+import type { AiReviewRunWork } from "../../../domain/ai-review/ai-review";
 
 /** The workspace of an application, only when the actor works on grants there. */
 export const readAiReviewWorkspace = async (

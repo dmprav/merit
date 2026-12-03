@@ -27,7 +27,7 @@ import type { IntakeSection } from "../../controllers/intake/intake-state";
 import type { ApplicationIntakeController } from "../../controllers/intake/use-application-intake";
 import styles from "./application-intake.module.css";
 import { intakeError } from "./messages";
-import { SnapshotPdfList } from "./submitted-pdf-reference";
+import { SnapshotPdfList } from "./submitted-pdf/submitted-pdf-reference";
 
 export const IntakeSectionEditButton = ({
   intake,

@@ -12,8 +12,12 @@ import {
   readRoundCriteria,
 } from "@merit/rounds/scope";
 
-import { aiQuestionLabels, aiReviewSchema, type AiReviewRecord } from "../../domain/ai-review";
-import { aiReviewEntry } from "../../domain/ai-review";
+import {
+  aiQuestionLabels,
+  aiReviewSchema,
+  type AiReviewRecord,
+} from "../../domain/ai-review/ai-review";
+import { aiReviewEntry } from "../../domain/ai-review/ai-review";
 import type { ReviewBasis } from "../../domain/basis";
 import {
   aiReviewCitations,

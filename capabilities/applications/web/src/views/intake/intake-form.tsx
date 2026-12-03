@@ -36,10 +36,10 @@ import type {
   SectionDraft,
 } from "../../controllers/intake/intake-state";
 import type { ApplicationIntakeController } from "../../controllers/intake/use-application-intake";
-import { ApplicationDetails } from "./application-details";
+import { ApplicationDetails } from "./details/application-details";
 import styles from "./intake-form.module.css";
 import { intakeError } from "./messages";
-import { SubmittedPdfField } from "./submitted-pdf-field";
+import { SubmittedPdfField } from "./submitted-pdf/submitted-pdf-field";
 
 type EditorProps = { editor: ApplicationIntakeController["editor"]; onClose: () => void };
 

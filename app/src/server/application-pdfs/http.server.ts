@@ -6,7 +6,7 @@ import { publicIdSchema } from "@merit/db/identifiers";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 import type { FileReference } from "@merit/storage";
 
-import { readBoundedBody } from "../bounded-body.server";
+import { readBoundedBody } from "../http/bounded-body.server";
 import type { createPdfRepository } from "../services.server";
 import { readDemoPdf } from "./samples.server";
 import { inspectSubmittedPdf } from "./validate.server";

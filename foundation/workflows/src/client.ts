@@ -6,7 +6,7 @@ export {
   readTemporalConfig,
   type TemporalConfig,
 } from "./config.ts";
-export type { Keyring } from "./keyring.ts";
+export type { Keyring } from "./encryption/keyring.ts";
 export { createWorkflowClient, type WorkflowClient } from "./connection.ts";
 export { defaultOutcomeWait, waitForOutcome, type OutcomeWait } from "./outcome.ts";
 export { ensureSchedule, type ScheduleSettings } from "./schedule.ts";

@@ -13,7 +13,7 @@ import type { TableSort } from "@merit/tables";
 
 import type { ApplicationList } from "../contracts/application-list";
 import { ApplicationsOverview } from "../views/rounds/applications-overview";
-import { FundingRoundView } from "../views/rounds/funding-round-view";
+import { FundingRoundView } from "../views/rounds/detail/funding-round-view";
 
 export const applicationOverviewForPreview = (
   round: RoundView,

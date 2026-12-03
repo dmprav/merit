@@ -103,7 +103,7 @@ Searching, filtering, and sorting change neither source application order nor ro
 totals. Returning from application details or assessments preserves the Applications
 tab, search, filter, sorting, and list position for the account session so people can
 resume reading or comparing.
-[Round screen examples](../../capabilities/grantmaking/web/src/views/rounds/funding-round-view.stories.tsx)
+[Round screen examples](../../capabilities/grantmaking/web/src/views/rounds/detail/funding-round-view.stories.tsx)
 show populated and incomplete rounds.
 
 Next: [record applications](record-applications.md). See the

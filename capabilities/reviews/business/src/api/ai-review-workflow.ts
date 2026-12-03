@@ -1,4 +1,4 @@
-import type { AiReviewRunWork } from "../domain/ai-review";
+import type { AiReviewRunWork } from "../domain/ai-review/ai-review";
 
 export type AiReviewRunInput = {
   work: AiReviewRunWork & { traceparent?: string };

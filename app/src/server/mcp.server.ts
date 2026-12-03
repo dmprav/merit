@@ -5,7 +5,7 @@ import type { DatabaseRunner } from "@merit/db";
 import { handleWorkspaceMcp } from "@merit/mcp";
 import { setSpanAttributes, withSpan } from "@merit/telemetry";
 
-import { createAccountDemoServices } from "./demo-workspace.server";
+import { createAccountDemoServices } from "./demo/demo-workspace.server";
 import { createToolOperations, type GrantServiceDependencies } from "./services.server";
 
 type McpConfig = Parameters<typeof verifyClerkOAuth>[1];
