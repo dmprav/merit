@@ -712,6 +712,27 @@ const readme = (card: string, documented: Documented[], tokens: string) =>
     ...(tokens === "" ? [] : [tokens.trimEnd()]),
   ].join("\n\n") + "\n";
 
+/** Finds each export a card lists in the entry points, reporting the ones they do not provide. */
+const cardExports = (
+  lookup: Lookup,
+  modules: Module[],
+  card: string,
+  names: string[],
+  problems: string[],
+): CardExport[] =>
+  names.flatMap((name) => {
+    const declaration = modules
+      .map((module) => lookupExport(lookup, module, name))
+      .find((entry) => entry !== null);
+    if (declaration) {
+      return [{ name, declaration }];
+    }
+    problems.push(
+      `Card "${card}": export "${name}" is not exported by @merit/ui, @merit/forms or @merit/tables.`,
+    );
+    return [];
+  });
+
 /**
  * Builds each card's README from the doc comments, props and CSS of the exports `meta` lists, so
  * a card cannot contradict the code. Fails, naming every card and export at fault, when a card
@@ -742,23 +763,9 @@ export const buildCardReadmes = ({
   const lookup: Lookup = { project, seen: new Set() };
   const modules = entries.map((file) => loadModule(project, file));
   const cards = folders.filter((folder) => Object.hasOwn(meta, folder));
-  const declared = new Map<string, CardExport[]>();
-  for (const card of cards) {
-    const found: CardExport[] = [];
-    for (const name of meta[card] ?? []) {
-      const declaration = modules
-        .map((module) => lookupExport(lookup, module, name))
-        .find((entry) => entry !== null);
-      if (declaration) {
-        found.push({ name, declaration });
-      } else {
-        problems.push(
-          `Card "${card}": export "${name}" is not exported by @merit/ui, @merit/forms or @merit/tables.`,
-        );
-      }
-    }
-    declared.set(card, found);
-  }
+  const declared = new Map(
+    cards.map((card) => [card, cardExports(lookup, modules, card, meta[card] ?? [], problems)]),
+  );
   const cardFiles: CardFiles = new Set(
     [...declared.values()].flatMap((found) =>
       found.map(({ declaration }) => declaration.module.file),
