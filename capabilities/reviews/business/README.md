@@ -59,6 +59,10 @@ draft text remains available for correction.
 reviewer submission advance this revision under the case lock; assignment and
 private-draft revisions retain their independent meanings.
 
+A reviewer command receipt ties the command ID to its action within the assignment.
+After checking the caller's authority, Merit treats a retry of that action as already
+applied. Reusing the ID for another action returns a conflict.
+
 Reviewer invitation and submission emails are delivered by the `reviewer-message:<messageId>`
 [workflow](src/server/reviewer-message.workflow.ts), started after the message commits. Its
 [activities](src/server/commands/reviewer-delivery.ts) recheck the message, the assignment and the

@@ -1,4 +1,4 @@
-"""Exercise release origin lookup against an actual Merit image and Docker env file."""
+"""Verify the Merit image entrypoint and release origin lookup with a Docker env file."""
 
 import os
 from pathlib import Path
@@ -10,9 +10,10 @@ from unittest.mock import patch
 from release import public_endpoint
 
 
-class ReleaseOriginTest(unittest.TestCase):
+class ReleaseImageTest(unittest.TestCase):
+    image = os.environ.get("MERIT_TEST_RELEASE_IMAGE", "merit:local")
+
     def endpoint(self, contents, host_origin=None):
-        image = os.environ.get("MERIT_TEST_RELEASE_IMAGE", "merit:local")
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ):
             if host_origin is None:
                 os.environ.pop("APP_ORIGIN", None)
@@ -20,7 +21,17 @@ class ReleaseOriginTest(unittest.TestCase):
                 os.environ["APP_ORIGIN"] = host_origin
             env_file = Path(directory) / "runtime.env"
             env_file.write_text(contents, encoding="utf-8")
-            return public_endpoint(image, env_file)
+            return public_endpoint(self.image, env_file)
+
+    def test_runtime_entrypoint(self):
+        result = subprocess.run(
+            ["docker", "run", "--rm", "--network", "none", self.image, "invalid-role"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Usage: web | worker", result.stderr)
 
     def test_public_authority(self):
         longest = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])

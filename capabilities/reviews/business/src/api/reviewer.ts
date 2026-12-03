@@ -10,6 +10,8 @@ import { moneyInputTextSchema } from "@merit/money/input";
 import type { ReviewBasisComparison } from "../domain/basis";
 import {
   reviewerDraftSchema,
+  reviewerManagementActions,
+  reviewerResponseActions,
   type ReviewerDraft,
   type ReviewerProblem,
   type ReviewerStatus,
@@ -48,13 +50,13 @@ export const manageReviewerSchema = reviewerApplicationSchema.extend({
   assignmentId: z.uuid(),
   commandId: z.uuid(),
   expectedRevision: z.number().int().nonnegative(),
-  action: z.enum(["cancel", "reinstate", "clear_conflict", "resend", "retry_notification"]),
+  action: z.enum(reviewerManagementActions),
   note: z.string().trim().max(2000),
 });
 export const reviewerActionSchema = reviewerAddressSchema.extend({
   commandId: z.uuid(),
   expectedRevision: z.number().int().nonnegative(),
-  action: z.enum(["accept", "decline", "report_conflict"]),
+  action: z.enum(reviewerResponseActions),
   note: z.string().trim().max(2000),
 });
 export const saveReviewerDraftSchema = reviewerAddressSchema.extend({

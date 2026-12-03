@@ -22,7 +22,7 @@ export type ChangeClassification = {
   workspace_shards: string[];
   run_app: boolean;
   run_storybook: boolean;
-  build_storybook: boolean;
+  run_release_image: boolean;
   run_tooling: boolean;
   run_package_tests: boolean;
   package_filters: string[];
@@ -68,6 +68,8 @@ const ROOT_OR_INFRA_PATTERN =
 const GITHUB_INFRA_PATTERN = /^\.github\/(workflows|actions|rulesets)\//;
 // Files that decide which dependency versions are installed, and so what the audit reports.
 const DEPENDENCY_FILE_PATTERN = /(^|\/)package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$/;
+const RELEASE_IMAGE_INPUT_PATTERN =
+  /^(?:Dockerfile$|\.dockerignore$|\.github\/workflows\/verify\.yml$|app\/runtime\/|app\/scripts\/serve\.ts$|tooling\/deploy\/)/;
 // Changes to browser matrix config, Playwright containers, or the Verify workflow itself must prove
 // all engines before merging.
 const CROSS_BROWSER_INFRA_PATTERN =
@@ -178,7 +180,7 @@ const changesDependencies = (files: string[] | null) =>
 
 const APP_PACKAGE = "@merit/app";
 const STORYBOOK_PACKAGE = "@merit/storybook";
-const TOOLING_PATH_PREFIXES = ["tooling/", ".agents/", ".claude/", ".greptile/"];
+const TOOLING_PATH_PREFIXES = ["tooling/", ".agents/", ".claude/", ".greptile/", ".vite-hooks/"];
 
 const isToolingFile = (file: string) =>
   TOOLING_PATH_PREFIXES.some((prefix) => file.startsWith(prefix)) ||
@@ -193,7 +195,6 @@ type ChangeScope =
       mode: "affected";
       runApp: boolean;
       runStorybook: boolean;
-      buildStorybook: boolean;
       runTooling: boolean;
       /** Workspace packages whose tests run; Storybook runs as its own job. */
       packageFilters: string[];
@@ -203,17 +204,17 @@ type ChangePlan = {
   /** Runs the Renovate config check: a manual run, or a pull request that edits renovate.json. */
   renovate: boolean;
   dependenciesChanged: boolean;
+  runReleaseImage: boolean;
   runCrossBrowser: boolean;
   scope: ChangeScope;
 };
 
 const affectedScope = (files: string[], workspacePackages: WorkspacePackage[]): ChangeScope => {
   const affected = findAffectedPackages(files, workspacePackages);
-  const runStorybook =
-    affected.has(STORYBOOK_PACKAGE) || files.some((file) => STORYBOOK_SOURCE_PATTERN.test(file));
   // Stories can import runtime values from their host package's transitive dependencies.
-  const buildStorybook =
-    runStorybook ||
+  const runStorybook =
+    affected.has(STORYBOOK_PACKAGE) ||
+    files.some((file) => STORYBOOK_SOURCE_PATTERN.test(file)) ||
     workspacePackages.some(
       (pkg) => affected.has(pkg.name) && STORYBOOK_SOURCE_PATTERN.test(`${pkg.dir}/src/`),
     );
@@ -221,7 +222,6 @@ const affectedScope = (files: string[], workspacePackages: WorkspacePackage[]): 
     mode: "affected",
     runApp: affected.has(APP_PACKAGE),
     runStorybook,
-    buildStorybook,
     runTooling: files.some(isToolingFile),
     packageFilters: [...affected]
       .filter((name) => name !== STORYBOOK_PACKAGE)
@@ -270,19 +270,23 @@ const planChangedChecks = ({
 }): ChangePlan => {
   const dependenciesChanged =
     eventName === "workflow_dispatch" || changesDependencies(changedFiles);
+  const files = (changedFiles ?? []).filter(Boolean);
+  const runReleaseImage =
+    dependenciesChanged || files.some((file) => RELEASE_IMAGE_INPUT_PATTERN.test(file));
   const runCrossBrowser = runsCrossBrowser(eventName, changedFiles, labels);
   if (eventName !== "pull_request") {
     return {
       renovate: eventName === "workflow_dispatch",
       dependenciesChanged,
+      runReleaseImage,
       runCrossBrowser,
       scope: { mode: "full" },
     };
   }
-  const files = (changedFiles ?? []).filter(Boolean);
   return {
     renovate: files.includes("renovate.json"),
     dependenciesChanged,
+    runReleaseImage,
     runCrossBrowser,
     scope: pullRequestScope(files, workspacePackages),
   };
@@ -292,6 +296,7 @@ const planChangedChecks = ({
 const toWorkflowOutputs = ({
   renovate,
   dependenciesChanged,
+  runReleaseImage,
   runCrossBrowser,
   scope,
 }: ChangePlan): ChangeClassification => {
@@ -310,7 +315,7 @@ const toWorkflowOutputs = ({
     workspace_shards: shardList(shardCounts.workspace),
     run_app: full || affected?.runApp === true,
     run_storybook: full || affected?.runStorybook === true,
-    build_storybook: full || affected?.buildStorybook === true,
+    run_release_image: runReleaseImage,
     run_tooling: full || affected?.runTooling === true,
     run_package_tests: packageFilters.length > 0,
     package_filters: packageFilters,

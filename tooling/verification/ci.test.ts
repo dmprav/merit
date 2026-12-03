@@ -294,6 +294,24 @@ test("source integration shards start before build and built-app integration use
   expect(builtApp).toContain("vp run --no-cache @merit/app#test:integration --project=built-app");
 });
 
+test("CI uses one Storybook selection for the build and both test jobs", async () => {
+  const workflow = await readWorkflow();
+  const storybookOutput = "needs.changes.outputs.run_storybook";
+  expect(jobBlock(workflow, "build")).toContain(`BUILD_STORYBOOK: \${{ ${storybookOutput} }}`);
+  expect(jobConditionOf(workflow, "storybook-vitest")).toContain(`${storybookOutput} == 'true'`);
+  expect(jobConditionOf(workflow, "browser-storybook")).toContain(`${storybookOutput} == 'true'`);
+});
+
+test("CI builds and checks release images selected by the preflight", async () => {
+  const workflow = await readWorkflow();
+  expect(jobConditionOf(workflow, "release-image")).toBe(
+    "needs.changes.outputs.run_release_image == 'true'",
+  );
+  const release = jobBlock(workflow, "release-image");
+  expect(release).toContain("docker build -t merit:local .");
+  expect(release).toContain("python3 -B tooling/deploy/test_release_origin.py");
+});
+
 test("CI uploads package Vitest reports from each workspace package without walking node_modules", async () => {
   const uploadPaths = uploadPathsIn(await readWorkflow());
   const workspace = await readFile(`${REPO_ROOT}/pnpm-workspace.yaml`, "utf8");

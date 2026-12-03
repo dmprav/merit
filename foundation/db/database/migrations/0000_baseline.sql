@@ -364,8 +364,10 @@ CREATE TABLE "review_assignments" (
 CREATE TABLE "reviewer_command_receipts" (
 	"assignment_id" uuid NOT NULL,
 	"command_id" uuid NOT NULL,
+	"action" text NOT NULL,
 	"result_revision" integer NOT NULL,
 	CONSTRAINT "reviewer_command_receipts_assignment_id_command_id_pk" PRIMARY KEY("assignment_id","command_id"),
+	CONSTRAINT "reviewer_command_receipts_action_check" CHECK ("reviewer_command_receipts"."action" IN ('invite', 'cancel', 'reinstate', 'clear_conflict', 'resend', 'retry_notification', 'accept', 'decline', 'report_conflict', 'submit')),
 	CONSTRAINT "reviewer_command_receipts_revision_check" CHECK ("reviewer_command_receipts"."result_revision" >= 0)
 );
 --> statement-breakpoint

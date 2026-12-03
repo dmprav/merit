@@ -123,7 +123,10 @@ export const lockManagedReviewerAssignment = async (
 export const reviewerReceipt = async (tx: Transaction, assignmentId: string, commandId: string) =>
   (
     await tx
-      .select()
+      .select({
+        action: reviewerCommandReceipts.action,
+        resultRevision: reviewerCommandReceipts.resultRevision,
+      })
       .from(reviewerCommandReceipts)
       .where(
         and(
@@ -192,11 +195,17 @@ export const recordReviewerEvent = async (
 
 export const recordReviewerReceipt = (
   tx: Transaction,
-  input: { assignmentId: string; commandId: string; revision: number },
+  input: Pick<
+    typeof reviewerCommandReceipts.$inferInsert,
+    "assignmentId" | "commandId" | "action"
+  > & {
+    revision: number;
+  },
 ) =>
   tx.insert(reviewerCommandReceipts).values({
     assignmentId: input.assignmentId,
     commandId: input.commandId,
+    action: input.action,
     resultRevision: input.revision,
   });
 

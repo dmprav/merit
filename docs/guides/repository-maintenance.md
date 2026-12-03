@@ -156,6 +156,11 @@ base commits to select checks.
   `security-checks`, and use the workspace dependency graph to run `package-tests`,
   `storybook-vitest`, `integration`, `tooling-self-tests`, and the `browser-*`
   suites only for affected dependents.
+- `.vite-hooks/` changes run `tooling-self-tests`. The `release-image` job runs
+  when the Dockerfile, build context rules, runtime startup, deployment tooling,
+  Verify workflow, or dependency inputs change, and on manual runs or unknown
+  diffs. The job builds the production image and checks the entrypoint and
+  runtime origin configuration in local containers.
 - `security-checks` always fails on secrets. The dependency audit fails it only
   when the change edits a `package.json`, `pnpm-lock.yaml`, or `pnpm-workspace.yaml`,
   when the diff is unknown, or on manual dispatch. Pushes diff against the
@@ -166,11 +171,12 @@ The browser suites start after the build alongside static checks. The required
 `verify` job waits for both. The three database integration shards start after
 `changes` and each starts its own Compose services. The `built-app-integration`
 job tests production startup, workspace isolation, and server telemetry with
-the emitted app. The build always checks docs and emits the app. It
-also bundles Storybook on full runs and when a change can reach a story through
-its host package. Demo browser tests exercise the built app in loopback preview;
-the development-tools test runs separately on the dev server. Workspace browser
-tests use the local-workspace dev server and one worker per isolated database.
+the emitted app. The build always checks docs and emits the app.
+Storybook builds and both Storybook test suites run on full runs and when a change
+can reach a story through its host package. Demo browser tests exercise the built
+app in loopback preview. The development-tools test runs separately on the dev
+server. Workspace browser tests use the local-workspace dev server and one worker
+per isolated database.
 Storybook and workspace distribute stable test IDs across shards to mix browser engines.
 Storybook also spreads the action-wrap sweep across shards at each viewport.
 Ordinary pull requests run Chromium (`desktop` and `mobile`, plus `ui-verify` for
