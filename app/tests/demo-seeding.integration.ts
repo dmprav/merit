@@ -23,6 +23,7 @@ import { loadWorkspace } from "@merit/product/workspace";
 import { databaseTest } from "@merit/test-support/database";
 
 import { createLocalWebIdentity } from "../src/development/local-workspace.server";
+import { readInvitationKey } from "../src/server/runtime-config.server";
 import { createWebServices } from "../src/server/services.server";
 import { createTransport } from "./fixtures/transport-test";
 
@@ -362,6 +363,7 @@ databaseTest(
     const operator = { userId: "operator" };
     await db.insert(appUsers).values({ id: operator.userId, name: "Operator" });
     const { organizations } = createWebServices({
+      invitationKey: () => readInvitationKey({}, true),
       database: async (operation) => operation(db),
       identity: {
         isOperator: async (actor) => actor.userId === operator.userId,

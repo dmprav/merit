@@ -20,7 +20,7 @@ import {
 } from "@merit/reviews/server/delivery";
 import { reportError } from "@merit/telemetry/errors";
 
-import { prepareAiAttempt } from "../ai-provider-attempt.server";
+import { prepareAiAttempt, type AiProviderObserver } from "../ai-provider-attempt.server";
 import { createProviderAdapter } from "../ai-providers/adapter.server";
 import type { AiProviderConfig } from "../runtime-config.server";
 import { createToolOperations, type GrantServiceDependencies } from "../services.server";
@@ -29,6 +29,7 @@ import { watchAssistant } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */
 export type AssistantRuntimeDependencies = GrantServiceDependencies & {
+  observeProvider?: AiProviderObserver;
   /** The origin of the workspace links Merit AI shows. */
   invitationOrigin: string;
 };
@@ -262,6 +263,7 @@ export const createAssistantRuntime = (
           requestedModel: config.model,
         },
         config.provider,
+        dependencies.observeProvider,
       ),
   });
   return { store, turns, configured: Boolean(config.model && config.apiKey) };

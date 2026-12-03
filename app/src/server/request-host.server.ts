@@ -1,10 +1,4 @@
-import { env as processEnvironment } from "node:process";
-
 import { isLoopbackHostname } from "@merit/http";
-
-import { readAppOrigin } from "./runtime-config.server";
-
-type Environment = Readonly<Record<string, string | undefined>>;
 
 // Clerk's handshake redirect is built from Host and X-Forwarded-* directly.
 // Those headers bypass the proxy trust list, so only the configured origin may
@@ -68,15 +62,12 @@ const matchesPublicHost = (origin: URL, host: string | undefined, requestUrl: UR
   );
 };
 
-export const acceptPublicHost = (
-  request: Request,
-  env: Environment = processEnvironment,
-): Request | Response => {
-  const origin = new URL(readAppOrigin(request, env));
+export const acceptPublicHost = (request: Request, origin: string): Request | Response => {
+  const publicUrl = new URL(origin);
   const requestUrl = new URL(request.url);
   const header = request.headers.get("host");
-  const host = header === null ? requestUrl.host : normalizedHost(header, origin.protocol);
-  if (!matchesPublicHost(origin, host, requestUrl)) {
+  const host = header === null ? requestUrl.host : normalizedHost(header, publicUrl.protocol);
+  if (!matchesPublicHost(publicUrl, host, requestUrl)) {
     return misdirected();
   }
   for (const name of forwardedHostHeaders) {

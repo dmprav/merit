@@ -50,7 +50,6 @@ import type { Keyring } from "@merit/workflows/encryption";
 import type { OutcomeWait } from "@merit/workflows/outcome";
 
 import type { OrganizationIdentity } from "./identity.server";
-import { readInvitationKey } from "./runtime-config.server";
 
 export type GrantServiceDependencies = {
   database: DatabaseRunner;
@@ -71,7 +70,7 @@ export type GrantServiceDependencies = {
 type WebServiceDependencies = GrantServiceDependencies & {
   identity: OrganizationIdentity;
   networkAddress?: string;
-  invitationKey?: () => Keyring;
+  invitationKey: () => Keyring;
   /** Starts an organization invitation's delivery workflow after it commits; it never rejects. */
   startOrganizationInvitation: (work: InvitationWork) => Promise<boolean>;
 };
@@ -217,7 +216,7 @@ export const createGrantServices = (
 };
 
 export const createWebServices = ({
-  invitationKey = readInvitationKey,
+  invitationKey,
   identity,
   networkAddress,
   startOrganizationInvitation,
