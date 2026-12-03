@@ -23,18 +23,14 @@ export type AiProviderStart = Omit<ProviderAttemptIdentity, "organizationId"> & 
 
 export type AiProviderObservation = AiProviderStart & ProviderAttemptResult;
 
-type Observer = (start: AiProviderStart) => ((event: AiProviderObservation) => void) | void;
-
-let observer: Observer | null = null;
-
-export const setAiProviderObserver = (value: Observer | null) => {
-  observer = value;
-};
+export type AiProviderObserver = (
+  start: AiProviderStart,
+) => ((event: AiProviderObservation) => void) | void;
 
 const reportCompletion = (
   start: AiProviderStart,
   result: ProviderAttemptResult,
-  completed: ReturnType<Observer>,
+  completed: ReturnType<AiProviderObserver>,
 ) => {
   try {
     completed?.({ ...start, ...result });
@@ -75,13 +71,14 @@ export const observeProviderAttempt = (
   identity: ProviderAttemptIdentity,
   persist: (result: ProviderAttemptResult) => Promise<void>,
   reserve: ProviderAttempt["reserve"] = async () => {},
+  observer?: AiProviderObserver,
 ): ProviderAttempt => {
   const { feature, requestedModel, attemptId, conversationId, turnNumber, runId, provider } =
     identity;
   const metadata: Partial<ProviderAttemptResult> = {};
   let start: AiProviderStart | undefined;
   let started = 0;
-  let completed: ReturnType<Observer>;
+  let completed: ReturnType<AiProviderObserver>;
   let settlement: Promise<void> | undefined;
   let signalDispatch!: () => void;
   const dispatched = new Promise<void>((resolve) => {
@@ -135,6 +132,7 @@ export const prepareAiAttempt = async (
   tx: Transaction,
   source: ProviderAttemptSource,
   provider: AiProviderId,
+  observer?: AiProviderObserver,
 ) => {
   const identity: ProviderAttemptIdentity = { ...source, provider };
   await prepareProviderAttempt(tx, identity);
@@ -142,5 +140,6 @@ export const prepareAiAttempt = async (
     identity,
     (result) => settleProviderAttempt(database, identity, result),
     (estimate) => reserveProviderSpend(database, identity, estimate),
+    observer,
   );
 };

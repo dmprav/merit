@@ -5,14 +5,14 @@ import { assert, expect, it, vi } from "vite-plus/test";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import * as telemetry from "@merit/telemetry";
 
-import { watchAssistant } from "./watch.server";
+import { createAssistantWatch } from "./watch.server";
 
 vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn(async () => {}) }));
 
 const watch = (
   open: () => Promise<{ revision: number; status: string } | null>,
   poll: () => Promise<{ revision: number; status: string } | null> = async () => null,
-) => watchAssistant({ open, poll }, new AbortController().signal);
+) => createAssistantWatch()({ open, poll }, new AbortController().signal);
 
 const running = { revision: 1, status: "running" };
 const settled = { revision: 3, status: "awaiting_approval" };
@@ -71,16 +71,17 @@ it("ends a delivery-only watch after one lifetime without an automatic reconnect
   }
 });
 
-it("reports one summary per watch, counting overlapping readers and unchanged polls", async () => {
+it("counts overlapping readers per Assistant host and reports one summary per watch", async () => {
   using observed = vi.spyOn(telemetry, "setSpanAttributes");
   const abort = new AbortController();
+  const watchAssistant = createAssistantWatch();
   const first = await watchAssistant(
     { open: async () => running, poll: async () => running },
     abort.signal,
   );
   const poll = vi.fn().mockResolvedValueOnce(running).mockResolvedValueOnce(settled);
   const open = vi.fn().mockResolvedValueOnce(running).mockResolvedValueOnce(settled);
-  await (await watch(open, poll)).text();
+  await (await watchAssistant({ open, poll }, new AbortController().signal)).text();
   expect(observed.mock.calls.map(([, attributes]) => attributes)).toEqual([
     {
       "merit.watch.active_at_open": 2,
@@ -89,15 +90,21 @@ it("reports one summary per watch, counting overlapping readers and unchanged po
     },
   ]);
 
+  await (await watch(async () => settled)).text();
+  expect(observed).toHaveBeenLastCalledWith(expect.anything(), {
+    "merit.watch.active_at_open": 1,
+    "merit.watch.active_at_close": 0,
+    "merit.watch.unchanged_polls": 0,
+  });
+
   abort.abort();
   await first.body?.cancel();
-  expect(observed.mock.calls.map(([, attributes]) => attributes).slice(1)).toEqual([
-    {
-      "merit.watch.active_at_open": 1,
-      "merit.watch.active_at_close": 0,
-      "merit.watch.unchanged_polls": 0,
-    },
-  ]);
+  expect(observed).toHaveBeenLastCalledWith(expect.anything(), {
+    "merit.watch.active_at_open": 1,
+    "merit.watch.active_at_close": 0,
+    "merit.watch.unchanged_polls": 0,
+  });
+  expect(observed).toHaveBeenCalledTimes(3);
 });
 
 it("returns not found when the conversation is initially unavailable", async () => {

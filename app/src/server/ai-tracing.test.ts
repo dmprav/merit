@@ -2,11 +2,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
 
-import {
-  observeProviderAttempt,
-  setAiProviderObserver,
-  type AiProviderStart,
-} from "./ai-provider-attempt.server";
+import { observeProviderAttempt, type AiProviderStart } from "./ai-provider-attempt.server";
 import { observeAiGeneration } from "./ai-tracing.server";
 import { readTracingConfig } from "./tracing-config.server";
 
@@ -148,29 +144,29 @@ it("isolates matching conversation, turn and review run IDs from other workspace
       },
     },
   );
-  setAiProviderObserver(observeAiGeneration);
-  try {
-    for (const organizationId of ["private-one", "private-two"]) {
-      const common = {
-        organizationId,
-        attemptId: "private-receipt",
-        requestedModel: "gpt-test",
-        provider: "openai",
-      } as const;
-      for (const work of [
-        { feature: "assistant", conversationId: "private-chat", turnNumber: 1 },
-        { feature: "ai_review", runId: "private-run" },
-      ] as const) {
-        const attempt = observeProviderAttempt({ ...common, ...work }, async () => {});
-        attempt.start();
-        await attempt.finish("succeeded");
-      }
+  for (const organizationId of ["private-one", "private-two"]) {
+    const common = {
+      organizationId,
+      attemptId: "private-receipt",
+      requestedModel: "gpt-test",
+      provider: "openai",
+    } as const;
+    for (const work of [
+      { feature: "assistant", conversationId: "private-chat", turnNumber: 1 },
+      { feature: "ai_review", runId: "private-run" },
+    ] as const) {
+      const attempt = observeProviderAttempt(
+        { ...common, ...work },
+        async () => {},
+        undefined,
+        observeAiGeneration,
+      );
+      attempt.start();
+      await attempt.finish("succeeded");
     }
-    await telemetry!.forceFlush();
-    expect(traces).toHaveLength(4);
-    expect(new Set(traces).size).toBe(4);
-    expect(new Set(sessions).size).toBe(2);
-  } finally {
-    setAiProviderObserver(null);
   }
+  await telemetry!.forceFlush();
+  expect(traces).toHaveLength(4);
+  expect(new Set(traces).size).toBe(4);
+  expect(new Set(sessions).size).toBe(2);
 });

@@ -3,6 +3,8 @@ import { afterEach, assert, expect, it, vi } from "vite-plus/test";
 import type * as ServerTelemetry from "@merit/telemetry/server";
 import type * as Workflows from "@merit/workflows";
 
+import { startWorker } from "./main";
+
 const { runWorker, closeRuntime, flushTelemetry } = vi.hoisted(() => ({
   runWorker: vi.fn<() => Promise<void>>(),
   closeRuntime: vi.fn<() => Promise<void>>(),
@@ -25,7 +27,6 @@ vi.mock("./runtime.ts", () => ({
 afterEach(() => {
   vi.useRealTimers();
   vi.resetAllMocks();
-  vi.resetModules();
 });
 
 it.each([
@@ -70,7 +71,7 @@ it.each([
         throw new Error("worker stopped");
       }
     });
-    const entry = import("./main.ts");
+    const entry = startWorker({});
     try {
       await closing;
       if (blocked === "neither") {

@@ -1,3 +1,5 @@
+import type { RequestServerFn } from "@tanstack/react-start";
+
 import type { ApplicationsService } from "@merit/applications/api";
 import type { Identity } from "@merit/auth";
 import type { ContactService } from "@merit/contacts/api";
@@ -29,6 +31,12 @@ export interface ApplicationRequestContext {
 
 declare module "@tanstack/react-start" {
   interface Register {
-    server: { requestContext: ApplicationRequestContext & { nonce?: string } };
+    server: {
+      requestContext: ApplicationRequestContext & {
+        nonce?: string;
+        appOrigin?: string;
+        authenticateWeb?: RequestServerFn<Register, undefined, unknown>;
+      };
+    };
   }
 }

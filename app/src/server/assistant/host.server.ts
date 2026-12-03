@@ -20,15 +20,16 @@ import {
 } from "@merit/reviews/server/delivery";
 import { reportError } from "@merit/telemetry/errors";
 
-import { prepareAiAttempt } from "../ai-provider-attempt.server";
+import { prepareAiAttempt, type AiProviderObserver } from "../ai-provider-attempt.server";
 import { createProviderAdapter } from "../ai-providers/adapter.server";
 import type { AiProviderConfig } from "../runtime-config.server";
 import { createToolOperations, type GrantServiceDependencies } from "../services.server";
 import { assistantJson, type AssistantCommand } from "./http.server";
-import { watchAssistant } from "./watch.server";
+import { createAssistantWatch } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */
 export type AssistantRuntimeDependencies = GrantServiceDependencies & {
+  observeProvider?: AiProviderObserver;
   /** The origin of the workspace links Merit AI shows. */
   invitationOrigin: string;
 };
@@ -92,6 +93,7 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
 
 type Backend = {
   store: ReturnType<typeof createAssistantStore>;
+  watch: ReturnType<typeof createAssistantWatch>;
   turns: ReturnType<typeof createAssistantTurns>;
   wake: Dependencies["wakeConversation"];
   notifyStopped: Dependencies["notifyConversationStopped"];
@@ -195,7 +197,7 @@ const dispatch = async (
     case "watch": {
       // Waking is idempotent: opening a stream on running work makes sure something drives it.
       let woken = false;
-      return watchAssistant(
+      return backend.watch(
         {
           open: async () => {
             const snapshot = await turns.open(actor, workspace, input.id);
@@ -262,6 +264,7 @@ export const createAssistantRuntime = (
           requestedModel: config.model,
         },
         config.provider,
+        dependencies.observeProvider,
       ),
   });
   return { store, turns, configured: Boolean(config.model && config.apiKey) };
@@ -275,6 +278,7 @@ export const createAssistantHost = (dependencies: Dependencies, config: AiProvid
     reviewConfigured: Boolean(dependencies.aiReviewProvider),
     model: config.model,
     store,
+    watch: createAssistantWatch(),
     turns,
     wake: dependencies.wakeConversation,
     notifyStopped: dependencies.notifyConversationStopped,

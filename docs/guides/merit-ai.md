@@ -108,7 +108,7 @@ provider receipt even when the workspace has withdrawn consent to save the reply
 On sampled application traces, each `assistant.watch` span covers one stream from
 open to close. `merit.watch.active_at_open` includes the new reader and
 `merit.watch.active_at_close` counts the readers still attached to that web
-process. Compare `merit.watch.unchanged_polls` and stream duration with
+runtime. Compare `merit.watch.unchanged_polls` and stream duration with
 [database checkout waits](deployment.md#first-time-provisioning) to assess polling cost.
 The worker's `ai_review.claim` span records milliseconds from enqueue to claim
 as `merit.review.queue_age_ms`. Group `merit.review.admission` by `in_flight`,

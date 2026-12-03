@@ -1,272 +1,51 @@
-import { randomBytes } from "node:crypto";
 import { env } from "node:process";
 
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 
-import { createServerAnalytics } from "@merit/analytics/server";
-import { createDatabasePool, createRequestDatabase, type DatabaseRunner } from "@merit/db";
-import { mcpResourceMetadata } from "@merit/mcp";
-import { providerDisplayName } from "@merit/organizations/domain/provider-attempt";
-import { createFileStorage } from "@merit/storage";
-import { reportError } from "@merit/telemetry/errors";
-import { traceServerRequest } from "@merit/telemetry/server";
-import {
-  createWorkflowClient,
-  readTemporalConfig,
-  type WorkflowClient,
-} from "@merit/workflows/client";
-
 import { readAnalyticsConfig } from "./analytics-config";
-import type { ApplicationRequestContext } from "./request-context";
-import { handleApplicationPdfHttp } from "./server/application-pdfs/http.server";
-import { createAssistantHost } from "./server/assistant/host.server";
-import { handleAssistantHttp } from "./server/assistant/http.server";
-import { readWorkSettings } from "./server/background-work-config.server";
-import { createBackgroundWork } from "./server/background-work.server";
-import { createDemoServices, demoCookie } from "./server/demo.server";
-import { createFileObjects } from "./server/file-objects.server";
-import { retireGuestBearer } from "./server/guest-retirement.server";
-import { applySecurityHeaders, createDocumentPolicy } from "./server/http-headers.server";
-import { createClerkWebIdentity } from "./server/identity.server";
-import { handleMcp } from "./server/mcp.server";
-import { acceptPublicHost } from "./server/request-host.server";
-import {
-  readAiProviderConfig,
-  readAppOrigin,
-  readCspReportUri,
-  readDatabaseUrl,
-} from "./server/runtime-config.server";
-import { createPdfRepository, createWebServices } from "./server/services.server";
-import { readTracingConfig } from "./server/tracing-config.server";
+import { readWebRuntimeConfig } from "./server/runtime-config.server";
+import { createWebRuntime } from "./server/web-runtime.server";
 
-const fileStorage = createFileStorage(createFileObjects(env));
-const origin = readAppOrigin();
-const pool = createDatabasePool(readDatabaseUrl());
-const database = pool.run;
-const analytics = createServerAnalytics(readAnalyticsConfig());
-
-const clerkConfig = {
-  publishableKey: env.CLERK_PUBLISHABLE_KEY ?? "",
-  secretKey: env.CLERK_SECRET_KEY ?? "",
-  issuer: env.CLERK_ISSUER ?? "",
-  resource: new URL("/mcp/workspace", origin).href,
-  operatorUserIds: env.MERIT_OPERATOR_USER_IDS ?? "",
-};
-
-const publicHttps = new URL(origin).protocol === "https:";
-const cspReportUri = readCspReportUri();
-const documentPolicy = createDocumentPolicy(
-  clerkConfig.issuer,
-  readAnalyticsConfig(),
-  cspReportUri !== undefined,
-);
-
-// Created on first use, so a missing Temporal setting is a reported start failure, not a crash
-// that keeps requests from committing.
-let workflowClient: WorkflowClient | undefined;
-const queues = readWorkSettings(env);
-const {
-  startReviewerMessage,
-  startReviewWork,
-  stopReviewWork,
-  startOrganizationInvitation,
-  wakeAssistantConversation,
-  notifyAssistantConversationStopped,
-} = createBackgroundWork({
-  taskQueue: queues.taskQueue,
-  turnTaskQueue: queues.turnTaskQueue,
-  client: () =>
-    (workflowClient ??= createWorkflowClient(
-      readTemporalConfig(env, {
-        local: Boolean(import.meta.env.DEV) || env.MERIT_LOCAL_PREVIEW === "1",
-      }),
-    )),
-});
-
-const modelProvider = readAiProviderConfig(env);
-const reviewConfig = readAiProviderConfig(env, "ai_review");
-const aiReviewProvider =
-  reviewConfig.apiKey && reviewConfig.model
-    ? { provider: providerDisplayName[reviewConfig.provider], model: reviewConfig.model }
-    : undefined;
-
-// Requests wake a conversation's workflow; the worker process runs its turns.
-const assistant = createAssistantHost(
-  {
-    database,
-    analytics,
-    startReviewerMessage,
-    startReviewWork,
-    stopReviewWork,
-    wakeConversation: wakeAssistantConversation,
-    notifyConversationStopped: notifyAssistantConversationStopped,
-    invitationOrigin: origin,
-    aiReviewProvider,
-  },
-  modelProvider,
-);
-
-// TanStack's Vite adapter supplies the socket peer on the request.
-const peerAddress = (request: Request) =>
-  "ip" in request && typeof request.ip === "string" && request.ip ? request.ip : undefined;
-
-const server = createServerEntry({
-  async fetch(request, options) {
-    const accepted = acceptPublicHost(request);
-    if (accepted instanceof Response) {
-      return applySecurityHeaders(accepted, undefined, documentPolicy);
-    }
-    const nonce = publicHttps ? randomBytes(16).toString("base64") : undefined;
-    const response = await traceServerRequest(accepted, readTracingConfig(env), async () => {
-      const url = new URL(accepted.url);
-      try {
-        if (url.pathname === "/.well-known/oauth-protected-resource/mcp/workspace") {
-          return mcpResourceMetadata(clerkConfig);
-        }
-        const dependencies = {
-          analytics,
-          aiReviewProvider,
-          networkAddress: import.meta.env.DEV ? "local" : peerAddress(accepted),
-          startReviewerMessage,
-          startReviewWork,
-          stopReviewWork,
-        };
-        // An MCP response stream can open before its tool runs. Each operation releases
-        // its own pool checkout, including operations submitted after the headers are sent.
-        if (url.pathname === "/mcp/workspace") {
-          return await handleMcp(accepted, clerkConfig, { ...dependencies, database });
-        }
-        const requestDatabase = createRequestDatabase(database);
-        try {
-          return await handleWebRequest(
-            accepted,
-            options,
-            { ...dependencies, database: requestDatabase.run, startOrganizationInvitation },
-            nonce,
-          );
-        } finally {
-          await requestDatabase.close();
-        }
-      } catch (error) {
-        if (error instanceof Response) {
-          return error;
-        }
-        reportError(error, {
-          surface: "server",
-          operation: "server.fetch",
-          tags: { route: url.pathname, method: accepted.method },
-        });
-        return new Response("Internal Server Error", {
-          status: 500,
-          headers: { "Cache-Control": "no-store" },
-        });
-      }
-    });
-    return applySecurityHeaders(response, nonce, documentPolicy, cspReportUri);
-  },
-});
-
-/** The standalone listener uses the same pool as requests and closes the resources after drain. */
-export default {
-  ...server,
-  verifyDatabase: () => database(async () => undefined),
-  close: async () => {
-    await Promise.all([pool.close(), workflowClient?.connection.close()]);
-  },
-};
-
-const handleWebRequest = async (
-  request: Request,
-  options: Parameters<typeof handler.fetch>[1],
-  dependencies: Omit<Parameters<typeof createWebServices>[0], "identity">,
-  nonce: string | undefined,
-) => {
-  const guestToken = demoCookie(request);
-  const identity = await createRequestIdentity(request, dependencies.database, guestToken);
-  if (identity instanceof Response) {
-    return identity;
-  }
-  const services = createWebServices({
-    ...dependencies,
-    identity: identity.organizationIdentity,
+export const createApplication = (environment: NodeJS.ProcessEnv) => {
+  const development = import.meta.env.DEV;
+  const localWorkspace = Boolean(import.meta.env.MERIT_LOCAL_WORKSPACE);
+  const clerkPublishableKey: unknown = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+  const config = readWebRuntimeConfig(environment, {
+    development,
+    localWorkspace,
+    clerkPublishableKey: typeof clerkPublishableKey === "string" ? clerkPublishableKey : undefined,
+    analytics: readAnalyticsConfig(),
   });
-  const context: ApplicationRequestContext = {
-    applicationPdfs: (request, workspace) =>
-      handleApplicationPdfHttp(
-        request,
-        workspace,
-        readAppOrigin(request),
-        identity.currentIdentity,
-        createPdfRepository(dependencies.database),
-        fileStorage,
-      ),
-    assistant: (request, workspace) =>
-      handleAssistantHttp(
-        request,
-        workspace,
-        readAppOrigin(request),
-        identity.currentIdentity,
-        assistant.command,
-      ),
-    secureCookies: publicHttps,
-    navigation: services.navigation,
-    reviewer: services.reviewer,
-    currentIdentity: identity.currentIdentity,
-    demo: createDemoServices(
-      dependencies.database,
-      identity.currentIdentity,
-      guestToken,
-      identity.isGuest,
-      import.meta.env.DEV ? false : dependencies.networkAddress,
-    ),
-    organizations: services.organizations,
-    grantmaking: services.grantmaking,
-    rounds: services.rounds,
-    applications: services.applications,
-    reviews: services.reviews,
-    recommendations: services.recommendations,
-    decisions: services.decisions,
-    contacts: services.contacts,
+  const runtime = createWebRuntime(config, {
+    handleStart: handler.fetch,
+    // Keep this compile-time branch so production builds exclude fixture identities.
+    createLocalIdentity: import.meta.env.MERIT_LOCAL_WORKSPACE
+      ? async (request, database) => {
+          const local = await import("./development/local-workspace.server");
+          if (!local.allowsLocalWorkspaceRequest(request)) {
+            return new Response("Local workspace requires a same-origin loopback request.", {
+              status: 403,
+            });
+          }
+          return local.createLocalWebIdentity(request, database);
+        }
+      : undefined,
+  });
+  return { ...runtime, ...createServerEntry({ fetch: runtime.fetch }) };
+};
+
+// Vite dev and preview ask the default entry to handle requests directly.
+const createViteEntry = () => {
+  let application: ReturnType<typeof createApplication> | undefined;
+  return {
+    fetch: (...args: Parameters<typeof handler.fetch>) =>
+      (application ??= createApplication(env)).fetch(...args),
+    async close() {
+      const current = application;
+      application = undefined;
+      await current?.close();
+    },
   };
-
-  return retireGuestBearer(
-    await handler.fetch(request, {
-      ...options,
-      context: { ...options?.context, ...context, nonce },
-    }),
-    {
-      guestToken,
-      secureCookies: publicHttps,
-      identity,
-      database: dependencies.database,
-    },
-  );
 };
 
-const createRequestIdentity = async (
-  request: Request,
-  database: DatabaseRunner,
-  guestToken: string | undefined,
-) => {
-  if (import.meta.env.MERIT_LOCAL_WORKSPACE) {
-    const local = await import("./development/local-workspace.server");
-    if (!local.allowsLocalWorkspaceRequest(request)) {
-      return new Response("Local workspace requires a same-origin loopback request.", {
-        status: 403,
-      });
-    }
-    return local.createLocalWebIdentity(request, database);
-  }
-
-  const browserPublishableKey: unknown = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
-  return createClerkWebIdentity({
-    database,
-    guestToken,
-    clerk: {
-      ...clerkConfig,
-      browserPublishableKey:
-        typeof browserPublishableKey === "string" ? browserPublishableKey : undefined,
-    },
-    operatorUserIds: clerkConfig.operatorUserIds,
-  });
-};
+export default createViteEntry();

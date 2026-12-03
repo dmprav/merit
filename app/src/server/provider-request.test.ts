@@ -3,7 +3,7 @@ import { afterEach, assert, expect, it, vi } from "vite-plus/test";
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 import { setErrorReporter, type ErrorReporter } from "@merit/telemetry/errors";
 
-import { observeProviderAttempt, setAiProviderObserver } from "./ai-provider-attempt.server";
+import { observeProviderAttempt } from "./ai-provider-attempt.server";
 import { createProviderAdapter } from "./ai-providers/adapter.server";
 
 const config = { provider: "openai", apiKey: "test-only-private", model: "test-model" } as const;
@@ -27,17 +27,15 @@ const send = (attempt: ProviderAttempt, signal?: AbortSignal, text?: string) =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  setAiProviderObserver(null);
   setErrorReporter(null);
 });
 
 it("settles a 429 exactly once with its bounded retry metadata and unknown usage", async () => {
   const persist = vi.fn(async () => {});
-  const attempt = observeProviderAttempt(identity, persist);
   const report = vi.fn<ErrorReporter>();
   const finished = vi.fn();
   const started = vi.fn(() => finished);
-  setAiProviderObserver(started);
+  const attempt = observeProviderAttempt(identity, persist, undefined, started);
   setErrorReporter(report);
   const fetch = vi.fn(
     async () =>
@@ -121,8 +119,7 @@ it("retains reported zero and discards malformed optional metadata without losin
 
 it("keeps a successful response usable if an observer fails", async () => {
   const persist = vi.fn(async () => {});
-  const attempt = observeProviderAttempt(identity, persist);
-  setAiProviderObserver(() => () => {
+  const attempt = observeProviderAttempt(identity, persist, undefined, () => () => {
     throw new Error("observer failed");
   });
   vi.stubGlobal("fetch", async () => Response.json(answer));
@@ -142,10 +139,9 @@ it.each([false, true])(
     if (ongoing) {
       persist.mockRejectedValueOnce(new Error("database down"));
     }
-    const attempt = observeProviderAttempt(identity, persist);
     const completed = vi.fn();
     const report = vi.fn<ErrorReporter>();
-    setAiProviderObserver(() => completed);
+    const attempt = observeProviderAttempt(identity, persist, undefined, () => completed);
     setErrorReporter(report);
     const fetch = vi.fn(async () => Response.json({ ...answer, usage: { prompt_tokens: 120 } }));
     vi.stubGlobal("fetch", fetch);
@@ -224,11 +220,10 @@ it.each(["network_error", "timeout", "cancelled"] as const)(
 it("settles a prepared intent without starting a request when cancellation already won", async () => {
   const persist = vi.fn(async () => {});
   const observer = vi.fn();
-  setAiProviderObserver(observer);
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   await expect(
-    send(observeProviderAttempt(identity, persist), AbortSignal.abort()),
+    send(observeProviderAttempt(identity, persist, undefined, observer), AbortSignal.abort()),
   ).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
   expect(observer).not.toHaveBeenCalled();

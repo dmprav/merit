@@ -1,10 +1,8 @@
-import { env as processEnvironment } from "node:process";
-
 import { createServerAnalytics } from "@merit/analytics/server";
 import { createDatabasePool } from "@merit/db";
 import { createWorkflowClient, readTemporalConfig, type TemporalConfig } from "@merit/workflows";
 
-import { prepareAiAttempt } from "../server/ai-provider-attempt.server";
+import { prepareAiAttempt, type AiProviderObserver } from "../server/ai-provider-attempt.server";
 import { createAiReviewer } from "../server/ai-reviewer.server";
 import { createAssistantRuntime } from "../server/assistant/host.server";
 import {
@@ -37,11 +35,14 @@ const workerEmailSender = (env: Environment, local: boolean) =>
  * reads it. `local` is true only for development and preview.
  */
 export const createWorkerRuntime = (
-  env: Environment = processEnvironment,
-  local = env.MERIT_LOCAL_WORKER === "1",
+  environment: Environment,
+  observeProvider?: AiProviderObserver,
 ) => {
+  const env = { ...environment };
+  const local = env.MERIT_LOCAL_WORKER === "1";
+  const preview = env.MERIT_LOCAL_PREVIEW === "1";
   const config: TemporalConfig = readTemporalConfig(env, { local });
-  const invitationOrigin = readAppOrigin(undefined, env);
+  const invitationOrigin = readAppOrigin(env, { local: local || preview, preview });
   const pool = createDatabasePool(readWorkerDatabaseUrl(env, local));
   const database = pool.run;
   const client = createWorkflowClient(config);
@@ -54,7 +55,7 @@ export const createWorkerRuntime = (
   });
   const modelProvider = readAiProviderConfig(env);
 
-  const invitationKey = () => readInvitationKey(env);
+  const invitationKey = () => readInvitationKey(env, local || preview);
 
   const analytics = createServerAnalytics({
     apiKey: env.VITE_POSTHOG_KEY,
@@ -72,6 +73,7 @@ export const createWorkerRuntime = (
       startReviewerMessage: background.startReviewerMessage,
       invitationOrigin,
       aiReviewProvider: reviewer,
+      observeProvider,
     },
     modelProvider,
   );
@@ -81,7 +83,7 @@ export const createWorkerRuntime = (
     aiReviews: {
       reviewer,
       prepareAttempt: (tx, identity) =>
-        prepareAiAttempt(database, tx, identity, reviewConfig.provider),
+        prepareAiAttempt(database, tx, identity, reviewConfig.provider, observeProvider),
       start: background.startReviewWork,
       onSaved: (workspace) =>
         analytics?.captureGrantOutcome({ event: "ai_review_saved", ...workspace }),

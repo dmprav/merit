@@ -972,8 +972,10 @@ export const parseSelectArgs = (args: readonly string[], env: NodeJS.ProcessEnv 
   };
 };
 
-const runSelectCli = (repoRoot: string, args: readonly string[]) => {
-  const { baseRef, headRef, index, stats, maxStories } = parseSelectArgs(args);
+export const selectPrStories = (
+  repoRoot: string,
+  { baseRef, headRef, index, stats, maxStories }: ReturnType<typeof parseSelectArgs>,
+): PrStorySelection => {
   const indexPath = resolve(repoRoot, index);
   const statsPath = resolve(repoRoot, stats);
 
@@ -988,12 +990,11 @@ const runSelectCli = (repoRoot: string, args: readonly string[]) => {
     maxStories,
   });
 
-  const selection: PrStorySelection = {
+  return {
     storyIds: result.selected.map((story) => story.id),
     ...result,
     changedStoryFiles: [...new Set(changedFiles.map((f) => f.path).filter(isStoryFile))].sort(),
   };
-  process.stdout.write(`${JSON.stringify(selection, null, 2)}\n`);
 };
 
 /** Reads a pull request number from `--pr` or `PR_NUMBER`, rejecting malformed values. */
@@ -1002,8 +1003,18 @@ const readPrNumber = (flag: string | undefined, env: NodeJS.ProcessEnv): number 
   return raw ? parseWholeNumber(raw, flag === undefined ? "PR_NUMBER" : "--pr") : undefined;
 };
 
+/** Paths shared by capture and publication. Only the artifacts needed for publication are retained. */
+export const prScreenshotCapturePaths = (dir: string) => ({
+  capture: join(dir, "capture", "capture.json"),
+  selection: join(dir, "selection.json"),
+  baseIndex: join(dir, "base-index.json"),
+  headIndex: join(dir, "head-index.json"),
+  fallbackReasonFile: join(dir, "fallback-reason.txt"),
+  outManifest: join(dir, "manifest.json"),
+});
+
 const PUBLISH_USAGE =
-  "Usage: pr-screenshots.ts publish --capture <capture.json> --selection <selection.json> --out-manifest <path> [--base-index <path>] [--head-index <path>] [--fallback-reason <text>] [--pr <number>] [--repo <owner/name>]";
+  "Usage: pr-screenshots.ts publish (--capture-dir <dir> | --capture <capture.json> --selection <selection.json> --out-manifest <path> [--base-index <path>] [--head-index <path>] [--fallback-reason <text>]) [--pr <number>] [--repo <owner/name>]";
 
 /** Reads `publish` flags strictly; the pull request and repository may come from CI's environment. */
 export const parsePublishArgs = (args: readonly string[], env: NodeJS.ProcessEnv = process.env) => {
@@ -1011,6 +1022,7 @@ export const parsePublishArgs = (args: readonly string[], env: NodeJS.ProcessEnv
     options: {
       pr: { type: "string" },
       repo: { type: "string" },
+      "capture-dir": { type: "string" },
       capture: { type: "string" },
       selection: { type: "string" },
       "base-index": { type: "string" },
@@ -1022,10 +1034,30 @@ export const parsePublishArgs = (args: readonly string[], env: NodeJS.ProcessEnv
   });
   const prNumber = readPrNumber(values.pr, env);
   const repo = values.repo ?? env.GITHUB_REPOSITORY ?? "";
-  const { capture, selection, "out-manifest": outManifest } = values;
-  if (!prNumber || !repo || !capture || !selection || !outManifest) {
+  const { capture, selection, "out-manifest": outManifest, "capture-dir": captureDir } = values;
+  if (!prNumber || !repo) {
     throw new Error(
-      `publish requires --pr, --repo (or GITHUB_REPOSITORY), --capture, --selection, and --out-manifest.\n${PUBLISH_USAGE}`,
+      `publish requires --pr, --repo (or GITHUB_REPOSITORY), and the capture artifacts.\n${PUBLISH_USAGE}`,
+    );
+  }
+  const baseIndex = values["base-index"];
+  const headIndex = values["head-index"];
+  const fallbackReason = values["fallback-reason"];
+  if (captureDir) {
+    if (
+      [capture, selection, outManifest, baseIndex, headIndex, fallbackReason].some(
+        (value) => value !== undefined,
+      )
+    ) {
+      throw new Error(
+        `--capture-dir cannot be combined with individual artifact flags.\n${PUBLISH_USAGE}`,
+      );
+    }
+    return { prNumber, repo, ...prScreenshotCapturePaths(captureDir) };
+  }
+  if (!capture || !selection || !outManifest) {
+    throw new Error(
+      `publish requires --capture-dir or --capture, --selection, and --out-manifest.\n${PUBLISH_USAGE}`,
     );
   }
   return {
@@ -1033,9 +1065,9 @@ export const parsePublishArgs = (args: readonly string[], env: NodeJS.ProcessEnv
     repo,
     capture,
     selection,
-    baseIndex: values["base-index"],
-    headIndex: values["head-index"],
-    fallbackReason: values["fallback-reason"]?.trim() || undefined,
+    baseIndex,
+    headIndex,
+    fallbackReason: fallbackReason?.trim() || undefined,
     outManifest,
   };
 };
@@ -1273,13 +1305,18 @@ const runPublishCli = (repoRoot: string, args: readonly string[]) => {
     return;
   }
 
+  const reasonPath =
+    "fallbackReasonFile" in options ? resolve(repoRoot, options.fallbackReasonFile) : undefined;
   publishHeadOnlyManifest({
     repoRoot,
     repo: options.repo,
     prNumber: options.prNumber,
     selection,
     capture,
-    fallbackReason: options.fallbackReason,
+    fallbackReason:
+      reasonPath && existsSync(reasonPath)
+        ? readFileSync(reasonPath, "utf8").trim()
+        : options.fallbackReason,
     outManifest,
   });
 };
@@ -1313,7 +1350,8 @@ const runCleanupCli = (repoRoot: string, args: readonly string[]) => {
 const runCli = () => {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "select") {
-    runSelectCli(REPO_ROOT, rest);
+    const selection = selectPrStories(REPO_ROOT, parseSelectArgs(rest));
+    process.stdout.write(`${JSON.stringify(selection, null, 2)}\n`);
     return;
   }
   if (command === "publish") {

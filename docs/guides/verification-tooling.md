@@ -132,16 +132,17 @@ them. Read the job summary for the full packet if the comment is truncated.
 - To investigate a schema change, compare the migrations and runtime grants at base and
   head. The [schema comparison](../../tooling/verification/schema-delta.ts) reports net
   SQL changes in apply order and includes changes to access controls.
-- To investigate a missing or unexpected visual diff, build Storybook with
-  `vp run @merit/storybook#build`, then run
-  `vpx tooling/verification/pr-screenshots.ts select --base origin/main`. The
-  [selector](../../tooling/verification/pr-screenshots.ts) follows the preview's import
-  graph without fanning out through global app message barrels, screens up to 40
-  candidate stories against the base Storybook build via
-  [capture-stories](../../tooling/storybook/capture-stories.ts), omits pixel-identical
-  stories, and publishes up to 6 Before/After/Diff entries to `ci/pr-screenshots` until
-  the pull request closes. When dependencies change or the base Storybook build fails,
-  the workflow falls back to head-only screenshots.
+- To reproduce screenshot capture locally, install the current checkout's
+  dependencies and Playwright Chromium. Then run
+  `vpx tooling/storybook/pr-screenshot-capture.ts --base origin/main --out .tmp/pr-screenshots`
+  with a fresh output directory. The command builds Storybook from the current
+  checkout, selects up to 40 candidates using the PR ref (`--head`, defaulting
+  to `HEAD` locally), and builds the base in a disposable checkout with its own
+  dependency links. Read `selection.json` and `capture/capture.json` in the output
+  directory. When dependencies change or the base build fails, capture uses
+  head only and records the reason in `fallback-reason.txt`.
+- The workflow publishes up to 6 Before/After/Diff entries to `ci/pr-screenshots`
+  until the pull request closes. Publication omits pixel-identical stories.
 - To preview the comment, run
   `vp run ci:review-packet -- --base origin/main --head HEAD --pr <number>`.
   Run `vp run test:ci` after changing the [packet](../../tooling/verification/pr-review-packet.ts).
