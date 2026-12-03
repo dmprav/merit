@@ -8,9 +8,9 @@ it("shares drafts by workspace and contact while keeping creation drafts indepen
     wrapper: ({ children }) => <ContactDraftProvider>{children}</ContactDraftProvider>,
   });
   const value = { name: "Sam", email: "unfinished@", affiliation: "" };
-  const creation = { id: "new-contact", value };
-  const alder = { id: "sam", value };
-  const birch = { id: "sam", value: { ...value, name: "Samuel" } };
+  const creation = { id: "new-contact", value, baseline: value };
+  const alder = { id: "sam", value, baseline: value };
+  const birch = { id: "sam", value: { ...value, name: "Samuel" }, baseline: value };
 
   act(() => {
     result.current.first.set("alder", undefined, creation);

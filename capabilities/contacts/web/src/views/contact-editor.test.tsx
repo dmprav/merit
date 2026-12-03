@@ -154,47 +154,6 @@ it("restores only locally edited fields against the updated contact on reopening
   });
 });
 
-it("shows the current value when restoring an older draft with no field baseline", () => {
-  const contact: Contact = {
-    id: "sam",
-    name: "Sam",
-    email: "new@example.test",
-    affiliation: "Panel",
-    revision: 2,
-    archived: false,
-  };
-  render(
-    <ContactEditor
-      workspaceSlug="alder"
-      contact={contact}
-      data={{
-        contacts: [contact],
-        readFailed: false,
-        save: vi.fn(),
-        refresh: vi.fn(),
-        refreshCurrent: vi.fn(),
-      }}
-      draftStore={{
-        get: () => ({
-          id: "sam",
-          value: { name: "Sam", email: "old@example.test", affiliation: "Panel" },
-        }),
-        has: () => true,
-        set: vi.fn(),
-        unavailable: false,
-        ready: true,
-        status: "memory",
-      }}
-      onSaved={vi.fn()}
-      onClose={vi.fn()}
-      onPending={vi.fn()}
-    />,
-    { wrapper: ContactsMessagesProvider },
-  );
-  expect(screen.getByRole("textbox", { name: "Email" })).toHaveValue("old@example.test");
-  expect(screen.getByText("new@example.test")).toBeVisible();
-});
-
 it("shows RetainedDraftNotice with copy/discard when the contact disappears before saving", async () => {
   const contact: Contact = {
     id: "sam",
@@ -222,6 +181,7 @@ it("shows RetainedDraftNotice with copy/discard when the contact disappears befo
         get: () => ({
           id: "sam",
           value: { name: "Sam Updated", email: "sam@example.test", affiliation: "Alder" },
+          baseline: { name: "Sam", email: "sam@example.test", affiliation: "Alder" },
         }),
         has: () => true,
         set: setDraft,
