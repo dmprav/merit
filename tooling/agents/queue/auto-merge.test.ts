@@ -42,7 +42,6 @@ const clean: AutoMergeActivity = {
   reviews: [review()],
   reviewComments: [],
   headMs: 1000,
-  checksDoneMs: 2000,
   ownerTextMs: 3000,
   takeoverMs: null,
 };
@@ -194,22 +193,12 @@ describe("autoMergeBlocker", () => {
     {
       rule: "needs the session to have reported at all",
       activity: { ownerTextMs: null },
-      blocker: "its session has not reported on the head commit since CI finished",
+      blocker: "its session has not reported on the head commit",
     },
     {
       rule: "needs the session's report to follow the head commit",
       activity: { ownerTextMs: 500 },
-      blocker: "its session has not reported on the head commit since CI finished",
-    },
-    {
-      rule: "needs the session's report to follow the last check's completion",
-      activity: { ownerTextMs: 1500 },
-      blocker: "its session has not reported on the head commit since CI finished",
-    },
-    {
-      rule: "needs the session's report to follow a check with no completion date",
-      activity: { checksDoneMs: Infinity },
-      blocker: "its session has not reported on the head commit since CI finished",
+      blocker: "its session has not reported on the head commit",
     },
     {
       rule: "refuses an unreadable report date",

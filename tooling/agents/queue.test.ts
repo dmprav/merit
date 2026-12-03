@@ -2456,7 +2456,7 @@ describe("runQueueCommand", () => {
       isPullRequest: true,
       labels: [AGENT_LABELS.pr, AGENT_LABELS.skim],
       createdAt: new Date(NOW - 2 * DAY).toISOString(),
-      // The session reported after the head commit and after CI finished.
+      // The session reported after the head commit.
       comments: [commentAgo(3, agentText("Ready for review."))],
     });
 
@@ -2630,13 +2630,9 @@ describe("runQueueCommand", () => {
       ]);
     });
 
-    test("holds a pull request until its session reports after CI finished", () => {
+    test("holds a pull request until its session reports on the head commit", () => {
       const { client, writes } = fakeRepository([skimPr(301)], {
-        301: {
-          headSha: "sha301",
-          committedAt: hoursAgo(5),
-          checkRuns: checks(ALL_CHECKS).map((run) => ({ ...run, completedAt: hoursAgo(2) })),
-        },
+        301: { headSha: "sha301", committedAt: hoursAgo(2), checkRuns: checks(ALL_CHECKS) },
       });
       expect(applyAutoMerge(client, { apply: true, blockedBy: null })).toEqual([]);
       expect(writes).toEqual([]);

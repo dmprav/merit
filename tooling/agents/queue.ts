@@ -1415,12 +1415,6 @@ const readAutoMergeBlocker = (
         reviews,
         reviewComments,
         headMs: Date.parse(client.getCommitDate(pull.headSha)),
-        // A run without a date counts as finishing after everything, so it holds the pull request.
-        checksDoneMs: checks.checkRuns.length
-          ? Math.max(
-              ...checks.checkRuns.map((run) => Date.parse(run.completedAt ?? "") || Infinity),
-            )
-          : null,
         ownerTextMs: latestOwnerTextMs({ comments, reviews, replies: reviewComments }),
         takeoverMs: latestDispatchMs(comments),
       };

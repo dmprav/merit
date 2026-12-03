@@ -80,8 +80,8 @@ claim; use it to look, never to start work.
    commit and every other check on it completed without failing, has no inline bot finding
    (resolved or outdated) or review requesting changes, has no comment, review, or review
    comment from any person that no agent session wrote, and whose session reported last: an
-   agent-written comment, review, or reply later than the head commit and than every check
-   run's completion, with no takeover marker after it. It turns auto-merge off for every
+   agent-written comment, review, or reply later than the head commit, with no takeover
+   marker after it. It turns auto-merge off for every
    open `agent:pr` pull request that has it but no longer qualifies or cannot be read (an
    unreadable pull request is turned off blind), including one the maintainer armed by hand,
    or while the label is missing or the gate has not passed; pull requests without `agent:pr`

@@ -64,10 +64,11 @@ missing or the gate fails. That includes auto-merge the maintainer set by hand o
 agent pull request that does not qualify, because the check cannot tell who armed it.
 
 The check enables auto-merge only once the pull request's session has reported on the
-head commit after CI finished: an agent-written comment, review, or reply later than the
-head commit and than the completion of every check run on it. Nothing since then could
-send a session back to push, and no takeover holds the pull request (a takeover marker
-later than the session's report blocks it). A session that is still working therefore
+head commit, with an agent-written comment, review, or reply later than it, and no
+takeover holds the pull request (a takeover marker later than that report blocks it).
+Everything that could send a session back to push after its report, a failed check or
+anyone's comment or finding, also blocks auto-merge, and a check that passes later gives
+the session nothing to answer. A session that is still working therefore
 never races the check, whatever event sent it back. A session also turns auto-merge off
 before it pushes, as a second guard.
 

@@ -22,8 +22,6 @@ export type AutoMergeActivity = {
   reviewComments: readonly RestPullReviewComment[];
   /** The head commit's date, in milliseconds. */
   headMs: number;
-  /** When the latest check run on the head completed; `Infinity` when one has no date. Null with no runs. */
-  checksDoneMs: number | null;
   /** When the owner's session last wrote a comment, review, or reply (not a takeover marker), or null. */
   ownerTextMs: number | null;
   /** When the latest takeover dispatch marker was written, or null. */
@@ -61,25 +59,22 @@ const textBlocker = ({
   return null;
 };
 
-/** Why the owner's session may still push, or null once it spoke last. */
+/**
+ * Why the owner's session may still push, or null once it reported on the head commit. A check
+ * finishing after the report needs no wait: one that passed gives the session nothing to answer,
+ * and one that failed blocks on its own.
+ */
 const sessionBlocker = ({
   headMs,
-  checksDoneMs,
   ownerTextMs,
   takeoverMs,
-}: Pick<AutoMergeActivity, "headMs" | "checksDoneMs" | "ownerTextMs" | "takeoverMs">):
-  | string
-  | null => {
+}: Pick<AutoMergeActivity, "headMs" | "ownerTextMs" | "takeoverMs">): string | null => {
   // Comparisons are written so an unreadable date (NaN) never lets a pull request through.
   if (takeoverMs !== null && (ownerTextMs === null || !(takeoverMs < ownerTextMs))) {
     return "a takeover holds it";
   }
-  if (
-    ownerTextMs === null ||
-    !(ownerTextMs > headMs) ||
-    (checksDoneMs !== null && !(ownerTextMs > checksDoneMs))
-  ) {
-    return "its session has not reported on the head commit since CI finished";
+  if (ownerTextMs === null || !(ownerTextMs > headMs)) {
+    return "its session has not reported on the head commit";
   }
   return null;
 };
