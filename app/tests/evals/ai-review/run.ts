@@ -18,7 +18,7 @@ import { liveSubject, type ReviewReport } from "./review-report";
 import { calibrateVerifier, liveReviewer, runTrial, scriptedReviewer } from "./trial";
 
 const usage =
-  "Usage: vp run eval:ai-review [anthropic|openai MODEL] [--case ID] [--partition core|adversarial|held-out] [--trials N] [--list]";
+  "Usage: vp run eval ai-review [anthropic|openai MODEL] [--case ID] [--partition core|adversarial|held-out] [--trials N] [--list]";
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
 
 const sourceContents = (paths: string[]) =>

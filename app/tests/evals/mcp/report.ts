@@ -125,7 +125,7 @@ try {
   });
   const [first, second] = positionals;
   if (!first || positionals.length > 2) {
-    throw new Error("Usage: vp run eval:mcp:report [--markdown] REPORT.json [CANDIDATE.json]");
+    throw new Error("Usage: vp run eval report mcp [--markdown] REPORT.json [CANDIDATE.json]");
   }
   const base = second ? readReport(first) : undefined;
   const candidate = readReport(second ?? first);

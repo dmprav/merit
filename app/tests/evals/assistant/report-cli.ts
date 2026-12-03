@@ -54,7 +54,7 @@ try {
   });
   const [first, second] = positionals;
   if (!first || positionals.length > 2) {
-    throw new Error("Usage: vp run eval:assistant:report [--markdown] BASE.json [CANDIDATE.json]");
+    throw new Error("Usage: vp run eval report assistant [--markdown] BASE.json [CANDIDATE.json]");
   }
   const base = read(first);
   const candidate = second ? read(second) : undefined;

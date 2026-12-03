@@ -220,7 +220,7 @@ const affectedScope = (files: string[], workspacePackages: WorkspacePackage[]): 
     );
   return {
     mode: "affected",
-    runApp: affected.has(APP_PACKAGE),
+    runApp: affected.has(APP_PACKAGE) || files.some((file) => file.startsWith("tooling/evals/")),
     runStorybook,
     runTooling: files.some(isToolingFile),
     packageFilters: [...affected]

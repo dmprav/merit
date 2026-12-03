@@ -9,7 +9,7 @@
   "include": [
     "*.ts",
     "agents/**/*.ts",
-    "evals/src/**/*.ts",
+    "evals/**/*.ts",
     "verification/**/*.ts",
     "verification/architecture/resolver.mjs",
     "scripts/**/*.ts",

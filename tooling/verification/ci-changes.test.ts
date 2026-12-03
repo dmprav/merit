@@ -84,6 +84,19 @@ describe("ci-changes", () => {
     expect(result.run_storybook).toBe(false);
   });
 
+  test.each(["tooling/evals/cli.ts", "app/tests/evals/mcp/run.ts"])(
+    "selects app integration for eval changes in %s",
+    (file) => {
+      const result = classifyChangedFiles({
+        eventName: "pull_request",
+        changedFiles: [file],
+        workspacePackages,
+      });
+      expect(result.full_run).toBe(false);
+      expect(result.run_app).toBe(true);
+    },
+  );
+
   test("routes verification records like documentation", () => {
     const docsResult = classifyChangedFiles({
       eventName: "pull_request",

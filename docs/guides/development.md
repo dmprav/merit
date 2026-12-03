@@ -396,7 +396,8 @@ resetting removes those membership links too.
 ## Verification
 
 [Verify a change](verification.md#verification) explains when to run targeted or full
-checks and which services to start. For browser tests, follow the
+checks and which services to start. See [scripted and live evals](verification.md#scripted-and-live-evals)
+to run or compare MCP, AI review, and Assistant evals. For browser tests, follow the
 [engine installation and matrix instructions](verification.md#browser-compatibility).
 Consult [test design and coverage](testing.md) and [coding conventions](coding-conventions.md)
 when choosing tests for a change.
