@@ -164,9 +164,9 @@ base commits to select checks.
 
 The browser suites start after the build alongside static checks. The required
 `verify` job waits for both. The three database integration shards start after
-`changes` and each starts its own Compose services. The build runs the production
-startup check against the emitted app on the same changes that run integration.
-The build always checks docs and emits the app. It
+`changes` and each starts its own Compose services. The `built-app-integration`
+job tests production startup, workspace isolation, and server telemetry with
+the emitted app. The build always checks docs and emits the app. It
 also bundles Storybook on full runs and when a change can reach a story through
 its host package. Demo browser tests exercise the built app in loopback preview;
 the development-tools test runs separately on the dev server. Workspace browser

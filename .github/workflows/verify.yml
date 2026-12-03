@@ -206,12 +206,6 @@ jobs:
             vp run --no-cache ready:build
           fi
 
-      - name: Check production startup
-        if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: vp run --no-cache @merit/app#test:integration production-startup.integration.ts --reporter=default --reporter=github-actions
-
       - name: Upload build outputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -382,7 +376,7 @@ jobs:
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
           vp run --no-cache @merit/app#test:integration \
-            --shard=${{ matrix.shard }} --exclude=tests/production-startup.integration.ts \
+            --project=source --shard=${{ matrix.shard }} \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json="$MERIT_CI_REPORT_DIR/vitest.json"
 
@@ -410,6 +404,27 @@ jobs:
       - name: Stop test services
         if: always()
         run: docker compose down --volumes
+
+  built-app-integration:
+    needs: [changes, build]
+    if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          download-build: "true"
+
+      - name: Test the built application
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: vp run --no-cache @merit/app#test:integration --project=built-app --reporter=default --reporter=github-actions
 
   tooling-self-tests:
     needs: changes
@@ -738,6 +753,7 @@ jobs:
       - package-tests
       - storybook-vitest
       - integration
+      - built-app-integration
       - tooling-self-tests
       - browser-tooling
       - browser-storybook
