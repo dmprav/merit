@@ -497,7 +497,7 @@ test("a review label change reruns only the agent policy, loaded from the base r
   );
 });
 
-test("browser jobs scope PR runs to Chromium projects and dynamic shards while preserving full cross-browser runs", async () => {
+test("browser jobs pass the classified coverage and shards to their runners", async () => {
   const workflow = await readWorkflow();
   const changesJob = jobBlock(workflow, "changes");
   expect(changesJob).toContain("run_cross_browser: ${{ steps.filter.outputs.run_cross_browser }}");
@@ -511,10 +511,8 @@ test("browser jobs scope PR runs to Chromium projects and dynamic shards while p
   );
 
   const toolingJob = jobBlock(workflow, "browser-tooling");
-  expect(toolingJob).toContain("RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}");
-  expect(toolingJob).toContain(
-    "project_args=(--project=desktop --project=mobile --project=ui-verify)",
-  );
+  const crossBrowserEnv = "MERIT_CI_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}";
+  expect(toolingJob).toContain(crossBrowserEnv);
 
   for (const [job, shardsOutput] of [
     ["browser-storybook", "storybook_shards"],
@@ -523,8 +521,7 @@ test("browser jobs scope PR runs to Chromium projects and dynamic shards while p
   ] as const) {
     const block = jobBlock(workflow, job);
     expect(block).toContain(`shard: \${{ fromJson(needs.changes.outputs.${shardsOutput}) }}`);
-    expect(block).toContain("RUN_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}");
-    expect(block).toContain("project_args=(--project=desktop --project=mobile)");
+    expect(block).toContain(crossBrowserEnv);
   }
 
   // Devtools must run on shard 1/ so it executes under both the 2-shard PR and 3-shard full matrices.
@@ -532,10 +529,13 @@ test("browser jobs scope PR runs to Chromium projects and dynamic shards while p
   expect(demoJob).toContain("if: startsWith(matrix.shard, '1/')");
   expect(demoJob).toContain("if: always() && startsWith(matrix.shard, '1/')");
   expect(demoJob).not.toContain("matrix.shard == '3/3'");
+  const devtoolsStep = demoJob.split("- name: Check development tools on the dev server")[1];
+  expect(devtoolsStep).toContain(crossBrowserEnv);
 
   const workspaceJob = jobBlock(workflow, "browser-workspace");
   expect(workspaceJob).toContain(
     "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
   );
   expect(workspaceJob).not.toContain("ghcr.io");
+  expect(workspaceJob).toContain("-e MERIT_CI_CROSS_BROWSER \\");
 });

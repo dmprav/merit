@@ -187,6 +187,9 @@ Pushes to `main`, manual dispatches, pull requests labelled `ci:cross-browser`, 
 pull requests changing browser-test, Playwright, container, or `verify.yml`
 configuration run the full cross-browser matrix (`firefox`, `webkit`, and
 `webkit-mobile` on `@cross-browser` checks) across the full shards (`5`, `3`, `6`).
+The change classifier passes the coverage decision to Playwright through
+`MERIT_CI_CROSS_BROWSER`. The [shared Playwright config](../../tooling/testing/browser/config.ts)
+selects Chromium projects when the flag is `false` and defaults to all projects.
 Browser jobs retry a failure once, fail on flaky tests, and retain the failed trace.
 
 The build verifies the frozen lockfile online and includes pnpm’s verdict in
