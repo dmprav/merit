@@ -74,7 +74,7 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
       "vp run --no-cache --ignore-depends-on ready:static",
     ],
     "ready:tests": [
-      "PACKAGE_FILTERS: ${{ needs.changes.outputs.package_filters }}",
+      "PACKAGE_FILTERS: ${{ needs.preflight.outputs.package_filters }}",
       '"${filters[@]}" test',
       "vp run --no-cache @merit/storybook#test",
     ],
@@ -83,7 +83,7 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
       "vp run --no-cache test:browser:tooling:all",
       "vp run --no-cache test:browser:stories:all --shard=${{ matrix.shard }}",
       "vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }}",
-      "vp run --no-cache @merit/app#test:workspace:all --shard=${{ matrix.shard }}",
+      'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"',
     ],
     "ready:tooling": ["vp run --no-cache ready:tooling"],
     "check:security": ["vp run --no-cache check:secrets", "vp run --no-cache check:dependencies"],
@@ -98,7 +98,7 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   expect(workflow).toContain("vp run --no-cache test:checks");
   // Advisories block only changes to dependency files; elsewhere they are reported.
   expect(workflow).toContain(
-    "continue-on-error: ${{ needs.changes.outputs.dependencies_changed != 'true' }}",
+    "continue-on-error: ${{ needs.preflight.outputs.dependencies_changed != 'true' }}",
   );
 
   // External actions and container images must remain pinned by digest/SHA,
@@ -292,26 +292,29 @@ const needsOf = (workflow: string, job: string) =>
 const jobConditionOf = (workflow: string, job: string) =>
   jobBlock(workflow, job).match(/^ {4}if: (.+)$/m)?.[1] ?? "";
 
-test("demo browser and development tools steps share the job's PostgreSQL service", async () => {
-  const demo = jobBlock(await readWorkflow(), "browser-demo");
-  expect(demo).toMatch(/^ {4}container: mcr\.microsoft\.com\/playwright:/m);
-  expect(demo).toMatch(/^ {4}services:\r?\n {6}postgres:\r?$/m);
-  const url = demo.match(/^ {4}env:\r?\n {6}TEST_DATABASE_URL: (.+)$/m)?.[1];
-  assert(url);
-  expect(new URL(url).host).toBe("postgres:5432");
-});
+test.each(["browser-demo", "browser-devtools"])(
+  "%s has its own PostgreSQL service",
+  async (job) => {
+    const block = jobBlock(await readWorkflow(), job);
+    expect(block).toMatch(/^ {4}container: mcr\.microsoft\.com\/playwright:/m);
+    expect(block).toMatch(/^ {4}services:\r?\n {6}postgres:\r?$/m);
+    const url = block.match(/^ {4}env:\r?\n {6}TEST_DATABASE_URL: (.+)$/m)?.[1];
+    assert(url);
+    expect(new URL(url).host).toBe("postgres:5432");
+  },
+);
 
 test("source integration shards start before build and built-app integration uses its outputs", async () => {
   const workflow = await readWorkflow();
   const integration = jobBlock(workflow, "integration");
-  expect(needsOf(workflow, "integration")).toEqual(["changes"]);
+  expect(needsOf(workflow, "integration")).toEqual(["preflight"]);
   expect(integration).not.toContain("download-build");
   expect(integration).toContain("shard: [1/3, 2/3, 3/3]");
   expect(integration).toContain("--project=source --shard=${{ matrix.shard }}");
   expect(integration).toContain("name: verification-failure-integration-${{ strategy.job-index }}");
 
   const builtApp = jobBlock(workflow, "built-app-integration");
-  expect(needsOf(workflow, "built-app-integration")).toEqual(["changes", "build"]);
+  expect(needsOf(workflow, "built-app-integration")).toEqual(["preflight", "build"]);
   expect(jobConditionOf(workflow, "built-app-integration")).toBe(
     jobConditionOf(workflow, "integration"),
   );
@@ -342,7 +345,7 @@ test("one source integration shard runs credential-free scripted cases through t
 
 test("CI uses one Storybook selection for the build and both test jobs", async () => {
   const workflow = await readWorkflow();
-  const storybookOutput = "needs.changes.outputs.run_storybook";
+  const storybookOutput = "needs.preflight.outputs.run_storybook";
   expect(jobBlock(workflow, "build")).toContain(`BUILD_STORYBOOK: \${{ ${storybookOutput} }}`);
   expect(jobConditionOf(workflow, "storybook-vitest")).toContain(`${storybookOutput} == 'true'`);
   expect(jobConditionOf(workflow, "browser-storybook")).toContain(`${storybookOutput} == 'true'`);
@@ -351,7 +354,7 @@ test("CI uses one Storybook selection for the build and both test jobs", async (
 test("CI builds and checks release images selected by the preflight", async () => {
   const workflow = await readWorkflow();
   expect(jobConditionOf(workflow, "release-image")).toBe(
-    "needs.changes.outputs.run_release_image == 'true'",
+    "needs.preflight.outputs.run_release_image == 'true'",
   );
   const release = jobBlock(workflow, "release-image");
   expect(release).toContain("docker build -t merit:local .");
@@ -397,6 +400,7 @@ test("CI uploads every Playwright suite's output directory from the job that run
     "browser-storybook": "tooling/storybook/playwright.config.ts",
     "browser-workspace": "app/tests/browser/workspace.playwright.config.ts",
     "browser-demo": "app/tests/demo-browser.ts",
+    "browser-devtools": "app/tests/demo-browser.ts",
   };
 
   for (const [job, source] of Object.entries(outputSources)) {
@@ -429,7 +433,7 @@ test("pull request checks start only once the verification record passes", async
   const workflow = await readWorkflow();
   const jobIds = jobIdsOf(workflow);
 
-  const preflight = jobBlock(workflow, "changes");
+  const preflight = jobBlock(workflow, "preflight");
   const steps = preflight.split("      - name: ");
   const record = steps.findIndex((step) => step.startsWith("Check verification record"));
   const classify = steps.findIndex((step) => step.startsWith("Classify changes"));
@@ -440,10 +444,10 @@ test("pull request checks start only once the verification record passes", async
   expect(steps[classify]).not.toContain("if:");
 
   const waitsForPreflight = (job: string): boolean =>
-    needsOf(workflow, job).some((need) => need === "changes" || waitsForPreflight(need));
+    needsOf(workflow, job).some((need) => need === "preflight" || waitsForPreflight(need));
 
   expect(
-    jobIds.filter((id) => id !== "changes" && id !== "verify" && !waitsForPreflight(id)),
+    jobIds.filter((id) => id !== "preflight" && id !== "verify" && !waitsForPreflight(id)),
   ).toEqual([]);
 });
 
@@ -508,19 +512,20 @@ test("a review label change reruns only the agent policy, loaded from the base r
 
 test("browser jobs pass the classified coverage and shards to their runners", async () => {
   const workflow = await readWorkflow();
-  const changesJob = jobBlock(workflow, "changes");
-  expect(changesJob).toContain("run_cross_browser: ${{ steps.filter.outputs.run_cross_browser }}");
-  expect(changesJob).toContain("storybook_shards: ${{ steps.filter.outputs.storybook_shards }}");
-  expect(changesJob).toContain("demo_shards: ${{ steps.filter.outputs.demo_shards }}");
-  expect(changesJob).toContain("workspace_shards: ${{ steps.filter.outputs.workspace_shards }}");
+  const preflight = jobBlock(workflow, "preflight");
+  expect(preflight).toContain("run_cross_browser: ${{ steps.filter.outputs.run_cross_browser }}");
+  expect(preflight).toContain("storybook_shards: ${{ steps.filter.outputs.storybook_shards }}");
+  expect(preflight).toContain("demo_shards: ${{ steps.filter.outputs.demo_shards }}");
+  expect(preflight).toContain("workspace_shards: ${{ steps.filter.outputs.workspace_shards }}");
 
-  const classifyStep = changesJob.split("      - name: Classify changes")[1] ?? "";
+  const classifyStep = preflight.split("      - name: Classify changes")[1] ?? "";
   expect(classifyStep).toContain(
     "PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}",
   );
 
   const toolingJob = jobBlock(workflow, "browser-tooling");
-  const crossBrowserEnv = "MERIT_CI_CROSS_BROWSER: ${{ needs.changes.outputs.run_cross_browser }}";
+  const crossBrowserEnv =
+    "MERIT_CI_CROSS_BROWSER: ${{ needs.preflight.outputs.run_cross_browser }}";
   expect(toolingJob).toContain(crossBrowserEnv);
 
   for (const [job, shardsOutput] of [
@@ -529,22 +534,44 @@ test("browser jobs pass the classified coverage and shards to their runners", as
     ["browser-workspace", "workspace_shards"],
   ] as const) {
     const block = jobBlock(workflow, job);
-    expect(block).toContain(`shard: \${{ fromJson(needs.changes.outputs.${shardsOutput}) }}`);
+    expect(block).toContain(`shard: \${{ fromJson(needs.preflight.outputs.${shardsOutput}) }}`);
     expect(block).toContain(crossBrowserEnv);
   }
 
-  // Devtools must run on shard 1/ so it executes under both the 2-shard PR and 3-shard full matrices.
-  const demoJob = jobBlock(workflow, "browser-demo");
-  expect(demoJob).toContain("if: startsWith(matrix.shard, '1/')");
-  expect(demoJob).toContain("if: always() && startsWith(matrix.shard, '1/')");
-  expect(demoJob).not.toContain("matrix.shard == '3/3'");
-  const devtoolsStep = demoJob.split("- name: Check development tools on the dev server")[1];
-  expect(devtoolsStep).toContain(crossBrowserEnv);
+  expect(jobBlock(workflow, "browser-devtools")).toContain(crossBrowserEnv);
+});
 
+test("the DevTools check runs once from source with the same app selection as demo preview", async () => {
+  const workflow = await readWorkflow();
+  const demo = jobBlock(workflow, "browser-demo");
+  const devtools = jobBlock(workflow, "browser-devtools");
+  expect(needsOf(workflow, "browser-devtools")).toEqual(["preflight"]);
+  expect(jobConditionOf(workflow, "browser-devtools")).toBe(
+    jobConditionOf(workflow, "browser-demo"),
+  );
+  expect(demo).toContain('MERIT_DEMO_PREBUILT: "1"');
+  expect(demo).not.toContain("devtools.demo.spec.ts");
+  expect(devtools).not.toMatch(/strategy:|matrix\.|download-build:/);
+  expect(devtools).toContain('MERIT_DEMO_PREBUILT: "0"');
+  expect(devtools).toContain("vp run --no-cache test:browser:app:all devtools.demo.spec.ts");
+  expect(devtools).toContain("name: verification-failure-devtools");
+});
+
+test("the workspace browser runner forwards coverage and shard to the checked-out image", async () => {
+  const workflow = await readWorkflow();
   const workspaceJob = jobBlock(workflow, "browser-workspace");
+  const runner = await readFile(
+    `${REPO_ROOT}/tooling/verification/workspace-browser/run-ci-shard.sh`,
+    "utf8",
+  );
+  expect(workspaceJob).toContain("WORKSPACE_BROWSER_SHARD: ${{ matrix.shard }}");
   expect(workspaceJob).toContain(
+    'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"',
+  );
+  expect(runner).toContain(
     "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
   );
-  expect(workspaceJob).not.toContain("ghcr.io");
-  expect(workspaceJob).toContain("-e MERIT_CI_CROSS_BROWSER \\");
+  expect(runner).not.toContain("ghcr.io");
+  expect(runner).toContain("-e MERIT_CI_CROSS_BROWSER");
+  expect(runner).toContain('vp run --no-cache @merit/app#test:workspace:all "--shard=$shard"');
 });

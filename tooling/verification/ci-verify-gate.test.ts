@@ -13,11 +13,11 @@ const skipped = { result: "skipped" };
 const renovateOnly = { result: "success", outputs: { renovate_only: "true" } };
 
 test.each([
-  ["the main build succeeded", { changes: success, build: success, "docs-verify": skipped }],
-  ["docs verification succeeded", { changes: success, build: skipped, "docs-verify": success }],
+  ["the main build succeeded", { preflight: success, build: success, "docs-verify": skipped }],
+  ["docs verification succeeded", { preflight: success, build: skipped, "docs-verify": success }],
   [
     "Renovate alone succeeded on a Renovate-only change",
-    { changes: renovateOnly, build: skipped, renovate: success, "docs-verify": skipped },
+    { preflight: renovateOnly, build: skipped, renovate: success, "docs-verify": skipped },
   ],
 ] as const)("the gate passes when %s", (_, needs) => {
   expect(evaluateVerificationGate(needs).failures).toEqual([]);
@@ -25,26 +25,26 @@ test.each([
 
 test.each([
   ["preflight is missing", { build: success }, ["preflight did not succeed"]],
-  ["preflight was skipped", { changes: skipped, build: skipped }, ["preflight did not succeed"]],
+  ["preflight was skipped", { preflight: skipped, build: skipped }, ["preflight did not succeed"]],
   [
     "every verification path was skipped",
-    { changes: success, build: skipped, "docs-verify": skipped, renovate: skipped },
+    { preflight: success, build: skipped, "docs-verify": skipped, renovate: skipped },
     ["no verification path ran"],
   ],
   [
     "only Renovate succeeded on a mixed change",
-    { changes: { result: "success", outputs: { renovate_only: "false" } }, renovate: success },
+    { preflight: { result: "success", outputs: { renovate_only: "false" } }, renovate: success },
     ["no verification path ran"],
   ],
   [
     "a dependency failed and another was cancelled despite a successful build",
     {
-      changes: success,
+      preflight: success,
       build: success,
-      "static-checks": { result: "failure" },
+      "browser-devtools": { result: "failure" },
       "browser-demo": { result: "cancelled" },
     },
-    ["static-checks: failure", "browser-demo: cancelled"],
+    ["browser-devtools: failure", "browser-demo: cancelled"],
   ],
 ] as const)("the gate fails when %s", (_, needs, failures) => {
   expect(evaluateVerificationGate(needs).failures).toEqual(failures);
@@ -61,7 +61,7 @@ test("the Node command appends the job summary and exits nonzero on failure", ()
       encoding: "utf8",
       env: {
         ...process.env,
-        NEEDS_JSON: JSON.stringify({ changes: success, build: { result: "failure" } }),
+        NEEDS_JSON: JSON.stringify({ preflight: success, build: { result: "failure" } }),
         GITHUB_STEP_SUMMARY: summaryPath,
       },
     });
@@ -75,7 +75,7 @@ test("the Node command appends the job summary and exits nonzero on failure", ()
         "",
         "| Job | Outcome |",
         "| --- | --- |",
-        "| changes | success |",
+        "| preflight | success |",
         "| build | failure |",
         "",
       ].join("\n"),
@@ -89,7 +89,7 @@ test("the Node command appends the job summary and exits nonzero on failure", ()
 test("the Node command rejects invalid job input", () => {
   const result = spawnSync(process.execPath, [gateScript], {
     encoding: "utf8",
-    env: { ...process.env, NEEDS_JSON: '{"changes":{"result":true}}' },
+    env: { ...process.env, NEEDS_JSON: '{"preflight":{"result":true}}' },
   });
 
   expect(result.status).toBe(1);

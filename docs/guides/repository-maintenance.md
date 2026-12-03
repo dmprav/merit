@@ -138,7 +138,7 @@ intended updates.
 
 The [Verify workflow](../../.github/workflows/verify.yml) runs on pull requests
 targeting any branch, pushes to `main`, and manual dispatch. On a pull request it
-starts with the `changes` preflight job, which checks the verification record
+starts with the `preflight` job, which checks the verification record
 before classifying changes. A failure there blocks dependent jobs. The same
 job runs the classifier on pushes and manual dispatches. On pull requests,
 [`ci-changes.ts`](../../tooling/verification/ci-changes.ts) compares the head and
@@ -172,17 +172,18 @@ when its base is edited, and when labels change. Label edits refresh the require
   previous commit for this decision. Other runs report advisories as a
   warning in the job summary.
 
-The browser suites start after the build alongside static checks. The required
-`verify` job waits for both. The three database integration shards start after
-`changes` and each starts its own Compose services. The `built-app-integration`
+The Storybook, demo, and workspace browser suites start after the build alongside
+static checks. Browser tooling, DevTools, and the three database integration
+shards can start after `preflight`. The required `verify` job waits for them all.
+Each database integration shard starts its own Compose services. The `built-app-integration`
 job tests production startup, workspace isolation, and server telemetry with
 the emitted app. The build always checks docs and emits the app.
 Storybook builds and both Storybook test suites run on full runs and when a change
 can reach a story through its host package. Demo browser tests exercise the built
-app in loopback preview. The development-tools test runs separately on the dev
-server. Both sets of tests use the job's `TEST_DATABASE_URL` to connect to its
-PostgreSQL service. Workspace browser tests use the local-workspace dev server
-and one worker per isolated database.
+app in loopback preview. The unsharded `browser-devtools` job exercises the same
+app on the dev server and publishes its own result. Each job connects to its own
+PostgreSQL service through `TEST_DATABASE_URL`. Workspace browser tests use the
+local-workspace dev server and one worker per isolated database.
 Storybook and workspace distribute stable test IDs across shards to mix browser engines.
 Storybook also spreads the action-wrap sweep across shards at each viewport.
 Ordinary pull requests run Chromium (`desktop` and `mobile`, plus `ui-verify` for
@@ -201,11 +202,12 @@ The build verifies the frozen lockfile online and includes pnpm’s verdict in
 its build artifact. Jobs that download the artifact reuse that run’s result.
 Jobs that start independently, including Review Packet, check the lockfile online.
 
-Workspace shards use the [PDF-enabled Playwright image recipe](../../tooling/verification/workspace-browser/Dockerfile).
-Each runner builds the checked-out recipe from the pinned Playwright base while
-its Compose services start.
+The [workspace shard runner](../../tooling/verification/workspace-browser/run-ci-shard.sh)
+builds the checked-out [PDF-enabled Playwright image](../../tooling/verification/workspace-browser/Dockerfile)
+while its Compose services start. Verify publishes the results, collects failure
+evidence, and tears down the services.
 
-On every pull request, the `changes` preflight job
+On every pull request, the `preflight` job
 ([`verification-record.ts`](../../tooling/verification/verification-record.ts)) checks
 the pull request's [verification record](verification.md#record-verification).
 The `verify` aggregator job passes all job results to

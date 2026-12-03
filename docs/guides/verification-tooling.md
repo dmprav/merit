@@ -111,7 +111,7 @@ the [documentation guide](documentation.md) describes its scope.
 
 ## Check verification records
 
-The `changes` preflight job runs
+The `preflight` job runs
 [`verification-record.ts`](../../tooling/verification/verification-record.ts) on
 pull requests. It owns the required record sections, exemptions, and diff rules
 that the [verification guide](verification.md#record-verification) describes, and

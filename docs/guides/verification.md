@@ -157,7 +157,7 @@ the history, and leaves data for finding where verification repeatedly falls sho
    after the pull request opens.
 4. Mark the pull request ready for review.
 
-The `changes` preflight job in the required `verify` check fails until the
+The `preflight` job in the required `verify` check fails until the
 record is present and complete, and when the pull request adds or changes another
 pull request's record. Renovate and Dependabot pull requests, and pull requests
 that only remove records, need none. The workflow's other checks start only once
@@ -195,7 +195,7 @@ Write "None." in a section with nothing to report. Defaults, timeouts, fallbacks
 state transitions, permission rules, and tradeoffs you chose belong in the pull
 request description, which reviewers read and the squash commit keeps. A check you left to CI is not a
 gap: CI reports its result, and listing it hides the checks nobody ran. The
-`changes` preflight job warns about gap entries that leave a check to CI.
+`preflight` job warns about gap entries that leave a check to CI.
 Omit the expected host refusal from `Could not verify` when the pinned container
 run or the PR’s CI job covers the same `visual.spec.ts` check.
 Record facts about this change in the past tense. Future work becomes a
