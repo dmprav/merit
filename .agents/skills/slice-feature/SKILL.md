@@ -136,8 +136,15 @@ Work slices whose `Blocked by` entries are all `done`:
    its tagged builder (`foundation-builder` or `feature-builder`) and parallel
    `architecture-reviewer` + `feature-reviewer` reviews. Skip re-grilling behavior
    already settled in the parent spec; stop and ask only if the slice uncovers an
-   unsettled decision.
+   unsettled decision. Target each slice PR at its landing branch: `main` for
+   sequential PRs, or `<integration-branch>` for integration-branch slices (or
+   merge directly into `<integration-branch>` when it is local-only).
 3. Update the slice file's `Status` once merged, clean the worktree with
    `vp run worktree:clean <slug>-<NN>`, and advance to the newly unblocked frontier.
-4. For multi-session features, log slice progress with `vp run agent:ledger` and
+4. For **integration-branch** mode, once every slice is `done`, run parallel
+   `architecture-reviewer` + `feature-reviewer` reviews across the integrated diff
+   (`origin/main...HEAD`) and open a final pull request from `<integration-branch>`
+   into `main` with a verification record and CI before considering the feature
+   complete.
+5. For multi-session features, log slice progress with `vp run agent:ledger` and
    use [handoff](../handoff/SKILL.md) between sessions.
