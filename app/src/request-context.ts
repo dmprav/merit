@@ -1,3 +1,5 @@
+import type { RequestServerFn } from "@tanstack/react-start";
+
 import type { ApplicationsService } from "@merit/applications/api";
 import type { Identity } from "@merit/auth";
 import type { ContactService } from "@merit/contacts/api";
@@ -33,7 +35,7 @@ declare module "@tanstack/react-start" {
       requestContext: ApplicationRequestContext & {
         nonce?: string;
         appOrigin?: string;
-        clerkOrigin?: string;
+        authenticateWeb?: RequestServerFn<Register, undefined, unknown>;
       };
     };
   }

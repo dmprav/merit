@@ -339,7 +339,9 @@ The runtime owns its PostgreSQL pool and opens the Temporal connection on its
 first handoff. It creates services and an identity adapter for each web request
 and supplies one origin policy to host checks, Start middleware, and HTTP handlers.
 The standalone listener verifies the database and renders the public page before
-serving traffic. It drains requests before closing the runtime.
+serving traffic. The standalone listener and Vite preview close the runtime after
+their listeners drain. Vite development keeps its runtime in the server entry's
+module runner.
 Browser and MCP transports call the same business operations. A separate
 [worker process](../../app/src/worker/main.ts) runs [Temporal](../decisions/0016-temporal-background-work.md)
 workflows for committed email deliveries, assistant turns, and AI reviews.

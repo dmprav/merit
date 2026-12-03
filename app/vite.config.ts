@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -35,6 +36,33 @@ const closeOnInterrupt = (server: Pick<ViteDevServer, "httpServer" | "close" | "
 
 const shutdownTelemetry = async () =>
   (await import("@merit/telemetry/server")).shutdownServerTelemetry();
+
+const isPreviewApplication = (value: unknown): value is { close(): Promise<void> } =>
+  typeof value === "object" &&
+  value !== null &&
+  "close" in value &&
+  typeof value.close === "function";
+
+const closePreviewApplication = async () => {
+  // Preview and this hook resolve the same built entry in Node's module cache.
+  const entry = new URL("./dist/server/server.js", import.meta.url);
+  try {
+    if (existsSync(entry)) {
+      const built: unknown = await import(entry.href);
+      if (
+        typeof built !== "object" ||
+        built === null ||
+        !("default" in built) ||
+        !isPreviewApplication(built.default)
+      ) {
+        throw new Error("The preview entry must expose its runtime close function.");
+      }
+      await built.default.close();
+    }
+  } finally {
+    await shutdownTelemetry();
+  }
+};
 
 const run = {
   tasks: {
@@ -110,11 +138,11 @@ export default defineConfig({
   plugins: lazyPlugins(() => [
     localWorkspace(),
     {
-      name: "merit-telemetry-shutdown",
+      name: "merit-server-shutdown",
       configureServer: closeOnInterrupt,
       configurePreviewServer: closeOnInterrupt,
       closeServer: shutdownTelemetry,
-      closePreviewServer: shutdownTelemetry,
+      closePreviewServer: closePreviewApplication,
     },
     tanstackStart({
       srcDirectory: "./src",

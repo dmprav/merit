@@ -22,6 +22,7 @@ import { retireGuestBearer } from "./guest-retirement.server";
 import { applySecurityHeaders, createDocumentPolicy } from "./http-headers.server";
 import { createClerkWebIdentity } from "./identity.server";
 import { handleMcp } from "./mcp.server";
+import { createWebAuthentication } from "./middleware";
 import { acceptPublicHost } from "./request-host.server";
 import type { readWebRuntimeConfig } from "./runtime-config.server";
 import { createPdfRepository, createWebServices } from "./services.server";
@@ -48,7 +49,7 @@ type WebRequestAdapter = WebTransport & {
   assistant: ReturnType<typeof createAssistantHost>;
   publicHttps: boolean;
   development: boolean;
-  clerkOrigin?: string;
+  authenticateWeb: ReturnType<typeof createWebAuthentication>;
 };
 
 type WebRequest = {
@@ -78,7 +79,7 @@ const handleWebRequest = async (
     assistant,
     publicHttps,
     development,
-    clerkOrigin,
+    authenticateWeb,
   } = web;
   const guestToken = demoCookie(request);
   const identity = createLocalIdentity
@@ -129,7 +130,13 @@ const handleWebRequest = async (
   return retireGuestBearer(
     await handleStart(request, {
       ...options,
-      context: { ...options?.context, ...context, nonce, appOrigin: requestOrigin, clerkOrigin },
+      context: {
+        ...options?.context,
+        ...context,
+        nonce,
+        appOrigin: requestOrigin,
+        authenticateWeb,
+      },
     }),
     {
       guestToken,
@@ -219,8 +226,9 @@ export const createWebRuntime = (config: WebRuntimeConfig, transport: WebTranspo
   const fileStorage = createFileStorage(createFileObjects(fileStorageEnv));
   const analytics = createServerAnalytics(analyticsConfig);
   const publicHttps = new URL(origin.canonical).protocol === "https:";
-  const clerkOrigin =
-    !transport.createLocalIdentity && clerk.browserPublishableKey ? origin.canonical : undefined;
+  const authenticateWeb = transport.createLocalIdentity
+    ? undefined
+    : createWebAuthentication(origin.canonical, clerk);
   const documentPolicy = createDocumentPolicy(
     clerk.issuer,
     analyticsConfig,
@@ -264,7 +272,7 @@ export const createWebRuntime = (config: WebRuntimeConfig, transport: WebTranspo
   const fetch = createRuntimeFetch(config, {
     database,
     documentPolicy,
-    web: { ...transport, clerk, publicHttps, development, clerkOrigin, fileStorage, assistant },
+    web: { ...transport, clerk, publicHttps, development, authenticateWeb, fileStorage, assistant },
     services: {
       ...grantServices,
       startOrganizationInvitation: background.startOrganizationInvitation,

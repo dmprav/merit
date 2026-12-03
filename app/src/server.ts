@@ -40,6 +40,11 @@ const createViteEntry = () => {
   return {
     fetch: (...args: Parameters<typeof handler.fetch>) =>
       (application ??= createApplication(env)).fetch(...args),
+    async close() {
+      const current = application;
+      application = undefined;
+      await current?.close();
+    },
   };
 };
 
