@@ -1,6 +1,7 @@
 import { env as processEnvironment } from "node:process";
 
 import { isLoopbackHostname } from "@merit/http";
+import type { AiProviderId } from "@merit/organizations/domain/provider-attempt";
 import { readInvitationKeyring } from "@merit/workflows/client";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -15,7 +16,7 @@ const localDefaults = (env: Environment) =>
   viteDevelopment() || localPreview(env) || env.MERIT_LOCAL_WORKER === "1";
 
 export type AiProviderConfig = {
-  provider: "Anthropic" | "OpenAI";
+  provider: AiProviderId;
   anthropicWorkspaceId?: string;
   apiKey: string;
   model: string;
@@ -35,7 +36,7 @@ export const readAiProviderConfig = (
   const model = env[`${prefix}_MODEL`]?.trim();
   if (provider === "anthropic") {
     return {
-      provider: "Anthropic",
+      provider: "anthropic",
       anthropicWorkspaceId: env.MERIT_ANTHROPIC_WORKSPACE_ID?.trim() || undefined,
       apiKey: anthropicKey,
       model: model || "claude-haiku-5-5",
@@ -43,7 +44,7 @@ export const readAiProviderConfig = (
   }
   if (provider === "openai") {
     return {
-      provider: "OpenAI",
+      provider: "openai",
       apiKey: openAiKey,
       model: model || env.MERIT_AI_MODEL?.trim() || "",
     };

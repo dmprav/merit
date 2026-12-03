@@ -1,3 +1,12 @@
+export const aiProviderIds = ["openai", "anthropic"] as const;
+
+export type AiProviderId = (typeof aiProviderIds)[number];
+
+export const providerDisplayName = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+} as const satisfies Record<AiProviderId, string>;
+
 export const providerAttemptFeatures = ["assistant", "ai_review"] as const;
 
 export const providerAttemptOutcomes = [
@@ -14,16 +23,17 @@ export const providerAttemptOutcomes = [
   "not_sent",
 ] as const;
 
-export type ProviderAttemptIdentity = {
+export type ProviderAttemptSource = {
   organizationId: string;
   /** Fresh, private worker receipt shared only with the settlement operation. */
   attemptId: string;
-  provider?: "openai" | "anthropic";
   requestedModel: string;
 } & (
   | { feature: "assistant"; conversationId: string; turnNumber: number; runId?: never }
   | { feature: "ai_review"; runId: string; conversationId?: never; turnNumber?: never }
 );
+
+export type ProviderAttemptIdentity = ProviderAttemptSource & { provider: AiProviderId };
 
 export type ProviderAttemptResult = {
   outcome: (typeof providerAttemptOutcomes)[number];
@@ -40,7 +50,7 @@ export type ProviderAttemptResult = {
 };
 
 export type ProviderAttempt = {
-  provider?: "OpenAI" | "Anthropic";
+  provider: AiProviderId;
   reserve(bounds: ProviderRequestBounds): Promise<void>;
   /** Resolves when fetch starts or the attempt ends without dispatch. */
   dispatched?: Promise<void>;

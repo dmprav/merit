@@ -3,7 +3,11 @@ import { check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-o
 
 import { enumCheck, nonNegativeCheck, recordedAt } from "@merit/db/schema";
 
-import { providerAttemptFeatures, providerAttemptOutcomes } from "../../domain/provider-attempt";
+import {
+  aiProviderIds,
+  providerAttemptFeatures,
+  providerAttemptOutcomes,
+} from "../../domain/provider-attempt";
 import { organizations } from "./membership-schema";
 
 export const aiProviderAttempts = pgTable(
@@ -18,9 +22,7 @@ export const aiProviderAttempts = pgTable(
     conversationId: text("conversation_id"),
     turnNumber: integer("turn_number"),
     runId: uuid("run_id"),
-    provider: text({ enum: ["openai", "anthropic"] })
-      .notNull()
-      .default("openai"),
+    provider: text({ enum: aiProviderIds }).notNull().default("openai"),
     requestedModel: text("requested_model").notNull(),
     startedAt: recordedAt("started_at"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
@@ -37,7 +39,7 @@ export const aiProviderAttempts = pgTable(
   (t) => [
     index("ai_provider_attempts_workspace_time_idx").on(t.organizationId, t.startedAt),
     enumCheck("ai_provider_attempts_feature_check", t.feature, providerAttemptFeatures),
-    enumCheck("ai_provider_attempts_provider_check", t.provider, ["openai", "anthropic"]),
+    enumCheck("ai_provider_attempts_provider_check", t.provider, aiProviderIds),
     enumCheck("ai_provider_attempts_outcome_check", t.outcome, providerAttemptOutcomes),
     check(
       "ai_provider_attempts_origin_check",

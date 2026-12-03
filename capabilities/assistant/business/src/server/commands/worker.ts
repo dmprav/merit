@@ -1,5 +1,6 @@
 import {
   ProviderSpendLimitError,
+  providerDisplayName,
   type ProviderAttempt,
 } from "@merit/organizations/domain/provider-attempt";
 import { reportError } from "@merit/telemetry/errors";
@@ -64,7 +65,10 @@ const settleDecision = async (
     reportError(new Error(), {
       surface: "server",
       operation: "assistant.verifyAnswer",
-      tags: { provider: provider ?? "OpenAI", providerOutcome: "unverifiable_citation" },
+      tags: {
+        provider: providerDisplayName[provider ?? "openai"],
+        providerOutcome: "unverifiable_citation",
+      },
     });
   }
   return settled;

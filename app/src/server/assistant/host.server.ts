@@ -13,6 +13,7 @@ import {
 import type { AssistantWork } from "@merit/assistant/workflow";
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import { providerDisplayName } from "@merit/organizations/domain/provider-attempt";
 import {
   deliverCommittedReviewerMessage,
   retryReviewerDelivery,
@@ -21,10 +22,10 @@ import {
 import { reportError } from "@merit/telemetry/errors";
 
 import { prepareAiAttempt } from "../ai-provider-attempt.server";
+import { createProviderAdapter } from "../ai-providers/adapter.server";
 import type { AiProviderConfig } from "../runtime-config.server";
 import { createApplicationServices, toolIdentity, toolOperations } from "../services.server";
 import { assistantJson, type AssistantCommand } from "./http.server";
-import { createAssistantModel } from "./model.server";
 import { watchAssistant } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */
@@ -260,7 +261,7 @@ export const createAssistantRuntime = (
   const turns = createAssistantTurns({
     store,
     catalog: catalogFor(dependencies),
-    model: createAssistantModel(config),
+    model: createProviderAdapter(config).assistant,
     prepareAttempt: (tx, organizationId, attemptId, conversationId, turnNumber) =>
       prepareAiAttempt(
         dependencies.database,
@@ -283,7 +284,7 @@ export const createAssistantHost = (dependencies: Dependencies, config: AiProvid
   const { store, turns, configured } = createAssistantRuntime(dependencies, config);
   const backend = {
     configured,
-    provider: config.provider,
+    provider: providerDisplayName[config.provider],
     reviewConfigured: Boolean(dependencies.aiReviewProvider),
     model: config.model,
     store,

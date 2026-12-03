@@ -1,5 +1,6 @@
 import { assert, afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
+import type { AiProviderId } from "@merit/organizations/domain/provider-attempt";
 import {
   aiReviewInstructions,
   aiReviewOutputJsonSchema,
@@ -21,7 +22,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const attempt = () =>
+const attempt = (provider: AiProviderId = "openai") =>
   observeProviderAttempt(
     {
       organizationId: "workspace",
@@ -29,6 +30,7 @@ const attempt = () =>
       runId: "run",
       requestedModel: "merit-test",
       feature: "ai_review",
+      provider,
     },
     async () => {},
   );
@@ -60,10 +62,10 @@ const completion = (content: string, finish = "stop") =>
   Response.json({ choices: [{ finish_reason: finish, message: { content } }] });
 
 it("is unavailable without both a key and a model", () => {
-  expect(createAiReviewer({ provider: "OpenAI", apiKey: "", model: "merit-test" })).toBeUndefined();
-  expect(createAiReviewer({ provider: "OpenAI", apiKey: "test-only", model: "" })).toBeUndefined();
+  expect(createAiReviewer({ provider: "openai", apiKey: "", model: "merit-test" })).toBeUndefined();
+  expect(createAiReviewer({ provider: "openai", apiKey: "test-only", model: "" })).toBeUndefined();
   expect(
-    createAiReviewer({ provider: "OpenAI", apiKey: "test-only", model: "merit-test" }),
+    createAiReviewer({ provider: "openai", apiKey: "test-only", model: "merit-test" }),
   ).toMatchObject({
     provider: "OpenAI",
     model: "merit-test",
@@ -76,7 +78,7 @@ it("sends one strict structured-output request with storage disabled and returns
     .mockResolvedValue(completion(JSON.stringify({ position: "Defer" })));
   vi.stubGlobal("fetch", fetch);
   const reviewer = createAiReviewer({
-    provider: "OpenAI",
+    provider: "openai",
     apiKey: "test-only",
     model: "merit-test",
   });
@@ -162,7 +164,7 @@ it("fails on a provider error, a truncated reply, a refusal, invalid JSON and an
     .mockResolvedValueOnce(new Response(" ".repeat(1_048_577)));
   vi.stubGlobal("fetch", fetch);
   const reviewer = createAiReviewer({
-    provider: "OpenAI",
+    provider: "openai",
     apiKey: "test-only",
     model: "merit-test",
   });
@@ -197,7 +199,7 @@ it("abandons the provider request when the run is stopped", async () => {
   );
   vi.stubGlobal("fetch", fetch);
   const reviewer = createAiReviewer({
-    provider: "OpenAI",
+    provider: "openai",
     apiKey: "test-only",
     model: "merit-test",
   });
@@ -228,12 +230,12 @@ it("requests Claude's structured review with the same source material and reject
     );
   vi.stubGlobal("fetch", fetch);
   const reviewer = createAiReviewer({
-    provider: "Anthropic",
+    provider: "anthropic",
     apiKey: "test-only",
     model: "claude-haiku-5-5",
   });
   assert(reviewer);
-  await expect(reviewer.review({ ...request, attempt: attempt() })).resolves.toEqual({
+  await expect(reviewer.review({ ...request, attempt: attempt("anthropic") })).resolves.toEqual({
     criteria: [],
   });
   const body = fetch.mock.calls[0]?.[1]?.body;
@@ -244,5 +246,5 @@ it("requests Claude's structured review with the same source material and reject
     max_tokens: 16384,
     output_config: { format: { type: "json_schema", schema: aiReviewOutputJsonSchema } },
   });
-  await expect(reviewer.review({ ...request, attempt: attempt() })).rejects.toThrow();
+  await expect(reviewer.review({ ...request, attempt: attempt("anthropic") })).rejects.toThrow();
 });

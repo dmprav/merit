@@ -71,6 +71,11 @@ both features. The chat panel uses the same backend in both environments.
 
 ## Provider accounting
 
+The app selects an adapter for each feature's configured provider. Each adapter
+encodes native requests and validates replies while both use the same dispatch
+and attempt accounting. Provider IDs in accounting and traces match the lowercase
+configuration values. Settings and saved reviews use the provider's display name.
+
 Every assistant or review request begins with a committed workspace-scoped
 `ai_provider_attempts` row. The assistant associates it with the conversation,
 turn number and model attempt. A review associates it with its accepted run.
