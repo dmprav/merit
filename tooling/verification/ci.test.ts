@@ -352,19 +352,13 @@ test("CI builds and checks release images selected by the preflight", async () =
   expect(release).toContain("python3 -B tooling/deploy/test_release_origin.py");
 });
 
-test("CI uploads package Vitest reports from each workspace package without walking node_modules", async () => {
-  const uploadPaths = uploadPathsIn(await readWorkflow());
-  const workspace = await readFile(`${REPO_ROOT}/pnpm-workspace.yaml`, "utf8");
-
+test("CI uploads staged package reports without walking node_modules", async () => {
+  const workflow = await readWorkflow();
   // upload-artifact reads the whole tree for a `**` pattern, including node_modules, and hangs.
-  expect(uploadPaths.filter((path) => path.startsWith("**"))).toEqual([]);
+  expect(uploadPathsIn(workflow).filter((path) => path.startsWith("**"))).toEqual([]);
 
-  const packagesBlock = workspace.match(/^packages:\r?\n((?: {2}- .*\r?\n)+)/m)?.[1] ?? "";
-  const packageGlobs = [...packagesBlock.matchAll(/^ {2}- (\S+)/gm)]
-    .map(([, glob]) => glob)
-    .filter((glob): glob is string => glob !== undefined);
-  const reportPaths = uploadPaths.filter((path) => path.endsWith("/.vitest-report.json"));
-  expect(reportPaths).toEqual(packageGlobs.map((glob) => `${glob}/.vitest-report.json`));
+  const packageTests = jobBlock(workflow, "package-tests");
+  expect(uploadPathsIn(packageTests)).toEqual(["${{ env.MERIT_CI_REPORT_DIR }}"]);
 });
 
 test("CI uploads every Playwright suite's output directory from the job that runs it", async () => {
