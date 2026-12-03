@@ -60,6 +60,7 @@ vp run eval:mcp
 vp run eval:mcp --workflow contacts
 vp run eval:mcp --tool invite_reviewer --list
 vp run eval:mcp --case track-unassigned --case compose-invite
+vp run eval:mcp --case compose-invite --trials 3
 ```
 
 Use `--list` to preview any selection without starting PostgreSQL or a model.
@@ -76,15 +77,34 @@ Claude Code can include the subscription operator’s email in model context.
 For subscription trials the runner identifies the fictional user from the
 Merit connection in a system instruction. The scenario prompt stays the same.
 
-Each case starts with fresh data and the actor and scopes from its workflow
-definition. The scripted client discovers records and revisions through the
-published tools. The report saves after each case and grades three things
+Each trial starts with fresh data and the actor and scopes from its workflow
+definition. `--trials` accepts 1 to 1,000 trials per scenario and defaults to one.
+The scripted client discovers records and revisions through the published tools.
+The report saves after each trial and grades three things
 separately: the observed calls and responses, any checked changes to stored data
 or sent messages, and the final reply. A reply can pass its automated checks
 and still need human review. The report includes the criterion for that review.
-For a before-and-after comparison, use the same filters,
-client, model and login mode, then run
-`vp run eval:mcp:report BASE.json CANDIDATE.json` with the saved paths.
+
+Reports live under `.tmp/evals/mcp/`. To finish an interrupted run, pass its
+report path alone with `vp run eval:mcp --resume REPORT.json`. The command
+reuses the saved selection, trial count, and runner configuration. Run it from
+the original revision and worktree contents. For live runs, use the same
+installed Codex or Claude client and login. Resume checks the repository source
+and recorded runner inputs. The installed CLI binary and account are outside
+that check. Completed grades stay in the report and each unsaved trial starts
+from a fresh fixture.
+
+For a comparison, use the same case selection, fixtures, grader, and trial count
+in two complete runs. Live runs may use different clients, login modes, models,
+or versions of Merit's tool descriptions and schemas. Scenario wording belongs
+to the case and stays fixed between runs. Run
+`vp run eval:mcp:report BASE.json CANDIDATE.json` for detailed output or add
+`--markdown` for summary tables. Older reports still open and compare with
+matching older runs.
+
+Pass@1 is the number of fully passed trials divided by saved trials. The
+all-trials rate counts cases that passed every trial among cases with all trials
+saved. Reports show pending reply assessments and flagged trials separately.
 
 Add scenarios to the owning workflow’s `.cases.ts` file alongside its
 [fixtures and graders](../../app/tests/evals/mcp/workflows). Each definition

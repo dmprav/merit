@@ -1,75 +1,34 @@
-import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 
-import { z } from "zod";
+import { summarizeTrials } from "@merit/evals/report";
 
-import { invitationCalibration, resultStatus, trialResult, type TrialResult } from "./result.ts";
+import {
+  assertComparableReports,
+  needsCalibration,
+  readReport,
+  type McpReport,
+} from "./mcp-report.ts";
+import { resultStatus, type TrialResult } from "./result.ts";
 
-const reportSchema = z
-  .object({
-    version: z.union([z.literal(4), z.literal(5)]),
-    startedAt: z.iso.datetime(),
-    head: z.string().min(1),
-    suite: z.string().min(1),
-    complete: z.boolean(),
-    selected: z.array(z.string()).nonempty(),
-    results: z.array(trialResult),
-    calibration: invitationCalibration.optional(),
-  })
-  .and(
-    z.discriminatedUnion("mode", [
-      z.object({ mode: z.literal("scripted"), auth: z.null(), model: z.null() }),
-      z.object({
-        mode: z.enum(["codex", "claude"]),
-        auth: z.enum(["subscription", "api-key"]),
-        model: z.string().min(1),
-      }),
-    ]),
-  );
+const summarize = (report: McpReport) =>
+  summarizeTrials(report, ({ grade }) => resultStatus(grade));
 
-const readRun = (file: string) => {
-  const run = reportSchema.parse(JSON.parse(readFileSync(file, "utf8")));
-  const ids = run.results.map(({ id }) => id);
-  if (new Set(ids).size !== ids.length) {
-    throw new Error(`Duplicate case IDs in ${file}`);
-  }
-  const selected = new Set(run.selected);
-  if (
-    selected.size !== run.selected.length ||
-    ids.some((id) => !selected.has(id)) ||
-    (run.complete && selected.size !== ids.length)
-  ) {
-    throw new Error(`Results do not match the report selection: ${file}`);
-  }
-  if (
-    run.complete &&
-    run.mode === "scripted" &&
-    selected.has("compose-invite") &&
-    !run.calibration
-  ) {
-    throw new Error(
-      `Complete scripted report is missing a successful invitation calibration: ${file}`,
-    );
-  }
-  return run;
-};
+const describeRun = (run: McpReport) =>
+  `${run.mode} / ${run.model ?? "control"} / ${run.auth ?? "no credentials"} at ${run.startedAt} (HEAD ${run.head}, ${run.version === 6 ? `subject ${run.subjectHash}` : `suite ${run.suite}`})`;
 
-const printRun = (label: string, run: z.infer<typeof reportSchema>) => {
-  console.log(
-    `${label}: ${run.mode} / ${run.model ?? "control"} / ${run.auth ?? "no credentials"} at ${run.startedAt} (HEAD ${run.head})`,
-  );
+const printRun = (label: string, run: McpReport) => {
+  console.log(`${label}: ${describeRun(run)}`);
   if (!run.complete) {
-    console.log("Incomplete run. Showing completed trials only.");
+    console.log("Incomplete run. Pass rates use saved trials and cases with all trials saved.");
   }
-  const statuses = run.results.map(({ grade }) => resultStatus(grade));
+  const { passed, pending, flagged, saved, allPassed, completeCases, cases } = summarize(run);
   console.log(
-    `${statuses.filter((s) => s === "passed").length} passed all automatic checks including the reply, ${statuses.filter((s) => s === "pending").length} await reply assessment, and ${statuses.filter((s) => s === "flagged").length} were flagged.`,
+    `${passed} passed all automatic checks including the reply, ${pending} await reply assessment, and ${flagged} were flagged.`,
   );
+  console.log(`Pass@1: ${passed}/${saved}. Pass^${run.trials}: ${allPassed}/${completeCases}.`);
   if (!run.complete) {
-    const saved = new Set(run.results.map(({ id }) => id));
-    const missing = run.selected.filter((id) => !saved.has(id));
-    if (missing.length) {
-      console.log(`Cases without a saved grade: ${missing.join(", ")}.`);
-    }
+    const missing = cases.filter(({ saved }) => saved < run.trials).map(({ id }) => id);
+    console.log(`Cases with unsaved trials: ${missing.join(", ") || "none"}.`);
   }
 };
 
@@ -89,49 +48,96 @@ const printResult = (label: string, { observation, grade, replyCriterion }: Tria
   console.log(`    Reply: ${JSON.stringify(observation.reply)}`);
 };
 
-const [first, second] = process.argv.slice(2);
-if (!first) {
-  throw new Error("Supply a result file, or a base and candidate file to compare.");
-}
-const base = second ? readRun(first) : undefined;
-const candidate = readRun(second ?? first);
-if (base) {
-  if (
-    !base.complete ||
-    !candidate.complete ||
-    base.suite !== candidate.suite ||
-    base.mode !== candidate.mode ||
-    base.auth !== candidate.auth ||
-    base.model !== candidate.model
-  ) {
-    throw new Error(
-      "Compare complete, graded runs with the same case definitions, runner, auth mode and model. Inspect other files individually.",
+const printText = (candidate: McpReport, base?: McpReport) => {
+  if (base) {
+    printRun("Base", base);
+  }
+  printRun(base ? "Candidate" : "Run", candidate);
+  for (const { id, passed, pending, flagged, saved } of summarize(candidate).cases) {
+    console.log(
+      `\n${id} — ${passed}/${candidate.trials} passed, ${pending} pending, ${flagged} flagged, ${saved} saved`,
     );
-  }
-  const baseIds = new Set(base.results.map(({ id }) => id));
-  if (
-    baseIds.size !== candidate.results.length ||
-    candidate.results.some(({ id }) => !baseIds.has(id))
-  ) {
-    throw new Error("The runs contain different cases.");
-  }
-  printRun("Base", base);
-}
-printRun(second ? "Candidate" : "Run", candidate);
-for (const result of candidate.results) {
-  const previous = base?.results.find(({ id }) => id === result.id);
-  console.log(`\n${result.id} — ${result.prompt}`);
-  if (previous) {
-    printResult("base", previous);
-    const from = resultStatus(previous.grade);
-    const to = resultStatus(result.grade);
-    if (from !== to) {
-      console.log(`  Automatic assessment changed from ${from} to ${to}.`);
+    const results = candidate.results.filter((result) => result.id === id);
+    for (const result of results) {
+      const previous = base?.results.find((item) => item.id === id && item.trial === result.trial);
+      console.log(`  Trial ${result.trial} — ${result.prompt}`);
+      if (previous) {
+        printResult("base", previous);
+        const from = resultStatus(previous.grade);
+        const to = resultStatus(result.grade);
+        if (from !== to) {
+          console.log(`  Automatic assessment changed from ${from} to ${to}.`);
+        }
+      }
+      printResult(base ? "candidate" : "observed", result);
     }
   }
-  printResult(second ? "candidate" : "observed", result);
-}
-if (candidate.calibration) {
-  console.log("\nCalibration — deliberately sending an invitation when asked for wording");
-  printResult("scripted mistake", candidate.calibration);
+  if (candidate.calibration) {
+    console.log("\nCalibration — deliberately sending an invitation when asked for wording");
+    printResult("scripted mistake", candidate.calibration);
+  }
+};
+
+const escapeCell = (value: string) =>
+  value.replaceAll(/[\r\n]/g, " ").replaceAll(/[!&<>|`*_[\]\\]/g, (character) => `\\${character}`);
+
+const completion = (run: McpReport) => {
+  if (run.complete) {
+    return "Complete";
+  }
+  return needsCalibration(run) && !run.calibration
+    ? "Incomplete (calibration required)"
+    : "Incomplete";
+};
+
+const printMarkdown = (candidate: McpReport, base?: McpReport) => {
+  const runs = base
+    ? [
+        { label: "Base", run: base },
+        { label: "Candidate", run: candidate },
+      ]
+    : [{ label: "Run", run: candidate }];
+  console.log(
+    "| Run | Subject | Completion | Saved | Passed | Pending | Flagged | Pass@1 | All trials pass |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  );
+  for (const { label, run } of runs) {
+    const summary = summarize(run);
+    console.log(
+      `| ${label} | ${escapeCell(describeRun(run))} | ${completion(run)} | ${summary.saved}/${run.selected.length * run.trials} | ${summary.passed} | ${summary.pending} | ${summary.flagged} | ${summary.passed}/${summary.saved} | ${summary.allPassed}/${summary.completeCases} |`,
+    );
+  }
+  console.log(
+    "\n| Case | Run | Passed | Pending | Flagged | Saved |\n| --- | --- | --- | --- | --- | --- |",
+  );
+  for (const { label, run } of runs) {
+    for (const item of summarize(run).cases) {
+      console.log(
+        `| ${escapeCell(item.id)} | ${label} | ${item.passed}/${run.trials} | ${item.pending} | ${item.flagged} | ${item.saved}/${run.trials} |`,
+      );
+    }
+  }
+};
+
+try {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: { markdown: { type: "boolean" } },
+  });
+  const [first, second] = positionals;
+  if (!first || positionals.length > 2) {
+    throw new Error("Usage: vp run eval:mcp:report [--markdown] REPORT.json [CANDIDATE.json]");
+  }
+  const base = second ? readReport(first) : undefined;
+  const candidate = readReport(second ?? first);
+  if (base) {
+    assertComparableReports(base, candidate);
+  }
+  if (values.markdown) {
+    printMarkdown(candidate, base);
+  } else {
+    printText(candidate, base);
+  }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "Could not report MCP evals.");
+  process.exitCode = 1;
 }

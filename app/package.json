@@ -54,6 +54,7 @@
   "devDependencies": {
     "@axe-core/playwright": "catalog:",
     "@merit/access": "workspace:*",
+    "@merit/evals": "workspace:*",
     "@merit/money": "workspace:*",
     "@merit/test-support": "workspace:*",
     "@playwright/test": "catalog:",
