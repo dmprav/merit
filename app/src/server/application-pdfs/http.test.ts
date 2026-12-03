@@ -7,7 +7,7 @@ import { assert, expect, it, vi } from "vite-plus/test";
 
 import { intakeLimits } from "@merit/applications/domain";
 
-import { handleApplicationPdfHttp } from "./http.server";
+import { createApplicationPdfHttp } from "./http.server";
 import { readDemoPdf } from "./samples.server";
 
 const origin = "https://merit.example";
@@ -43,14 +43,15 @@ const transport = (kind: "standard" | "demo" | null = "standard") => {
     readFile: vi.fn(async () => new Uint8Array(25)),
   };
 
+  const handle = createApplicationPdfHttp(storage);
+
   const send = (params: string, init?: RequestInit) =>
-    handleApplicationPdfHttp(
+    handle(
       new Request(origin + "/api/application-pdfs/alder?" + params, init),
       workspace,
       origin,
       async () => ({ status: "authenticated", actor }),
       repo,
-      storage,
     );
 
   return { repo, storage, send };
@@ -184,7 +185,7 @@ it("reads bytes through the addressed case or assignment and serves a private in
   expect(storage.readFile).toHaveBeenCalledOnce();
 });
 
-it("refuses excess uploads before reading while storage holds the available slots", async () => {
+it("refuses excess uploads before reading and keeps other handlers available", async () => {
   const { send, storage } = transport();
   const writing = new AbortController();
   const stored = once(writing.signal, "abort");
@@ -204,6 +205,7 @@ it("refuses excess uploads before reading while storage holds the available slot
     };
     expect((await send(roundUpload, excess)).status).toBe(503);
     expect(pull).not.toHaveBeenCalled();
+    expect((await transport().send(roundUpload, upload)).status).toBe(201);
   } finally {
     writing.abort();
     await Promise.all(admitted);

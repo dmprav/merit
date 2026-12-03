@@ -33,8 +33,6 @@ const readTarget = z.union([
   z.strictObject({ assignmentId: z.uuid(), id: z.uuid() }),
 ]);
 
-let activeUploads = 0;
-
 const savedPdf = (saved: Awaited<ReturnType<Repository["register"]>>) => {
   if (saved.status === "capped") {
     return fail(429);
@@ -44,78 +42,81 @@ const savedPdf = (saved: Awaited<ReturnType<Repository["register"]>>) => {
     : fail(404);
 };
 
-const storeUpload = async (
-  request: Request,
-  filename: string | null,
-  actor: Actor,
-  target: { workspaceSlug: string } & ({ applicationId: string } | { roundId: string }),
-  repo: Repository,
-  storage: Storage,
-) => {
-  const name = applicationPdfSchema.shape.filename.safeParse(filename);
-  if (
-    !name.success ||
-    request.headers.get("content-type")?.toLowerCase() !== "application/pdf" ||
-    !request.body
-  ) {
-    return fail(415);
-  }
-  if (Number(request.headers.get("content-length")) > intakeLimits.pdfBytes) {
-    return fail(413);
-  }
-  // Each admitted request owns its body, an inspector, and the reserved object until the write settles.
-  if (activeUploads >= 2) {
-    return fail(503);
-  }
-  activeUploads++;
-  try {
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]);
-    const bytes = await readBoundedBody(request.body, intakeLimits.pdfBytes, signal);
-    if (signal.aborted) {
-      return fail(408);
-    }
-    if (!bytes) {
-      return fail(413);
-    }
+const createUploadStore = (storage: Storage) => {
+  let activeUploads = 0;
+
+  return async (
+    request: Request,
+    filename: string | null,
+    actor: Actor,
+    target: { workspaceSlug: string } & ({ applicationId: string } | { roundId: string }),
+    repo: Repository,
+  ) => {
+    const name = applicationPdfSchema.shape.filename.safeParse(filename);
     if (
-      !/^%PDF-\d\.\d/u.test(bytes.toString("latin1", 0, 8)) ||
-      !/%%EOF\s*$/u.test(bytes.toString("latin1", Math.max(0, bytes.length - 1024)))
+      !name.success ||
+      request.headers.get("content-type")?.toLowerCase() !== "application/pdf" ||
+      !request.body
     ) {
       return fail(415);
     }
-    const verdict = await inspectSubmittedPdf(bytes, request.signal);
-    if (request.signal.aborted) {
-      return fail(408);
+    if (Number(request.headers.get("content-length")) > intakeLimits.pdfBytes) {
+      return fail(413);
     }
-    if (verdict === "unavailable") {
+    // Each admitted request owns its body, an inspector, and the reserved object until the write settles.
+    if (activeUploads >= 2) {
       return fail(503);
     }
-    if (verdict === "invalid") {
-      return fail(415);
-    }
-    const reference = storage.prepareFile(bytes);
-    const saved = await repo.register(actor, target, { filename: name.data, reference });
-    if (saved.status !== "saved") {
-      return savedPdf(saved);
-    }
+    activeUploads++;
     try {
-      await storage.putFile(reference, bytes);
-    } catch {
-      const discarded = await repo
-        .discard(actor, { workspaceSlug: target.workspaceSlug, id: saved.pdf.id })
-        .then(
-          (removed) => removed,
-          () => false,
-        );
-      if (discarded) {
-        await storage.deleteFile(reference.objectKey).catch(() => undefined);
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]);
+      const bytes = await readBoundedBody(request.body, intakeLimits.pdfBytes, signal);
+      if (signal.aborted) {
+        return fail(408);
       }
-      return fail(503);
+      if (!bytes) {
+        return fail(413);
+      }
+      if (
+        !/^%PDF-\d\.\d/u.test(bytes.toString("latin1", 0, 8)) ||
+        !/%%EOF\s*$/u.test(bytes.toString("latin1", Math.max(0, bytes.length - 1024)))
+      ) {
+        return fail(415);
+      }
+      const verdict = await inspectSubmittedPdf(bytes, request.signal);
+      if (request.signal.aborted) {
+        return fail(408);
+      }
+      if (verdict === "unavailable") {
+        return fail(503);
+      }
+      if (verdict === "invalid") {
+        return fail(415);
+      }
+      const reference = storage.prepareFile(bytes);
+      const saved = await repo.register(actor, target, { filename: name.data, reference });
+      if (saved.status !== "saved") {
+        return savedPdf(saved);
+      }
+      try {
+        await storage.putFile(reference, bytes);
+      } catch {
+        const discarded = await repo
+          .discard(actor, { workspaceSlug: target.workspaceSlug, id: saved.pdf.id })
+          .then(
+            (removed) => removed,
+            () => false,
+          );
+        if (discarded) {
+          await storage.deleteFile(reference.objectKey).catch(() => undefined);
+        }
+        return fail(503);
+      }
+      return savedPdf(saved);
+    } finally {
+      activeUploads--;
     }
-    return savedPdf(saved);
-  } finally {
-    activeUploads--;
-  }
+  };
 };
 
 // The HTTP adapter can represent an empty POST as a zero-byte stream.
@@ -135,7 +136,7 @@ const stagePdf = async (
   workspaceSlug: string,
   actor: Actor,
   repo: Repository,
-  storage: Storage,
+  storeUpload: ReturnType<typeof createUploadStore>,
 ) => {
   const params = new URL(request.url).searchParams;
   const sample = params.get("sample");
@@ -172,7 +173,7 @@ const stagePdf = async (
         )
       : fail(400);
   }
-  return storeUpload(request, filename, actor, target, repo, storage);
+  return storeUpload(request, filename, actor, target, repo);
 };
 
 const openPdf = async (
@@ -220,28 +221,31 @@ const openPdf = async (
   });
 };
 
-export const handleApplicationPdfHttp = async (
-  request: Request,
-  workspaceSlug: string,
-  origin: string,
-  currentIdentity: () => Promise<Identity>,
-  repo: Repository,
-  storage: Storage,
-) => {
-  if (request.method !== "GET" && request.method !== "POST") {
-    return fail(405);
-  }
-  if (request.method === "POST" && request.headers.get("origin") !== origin) {
-    return fail(403);
-  }
-  if (!workspaceSlugSchema.safeParse(workspaceSlug).success) {
-    return fail(404);
-  }
-  const identity = await currentIdentity();
-  if (identity.status !== "authenticated") {
-    return fail(identity.status === "signed_out" ? 401 : 503);
-  }
-  return request.method === "POST"
-    ? stagePdf(request, workspaceSlug, identity.actor, repo, storage)
-    : openPdf(request, workspaceSlug, identity.actor, repo, storage);
+export const createApplicationPdfHttp = (storage: Storage) => {
+  const storeUpload = createUploadStore(storage);
+
+  return async (
+    request: Request,
+    workspaceSlug: string,
+    origin: string,
+    currentIdentity: () => Promise<Identity>,
+    repo: Repository,
+  ) => {
+    if (request.method !== "GET" && request.method !== "POST") {
+      return fail(405);
+    }
+    if (request.method === "POST" && request.headers.get("origin") !== origin) {
+      return fail(403);
+    }
+    if (!workspaceSlugSchema.safeParse(workspaceSlug).success) {
+      return fail(404);
+    }
+    const identity = await currentIdentity();
+    if (identity.status !== "authenticated") {
+      return fail(identity.status === "signed_out" ? 401 : 503);
+    }
+    return request.method === "POST"
+      ? stagePdf(request, workspaceSlug, identity.actor, repo, storeUpload)
+      : openPdf(request, workspaceSlug, identity.actor, repo, storage);
+  };
 };
