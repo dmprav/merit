@@ -195,9 +195,10 @@ needs a reachable server, such as `ensureSchedule`. It runs beside polling and i
 backoff until it succeeds or the worker stops, so a Schedule that could not be created at start
 is created once Temporal answers. `afterConnected` is further start-up work that runs, with the
 same retry, once `onConnected` has succeeded; the application uses it for startup recovery so a
-failure there never delays readiness or repeats `ensureSchedule`. When the worker stops, shutdown
-waits for every worker of the process to finish before the connection closes, and a failing
-worker's error is the one reported.
+failure there never delays readiness or repeats `ensureSchedule`. Shutdown stops waiting for
+startup callbacks and drains running workers before closing their connection. If a connection
+finishes opening during shutdown, it closes before any workers start. A failing worker's error
+is the one reported.
 
 ## Telemetry
 

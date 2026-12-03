@@ -37,7 +37,7 @@ beforeEach(() => {
   });
   vi.mocked(resolveAccountUser).mockResolvedValue({ status: "active", userId: actor.userId });
   vi.mocked(resolveGuestSession).mockResolvedValue({ userId: "guest", expiresAt: new Date() });
-  vi.mocked(createClerkProfileReader).mockReturnValue(async (id) => ({
+  vi.mocked(createClerkProfileReader).mockImplementation((_secretKey, id) => async () => ({
     verifiedEmails: [`${id}@example.test`],
     displayName: id,
   }));

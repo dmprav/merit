@@ -152,12 +152,14 @@ export const quietRuntime = () => {
   }
 };
 
+type Backoff = { initialMs: number; maxMs: number };
+
 export type RunOptions = {
   logger: WorkerLogger;
   /** Stops the worker after it finishes work in flight. */
   signal?: AbortSignal;
   /** Backoff between connection attempts, doubling from `initialMs` to `maxMs`. */
-  backoff?: { initialMs: number; maxMs: number };
+  backoff?: Backoff;
   /**
    * Start-up work that needs a reachable server, such as ensuring a Schedule. It runs beside
    * polling and is retried with the same backoff until it succeeds or the worker stops, so a
@@ -174,31 +176,41 @@ export type RunOptions = {
   afterConnected?: () => Promise<void>;
 };
 
-/** Run start-up work until it succeeds, pausing with doubling backoff, or until stopped. */
-const retryStartup = async (
-  work: () => Promise<void>,
+const retryWithBackoff = async <T>(
+  work: () => Promise<T>,
   {
-    logger,
     backoff: { initialMs, maxMs },
     signal,
-  }: { logger: WorkerLogger; backoff: { initialMs: number; maxMs: number }; signal: AbortSignal },
-) => {
+    reportRetry,
+  }: { backoff: Backoff; signal: AbortSignal | undefined; reportRetry: (waitMs: number) => void },
+): Promise<T | undefined> => {
   let wait = initialMs;
-  const stopped = new Promise<void>((resolve) =>
-    signal.addEventListener("abort", () => resolve(), { once: true }),
-  );
-  while (!signal.aborted) {
+  while (!signal?.aborted) {
     try {
-      // A request that never answers must not hold up a stop, so the wait ends with the signal.
-      const attempt = work();
-      attempt.catch(() => undefined);
-      await Promise.race([attempt, stopped]);
-      return;
+      return await work();
     } catch {
-      logger.warn(`Worker start-up work failed. Retrying in ${Math.round(wait / 1000)}s.`);
-      await delay(wait, undefined, { signal }).catch(() => undefined);
-      wait = Math.min(wait * 2, maxMs);
+      if (signal?.aborted) {
+        break;
+      }
+      reportRetry(wait);
     }
+    await delay(wait, undefined, signal ? { signal } : undefined).catch(() => undefined);
+    wait = Math.min(wait * 2, maxMs);
+  }
+
+  return undefined;
+};
+
+/** A start-up request that never answers must not hold up shutdown. */
+const runStartupAttempt = async (work: () => Promise<void>, signal: AbortSignal) => {
+  const listening = new AbortController();
+  const stopped = new Promise<void>((resolve) => {
+    signal.addEventListener("abort", () => resolve(), { once: true, signal: listening.signal });
+  });
+  try {
+    await Promise.race([work(), stopped]);
+  } finally {
+    listening.abort();
   }
 };
 
@@ -211,25 +223,22 @@ const retryStartup = async (
 export const runWorker = async (settings: WorkerSettings, options: RunOptions) => {
   const { logger, signal } = options;
   quietRuntime();
-  const { initialMs, maxMs } = options.backoff ?? { initialMs: 1000, maxMs: 30_000 };
-  let wait = initialMs;
-  let connection: NativeConnection | undefined;
-  while (!signal?.aborted) {
-    try {
-      connection = await connect(settings.config);
-      break;
-    } catch {
+  const backoff = options.backoff ?? { initialMs: 1000, maxMs: 30_000 };
+  const connection = await retryWithBackoff(() => connect(settings.config), {
+    backoff,
+    signal,
+    reportRetry: (wait) =>
       logger.warn(
         `Temporal at ${settings.config.address} is unreachable. Retrying in ${Math.round(wait / 1000)}s.`,
-      );
-      await delay(wait, undefined, signal ? { signal } : undefined).catch(() => undefined);
-      wait = Math.min(wait * 2, maxMs);
-    }
-  }
+      ),
+  });
   if (!connection) {
     return;
   }
   try {
+    if (signal?.aborted) {
+      return;
+    }
     const workers = await createWorkers(connection, settings);
     const running = runWorkers(workers);
 
@@ -243,11 +252,12 @@ export const runWorker = async (settings: WorkerSettings, options: RunOptions) =
     const startupSignal = signal ? AbortSignal.any([signal, startup.signal]) : startup.signal;
     const startingUp = (async () => {
       for (const work of [options.onConnected, options.afterConnected]) {
-        if (work && !startupSignal.aborted) {
-          await retryStartup(work, {
-            logger,
-            backoff: { initialMs, maxMs },
+        if (work) {
+          await retryWithBackoff(() => runStartupAttempt(work, startupSignal), {
+            backoff,
             signal: startupSignal,
+            reportRetry: (wait) =>
+              logger.warn(`Worker start-up work failed. Retrying in ${Math.round(wait / 1000)}s.`),
           });
         }
       }

@@ -442,8 +442,9 @@ explains application records and coordination with contacts and organizations.
 
 Auth resolves verified account subjects to an active internal user or a disabled
 outcome; interfaces translate that outcome into their own responses. Clerk adapters
-own provider verification and profile reads, with profile snapshots shared only
-within a request. The MCP interface owns its published scopes and HTTP errors.
+own provider verification and profile reads. A web request shares one lazy profile
+attempt for its verified account, with a five-second deadline on the provider read.
+A fresh request can retry a failure. The MCP interface owns its published scopes and HTTP errors.
 Demo assembly supplies fictional user details from the grantmaking example; auth
 owns their persistence and keeps attribution-only users inactive.
 
