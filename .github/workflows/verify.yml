@@ -32,7 +32,7 @@ jobs:
       workspace_shards: ${{ steps.filter.outputs.workspace_shards }}
       run_app: ${{ steps.filter.outputs.run_app }}
       run_storybook: ${{ steps.filter.outputs.run_storybook }}
-      build_storybook: ${{ steps.filter.outputs.build_storybook }}
+      run_release_image: ${{ steps.filter.outputs.run_release_image }}
       run_tooling: ${{ steps.filter.outputs.run_tooling }}
       run_package_tests: ${{ steps.filter.outputs.run_package_tests }}
       package_filters: ${{ steps.filter.outputs.package_filters }}
@@ -197,7 +197,7 @@ jobs:
       - name: Build workspace and check docs
         env:
           TMPDIR: ${{ runner.temp }}
-          BUILD_STORYBOOK: ${{ needs.changes.outputs.build_storybook }}
+          BUILD_STORYBOOK: ${{ needs.changes.outputs.run_storybook }}
         run: |
           if [[ "$BUILD_STORYBOOK" == 'false' ]]; then
             vp run --no-cache check:docs
@@ -217,6 +217,23 @@ jobs:
             app/dist
             app/src/routeTree.gen.ts
             tooling/storybook/dist
+
+  release-image:
+    needs: changes
+    if: needs.changes.outputs.run_release_image == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the release image
+        run: docker build -t merit:local .
+
+      - name: Check runtime origin configuration inside the image
+        run: python3 -B tooling/deploy/test_release_origin.py
 
   static-checks:
     needs: build
@@ -303,7 +320,7 @@ jobs:
 
   storybook-vitest:
     needs: changes
-    if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_storybook == 'true'
+    if: needs.changes.outputs.run_storybook == 'true'
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
     timeout-minutes: 15
@@ -477,7 +494,7 @@ jobs:
 
   browser-storybook:
     needs: [changes, build]
-    if: needs.changes.outputs.full_run == 'true' || needs.changes.outputs.run_storybook == 'true'
+    if: needs.changes.outputs.run_storybook == 'true'
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
     timeout-minutes: 15
@@ -713,6 +730,7 @@ jobs:
       - docs-verify
       - security-checks
       - build
+      - release-image
       - static-checks
       - package-tests
       - storybook-vitest
