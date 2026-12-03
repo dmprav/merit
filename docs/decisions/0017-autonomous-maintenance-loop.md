@@ -68,9 +68,11 @@ head commit, with an agent-written comment, review, or reply later than it, and 
 takeover holds the pull request (a takeover marker later than that report blocks it).
 Everything that could send a session back to push after its report, a failed check or
 anyone's comment or finding, also blocks auto-merge, and a check that passes later gives
-the session nothing to answer. A session that is still working therefore
-never races the check, whatever event sent it back. A session also turns auto-merge off
-before it pushes, as a second guard.
+the session nothing to answer. A session that is still working can therefore race the
+check only in the moment between the check's read and its write, which GitHub's
+auto-merge endpoint cannot bind to a head. A session turns auto-merge off before it
+pushes and again right after, and the next check turns it off on a head the session has
+not reported on; the maintainer accepted that remaining window when opting in.
 
 ## Require evidence before filing
 
