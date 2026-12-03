@@ -22,8 +22,8 @@ export const roundsMessages = {
     permanent:
       "Ending this round permanently freezes its applications, reviews, and funding decisions.",
     loading: "Loading round summary…",
-    refreshFailed:
-      "The saved change could not be refreshed. Reload the page to see the latest round.",
+    refreshError: "Saved, but the latest round could not be loaded.",
+    refresh: "Refresh",
     loadFailed: "The round summary could not be loaded.",
     saveFailed: "The change could not be confirmed. Check the latest summary and try again.",
     changed: "The round changed. Review the updated summary before confirming.",

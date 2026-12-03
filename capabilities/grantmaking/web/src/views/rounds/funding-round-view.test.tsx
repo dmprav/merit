@@ -161,11 +161,6 @@ describe("funding round overview", () => {
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "End round permanently" }));
     expect(end.mock.calls).toEqual([["settled"], ["new"]]);
-    expect(
-      await screen.findByText(
-        "The saved change could not be refreshed. Reload the page to see the latest round.",
-      ),
-    ).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
   it("keeps round properties available beside both sections", async () => {

@@ -10,9 +10,10 @@ import { DialogContent, ModalDialog } from "@merit/ui/dialog";
 import { Inline, Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { Text } from "@merit/ui/text";
+import { useEventToast, useToastWhile } from "@merit/ui/toast";
 
 import type { RoundClosureData } from "../../contracts/pages";
-import { useRoundClosure } from "./use-round-closure";
+import { useRoundClosure } from "../../controllers/rounds/use-round-closure";
 
 type Props = {
   data: RoundClosureData;
@@ -22,7 +23,27 @@ type Props = {
 
 export const RoundClosure = ({ data, title, renderApplicationLink }: Props) => {
   const { t } = useTranslation("fundingRounds");
-  const { open, changeOpen, summary, pending, saving, error, load, save } = useRoundClosure(data);
+  const {
+    open,
+    changeOpen,
+    summary,
+    pending,
+    saving,
+    error,
+    refreshError,
+    endedCount,
+    load,
+    save,
+    retryRefresh,
+  } = useRoundClosure(data);
+  useEventToast(endedCount, { tone: "success", message: t("closure.ended") });
+  useToastWhile(
+    refreshError && {
+      tone: "warning",
+      message: t("closure.refreshError"),
+      action: { label: t("closure.refresh"), onPress: () => void retryRefresh() },
+    },
+  );
   return (
     <ModalDialog
       title={t("closure.action")}
