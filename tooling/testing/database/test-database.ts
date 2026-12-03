@@ -7,6 +7,11 @@ import { grantRuntimePrivileges, grantWorkerPrivileges } from "@merit/db/runtime
 
 import { loadRepoEnvLocal } from "../env.ts";
 
+export const resetTestDatabase = (client: Client) =>
+  client.query(
+    "TRUNCATE organizations, app_users, access_request_limits, demo_entry_limits CASCADE",
+  );
+
 export const createTestDatabase = async () => {
   loadRepoEnvLocal();
   const url = new URL(

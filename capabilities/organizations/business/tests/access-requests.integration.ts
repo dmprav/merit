@@ -133,7 +133,6 @@ it("neither invites nor admits a person who requests access", async ({ database 
 it("shares request limits across concurrent connections and removes expired buckets", async ({
   database,
 }) => {
-  await database.client.query("TRUNCATE access_request_limits");
   const { operations } = service(database.connectionString);
   const results = await Promise.all(
     Array.from({ length: 12 }, (_, i) =>
