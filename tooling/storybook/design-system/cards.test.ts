@@ -100,7 +100,7 @@ test("reads the Toast card's tokens from its CSS, not from the old hand-written 
 
   expect(toast).toContain("`--border-raised`");
   expect(toast).toContain("`--panel-radius`");
-  expect(toast).not.toContain("`--control-radius`");
+  expect(toast).toContain("`--control-radius`"); // its action button renders ButtonBase
 });
 
 test("reads tokens through shared foundations and composed modules", async () => {
@@ -109,6 +109,13 @@ test("reads tokens through shared foundations and composed modules", async () =>
   expect(readmes.get("Select")).toContain("`--popover-radius`");
   expect(readmes.get("SearchPalette")).toContain("`--action-subtle`");
   expect(readmes.get("Link")).toContain("`--on-action`");
+});
+
+test("reads tokens through internal modules in other folders, up to other cards' files", async () => {
+  const readmes = await realReadmes();
+
+  expect(readmes.get("ConfirmationDialog")).toContain("`--dialog-shadow`");
+  expect(readmes.get("PropertyButton")).toContain("`--control-radius`");
 });
 
 test("takes defaults from the component a wrapper spreads its props into", async () => {
@@ -402,6 +409,43 @@ test("groups the design tokens a component's CSS modules use by family", () => {
   );
   expect(readme).not.toContain("unused");
   expect(readme).not.toContain("--local-only");
+});
+
+test("follows internal modules in other folders but stops at another card's declaring file", () => {
+  const tokens: TokenFamilies = {
+    ...noTokens,
+    color: { tokens: [{ name: "surface" }, { name: "danger" }] },
+  };
+  const readmes = build(
+    { Dialog: ["Dialog"], Button: ["Button"] },
+    {
+      "index.tsx": `
+        export { Dialog } from "./dialog/dialog";
+        export { Button } from "./button/button";
+      `,
+      "dialog/dialog.tsx": `
+        import { Frame } from "../frame/frame";
+        import { Button } from "../button/button";
+        /** A dialog. */
+        export const Dialog = () => [Frame, Button];
+      `,
+      "frame/frame.tsx": `
+        import styles from "./frame.module.css";
+        export const Frame = styles.frame;
+      `,
+      "frame/frame.module.css": ".frame { background: var(--surface); }",
+      "button/button.tsx": `
+        import styles from "./button.module.css";
+        /** A button. */
+        export const Button = styles.button;
+      `,
+      "button/button.module.css": ".button { color: var(--danger); }",
+    },
+    { tokens },
+  );
+
+  expect(readmes.get("Dialog")).toContain("- Colour: `--surface`\n");
+  expect(readmes.get("Button")).toContain("- Colour: `--danger`\n");
 });
 
 test("omits the Tokens section when the component uses none", () => {

@@ -571,14 +571,16 @@ const keyofNames = (lookup: Lookup, { module, node }: Declaration): string[] => 
 
 const cssModuleImport = /\.module\.css$/;
 
-const foundationsDirectory = path.join(REPO_ROOT, "foundation/ui/src/foundations");
+/** Files declaring a card export; each card's styling stops at them, since they have their own card. */
+type CardFiles = ReadonlySet<string>;
 
-/** Files beside the declaring file, and the shared foundations, style a component; other packages' components have their own cards. */
-const sharesStyling = (from: string, file: string) =>
-  path.dirname(file) === path.dirname(from) || path.dirname(file) === foundationsDirectory;
-
-/** The CSS modules a declaring file imports, directly or through the files beside it and the shared foundations. */
-const cssModules = (lookup: Lookup, entry: Module, seen = new Set<string>()): string[] => {
+/** The CSS modules a declaring file imports, directly or through the internal modules it imports, up to other cards' files. */
+const cssModules = (
+  lookup: Lookup,
+  entry: Module,
+  cardFiles: CardFiles,
+  seen = new Set<string>(),
+): string[] => {
   if (seen.has(entry.file)) {
     return [];
   }
@@ -595,8 +597,8 @@ const cssModules = (lookup: Lookup, entry: Module, seen = new Set<string>()): st
       return [path.resolve(path.dirname(entry.file), specifier)];
     }
     const file = resolveSpecifier(entry.file, specifier);
-    return file && sharesStyling(entry.file, file)
-      ? cssModules(lookup, loadModule(lookup.project, file), seen)
+    return file && !cardFiles.has(file)
+      ? cssModules(lookup, loadModule(lookup.project, file), cardFiles, seen)
       : [];
   });
 };
@@ -677,6 +679,9 @@ const propLine = (member: Member) => {
   return `- ${signature}${fallback}${member.description === "" ? "" : ` — ${member.description}`}`;
 };
 
+/** A card's export and the declaration that makes it. */
+type CardExport = { name: string; declaration: Declaration };
+
 type Documented = { name: string; comment: string; props: Member[]; names: string[] };
 
 /** An export's entry; the summary export repeats nothing, so it has none without props. */
@@ -707,6 +712,27 @@ const readme = (card: string, documented: Documented[], tokens: string) =>
     ...(tokens === "" ? [] : [tokens.trimEnd()]),
   ].join("\n\n") + "\n";
 
+/** Finds each export a card lists in the entry points, reporting the ones they do not provide. */
+const cardExports = (
+  lookup: Lookup,
+  modules: Module[],
+  card: string,
+  names: string[],
+  problems: string[],
+): CardExport[] =>
+  names.flatMap((name) => {
+    const declaration = modules
+      .map((module) => lookupExport(lookup, module, name))
+      .find((entry) => entry !== null);
+    if (declaration) {
+      return [{ name, declaration }];
+    }
+    problems.push(
+      `Card "${card}": export "${name}" is not exported by @merit/ui, @merit/forms or @merit/tables.`,
+    );
+    return [];
+  });
+
 /**
  * Builds each card's README from the doc comments, props and CSS of the exports `meta` lists, so
  * a card cannot contradict the code. Fails, naming every card and export at fault, when a card
@@ -736,20 +762,20 @@ export const buildCardReadmes = ({
   const project: Project = { modules: new Map() };
   const lookup: Lookup = { project, seen: new Set() };
   const modules = entries.map((file) => loadModule(project, file));
+  const cards = folders.filter((folder) => Object.hasOwn(meta, folder));
+  const declared = new Map(
+    cards.map((card) => [card, cardExports(lookup, modules, card, meta[card] ?? [], problems)]),
+  );
+  const cardFiles: CardFiles = new Set(
+    [...declared.values()].flatMap((found) =>
+      found.map(({ declaration }) => declaration.module.file),
+    ),
+  );
   const readmes = new Map<string, string>();
-  for (const card of folders.filter((folder) => Object.hasOwn(meta, folder))) {
+  for (const card of cards) {
     const documented: Documented[] = [];
     const files: string[] = [];
-    for (const name of meta[card] ?? []) {
-      const declaration = modules
-        .map((module) => lookupExport(lookup, module, name))
-        .find((found) => found !== null);
-      if (!declaration) {
-        problems.push(
-          `Card "${card}": export "${name}" is not exported by @merit/ui, @merit/forms or @merit/tables.`,
-        );
-        continue;
-      }
+    for (const { name, declaration } of declared.get(card) ?? []) {
       const comment = docComment(declaration.module, declaration.statement);
       if (comment === null) {
         problems.push(
@@ -763,7 +789,7 @@ export const buildCardReadmes = ({
         props: [...componentMembers(lookup, declaration).values()],
         names: keyofNames(lookup, declaration),
       });
-      files.push(...cssModules(lookup, declaration.module));
+      files.push(...cssModules(lookup, declaration.module, cardFiles));
     }
     readmes.set(
       card,
