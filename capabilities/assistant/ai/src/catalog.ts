@@ -1,8 +1,4 @@
-import {
-  executionReceipt,
-  type AssistantCatalog,
-  type DeliveryTicket,
-} from "@merit/assistant/tools";
+import { executionReceipt, type AssistantCatalog } from "@merit/assistant/tools";
 import type { Actor } from "@merit/auth";
 import { assistantWorkspaceCatalog, type WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
 
@@ -88,8 +84,8 @@ export const createAssistantCatalog = (
     },
     permits: (dependencies) => permitsAll(ctx, dependencies),
     preview,
-    execute: async (approved, delivery?: () => DeliveryTicket | undefined) =>
-      registrations().get(approved.name)?.execute(approved, preview, delivery) ??
+    execute: async (approved) =>
+      registrations().get(approved.name)?.execute(approved, preview) ??
       executionReceipt(receipt("invalid_input")),
     reviewOutcome: async (approved, cancel = false) =>
       registrations().get(approved.name)?.reviewOutcome(approved, cancel),

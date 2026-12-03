@@ -55,7 +55,6 @@ export const en = {
   clearSearch: "Clear search",
   sharedDetails:
     "These details are shared across applications and reviews in this workspace. Historical records keep their recorded details.",
-  currentlySaved: "Current contact details",
   noAccessGranted: "Adding a contact does not create an account or grant access.",
   save: "Save contact",
   saving: "Saving contact…",

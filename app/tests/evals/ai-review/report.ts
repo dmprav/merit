@@ -119,7 +119,7 @@ try {
   });
   const [first, second] = positionals;
   if (!first || positionals.length > 2) {
-    throw new Error("Usage: vp run eval:ai-review:report [--markdown] BASE.json [CANDIDATE.json]");
+    throw new Error("Usage: vp run eval report ai-review [--markdown] BASE.json [CANDIDATE.json]");
   }
   const candidate = readReport(resolve(repository, second ?? first));
   const runs: NamedRun[] = [{ label: second ? "Candidate" : "Run", report: candidate }];

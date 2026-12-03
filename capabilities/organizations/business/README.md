@@ -36,6 +36,10 @@ inside a caller-owned transaction use savepoints and preserve its mode and rollb
 The [query integration tests](tests/query-access.integration.ts) exercise both
 PostgreSQL's write rejection and caller-owned rollback.
 
+Web, MCP, and the Assistant share [actor-scoped workspace and member queries](src/server/queries/service.ts).
+These queries need only a database runner. Web composes them with provisioning
+and invitation operations, which require account identity and delivery wiring.
+
 Commands lock the organization and current membership before changing access.
 Membership changes, invitation changes, and audit events commit together.
 Commands can throw [OrganizationError](src/server/result.ts) to roll back a rejected

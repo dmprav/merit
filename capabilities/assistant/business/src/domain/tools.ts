@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { reviewerDeliverySchema } from "@merit/reviews/api";
+
 export const workspaceDependencyKinds = ["membership", "grants", "reviewer", "team"] as const;
 
 /** Assignment states that preserve an active reviewer dependency of a conversation. */
@@ -57,11 +59,7 @@ export type AssistantReceipt = {
   citations: AssistantCitation[];
 };
 
-export const deliveryTicketSchema = z.object({
-  assignmentId: z.string(),
-  kind: z.enum(["invitation", "submission"]),
-  messageId: z.string(),
-});
+export const deliveryTicketSchema = reviewerDeliverySchema;
 
 export type DeliveryTicket = z.infer<typeof deliveryTicketSchema>;
 

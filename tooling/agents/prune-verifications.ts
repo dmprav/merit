@@ -1,10 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 // git.ts, state-comments.ts and state-marker.ts reach only Node built-ins, so this file runs before dependencies are installed.
 import { runGit } from "../git.ts";
+import { REPO_ROOT } from "../paths.ts";
 import { readStateHead, type StateCommentRecord } from "./scout/state-comments.ts";
 import {
   readLegacyRecordsLastPrNumber,
@@ -117,7 +116,7 @@ const GH_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 /** Runs `gh` in the repository and returns its standard output; tests replace it. */
 export type GhRunner = (args: readonly string[]) => string;
 
-const runGh =
+export const runGh =
   (repoRoot: string): GhRunner =>
   (args) =>
     execFileSync("gh", args, {
@@ -156,11 +155,11 @@ const fetchStateComments = (gh: GhRunner): StateCommentRecord[] => {
 
 const fetchLegacyScoutStateBody = (gh: GhRunner): string => {
   const parsed: unknown = JSON.parse(
-    gh(["issue", "view", String(SCOUT_STATE_ISSUE_NUMBER), "--json", "state,title,body"]),
+    gh(["api", `repos/{owner}/{repo}/issues/${SCOUT_STATE_ISSUE_NUMBER}`]),
   );
   if (
     !isPlainRecord(parsed) ||
-    parsed.state !== "OPEN" ||
+    parsed.state !== "open" ||
     parsed.title !== SCOUT_STATE_ISSUE_TITLE ||
     typeof parsed.body !== "string"
   ) {
@@ -219,11 +218,18 @@ const listTrackedVerificationRecords = (
   return records;
 };
 
-const runCli = () => {
-  const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-  const { pathsOnly, retentionDays, ref } = parsePruneCliArgs(process.argv.slice(2));
-
-  const lastScoutedPr = readLastScoutedPr(runGh(repoRoot));
+export const readPrunePlan = ({
+  repoRoot,
+  gh,
+  ref,
+  retentionDays = RETENTION_DAYS,
+}: {
+  repoRoot: string;
+  gh: GhRunner;
+  ref: string;
+  retentionDays?: number;
+}) => {
+  const lastScoutedPr = readLastScoutedPr(gh);
   const records = listTrackedVerificationRecords(repoRoot, ref);
   const prunable = selectPrunableVerifications({
     records,
@@ -232,25 +238,26 @@ const runCli = () => {
     retentionDays,
   });
 
+  return { ref, lastScoutedPr, retentionDays, prunable };
+};
+
+const runCli = () => {
+  const { pathsOnly, retentionDays, ref } = parsePruneCliArgs(process.argv.slice(2));
+  const plan = readPrunePlan({
+    repoRoot: REPO_ROOT,
+    gh: runGh(REPO_ROOT),
+    ref,
+    retentionDays,
+  });
+
   if (pathsOnly) {
-    for (const filePath of prunable) {
+    for (const filePath of plan.prunable) {
       console.log(filePath);
     }
     return;
   }
 
-  console.log(
-    JSON.stringify(
-      {
-        ref,
-        lastScoutedPr,
-        retentionDays,
-        prunable,
-      },
-      null,
-      2,
-    ),
-  );
+  console.log(JSON.stringify(plan, null, 2));
 };
 
 if (import.meta.main) {

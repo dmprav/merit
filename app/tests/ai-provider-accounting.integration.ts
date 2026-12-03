@@ -9,7 +9,10 @@ import { aiReviewTest as it, questionId } from "@merit/reviews/testing/ai-review
 import { setErrorReporter } from "@merit/telemetry/errors";
 import { ensureServerTelemetry, shutdownServerTelemetry } from "@merit/telemetry/server";
 
-import { prepareAiAttempt, setAiProviderObserver } from "../src/server/ai-provider-attempt.server";
+import {
+  prepareAiAttempt,
+  type AiProviderObserver,
+} from "../src/server/ai-provider-attempt.server";
 import { createAiReviewer } from "../src/server/ai-reviewer.server";
 import { observeAiGeneration } from "../src/server/ai-tracing.server";
 import { createAssistantRuntime } from "../src/server/assistant/host.server";
@@ -43,7 +46,6 @@ const assistant = async (runtime: DatabaseRunner, provider: AiProviderConfig = c
       database: runtime,
       invitationOrigin: "https://merit.test",
       startReviewerMessage: async () => true,
-      startOrganizationInvitation: async () => true,
     },
     provider,
   );
@@ -124,7 +126,6 @@ const rejectedTraceExport = async () => {
 afterEach(async () => {
   await shutdownServerTelemetry();
   vi.unstubAllGlobals();
-  setAiProviderObserver(null);
   setErrorReporter(null);
 });
 
@@ -142,13 +143,15 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
   const finished = vi.fn();
   setErrorReporter(report);
   const verifyExport = await rejectedTraceExport();
-  setAiProviderObserver((start) => {
+
+  const observe: AiProviderObserver = (start) => {
     const end = observeAiGeneration(start);
     return (event) => {
       end(event);
       finished(event);
     };
-  });
+  };
+
   const fetch = vi.fn(async () => {
     // An independent owner connection sees the intent before the provider receives the request.
     const { rows } = await database.client.query(
@@ -192,7 +195,8 @@ it("accounts for all 4,000 tokens of an HTTP 200 review with an unverifiable cit
       { organizationId: "alder", runId },
       {
         reviewer,
-        prepareAttempt: (tx, identity) => prepareAiAttempt(runtime, tx, identity, config.provider),
+        prepareAttempt: (tx, identity) =>
+          prepareAiAttempt(runtime, tx, identity, config.provider, observe),
       },
     );
 

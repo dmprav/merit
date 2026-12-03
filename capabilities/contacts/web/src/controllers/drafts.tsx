@@ -7,7 +7,7 @@ const fields = z.object({ name: z.string(), email: z.string(), affiliation: z.st
 const contactDraft = z.object({
   id: z.string(),
   value: fields,
-  baseline: fields.optional(),
+  baseline: fields,
 });
 
 type Draft = z.infer<typeof contactDraft>;

@@ -11,24 +11,7 @@ export type OrganizationIdentity = {
   displayName: (actor: Actor) => Promise<string | null>;
 };
 
-export const createClerkIdentitySupport = (secretKey: string, operatorUserIds: string) => {
-  const operators = new Set(
-    operatorUserIds
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean),
-  );
-  const readProfile = createClerkProfileReader(secretKey);
-
-  return {
-    isOperatorAccount: (clerkUserId: string) => operators.has(clerkUserId),
-    readProfile,
-  };
-};
-
 type ClerkWebIdentityOptions = {
-  database: DatabaseRunner;
-  guestToken?: string;
   clerk: { secretKey: string; publishableKey: string; browserPublishableKey?: string };
   operatorUserIds: string;
 };
@@ -135,33 +118,34 @@ export const createWebIdentity = (resolve: ResolveWebSession) => {
   };
 };
 
-export const createClerkWebIdentity = ({
-  database,
-  guestToken,
-  clerk,
-  operatorUserIds,
-}: ClerkWebIdentityOptions) => {
-  const { isOperatorAccount, readProfile } = createClerkIdentitySupport(
-    clerk.secretKey,
-    operatorUserIds,
+export type WebIdentity = ReturnType<typeof createWebIdentity>;
+
+export const createClerkWebIdentity = ({ clerk, operatorUserIds }: ClerkWebIdentityOptions) => {
+  const operators = new Set(
+    operatorUserIds
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
   );
 
-  return createWebIdentity(async () => {
-    const account = await resolveClerkAccount(clerk);
-    if (account.status === "unavailable") {
-      return account;
-    }
-    if (account.status === "authenticated") {
-      return resolveAccountSession(database, account.clerkUserId, {
-        source: "clerk",
-        operator: isOperatorAccount(account.clerkUserId),
-        readProfile: () => readProfile(account.clerkUserId),
-      });
-    }
+  return ({ database, guestToken }: { database: DatabaseRunner; guestToken?: string }) =>
+    createWebIdentity(async () => {
+      const account = await resolveClerkAccount(clerk);
+      if (account.status === "unavailable") {
+        return account;
+      }
+      if (account.status === "authenticated") {
+        const readProfile = createClerkProfileReader(clerk.secretKey);
+        return resolveAccountSession(database, account.clerkUserId, {
+          source: "clerk",
+          operator: operators.has(account.clerkUserId),
+          readProfile: () => readProfile(account.clerkUserId),
+        });
+      }
 
-    const guest = guestToken ? await database((db) => resolveGuestSession(db, guestToken)) : null;
-    return guest
-      ? { status: "authenticated", actor: { userId: guest.userId }, source: "guest" }
-      : { status: "signed_out" };
-  });
+      const guest = guestToken ? await database((db) => resolveGuestSession(db, guestToken)) : null;
+      return guest
+        ? { status: "authenticated", actor: { userId: guest.userId }, source: "guest" }
+        : { status: "signed_out" };
+    });
 };

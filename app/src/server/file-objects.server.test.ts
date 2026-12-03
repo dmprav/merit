@@ -114,6 +114,26 @@ it("lists only managed file objects across storage pages", async () => {
   expect(queries.map((params) => params?.get("continuation-token"))).toEqual([null, "next"]);
 });
 
+it("keeps one signer and bucket per adapter while isolating request URLs", async () => {
+  using fetch = vi.spyOn(AwsClient.prototype, "fetch");
+  fetch.mockResolvedValueOnce(new Response("<ListBucketResult />"));
+  fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  const env = { ...local };
+  const objects = createFileObjects(env);
+  const key = "files/11111111-1111-4111-8111-111111111111";
+
+  await objects.list()[Symbol.asyncIterator]().next();
+  env.FILE_STORAGE_BUCKET = "another-bucket";
+  await objects.delete(key);
+
+  const [listUrl, deleteUrl] = fetch.mock.calls.map(([url]) => (url instanceof URL ? url : null));
+  expect(listUrl?.pathname).toBe(`/${local.FILE_STORAGE_BUCKET}`);
+  expect(listUrl?.searchParams.get("list-type")).toBe("2");
+  expect(deleteUrl?.pathname).toBe(`/${local.FILE_STORAGE_BUCKET}/${key}`);
+  expect(deleteUrl?.search).toBe("");
+  expect(fetch.mock.contexts[1]).toBe(fetch.mock.contexts[0]);
+});
+
 it("rejects an early end of stream even when the length header matches", async () => {
   using fetch = vi.spyOn(AwsClient.prototype, "fetch");
   fetch.mockResolvedValue(new Response(Uint8Array.of(1), { headers: { "Content-Length": "2" } }));

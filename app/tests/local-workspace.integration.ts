@@ -70,6 +70,29 @@ describe("local workspace isolation", () => {
     }
   });
 
+  it("uses fresh runtime settings after closing a local preview", async () => {
+    vi.stubEnv("MERIT_LOCAL_PREVIEW", "1");
+    try {
+      for (const host of ["127.0.0.1", "localhost"]) {
+        vi.stubEnv("APP_ORIGIN", `http://${host}`);
+        const server = await preview({ preview: { host, port: 0 } });
+        try {
+          const url = server.resolvedUrls?.local[0];
+          if (!url) {
+            throw new Error("Expected a local preview address.");
+          }
+          const response = await fetch(new URL("/not-a-route", url));
+          expect(response.status).toBe(404);
+          await response.arrayBuffer();
+        } finally {
+          await server.close();
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(["process", "env-file"])(
     "rejects a non-loopback database from %s before starting a server",
     async (source) => {

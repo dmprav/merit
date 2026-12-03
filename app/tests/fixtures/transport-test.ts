@@ -6,18 +6,15 @@ import { currentAccount } from "@merit/auth/session";
 import type { Database } from "@merit/db";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
 import { handleWorkspaceMcp, mcpScopes } from "@merit/mcp";
-import { inlineInvitationDelivery } from "@merit/organizations/server/testing";
 import { inlineReviewerDelivery } from "@merit/reviews/testing";
 
 import { createAccountDemoServices } from "../../src/server/demo-workspace.server";
 import type { EmailSender } from "../../src/server/email-delivery.server";
 import {
-  createApplicationServices,
-  organizationInvitationDelivery,
-  reviewerMessageDelivery,
-  toolIdentity,
-  toolOperations,
+  createToolOperations,
+  type GrantServiceDependencies,
 } from "../../src/server/services.server";
+import { reviewerMessageDelivery } from "../../src/worker/delivery";
 
 const session = vi.hoisted(() => ({ userId: "seed_alder" as string | null }));
 vi.mock("@clerk/tanstack-react-start/server", () => ({
@@ -28,37 +25,27 @@ export const endpoint = new URL("http://localhost:3000/mcp/workspace");
 
 export const createTransport = (
   db: Database,
-  identity: Parameters<typeof createApplicationServices>[0]["identity"] = toolIdentity,
   sendEmail: EmailSender = async () => {},
-  analytics?: Parameters<typeof createApplicationServices>[0]["analytics"],
-  aiReviewProvider?: Parameters<typeof createApplicationServices>[0]["aiReviewProvider"],
+  analytics?: GrantServiceDependencies["analytics"],
+  aiReviewProvider?: GrantServiceDependencies["aiReviewProvider"],
 ) => {
-  const applicationServices = createApplicationServices({
-    database: async (operation) => operation(db),
-    identity,
-    analytics,
-    aiReviewProvider,
-    startReviewerMessage: inlineReviewerDelivery(
-      reviewerMessageDelivery({
-        database: async (operation) => operation(db),
-        invitationOrigin: "http://localhost:3000",
-        sendEmail,
-      }),
-    ),
-    startOrganizationInvitation: inlineInvitationDelivery(
-      organizationInvitationDelivery({
-        database: async (operation) => operation(db),
-        invitationOrigin: "http://localhost:3000",
-        sendEmail,
-      }),
-    ),
-    deliveryWait: { timeoutMs: 0, intervalMs: 0 },
-    networkAddress: "integration",
-  });
-  const { grantmaking, organizations: team, reviewer } = applicationServices;
+  const database: GrantServiceDependencies["database"] = async (operation) => operation(db);
+
+  const operations = createToolOperations(
+    {
+      database,
+      analytics,
+      aiReviewProvider,
+      startReviewerMessage: inlineReviewerDelivery(
+        reviewerMessageDelivery({ database, invitationOrigin: endpoint.origin, sendEmail }),
+      ),
+      deliveryWait: { timeoutMs: 0, intervalMs: 0 },
+    },
+    { linkBase: endpoint.href },
+  );
   const services = {
-    ...grantmaking,
-    readWorkspace: team.readWorkspace,
+    ...operations.grantmaking,
+    readWorkspace: operations.organizations.readWorkspace,
     currentIdentity: async () => {
       const account = await currentAccount();
       if (account.status !== "authenticated") {
@@ -73,8 +60,8 @@ export const createTransport = (
   };
 
   const mcpOperations = {
-    ...toolOperations(applicationServices, { linkBase: endpoint.href }),
-    demo: createAccountDemoServices(async (operation) => operation(db), "integration"),
+    ...operations,
+    demo: createAccountDemoServices(database, "integration"),
   } satisfies Omit<Parameters<typeof handleWorkspaceMcp>[2], "authenticate">;
 
   const connect = (userId: string, scopes: readonly string[]) =>
@@ -119,7 +106,7 @@ export const createTransport = (
   const close = () =>
     Promise.all(Array.from(clients.values(), async (client) => (await client).close()));
 
-  return { services, mcpOperations, team, reviewer, callMcp, session, close };
+  return { services, mcpOperations, callMcp, session, close };
 };
 
 export const transportTest = roundTest.extend(

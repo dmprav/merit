@@ -14,26 +14,26 @@ import { createContactService } from "@merit/contacts/server";
 import type { Database, DatabaseRunner } from "@merit/db";
 import { confirmDecisionConditions, createDecisionsService } from "@merit/decisions/server";
 import { applicationDecisionWork, roundCommitments } from "@merit/decisions/server/integrations";
-import { renderReviewerEmail } from "@merit/emails/reviewer";
 import type { RoundClosureService } from "@merit/grantmaking/api";
 import {
   readClosureFacts,
   createGrantmakingService,
   createNavigationService,
 } from "@merit/grantmaking/server";
-import type { InvitationMessage } from "@merit/organizations/api";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
-import { createOrganizationService, type InvitationWork } from "@merit/organizations/server";
+import {
+  createOrganizationService,
+  createOrganizationWorkspaceQueries,
+  type InvitationWork,
+} from "@merit/organizations/server";
 import { productLinks } from "@merit/product/links";
 import { createRecommendationsService } from "@merit/recommendations/server";
 import { applicationRecommendationWork } from "@merit/recommendations/server/integrations";
-import type { ReviewerMessage } from "@merit/reviews/api";
 import type { AiReviewer } from "@merit/reviews/domain";
 import { createReviewService, readReviewerApplicationPdf } from "@merit/reviews/server";
 import {
   createReviewerService,
   type AiReviewRunWork,
-  type ReviewerDelivery,
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
 import {
@@ -49,54 +49,31 @@ import { reportError } from "@merit/telemetry/errors";
 import type { Keyring } from "@merit/workflows/encryption";
 import type { OutcomeWait } from "@merit/workflows/outcome";
 
-import type { EmailSender } from "./email-delivery.server";
 import type { OrganizationIdentity } from "./identity.server";
-import { sendInvitationEmail } from "./invitation-email.server";
-import { readInvitationKey } from "./runtime-config.server";
 
-type Dependencies = {
-  invitationKey?: () => Keyring;
-  database: <T>(operation: (db: Database) => Promise<T>) => Promise<T>;
+export type GrantServiceDependencies = {
+  database: DatabaseRunner;
   analytics?: ServerAnalytics;
-  identity: OrganizationIdentity;
-  networkAddress?: string;
   /**
    * Starts a reviewer message's delivery workflow after its record commits. It never rejects
    * and answers whether the work runs or ran.
    */
   startReviewerMessage: (work: ReviewerMessageWork) => Promise<boolean>;
-  /** Starts an organization invitation's delivery workflow after it commits; it never rejects. */
-  startOrganizationInvitation: (work: InvitationWork) => Promise<boolean>;
   /** How long a request waits for the first delivery outcome. */
   deliveryWait?: OutcomeWait;
-  deferReviewerDelivery?: (delivery: ReviewerDelivery) => void;
   /** Absent when no model provider is configured on this server. */
   aiReviewProvider?: Pick<AiReviewer, "provider" | "model">;
   startReviewWork?: (work: AiReviewRunWork) => Promise<unknown>;
   stopReviewWork?: (work: AiReviewRunWork) => Promise<unknown>;
 };
 
-/** What the delivery activities, which run in the worker, need to send an email. */
-type DeliveryDependencies = Pick<Dependencies, "database"> & {
-  /** The origin of the links in emails, which only the worker needs. */
-  invitationOrigin: string;
-  sendEmail: EmailSender;
+type WebServiceDependencies = GrantServiceDependencies & {
+  identity: OrganizationIdentity;
+  networkAddress?: string;
+  invitationKey: () => Keyring;
+  /** Starts an organization invitation's delivery workflow after it commits; it never rejects. */
+  startOrganizationInvitation: (work: InvitationWork) => Promise<boolean>;
 };
-
-/** What the delivery activities, which run in the worker, need to send a reviewer message. */
-export const reviewerMessageDelivery = ({
-  database,
-  invitationOrigin,
-  sendEmail,
-}: DeliveryDependencies) => ({
-  database,
-  reviewerUrl: (slug: string, id: string) =>
-    new URL(productLinks.review(slug, id), invitationOrigin).href,
-  managerUrl: (slug: string, id: string) =>
-    new URL(productLinks.application(slug, id, { tab: "reviews" }), invitationOrigin).href,
-  send: async (message: ReviewerMessage) =>
-    sendEmail({ id: message.id, to: message.to, ...(await renderReviewerEmail(message)) }),
-});
 
 const query =
   <Args extends unknown[], T>(
@@ -118,9 +95,9 @@ type Observe = (event: GrantOutcome["event"]) => WorkspaceChangeObserver | undef
 
 /** The services that carry grant work through its lifecycle, from rounds to committee decisions. */
 const createGrantWorkServices = (
-  database: Dependencies["database"],
+  database: DatabaseRunner,
   observe: Observe,
-  aiReviewProvider: Dependencies["aiReviewProvider"],
+  aiReviewProvider: GrantServiceDependencies["aiReviewProvider"],
 ) => ({
   grantmaking: instrumentService("grantmaking", {
     ...createGrantmakingService({ database, aiReviewProvider }),
@@ -171,17 +148,6 @@ const createGrantWorkServices = (
   ),
 });
 
-/** What the delivery activities, which run in the worker, need to send an organization invitation. */
-export const organizationInvitationDelivery = ({
-  database,
-  invitationOrigin,
-  sendEmail,
-}: DeliveryDependencies) => ({
-  database,
-  invitationUrl: (token: string) => new URL(productLinks.invitation(token), invitationOrigin).href,
-  sendInvitation: (message: InvitationMessage) => sendInvitationEmail(message, sendEmail),
-});
-
 /** Telemetry sees the operation only: the cause of a failed read can carry record details. */
 const reportOutcomeError = (operation: string) => () =>
   reportError(new Error("A delivery outcome could not be read."), {
@@ -198,12 +164,12 @@ const createReviewServices = (
     database,
     startReviewerMessage,
     deliveryWait,
-    deferReviewerDelivery,
     aiReviewProvider,
     startReviewWork,
     stopReviewWork,
-  }: Dependencies,
+  }: GrantServiceDependencies,
   observe: Observe,
+  deferReviewerDelivery: boolean,
 ) => ({
   reviews: instrumentService(
     "reviews",
@@ -227,90 +193,80 @@ const createReviewServices = (
   ),
 });
 
-export const createApplicationServices = (dependencies: Dependencies) => {
-  const {
-    invitationKey = readInvitationKey,
-    database,
-    analytics,
-    identity,
-    networkAddress,
-    startOrganizationInvitation,
-    deliveryWait,
-    aiReviewProvider,
-  } = dependencies;
+export const createGrantServices = (
+  dependencies: GrantServiceDependencies,
+  deferReviewerDelivery = false,
+) => {
+  const { database, analytics, aiReviewProvider } = dependencies;
 
   const observe: Observe = (event) =>
     analytics && ((workspace) => analytics.captureGrantOutcome({ event, ...workspace }));
 
-  const grantWork = createGrantWorkServices(database, observe, aiReviewProvider);
+  return {
+    ...createGrantWorkServices(database, observe, aiReviewProvider),
+    ...createReviewServices(dependencies, observe, deferReviewerDelivery),
+    contacts: instrumentService(
+      "contacts",
+      createContactService({
+        database,
+        grantWork: { applications: contactApplicationWork, reviews: contactReviewWork },
+      }),
+    ),
+  };
+};
 
-  const navigation = instrumentService("navigation", createNavigationService({ database }));
-  const contacts = instrumentService(
-    "contacts",
-    createContactService({
-      database,
-      grantWork: { applications: contactApplicationWork, reviews: contactReviewWork },
-    }),
-  );
-  const organizations = instrumentService(
+export const createWebServices = ({
+  invitationKey,
+  identity,
+  networkAddress,
+  startOrganizationInvitation,
+  ...grantDependencies
+}: WebServiceDependencies) => ({
+  ...createGrantServices(grantDependencies),
+  navigation: instrumentService(
+    "navigation",
+    createNavigationService({ database: grantDependencies.database }),
+  ),
+  organizations: instrumentService(
     "organizations",
     createOrganizationService({
       invitationKey,
       revokeReviewAccess: revokeMembershipReviews,
-      database,
+      database: grantDependencies.database,
       ...identity,
       networkAddress,
       start: startOrganizationInvitation,
-      wait: deliveryWait,
+      wait: grantDependencies.deliveryWait,
       onOutcomeError: reportInvitationOutcomeError,
     }),
-  );
-
-  return {
-    ...grantWork,
-    ...createReviewServices(dependencies, observe),
-    navigation,
-    contacts,
-    organizations,
-  };
-};
-
-/** The identity of surfaces that only read workspaces and members, never provision or invite. */
-export const toolIdentity: OrganizationIdentity = {
-  isOperator: async () => false,
-  verifiedEmails: async () => [],
-  displayName: async () => null,
-};
+  ),
+});
 
 /**
- * The operations the MCP and assistant tools run, selected from the application services.
+ * The operations the MCP and assistant tools run with their own actor.
  * `linkBase` is the URL that product links, such as a workspace home, resolve against.
  */
-export const toolOperations = (
-  services: ReturnType<typeof createApplicationServices>,
-  { linkBase }: { linkBase: string },
-) => ({
-  rounds: services.rounds,
-  applications: services.applications,
-  reviews: services.reviews,
-  reviewer: services.reviewer,
-  recommendations: services.recommendations,
-  decisions: services.decisions,
-  grantmaking: {
-    ...services.grantmaking,
-    recordUrl: (workspaceSlug: string, kind: "application" | "round", id: string) =>
-      new URL(
-        kind === "round"
-          ? productLinks.round(workspaceSlug, id)
-          : productLinks.application(workspaceSlug, id),
-        linkBase,
-      ).href,
-  },
-  contacts: services.contacts,
-  organizations: {
-    workspacesPage: services.organizations.workspacesPage,
-    membersPage: services.organizations.membersPage,
-    workspaceHomeUrl: (workspace: Parameters<typeof productLinks.workspaceHome>[0]) =>
-      new URL(productLinks.workspaceHome(workspace), linkBase).href,
-  },
-});
+export const createToolOperations = (
+  dependencies: GrantServiceDependencies,
+  { linkBase, deferReviewerDelivery }: { linkBase: string; deferReviewerDelivery?: boolean },
+) => {
+  const services = createGrantServices(dependencies, deferReviewerDelivery);
+  return {
+    ...services,
+    grantmaking: {
+      ...services.grantmaking,
+      recordUrl: (workspaceSlug: string, kind: "application" | "round", id: string) =>
+        new URL(
+          kind === "round"
+            ? productLinks.round(workspaceSlug, id)
+            : productLinks.application(workspaceSlug, id),
+          linkBase,
+        ).href,
+    },
+    organizations: {
+      ...instrumentService("organizations", createOrganizationWorkspaceQueries(dependencies)),
+      workspaceHomeUrl: (workspace: Parameters<typeof productLinks.workspaceHome>[0]) =>
+        new URL(productLinks.workspaceHome(workspace), linkBase).href,
+    },
+  };
+};

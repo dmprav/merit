@@ -144,6 +144,15 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   expect(screenshotsJob.indexOf("sha256sum -c")).toBeLessThan(
     screenshotsJob.indexOf("pr-review-packet.ts --post"),
   );
+  const publishStep = screenshotsJob.indexOf("name: Publish screenshots and update Review Packet");
+  expect(publishStep).toBeGreaterThan(-1);
+  const captureSteps = screenshotsJob.slice(0, publishStep);
+  const publication = screenshotsJob.slice(publishStep);
+  expect(captureSteps).toContain("pr-screenshot-capture.ts --out");
+  expect(captureSteps).not.toContain("GH_TOKEN");
+  expect(publication).toContain("if: steps.capture.outputs.captured == 'true'");
+  expect(publication).toContain("GH_TOKEN:");
+  expect(publication).toContain("pr-screenshots.ts publish --capture-dir");
   const pruneWorkflow = await readFile(
     `${REPO_ROOT}/.github/workflows/prune-verifications.yml`,
     "utf8",
@@ -186,6 +195,9 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   }
   expect(checkoutWith.get("persist-credentials")).toBe("false");
   expect(checkoutWith.get("fetch-depth")).toBe("0");
+  expect(pruneWorkflow).toMatch(/prune:\n    if: github.ref == 'refs\/heads\/main'/);
+  expect(pruneWorkflow).toContain("run-install: false");
+  expect(pruneWorkflow).toContain("run: node tooling/agents/publish-pruned-verifications.ts");
   const setupWorkspaceAction = await readFile(
     `${REPO_ROOT}/.github/actions/setup-workspace/action.yml`,
     "utf8",
@@ -244,6 +256,13 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   const verifyBlock = jobsBlock.split(/^  verify:\r?$/m)[1] ?? "";
   const neededJobs = [...verifyBlock.matchAll(/^\s+-\s+([a-z0-9-]+)\r?$/gm)].map(([, id]) => id);
   expect(neededJobs).toEqual(jobIds.filter((id) => id !== "verify"));
+  expect(verifyBlock).toContain("if: always()");
+  expect(verifyBlock).toContain("uses: actions/checkout@");
+  expect(verifyBlock).toContain("persist-credentials: false");
+  expect(verifyBlock).toContain("node-version-file: .node-version");
+  expect(verifyBlock).toContain("run-install: false");
+  expect(verifyBlock).toContain("NEEDS_JSON: ${{ toJSON(needs) }}");
+  expect(verifyBlock).toContain("run: node tooling/verification/ci-verify-gate.ts");
 });
 
 const UPLOAD_PATHS = /^\s+path:\s*(?:\|\r?\n((?:\s{12}.*\r?\n)+)|(.+))/gm;
@@ -292,6 +311,27 @@ test("source integration shards start before build and built-app integration use
   );
   expect(builtApp).toContain('download-build: "true"');
   expect(builtApp).toContain("vp run --no-cache @merit/app#test:integration --project=built-app");
+});
+
+test("one source integration shard runs credential-free scripted cases through the eval CLI", async () => {
+  const workflow = await readWorkflow();
+  const integration = jobBlock(workflow, "integration");
+  const steps = integration.split("      - name: ");
+  const services = steps.findIndex((step) => step.startsWith("Start Compose services"));
+  const smoke = steps.findIndex((step) => step.startsWith("Run scripted eval smoke"));
+  const failureUpload = steps.find((step) => step.startsWith("Upload failure evidence"));
+  expect(services).toBeGreaterThan(0);
+  expect(smoke).toBeGreaterThan(services);
+  expect(steps[smoke]).toContain("if: matrix.shard == '1/3'");
+  expect(steps[smoke]).not.toMatch(/secrets\.|continue-on-error/);
+  expect(failureUpload).toContain("if: failure()");
+  expect(failureUpload).toContain("include-hidden-files: true");
+  expect(failureUpload).toContain(".tmp/evals/*/scripted-*/report.json");
+  expect(workflow.match(/^\s+vp run eval .+$/gm)?.map((line) => line.trim())).toEqual([
+    "vp run eval mcp --case compose-invite",
+    "vp run eval ai-review --case clear-fit",
+    "vp run eval assistant --case changed-recipient",
+  ]);
 });
 
 test("CI uses one Storybook selection for the build and both test jobs", async () => {

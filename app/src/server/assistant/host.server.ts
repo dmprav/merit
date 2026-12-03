@@ -17,22 +17,19 @@ import { providerDisplayName } from "@merit/organizations/domain/provider-attemp
 import {
   deliverCommittedReviewerMessage,
   retryReviewerDelivery,
-  type ReviewerDelivery,
 } from "@merit/reviews/server/delivery";
 import { reportError } from "@merit/telemetry/errors";
 
-import { prepareAiAttempt } from "../ai-provider-attempt.server";
+import { prepareAiAttempt, type AiProviderObserver } from "../ai-provider-attempt.server";
 import { createProviderAdapter } from "../ai-providers/adapter.server";
 import type { AiProviderConfig } from "../runtime-config.server";
-import { createApplicationServices, toolIdentity, toolOperations } from "../services.server";
+import { createToolOperations, type GrantServiceDependencies } from "../services.server";
 import { assistantJson, type AssistantCommand } from "./http.server";
-import { watchAssistant } from "./watch.server";
+import { createAssistantWatch } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */
-export type AssistantRuntimeDependencies = Omit<
-  Parameters<typeof createApplicationServices>[0],
-  "identity"
-> & {
+export type AssistantRuntimeDependencies = GrantServiceDependencies & {
+  observeProvider?: AiProviderObserver;
   /** The origin of the workspace links Merit AI shows. */
   invitationOrigin: string;
 };
@@ -62,35 +59,26 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
     transaction?: Database,
     afterCommit?: (notify: () => Promise<unknown>) => void,
   ): AssistantRuntimeCatalog => {
-    let ticket: ReviewerDelivery | undefined;
-
     const defer = (notify: AssistantRuntimeDependencies["startReviewWork"]) =>
       notify && afterCommit
         ? async (work: Parameters<typeof notify>[0]) => afterCommit(() => notify(work))
         : notify;
 
-    const services = createApplicationServices({
-      ...dependencies,
-      startReviewWork: defer(dependencies.startReviewWork),
-      stopReviewWork: defer(dependencies.stopReviewWork),
-      database: transaction ? (use) => use(transaction) : dependencies.database,
-      deferReviewerDelivery: transaction
-        ? (pending) => {
-            ticket = pending;
-          }
-        : undefined,
-      identity: toolIdentity,
-    });
+    const operations = createToolOperations(
+      {
+        ...dependencies,
+        startReviewWork: defer(dependencies.startReviewWork),
+        stopReviewWork: defer(dependencies.stopReviewWork),
+        database: transaction ? (use) => use(transaction) : dependencies.database,
+      },
+      { linkBase: dependencies.invitationOrigin, deferReviewerDelivery: transaction !== undefined },
+    );
     const tools = createAssistantCatalog(actor, workspace, {
-      ...toolOperations(services, { linkBase: dependencies.invitationOrigin }),
-      readWorkspace: services.organizations.readWorkspace,
+      ...operations,
+      readWorkspace: operations.organizations.readWorkspace,
     });
     return {
       ...tools,
-      async execute(preview) {
-        ticket = undefined;
-        return tools.execute(preview, () => ticket);
-      },
       // The retry's own transaction, so the reset commits with the action returning to delivering.
       retryDelivery: async (pending) => {
         if (!transaction) {
@@ -105,6 +93,7 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
 
 type Backend = {
   store: ReturnType<typeof createAssistantStore>;
+  watch: ReturnType<typeof createAssistantWatch>;
   turns: ReturnType<typeof createAssistantTurns>;
   wake: Dependencies["wakeConversation"];
   notifyStopped: Dependencies["notifyConversationStopped"];
@@ -208,7 +197,7 @@ const dispatch = async (
     case "watch": {
       // Waking is idempotent: opening a stream on running work makes sure something drives it.
       let woken = false;
-      return watchAssistant(
+      return backend.watch(
         {
           open: async () => {
             const snapshot = await turns.open(actor, workspace, input.id);
@@ -275,6 +264,7 @@ export const createAssistantRuntime = (
           requestedModel: config.model,
         },
         config.provider,
+        dependencies.observeProvider,
       ),
   });
   return { store, turns, configured: Boolean(config.model && config.apiKey) };
@@ -288,6 +278,7 @@ export const createAssistantHost = (dependencies: Dependencies, config: AiProvid
     reviewConfigured: Boolean(dependencies.aiReviewProvider),
     model: config.model,
     store,
+    watch: createAssistantWatch(),
     turns,
     wake: dependencies.wakeConversation,
     notifyStopped: dependencies.notifyConversationStopped,

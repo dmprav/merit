@@ -22,35 +22,39 @@ type WatchRead<Snapshot> = {
   poll: () => Promise<Head | null>;
 };
 
-let activeWatches = 0;
+const createWatchObserver = () => {
+  let activeWatches = 0;
 
-/** Record one lifetime, including readers that disconnect while the stream is backpressured. */
-const observeWatch = (signal: AbortSignal) => {
-  const span = startSpan("assistant.watch");
-  const activeAtOpen = ++activeWatches;
-  let unchangedPolls = 0;
-  let closed = false;
+  /** Record one lifetime, including readers that disconnect while the stream is backpressured. */
+  const observe = (signal: AbortSignal) => {
+    const span = startSpan("assistant.watch");
+    const activeAtOpen = ++activeWatches;
+    let unchangedPolls = 0;
+    let closed = false;
 
-  const close = () => {
-    if (closed) {
-      return;
+    const close = () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      signal.removeEventListener("abort", close);
+      setSpanAttributes(span, {
+        "merit.watch.active_at_open": activeAtOpen,
+        "merit.watch.active_at_close": --activeWatches,
+        "merit.watch.unchanged_polls": unchangedPolls,
+      });
+      span.end();
+    };
+
+    if (signal.aborted) {
+      close();
+    } else {
+      signal.addEventListener("abort", close, { once: true });
     }
-    closed = true;
-    signal.removeEventListener("abort", close);
-    setSpanAttributes(span, {
-      "merit.watch.active_at_open": activeAtOpen,
-      "merit.watch.active_at_close": --activeWatches,
-      "merit.watch.unchanged_polls": unchangedPolls,
-    });
-    span.end();
+    return { close, unchanged: () => unchangedPolls++ };
   };
 
-  if (signal.aborted) {
-    close();
-  } else {
-    signal.addEventListener("abort", close, { once: true });
-  }
-  return { close, unchanged: () => unchangedPolls++ };
+  return observe;
 };
 
 /** Only reload a full snapshot when its revision changes. */
@@ -131,9 +135,10 @@ const eventStream = (events: AsyncGenerator<Uint8Array>, reader: AbortController
  * revision and status, and open the snapshot again when the revision changes. Closing this
  * response only detaches its reader.
  */
-export const watchAssistant = async <Snapshot extends Head>(
+const watchAssistant = async <Snapshot extends Head>(
   read: WatchRead<Snapshot>,
   requestSignal: AbortSignal,
+  observeWatch: ReturnType<typeof createWatchObserver>,
 ) => {
   const initial = await read.open();
   if (!initial) {
@@ -191,4 +196,10 @@ export const watchAssistant = async <Snapshot extends Head>(
   };
 
   return eventStream(changes(), reader);
+};
+
+export const createAssistantWatch = () => {
+  const observe = createWatchObserver();
+  return <Snapshot extends Head>(read: WatchRead<Snapshot>, signal: AbortSignal) =>
+    watchAssistant(read, signal, observe);
 };

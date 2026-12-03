@@ -20,11 +20,6 @@ export const catalogTest = roundTest.extend(
     const recipients: string[] = [];
     const transport = createTransport(
       db,
-      {
-        isOperator: async () => false,
-        verifiedEmails: async ({ userId }) => [`${userId}@example.test`],
-        displayName: async ({ userId }) => userId,
-      },
       async ({ to }) => {
         recipients.push(to);
       },

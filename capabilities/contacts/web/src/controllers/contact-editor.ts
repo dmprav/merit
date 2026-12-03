@@ -96,22 +96,16 @@ const useContactDraft = ({
     email: current?.email ?? contact?.email ?? "",
     affiliation: current?.affiliation ?? contact?.affiliation ?? "",
   }));
-  // Older recovered snapshots did not record which fields the person edited.
-  const [reviewSaved] = useState(() => Boolean(contact && savedDraft && !savedDraft.baseline));
-  const [value, setValue] = useState<ContactDetails>(() => {
-    if (!savedDraft) {
-      return baseline;
-    }
-    return savedDraft.baseline
+  const [value, setValue] = useState<ContactDetails>(() =>
+    savedDraft
       ? { ...baseline, ...changedFields(savedDraft.baseline, savedDraft.value) }
-      : savedDraft.value;
-  });
+      : baseline,
+  );
 
   const clear = () => draftStore.set(workspaceSlug, contact?.id, undefined);
 
   return {
     missing,
-    savedForComparison: reviewSaved ? current : undefined,
     value,
     change: (next: ContactDetails) => {
       setValue(next);
@@ -119,7 +113,7 @@ const useContactDraft = ({
       draftStore.set(
         workspaceSlug,
         contact?.id,
-        changed ? { id, value: next, baseline: reviewSaved ? undefined : baseline } : undefined,
+        changed ? { id, value: next, baseline } : undefined,
       );
     },
     id,

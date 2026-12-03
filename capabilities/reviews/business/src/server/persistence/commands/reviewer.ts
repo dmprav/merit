@@ -361,7 +361,7 @@ export const updateParticipatingRequest = async (
   tx: Transaction,
   caseId: string,
   requestId: string,
-  status: "outstanding" | "received" | "cancelled",
+  status: "outstanding" | "cancelled",
   actor: Actor,
   name: string,
   cause?: "application_withdrawn" | "round_ended",

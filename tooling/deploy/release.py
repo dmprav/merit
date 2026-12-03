@@ -260,7 +260,7 @@ def public_endpoint(image, env_file):
     """Read the public authority with the candidate image and its actual Docker env."""
     probe = """
         import { readAppOrigin } from './src/server/runtime-config.server.ts';
-        const url = new URL(readAppOrigin());
+        const url = new URL(readAppOrigin(process.env, { local: false }));
         if (url.protocol !== 'https:') throw new Error('APP_ORIGIN must use HTTPS.');
         console.log(JSON.stringify([url.hostname, url.host]));
     """

@@ -22,7 +22,6 @@ const hostFor = (runtimeUrl: string) =>
       database: (operation) => withDatabase(runtimeUrl, operation),
       invitationOrigin: "https://merit.test",
       startReviewerMessage: async () => true,
-      startOrganizationInvitation: async () => true,
       notifyConversationStopped: async () => {},
       wakeConversation: async () => true,
     },

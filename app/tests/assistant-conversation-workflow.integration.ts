@@ -39,9 +39,9 @@ import { createAssistantHost, createAssistantRuntime } from "../src/server/assis
 import type { AssistantCommand } from "../src/server/assistant/http.server";
 import { assistantTurnConcurrency } from "../src/server/background-work-config.server";
 import { createBackgroundWork } from "../src/server/background-work.server";
-import { reviewerMessageDelivery } from "../src/server/services.server";
 import { createActivities } from "../src/worker/activities";
 import { createAssistantActivities } from "../src/worker/assistant-activities";
+import { reviewerMessageDelivery } from "../src/worker/delivery";
 
 // Runs against the Compose Temporal service: `docker compose up -d --wait`.
 const config = readTestTemporalConfig(process.env);
@@ -214,7 +214,6 @@ const it = roundTest
       startReviewerMessage: startInline,
       startReviewWork: background.startReviewWork,
       stopReviewWork: background.stopReviewWork,
-      startOrganizationInvitation: async () => true,
     };
     const model = { provider: "openai", apiKey: "test", model: "gpt-4.1-mini" } as const;
     const driver = createAssistantRuntime(dependencies, model);

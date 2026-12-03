@@ -85,16 +85,10 @@ const readFileBody = async (response: Response, byteLength: number) => {
   return bytes;
 };
 
-const signedRequest = async (
-  env: NodeJS.ProcessEnv,
-  pathname: string,
-  init: RequestInit,
-  accept: (status: number) => boolean = (status) => status >= 200 && status < 300,
-  search?: string,
-) => {
+const createSignedRequest = (env: NodeJS.ProcessEnv) => {
   const config = settings.safeParse(env);
   if (!config.success) {
-    throw new Error("Private file storage is not configured.");
+    return () => Promise.reject(new Error("Private file storage is not configured."));
   }
   const {
     FILE_STORAGE_ENDPOINT,
@@ -105,8 +99,10 @@ const signedRequest = async (
   } = config.data;
   const base = new URL(FILE_STORAGE_ENDPOINT);
   if (base.protocol !== "https:" && !isLoopbackHostname(base.hostname)) {
-    throw new Error("Private file storage requires HTTPS outside localhost.");
+    return () =>
+      Promise.reject(new Error("Private file storage requires HTTPS outside localhost."));
   }
+  base.pathname = `${base.pathname.replace(/\/$/u, "")}/${FILE_STORAGE_BUCKET}`;
   const client = new AwsClient({
     service: "s3",
     region: FILE_STORAGE_REGION,
@@ -114,32 +110,35 @@ const signedRequest = async (
     secretAccessKey: FILE_STORAGE_SECRET_ACCESS_KEY,
     retries: 0,
   });
-  const path = base.pathname.replace(/\/$/u, "");
-  base.pathname = pathname
-    ? `${path}/${FILE_STORAGE_BUCKET}/${pathname}`
-    : `${path}/${FILE_STORAGE_BUCKET}`;
-  if (search) {
-    base.search = search;
-  }
-  const response = await client.fetch(base, {
-    ...init,
-    redirect: "error",
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!accept(response.status)) {
-    await response.body?.cancel();
-    throw new Error(`Private file storage ${init.method} failed (HTTP ${response.status}).`);
-  }
-  return response;
+
+  return async (
+    pathname: string,
+    init: RequestInit,
+    accept: (status: number) => boolean = (status) => status >= 200 && status < 300,
+    search?: string,
+  ) => {
+    const url = new URL(base);
+    if (pathname) {
+      url.pathname = `${url.pathname}/${pathname}`;
+    }
+    if (search) {
+      url.search = search;
+    }
+    const response = await client.fetch(url, {
+      ...init,
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!accept(response.status)) {
+      await response.body?.cancel();
+      throw new Error(`Private file storage ${init.method} failed (HTTP ${response.status}).`);
+    }
+    return response;
+  };
 };
 
 export const createFileObjects = (env: NodeJS.ProcessEnv): FileObjects & FileObjectMaintenance => {
-  const request = (
-    pathname: string,
-    init: RequestInit,
-    accept?: (status: number) => boolean,
-    search?: string,
-  ) => signedRequest(env, pathname, init, accept, search);
+  const request = createSignedRequest(env);
 
   const objectRequest = (key: string, init: RequestInit, accept?: (status: number) => boolean) => {
     fileObjectKey.parse(key);

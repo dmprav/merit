@@ -108,7 +108,7 @@ provider receipt even when the workspace has withdrawn consent to save the reply
 On sampled application traces, each `assistant.watch` span covers one stream from
 open to close. `merit.watch.active_at_open` includes the new reader and
 `merit.watch.active_at_close` counts the readers still attached to that web
-process. Compare `merit.watch.unchanged_polls` and stream duration with
+runtime. Compare `merit.watch.unchanged_polls` and stream duration with
 [database checkout waits](deployment.md#first-time-provisioning) to assess polling cost.
 The worker's `ai_review.claim` span records milliseconds from enqueue to claim
 as `merit.review.queue_age_ms`. Group `merit.review.admission` by `in_flight`,
@@ -188,17 +188,17 @@ A person may have one running assistant conversation across all workspaces.
 
 ### Evaluate AI review prompts or models
 
-Run `vp run eval:ai-review` for the default scripted contract check. The suite
+Run `vp run eval ai-review` for the default scripted contract check. The suite
 uses fictional applications and the production review inputs, instructions,
 structured output, and verifier. It runs without a database, Temporal, or an API
 key. A separate fabricated-quote check calibrates the verifier.
 
 ```sh
-vp run eval:ai-review --list
-vp run eval:ai-review --partition adversarial
-vp run eval:ai-review --partition held-out
-vp run eval:ai-review anthropic claude-haiku-5-5 --case clear-fit --trials 2
-vp run eval:ai-review:report --markdown BASE.json CANDIDATE.json
+vp run eval ai-review --list
+vp run eval ai-review --partition adversarial
+vp run eval ai-review --partition held-out
+vp run eval ai-review anthropic claude-haiku-5-5 --case clear-fit --trials 2
+vp run eval report ai-review --markdown BASE.json CANDIDATE.json
 ```
 
 Core cases run by default. Choose a partition or repeat `--case` to select
@@ -218,6 +218,35 @@ evidence, identifies gaps, and distinguishes what the application states from
 what it infers. Each attempt reports elapsed time, the usage the provider
 returned, and an estimated cost. Estimates use Merit's rate table and count
 cached input at the regular rate. A missing rate or usage leaves cost unknown.
+
+### Evaluate Assistant conversations
+
+Run the PostgreSQL suite with `vp run eval assistant`. It uses
+`TEST_DATABASE_URL` (the same connection as the integration tests) to create and
+drop a fresh fictional database for each trial. The suite runs the production
+Assistant host, turns, and model adapter with scripted replies by default.
+Invitation delivery goes to an in-process email sink. Temporal and an API key
+are unnecessary for a scripted run.
+
+```sh
+vp run eval assistant --list
+vp run eval assistant --case changed-recipient --trials 2
+vp run eval assistant anthropic claude-haiku-5-5 --case saved-observation
+vp run eval report assistant --markdown BASE.json CANDIDATE.json
+```
+
+The cases verify a named invitation before and after consent, a changed contact
+that requires a fresh preview and second consent, and recovery of omitted draft
+detail with its original citation. A live run requires an explicit provider and
+model with a configured spending rate and the corresponding
+`MERIT_ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment. The provider
+receives fictional data and charges the configured account.
+
+Each run prints the path to its private checkpoint under `.tmp/evals/assistant`.
+Pass one path to inspect the results or compare complete runs with the same
+case and grader fingerprint, run mode, case selection, and trial counts. The
+report records provider attempt outcomes separately from case grades. A failed
+or ungraded trial gives a nonzero exit.
 
 ## Use the endpoint
 

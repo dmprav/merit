@@ -27,7 +27,7 @@ import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { createAssistantHost, createAssistantRuntime } from "../src/server/assistant/host.server";
 import type { AssistantCommand } from "../src/server/assistant/http.server";
 import type { EmailSender } from "../src/server/email-delivery.server";
-import { reviewerMessageDelivery } from "../src/server/services.server";
+import { reviewerMessageDelivery } from "../src/worker/delivery";
 
 const it = roundTest
   .extend("runtime", { scope: "file" }, async ({ database }) => database.createRuntimeConnection())
@@ -223,7 +223,6 @@ const harness = (
       }
     },
     startReviewerMessage: deliverInline,
-    startOrganizationInvitation: async () => true,
   };
   const model = { provider: "openai", apiKey: "test", model: "gpt-4.1-mini" } as const;
   // The workflow's own tests cover Temporal; here a wake drives the same turns in process.
