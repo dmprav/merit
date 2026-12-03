@@ -12,6 +12,7 @@ type PdfVerdict = "valid" | "invalid" | "unavailable";
 
 const pageReportBytes = 2 * 1024 * 1024;
 const structureReportBytes = 8 * 1024 * 1024;
+const inspectorDeadlineMs = 10_000;
 
 const hasPdfEnvelope = (bytes: Uint8Array) => {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -163,6 +164,7 @@ const structureVerdict = (
 export const inspectSubmittedPdf = async (
   bytes: Uint8Array,
   signal: AbortSignal,
+  deadlineMs = inspectorDeadlineMs,
 ): Promise<PdfVerdict> => {
   if (!hasPdfEnvelope(bytes)) {
     return "invalid";
@@ -171,7 +173,7 @@ export const inspectSubmittedPdf = async (
     ["pdfinfo", "-box", "-f", "1", "-l", "2147483647", "-"],
     bytes,
     signal,
-    pageReportBytes,
+    { maxBuffer: pageReportBytes, deadlineMs },
   );
   const readable = pageVerdict(pages.error, pages.stdout, pages.stderr);
   if (readable === "unavailable") {
@@ -180,11 +182,15 @@ export const inspectSubmittedPdf = async (
   if (readable !== "valid") {
     return readable;
   }
-  return inspectStructure(bytes, signal);
+  return inspectStructure(bytes, signal, deadlineMs);
 };
 
 // qpdf seeks to the cross-reference table, so the PDF has to be a file rather than a pipe.
-const inspectStructure = async (bytes: Uint8Array, signal: AbortSignal): Promise<PdfVerdict> => {
+const inspectStructure = async (
+  bytes: Uint8Array,
+  signal: AbortSignal,
+  deadlineMs: number,
+): Promise<PdfVerdict> => {
   const dir = await mkdtemp(join(tmpdir(), "merit-pdf-"));
   try {
     const path = join(dir, "document.pdf");
@@ -193,7 +199,7 @@ const inspectStructure = async (bytes: Uint8Array, signal: AbortSignal): Promise
       ["qpdf", "--json", "--json-stream-data=none", "--", path],
       new Uint8Array(),
       signal,
-      structureReportBytes,
+      { maxBuffer: structureReportBytes, deadlineMs },
     );
     const verdict = structureVerdict(structure.error, structure.stdout, signal.aborted);
     if (verdict === "unavailable") {

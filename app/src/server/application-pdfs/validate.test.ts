@@ -74,3 +74,38 @@ it("rejects a 3D instantiation script", async () => {
   expect(text).not.toContain("/OpenAction");
   expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
 });
+
+const withStubPdfinfo = async (script: string, run: () => Promise<void>) => {
+  const dir = await mkdtemp(join(tmpdir(), "merit-pdf-stub-"));
+  const previous = process.env.PATH;
+  await writeFile(join(dir, "pdfinfo"), "#!/bin/sh\n" + script + "\n", { mode: 0o700 });
+  process.env.PATH = dir + ":" + (previous ?? "");
+  try {
+    await run();
+  } finally {
+    process.env.PATH = previous;
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
+it.runIf(process.platform === "linux")(
+  "runs the inspector under 256 MiB of address space and 10 s of CPU",
+  async () => {
+    const bytes = await readFile(new URL("./fixtures/link.pdf", import.meta.url));
+    await withStubPdfinfo(
+      '[ "$(ulimit -v)" = 262144 ] && [ "$(ulimit -t)" = 10 ] || exit 70\nPATH=${PATH#*:}\nexec pdfinfo "$@"',
+      async () => {
+        expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("valid");
+      },
+    );
+  },
+);
+
+it("kills an inspector that outlives the deadline", async () => {
+  const bytes = await readFile(new URL("./fixtures/link.pdf", import.meta.url));
+  await withStubPdfinfo("exec sleep 30", async () => {
+    const started = performance.now();
+    expect(await inspectSubmittedPdf(bytes, new AbortController().signal, 100)).toBe("unavailable");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});
