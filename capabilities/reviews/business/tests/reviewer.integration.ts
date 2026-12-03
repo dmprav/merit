@@ -679,7 +679,17 @@ it("pauses conflicts and revokes immediately while preserving private drafts for
   const before = await s.read();
   assert(before.draft);
   expect(before.work).toEqual({ available: true });
+
+  const request = async () =>
+    (
+      await database.client.query<Record<string, unknown>>(
+        "SELECT status, closed_by_user_id FROM review_requests WHERE id = $1",
+        [s.requestId],
+      )
+    ).rows;
+
   await s.manage("cancel");
+  expect(await request()).toEqual([{ status: "cancelled", closed_by_user_id: "dana" }]);
   // Ended access reports no work, so the screen keeps unsent writing to copy.
   expect(await s.read()).toMatchObject({
     material: null,
@@ -702,6 +712,7 @@ it("pauses conflicts and revokes immediately while preserving private drafts for
     }),
   ).toEqual({ status: "not_found" });
   await s.manage("reinstate");
+  expect(await request()).toEqual([{ status: "outstanding", closed_by_user_id: null }]);
   expect((await s.read()).draft).toEqual(before.draft);
   await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
   expect(await s.service.read(sam, { assignmentId: s.assignmentId })).toEqual({
@@ -743,7 +754,7 @@ it("keeps the reviewer as the closer of a received request through manager actio
   const snapshot = async () =>
     (
       await database.client.query<Record<string, unknown>>(
-        `SELECT r.status, r.closed_by_user_id, r.closed_by_name, r.closed_by_recorded_at, r.closed_by_provenance_interface, r.closed_cause, st.revision
+        `SELECT r.status, r.closed_by_user_id, r.closed_by_name, r.closed_by_recorded_at, r.closed_by_provenance_interface, r.closed_by_provenance_client_id, r.closed_cause, st.revision
          FROM review_requests r JOIN review_states st ON st.case_id = r.case_id WHERE r.id = $1`,
         [s.requestId],
       )
