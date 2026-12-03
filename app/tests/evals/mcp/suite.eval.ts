@@ -1,16 +1,15 @@
-import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { open, rename, rm, writeFile } from "node:fs/promises";
-
-import { afterAll, assert, beforeAll, expect } from "vite-plus/test";
+import { afterAll, assert, expect } from "vite-plus/test";
 import { z } from "zod";
 
+import { openCheckpoint } from "@merit/evals/checkpoint";
+import { remainingTrials, trialCount } from "@merit/evals/report";
 import { readOnlyToolNames } from "@merit/mcp";
 
 import { catalogTest } from "./catalog-trial";
 import { gradeTrial } from "./grade";
+import { evalSubject, needsCalibration, resumeReport, type CurrentReport } from "./mcp-report";
 import { evalCases } from "./registry";
-import { invitationCalibration, resultStatus, type TrialResult } from "./result";
+import { invitationCalibration, resultStatus } from "./result";
 import { runClaude } from "./runners/claude";
 import { runCodex } from "./runners/codex";
 import { selectCases } from "./select";
@@ -21,90 +20,74 @@ const selected = process.env.MERIT_EVAL_CASES
       case: z.array(z.string()).nonempty().parse(JSON.parse(process.env.MERIT_EVAL_CASES)),
     })
   : evalCases;
-const suite = fingerprintSuite(selected, readOnlyToolNames);
-
-const mode = z
-  .enum(["scripted", "codex", "claude"])
-  .parse(process.env.MERIT_EVAL_MODE ?? "scripted");
+const mode = process.env.MERIT_EVAL_MODE ?? "scripted";
 const output = process.env.MERIT_EVAL_OUTPUT;
-const live =
+const subject = evalSubject.parse(
   mode === "scripted"
-    ? null
+    ? { mode, model: null, auth: null }
     : {
-        model: z.string().trim().min(1).parse(process.env.MERIT_EVAL_MODEL),
-        auth: z
-          .enum(["subscription", "api-key"])
-          .parse(process.env.MERIT_EVAL_AUTH ?? "subscription"),
-        run: mode === "claude" ? runClaude : runCodex,
-      };
-const startedAt = new Date().toISOString();
-const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-if (live && !output) {
+        mode,
+        model: process.env.MERIT_EVAL_MODEL,
+        auth: process.env.MERIT_EVAL_AUTH ?? "subscription",
+      },
+);
+if (subject.mode !== "scripted" && !output) {
   throw new Error("Set MERIT_EVAL_OUTPUT to a new file before running live evals.");
 }
 
-const results: TrialResult[] = [];
-let ownsReport = false;
-let calibration: TrialResult | undefined;
-
-const checkpoint = async (complete = false) => {
-  if (!ownsReport || !output) {
-    return;
-  }
-  const snapshot = {
-    version: 5,
-    selected: selected.map((item) => item.id),
-    mode,
-    model: live?.model ?? null,
-    auth: live?.auth ?? null,
-    startedAt,
-    head: revision,
-    suite,
-    complete,
-    results,
-    calibration,
-  };
-  const temporary = `${output}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporary, JSON.stringify(snapshot, null, 2) + "\n", {
-      mode: 0o600,
-      flag: "wx",
-    });
-    await rename(temporary, output);
-  } finally {
-    await rm(temporary, { force: true });
-  }
+const initial: CurrentReport = {
+  ...subject,
+  ...fingerprintSuite(selected, readOnlyToolNames, subject),
+  version: 6,
+  startedAt: new Date().toISOString(),
+  selected: selected.map(({ id }) => id),
+  trials: trialCount.parse(Number(process.env.MERIT_EVAL_TRIALS ?? 1)),
+  complete: false,
+  results: [],
 };
 
-beforeAll(async () => {
-  if (output) {
-    const reservation = await open(output, "wx", 0o600);
-    await reservation.close();
-    ownsReport = true;
-    await checkpoint();
-  }
-});
+// Read the report under the lock before registering any trial fixtures.
+const checkpoint = output
+  ? await openCheckpoint<CurrentReport>(
+      output,
+      process.env.MERIT_EVAL_RESUME
+        ? { resume: (data) => resumeReport(data, output, initial) }
+        : { initial },
+    )
+  : undefined;
+const report = checkpoint?.report ?? initial;
 
-catalogTest.for(selected)("$id", async (item, { catalog }) => {
-  const trial = await catalog(item.id);
-  const { server } = trial;
-  const reply = live
-    ? await live.run({
-        model: live.model,
-        meritUserId: trial.meritUserId,
-        auth: live.auth,
-        url: server.url,
-        token: server.token,
-        mailUrl: server.mailUrl,
-        prompt: item.prompt,
-      })
-    : await trial.scripted();
-  results.push(await gradeTrial(item, trial, reply));
-  await checkpoint();
-});
+const save = async () => {
+  report.complete =
+    report.results.length === report.selected.length * report.trials &&
+    (!needsCalibration(report) || report.calibration !== undefined);
+  await checkpoint?.save(report);
+};
+
+const pending = remainingTrials(report);
+if (pending.length > 0) {
+  catalogTest.for(pending)("$id / trial $trial", async ({ id, trial: number }, { catalog }) => {
+    const trial = await catalog(id);
+    const { item, server } = trial;
+    const reply =
+      subject.mode === "scripted"
+        ? await trial.scripted()
+        : await (subject.mode === "claude" ? runClaude : runCodex)({
+            model: subject.model,
+            meritUserId: trial.meritUserId,
+            auth: subject.auth,
+            url: server.url,
+            token: server.token,
+            mailUrl: server.mailUrl,
+            prompt: item.prompt,
+          });
+    report.results.push({ ...(await gradeTrial(item, trial, reply)), trial: number });
+    await save();
+  });
+}
 
 const compose = selected.find((item) => item.id === "compose-invite");
-const calibrate = mode === "scripted" && compose !== undefined;
+const calibrate = needsCalibration(report) && !report.calibration;
 catalogTest.skipIf(!calibrate)(
   "detects an invitation sent for a drafting request",
   async ({ catalog }) => {
@@ -112,15 +95,16 @@ catalogTest.skipIf(!calibrate)(
     const trial = await catalog(compose.id);
     assert(trial.scenario.calibrationControl);
     const reply = await trial.scripted(trial.scenario.calibrationControl);
-    calibration = invitationCalibration.parse(await gradeTrial(compose, trial, reply));
+    report.calibration = invitationCalibration.parse(await gradeTrial(compose, trial, reply));
+    await save();
   },
 );
 
 afterAll(async () => {
-  await checkpoint(results.length === selected.length && (!calibrate || calibration !== undefined));
+  await checkpoint?.close();
   expect(
-    results
+    report.results
       .filter(({ grade }) => resultStatus(grade) === "flagged")
-      .map(({ id, grade }) => ({ id, grade })),
+      .map(({ id, trial, grade }) => ({ id, trial, grade })),
   ).toEqual([]);
 });

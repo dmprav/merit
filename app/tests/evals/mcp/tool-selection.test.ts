@@ -61,7 +61,19 @@ it("permits assignment discovery after inviting a reviewer", () => {
 });
 
 it("fingerprints the discovery policy independently of catalog order", () => {
-  const original = fingerprintSuite(evalCases, ["list_contacts", "list_work"]);
-  expect(fingerprintSuite(evalCases, ["list_work", "list_contacts"])).toBe(original);
-  expect(fingerprintSuite(evalCases, ["list_work"])).not.toBe(original);
+  const subject = { mode: "scripted", auth: null, model: null } as const;
+  const original = fingerprintSuite(evalCases, ["list_contacts", "list_work"], subject);
+  expect(fingerprintSuite(evalCases, ["list_work", "list_contacts"], subject).casesHash).toBe(
+    original.casesHash,
+  );
+  expect(fingerprintSuite(evalCases, ["list_work"], subject).casesHash).not.toBe(
+    original.casesHash,
+  );
+  const live = fingerprintSuite(evalCases, ["list_contacts", "list_work"], {
+    mode: "codex",
+    auth: "api-key",
+    model: "model-a",
+  });
+  expect(live.casesHash).toBe(original.casesHash);
+  expect(live.subjectHash).not.toBe(original.subjectHash);
 });

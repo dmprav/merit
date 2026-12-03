@@ -1,0 +1,15 @@
+{
+  "name": "@merit/evals",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    "./checkpoint": "./src/checkpoint.ts",
+    "./fingerprint": "./src/fingerprint.ts",
+    "./report": "./src/report.ts"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  }
+}
