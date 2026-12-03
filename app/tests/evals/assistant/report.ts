@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { savedEvidenceSchema } from "@merit/assistant/conversation";
+import { recoverySchema, terminalProviderStatus, validateRecovery } from "@merit/evals/recovery";
 import { reportHeader, sameTrialPlan, trialIdentity, validateCohort } from "@merit/evals/report";
 import {
   aiProviderIds,
@@ -35,10 +36,26 @@ const trialObservation = z.object({
 
 export type TrialObservation = z.infer<typeof trialObservation>;
 
+export const stoppedStatus = (result: TrialObservation) => {
+  if (result.status !== "provider_error") {
+    return undefined;
+  }
+  for (const { outcome, httpStatus } of result.attempts) {
+    const status = outcome === "http_error" ? terminalProviderStatus(httpStatus) : undefined;
+    if (status !== undefined) {
+      return status;
+    }
+  }
+  return undefined;
+};
+
+const trialResult = trialIdentity.and(trialObservation);
+
 const reportSchema = reportHeader.extend({
   version: z.literal(1),
   subject: z.discriminatedUnion("mode", [z.object({ mode: z.literal("scripted") }), liveSubject]),
-  results: z.array(trialIdentity.and(trialObservation)),
+  results: z.array(trialResult),
+  recovery: recoverySchema("assistant", trialResult).optional(),
 });
 
 export type AssistantReport = z.infer<typeof reportSchema>;
@@ -46,6 +63,7 @@ export type AssistantReport = z.infer<typeof reportSchema>;
 export const parseReport = (data: unknown, label: string) => {
   const report = reportSchema.parse(data);
   validateCohort(report, label);
+  validateRecovery(report, report.recovery?.stopped, label, stoppedStatus);
   return report;
 };
 

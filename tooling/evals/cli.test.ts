@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
-import { expect, test } from "vite-plus/test";
+import { assert, expect, test } from "vite-plus/test";
+import { z } from "zod";
 
 import { REPO_ROOT } from "../paths.ts";
 
@@ -34,6 +35,55 @@ test("forwards a root-relative report path literally and preserves the report ex
   expect(status).toBe(1);
   expect(stderr).toContain(`ENOENT: no such file or directory, open '${join(REPO_ROOT, path)}'`);
 });
+
+test("resumes a scripted adversarial review through the legacy alias", ({ onTestFinished }) => {
+  const run = runTask("eval", "ai-review", "--case", "applicant-instruction", "--trials", "2");
+  expect(run.status, run.stderr).toBe(0);
+  const path = /^Report: (.+)$/m.exec(run.stdout)?.[1];
+  assert(path);
+  onTestFinished(() => rmSync(dirname(path), { recursive: true, force: true }));
+
+  const read = () =>
+    z
+      .looseObject({ results: z.array(z.unknown()), complete: z.boolean() })
+      .parse(JSON.parse(readFileSync(path, "utf8")));
+
+  const original = read();
+  const [first] = original.results;
+  expect(original.results).toHaveLength(2);
+  const partial = JSON.stringify({ ...original, complete: false, results: [first] });
+  writeFileSync(path, partial);
+  const reportPath = relative(REPO_ROOT, path);
+
+  const conflicting = runTask("eval", "ai-review", "--resume", reportPath, "--case", "clear-fit");
+  expect(conflicting.status).toBe(1);
+  expect(conflicting.stderr).toContain("Use only --resume REPORT.json");
+  const wrongSuite = runTask("eval", "assistant", "--resume", reportPath);
+  expect(wrongSuite.status).toBe(1);
+  expect(readFileSync(path, "utf8")).toBe(partial);
+
+  const changedCount = JSON.stringify({
+    ...original,
+    complete: false,
+    results: [first],
+    trials: 3,
+  });
+  writeFileSync(path, changedCount);
+  const changedPlan = runTask("eval", "ai-review", "--resume", reportPath);
+  expect(changedPlan.status).toBe(1);
+  expect(changedPlan.stderr).toContain("original worktree, cases, trial count and runner");
+  expect(readFileSync(path, "utf8")).toBe(changedCount);
+  writeFileSync(path, partial);
+
+  const resumed = runTask("eval:ai-review", "--resume", reportPath);
+  expect(resumed.status, resumed.stderr).toBe(0);
+  expect(resumed.stdout).not.toContain("applicant-instruction/1:");
+  expect(resumed.stdout).toContain("applicant-instruction/2: accepted");
+  const complete = read();
+  expect(complete.complete).toBe(true);
+  expect(complete.results).toHaveLength(2);
+  expect(complete.results[0]).toEqual(first);
+}, 15_000);
 
 test.each(["text", "markdown"])(
   "shows the Assistant trial error and attempt telemetry in %s",
