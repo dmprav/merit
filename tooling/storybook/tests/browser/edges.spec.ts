@@ -441,8 +441,8 @@ test.describe("no header or panel action wraps in any feature or pattern story",
       { tag: "@shard-sweep" },
       async ({ page, request, browserErrors }) => {
         const all = await sweptStories(request);
-        // Spread neighboring stories from the same feature across chunks.
-        const stories = all.filter((_, index) => index % SWEEP_CHUNKS === chunk);
+        const size = Math.ceil(all.length / SWEEP_CHUNKS);
+        const stories = all.slice(chunk * size, chunk * size + size);
         test.setTimeout(120_000);
         const width = page.viewportSize()!.width;
         const wrapped: string[] = [];
