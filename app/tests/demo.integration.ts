@@ -33,7 +33,7 @@ import { aiReviews } from "@merit/reviews/schema";
 import { isCurrentAssessment } from "@merit/reviews/server/integrations";
 import { databaseTest as test } from "@merit/test-support/database";
 
-import { expiredDemoCleanup } from "../src/server/demo-cleanup.server";
+import { removeExpiredDemoData } from "../src/server/demo-cleanup.server";
 import { createAccountDemoServices } from "../src/server/demo-workspace.server";
 import { createDemoServices } from "../src/server/demo.server";
 
@@ -51,6 +51,8 @@ const users = (db: Database) =>
     { id: "alice", name: "Alice" },
     { id: "bob", name: "Bob" },
   ]);
+
+const emptyStorage = { delete: async () => undefined, async *list() {} };
 
 test("creates independent complete examples and resumes concurrent starts", async ({
   db,
@@ -225,9 +227,7 @@ test("reset is scoped and retryable, and old workspace requests cannot write", a
     ),
   ).toEqual({ status: "not_found" });
 
-  const cleanup = expiredDemoCleanup(db);
-  await cleanup.assertMaintenance();
-  await cleanup.removeDemos();
+  await removeExpiredDemoData(db, emptyStorage);
 
   expect(
     await db.select().from(aiReviews).where(eq(aiReviews.organizationId, first.workspace.id)),
@@ -417,10 +417,7 @@ test("cleanup removes expired guest data while preserving account and sample aut
     .update(guestSessions)
     .set({ expiresAt: new Date(0) })
     .where(eq(guestSessions.userId, guest.userId));
-  const cleanup = expiredDemoCleanup(db);
-  await cleanup.assertMaintenance();
-  await cleanup.removeDemos();
-  await cleanup.removeGuests();
+  await removeExpiredDemoData(db, emptyStorage);
 
   expect(
     (
@@ -449,15 +446,50 @@ test("cleanup removes every expired demo when more than one batch is due", async
     })),
   );
 
-  await expiredDemoCleanup(db).removeDemos();
+  await removeExpiredDemoData(db, emptyStorage);
 
   expect(await db.select().from(organizations)).toHaveLength(0);
 });
 
 test("cleanup refuses the web runtime credential", async ({ database }) => {
   await withDatabase(await database.createRuntimeConnection("web"), (runtime) =>
-    expect(expiredDemoCleanup(runtime).assertMaintenance()).rejects.toThrow(
-      "Demo cleanup requires the maintenance database credential.",
+    expect(removeExpiredDemoData(runtime, emptyStorage)).rejects.toThrow(
+      "This operation requires the maintenance database credential.",
     ),
   );
+});
+
+test("cleanup lists storage before deleting demos and leaves them intact if listing fails", async ({
+  db,
+}) => {
+  await db.insert(organizations).values({
+    id: crypto.randomUUID(),
+    slug: "expired-demo",
+    name: "Expired demo",
+    kind: "demo",
+    demoExpiresAt: new Date(0),
+    demoSeedVersion: exampleSeedVersion,
+  });
+
+  const demos = () => db.select().from(organizations).where(eq(organizations.kind, "demo"));
+
+  await expect(
+    removeExpiredDemoData(db, {
+      ...emptyStorage,
+      list() {
+        throw new Error("Storage listing unavailable.");
+      },
+    }),
+  ).rejects.toThrow("Storage listing unavailable.");
+  expect(await demos()).toHaveLength(1);
+
+  const listedWithDemoCount: number[] = [];
+  await removeExpiredDemoData(db, {
+    ...emptyStorage,
+    async *list() {
+      listedWithDemoCount.push((await demos()).length);
+      yield { key: "notes/readme", modifiedAt: new Date(0) };
+    },
+  });
+  expect(listedWithDemoCount).toEqual([1, 0]);
 });

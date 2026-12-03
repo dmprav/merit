@@ -98,6 +98,22 @@ it("reads a truncated object list and keeps keys that contain escaped characters
   ).toThrow("continuation token");
 });
 
+it("lists only managed file objects across storage pages", async () => {
+  using fetch = vi.spyOn(AwsClient.prototype, "fetch");
+  fetch.mockResolvedValueOnce(
+    new Response(
+      "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken></ListBucketResult>",
+    ),
+  );
+  fetch.mockResolvedValueOnce(new Response("<ListBucketResult />"));
+  const listing = createFileObjects(local).list()[Symbol.asyncIterator]();
+  await expect(listing.next()).resolves.toEqual({ done: true, value: undefined });
+
+  const queries = fetch.mock.calls.map(([url]) => (url instanceof URL ? url.searchParams : null));
+  expect(queries.map((params) => params?.get("prefix"))).toEqual(["files/", "files/"]);
+  expect(queries.map((params) => params?.get("continuation-token"))).toEqual([null, "next"]);
+});
+
 it("rejects an early end of stream even when the length header matches", async () => {
   using fetch = vi.spyOn(AwsClient.prototype, "fetch");
   fetch.mockResolvedValue(new Response(Uint8Array.of(1), { headers: { "Content-Length": "2" } }));

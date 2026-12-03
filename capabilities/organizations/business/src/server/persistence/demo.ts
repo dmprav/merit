@@ -18,12 +18,12 @@ export const currentDemo = async (db: Database, userId: string) => {
   return row?.workspace;
 };
 
-export const expiredDemos = (db: Database) =>
+export const expiredDemos = (db: Database, limit: number) =>
   db
     .select({ id: organizations.id })
     .from(organizations)
     .where(and(eq(organizations.kind, "demo"), lte(organizations.demoExpiresAt, new Date())))
-    .limit(100);
+    .limit(limit);
 
 export const hasMembership = async (db: Database, userId: string) => {
   const [membership] = await db

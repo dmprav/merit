@@ -79,19 +79,22 @@ export const removeExpiredDemos = async (
   removeContent: (tx: Transaction, organizationId: string) => Promise<void>,
 ) => {
   await db.transaction((tx) => removeOldDemoEntryLimits(tx));
-  const expired = await expiredDemos(db);
-  for (const item of expired) {
-    await db.transaction(async (tx) => {
-      const workspace = await lockExpiredDemo(tx, item.id);
-      if (!workspace) {
-        return;
-      }
-      await removeContent(tx, workspace.id);
-      await deleteDemo(tx, workspace.id);
-    });
-  }
-
-  return expired.length;
+  const batchSize = 100;
+  let count;
+  do {
+    const expired = await expiredDemos(db, batchSize);
+    count = expired.length;
+    for (const item of expired) {
+      await db.transaction(async (tx) => {
+        const workspace = await lockExpiredDemo(tx, item.id);
+        if (!workspace) {
+          return;
+        }
+        await removeContent(tx, workspace.id);
+        await deleteDemo(tx, workspace.id);
+      });
+    }
+  } while (count === batchSize);
 };
 
 export const allowDemoEntry = async (db: Database, networkAddress: string) => {

@@ -62,7 +62,12 @@ it.each([
     "application-pdf-storage",
     "extends",
   ],
-  ["app/src/server/application-pdfs/reclaim.server.ts", "application-pdf-storage", "composes"],
+  [
+    "capabilities/applications/business/src/server/commands/reclaim-files.ts",
+    "application-pdf-storage",
+    "extends",
+  ],
+  ["app/src/server/demo-cleanup.server.ts", "application-pdf-storage", "composes"],
 ])("identifies the mechanism affected by %s", (path, id, impact) => {
   const { matched } = classifyChangedPaths({ paths: [path] });
   expect(matched.find((entry) => entry.mechanism.id === id)?.impact).toBe(impact);

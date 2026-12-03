@@ -25,6 +25,10 @@ export type FileObjects = {
   delete(key: string): Promise<void>;
 };
 
+export type FileObjectMaintenance = Pick<FileObjects, "delete"> & {
+  list(): AsyncIterable<{ key: string; modifiedAt: Date }>;
+};
+
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /** Objects with no attachment row, old enough that an in-flight upload has finished or been reserved. */

@@ -13,6 +13,8 @@ import {
   applicationPdfUploadAccess,
   type StagedApplicationPdf,
 } from "@merit/applications/server";
+import { reclaimApplicationFiles } from "@merit/applications/server/maintenance";
+import { requireMaintenanceDatabase } from "@merit/db";
 import { actor } from "@merit/organizations/testing/workspace";
 
 import { applicationTest as it, noApplicationWork } from "./application-test";
@@ -32,6 +34,29 @@ const stage = async (
   assert(saved.status === "saved");
   return saved.pdf;
 };
+
+it("keeps an old staged upload while reclaiming an unreferenced file", async ({ db, rounds }) => {
+  const file = upload("Budget.pdf");
+  await stage(db, { workspaceSlug: "alder", roundId: rounds.pageInput.publicId }, file);
+  const orphan = `files/${randomUUID()}`;
+  const deleted: string[] = [];
+
+  await reclaimApplicationFiles(
+    await requireMaintenanceDatabase(db),
+    {
+      delete: async (key) => {
+        deleted.push(key);
+      },
+      async *list() {
+        yield { key: file.reference.objectKey, modifiedAt: new Date(0) };
+        yield { key: orphan, modifiedAt: new Date(0) };
+      },
+    },
+    new Date("2026-12-01T00:00:00Z"),
+  );
+
+  expect(deleted).toEqual([orphan]);
+});
 
 it("claims creation uploads once in the same transaction and retains each version's exact PDF", async ({
   db,

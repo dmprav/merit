@@ -1,8 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import type { Database } from "@merit/db";
+import { requireMaintenanceDatabase, type Database } from "@merit/db";
 
-import { reclaimApplicationFiles, removeExpiredDemoData } from "./reclaim.server";
+import { reclaimApplicationFiles } from "./reclaim-files";
 
 const queued = "files/11111111-1111-4111-8111-111111111111";
 const retained = "files/22222222-2222-4222-8222-222222222222";
@@ -15,12 +15,17 @@ const fresh = new Date("2026-11-30T12:00:00Z");
 const database = (execute: ReturnType<typeof vi.fn>) => ({ execute }) as unknown as Database;
 
 it("leaves the queue row when object deletion fails", async () => {
-  const execute = vi.fn(async () => ({ rows: [{ object_key: queued }] }));
+  const execute = vi
+    .fn()
+    .mockResolvedValueOnce({ rows: [{ filtered: false }] })
+    .mockResolvedValueOnce({ rows: [{ object_key: queued }] });
+  const maintenance = await requireMaintenanceDatabase(database(execute));
+  execute.mockClear();
   const deleteObject = vi.fn(async () => {
     throw new Error("unavailable");
   });
   await expect(
-    reclaimApplicationFiles(database(execute), {
+    reclaimApplicationFiles(maintenance, {
       delete: deleteObject,
       list: async function* () {},
     }),
@@ -32,6 +37,7 @@ it("leaves the queue row when object deletion fails", async () => {
 it("deletes queued objects before their queue rows, and only day-old unreferenced files", async () => {
   const deleted: string[] = [];
   const responses = [
+    { rows: [{ filtered: false }] },
     { rows: [{ object_key: queued }] },
     { rows: [] },
     { rows: [] },
@@ -40,7 +46,7 @@ it("deletes queued objects before their queue rows, and only day-old unreference
   let calls = 0;
   const execute = vi.fn(async () => responses[calls++] ?? { rows: [] });
   await reclaimApplicationFiles(
-    database(execute),
+    await requireMaintenanceDatabase(database(execute)),
     {
       delete: async (key) => {
         deleted.push(key);
@@ -55,54 +61,5 @@ it("deletes queued objects before their queue rows, and only day-old unreference
     now,
   );
   expect(deleted).toEqual([queued, orphan]);
-  expect(calls).toBe(4);
-});
-
-it("lists storage before deleting demos and stops when the list fails", async () => {
-  const events: string[] = [];
-  const execute = vi.fn(async () => {
-    events.push("reclaim");
-    return { rows: [] };
-  });
-  await removeExpiredDemoData(
-    database(execute),
-    {
-      delete: async () => undefined,
-      async *list() {
-        events.push("list");
-        yield { key: "notes/readme", modifiedAt: new Date(0) };
-      },
-    },
-    {
-      assertMaintenance: async () => {
-        events.push("maintenance");
-      },
-      removeDemos: async () => {
-        events.push("demos");
-      },
-      removeGuests: async () => {
-        events.push("guests");
-      },
-    },
-  );
-  expect(events).toEqual(["list", "maintenance", "demos", "guests", "reclaim", "reclaim", "list"]);
-
-  const removeDemos = vi.fn(async () => undefined);
-  await expect(
-    removeExpiredDemoData(
-      database(vi.fn()),
-      {
-        delete: async () => undefined,
-        list() {
-          throw new Error("unconfigured");
-        },
-      },
-      {
-        assertMaintenance: async () => undefined,
-        removeDemos,
-        removeGuests: async () => undefined,
-      },
-    ),
-  ).rejects.toThrow("unconfigured");
-  expect(removeDemos).not.toHaveBeenCalled();
+  expect(calls).toBe(5);
 });

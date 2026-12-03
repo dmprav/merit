@@ -1203,6 +1203,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
             ...(name === "applications"
               ? {
                   "./history": "./src/server/persistence/history-encoding.ts",
+                  "./server/maintenance": "./src/server/commands/reclaim-files.ts",
                 }
               : {}),
             "./server/grant-work": "./src/server/grant-work.ts",
@@ -1689,12 +1690,23 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     );
   });
 
-  test("file reclamation reads queued application deletions through the assembly", async () => {
+  test("demo cleanup calls the application file maintenance command", async () => {
     await check({
       ...extractedCapabilityFiles,
-      "app/src/server/application-pdfs/reclaim.server.ts":
-        'export { value } from "@merit/applications/server";',
+      "app/src/server/demo-cleanup.server.ts":
+        'export { value } from "@merit/applications/server/maintenance";',
     });
+  });
+
+  test("web requests cannot call the application file maintenance command", async () => {
+    await check(
+      {
+        ...extractedCapabilityFiles,
+        "app/src/server/application-pdfs/http.server.ts":
+          'export { value } from "@merit/applications/server/maintenance";',
+      },
+      crossCapabilityMessage,
+    );
   });
 
   test("other application server files cannot import the application assembly", async () => {

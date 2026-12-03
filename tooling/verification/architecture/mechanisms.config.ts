@@ -217,8 +217,13 @@ export const MECHANISMS: readonly Mechanism[] = [
       "foundation/storage/src/**",
       "capabilities/applications/business/src/domain/pdf.ts",
       "capabilities/applications/business/src/server/{commands,persistence/commands}/pdfs.ts",
+      "capabilities/applications/business/src/server/commands/reclaim-files.ts",
     ],
-    adapters: ["app/src/server/application-pdfs/**", "app/src/server/file-objects.server.ts"],
+    adapters: [
+      "app/src/server/application-pdfs/**",
+      "app/src/server/demo-cleanup.server.ts",
+      "app/src/server/file-objects.server.ts",
+    ],
     docs: ["foundation/storage/README.md"],
     decisions: ["docs/decisions/0006-postgresql-and-drizzle.md"],
     invariants: [
