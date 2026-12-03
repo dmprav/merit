@@ -764,11 +764,13 @@ it("keeps the reviewer as the closer of a received request through manager actio
   expect(received).toMatchObject([
     { status: "received", closed_by_user_id: "sam", closed_by_name: "Sam Morgan" },
   ]);
-  await s.manage("clear_conflict", "Relationship assessed; reviewer can proceed");
+  expect(
+    await s.manage("clear_conflict", "Relationship assessed; reviewer can proceed"),
+  ).toMatchObject({ status: "ok" });
   expect(await snapshot()).toEqual(received);
-  await s.manage("cancel");
+  expect(await s.manage("cancel")).toMatchObject({ status: "ok" });
   expect(await snapshot()).toEqual(received);
-  await s.manage("reinstate");
+  expect(await s.manage("reinstate")).toMatchObject({ status: "ok" });
   expect(await snapshot()).toEqual(received);
 });
 
