@@ -76,7 +76,10 @@ check, starts one cloud session per issue. Its dispatch step is one command,
 start, so the dispatcher creates them without reading the protocol. Each entry names the
 model the session runs on, because a started session otherwise inherits the dispatcher's: a
 Haiku dispatcher, tried to cut its cost, started Haiku sessions and stopped for the
-maintainer's approval of each session tool call, so the dispatcher stays on Opus. Each work session builds through
+maintainer's approval of each session tool call, so the dispatcher stays on Opus. Scouts
+also stay on Opus, because a scout decides what is worth building. Work sessions and takeovers
+run on Sonnet: on Opus they cost $2 to $7 per pull request, and most of that work is coordinating
+the builder and reviewer, which their skill starts on their own models. Each work session builds through
 [implement-proposal](../../.agents/skills/implement-proposal/SKILL.md) with a
 fresh builder and a fresh reviewer, opens the pull request, and handles its CI
 and review activity until the pull request is clean (see Shepherd), merges, closes, or
