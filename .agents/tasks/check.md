@@ -71,6 +71,9 @@ claim; use it to look, never to start work.
    the run id replaced by `-` (run `area:tooling/agents` with claim `3f9c2a1e-...` gets
    `claude/scout-area-tooling-agents-3f9c2a1e`), tag `scout`. `due` and `start` fetch
    `origin main` first, so a stale clone never decides what is due.
+   While `check.holdAtOpen.ready` `agent:ready` or `check.holdAtOpen.proposed`
+   `agent:proposed` issues are open, the check starts no run and names the hold in `notes`:
+   a new run would only add to findings nobody has built or triaged yet.
 5. **Desk** (`desk --apply`): rewrites the [agent desk](#agent-desk). A newly created desk
    and duplicate desks are named in `notes`.
 6. **Auto-merge**: only while the desk issue carries `agent:auto-merge` and the desk's Tier 1

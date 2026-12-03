@@ -84,8 +84,8 @@ describe("due change batch", () => {
         id: "change-batch",
         kind: "change-batch",
         target: "merged commits on origin/main",
-        metric: 10,
-        threshold: 10,
+        metric: SCOUT_RUN_POLICY.changeBatch.minCommits,
+        threshold: SCOUT_RUN_POLICY.changeBatch.minCommits,
       },
     ]);
   });
@@ -244,7 +244,7 @@ describe("due records", () => {
 
 describe("due ordering", () => {
   test("lists runs by how far past their threshold they are, most first", () => {
-    const history = commits(20);
+    const history = commits(2 * SCOUT_RUN_POLICY.changeBatch.minCommits);
     const { runs } = due(
       {
         commits: history,
@@ -257,7 +257,7 @@ describe("due ordering", () => {
       [mechanism("audit-trail", ["capabilities/audit/**"])],
     );
     expect(runs.map((run) => [run.id, run.metric / run.threshold])).toEqual([
-      ["mechanism:audit-trail", 4],
+      ["mechanism:audit-trail", history.length / SCOUT_RUN_POLICY.mechanism.minCommits],
       ["change-batch", 2],
       ["records", 1],
     ]);

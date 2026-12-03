@@ -25,6 +25,7 @@ const createSteps = (over: Partial<CheckSteps> = {}) => {
       calls.push(`take ${numbers.join(",")}`);
       return { dispatchedAt: DISPATCHED_AT, taken: numbers, failed: [] };
     },
+    scoutHold: () => undefined,
     scoutDue: () => ({ status: "idle" }),
     scoutStart: (runIds) => {
       calls.push(`start ${runIds.join(",")}`);
@@ -137,6 +138,7 @@ describe("runCheck", () => {
       sweep: failing("sweep"),
       stale: failing("stale"),
       ready: failing("ready"),
+      scoutHold: failing("hold"),
       scoutDue: failing("scout"),
       closedTags: failing("tags"),
       desk: failing("desk"),
@@ -149,12 +151,30 @@ describe("runCheck", () => {
         "sweep failed: sweep down",
         "stale failed: stale down",
         "ready failed: ready down",
+        "scout hold failed: hold down",
         "scout due failed: scout down",
         "desk failed: desk down",
         "auto-merge failed: auto-merge down",
         "closed tags failed: tags down",
       ],
     });
+  });
+
+  test("starts no scout run while the queue is backed up, and still starts the other sessions", () => {
+    const { steps, calls } = createSteps({
+      ...busy,
+      scoutHold: () => "scout held: 43 agent:ready (hold at 15) open",
+      scoutDue: () => {
+        throw new Error("due must not run while held");
+      },
+    });
+    const report = runCheck(steps, { apply: true });
+    expect(report.sessions.map(({ title }) => title)).toEqual([
+      "Take over PR #130",
+      "Issue #12: Tidy docs",
+    ]);
+    expect(report.notes).toEqual(["scout held: 43 agent:ready (hold at 15) open"]);
+    expect(calls).not.toContain("start area:tooling/agents");
   });
 
   test("starts no scout session when start fails", () => {

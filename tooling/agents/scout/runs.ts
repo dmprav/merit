@@ -18,7 +18,7 @@ export const FIRST_SCAN_LOOKBACK_DAYS = 7;
 /** When each kind of audit is due; tune the pilot here. */
 export const SCOUT_RUN_POLICY = {
   /** First-parent commits merged to `origin/main` since the `change-batch` cursor. */
-  changeBatch: { minCommits: 10 },
+  changeBatch: { minCommits: 30 },
   /** Added plus deleted lines in one area since its cursor, excluding generated and record files. */
   area: { minChangedLines: 3000 },
   /** Commits since the cursor that touched a mechanism's contract or adapter paths. */
@@ -31,8 +31,24 @@ export const SCOUT_RUN_POLICY = {
     maxRunsInFlight: 3,
     /** How long a started run stays in flight before a crashed session's run is due again. */
     startedRunTimeoutHours: 6,
+    /**
+     * No run starts while this many open issues already wait: findings nobody has built or
+     * triaged yet are the backlog a new run would only grow.
+     */
+    holdAtOpen: { ready: 15, proposed: 10 },
   },
 } as const;
+
+/** Why the check starts no run while the queue is backed up, or nothing when runs may start. */
+export const scoutHoldReason = (open: { ready: number; proposed: number }): string | undefined => {
+  const { holdAtOpen } = SCOUT_RUN_POLICY.check;
+  const full = [
+    open.ready >= holdAtOpen.ready && `${open.ready} agent:ready (hold at ${holdAtOpen.ready})`,
+    open.proposed >= holdAtOpen.proposed &&
+      `${open.proposed} agent:proposed (hold at ${holdAtOpen.proposed})`,
+  ].filter((part): part is string => typeof part === "string");
+  return full.length > 0 ? `scout held: ${full.join(", ")} open` : undefined;
+};
 
 export type ScoutRunKind = "change-batch" | "area" | "mechanism" | "records";
 
