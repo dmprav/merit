@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { z } from "zod";
 
+import { recoverySchema, terminalProviderStatus, validateRecovery } from "@merit/evals/recovery";
 import { reportHeader, sameTrialPlan, trialIdentity, validateCohort } from "@merit/evals/report";
 import { providerAttemptOutcomes } from "@merit/organizations/domain/provider-attempt";
 
@@ -55,6 +56,13 @@ const trialObservation = z
 
 export type TrialObservation = z.infer<typeof trialObservation>;
 
+export const stoppedStatus = (result: TrialObservation) =>
+  result.status === "provider_error" && result.error === "http_error"
+    ? terminalProviderStatus(result.measurement.httpStatus)
+    : undefined;
+
+const trialResult = trialIdentity.and(trialObservation);
+
 const reportSchema = reportHeader.extend({
   version: z.literal(1),
   subject,
@@ -69,14 +77,16 @@ const reportSchema = reportHeader.extend({
         .catchall(z.json()),
     }),
   ),
-  results: z.array(trialIdentity.and(trialObservation)),
+  results: z.array(trialResult),
+  recovery: recoverySchema("ai-review", trialResult).optional(),
 });
 
 export type ReviewReport = z.infer<typeof reportSchema>;
 
-export const readReport = (file: string): ReviewReport => {
-  const report = reportSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+export const parseReport = (data: unknown, file: string): ReviewReport => {
+  const report = reportSchema.parse(data);
   validateCohort(report, file);
+  validateRecovery(report, report.recovery?.stopped, file, stoppedStatus);
   if (
     report.cases.length !== report.selected.length ||
     report.cases.some(({ id }, index) => id !== report.selected[index])
@@ -85,6 +95,9 @@ export const readReport = (file: string): ReviewReport => {
   }
   return report;
 };
+
+export const readReport = (file: string) =>
+  parseReport(JSON.parse(readFileSync(file, "utf8")), file);
 
 export const assertComparableReports = (base: ReviewReport, candidate: ReviewReport) => {
   if (!base.complete || !candidate.complete || !sameTrialPlan(base, candidate)) {
