@@ -145,9 +145,9 @@ Work slices whose `Blocked by` entries are all `done`:
    `origin/main` and the integration branch (`git fetch origin main <integration-branch>`
    when remote), check out the refreshed integration branch (or open a worktree
    at `origin/<integration-branch>`, or `<integration-branch>` when local-only)
-   so `HEAD` holds all merged slices, run parallel `architecture-reviewer` +
-   `feature-reviewer` reviews against `origin/main`, and open a final pull
-   request from `<integration-branch>` into `main` with a verification record
-   and CI before considering the feature complete.
+   so `HEAD` holds all merged slices, then run
+   [build-feature](../build-feature/SKILL.md#4-review-independently) phases 4–5
+   against `origin/main` (parallel review, triage/fixes, verification record,
+   and final PR into `main`) before considering the feature complete.
 5. For multi-session features, log slice progress with `vp run agent:ledger` and
    use [handoff](../handoff/SKILL.md) between sessions.
