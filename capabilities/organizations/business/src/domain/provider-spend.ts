@@ -1,7 +1,8 @@
-import type {
-  ProviderAttemptIdentity,
-  ProviderAttemptResult,
-  ProviderRequestBounds,
+import {
+  providerModelFamily,
+  type ProviderAttemptIdentity,
+  type ProviderAttemptResult,
+  type ProviderRequestBounds,
 } from "./provider-attempt";
 
 type Model = Pick<ProviderAttemptIdentity, "provider" | "requestedModel">;
@@ -9,7 +10,7 @@ type Model = Pick<ProviderAttemptIdentity, "provider" | "requestedModel">;
 // USD per million tokens is also microdollars per token. These are standard global text
 // requests, with no paid provider tools or cache writes. Unknown models cannot dispatch.
 const rates = ({ provider, requestedModel }: Model, inputTokens: number) => {
-  const model = requestedModel.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+  const model = providerModelFamily(requestedModel);
   if (provider === "anthropic") {
     switch (model) {
       case "claude-haiku-5-5":

@@ -41,6 +41,7 @@ const WORKSPACE_PACKAGE_PATTERNS = [
   "capabilities/*/business/package.json",
   "capabilities/*/web/package.json",
   "tooling/checkly/package.json",
+  "tooling/evals/package.json",
   "tooling/storybook/package.json",
   "tooling/testing/package.json",
 ];
@@ -220,7 +221,7 @@ const affectedScope = (files: string[], workspacePackages: WorkspacePackage[]): 
     );
   return {
     mode: "affected",
-    runApp: affected.has(APP_PACKAGE) || files.some((file) => file.startsWith("tooling/evals/")),
+    runApp: affected.has(APP_PACKAGE),
     runStorybook,
     runTooling: files.some(isToolingFile),
     packageFilters: [...affected]

@@ -84,18 +84,22 @@ describe("ci-changes", () => {
     expect(result.run_storybook).toBe(false);
   });
 
-  test.each(["tooling/evals/cli.ts", "app/tests/evals/mcp/run.ts"])(
-    "selects app integration for eval changes in %s",
-    (file) => {
-      const result = classifyChangedFiles({
-        eventName: "pull_request",
-        changedFiles: [file],
-        workspacePackages,
-      });
-      expect(result.full_run).toBe(false);
-      expect(result.run_app).toBe(true);
-    },
-  );
+  test.each([
+    ["tooling/evals/cli.ts", ["@merit/app", "@merit/evals"]],
+    ["tooling/evals/src/checkpoint.ts", ["@merit/app", "@merit/evals"]],
+    ["tooling/evals/src/report.ts", ["@merit/app", "@merit/evals"]],
+    ["app/tests/evals/mcp/run.ts", ["@merit/app"]],
+  ])("selects app integration and affected package tests for %s", (file, packageFilters) => {
+    const result = classifyChangedFiles({
+      eventName: "pull_request",
+      changedFiles: [file],
+      workspacePackages,
+    });
+    expect(result.full_run).toBe(false);
+    expect(result.run_app).toBe(true);
+    expect(result.run_package_tests).toBe(true);
+    expect(result.package_filters).toEqual(packageFilters);
+  });
 
   test("routes verification records like documentation", () => {
     const docsResult = classifyChangedFiles({

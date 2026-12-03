@@ -7,6 +7,8 @@ export const providerDisplayName = {
   openai: "OpenAI",
 } as const satisfies Record<AiProviderId, string>;
 
+export const providerModelFamily = (model: string) => model.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+
 export const providerAttemptFeatures = ["assistant", "ai_review"] as const;
 
 export const providerAttemptOutcomes = [

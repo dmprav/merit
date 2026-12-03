@@ -65,6 +65,7 @@ test("every tooling unit test is collected by a CI suite", async () => {
   const collected = new Set([
     ...(await collectTaskFiles(REPO_ROOT, "ready")),
     ...(await collectTaskFiles(join(REPO_ROOT, "tooling/checkly"), "test")),
+    ...(await collectTaskFiles(join(REPO_ROOT, "tooling/evals"), "test")),
     ...(await collectTaskFiles(join(REPO_ROOT, "tooling/testing"), "test")),
   ]);
   const tracked = runGit(REPO_ROOT, [
