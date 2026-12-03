@@ -10,6 +10,8 @@ starts, resets, and invitation request submissions. The browser adapter also
 records page views as route patterns, such as `/app/:workspace/rounds/:round`.
 It loads `posthog-js` only when configured and uses in-memory identity.
 Autocapture, session recording, surveys, and person profiles are disabled.
+Heatmaps, dead clicks, exceptions, and web vitals stay off whatever the PostHog
+project enables, because they send raw page URLs past the redaction below.
 
 Before an event leaves the browser, every URL, path, and referrer property
 `posthog-js` adds, including the session's entry URL and referrer, is reduced to
