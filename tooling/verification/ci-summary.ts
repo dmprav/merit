@@ -1,9 +1,10 @@
-import { appendFileSync, existsSync, readdirSync, readFileSync, type Dirent } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 
 import { z } from "zod";
 
 import { parseCliArgs } from "../cli.ts";
+import { vitestReportLabel } from "./ci-stage-package-reports.ts";
 
 const playwrightErrorSchema = z.object({ message: z.string().optional() });
 
@@ -307,36 +308,6 @@ export const formatSummaryMarkdown = (title: string, summaries: SuiteSummary[]) 
   return `${lines.join("\n")}\n`;
 };
 
-const skippedScanDirs = new Set(["node_modules", ".git", "dist", ".output"]);
-
-/** Lists a directory's entries, or none when it cannot be read. */
-const readDirEntries = (dir: string): Dirent[] => {
-  try {
-    return readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-};
-
-const findFilesByName = (rootDir: string, targetName: string): string[] => {
-  if (!existsSync(rootDir)) {
-    return [];
-  }
-  const found: string[] = [];
-  const stack = [rootDir];
-  for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
-    for (const entry of readDirEntries(current)) {
-      const entryPath = join(current, entry.name);
-      if (entry.isDirectory() && !skippedScanDirs.has(entry.name)) {
-        stack.push(entryPath);
-      } else if (entry.isFile() && entry.name === targetName) {
-        found.push(entryPath);
-      }
-    }
-  }
-  return found.sort();
-};
-
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
 
 /** Summarizes each `playwright*.json` and `vitest*.json` report in `reportDir`, by file name. */
@@ -350,56 +321,36 @@ const summarizeReportDir = (reportDir: string, workspaceRoot: string): SuiteSumm
       if (file.startsWith("playwright")) {
         return [summarizePlaywrightReport(parsed, label)];
       }
-      return file.startsWith("vitest") ? [summarizeVitestReport(parsed, label, workspaceRoot)] : [];
+      return file.startsWith("vitest")
+        ? [summarizeVitestReport(parsed, vitestReportLabel(label), workspaceRoot)]
+        : [];
     });
 
-/** Summarizes every Vitest report named `filename` under the workspace, labelled by its directory. */
-const summarizeScannedVitestReports = (workspaceRoot: string, filename: string) =>
-  findFilesByName(workspaceRoot, filename).map((reportPath) =>
-    summarizeVitestReport(
-      readJson(reportPath),
-      relative(workspaceRoot, join(reportPath, "..")) || "workspace",
-      workspaceRoot,
-    ),
-  );
-
-export const collectCiSummaries = (options: {
+export const collectCiSummaries = ({
+  reportDir,
+  workspaceRoot = process.cwd(),
+}: {
   reportDir?: string;
-  scanVitestFilename?: string;
   workspaceRoot?: string;
-}): SuiteSummary[] => {
-  const workspaceRoot = options.workspaceRoot ?? process.cwd();
-  const { reportDir, scanVitestFilename } = options;
-  return [
-    ...(reportDir && existsSync(reportDir) ? summarizeReportDir(reportDir, workspaceRoot) : []),
-    ...(scanVitestFilename ? summarizeScannedVitestReports(workspaceRoot, scanVitestFilename) : []),
-  ];
-};
+}): SuiteSummary[] =>
+  reportDir && existsSync(reportDir) ? summarizeReportDir(reportDir, workspaceRoot) : [];
 
-export type CiSummaryOptions = { title: string; scanVitestFilename?: string };
-
-/** Reads `[title] [--scan-vitest <report-file>]`, in either order. */
-export const parseCiSummaryArgs = (args: readonly string[]): CiSummaryOptions => {
-  const { values, positionals } = parseCliArgs(args, {
-    options: { "scan-vitest": { type: "string" } },
-    usage: "Usage: ci-summary.ts [title] [--scan-vitest <report-file>]",
+export const parseCiSummaryArgs = (args: readonly string[]) => {
+  const { positionals } = parseCliArgs(args, {
+    options: {},
+    usage: "Usage: ci-summary.ts [title]",
     allowPositionals: true,
   });
   const [title = "Verification", extra] = positionals;
   if (extra !== undefined) {
     throw new Error(`Unexpected argument "${extra}"; quote a title that contains spaces.`);
   }
-  const scanVitestFilename = values["scan-vitest"];
-  return { title, ...(scanVitestFilename !== undefined ? { scanVitestFilename } : {}) };
+  return title;
 };
 
 const runCli = () => {
-  const { title, scanVitestFilename } = parseCiSummaryArgs(process.argv.slice(2));
-  const summaries = collectCiSummaries({
-    reportDir: process.env.MERIT_CI_REPORT_DIR,
-    scanVitestFilename,
-    workspaceRoot: process.cwd(),
-  });
+  const title = parseCiSummaryArgs(process.argv.slice(2));
+  const summaries = collectCiSummaries({ reportDir: process.env.MERIT_CI_REPORT_DIR });
   const markdown = formatSummaryMarkdown(title, summaries);
   process.stdout.write(markdown);
   const summaryPath = process.env.GITHUB_STEP_SUMMARY;
