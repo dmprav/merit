@@ -67,7 +67,10 @@ it("gates a round's closure summary like the round and admits only its own id", 
     state,
     "get_funding_round_closure",
     { roundId: "m2p9x4n6rthj" },
-    { status: "ok", summary: { unresolved: [{ publicId: "h7m2p9x4n6rt" }] } },
+    {
+      status: "ok",
+      summary: { unresolved: [{ publicId: "h7m2p9x4n6rt", applicationId: "h7m2p9x4n6rt" }] },
+    },
   );
   expect(state).toEqual({ scope: ["m2p9x4n6rthj"], bodyReads: 1 });
 });
