@@ -352,13 +352,34 @@ test("CI builds and checks release images selected by the preflight", async () =
   expect(release).toContain("python3 -B tooling/deploy/test_release_origin.py");
 });
 
-test("CI uploads staged package reports without walking node_modules", async () => {
+test("CI publishes staged package reports even after package tests fail", async () => {
   const workflow = await readWorkflow();
   // upload-artifact reads the whole tree for a `**` pattern, including node_modules, and hangs.
   expect(uploadPathsIn(workflow).filter((path) => path.startsWith("**"))).toEqual([]);
 
-  const packageTests = jobBlock(workflow, "package-tests");
-  expect(uploadPathsIn(packageTests)).toEqual(["${{ env.MERIT_CI_REPORT_DIR }}"]);
+  const steps = jobBlock(workflow, "package-tests").split("      - name: ");
+  const run = steps.findIndex((step) => step.startsWith("Run package unit and component tests"));
+  const stage = steps.findIndex((step) => step.startsWith("Stage package test reports"));
+  const summary = steps.findIndex((step) => step.startsWith("Publish test summary"));
+  const upload = steps.findIndex((step) => step.startsWith("Upload failure evidence"));
+
+  expect(run).toBeGreaterThan(0);
+  expect(stage).toBeGreaterThan(run);
+  expect(summary).toBeGreaterThan(stage);
+  expect(upload).toBeGreaterThan(summary);
+  expect(steps[run]).toContain("--outputFile.json=.vitest-report.json");
+  expect(steps[stage]).toContain("if: always()");
+  expect(steps[stage]).toContain('export MERIT_CI_REPORT_DIR="$RUNNER_TEMP/ci-reports"');
+  expect(steps[stage]).toContain(
+    'echo "MERIT_CI_REPORT_DIR=$MERIT_CI_REPORT_DIR" >> "$GITHUB_ENV"',
+  );
+  expect(steps[stage]).toContain("node tooling/verification/ci-stage-package-reports.ts");
+  expect(steps[summary]).toContain("if: always()");
+  expect(steps[summary]).toContain('ci:summary "Package tests"');
+  const uploadStep = steps[upload];
+  assert(uploadStep);
+  expect(uploadStep).toContain("if: failure()");
+  expect(uploadPathsIn(uploadStep)).toEqual(["${{ env.MERIT_CI_REPORT_DIR }}"]);
 });
 
 test("CI uploads every Playwright suite's output directory from the job that runs it", async () => {
