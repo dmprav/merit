@@ -223,9 +223,9 @@ it.each([
     sent: (data: ReturnType<typeof setup>["data"]) => data.respond,
   },
 ])("$operation with the latest writing after an unconfirmed autosave", async ({ run, sent }) => {
-  const { result, data } = setup();
+  const { result, data, page } = setup();
   data.submit.mockResolvedValue({ status: "ok", value: { revision: 2 } });
-  data.respond.mockResolvedValue({ status: "ok", value: { revision: 2 } } as never);
+  data.respond.mockResolvedValue({ status: "ok", value: page.assignment });
   data.save.mockResolvedValueOnce({ status: "unavailable" });
   act(() => result.current.update({ ...result.current.draft!, reasoning: "A" }));
   await act(() => result.current.save());
