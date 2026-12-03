@@ -20,6 +20,7 @@
     "./server/demo": "./src/server/demo.ts",
     "./provider-admission": "./src/server/persistence/provider-admission.ts",
     "./domain/provider-attempt": "./src/domain/provider-attempt.ts",
+    "./domain/provider-spend": "./src/domain/provider-spend.ts",
     "./server/provider-attempts": "./src/server/persistence/commands/provider-attempts.ts"
   },
   "dependencies": {

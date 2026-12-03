@@ -186,6 +186,39 @@ Assistant model steps and AI reviews draw from the same
 [workspace admission limits](../decisions/0019-provider-admission.md#why-one-shared-workspace-budget).
 A person may have one running assistant conversation across all workspaces.
 
+### Evaluate AI review prompts or models
+
+Run `vp run eval:ai-review` for the default scripted contract check. The suite
+uses fictional applications and the production review inputs, instructions,
+structured output, and verifier. It runs without a database, Temporal, or an API
+key. A separate fabricated-quote check calibrates the verifier.
+
+```sh
+vp run eval:ai-review --list
+vp run eval:ai-review --partition adversarial
+vp run eval:ai-review --partition held-out
+vp run eval:ai-review anthropic claude-haiku-5-5 --case clear-fit --trials 2
+vp run eval:ai-review:report --markdown BASE.json CANDIDATE.json
+```
+
+Core cases run by default. Choose a partition or repeat `--case` to select
+individual cases, including held-out cases reserved for a later check. A live
+run requires an explicit provider and model, and the corresponding
+`MERIT_ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment. The provider
+receives the selected fictional inputs and charges the configured account.
+
+Each run prints the path to its private checkpoint under `.tmp/evals/ai-review`.
+Save the baseline before changing the prompt or model, then rerun the same cases
+and trial count. Pass one path to inspect a run or pass both paths to compare
+complete runs with matching case and grader fingerprints, identical case inputs,
+partitions and checklists, and the same run mode. A contract rejection or
+provider failure gives a nonzero exit and still leaves a report. Use the
+per-case checklist to assess whether the accepted prose accurately uses the
+evidence, identifies gaps, and distinguishes what the application states from
+what it infers. Each attempt reports elapsed time, the usage the provider
+returned, and an estimated cost. Estimates use Merit's rate table and count
+cached input at the regular rate. A missing rate or usage leaves cost unknown.
+
 ## Use the endpoint
 
 Send a JSON object to `POST /api/assistant/{workspaceSlug}` with the
