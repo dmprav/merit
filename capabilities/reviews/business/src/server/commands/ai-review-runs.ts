@@ -17,6 +17,7 @@ import { readRunResult, findRun } from "../persistence/ai-review-runs";
 import { readSavedRun } from "../persistence/ai-reviews";
 import { reviewAdmissionRefusal } from "../persistence/commands/ai-review-leases";
 import {
+  listPendingAiReviewRuns,
   readPinnedRunBasis,
   insertRun,
   transitionRun,
@@ -25,6 +26,28 @@ import { readAiReviewVersions } from "../persistence/commands/ai-reviews";
 import { differsFromExpected, runAvailability } from "./ai-reviews";
 
 type WorkSignal = (work: AiReviewRunWork) => Promise<unknown>;
+
+/** Ask the worker to start workflows for committed runs that still need work. */
+export const reconcileAiReviewRuns = async ({
+  database,
+  start,
+}: {
+  database: DatabaseRunner;
+  start: WorkSignal;
+}): Promise<void> => {
+  const pageSize = 100;
+  let after: AiReviewRunWork | undefined;
+  for (;;) {
+    const page = await database((db) => listPendingAiReviewRuns(db, after, pageSize));
+    for (const { organizationId, runId } of page) {
+      await start({ organizationId, runId });
+    }
+    after = page.at(-1);
+    if (page.length < pageSize || !after) {
+      return;
+    }
+  }
+};
 
 const missing = { status: "not_found" } as const;
 

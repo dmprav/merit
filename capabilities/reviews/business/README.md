@@ -48,6 +48,9 @@ inserting the review and recording `ai_review.recorded`. A committed cancellatio
 prevents a later save. If the save commits first, the caller sees the saved review.
 The worker reports `ai_review_saved` after commit.
 Database policies limit these tables to program managers in a workspace scope.
+Reviews uses the worker-only `merit_pending_ai_review_runs` function to scan queued and running
+runs across workspaces by organization and run ID. It hands those identifiers to the worker to
+start their workflows. The workflow rechecks the run under the manager's current access.
 
 Recorded assessment commands and reads use the [money contract](../../../foundation/money/README.md).
 An unstated amount is `null`. An explicit zero is `{ "minorUnits": "0", "currency": "EUR" }`.
@@ -84,7 +87,8 @@ Merit AI uses the same workflow for the exact approved message while it is pendi
 the stored status when delivery is settled.
 A privileged `merit_pending_reviewer_messages` function lists, across workspaces, identifiers
 of the newest unfinished message per kind and assignment whose acting member is active with a
-membership in an active workspace, so reconciliation can start missing workflows. An invitation
+membership in an active workspace. Reviews scans these messages in ID order and asks the worker
+to start each workflow, counting only new starts. An invitation
 acts for the requesting manager. A submission notice, which goes to that manager, acts for the
 submitting reviewer while they remain an active member and otherwise for the manager, so a
 reviewer who left cannot strand it. `@merit/reviews/testing` supplies an inline stand-in for the

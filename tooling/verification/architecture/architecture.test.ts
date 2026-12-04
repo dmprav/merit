@@ -1234,7 +1234,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   const crossCapabilityMessage =
     "Capability server imports require an approved consumer and public entry";
 
-  test("the assistant host composes the turn engine, store and reviewer delivery", async () => {
+  test("the assistant host and workers use their approved server entries", async () => {
     await check({
       ...extractedCapabilityFiles,
       [`${organizationsRoot}/src/server/ai-consent.ts`]:
@@ -1245,6 +1245,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
         'export { value } from "./commands/reviewer-delivery";',
       "app/src/server/assistant/host.server.ts":
         'export { value as turns } from "@merit/assistant/server"; export { value as store } from "@merit/assistant/server/store"; export { value as deliver } from "@merit/reviews/server/delivery";',
+      "app/src/worker/activities.ts": 'export { value } from "@merit/assistant/server";',
       "app/src/worker/assistant-activities.ts":
         'export type { Value } from "@merit/assistant/server";',
       "app/src/server/ai-providers/ai-provider-attempt.server.ts":

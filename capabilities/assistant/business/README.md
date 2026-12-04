@@ -36,8 +36,9 @@ An approved grant change and its receipt commit in one transaction. When a revie
 write queues email, Reviews returns the delivery ticket and Assistant saves it in
 the same checkpoint. Notifications run after commit. Stopping a turn ends pending
 work while preserving an accepted review or committed delivery that still needs a
-receipt. The worker discovers eligible conversations by address and reopens them
-under the owner's permissions.
+receipt. Assistant scans for eligible conversation addresses and asks the worker
+to wake each workflow. The workflow reopens the conversation under the owner's
+permissions.
 Organizations owns consent and provider admission for both Assistant and Reviews.
 
 The [backend guide](../../../docs/guides/merit-ai.md) describes the HTTP interface,

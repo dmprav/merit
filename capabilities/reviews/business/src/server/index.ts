@@ -4,7 +4,7 @@ export { createReviewService } from "./service";
 export {
   createReviewerMessageActivities,
   deliverCommittedReviewerMessage,
-  listPendingReviewerMessageWork,
+  reconcileReviewerMessages,
   reviewerMessageWorkflowId,
   type ReviewerMessageInput,
   type ReviewerMessageActivityDependencies,
@@ -13,5 +13,5 @@ export {
 export { readApplicationAiReviews } from "./queries/ai-reviews";
 export { readReviewerApplicationPdf } from "./queries/reviewer";
 export { executeAiReviewRun, settleInterruptedAiReviewRun } from "./commands/execute-ai-review-run";
-export { listPendingAiReviewRuns } from "./queries/ai-review-runs";
+export { reconcileAiReviewRuns } from "./commands/ai-review-runs";
 export type { AiReviewRunWork } from "../api/commands/ai-reviews";
