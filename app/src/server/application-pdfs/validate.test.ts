@@ -14,6 +14,15 @@ it.each([
   ["empty-crop.pdf", "invalid"],
   ["zero-width-second-page.pdf", "invalid"],
   ["javascript.pdf", "invalid"],
+  // Each blank page fixture has one inspected name in an inert catalog field.
+  ["active-name-aa.pdf", "invalid"],
+  ["active-name-embedded-files.pdf", "invalid"],
+  ["active-name-import-data.pdf", "invalid"],
+  ["active-name-js.pdf", "invalid"],
+  ["active-name-launch.pdf", "invalid"],
+  ["active-name-rich-media.pdf", "invalid"],
+  ["active-name-submit-form.pdf", "invalid"],
+  ["active-name-xfa.pdf", "invalid"],
 ])("classifies %s as %s", async (name, expected) => {
   const bytes = await readFile(new URL("./fixtures/" + name, import.meta.url));
   expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe(expected);
