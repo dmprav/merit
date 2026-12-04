@@ -104,7 +104,9 @@ before the first run and after a Playwright upgrade.
 
 The Storybook browser suite uses four workers. Use `vp run test:browser:stories --workers 2`
 when other work needs the CPU. The suite serves the cached static build with React's
-development checks enabled. Use `vp run storybook` for live editing. Find browser
+development checks enabled and defaults to reduced motion. Tests that exercise animation
+explicitly opt in with `page.emulateMedia({ reducedMotion: "no-preference" })`.
+Use `vp run storybook` for live editing. Find browser
 artifacts in the operating system's temporary directory under `merit-storybook-results-*`,
 `merit-demo-browser-*`, or `merit-workspace-browser-*`.
 

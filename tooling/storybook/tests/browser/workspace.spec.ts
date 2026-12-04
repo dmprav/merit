@@ -64,7 +64,6 @@ test(
   { tag: "@cross-browser" },
   async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 320, height: 640 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(
       "/iframe.html?id=features-workspace-request-access--pseudo-localised&viewMode=story",
     );
@@ -170,7 +169,6 @@ test(
     await page.screenshot({ path: testInfo.outputPath("demo-guide.png") });
     await page.keyboard.press("Escape");
     await expect(guide).toHaveCount(0);
-    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 320, height: 640 });
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";

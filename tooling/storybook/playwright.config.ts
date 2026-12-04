@@ -19,7 +19,7 @@ export default defineConfig(browserConfig, {
   snapshotPathTemplate: "{testDir}/../../snapshots/{arg}-{projectName}-{platform}{ext}",
   outputDir: join(tmpdir(), `merit-storybook-results-${storybookPort}`),
   workers: 4,
-  use: { baseURL },
+  use: { baseURL, reducedMotion: "reduce" },
   // Serve the cached static build: a fresh dev server transforms modules on first request,
   // so the first story in each worker can exceed the readiness timeout.
   webServer: {
