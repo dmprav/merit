@@ -4,7 +4,7 @@ export { createReviewService } from "./service";
 export {
   createReviewerMessageActivities,
   deliverCommittedReviewerMessage,
-  listPendingReviewerMessageWork,
+  reconcileReviewerMessages,
   reviewerMessageWorkflowId,
   type ReviewerMessageInput,
   type ReviewerMessageActivityDependencies,

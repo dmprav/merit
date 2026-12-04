@@ -11,12 +11,11 @@ import {
   settleInterruptedAiReviewRun,
   listPendingAiReviewRuns,
   type AiReviewRunWork,
-  listPendingReviewerMessageWork,
+  reconcileReviewerMessages,
   type ReviewerMessageActivityDependencies,
-  type ReviewerMessageWork,
 } from "@merit/reviews/server";
 import type { AiReviewRunInput, ReviewRunActivities } from "@merit/reviews/workflow/ai-review";
-import { withHeartbeat, type StartOutcome } from "@merit/workflows";
+import { withHeartbeat } from "@merit/workflows";
 
 import { emailDeliveryActivity } from "./delivery";
 import { reported } from "./reported";
@@ -35,8 +34,8 @@ export type WorkerActivityDependencies = {
   };
   reviewerMessages: ReviewerMessageActivityDependencies;
   invitations: InvitationActivityDependencies;
-  /** Starts a reviewer message's workflow unless one ran or runs; the outcome says which. */
-  reconcileReviewerMessage: (work: ReviewerMessageWork) => Promise<StartOutcome>;
+  /** Starts or restarts the keyed workflow for a pending message. */
+  reconcileReviewerMessage: Parameters<typeof reconcileReviewerMessages>[0]["start"];
   invitationDispatch: Pick<
     Parameters<typeof reconcileOrganizationInvitations>[0],
     "invitationKey" | "start"
@@ -58,33 +57,6 @@ export type WorkerActivityDependencies = {
 };
 
 const reconcilePage = 100;
-
-/**
- * Walk committed unfinished reviewer messages and start the workflow of each that has none.
- * It returns counts only; the workflows read everything else from Postgres under current access.
- */
-const reconcileReviewerMessages = async ({
-  database,
-  reconcileReviewerMessage,
-}: Pick<WorkerActivityDependencies, "database" | "reconcileReviewerMessage">) => {
-  let after: string | undefined;
-  let listed = 0;
-  let started = 0;
-  for (;;) {
-    const page = await listPendingReviewerMessageWork(database, reconcilePage, after);
-    for (const work of page) {
-      listed += 1;
-      if ((await reconcileReviewerMessage(work)) === "started") {
-        started += 1;
-      }
-    }
-    const last = page.at(-1);
-    if (!last || page.length < reconcilePage) {
-      return { listed, started };
-    }
-    after = last.messageId;
-  }
-};
 
 /**
  * Wake each conversation with active work or an outstanding receipt.
@@ -152,7 +124,10 @@ export const createActivities = (dependencies: WorkerActivityDependencies) => {
       }),
     ),
     reconcileReviewerMessages: reported("reconcile.reviewerMessages", () =>
-      reconcileReviewerMessages(dependencies),
+      reconcileReviewerMessages({
+        database: dependencies.database,
+        start: dependencies.reconcileReviewerMessage,
+      }),
     ),
     reconcileConversations: reported("reconcile.conversations", () =>
       reconcileConversations(dependencies),
