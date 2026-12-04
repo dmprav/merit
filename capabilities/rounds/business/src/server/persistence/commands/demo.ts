@@ -1,0 +1,12 @@
+import { eq } from "drizzle-orm";
+
+import type { Transaction } from "@merit/db";
+
+import { fundingRounds, roundCreationReceipts } from "../schema";
+
+export const deleteDemoRounds = async (db: Transaction, organizationId: string) => {
+  await db
+    .delete(roundCreationReceipts)
+    .where(eq(roundCreationReceipts.organizationId, organizationId));
+  await db.delete(fundingRounds).where(eq(fundingRounds.organizationId, organizationId));
+};

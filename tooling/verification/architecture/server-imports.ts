@@ -11,7 +11,7 @@ export const serverImports: DependenciesPolicy[] = [
     business("audit", "integrations"),
   ),
   permitServer(anyBusiness("queries"), "@merit/audit/server/read", business("audit", "reading")),
-  // Composition and persistence read across capabilities through owned schema, scope, and projections.
+  // Persistence reads across capabilities through owned schema, scope, and projections.
   permitServer(
     anyBusiness("{command,query,shared}-persistence"),
     "@merit/*/{schema,scope}",
@@ -19,7 +19,7 @@ export const serverImports: DependenciesPolicy[] = [
   ),
   permitServer(
     business("grantmaking", "demo"),
-    "@merit/*/{schema,scope}",
+    "@merit/*/scope",
     anyBusiness("shared-persistence"),
   ),
   permitServer(anyBusiness("shared-persistence"), "@merit/access/scope", {

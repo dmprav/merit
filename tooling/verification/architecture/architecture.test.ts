@@ -20,6 +20,7 @@ const resultSchema = z.object({
   ),
 });
 const source = "capabilities/grantmaking/web/src/views/probe.ts";
+const schemaImportMessage = "Business persistence schemas can only be imported from persistence";
 const contactPackage = {
   name: "@merit/contacts",
   type: "module",
@@ -176,7 +177,7 @@ const checkSetupMargin = 5_000;
 const checkTimeout = (checks = 1) => checks * (linterTimeout + checkSetupMargin);
 
 const check = async (files: Record<string, string>, message?: string, viaVp = false) => {
-  const root = mkdtempSync(join(tmpdir(), "merit-boundaries-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "merit-boundaries-"));
   const contents: Record<string, string> = {
     ".gitignore": "node_modules/\n",
     "package.json": JSON.stringify({ private: true, type: "module" }),
@@ -279,6 +280,35 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       { [source]: 'export { server } from "@merit/contacts/server";' },
       "Browser code",
       true,
+    );
+  });
+
+  test("business demo entries cannot import Drizzle", async () => {
+    const report = await check(
+      {
+        ...newFiles,
+        [`${newRoot}/src/server/demo.ts`]: [
+          'import { eq } from "drizzle-orm"; export { eq };',
+          'export type { PgTable } from "drizzle-orm/pg-core";',
+          'export const load = () => import("drizzle-orm");',
+        ].join("\n"),
+      },
+      "Drizzle belongs in business persistence",
+      true,
+    );
+    expect(
+      report.diagnostics.filter(({ code }) => code === "boundaries(dependencies)"),
+    ).toHaveLength(3);
+  });
+
+  test.each([
+    ["demo.ts", "./persistence/schema"],
+    ["commands/value.ts", "../persistence/schema"],
+    ["helper.ts", "./persistence/schema"],
+  ])("business server module %s cannot import its persistence schema", async (path, schema) => {
+    await check(
+      { ...newFiles, [`${newRoot}/src/server/${path}`]: `export { value } from "${schema}";` },
+      schemaImportMessage,
     );
   });
 
@@ -1400,7 +1430,11 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     [`${grantmakingRoot}/src/server/queries/probe.ts`, "@merit/organizations/locks"],
     [`${grantmakingRoot}/src/server/persistence/queries/probe.ts`, "@merit/organizations/locks"],
     [`${grantmakingRoot}/src/server/persistence/projections.ts`, "@merit/organizations/locks"],
-    [`${grantmakingRoot}/src/server/commands/probe.ts`, "@merit/organizations/schema"],
+    [
+      `${grantmakingRoot}/src/server/commands/probe.ts`,
+      "@merit/organizations/schema",
+      schemaImportMessage,
+    ],
     [`${grantmakingRoot}/src/server/queries/probe.ts`, "@merit/contacts/scope"],
     [`${grantmakingRoot}/src/server/queries/probe.ts`, "@merit/access/scope"],
     [`${contactsRoot}/src/server/commands/probe.ts`, "@merit/grantmaking/server/integrations"],
@@ -1408,11 +1442,12 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     [`${contactsRoot}/src/server/persistence/projections.ts`, "@merit/grantmaking/server"],
     [`${organizationsRoot}/src/server/commands/probe.ts`, "@merit/contacts/scope"],
     [`${grantmakingRoot}/src/server/demo.ts`, "@merit/organizations/server/demo"],
+    [`${grantmakingRoot}/src/server/demo.ts`, "@merit/organizations/schema", schemaImportMessage],
     [`${grantmakingRoot}/src/server/integrations.ts`, "@merit/contacts/server/demo"],
     ["app/src/server/services.server.ts", "@merit/grantmaking/server/integrations"],
     [`${grantmakingRoot}/src/server/persistence/queries/probe.test.ts`, "@merit/contacts/server"],
     ["capabilities/new-capability/business/src/server/probe.ts", "@merit/contacts/server"],
-    ["capabilities/new-capability/business/src/server/probe.ts", "@merit/organizations/schema"],
+    [`${newRoot}/src/server/probe.ts`, "@merit/organizations/schema", schemaImportMessage],
     ["app/src/server.ts", "@merit/contacts/server"],
     ["app/src/server/mcp.server.ts", "@merit/contacts/server"],
     ["interfaces/mcp/src/feature.ts", "@merit/contacts/server"],
@@ -1423,22 +1458,25 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       "interfaces/product/src/features/example/data/server/example.functions.ts",
       "@merit/contacts/server",
     ],
-  ])("cross-capability policy rejects %s importing %s in every form", async (path, source) => {
-    const report = await check(
-      {
-        ...collaborationFiles,
-        [path]: [
-          `export { value } from "${source}";`,
-          `export type { Value } from "${source}";`,
-          `export const load = () => import("${source}");`,
-        ].join("\n"),
-      },
-      crossCapabilityMessage,
-    );
-    expect(
-      report.diagnostics.filter(({ code }) => code === "boundaries(dependencies)"),
-    ).toHaveLength(3);
-  });
+  ])(
+    "cross-capability policy rejects %s importing %s in every form",
+    async (path, source, message = crossCapabilityMessage) => {
+      const report = await check(
+        {
+          ...collaborationFiles,
+          [path]: [
+            `export { value } from "${source}";`,
+            `export type { Value } from "${source}";`,
+            `export const load = () => import("${source}");`,
+          ].join("\n"),
+        },
+        message,
+      );
+      expect(
+        report.diagnostics.filter(({ code }) => code === "boundaries(dependencies)"),
+      ).toHaveLength(3);
+    },
+  );
 
   test("cross-capability policy permits declared lookups, locks, joins, integrations and demo composition", async () => {
     await check({
@@ -1460,7 +1498,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       "capabilities/reviews/business/src/server/integrations.ts":
         'export type { Value } from "@merit/contacts/server/grant-work";',
       [`${grantmakingRoot}/src/server/demo.ts`]:
-        'export { value } from "@merit/contacts/server/demo";',
+        'export { value } from "@merit/contacts/server/demo"; export { value as scope } from "@merit/organizations/scope";',
       "app/src/server/services.server.ts":
         'export { value as contacts } from "@merit/contacts/server"; export { value as grants } from "@merit/grantmaking/server"; export { value as organizations } from "@merit/organizations/server"; export { value as applicationContacts } from "@merit/applications/server/integrations"; export { value as reviewContacts } from "@merit/reviews/server/integrations";',
       "app/src/server/demo/demo.server.ts":
