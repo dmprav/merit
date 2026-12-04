@@ -1327,3 +1327,34 @@ it("publishes the budget retry time on a failed turn and clears it on a new ques
   await ctx.turns.start(...address, { message: "What changed?" });
   expect(await ctx.open()).not.toHaveProperty("retryAt");
 });
+
+it.each([
+  ["nothing changes", async () => {}],
+  [
+    "the chat is deleted",
+    async (ctx: Awaited<ReturnType<typeof fixture>>) => {
+      expect(await ctx.turns.remove(...address)).toBe(true);
+    },
+  ],
+  [
+    "the chat loses access",
+    async (ctx: Awaited<ReturnType<typeof fixture>>) => {
+      ctx.catalog.permits.mockResolvedValue(false);
+    },
+  ],
+  [
+    "provider consent is withdrawn",
+    async (ctx: Awaited<ReturnType<typeof fixture>>) => {
+      vi.mocked(ctx.store.getConsent).mockResolvedValue(false);
+    },
+  ],
+])("finishes the provider admission when %s during a model request", async (_name, change) => {
+  const ctx = await fixture();
+  const finish = holdModelReply(ctx);
+  const first = ctx.turns.advance(...address);
+  await vi.waitFor(() => expect(ctx.model).toHaveBeenCalledOnce());
+  await change(ctx);
+  finish(answer("Late reply."));
+  await first;
+  expect(ctx.admission.finish).toHaveBeenCalledExactlyOnceWith(expect.anything(), "admission");
+});
