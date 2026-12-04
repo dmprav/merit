@@ -16,8 +16,12 @@ import { workspaceOrigin } from "./ports.ts";
 export { expect } from "@playwright/test";
 
 export const test = base.extend<{ workspaceDatabase: Client }>({
-  page: async ({ browserName, page }, use, info) => {
-    if (!process.env.MERIT_BROWSER_COVERAGE_REPORT || browserName !== "chromium") {
+  page: async ({ browserName, javaScriptEnabled, page }, use, info) => {
+    if (
+      !process.env.MERIT_BROWSER_COVERAGE_REPORT ||
+      browserName !== "chromium" ||
+      javaScriptEnabled === false
+    ) {
       await use(page);
       return;
     }
