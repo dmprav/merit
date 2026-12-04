@@ -15,6 +15,7 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
   request,
 }, testInfo) => {
   test.setTimeout(90_000);
+  await page.bringToFront();
   await page.goto("/app/alder/settings/members");
   await expect(page.getByRole("main")).toBeFocused();
   await page.getByRole("button", { name: "Invite member", exact: true }).click();
@@ -35,6 +36,7 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
   ]);
   const reviewer = await context.newPage();
   try {
+    await reviewer.bringToFront();
     await reviewer.goto(memberLink);
     await expect(reviewer.getByRole("main")).toBeFocused();
     await expect(reviewer.getByText("Reviewer", { exact: true })).toBeVisible();
