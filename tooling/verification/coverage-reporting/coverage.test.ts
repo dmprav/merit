@@ -20,11 +20,13 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
     loc: { start: range.end, end: { line: 3, column: 4 } },
     line: 1,
   };
+  const branch = { type: "if", loc: range, locations: [range], line: 1 };
 
   const artifact = (name: string, report: string, hits: number, checkout: string) => {
     const directory = join(artifacts, name);
     const path = `${checkout}/${file}`;
     const packageReport = name === "coverage-packages";
+    const builtReport = name === "coverage-built-app";
     mkdirSync(directory, { recursive: true });
     writeFileSync(join(directory, "root.txt"), checkout);
     writeFileSync(
@@ -34,10 +36,9 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
           path,
           statementMap: {
             0: range,
-            1:
-              name === "coverage-built-app"
-                ? { start: point, end: { line: 4, column: 0 } }
-                : { start: { line: 2, column: 2 }, end: { line: 2, column: 8 } },
+            1: builtReport
+              ? { start: point, end: { line: 4, column: 0 } }
+              : { start: { line: 2, column: 2 }, end: { line: 2, column: 8 } },
             ...(packageReport
               ? { 2: { start: { line: 3, column: 1 }, end: { line: 3, column: 4 } } }
               : {}),
@@ -46,15 +47,18 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
             0: packageReport
               ? { ...callback, name: "_temp3", decl: { ...range, start: { ...point, column: 2 } } }
               : callback,
+            ...(builtReport
+              ? { 1: { ...callback, loc: { ...callback.loc, end: { line: 3, column: null } } } }
+              : {}),
           },
-          branchMap: {},
+          branchMap: { 0: branch, ...(builtReport ? { 1: branch } : {}) },
           s: {
             0: hits,
-            1: name === "coverage-built-app" ? hits : 0,
+            1: builtReport ? hits : 0,
             ...(packageReport ? { 2: 2 } : {}),
           },
-          f: { 0: packageReport ? 2 : 0 },
-          b: {},
+          f: { 0: packageReport ? 2 : builtReport ? 3 : 0, ...(builtReport ? { 1: 0 } : {}) },
+          b: { 0: [builtReport ? 3 : 0], ...(builtReport ? { 1: [0] } : {}) },
         },
       }),
     );
@@ -75,7 +79,8 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
     const merged = mergeCoverage(root, artifacts).fileCoverageFor(file);
     expect(merged.s).toEqual({ 0: 29, 1: 0, 2: 2 });
     expect(merged.fnMap[0]).toEqual(callback);
-    expect(merged.f[0]).toBe(2);
+    expect(merged.f[0]).toBe(5);
+    expect(merged.b[0]).toEqual([3]);
 
     artifact("coverage-storybook", "coverage.json", 0, "/container/merit");
     expect(() => mergeCoverage(root, artifacts)).toThrow(

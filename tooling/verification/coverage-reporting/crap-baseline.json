@@ -9,7 +9,6 @@
   "capabilities/assistant/ai/src/evidence.ts :: roundContent #1": 30,
   "capabilities/assistant/business/src/server/assistant-conversation.workflow.ts :: assistantConversation #1": 90,
   "capabilities/recommendations/web/src/views/recommendations/application-recommendation.tsx :: ApplicationRecommendationSummary #1": 284.3,
-  "capabilities/recommendations/web/src/views/recommendations/messages.ts :: recommendationError #1": 30.6,
   "capabilities/reviews/business/src/server/ai-review.workflow.ts :: aiReviewRun #1": 30,
   "capabilities/reviews/business/src/server/reviewer-message.workflow.ts :: deliverReviewerMessageAttempt #1": 42,
   "capabilities/reviews/web/src/views/reviews/reading/review-overview.tsx :: ReviewChoiceBasis #1": 61.7,

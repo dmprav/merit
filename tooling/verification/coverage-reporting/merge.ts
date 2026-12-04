@@ -72,12 +72,11 @@ const addHits = <Location>(
   otherCounts: Record<string, number>,
   locationKey: (location: Location) => string,
 ) => {
-  const byLocation = new Map(
-    Object.entries(otherMetadata).map(([id, location]) => [
-      locationKey(location),
-      otherCounts[id] ?? 0,
-    ]),
-  );
+  const byLocation = new Map<string, number>();
+  for (const [id, location] of Object.entries(otherMetadata)) {
+    const key = locationKey(location);
+    byLocation.set(key, (byLocation.get(key) ?? 0) + (otherCounts[id] ?? 0));
+  }
   let observed = false;
   for (const [id, location] of Object.entries(metadata)) {
     const hits = byLocation.get(locationKey(location)) ?? 0;
@@ -88,9 +87,12 @@ const addHits = <Location>(
 };
 
 const addBranchHits = (target: FileCoverage, other: FileCoverageData) => {
-  const branches = new Map(
-    Object.entries(other.branchMap).map(([id, branch]) => [JSON.stringify(branch), other.b[id]]),
-  );
+  const branches = new Map<string, number[]>();
+  for (const [id, branch] of Object.entries(other.branchMap)) {
+    const key = JSON.stringify(branch);
+    const previous = branches.get(key);
+    branches.set(key, other.b[id]?.map((count, index) => count + (previous?.[index] ?? 0)) ?? []);
+  }
   for (const [id, branch] of Object.entries(target.branchMap)) {
     const hits = branches.get(JSON.stringify(branch));
     if (hits) {
@@ -151,7 +153,7 @@ const chooseReference = (records: Observation[], inventory: Observation) =>
   records.find((record) => record.producer !== "coverage-built-app" && hasHits(record)) ??
   inventory;
 
-const mergeObservations = (observations: ReadonlyMap<string, Observation[]>) => {
+const mergeObservations = (root: string, observations: ReadonlyMap<string, Observation[]>) => {
   const map = createCoverageMap();
   const measured = new Set<string>();
   for (const [file, records] of observations) {
@@ -165,6 +167,7 @@ const mergeObservations = (observations: ReadonlyMap<string, Observation[]>) => 
     const reference = chooseReference(records, inventory);
     map.addFileCoverage(reference.coverage);
     const target = map.fileCoverageFor(file);
+    normalizeFunctions(target, readFileSync(join(root, file), "utf8").split("\n"));
     for (const record of records) {
       const hits = record === reference ? hasHits(record) : addFileHits(target, record.coverage);
       if (hits) {
@@ -202,7 +205,7 @@ export const mergeCoverage = (root: string, input: string) => {
     throw new Error(`Coverage is missing ${missing.length} source files:\n${missing.join("\n")}`);
   }
 
-  const { map, measured } = mergeObservations(observations);
+  const { map, measured } = mergeObservations(root, observations);
   const unmeasured = Object.keys(reports).filter((producer) => !measured.has(producer));
   if (unmeasured.length > 0) {
     throw new Error(`No matching product execution coverage from ${unmeasured.join(", ")}`);
@@ -240,10 +243,6 @@ const normalizeFunctions = ({ fnMap, f }: FileCoverage, lines: string[]) => {
 
 export const writeMergedCoverage = (root: string, input: string, output: string) => {
   const map = mergeCoverage(root, input);
-  for (const file of map.files()) {
-    const lines = readFileSync(join(root, file), "utf8").split("\n");
-    normalizeFunctions(map.fileCoverageFor(file), lines);
-  }
   const summary = Object.fromEntries(
     map
       .files()
