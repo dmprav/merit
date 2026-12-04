@@ -1,0 +1,313 @@
+import { z } from "zod";
+
+import { decodeApplicationMaterial } from "@merit/applications/domain";
+import {
+  compare,
+  decodeMoney,
+  encodeMoney,
+  moneyDataSchema,
+  toDecimal,
+  type MoneyData,
+} from "@merit/money";
+import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
+
+import { assessmentPositionSchema, type reviewCriteriaSchema } from "../reviews";
+
+/** An AI review is its own record. It is never an assessment, a review request or a recommendation. */
+export const aiReviewLimits = {
+  itemsPerList: 20,
+  itemLength: 2000,
+  questions: 20,
+  quoteLength: 500,
+  /** A shorter quote must be the whole cited field. One character is not evidence. */
+  minQuoteLength: 20,
+  reasoningLength: 20000,
+  citationsPerClaim: 10,
+  /**
+   * Whole-review caps. The per-list limits alone allow 10,000 items and 20,000 citations, which no
+   * reply fits: the request allows at most 16,384 completion tokens (about 65,000 characters),
+   * and a claim with one citation, the smallest useful claim, takes tens of tokens. 400 items and
+   * 600 citations leave headroom over what a real reply of that size carries, and keep the save to
+   * a bounded number of rows, so it finishes well inside the database statement timeout.
+   */
+  itemsPerReview: 400,
+  citationsPerReview: 600,
+} as const;
+
+/** Stored title of the one section a round without criteria receives. */
+export const wholeApplicationTitle = "Whole application";
+
+/** PostgreSQL text cannot hold a NUL, so a reply that carries one is rejected here, not on insert. */
+const withoutNul = (value: string) => !value.includes("\u0000");
+
+const modelText = (limit: number) =>
+  z.string().trim().min(1).max(limit).refine(withoutNul, { message: "Remove NUL characters." });
+
+const text = modelText(aiReviewLimits.itemLength);
+
+const list = z.array(text).max(aiReviewLimits.itemsPerList);
+
+/** The application fields sent to the model. Any other source is a submission question ID. */
+export const aiCitationSourceSchema = z.union([
+  z.enum(["title", "applicant", "requested", "projectPeriod", "submittedOn"]),
+  z.uuid(),
+]);
+
+const fieldSources = ["title", "applicant", "requested", "projectPeriod", "submittedOn"] as const;
+
+export const citationObject = z.strictObject({
+  source: aiCitationSourceSchema,
+  /** Which side of a submitted answer the quote was copied from. Null for the other fields. */
+  part: z.enum(["question", "response"]).nullable(),
+  quote: modelText(aiReviewLimits.quoteLength),
+});
+
+const isFieldSource = (source: string): source is (typeof fieldSources)[number] =>
+  source === "title" ||
+  source === "applicant" ||
+  source === "requested" ||
+  source === "projectPeriod" ||
+  source === "submittedOn";
+
+const citationMatchesSource = (citation: z.infer<typeof citationObject>) =>
+  isFieldSource(citation.source) ? citation.part === null : citation.part !== null;
+
+const citationSchema = citationObject.refine(citationMatchesSource, {
+  message: "Name whether an answer citation quotes the question or the response.",
+});
+
+export const claimSchema = z.strictObject({
+  text,
+  citations: z.array(citationSchema).min(1).max(aiReviewLimits.citationsPerClaim),
+});
+
+export const sectionContent = {
+  claims: z.array(claimSchema).max(aiReviewLimits.itemsPerList),
+  gaps: list,
+  strengths: list,
+  weaknesses: list,
+  concerns: list,
+};
+
+type Sections = {
+  claims: { citations: unknown[] }[];
+  gaps: string[];
+  strengths: string[];
+  weaknesses: string[];
+  concerns: string[];
+}[];
+
+/** Claims, gaps, strengths, weaknesses and concerns across every section count toward one total. */
+const withinReviewCaps = (sections: Sections) =>
+  sections.reduce(
+    (total, { claims, gaps, strengths, weaknesses, concerns }) =>
+      total + claims.length + gaps.length + strengths.length + weaknesses.length + concerns.length,
+    0,
+  ) <= aiReviewLimits.itemsPerReview &&
+  sections.reduce(
+    (total, { claims }) => total + claims.reduce((sum, { citations }) => sum + citations.length, 0),
+    0,
+  ) <= aiReviewLimits.citationsPerReview;
+
+/** Funding positions need a positive amount; deferring and declining state zero. */
+const matchesFundingPosition = ({
+  position,
+  amount,
+}: {
+  position: z.infer<typeof assessmentPositionSchema>;
+  amount: z.infer<typeof moneyDataSchema>;
+}) =>
+  !amount.minorUnits.startsWith("-") &&
+  (position === "Defer" || position === "Decline") === (amount.minorUnits === "0");
+
+const aiReviewOutputShape = z.strictObject({
+  criteria: z
+    .array(z.strictObject({ criterionId: z.uuid().nullable(), ...sectionContent }))
+    .min(1)
+    .max(101)
+    .describe(
+      `One entry per criterion. Across all entries: at most ${aiReviewLimits.itemsPerReview} items (claims, gaps, strengths, weaknesses and concerns together) and ${aiReviewLimits.citationsPerReview} citations.`,
+    ),
+  questions: z.array(text).max(aiReviewLimits.questions),
+  reasoning: modelText(aiReviewLimits.reasoningLength),
+  position: assessmentPositionSchema,
+  amount: moneyDataSchema.extend({
+    minorUnits: moneyDataSchema.shape.minorUnits.describe(
+      'Nonnegative EUR cents as integer digits, for example "2200000" for 22000.00 EUR. Use "0" for zero.',
+    ),
+  }),
+});
+
+/** Validated model output. No numeric scores and no ranking. */
+export const aiReviewOutputSchema = aiReviewOutputShape
+  .refine(({ criteria }) => withinReviewCaps(criteria), {
+    message: `A review has at most ${aiReviewLimits.itemsPerReview} items and ${aiReviewLimits.citationsPerReview} citations in all.`,
+    path: ["criteria"],
+  })
+  .refine(matchesFundingPosition, {
+    message: "Check the stated funding position and amount.",
+    path: ["amount"],
+  });
+
+export type AiReviewOutput = z.infer<typeof aiReviewOutputSchema>;
+
+/** The only application and round facts a model receives. */
+export type AiReviewInput = {
+  application: {
+    title: string;
+    applicant: string;
+    requested: MoneyData | null;
+    requestedText: string | null;
+    projectPeriod: string | null;
+    submittedOn: string | null;
+    answers: { questionId: string; question: string; response: string }[];
+  };
+  criteria: { id: string; title: string; description: string }[];
+};
+
+/** Assemble the input from one material version and the round's current criteria. Nothing else is admitted. */
+export const aiReviewInput = (
+  materialContent: unknown,
+  criteria: z.infer<typeof reviewCriteriaSchema>,
+): AiReviewInput => {
+  const material = decodeApplicationMaterial(materialContent);
+  return {
+    application: {
+      title: material.title,
+      applicant: material.submission?.organization ?? "",
+      requested: material.requested === null ? null : encodeMoney(material.requested),
+      requestedText: material.requested === null ? null : `${toDecimal(material.requested)} EUR`,
+      projectPeriod: material.submission?.projectPeriod ?? null,
+      submittedOn: material.submission?.submittedOn ?? null,
+      answers: (material.submission?.answers ?? []).map(({ questionId, question, response }) => ({
+        questionId,
+        question,
+        response,
+      })),
+    },
+    criteria: criteria.map(({ id, title, description }) => ({
+      id,
+      title,
+      description: description ?? "",
+    })),
+  };
+};
+
+const normalize = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
+
+const citableText = (
+  { application }: AiReviewInput,
+  source: string,
+  part: "question" | "response" | null,
+) => {
+  if (source === "title") {
+    return [application.title];
+  }
+  if (source === "applicant") {
+    return [application.applicant];
+  }
+  if (source === "requested" || source === "projectPeriod" || source === "submittedOn") {
+    const value = source === "requested" ? application.requestedText : application[source];
+    return value === null ? [] : [value];
+  }
+  const answer = application.answers.find((value) => value.questionId === source);
+  if (!answer || part === null) {
+    return [];
+  }
+  return [part === "question" ? answer.question : answer.response];
+};
+
+/**
+ * A quote is verbatim when it appears in the cited field, ignoring case and runs of whitespace.
+ * It must be the whole field or at least `minQuoteLength` characters, so a one-character
+ * substring cannot stand in for evidence.
+ */
+export const isVerbatimQuote = (
+  input: AiReviewInput,
+  source: string,
+  quote: string,
+  part: "question" | "response" | null,
+) => {
+  const wanted = normalize(quote);
+  return citableText(input, source, part).some((field) => {
+    const normalized = normalize(field);
+    return (
+      normalized.includes(wanted) &&
+      (wanted.length >= aiReviewLimits.minQuoteLength || wanted === normalized)
+    );
+  });
+};
+
+export type AiReviewOutputError =
+  | "invalid_output"
+  | "criteria_mismatch"
+  | "unverifiable_citation"
+  | "amount_exceeds_request";
+
+/** Parse a model reply and verify it against exactly what was sent. Anything unverifiable is rejected whole. */
+export const verifyAiReviewOutput = (
+  input: AiReviewInput,
+  reply: unknown,
+): { ok: true; output: AiReviewOutput } | { ok: false; error: AiReviewOutputError } => {
+  const parsed = aiReviewOutputSchema.safeParse(reply);
+  if (!parsed.success) {
+    return { ok: false, error: "invalid_output" };
+  }
+  const output = parsed.data;
+  const expected = input.criteria.length === 0 ? [null] : input.criteria.map(({ id }) => id);
+  const actual = output.criteria.map(({ criterionId }) => criterionId);
+  if (expected.length !== actual.length || expected.some((id, index) => id !== actual[index])) {
+    return { ok: false, error: "criteria_mismatch" };
+  }
+  const verified = output.criteria.every((section) =>
+    section.claims.every(
+      ({ citations }) =>
+        citations.some(({ part }) => part !== "question") &&
+        citations.every(({ source, quote, part }) => isVerbatimQuote(input, source, quote, part)),
+    ),
+  );
+  if (!verified) {
+    return { ok: false, error: "unverifiable_citation" };
+  }
+  const requested = input.application.requested;
+  if (requested !== null && compare(decodeMoney(output.amount), decodeMoney(requested)) > 0) {
+    return { ok: false, error: "amount_exceeds_request" };
+  }
+  return { ok: true, output };
+};
+
+/**
+ * Use the strict-output subset shared by base and fine-tuned models. Draft 4 emits single-value
+ * enums for literals. Length, format and pattern checks still apply locally to every reply.
+ */
+const { $schema: _dialect, ...aiReviewOutputJsonSchema }: z.core.JSONSchema.BaseSchema =
+  z.toJSONSchema(aiReviewOutputShape, {
+    target: "draft-04",
+    io: "input",
+    override: ({ jsonSchema }) => {
+      delete jsonSchema.format;
+      delete jsonSchema.pattern;
+      delete jsonSchema.minLength;
+      delete jsonSchema.maxLength;
+      delete jsonSchema.minItems;
+      delete jsonSchema.maxItems;
+    },
+  });
+
+export { aiReviewOutputJsonSchema };
+
+export type AiReviewerRequest = {
+  attempt?: ProviderAttempt;
+  instructions: string;
+  input: AiReviewInput;
+  outputSchema: typeof aiReviewOutputJsonSchema;
+  /** Aborts the provider request when the run is stopped. Absent for runs nobody can stop. */
+  signal?: AbortSignal;
+};
+
+/** The model provider behind an AI review. Implementations throw on any provider failure and return the unvalidated reply. */
+export type AiReviewer = {
+  readonly provider: string;
+  readonly model: string;
+  review: (request: AiReviewerRequest) => Promise<unknown>;
+};

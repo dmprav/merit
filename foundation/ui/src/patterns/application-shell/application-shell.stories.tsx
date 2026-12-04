@@ -19,7 +19,7 @@ import {
   ApplicationShell,
   useCloseNavigation,
 } from "./application-shell";
-import styles from "./application-shell.module.css";
+import styles from "./application-sidebar.module.css";
 
 /** The thread scrolls in the panel's body; the message box stays below it in the footer. */
 const AssistantThread = ({ count }: { count: number }) => (

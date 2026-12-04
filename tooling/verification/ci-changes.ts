@@ -1,14 +1,15 @@
-import { appendFileSync, existsSync, globSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { appendFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readChangedFiles, touchedPaths } from "./verification-record.ts";
+import { touchedPaths, readChangedFiles } from "./verification-record.ts";
+import {
+  type WorkspacePackage,
+  findAffectedPackages,
+  loadWorkspacePackages,
+} from "./workspace-graph.ts";
 
-export type WorkspacePackage = {
-  name: string;
-  dir: string;
-  deps: string[];
-};
+export { type WorkspacePackage, loadWorkspacePackages } from "./workspace-graph.ts";
 
 /** The `preflight` job outputs `.github/workflows/verify.yml` reads, named as the workflow spells them. */
 export type ChangeClassification = {
@@ -29,20 +30,6 @@ export type ChangeClassification = {
 
 /** Pull request label that opts a pull request into the full cross-browser Playwright matrix. */
 export const CROSS_BROWSER_LABEL = "ci:cross-browser";
-
-const WORKSPACE_PACKAGE_PATTERNS = [
-  "app/package.json",
-  "capabilities/access/package.json",
-  "interfaces/*/package.json",
-  "foundation/*/package.json",
-  "capabilities/*/ai/package.json",
-  "capabilities/*/business/package.json",
-  "capabilities/*/web/package.json",
-  "tooling/checkly/package.json",
-  "tooling/evals/package.json",
-  "tooling/storybook/package.json",
-  "tooling/testing/package.json",
-];
 
 const shardList = (count: number) =>
   Array.from({ length: count }, (_, index) => `${index + 1}/${count}`);
@@ -89,89 +76,6 @@ const isRootOrInfraFile = (file: string) =>
 
 const isCrossBrowserInfraFile = (file: string) =>
   file.startsWith(WORKSPACE_BROWSER_DIR) || CROSS_BROWSER_INFRA_PATTERN.test(file);
-
-type PackageManifest = {
-  name?: unknown;
-  dependencies?: Record<string, unknown>;
-  devDependencies?: Record<string, unknown>;
-};
-
-const readPackageManifest = (repoRoot: string, relPath: string) => {
-  const parsed: unknown = JSON.parse(readFileSync(join(repoRoot, relPath), "utf8"));
-  if (!parsed || typeof parsed !== "object") {
-    throw new Error(`Invalid package.json at ${relPath}`);
-  }
-  const manifest = parsed as PackageManifest;
-  if (
-    typeof manifest.name !== "string" ||
-    !/^@merit\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(manifest.name)
-  ) {
-    throw new Error(`Invalid Merit package name in ${relPath}`);
-  }
-  return {
-    dir: relPath.slice(0, -"/package.json".length),
-    name: manifest.name,
-    depsMap: { ...manifest.dependencies, ...manifest.devDependencies },
-  };
-};
-
-export const loadWorkspacePackages = (repoRoot: string): WorkspacePackage[] => {
-  const manifestPaths = WORKSPACE_PACKAGE_PATTERNS.flatMap((pattern) =>
-    globSync(pattern, { cwd: repoRoot }),
-  )
-    .map((p) => p.replace(/\\/g, "/"))
-    .filter((p) => existsSync(join(repoRoot, p)))
-    .sort((a, b) => a.localeCompare(b));
-
-  const manifests = manifestPaths.map((relPath) => readPackageManifest(repoRoot, relPath));
-  const workspaceNames = new Set(manifests.map((m) => m.name));
-
-  return manifests.map(({ name, dir, depsMap }) => ({
-    name,
-    dir,
-    deps: Object.keys(depsMap).filter((dep) => workspaceNames.has(dep)),
-  }));
-};
-
-const reverseDependencies = (workspacePackages: readonly WorkspacePackage[]) => {
-  const dependents = new Map<string, Set<string>>(
-    workspacePackages.map((p) => [p.name, new Set()]),
-  );
-  for (const pkg of workspacePackages) {
-    for (const dep of pkg.deps) {
-      dependents.get(dep)?.add(pkg.name);
-    }
-  }
-  return dependents;
-};
-
-/** Adds every package that depends, directly or transitively, on one of `names`. */
-const withTransitiveDependents = (
-  names: readonly string[],
-  dependents: ReadonlyMap<string, ReadonlySet<string>>,
-): Set<string> => {
-  const affected = new Set(names);
-  const queue = [...affected];
-  for (let current = queue.shift(); current !== undefined; current = queue.shift()) {
-    for (const dependent of dependents.get(current) ?? []) {
-      if (!affected.has(dependent)) {
-        affected.add(dependent);
-        queue.push(dependent);
-      }
-    }
-  }
-  return affected;
-};
-
-/** Finds the packages owning `files` (the deepest package directory wins) and their dependents. */
-const findAffectedPackages = (files: string[], workspacePackages: WorkspacePackage[]) => {
-  const byLongestDir = workspacePackages.toSorted((a, b) => b.dir.length - a.dir.length);
-  const owners = files.flatMap((file) => {
-    const owner = byLongestDir.find((p) => file === p.dir || file.startsWith(`${p.dir}/`));
-    return owner ? [owner.name] : [];
-  });
-  return withTransitiveDependents(owners, reverseDependencies(workspacePackages));
-};
 
 /** An unknown diff counts as a dependency change, so the audit blocks when in doubt. */
 const changesDependencies = (files: string[] | null) =>

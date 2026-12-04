@@ -1,0 +1,287 @@
+import type { TFunction } from "i18next";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
+
+import type { ReviewState } from "@merit/reviews/domain";
+import { ActionMenu } from "@merit/ui/action-menu";
+import { Button } from "@merit/ui/button";
+import { Icon } from "@merit/ui/icon";
+import { Inline } from "@merit/ui/layout";
+
+import { type useManagerReviewers } from "../../../controllers/reviewer/use-manager-reviewers";
+import { type useReview } from "../../../controllers/reviews/use-review";
+import styles from "../review-work.module.css";
+import { RequestPicker } from "./request-picker";
+
+export const reviewItemActions = (
+  work: ReturnType<typeof useReview>,
+  participation: ReturnType<typeof useManagerReviewers>,
+  start: ReturnType<typeof useReview>["start"],
+  disabled: boolean,
+  workspaceSlug: string,
+  readOnly: boolean,
+) => {
+  if (readOnly) {
+    return {};
+  }
+
+  const assessmentActions = (assessment: ReviewState["assessments"][number]) => (
+    <AssessmentActions assessment={assessment} work={work} onStart={start} disabled={disabled} />
+  );
+
+  const requestActions = (request: ReviewState["requests"][number]) => (
+    <RequestActions
+      request={request}
+      assigned={Boolean(
+        participation?.assignments.some((assignment) => assignment.requestId === request.id),
+      )}
+      work={work}
+      onStart={start}
+      disabled={disabled || Boolean(participation && !participation.loaded)}
+      workspaceSlug={workspaceSlug}
+    />
+  );
+
+  return { assessmentActions, requestActions };
+};
+
+const AssessmentActions = ({
+  assessment,
+  work,
+  onStart,
+  disabled,
+}: {
+  assessment: ReviewState["assessments"][number];
+  work: ReturnType<typeof useReview>;
+  onStart: ReturnType<typeof useReview>["start"];
+  disabled: boolean;
+}) => {
+  const { t } = useTranslation("reviews");
+  return (
+    <ActionMenu
+      label={t("reviewActions", { name: assessment.reviewer })}
+      trigger={
+        <Button
+          variant="quiet"
+          iconOnly
+          aria-label={t("reviewActions", { name: assessment.reviewer })}
+          isDisabled={disabled || Boolean(work.draft) || work.saving}
+        >
+          <Icon name="more" />
+        </Button>
+      }
+      items={assessmentItems(assessment, work.pending, t)}
+      onAction={(action) =>
+        action === "edit"
+          ? onStart("edit", assessment.contactId, assessment.id)
+          : action === "request"
+            ? void work.requestFollowUp(assessment.contactId)
+            : onStart("record", assessment.contactId)
+      }
+    />
+  );
+};
+
+type ReviewActionsProps = {
+  onStart: ReturnType<typeof useReview>["start"];
+  onResume: () => void;
+  actionRef: RefObject<HTMLButtonElement | null>;
+  work: ReturnType<typeof useReview>;
+  workspaceSlug: string;
+  disabled: boolean;
+  onManage?: () => void;
+};
+
+export const ReviewToolbar = ({
+  readOnly,
+  actionRef,
+  onManage,
+  ...props
+}: ReviewActionsProps & { readOnly: boolean }) => {
+  const { t } = useTranslation("reviews");
+  if (readOnly) {
+    return onManage ? (
+      <Button variant="quiet" ref={actionRef} onPress={onManage}>
+        {t("reviewerAssignments")}
+      </Button>
+    ) : null;
+  }
+  return <ReviewActions {...props} actionRef={actionRef} onManage={onManage} />;
+};
+
+const ReviewActions = ({
+  work,
+  workspaceSlug,
+  disabled,
+  onManage,
+  actionRef,
+  onStart,
+  onResume,
+}: ReviewActionsProps) => {
+  const { t } = useTranslation("reviews");
+  const { draft, editing, pending, saving, beginRequest } = work;
+  // Choosing to request a review swaps the menu for the request picker on the same trigger.
+  const [requesting, setRequesting] = useState(false);
+  // The menu's trigger replaces the picker's, so keep focus on the Add control. Wait for React to
+  // commit the swap: until then the ref still holds the picker's trigger it is about to remove.
+  const restoreAdd = useRef(false);
+  useEffect(() => {
+    if (!restoreAdd.current || requesting) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      restoreAdd.current = false;
+      actionRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  const add = (
+    <Button ref={actionRef} variant="quiet" isDisabled={disabled || saving}>
+      <Icon name="add" />
+      {t("add")}
+    </Button>
+  );
+
+  return (
+    <Inline gap={1}>
+      {draft ? (
+        !editing && (
+          <Button
+            ref={actionRef}
+            variant="secondary"
+            data-draft
+            isDisabled={disabled || saving}
+            onPress={onResume}
+          >
+            {t("resume")}
+          </Button>
+        )
+      ) : requesting ? (
+        <RequestPicker
+          initiallyOpen
+          workspaceSlug={workspaceSlug}
+          disabledContactIds={pending.map((request) => request.contactId)}
+          trigger={add}
+          awaitingCurrent={work.awaitingCurrent}
+          onBegin={beginRequest}
+          onClose={() => {
+            restoreAdd.current = true;
+            setRequesting(false);
+          }}
+        />
+      ) : (
+        <ActionMenu
+          label={t("addMenu")}
+          trigger={add}
+          items={[
+            { id: "request", label: t("request"), icon: "people" },
+            { id: "record", label: t("record"), icon: "edit" },
+          ]}
+          onAction={(action) => {
+            if (action === "request") {
+              setRequesting(true);
+            } else {
+              onStart("record");
+            }
+          }}
+        />
+      )}
+      {onManage && (
+        <Button variant="quiet" isDisabled={disabled || editing || saving} onPress={onManage}>
+          {t("manageReviews")}
+        </Button>
+      )}
+    </Inline>
+  );
+};
+
+const RequestActions = ({
+  request,
+  assigned,
+  disabled,
+  onStart,
+  work,
+  workspaceSlug,
+}: {
+  request: ReviewState["requests"][number];
+  assigned: boolean;
+  onStart: ReturnType<typeof useReview>["start"];
+  disabled: boolean;
+  work: ReturnType<typeof useReview>;
+  workspaceSlug: string;
+}) => {
+  const { t } = useTranslation("reviews");
+  const {
+    draft,
+    saving,
+    replacementId,
+    pending,
+    closeReplacement,
+    beginRequest,
+    replaceRequest,
+    cancelRequest,
+  } = work;
+
+  return (
+    <div className={styles.requestActions}>
+      <Inline>
+        {replacementId === request.id ? (
+          <RequestPicker
+            initiallyOpen
+            replacing
+            workspaceSlug={workspaceSlug}
+            disabledContactIds={pending.map((item) => item.contactId)}
+            onClose={closeReplacement}
+            trigger={
+              <Button variant="quiet" iconOnly aria-label={t("replace")}>
+                <Icon name="more" />
+              </Button>
+            }
+            awaitingCurrent={work.awaitingCurrent}
+            onBegin={() => beginRequest(request.id)}
+          />
+        ) : (
+          <ActionMenu
+            label={t("requestActions", { name: request.reviewer })}
+            trigger={
+              <Button
+                variant="quiet"
+                iconOnly
+                aria-label={t("requestActions", { name: request.reviewer })}
+                isDisabled={disabled || Boolean(draft) || saving}
+              >
+                <Icon name="more" />
+              </Button>
+            }
+            items={[
+              ...(assigned ? [] : [{ id: "record", label: t("record"), icon: "edit" as const }]),
+              { id: "replace", label: t("replace"), icon: "people" },
+              { id: "cancel", label: t("cancelRequest"), icon: "close" },
+            ]}
+            onAction={(action) => {
+              if (action === "record") {
+                onStart("record", request.contactId);
+              } else if (action === "replace") {
+                replaceRequest(request.id);
+              } else {
+                void cancelRequest(request.id);
+              }
+            }}
+          />
+        )}
+      </Inline>
+    </div>
+  );
+};
+
+const assessmentItems = (
+  assessment: ReviewState["assessments"][number],
+  pending: ReviewState["requests"],
+  t: TFunction<"reviews">,
+) => [
+  ...(!assessment.authorUserId ? [{ id: "edit", label: t("edit") }] : []),
+  { id: "followUp", label: t("followUp") },
+  ...(!pending.some((request) => request.contactId === assessment.contactId)
+    ? [{ id: "request", label: t("requestFollowUp") }]
+    : []),
+];

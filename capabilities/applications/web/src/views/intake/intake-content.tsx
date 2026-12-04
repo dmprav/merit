@@ -27,8 +27,8 @@ import {
 } from "./application-intake";
 import { ApplicationContact } from "./details/application-contact";
 import { ApplicationDetails } from "./details/application-details";
+import { IntakeForm } from "./forms/intake-form";
 import styles from "./intake-content.module.css";
-import { IntakeForm } from "./intake-form";
 import { SubmissionAnswers } from "./submission-answers";
 import { ManagerPdfAddress, SnapshotPdfList } from "./submitted-pdf/submitted-pdf-reference";
 

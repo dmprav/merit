@@ -47,8 +47,9 @@ Docker in agent environments).
 `vp run ready` checks documentation links and their regression
 tests, builds the application, and checks formatting, TypeScript and CSS lint,
 React Compiler diagnostics, independent capability types, dependency boundaries,
-unused code, production function complexity, and production code duplication. It
-also runs tests (including core coverage checks and all Storybook stories), checks migration metadata,
+unused code, and limits on production file length, function complexity, and code
+duplication. It also runs tests (including core coverage checks and all Storybook
+stories), checks migration metadata,
 scans for secrets and dependency advisories, and verifies representative browser
 flows. [Install the Playwright engines](#browser-compatibility) before running browser checks.
 
@@ -105,7 +106,7 @@ Choose checks for the part you changed:
 | Check local documentation links and heading anchors               | `vp run check:docs`                                                   |
 | Check dependency boundaries after moving code or changing imports | `vp run architecture`                                                 |
 | Check for unused code and incorrect dependency declarations       | `vp run code-health`                                                  |
-| Check production function complexity                              | `vp run check:complexity`                                             |
+| Check production file length and function complexity              | `vp run check:complexity`                                             |
 | Check production code duplication                                 | `vp run check:duplication`                                            |
 | Scan repository files for secrets and audit dependencies          | `vp run check:security`                                               |
 | Run package tests                                                 | `vp run -r test`, or `vp run <package>#test` for the affected package |
@@ -141,7 +142,7 @@ has its own `typecheck` task with no application source. `vp run ready` runs bot
 the assembled build and these independent checks.
 
 The pre-commit hook fixes and checks staged files, including CSS, runs the
-architecture check and the production function complexity check, and scans
+architecture check and the production file length and function complexity check, and scans
 staged changes for secrets. CSS fixes run before formatting so the two tools do
 not write the same file concurrently. Full verification includes the CSS and
 check-configuration tests; no separate editor setup is required.

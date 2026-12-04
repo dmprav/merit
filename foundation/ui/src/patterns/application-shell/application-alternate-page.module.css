@@ -1,0 +1,100 @@
+.recovery {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+
+.recoveryHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-8);
+}
+
+.recoveryReturn {
+  flex-shrink: 0;
+}
+
+.recoveryReturn a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 36px;
+  color: var(--muted);
+}
+
+.recoveryReturn a:hover {
+  color: var(--foreground);
+}
+
+.recoveryAccount {
+  --application-account-border: 0;
+  --application-account-padding-top: 0;
+  --application-account-min-height: 0;
+  min-width: 0;
+  max-width: 20rem;
+}
+
+.recoveryContent {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-6) max(var(--space-8), 16dvh);
+  outline: none;
+}
+
+.recoveryBrand {
+  font-size: 28px;
+  line-height: 1;
+  font-weight: var(--weight-heading);
+  letter-spacing: -1px;
+}
+
+@media (max-width: 600px) {
+  .recoveryHeader {
+    padding: var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .recoveryReturn a {
+    min-height: 44px;
+  }
+
+  .recoveryAccount {
+    max-width: 55%;
+  }
+}
+
+.standalone {
+  min-height: 100dvh;
+  background: var(--surface);
+}
+
+.standaloneHeader {
+  padding: var(--space-6) var(--space-8);
+}
+
+.standaloneBrand {
+  font-size: var(--text-page);
+}
+
+.standaloneContent {
+  width: min(100%, 28rem);
+  font-size: var(--text-body);
+  margin: clamp(var(--space-8), 14vh, calc(var(--space-8) * 4)) auto 0;
+  padding: var(--space-6);
+  outline: none;
+}
+
+@media (max-width: 600px) {
+  .standaloneContent {
+    margin-top: var(--space-8);
+  }
+}

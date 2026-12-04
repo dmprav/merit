@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { REPO_ROOT } from "../../paths.ts";
-import { loadWorkspacePackages } from "../ci-changes.ts";
+import { loadWorkspacePackages } from "../workspace-graph.ts";
 
 export const coveragePackageDirectories = (root: string) =>
   loadWorkspacePackages(root)
