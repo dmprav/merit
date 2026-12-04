@@ -1,18 +1,12 @@
 import { and, asc, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 
-import { decodeApplicationMaterial } from "@merit/applications/domain";
 import { applicationCases, materialVersions } from "@merit/applications/schema";
-import {
-  caseWithdrawn,
-  readMaterialVersionRecord,
-  findCasePdfReference,
-} from "@merit/applications/scope";
+import { caseWithdrawn } from "@merit/applications/scope";
 import { appUsers } from "@merit/auth/schema";
 import type { Database } from "@merit/db";
 import { pageOf } from "@merit/db/paging";
 import { memberships, organizations } from "@merit/organizations/schema";
 import { authorizedWorkspaces, membershipScope } from "@merit/organizations/scope";
-import { reviewCriteriaSchema } from "@merit/rounds/domain";
 import { fundingRounds } from "@merit/rounds/schema";
 import {
   criteriaVersionKey,
@@ -20,17 +14,16 @@ import {
   type CriterionRecord,
 } from "@merit/rounds/scope";
 
-import { reviewerDraftSchema } from "../../domain/reviewer";
-import { reviewStateSchema } from "../../domain/reviews";
-import { readAssessmentRecord } from "./projections";
 import { currentMembership, reviewerAssignmentAuthority } from "./reviewer-authority";
-import {
-  reviewAssignments,
-  reviewerDraftObservations,
-  reviewerDrafts,
-  reviewerMessages,
-} from "./reviewer-schema";
+import { reviewAssignments, reviewerMessages } from "./reviewer-schema";
 import { reviewRequests } from "./schema";
+
+export {
+  readPrivateReviewerDraft,
+  readReviewerEvidence,
+  readReviewerPdfReference,
+  readReviewerAssessment,
+} from "./reviewer-evidence";
 
 const latestMessageOrder = sql`${desc(reviewerMessages.createdAt)}, ${desc(reviewerMessages.id)}`;
 
@@ -325,77 +318,6 @@ export const readAssignmentRecordsPage = async (
   const rows = await query.orderBy(asc(reviewAssignments.id)).limit(input.limit + 1);
   const { entries, next } = pageOf(rows, input.limit, (row) => row.assignment.id);
   return { rows: await attachCriteria(db, entries), nextCursor: next };
-};
-
-export const readPrivateReviewerDraft = async (db: Database, id: string) => {
-  const [[row], observationRows] = await Promise.all([
-    db.select().from(reviewerDrafts).where(eq(reviewerDrafts.assignmentId, id)),
-    db
-      .select()
-      .from(reviewerDraftObservations)
-      .where(eq(reviewerDraftObservations.assignmentId, id))
-      .orderBy(asc(reviewerDraftObservations.position)),
-  ]);
-  if (!row) {
-    return undefined;
-  }
-  return {
-    ...row,
-    content: reviewerDraftSchema.parse({
-      position: row.position,
-      amount: row.amount,
-      reasoning: row.reasoning,
-      observations: observationRows.map((obs) => ({
-        criterionId: obs.criterionId,
-        criterion: obs.criterion,
-        text: obs.text,
-      })),
-      note: row.note,
-    }),
-  };
-};
-
-export const readReviewerEvidence = async (db: Database, record: ReviewerRecord) => {
-  const [materialRecord, criteriaMap] = await Promise.all([
-    readMaterialVersionRecord(db, record.assignment.caseId, record.applicationVersion),
-    readCriteriaByVersionsMap(db, [
-      { roundId: record.criteriaRoundId, version: record.criteriaVersion },
-    ]),
-  ]);
-  const criteria = criteriaMap.get(
-    criteriaVersionKey(record.criteriaRoundId, record.criteriaVersion),
-  );
-  return {
-    material: decodeApplicationMaterial(materialRecord?.content),
-    criteria: criteria ? reviewCriteriaSchema.parse(criteria) : null,
-  };
-};
-
-export const readReviewerPdfReference = async (
-  db: Database,
-  record: ReviewerRecord,
-  id: string,
-) => {
-  const version = await readMaterialVersionRecord(
-    db,
-    record.assignment.caseId,
-    record.applicationVersion,
-  );
-  return version?.content.submission?.pdfs?.some((pdf) => pdf.id === id)
-    ? findCasePdfReference(db, record.assignment.caseId, id)
-    : null;
-};
-
-export const readReviewerAssessment = async (db: Database, record: ReviewerRecord) => {
-  if (!record.assignment.assessmentId) {
-    return null;
-  }
-  const assessment = await readAssessmentRecord(
-    db,
-    record.assignment.caseId,
-    record.assignment.assessmentId,
-  );
-  return assessment ? reviewStateSchema.shape.assessments.element.parse(assessment) : null;
 };
 
 type PendingReviewerMessage = {

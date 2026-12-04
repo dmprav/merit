@@ -160,7 +160,8 @@ the [configuration](../../tooling/verification/architecture/config.ts),
 
 ## Check code health
 
-Fallow checks cycles, unused code, and production function complexity, configured
+Fallow checks cycles, unused code, production file length, and production
+function complexity, configured
 in [`.fallowrc.jsonc`](../../.fallowrc.jsonc). The
 [complexity policy](coding-conventions.md#check-function-complexity) explains
 `vp run check:complexity`; health-only exclusions do not exempt files from

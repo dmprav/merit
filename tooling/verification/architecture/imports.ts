@@ -1,120 +1,27 @@
 import type { UserConfig } from "vite-plus";
 
-const reactAriaImports = {
-  regex: "^(react-aria(-components)?($|/)|@react-aria/)",
-  message: "React Aria belongs in foundation/ui. Use @merit/ui components instead.",
-};
-const reactAriaLocaleImports = {
-  group: [
-    "react-aria",
-    "react-aria/**",
-    "react-aria-components",
-    "react-aria-components/**",
-    "@react-aria/**",
-    "!react-aria-components/I18nProvider",
-  ],
-  message: "Only the React Aria locale provider belongs here; controls belong in foundation/ui.",
-};
-const formImports = {
-  regex: "^@tanstack/(react-form|form-core)($|/)",
-  message: "TanStack Form belongs in foundation/forms. Use @merit/forms instead.",
-};
-const tableImports = {
-  regex: "^@tanstack/(react-table|table-core)($|/)",
-  message: "TanStack Table belongs in foundation/tables. Use @merit/tables instead.",
-};
-const clerkImports = {
-  regex: "^@clerk/",
-  message:
-    "Use Merit identity interfaces. Clerk belongs in the auth package and web auth adapters.",
-};
-const processImports = {
-  regex: "^(node:)?process$",
-  message: "Read server environment in host wiring and pass configuration explicitly.",
-};
-const translationImports = {
-  regex: "^i18next($|/)",
-  allowTypeImports: true,
-  message:
-    "Translation instances belong in foundation/i18n. Use react-i18next hooks or @merit/i18n.",
-};
-const translationSetupImports = {
-  regex: "^react-i18next($|/)",
-  importNames: ["I18nextProvider", "initReactI18next", "getI18n", "setI18n"],
-  allowTypeImports: true,
-  message: "Translation setup belongs in foundation/i18n. Use @merit/i18n providers.",
-};
-const dateImports = {
-  regex: "^@internationalized/date($|/)",
-  message: "Date operations belong in @merit/dates. Use its public API.",
-};
-const telemetryImports = {
-  regex: "^@opentelemetry/",
-  message: "OpenTelemetry setup belongs in foundation/telemetry. Use @merit/telemetry instead.",
-};
-const posthogImports = {
-  regex: "^posthog-js($|/)",
-  message: "PostHog belongs in foundation/analytics. Use @merit/analytics instead.",
-};
-const temporalImports = {
-  regex: "^@temporalio/(client|worker|proto)($|/)",
-  message:
-    "Temporal connections, clients, workers, and codecs belong in foundation/workflows. Use @merit/workflows instead.",
-};
-const temporalTestingImports = {
-  regex: "^@temporalio/testing($|/)",
-  message:
-    "@temporalio/testing downloads an unpinned Temporal server. Test against the Compose service with @merit/workflows/testing.",
-};
-const workflowModuleImports = {
-  group: ["**", "!@temporalio/workflow", "!./**", "!../**", "!@merit/**"],
-  message:
-    "Workflow code is deterministic and sandboxed. It may import only @temporalio/workflow and pure code.",
-};
-const restrictedImports = [
-  dateImports,
-  temporalImports,
-  temporalTestingImports,
+import {
+  importRules,
+  allowImports,
+  processImports,
   telemetryImports,
+  temporalImports,
   posthogImports,
   reactAriaImports,
   formImports,
   tableImports,
   clerkImports,
-  processImports,
   translationImports,
   translationSetupImports,
-];
-
-const allowImports = (...allowed: (typeof restrictedImports)[number][]) =>
-  restrictedImports.filter((pattern) => !allowed.includes(pattern));
-
-const webImports = "^(drizzle-orm|pg)(/|$)|^@modelcontextprotocol/";
-
-const importRules = (
-  patterns: (
-    | (typeof restrictedImports)[number]
-    | typeof reactAriaLocaleImports
-  )[] = restrictedImports,
-): Record<string, ["error", { patterns: typeof patterns }]> => ({
-  "no-restricted-imports": ["error", { patterns }],
-});
-
-const forbidImports = (
-  regex: string,
-  patterns: Parameters<typeof importRules>[0] = restrictedImports,
-) =>
-  importRules([
-    ...patterns,
-    {
-      regex,
-      message:
-        "This library belongs outside this source area. See docs/foundations/architecture.md.",
-    },
-  ]);
-
-const frameworks = "@tanstack/|@clerk/|@modelcontextprotocol/|react($|/|-)|i18next($|/)";
-const serverLibraries = "drizzle-orm(/|$)|pg$|node:";
+  serverLibraries,
+  forbidImports,
+  frameworks,
+  reactAriaLocaleImports,
+  restrictedImports,
+  webImports,
+  dateImports,
+  workflowModuleImports,
+} from "./restricted-imports.ts";
 
 export const imports = {
   rules: importRules(allowImports(processImports)),

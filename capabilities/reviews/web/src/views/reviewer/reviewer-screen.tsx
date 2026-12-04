@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
@@ -24,14 +24,10 @@ import { ActionMenu } from "@merit/ui/action-menu";
 import { Badge } from "@merit/ui/badge";
 import { Button } from "@merit/ui/button";
 import { ConfirmationDialog } from "@merit/ui/confirmation-dialog";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
-import { Divider } from "@merit/ui/divider";
 import { Icon } from "@merit/ui/icon";
-import { Inline, Reading, Stack } from "@merit/ui/layout";
-import { Link } from "@merit/ui/link";
+import { Reading, Stack } from "@merit/ui/layout";
 import { Notice } from "@merit/ui/notice";
 import { PageHeader } from "@merit/ui/page-header";
-import { Panel } from "@merit/ui/panel";
 import {
   ReferencePane,
   ReferenceSwitcher,
@@ -43,8 +39,9 @@ import { Text } from "@merit/ui/text";
 
 import type { ReviewerData } from "../../contracts/reviewer";
 import { useReviewer, type ReviewerSession } from "../../controllers/reviewer/use-reviewer";
-import { ReviewerAssessment, RetainedDraft } from "./reviewer-assessment";
-import { ReviewerFeedback, type ReviewerWork } from "./reviewer-feedback";
+import { ReviewerAssessment } from "./reviewer-assessment";
+import { type ReviewerWork } from "./reviewer-feedback";
+import { ReviewerParticipation } from "./reviewer-participation";
 import styles from "./reviewer.module.css";
 
 type ReviewerReferenceKey = "material" | "criteria";
@@ -275,132 +272,6 @@ const ReviewerHeader = ({
         </>
       }
     />
-  );
-};
-
-const ReviewerParticipation = ({
-  work,
-  expired,
-  retainedReport,
-  onDecline,
-  onConflict,
-}: {
-  work: ReviewerWork;
-  expired: boolean;
-  retainedReport: ReactNode;
-  onDecline: () => void;
-  onConflict: () => void;
-}) => {
-  const { t } = useTranslation("reviewer");
-  const assignment = work.page.assignment;
-  const format = useFormat();
-  const invited = work.canRespond("accept");
-  const title = expired
-    ? t("invitationState.expired")
-    : assignment.status === "invited"
-      ? t("invitation")
-      : t(`status.${assignment.status}`);
-  return (
-    <Panel as="section" padding={6} aria-label={title}>
-      <PageHeader density="compact" kicker={assignment.organization} title={title} />
-      <Stack gap={5}>
-        <Stack gap={3}>
-          <div>
-            <Text as="p" variant="emphasis">
-              {assignment.applicationTitle}
-            </Text>
-            <Text as="p" variant="supporting">
-              {assignment.applicant}
-            </Text>
-          </div>
-          <Text as="p" variant="supporting">
-            {invited ? (
-              t("invitedBy", { name: assignment.managerName })
-            ) : (
-              <Link href={`mailto:${assignment.managerEmail}`}>
-                {t("contactManager", { name: assignment.managerName })}
-              </Link>
-            )}
-          </Text>
-          {invited && (
-            <>
-              <p className={styles.responseDate}>
-                {assignment.dueDate
-                  ? t("dueOn", { date: format.calendarDate(assignment.dueDate) })
-                  : t("noDue")}
-              </p>
-              <p>{t("invitationTask")}</p>
-            </>
-          )}
-          {expired && <p>{t("expired")}</p>}
-          {(assignment.status === "cancelled" || assignment.status === "declined") && (
-            <p>{t("ended")}</p>
-          )}
-          {assignment.status === "conflict" && (
-            <>
-              <p>{t("paused")}</p>
-              {assignment.conflict && (
-                <DescriptionList>
-                  <DescriptionListItem label={t("reportedConflict")}>
-                    <Reading as="p">{assignment.conflict}</Reading>
-                  </DescriptionListItem>
-                </DescriptionList>
-              )}
-            </>
-          )}
-        </Stack>
-        {work.busy && (
-          <div role="status">
-            <Text as="p" variant="supporting">
-              {t("working")}
-            </Text>
-          </div>
-        )}
-        <ReviewerFeedback work={work} />
-        <RetainedDraft work={work} />
-        {retainedReport}
-        {invited && !work.needsAssignmentRead && (
-          <ParticipationActions
-            work={work}
-            canDecline={work.canRespond("decline")}
-            onDecline={onDecline}
-            onConflict={onConflict}
-          />
-        )}
-      </Stack>
-    </Panel>
-  );
-};
-
-const ParticipationActions = ({
-  work,
-  canDecline,
-  onDecline,
-  onConflict,
-}: {
-  work: ReviewerWork;
-  canDecline: boolean;
-  onDecline: () => void;
-  onConflict: () => void;
-}) => {
-  const { t } = useTranslation("reviewer");
-  return (
-    <Stack gap={4}>
-      <Divider spacing={4} />
-      <Inline>
-        <Button isDisabled={work.busy} onPress={() => void work.respond("accept", "")}>
-          {t("accept")}
-        </Button>
-        {canDecline && (
-          <Button variant="secondary" isDisabled={work.busy} onPress={onDecline}>
-            {t("decline")}
-          </Button>
-        )}
-        <Button variant="quiet" isDisabled={work.busy} onPress={onConflict}>
-          {t("conflict")}
-        </Button>
-      </Inline>
-    </Stack>
   );
 };
 
