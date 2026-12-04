@@ -4,14 +4,23 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { ArchitectureOutput, CheckOutput, HealthOutput } from "fallow/types";
+import type { ArchitectureOutput, CheckOutput, DupesOutput, HealthOutput } from "fallow/types";
 import { loadConfigFromFile } from "vite-plus";
 import { expect, test } from "vite-plus/test";
 
 const fallowConfig = readFileSync(new URL("../../.fallowrc.jsonc", import.meta.url), "utf8");
 const fallowCli = fileURLToPath(import.meta.resolve("fallow/bin/fallow"));
 
-const checkFallow = <Command extends "architecture" | "dead-code" | "health" = "architecture">(
+type FallowReport = {
+  architecture: ArchitectureOutput;
+  "dead-code": ArchitectureOutput | CheckOutput;
+  dupes: DupesOutput;
+  health: HealthOutput;
+};
+
+const duplicationArgs = ["--production", "--min-lines", "15", "--fail-on-issues"];
+
+const checkFallow = <Command extends keyof FallowReport = "architecture">(
   files: Record<string, string>,
   command: Command = "architecture" as Command,
 ) => {
@@ -112,6 +121,7 @@ const checkFallow = <Command extends "architecture" | "dead-code" | "health" = "
         fallowCli,
         command,
         ...(command === "health" ? ["--complexity", "--production"] : []),
+        ...(command === "dupes" ? duplicationArgs : []),
         "--root",
         workspaceRoot,
         "--no-cache",
@@ -127,9 +137,7 @@ const checkFallow = <Command extends "architecture" | "dead-code" | "health" = "
 
     return {
       exitCode: result.status,
-      report: JSON.parse(result.stdout) as Command extends "health"
-        ? HealthOutput
-        : ArchitectureOutput | CheckOutput,
+      report: JSON.parse(result.stdout) as FallowReport[Command],
     };
   } finally {
     rmSync(workspaceRoot, { recursive: true, force: true });
@@ -498,6 +506,55 @@ test("runs complexity as a required static check with the tested production flag
   expect(tasks?.["ready:static"]).toHaveProperty(
     "command",
     expect.arrayContaining(["vp run check:complexity"]),
+  );
+});
+
+const duplicatedSource = (entries: number) => `export const buildInventory = () => {
+  const inventory = new Map<number, string>();
+${Array.from({ length: entries }, (_, index) => `  inventory.set(${index}, "item-${index}");`).join("\n")}
+  return inventory;
+};`;
+
+test("fails on a substantial clone in the same production directory", () => {
+  const source = duplicatedSource(20);
+  const { exitCode, report } = checkFallow(
+    { "app/src/first.ts": source, "app/src/second.ts": source },
+    "dupes",
+  );
+
+  expect(exitCode).toBe(1);
+  expect(report.clone_groups).toHaveLength(1);
+  expect(
+    report.clone_groups.flatMap((group) => group.instances.map(({ file }) => file)).toSorted(),
+  ).toEqual(["app/src/first.ts", "app/src/second.ts"]);
+});
+
+test.each([
+  { path: "app/src/second.ts", entries: 8 },
+  { path: "app/src/second.gen.ts", entries: 20 },
+  { path: "app/src/second.test.ts", entries: 20 },
+])("ignores short, generated, and test copies ($path, $entries entries)", ({ path, entries }) => {
+  const source = duplicatedSource(entries);
+  const { exitCode, report } = checkFallow({ "app/src/first.ts": source, [path]: source }, "dupes");
+
+  expect(exitCode).toBe(0);
+  expect(report.clone_groups).toEqual([]);
+});
+
+test("runs duplication as a required static check with the tested production flags", async () => {
+  const loaded = await loadConfigFromFile(
+    { command: "serve", mode: "test" },
+    fileURLToPath(new URL("../../vite.config.ts", import.meta.url)),
+  );
+  const tasks = loaded?.config.run?.tasks;
+
+  expect(tasks?.["check:duplication"]).toMatchObject({
+    command: `fallow dupes ${duplicationArgs.join(" ")} --no-cache`,
+    cache: { output: [] },
+  });
+  expect(tasks?.["ready:static"]).toHaveProperty(
+    "command",
+    expect.arrayContaining(["vp run check:duplication"]),
   );
 });
 

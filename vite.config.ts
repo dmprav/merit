@@ -82,6 +82,7 @@ export default defineConfig({
           "vp run architecture",
           "vp run code-health",
           "vp run check:complexity",
+          "vp run check:duplication",
           "vp run @merit/db#db:check",
         ],
         dependsOn: ["ready:build"],
@@ -196,6 +197,10 @@ export default defineConfig({
       "code-health": { command: "fallow dead-code --no-cache", cache: { output: [] } },
       "check:complexity": {
         command: "fallow health --complexity --production --no-cache",
+        cache: { output: [] },
+      },
+      "check:duplication": {
+        command: "fallow dupes --production --min-lines 15 --fail-on-issues --no-cache",
         cache: { output: [] },
       },
       "test:fallow": { command: "vp test tooling/verification/fallow.test.ts", cache: false },
