@@ -125,14 +125,8 @@ const readQuoted = (command, startIndex, quote) => {
       i += 2;
       continue;
     }
-    if (quote === '"' && ch === "$" && command[i + 1] === "(") {
-      const sub = readParens(command, i + 1);
-      nested.push(sub.value);
-      i = sub.nextIndex + 1;
-      continue;
-    }
-    if (quote === '"' && ch === "`") {
-      const sub = readBacktick(command, i);
+    const sub = quote === '"' ? readCommandSubstitution(command, i) : null;
+    if (sub) {
       nested.push(sub.value);
       i = sub.nextIndex + 1;
       continue;
@@ -150,44 +144,36 @@ const readQuoted = (command, startIndex, quote) => {
  * @returns {{ value: string; nextIndex: number }}
  */
 const readParens = (command, startIndex) => {
-  let depth = 0;
+  const contentStart = startIndex + 1;
+  let depth = 1;
   let quote = "";
-  let value = "";
-  for (let i = startIndex; i < command.length; i += 1) {
+  for (let i = contentStart; i < command.length; i += 1) {
     const ch = command[i] ?? "";
     if (quote) {
       if (quote === '"' && ch === "\\" && i + 1 < command.length) {
-        value += ch + (command[i + 1] ?? "");
         i += 1;
-        continue;
-      }
-      if (ch === quote) {
+      } else if (ch === quote) {
         quote = "";
       }
-      value += ch;
       continue;
     }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      value += ch;
-      continue;
+    switch (ch) {
+      case "'":
+      case '"':
+        quote = ch;
+        break;
+      case "(":
+        depth += 1;
+        break;
+      case ")":
+        depth -= 1;
+        break;
     }
-    if (ch === "(") {
-      depth += 1;
-      if (depth > 1) {
-        value += ch;
-      }
-    } else if (ch === ")") {
-      depth -= 1;
-      if (depth === 0) {
-        return { value, nextIndex: i };
-      }
-      value += ch;
-    } else {
-      value += ch;
+    if (depth === 0) {
+      return { value: command.slice(contentStart, i), nextIndex: i };
     }
   }
-  return { value, nextIndex: command.length };
+  return { value: command.slice(contentStart), nextIndex: command.length };
 };
 
 /**
@@ -211,6 +197,20 @@ const readBacktick = (command, startIndex) => {
     value += ch;
   }
   return { value, nextIndex: command.length };
+};
+
+/**
+ * @param {string} command
+ * @param {number} index
+ */
+const readCommandSubstitution = (command, index) => {
+  if (command[index] === "$" && command[index + 1] === "(") {
+    return readParens(command, index + 1);
+  }
+  if (command[index] === "`") {
+    return readBacktick(command, index);
+  }
+  return null;
 };
 
 /**
@@ -248,34 +248,51 @@ const tokenizeSegments = (command) => {
 
   for (let i = 0; i < command.length; i += 1) {
     const ch = command[i] ?? "";
-    if (ch === "'" || ch === '"') {
-      const quoted = readQuoted(command, i, ch);
-      current += quoted.value;
-      nestedCommands.push(...quoted.nested);
-      inToken = true;
-      i = quoted.nextIndex;
-    } else if (ch === "`") {
-      const sub = readBacktick(command, i);
-      nestedCommands.push(sub.value);
-      i = sub.nextIndex;
-    } else if (ch === "\\" && i + 1 < command.length) {
-      if (command[i + 1] !== "\n") {
-        current += command[i + 1] ?? "";
+    switch (ch) {
+      case "'":
+      case '"': {
+        const quoted = readQuoted(command, i, ch);
+        current += quoted.value;
+        nestedCommands.push(...quoted.nested);
         inToken = true;
+        i = quoted.nextIndex;
+        break;
       }
-      i += 1;
-    } else if (ch === "\n" || ch === ";" || ch === "(" || ch === ")") {
-      flushSegment();
-    } else if (ch === "&" || ch === "|") {
-      if (command[i + 1] === ch) {
+      case "`": {
+        const sub = readBacktick(command, i);
+        nestedCommands.push(sub.value);
+        i = sub.nextIndex;
+        break;
+      }
+      case "\\": {
+        const escaped = command[i + 1] ?? ch;
+        if (escaped !== "\n") {
+          current += escaped;
+          inToken = true;
+        }
         i += 1;
+        break;
       }
-      flushSegment();
-    } else if (/\s/.test(ch)) {
-      flushToken();
-    } else {
-      current += ch;
-      inToken = true;
+      case "&":
+      case "|":
+        if (command[i + 1] === ch) {
+          i += 1;
+        }
+        flushSegment();
+        break;
+      case "\n":
+      case ";":
+      case "(":
+      case ")":
+        flushSegment();
+        break;
+      default:
+        if (/\s/.test(ch)) {
+          flushToken();
+          break;
+        }
+        current += ch;
+        inToken = true;
     }
   }
 
@@ -386,6 +403,35 @@ const extractPushPositionals = (args) => {
   return positionals;
 };
 
+const BRANCH_CREATION_FLAGS = new Set(["-b", "-B", "-c", "-C", "--orphan"]);
+
+/**
+ * @param {string[]} args
+ * @returns {string | null}
+ */
+const readBranchArgument = (args) => {
+  /** @type {string | null} */
+  let seenPositional = null;
+  let afterDoubleDash = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i] ?? "";
+    if (!afterDoubleDash && token === "--") {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (!afterDoubleDash && BRANCH_CREATION_FLAGS.has(token)) {
+      return args[i + 1] ?? null;
+    }
+    if (afterDoubleDash || !token.startsWith("-")) {
+      if (seenPositional !== null) {
+        return null;
+      }
+      seenPositional = token;
+    }
+  }
+  return seenPositional;
+};
+
 /**
  * Extract target branch name from `git switch` or `git checkout`, ignoring checkout pathspecs.
  * @param {string} subcommand
@@ -396,31 +442,11 @@ const extractSwitchedBranch = (subcommand, subArgs) => {
   if (subcommand !== "switch" && subcommand !== "checkout") {
     return null;
   }
-  const valueFlags = new Set(["-b", "-B", "-c", "-C", "--orphan"]);
-  const hasCreateFlag = subArgs.some((token) => valueFlags.has(token));
+  const hasCreateFlag = subArgs.some((token) => BRANCH_CREATION_FLAGS.has(token));
   if (subcommand === "checkout" && subArgs.includes("--") && !hasCreateFlag) {
     return null;
   }
-  /** @type {string | null} */
-  let seenPositional = null;
-  let afterDoubleDash = false;
-  for (let i = 0; i < subArgs.length; i += 1) {
-    const token = subArgs[i] ?? "";
-    if (!afterDoubleDash && token === "--") {
-      afterDoubleDash = true;
-      continue;
-    }
-    if (!afterDoubleDash && valueFlags.has(token)) {
-      return subArgs[i + 1] ?? null;
-    }
-    if (afterDoubleDash || !token.startsWith("-")) {
-      if (seenPositional !== null) {
-        return null;
-      }
-      seenPositional = token;
-    }
-  }
-  return seenPositional;
+  return readBranchArgument(subArgs);
 };
 
 /** @param {string} pattern */
@@ -465,6 +491,59 @@ const targetsMain = (refspecs, branchName) => {
 };
 
 /**
+ * @param {string[]} commandTokens
+ * @param {number} startIndex
+ * @param {string} wrapper
+ * @param {string} cwd
+ */
+const readWrapperOptions = (commandTokens, startIndex, wrapper, cwd) => {
+  const valueFlags = WRAPPERS.get(wrapper) ?? new Set();
+  let tokens = commandTokens;
+  let index = startIndex;
+  let targetCwd = cwd;
+  while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
+    const { flag = "", value = "", next } = readWrapperOption(tokens, index, valueFlags);
+    if (wrapper === "env" && ENV_SPLIT_FLAGS.has(flag)) {
+      // `env -S` expands into more arguments and can introduce additional options.
+      // In its string, `\_` separates arguments and `\\` represents a literal backslash.
+      const words = tokenizeSegments(
+        value.replace(/\\\\|\\_/g, (escape) => (escape === "\\_" ? " " : escape)),
+      ).flat();
+      tokens = [...tokens.slice(0, index), ...words, ...tokens.slice(next)];
+      continue;
+    }
+    if (wrapper === "env" && ENV_CHDIR_FLAGS.has(flag)) {
+      // Only the last directory applies, relative to where the wrapper starts.
+      targetCwd = resolve(cwd, value);
+    }
+    index = next;
+  }
+  return { tokens, index, targetCwd };
+};
+
+/**
+ * @param {string[]} segment
+ * @param {string} cwd
+ */
+const readCommandPrefix = (segment, cwd) => {
+  let tokens = segment;
+  let targetCwd = cwd;
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index] ?? "";
+    if (token === "{" || SHELL_KEYWORDS.has(token) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      index += 1;
+      continue;
+    }
+    if (!WRAPPERS.has(token)) {
+      break;
+    }
+    ({ tokens, index, targetCwd } = readWrapperOptions(tokens, index + 1, token, targetCwd));
+  }
+  return { tokens, index, targetCwd };
+};
+
+/**
  * Parse global git options before the subcommand so `-C <dir>`, `--git-dir=...`, etc.
  * do not hide the subcommand or use the wrong checkout for branch lookup.
  *
@@ -473,38 +552,9 @@ const targetsMain = (refspecs, branchName) => {
  * @returns {{ subcommand: string; subArgs: string[]; targetCwd: string } | null}
  */
 const parseGitInvocation = (segment, cwd) => {
-  let tokens = segment;
-  let targetCwd = cwd;
-  let index = 0;
-  while (index < tokens.length) {
-    const token = tokens[index] ?? "";
-    if (token === "{" || SHELL_KEYWORDS.has(token) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
-      index += 1;
-    } else if (WRAPPERS.has(token)) {
-      const valueFlags = WRAPPERS.get(token) ?? new Set();
-      // `env -C` applies only its last value, relative to where the wrapper starts.
-      const entryCwd = targetCwd;
-      index += 1;
-      while (index < tokens.length && (tokens[index] ?? "").startsWith("-")) {
-        const { flag = "", value = "", next } = readWrapperOption(tokens, index, valueFlags);
-        if (token === "env" && ENV_SPLIT_FLAGS.has(flag)) {
-          // `env -S` unquotes its string into arguments, which may include more `env` options;
-          // `\_` separates arguments like a space; `\\` stays a literal backslash, read first.
-          const words = tokenizeSegments(
-            value.replace(/\\\\|\\_/g, (escape) => (escape === "\\_" ? " " : escape)),
-          ).flat();
-          tokens = [...tokens.slice(0, index), ...words, ...tokens.slice(next)];
-          continue;
-        }
-        if (token === "env" && ENV_CHDIR_FLAGS.has(flag)) {
-          targetCwd = resolve(entryCwd, value);
-        }
-        index = next;
-      }
-    } else {
-      break;
-    }
-  }
+  const prefix = readCommandPrefix(segment, cwd);
+  const { tokens } = prefix;
+  let { index, targetCwd } = prefix;
   if (basename(tokens[index] ?? "") !== "git") {
     return null;
   }
@@ -521,7 +571,7 @@ const parseGitInvocation = (segment, cwd) => {
       }
       break;
     }
-    if (token.startsWith("-C") && token.length > 2) {
+    if (token.startsWith("-C")) {
       targetCwd = resolve(targetCwd, token.slice(2));
       index += 1;
       continue;
@@ -541,6 +591,28 @@ const parseGitInvocation = (segment, cwd) => {
     };
   }
   return null;
+};
+
+/**
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {boolean} mayBeOnMain
+ */
+const isDestructivePush = (args, cwd, mayBeOnMain) => {
+  if (args.some((arg) => isOption(arg, "--mirror", 3))) {
+    return true;
+  }
+  const hasForceFlag = args.some(isForceFlag);
+  const hasAllOrBranches = args.includes("--all") || args.includes("--branches");
+  if (hasForceFlag && hasAllOrBranches) {
+    return true;
+  }
+  const branchName = mayBeOnMain ? "main" : currentBranch(cwd);
+  const refspecs = extractPushPositionals(args).slice(1);
+  const hasForcedMainRefspec = refspecs.some(
+    (spec) => spec.startsWith("+") && refspecTargetsMain(spec, branchName),
+  );
+  return (hasForceFlag && targetsMain(refspecs, branchName)) || hasForcedMainRefspec;
 };
 
 /**
@@ -566,23 +638,8 @@ const checkSegment = (tokens, cwd, mayBeOnMain) => {
   if (subcommand === "clean" && hasCleanForceAndDir(subArgs)) {
     return "git clean -fd";
   }
-  if (subcommand === "push") {
-    if (subArgs.some((arg) => isOption(arg, "--mirror", 3))) {
-      return "git push --force to main";
-    }
-    const hasForceFlag = subArgs.some(isForceFlag);
-    const hasAllOrBranches = subArgs.includes("--all") || subArgs.includes("--branches");
-    if (hasForceFlag && hasAllOrBranches) {
-      return "git push --force to main";
-    }
-    const branchName = mayBeOnMain.has(repoKey) ? "main" : currentBranch(targetCwd);
-    const refspecs = extractPushPositionals(subArgs).slice(1);
-    const hasForcedMainRefspec = refspecs.some(
-      (spec) => spec.startsWith("+") && refspecTargetsMain(spec, branchName),
-    );
-    if ((hasForceFlag && targetsMain(refspecs, branchName)) || hasForcedMainRefspec) {
-      return "git push --force to main";
-    }
+  if (subcommand === "push" && isDestructivePush(subArgs, targetCwd, mayBeOnMain.has(repoKey))) {
+    return "git push --force to main";
   }
   return null;
 };

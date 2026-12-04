@@ -181,6 +181,22 @@ test("recognizes the dynamically loaded architecture resolver without hiding unu
   expect(report.unused_exports).toHaveLength(0);
 });
 
+test("discovers agent code and recognizes the configured hooks as entry points", () => {
+  const { exitCode, report } = checkFallow(
+    {
+      ".agents/hooks/guard-git.mjs": 'import { guard } from "./shared.mjs"; guard();',
+      ".agents/hooks/guard-migrations.mjs": 'import { guard } from "./shared.mjs"; guard();',
+      ".agents/hooks/session-health.mjs": 'import { guard } from "./shared.mjs"; guard();',
+      ".agents/hooks/shared.mjs": "export const guard = () => {};",
+      ".agents/hooks/unused.mjs": "export const unused = 1;",
+    },
+    "dead-code",
+  );
+
+  expect(exitCode).toBe(1);
+  expect(report.unused_files.map(({ path }) => path)).toEqual([".agents/hooks/unused.mjs"]);
+});
+
 test("recognizes the workspace browser configuration launched by the database harness", () => {
   const { exitCode, report } = checkFallow(
     {
@@ -391,7 +407,7 @@ test("recognizes Storybook manual mocks without hiding ordinary unused feature f
 });
 
 const branches = (name: string, count: number) =>
-  `export const ${name} = (value: number) => {
+  `export const ${name} = (value) => {
     ${Array.from({ length: count }, (_, index) => `if (value === ${index}) { return ${index}; }`).join("\n")}
     return -1;
   };`;
@@ -428,7 +444,8 @@ test.each([
   "capabilities/example/business/src/domain/new-rule.ts",
   "app/src/new-handler.ts",
   "tooling/verification/new-check.ts",
-])("checks new production source even without an entry import: %s", (path) => {
+  ".agents/hooks/guard-git.mjs",
+])("checks source complexity even without an entry import: %s", (path) => {
   const { exitCode, report } = checkFallow(
     { "foundation/ui/src/index.ts": "export {};", [path]: branches("complex", 16) },
     "health",

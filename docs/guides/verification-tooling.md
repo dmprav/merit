@@ -166,6 +166,10 @@ in [`.fallowrc.jsonc`](../../.fallowrc.jsonc). The
 `vp run check:complexity`; health-only exclusions do not exempt files from
 dependency or unused-code checks.
 
+Fallow also discovers source under `.agents/`. The configuration registers each
+hook invoked by [Claude's settings](../../.claude/settings.json) as a support
+entry and applies the same complexity limits to the hooks.
+
 Run `vp run test:fallow` when changing the configuration or upgrading Fallow. Its
 [regression tests](../../tooling/verification/fallow.test.ts) cover Merit-specific configuration: package cycles with type-only edges, framework
 entry-point discovery, exported interfaces, suppression policy, complexity limits,
@@ -254,6 +258,7 @@ next candidates for tooling.
 | Notice controls sit in its `actions`                                            | `vp run test:stories` ([Storybook preview](../../tooling/storybook/.storybook/preview.tsx))                                              |
 | One labelled action per page header                                             | `vp run test:stories` ([Storybook preview](../../tooling/storybook/.storybook/preview.tsx))                                              |
 | Feature CSS leaves type and color to the UI                                     | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
+| CSS suppressions name a rule, give an inline reason, and suppress a real issue  | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
 | Shared UI CSS takes spacing, corners, motion, layers and icon sizes from tokens | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
 | Documentation links, headings, agent budgets, review-config alignment           | `vp run check:docs`, `vp run test:docs`, `vp run test:ci` ([verification record](../../tooling/verification/verification-record.ts))     |
 | Secret scanning and dependency advisories                                       | `vp run check:security` ([secrets config](../../tooling/verification/secrets.config.ts))                                                 |

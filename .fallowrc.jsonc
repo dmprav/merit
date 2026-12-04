@@ -2,6 +2,8 @@
   "$schema": "./node_modules/fallow/schema.json",
   "minimumVersion": "3.41.0",
   "failOnParseError": true,
+  // Agent hooks are first-party code in a directory discovery otherwise skips.
+  "ignorePatterns": ["!.agents/**"],
   // Agent images ship the Docker daemon; tooling/scripts/start-services.ts starts it.
   "ignoreBinaries": ["dockerd"],
   "health": {
@@ -57,6 +59,10 @@
     "tooling/stylelint/icon-size.mjs",
     // Agent runbooks and the pruning workflow run these CLIs by path.
     "tooling/agents/{scout,proposal,queue,prune-verifications}.ts",
+    // Claude invokes these hooks by path in .claude/settings.json.
+    ".agents/hooks/guard-git.mjs",
+    ".agents/hooks/guard-migrations.mjs",
+    ".agents/hooks/session-health.mjs",
     // Checkly discovers config and synthetic checks by file pattern.
     "tooling/checkly/checkly.config.ts",
     "tooling/checkly/tests/**/*.check.ts",
