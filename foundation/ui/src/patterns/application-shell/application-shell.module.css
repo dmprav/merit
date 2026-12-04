@@ -129,7 +129,7 @@
   }
 
   .drawer[data-exiting] {
-    animation: drawer-in var(--motion-medium) ease-out reverse forwards;
+    animation: drawer-out var(--motion-medium) ease-in forwards;
   }
 }
 
@@ -140,6 +140,16 @@
 
   to {
     transform: translateX(0);
+  }
+}
+
+@keyframes drawer-out {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(-100%);
   }
 }
 
