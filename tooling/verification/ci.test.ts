@@ -331,11 +331,11 @@ test("source integration shards start before build and built-app integration use
 });
 
 test("workflow coverage selects every integration suite that uses startTestWorker", async () => {
-  const pattern = "tests/*-temporal.integration.ts";
+  const pattern = "app/tests/*-temporal.integration.ts";
   const integration = jobBlock(await readWorkflow(), "integration");
-  expect(integration).toContain(`selection=(${pattern})`);
+  expect(integration).toContain(`selection=("$PWD"/${pattern})`);
 
-  const selected = new Set(globSync(`app/${pattern}`, { cwd: REPO_ROOT }));
+  const selected = new Set(globSync(pattern, { cwd: REPO_ROOT }));
   expect(selected.size).toBeGreaterThan(0);
   const otherSuites = globSync(
     "{app/tests,capabilities,foundation,tooling/testing}/**/*.integration.ts",
@@ -349,7 +349,7 @@ test("workflow coverage selects every integration suite that uses startTestWorke
       /\bstartTestWorker\b/u.test(await readFile(`${REPO_ROOT}/${file}`, "utf8")) ? file : null,
     ),
   );
-  expect(missed.filter(Boolean), `Put suites using startTestWorker under app/${pattern}.`).toEqual(
+  expect(missed.filter(Boolean), `Name suites using startTestWorker to match ${pattern}`).toEqual(
     [],
   );
 });
