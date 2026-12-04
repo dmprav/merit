@@ -10,23 +10,26 @@ import {
 } from "@merit/organizations/server/ai-consent";
 import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 
+import type {
+  AssistantCheckpoint,
+  CheckpointIntent,
+  CheckpointView,
+} from "../../../domain/checkpoint";
 import { initialState } from "../../../domain/state";
 import {
   hasCurrentModelAttempt,
   readConversationHead,
   readConversation,
-  type AssistantCheckpoint,
-  type CheckpointIntent,
   type CheckpointOperation,
 } from "../assistant-conversations";
-import type { CheckpointView } from "../checkpoint";
 import { listConversations, resumeConversationId } from "../conversation-summaries";
 import { createConversation, deleteConversation, updateConversation } from "./assistant";
 import { readSavedEvidence } from "./evidence";
 
 export { AssistantStoreError } from "@merit/organizations/server/ai-consent";
 export { AssistantConversationBusy } from "@merit/organizations/provider-admission";
-export type { AssistantCheckpoint } from "../assistant-conversations";
+export type { AssistantCheckpoint } from "../../../domain/checkpoint";
+export { bindAssistantTurnStore } from "./turn-store";
 
 const readConsent = async (tx: Transaction, owner: AssistantOwner) => {
   const member = await readAssistantOwner(tx, owner);

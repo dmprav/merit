@@ -168,7 +168,7 @@ export const serverImports: DependenciesPolicy[] = [
     business("organizations", "shared-persistence"),
   ),
   permitServer(
-    business("assistant", "{commands,command-persistence}"),
+    business("assistant", "command-persistence"),
     "@merit/organizations/provider-admission",
     business("organizations", "shared-persistence"),
   ),

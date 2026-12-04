@@ -2,8 +2,8 @@ import { expect, vi } from "vite-plus/test";
 
 import { conversationState, initialState } from "@merit/assistant/domain";
 import type { AssistantModel } from "@merit/assistant/model";
-import { createAssistantTurns } from "@merit/assistant/server";
-import { createAssistantStore } from "@merit/assistant/server/store";
+import { createAssistantTurns, type AssistantRuntimeCatalog } from "@merit/assistant/server";
+import { bindAssistantTurnStore, createAssistantStore } from "@merit/assistant/server/store";
 import { withDatabase } from "@merit/db";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { workspaceTest } from "@merit/organizations/testing/workspace";
@@ -105,20 +105,22 @@ it("returns 429 when the workspace budget is spent and does not mark the convers
 
 const turnsFor = (runtimeUrl: string, model: AssistantModel) => {
   const store = createAssistantStore((operation) => withDatabase(runtimeUrl, operation));
+
+  const catalog = (): AssistantRuntimeCatalog => ({
+    list: async () => [],
+    permits: async () => true,
+    preview: vi.fn(),
+    execute: vi.fn(),
+    read: vi.fn(),
+    deliver: vi.fn(),
+    retryDelivery: vi.fn(),
+    reviewOutcome: vi.fn(),
+  });
+
   const turns = createAssistantTurns({
-    store,
+    store: bindAssistantTurnStore({ store, catalog }),
     model,
-    catalog: () => ({
-      list: async () => [],
-      permits: async () => true,
-      preview: vi.fn(),
-      execute: vi.fn(),
-      read: vi.fn(),
-      deliver: vi.fn(),
-      retryDelivery: vi.fn(),
-      recover: vi.fn(),
-      reviewOutcome: vi.fn(),
-    }),
+    catalog,
   });
   return { store, turns };
 };

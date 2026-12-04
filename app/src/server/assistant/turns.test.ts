@@ -8,7 +8,7 @@ import { observeProviderAttempt } from "../ai-providers/ai-provider-attempt.serv
 
 const observedFixture = async () => {
   const persistAttempt = vi.fn(async () => {});
-  const ctx = await fixture(async (_db, organizationId, attemptId, conversationId, turnNumber) =>
+  const ctx = await fixture(async (organizationId, attemptId, conversationId, turnNumber) =>
     observeProviderAttempt(
       {
         organizationId,

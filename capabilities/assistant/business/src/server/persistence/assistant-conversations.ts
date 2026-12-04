@@ -4,20 +4,13 @@ import type { Transaction } from "@merit/db";
 import { authorizedWorkspaces, workspaceHasAiConsent } from "@merit/organizations/scope";
 import { readAssistantOwner, type AssistantOwner } from "@merit/organizations/server/ai-consent";
 
-import type { ConversationState } from "../../domain/state";
+import type {
+  AssistantCheckpoint,
+  CheckpointView,
+  StoredConversation,
+} from "../../domain/checkpoint";
 import { assistantConversations as conversations } from "./assistant-schema";
-import {
-  checkpointSelection,
-  decodeCheckpoint,
-  type StoredConversation,
-  type CheckpointView,
-} from "./checkpoint";
-
-type Row = typeof conversations.$inferSelect;
-
-type AssistantStatus = Row["status"];
-
-export type AssistantCheckpoint = { state: ConversationState; status: AssistantStatus };
+import { checkpointSelection, decodeCheckpoint } from "./checkpoint";
 
 export const ownedConversation = (
   userId: string,
@@ -84,9 +77,6 @@ export const hasCurrentModelAttempt = async (
     );
   return !!match;
 };
-
-/** Workspace effects and new evidence dependencies must serialize with grant edits and revocation. */
-export type CheckpointIntent = "conversation" | "workspace" | "stop";
 
 export type CheckpointOperation = (
   tx: Transaction,

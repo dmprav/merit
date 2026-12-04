@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { Transaction } from "@merit/db";
 
+import type { CheckpointView, StoredConversation } from "../../domain/checkpoint";
 import { modelHistoryLimits } from "../../domain/history";
 import {
   conversationState,
@@ -53,7 +54,11 @@ export const checkpointColumns = (state: ConversationState) => {
   };
 };
 
-const storedConversation = (row: Row, workspaceSlug: string, state: ConversationState) => ({
+const storedConversation = (
+  row: Row,
+  workspaceSlug: string,
+  state: ConversationState,
+): StoredConversation => ({
   id: row.id,
   workspaceSlug,
   revision: row.revision,
@@ -63,8 +68,6 @@ const storedConversation = (row: Row, workspaceSlug: string, state: Conversation
   updatedAt: row.updatedAt.toISOString(),
 });
 
-export type StoredConversation = ReturnType<typeof storedConversation>;
-
 type Dependency = Omit<typeof assistantDependencies.$inferSelect, "conversationId" | "position">;
 
 type StoredAction = typeof assistantActions.$inferSelect;
@@ -72,8 +75,6 @@ type StoredAction = typeof assistantActions.$inferSelect;
 type ActionRow = Omit<StoredAction, "conversationId" | "details"> & {
   details: StoredAction["details"] | null;
 };
-
-export type CheckpointView = "full" | "public" | "worker";
 
 type History = Pick<ConversationState, "messages" | "sources" | "historyWindow">;
 

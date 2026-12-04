@@ -20,6 +20,12 @@ ordinary grant edits. Steps that can change grant records or register evidence
 dependencies take the exclusive workspace lock before locking the chat, so a
 concurrent revocation sees the committed dependencies.
 
+The turn workflow receives a store and operations bound to each held checkpoint.
+The PostgreSQL binding uses the existing checkpoint lock and scopes tool execution,
+observation reads, and provider admission to that write. A savepoint rolls back a
+rejected tool write while leaving the outer transaction open to record its receipt.
+Provider admission is released through the workspace even if the chat is gone.
+
 Messages and citation sources keep their positions for the life of the conversation.
 The chat list reads authorized summaries. A worker loads the current turn, up to
 128 recent messages and up to eight earlier execution or delivery outcomes.

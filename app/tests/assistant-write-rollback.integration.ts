@@ -2,9 +2,10 @@ import { sql } from "drizzle-orm";
 import { assert, expect, vi } from "vite-plus/test";
 
 import { conversationState } from "@merit/assistant/domain";
-import { createAssistantTurns } from "@merit/assistant/server";
-import { createAssistantStore } from "@merit/assistant/server/store";
-import { withDatabase } from "@merit/db";
+import { createAssistantTurns, type AssistantRuntimeCatalog } from "@merit/assistant/server";
+import { bindAssistantTurnStore, createAssistantStore } from "@merit/assistant/server/store";
+import type { Actor } from "@merit/auth";
+import { withDatabase, type Database } from "@merit/db";
 import { workspaceTest as it } from "@merit/organizations/testing/workspace";
 
 it("rolls back the catalog write and saves its business rejection on the approved action", async ({
@@ -25,33 +26,34 @@ it("rolls back the catalog write and saves its business rejection on the approve
   };
   const rejected = { status: "invalid", reason: "Name already in use" };
   const citation = { kind: "organization", recordId: workspace, version: "1", label: original };
+
+  const catalog = (_actor: Actor, _workspace: string, tx?: Database): AssistantRuntimeCatalog => ({
+    list: async () => [{ name: preview.name, write: true, description: "Rename", inputSchema: {} }],
+    permits: async () => true,
+    preview: async () => ({ preview, result: { status: "ok" }, citations: [], dependencies: [] }),
+    execute: async () => {
+      assert.isDefined(tx);
+      const changed = await tx.execute(
+        sql`update organizations set name = ${marker} where id = ${workspace} and name = ${original} returning name`,
+      );
+      expect(changed.rows).toEqual([{ name: marker }]);
+      return {
+        kind: "failed",
+        result: rejected,
+        citations: [citation],
+        dependencies: [{ kind: "membership" }],
+      };
+    },
+    read: vi.fn(),
+    deliver: vi.fn(),
+    retryDelivery: vi.fn(),
+    reviewOutcome: vi.fn(),
+  });
+
   const turns = createAssistantTurns({
-    store,
+    store: bindAssistantTurnStore({ store, catalog }),
     model: async () => ({ kind: "calls", calls: [{ name: preview.name, input: preview.input }] }),
-    catalog: (_actor, _workspace, tx) => ({
-      list: async () => [
-        { name: preview.name, write: true, description: "Rename", inputSchema: {} },
-      ],
-      permits: async () => true,
-      preview: async () => ({ preview, result: { status: "ok" }, citations: [], dependencies: [] }),
-      execute: async () => {
-        assert.isDefined(tx);
-        const changed = await tx.execute(
-          sql`update organizations set name = ${marker} where id = ${workspace} and name = ${original} returning name`,
-        );
-        expect(changed.rows).toEqual([{ name: marker }]);
-        return {
-          kind: "failed",
-          result: rejected,
-          citations: [citation],
-          dependencies: [{ kind: "membership" }],
-        };
-      },
-      read: vi.fn(),
-      deliver: vi.fn(),
-      retryDelivery: vi.fn(),
-      reviewOutcome: vi.fn(),
-    }),
+    catalog,
   });
   const chat = await turns.create(actor, workspace);
   const address = [actor, workspace, chat.id] as const;

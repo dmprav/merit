@@ -89,7 +89,7 @@ it.each(["changed", "deleted", "unavailable", "revoked", "consent withdrawn"] as
       const row = await ctx.store.read(...address);
       assert.isNotNull(row);
       if (race === "deleted") {
-        await ctx.store.remove(...address);
+        await ctx.store.remove(...address, async () => null);
       } else {
         await ctx.store.save(...address, row.revision, {
           state: row.state,
@@ -1356,5 +1356,9 @@ it.each([
   await change(ctx);
   finish(answer("Late reply."));
   await first;
-  expect(ctx.admission.finish).toHaveBeenCalledExactlyOnceWith(expect.anything(), "admission");
+  expect(ctx.finishAdmission).toHaveBeenCalledExactlyOnceWith(
+    { ...address[0], provenance: { interface: "assistant" } },
+    address[1],
+    "admission",
+  );
 });
