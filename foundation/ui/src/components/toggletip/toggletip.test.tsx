@@ -43,6 +43,7 @@ it("previews its text on hover after the shared delay without becoming a tooltip
   await hover(user);
   expect(content()).not.toBeInTheDocument();
   advance(TOOLTIP_OPEN_DELAY);
+  expect(content()).toBeVisible();
   expect(content()).toHaveTextContent(text);
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 });
@@ -68,7 +69,7 @@ it("keeps the text open while the pointer moves onto it and closes it after leav
   await user.unhover(trigger);
   await user.hover(popover);
   advance(TOOLTIP_CLOSE_DELAY);
-  expect(content()).toBeInTheDocument();
+  expect(content()).toBeVisible();
   await user.unhover(popover);
   advance(TOOLTIP_CLOSE_DELAY);
   expect(content()).not.toBeInTheDocument();

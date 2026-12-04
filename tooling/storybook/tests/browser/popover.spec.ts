@@ -7,6 +7,7 @@ type Popover = {
   story: string;
   /** The control the popover opened from, which the gap is measured against. */
   trigger: (page: Page) => Locator;
+  show?: (page: Page) => Promise<void>;
   /** The list that scrolls inside the popover, where it has one. */
   scroller?: boolean;
 };
@@ -39,6 +40,7 @@ const popovers: Popover[] = [
     name: "tooltip",
     story: "components-tooltip--hover",
     trigger: (page) => page.getByRole("button", { name: "Copy address" }),
+    show: (page) => page.keyboard.press("Tab"),
   },
   {
     name: "toggletip",
@@ -54,7 +56,7 @@ const popovers: Popover[] = [
 ];
 
 const desktopOnly = (testInfo: TestInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "Measures geometry at one viewport.");
+  test.skip(testInfo.project.use.isMobile === true, "Measures geometry at one viewport.");
 };
 
 const open = async (page: Page, story: string, height = 800) => {
@@ -67,6 +69,14 @@ const open = async (page: Page, story: string, height = 800) => {
 
 /** The one popover surface on the page, wherever its overlay root is. */
 const surface = (page: Page) => page.locator("[data-placement]:visible").last();
+
+const openPopover = async (page: Page, popover: Popover) => {
+  await open(page, popover.story);
+  await popover.show?.(page);
+  const root = surface(page);
+  await expect(root).toBeVisible();
+  return root;
+};
 
 const measureSurface = (root: Locator) =>
   root.evaluate((node) => {
@@ -133,38 +143,37 @@ const measureScroller = (root: Locator) =>
 
 test.describe("popovers share one surface", () => {
   for (const popover of popovers) {
-    test(`${popover.name} sits on the shared surface, 6px from its trigger`, async ({
-      page,
-    }, testInfo) => {
-      desktopOnly(testInfo);
-      await open(page, popover.story);
-      const root = surface(page);
-      await expect(root).toBeVisible();
-
-      const style = await measureSurface(root);
-      expect(style.borderWidth).toBe("1px");
-      expect(style.radius).toBe("8px");
-      expect(style.shadow).not.toBe("none");
-      // Positioning snaps to whole pixels beside a trigger with a fractional edge.
-      expect(Math.abs((await measureGap(root, popover.trigger(page))) - 6)).toBeLessThanOrEqual(1);
-    });
+    test(
+      `${popover.name} sits on the shared surface, 6px from its trigger`,
+      { tag: popover.show ? "@cross-browser" : [] },
+      async ({ page }, testInfo) => {
+        desktopOnly(testInfo);
+        const root = await openPopover(page, popover);
+        const style = await measureSurface(root);
+        expect(style.borderWidth).toBe("1px");
+        expect(style.radius).toBe("8px");
+        expect(style.shadow).not.toBe("none");
+        // Positioning snaps to whole pixels beside a trigger with a fractional edge.
+        expect(Math.abs((await measureGap(root, popover.trigger(page))) - 6)).toBeLessThanOrEqual(
+          1,
+        );
+      },
+    );
   }
 
-  test("every popover has the same border colour, radius and shadow", async ({
-    page,
-  }, testInfo) => {
-    desktopOnly(testInfo);
-    const reference = await (async () => {
-      await open(page, popovers[0]!.story);
-      return measureSurface(surface(page));
-    })();
+  test(
+    "every popover has the same border colour, radius and shadow",
+    { tag: "@cross-browser" },
+    async ({ page }, testInfo) => {
+      desktopOnly(testInfo);
+      const reference = await measureSurface(await openPopover(page, popovers[0]!));
 
-    for (const popover of popovers.slice(1)) {
-      await open(page, popover.story);
-      const style = await measureSurface(surface(page));
-      expect(style, popover.name).toEqual(reference);
-    }
-  });
+      for (const popover of popovers.slice(1)) {
+        const style = await measureSurface(await openPopover(page, popover));
+        expect(style, popover.name).toEqual(reference);
+      }
+    },
+  );
 
   for (const popover of popovers.filter((candidate) => candidate.scroller)) {
     test(`${popover.name} puts its scrollbar at the surface edge, with rows inset`, async ({
