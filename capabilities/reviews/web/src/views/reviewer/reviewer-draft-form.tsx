@@ -1,17 +1,15 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
+import { RetainedDraftNotice } from "@merit/forms";
 import type { ReviewerPage } from "@merit/reviews/api";
 import type { ReviewerSubmissionProblem } from "@merit/reviews/domain";
-import { Button } from "@merit/ui/button";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
-import { Divider } from "@merit/ui/divider";
-import { Inline, Reading, Stack } from "@merit/ui/layout";
+import { Reading, Stack } from "@merit/ui/layout";
 import { MoneyField } from "@merit/ui/money-field";
 import { SectionHeader } from "@merit/ui/section-header";
 import { Select } from "@merit/ui/select";
 import { TextField } from "@merit/ui/text-field";
-import { showToast } from "@merit/ui/toast";
 
 import { reconcileObservations } from "../../controllers/reviews/observations";
 import { type ReviewerWork } from "./reviewer-feedback";
@@ -213,51 +211,23 @@ const DraftFields = ({ fields }: { fields: ReturnType<typeof useDraftFields> }) 
 export const RetainedDraft = ({ work }: { work: ReviewerWork }) => {
   const { t } = useTranslation("reviewer");
   const fields = useDraftFields(work.draft);
-  const [copying, setCopying] = useState(false);
   if (work.canWrite || !work.dirty || !work.draft) {
     return null;
   }
 
-  const copy = async () => {
-    setCopying(true);
-    try {
-      await navigator.clipboard.writeText(
-        [
-          work.page.assignment.applicationTitle,
-          ...fields.map((field) => `${field.label}\n${field.value}`),
-        ].join("\n\n"),
-      );
-      showToast({ tone: "success", message: t("draftCopied") });
-    } catch {
-      showToast({ tone: "danger", message: t("copyFailed") });
-    }
-    setCopying(false);
-  };
-
   return (
-    <Stack as="section" gap={5} aria-label={t("unsavedAssessment")}>
-      <Divider spacing={5} />
-      <Stack gap={3}>
-        <SectionHeader
-          title={t("unsavedAssessment")}
-          aside={
-            <Inline>
-              <Button variant="secondary" isDisabled={copying} onPress={() => void copy()}>
-                {t(copying ? "copyingDraft" : "copyDraft")}
-              </Button>
-              <Button
-                variant="quiet"
-                isDisabled={work.busy || copying}
-                onPress={work.discardRetainedDraft}
-              >
-                {t("discardDraft")}
-              </Button>
-            </Inline>
-          }
-        />
-        <p>{t("retainedDraft")}</p>
-        <DraftFields fields={fields} />
-      </Stack>
-    </Stack>
+    <RetainedDraftNotice
+      title={t("unsavedAssessment")}
+      message={t("retainedDraft")}
+      copyFailedLabel={t("copyFailed")}
+      textToCopy={[
+        work.page.assignment.applicationTitle,
+        ...fields.map((field) => `${field.label}\n${field.value}`),
+      ].join("\n\n")}
+      isDisabled={work.busy}
+      onDiscard={work.discardRetainedDraft}
+    >
+      <DraftFields fields={fields} />
+    </RetainedDraftNotice>
   );
 };
