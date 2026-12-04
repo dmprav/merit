@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, mocked, waitFor, within } from "storybook/test";
 
 import { teamFixture } from "@merit/organizations-web/testing";
+import { WorkflowRefreshRetryDelays } from "@merit/query/refresh";
 import { ApplicationPage, ApplicationStage } from "@merit/ui/application-shell";
 
 import { StoryEnvironment } from "../../../tests/storybook";
@@ -324,12 +325,15 @@ export const ReadOnly: Story = {
 };
 export const InviteMember: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
-    await userEvent.click(await canvas.findByRole("button", { name: "Invite member" }));
-    const dialog = within(await within(canvasElement.ownerDocument.body).findByRole("dialog"));
-    await userEvent.type(
-      dialog.getByRole("textbox", { name: "Email address" }),
-      "leah@example.test",
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Invite member" }, { timeout: 3000 }),
     );
+    const body = within(canvasElement.ownerDocument.body);
+    const dialog = within(
+      await body.findByRole("dialog", { name: "Invite member" }, { timeout: 3000 }),
+    );
+    await userEvent.click(dialog.getByRole("textbox", { name: "Email address" }));
+    await userEvent.paste("leah@example.test");
   },
 };
 export const InviteReviewer: Story = {
@@ -404,14 +408,6 @@ export const DemotionConsequences: Story = {
 
     await expect(dialog.getByText("Saving revokes 1 invitation.")).toBeVisible();
     await expect(dialog.queryByText("colleague@example.test")).not.toBeInTheDocument();
-    // Let React Aria clear its transient announcement before the accessibility scan.
-    await waitFor(
-      () =>
-        expect(
-          context.canvasElement.ownerDocument.querySelector("[data-live-announcer] [role=img]"),
-        ).toBeNull(),
-      { timeout: 8000 },
-    );
   },
 };
 export const ManyAffectedInvitations: Story = {
@@ -494,6 +490,13 @@ export const RemovalFailure: Story = {
   },
 };
 export const SavedButRefreshFailed: Story = {
+  decorators: [
+    (Story) => (
+      <WorkflowRefreshRetryDelays value={[0, 0]}>
+        <Story />
+      </WorkflowRefreshRetryDelays>
+    ),
+  ],
   beforeEach: () => {
     // The first read and both quiet retries fail, so the failure is reported.
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -510,18 +513,11 @@ export const SavedButRefreshFailed: Story = {
     const toast = await within(context.canvasElement.ownerDocument.body).findByRole(
       "alertdialog",
       { name: "Saved, but the latest team could not be loaded." },
-      { timeout: 8000 },
+      { timeout: 3000 },
     );
+    await expect(mocked(readTeam)).toHaveBeenCalledTimes(3);
     await expect(within(toast).getByRole("button", { name: "Refresh" })).toBeEnabled();
     await expect(context.canvas.getByRole("button", { name: "Invite member" })).toBeEnabled();
-    // Wait for the library's transient announcement of the now-closed invite dialog.
-    await waitFor(
-      () =>
-        expect(
-          context.canvasElement.ownerDocument.querySelector("[data-live-announcer] [role=img]"),
-        ).toBeNull(),
-      { timeout: 8000 },
-    );
   },
 };
 

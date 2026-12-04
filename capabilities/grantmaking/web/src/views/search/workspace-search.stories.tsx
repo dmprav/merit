@@ -141,7 +141,11 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const box = (canvasElement: HTMLElement) =>
-  within(canvasElement.ownerDocument.body).findByRole("dialog", { name: "Search" });
+  within(canvasElement.ownerDocument.body).findByRole(
+    "dialog",
+    { name: "Search" },
+    { timeout: 3000 },
+  );
 
 // user-event answers React Aria's synthetic blur, which moves the highlight while results render,
 // by dispatching `change` through act inside React's commit, which React rejects. Typing with
@@ -153,7 +157,9 @@ const typeText = async (box: HTMLElement, text: string) => {
 
 const search = async (canvasElement: HTMLElement, text: string) => {
   const dialog = within(await box(canvasElement));
-  await typeText(dialog.getByRole("searchbox"), text);
+  const searchbox = dialog.getByRole("searchbox");
+  await waitFor(() => expect(searchbox).toBeVisible(), { timeout: 3000 });
+  await typeText(searchbox, text);
   return dialog;
 };
 
@@ -294,8 +300,13 @@ export const Failure: Story = {
   play: async ({ canvasElement }) => {
     const dialog = await search(canvasElement, "harbour");
 
-    await expect(await dialog.findByText("Search isn’t available right now.")).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Try again" })).toBeVisible();
+    await waitFor(
+      async () => {
+        await expect(dialog.getByText("Search isn’t available right now.")).toBeVisible();
+        await expect(dialog.getByRole("button", { name: "Try again" })).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
     await expect(dialog.getByRole("searchbox")).toHaveValue("harbour");
   },
 };

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 type RefreshContext = "saved" | "read";
 
 /** Quiet retries before a failed read is reported, as delays after each failure. */
-const retryDelays = [1000, 3000];
+const RetryDelays = createContext<readonly [number, number]>([1000, 3000]);
+
+export const WorkflowRefreshRetryDelays = RetryDelays.Provider;
 
 /**
  * Refresh failures are separate from the write outcome; retrying only repeats the read. A failed
@@ -12,6 +14,7 @@ const retryDelays = [1000, 3000];
  * person's explicit retry and reports its own failure at once.
  */
 export const useWorkflowRefresh = (read: (context: RefreshContext) => Promise<unknown>) => {
+  const retryDelays = useContext(RetryDelays);
   const [refreshError, setRefreshError] = useState<RefreshContext | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const reported = useRef(false);

@@ -7,7 +7,7 @@ const writing = "features-applications-review-an-assigned-application--writing";
 const label = "About this request";
 
 const open = async (page: Page, story: string, media: Parameters<Page["emulateMedia"]>[0] = {}) => {
-  await page.emulateMedia({ reducedMotion: "reduce", ...media });
+  await page.emulateMedia(media);
   await page.goto(`/iframe.html?id=${story}&viewMode=story&globals=theme:product`);
   await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
 };

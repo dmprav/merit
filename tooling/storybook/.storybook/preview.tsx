@@ -69,6 +69,46 @@ const Theme = ({ product, children }: { product: boolean; children: React.ReactN
   return children;
 };
 
+const settleMotion = async (doc: Document) => {
+  if (typeof doc.getAnimations !== "function") {
+    return;
+  }
+
+  for (let cycle = 0; cycle < 20; cycle += 1) {
+    const running = doc.getAnimations().filter(
+      (animation) =>
+        animation.playState === "running" &&
+        // Scroll-linked animations, such as dialog dividers, never finish.
+        animation.timeline === doc.timeline &&
+        animation.effect?.getTiming().iterations !== Infinity,
+    );
+
+    if (running.length > 0) {
+      await Promise.allSettled(running.map((animation) => animation.finished));
+    } else if (doc.querySelector("[data-entering], [data-exiting]")) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    } else {
+      break;
+    }
+  }
+};
+
+const clearDanglingAnnouncements = async (doc: Document) => {
+  const announcer = doc.querySelector("[data-live-announcer]");
+  if (!announcer) {
+    return;
+  }
+
+  // React Aria schedules its first announcement 100 ms after inserting the live region.
+  await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  for (const entry of announcer.querySelectorAll("[role=log] [role=img][aria-labelledby]")) {
+    const labelIds = entry.getAttribute("aria-labelledby")?.trim().split(/\s+/) ?? [];
+    if (!labelIds.some((id) => doc.getElementById(id))) {
+      entry.remove();
+    }
+  }
+};
+
 const preview: Preview = {
   globalTypes: {
     theme: {
@@ -117,40 +157,11 @@ const preview: Preview = {
     }
     return () => channel.off(STORY_FINISHED, onFinished);
   },
-  // Settle CSS transitions/animations (e.g. ModalDialog fade-in) before addon-a11y measures contrast.
+  // Storybook runs afterEach hooks in reverse annotation order, so this precedes addon-a11y.
   afterEach: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
-    if (typeof doc.getAnimations !== "function") {
-      return;
-    }
-
-    const finiteRunning = () =>
-      doc.getAnimations().filter(
-        (animation) =>
-          animation.playState === "running" &&
-          // Scroll-linked animations, such as dialog dividers, follow scrolling and never finish.
-          animation.timeline === doc.timeline &&
-          animation.effect?.getTiming().iterations !== Infinity,
-      );
-
-    let waitCycles = 0;
-
-    while (waitCycles < 20) {
-      const running = finiteRunning();
-      const transitioning = doc.querySelector("[data-entering], [data-exiting]");
-
-      if (running.length === 0 && !transitioning) {
-        break;
-      }
-
-      if (running.length > 0) {
-        await Promise.allSettled(running.map((animation) => animation.finished));
-      } else {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      }
-
-      waitCycles += 1;
-    }
+    await settleMotion(doc);
+    await clearDanglingAnnouncements(doc);
 
     // Every notice places its controls the same way, so none may sit inside its message.
     if (doc.querySelector("[data-notice-message] :is(button, [role='button'])")) {

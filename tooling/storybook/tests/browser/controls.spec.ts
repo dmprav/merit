@@ -28,7 +28,6 @@ for (const theme of ["product", "site"]) {
     { tag: "@cross-browser" },
     async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 320, height: 640 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(
         `/iframe.html?id=components-tooltip--long-content&viewMode=story&globals=theme:${theme}`,
       );
@@ -154,7 +153,6 @@ for (const theme of ["product", "site"] as const) {
       await checkPage(page);
 
       await page.setViewportSize({ width: 320, height: 640 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(
         `/iframe.html?id=components-link--long-labels&viewMode=story&globals=theme:${theme}`,
       );
@@ -324,6 +322,7 @@ for (const theme of ["product", "site"]) {
     `pending icon-only buttons keep their icon centred within the target in ${theme}`,
     { tag: "@cross-browser" },
     async ({ page }, testInfo) => {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.goto(
         `/iframe.html?id=components-button--pending-icon-only&viewMode=story&globals=theme:${theme}`,
       );

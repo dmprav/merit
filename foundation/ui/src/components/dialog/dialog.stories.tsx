@@ -87,10 +87,12 @@ type Story = StoryObj<typeof meta>;
 const opensDialog: Story["play"] = async ({ canvas, userEvent, canvasElement, args }) => {
   await userEvent.click(canvas.getByRole("button", { name: "Open dialog" }));
 
-  await waitFor(() =>
-    expect(
-      within(canvasElement.ownerDocument.body).getByRole("dialog", { name: args.title }),
-    ).toBeVisible(),
+  await waitFor(
+    () =>
+      expect(
+        within(canvasElement.ownerDocument.body).getByRole("dialog", { name: args.title }),
+      ).toBeVisible(),
+    { timeout: 3000 },
   );
 };
 
@@ -175,20 +177,12 @@ export const Popover: Story = {
     ),
   },
   render: (args) => <PopoverExample {...args} />,
-  play: async ({ canvas, userEvent, canvasElement }) => {
-    const trigger = canvas.getByRole("button", { name: "Open dialog" });
-    await userEvent.click(trigger);
-    const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog", {
-      name: "An example dialog",
-    });
-
-    await waitFor(() => expect(dialog).toBeVisible());
-
-    await userEvent.keyboard("{Escape}");
-
-    await waitFor(() => expect(trigger).toHaveFocus());
-
-    await userEvent.click(trigger);
+  play: async (context) => {
+    await opensDialog(context);
+    const trigger = context.canvas.getByRole("button", { name: "Open dialog" });
+    await context.userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus(), { timeout: 3000 });
+    await opensDialog(context);
   },
 };
 

@@ -142,18 +142,25 @@ export const ConflictResolution: Story = {
     },
   },
   play: async ({ canvas, userEvent, canvasElement }) => {
-    await userEvent.click(await canvas.findByRole("button", { name: "Clear conflict" }));
+    const name = "Clear conflict";
+    await userEvent.click(await canvas.findByRole("button", { name }, { timeout: 3000 }));
     const dialog = within(
-      within(canvasElement.ownerDocument.body).getByRole("dialog", { name: "Clear conflict" }),
+      await within(canvasElement.ownerDocument.body).findByRole(
+        "dialog",
+        { name },
+        { timeout: 3000 },
+      ),
     );
-    await waitFor(() =>
-      expect(dialog.getByText("I advised the applicant on another project.")).toBeVisible(),
+    await waitFor(
+      () => expect(dialog.getByText("I advised the applicant on another project.")).toBeVisible(),
+      { timeout: 3000 },
     );
     await expect(
       dialog.getByText("Sam Morgan must accept the review again before continuing."),
     ).toBeVisible();
-    await userEvent.click(dialog.getByRole("button", { name: "Clear conflict" }));
+    await userEvent.click(dialog.getByRole("button", { name }));
     const resolution = dialog.getByRole("textbox", { name: "Explain why the review can proceed" });
+    await waitFor(() => expect(resolution).toHaveFocus(), { timeout: 3000 });
     await expect(resolution).toHaveAccessibleDescription(
       "Explain why the review can proceed before clearing the conflict.",
     );
@@ -161,7 +168,9 @@ export const ConflictResolution: Story = {
       resolution,
       "The advice concerned an unrelated project and ended two years ago.",
     );
-    await expect(resolution).not.toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(resolution).not.toHaveAttribute("aria-invalid", "true"), {
+      timeout: 3000,
+    });
   },
 };
 

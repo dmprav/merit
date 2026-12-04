@@ -60,8 +60,6 @@ const desktopOnly = (testInfo: TestInfo) => {
 };
 
 const open = async (page: Page, story: string, height = 800) => {
-  // Geometry is measured once the surface is fully shown, not mid-fade.
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height });
   await page.goto(`/iframe.html?id=${story}&viewMode=story`);
   await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");

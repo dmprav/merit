@@ -133,7 +133,6 @@ for (const theme of ["product", "site"]) {
       await expect(dialog).toHaveCount(0);
 
       await page.setViewportSize({ width: 320, height: 640 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.evaluate(() => {
         document.documentElement.style.fontSize = "200%";
       });
