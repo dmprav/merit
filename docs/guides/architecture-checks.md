@@ -66,6 +66,10 @@ dynamic imports with a statically known source.
 Shared schema, encoding, locks, and SQL projections cannot depend on either persistence group, so placing a helper there
 cannot conceal a dependency from a command onto a query or vice versa.
 
+Business production code can import `drizzle-orm` and persistence schemas only
+from `server/persistence/`. Demo entries delegate database writes to command
+persistence.
+
 API files may share types and definitions across commands, queries, and service
 assembly. Keep their public meaning clear through review and contract tests;
 the checker treats `api/` as one browser-safe role. Request contexts use that

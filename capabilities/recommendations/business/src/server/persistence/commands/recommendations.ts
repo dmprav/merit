@@ -47,7 +47,7 @@ export const readRecommendationState = async (
   };
 };
 
-export const recommendationColumns = (
+const recommendationColumns = (
   content: ReturnType<typeof recommendationDataSchema.parse>,
   provenance?: Provenance | null,
 ) => {
@@ -94,4 +94,23 @@ export const writeRecommendation = async (
     ...recommendationColumns(content, input.provenance),
   });
   return true;
+};
+
+export const insertDemoRecommendation = async (
+  db: Transaction,
+  value: {
+    caseId: string;
+    applicationVersion: number | null | undefined;
+    content: unknown;
+    actorUserId?: string;
+  },
+) => {
+  const parsed = recommendationDataSchema.parse(value.content);
+  await db.insert(recommendationVersions).values({
+    caseId: value.caseId,
+    revision: 1,
+    ...recommendationColumns(parsed),
+    applicationVersion: value.applicationVersion ?? parsed.recorded?.applicationVersion ?? null,
+    actorUserId: value.actorUserId,
+  });
 };
