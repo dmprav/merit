@@ -5,6 +5,7 @@ import { assert, expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { materialVersionSchema } from "@merit/applications/domain";
+import type { AssistantCommand } from "@merit/assistant/wire";
 import { assistantConversationWorkflowId } from "@merit/assistant/workflow";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import { withDatabase, type Database } from "@merit/db";
@@ -36,7 +37,6 @@ import {
 } from "@merit/workflows/testing";
 
 import { createAssistantHost, createAssistantRuntime } from "../src/server/assistant/host.server";
-import type { AssistantCommand } from "../src/server/assistant/http.server";
 import { assistantTurnConcurrency } from "../src/server/background-work-config.server";
 import { createBackgroundWork } from "../src/server/background-work.server";
 import { createActivities } from "../src/worker/activities";
