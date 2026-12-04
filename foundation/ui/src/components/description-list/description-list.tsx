@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Text } from "../text/text";
 import styles from "./description-list.module.css";
 
 /**
@@ -53,4 +54,23 @@ export const DescriptionListItem = ({
     </dt>
     <dd className={styles.value}>{children}</dd>
   </div>
+);
+
+/** Present a single formatted amount, drawing attention to it when the caller requests it. */
+export const DescriptionListFigure = ({
+  label,
+  amount,
+  tone = "emphasis",
+}: {
+  label: string;
+  amount: string;
+  tone?: "emphasis" | "attention";
+}) => (
+  <DescriptionList layout="figures">
+    <DescriptionListItem label={label}>
+      <Text as="strong" variant={tone}>
+        {amount}
+      </Text>
+    </DescriptionListItem>
+  </DescriptionList>
 );

@@ -21,7 +21,7 @@ import {
   canChangeRecommendation,
 } from "@merit/recommendations/domain";
 import { Button } from "@merit/ui/button";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
+import { DescriptionListFigure } from "@merit/ui/description-list";
 import { DialogContent } from "@merit/ui/dialog";
 import { useEditorFocusRestore } from "@merit/ui/editor-focus";
 import { EditorLoading, EditorClose } from "@merit/ui/editor-loading";
@@ -495,24 +495,6 @@ const AllocationFields = ({ form }: { form: RecommendationFormModel }) => {
   );
 };
 
-const BudgetFigure = ({
-  label,
-  amount,
-  isOver = false,
-}: {
-  label: string;
-  amount: string;
-  isOver?: boolean;
-}) => (
-  <DescriptionList layout="figures">
-    <DescriptionListItem label={label}>
-      <Text as="strong" variant={isOver ? "attention" : "emphasis"}>
-        {amount}
-      </Text>
-    </DescriptionListItem>
-  </DescriptionList>
-);
-
 const RecommendationBudget = ({
   form,
   application,
@@ -527,7 +509,7 @@ const RecommendationBudget = ({
   return (
     <div className={localStyles.budgetContext}>
       <Stack gap={2}>
-        <BudgetFigure
+        <DescriptionListFigure
           label={t("editor.availableBefore")}
           amount={
             available.ok && available.totals.remaining !== null
@@ -557,14 +539,14 @@ const RecommendationBudget = ({
 
             return (
               <div role="status" aria-label={t("editor.budgetPreview")}>
-                <BudgetFigure
+                <DescriptionListFigure
                   label={t(over ? "editor.previewOver" : "editor.previewRemaining")}
                   amount={
                     preview?.ok && preview.totals.remaining !== null
                       ? money(absolute(preview.totals.remaining))
                       : "—"
                   }
-                  isOver={over}
+                  tone={over ? "attention" : "emphasis"}
                 />
               </div>
             );

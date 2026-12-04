@@ -1,7 +1,12 @@
 import { and, asc, desc, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 
 import { applicationCases, materialVersions } from "@merit/applications/schema";
-import { applicationPhraseMatch, caseWithdrawn } from "@merit/applications/scope";
+import {
+  applicationFundingRoundJoin,
+  applicationPhraseMatch,
+  caseWithdrawn,
+  currentApplicationMaterialJoin,
+} from "@merit/applications/scope";
 import type { Database } from "@merit/db";
 import { titleOrder } from "@merit/db/search";
 import { currentDecisionRecord } from "@merit/decisions/scope";
@@ -35,20 +40,8 @@ const overviewRows = (db: Database, workspaceIds: SQLWrapper, input: WorkspaceAp
       criteriaVersion: fundingRounds.criteriaVersion,
     })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
     .where(
       and(
         inArray(applicationCases.organizationId, workspaceIds),
