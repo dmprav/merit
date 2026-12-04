@@ -114,7 +114,8 @@ const turnsFor = (runtimeUrl: string, model: AssistantModel) => {
     read: vi.fn(),
     deliver: vi.fn(),
     retryDelivery: vi.fn(),
-    reviewOutcome: vi.fn(),
+    readReviewOutcome: vi.fn(),
+    cancelReviewOutcome: vi.fn(),
   });
 
   const turns = createAssistantTurns({

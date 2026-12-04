@@ -113,11 +113,10 @@ export type AssistantCatalog = {
   ): Promise<AssistantReceipt & { preview?: AssistantPreview }>;
   execute(preview: AssistantPreview): Promise<AssistantExecution>;
   /**
-   * Observe the exact review requested by this approval, optionally cancelling it first.
+   * Observe the exact review requested by this approval.
    * Only an observed run state is a receipt. An inaccessible run leaves the outcome unknown.
    */
-  reviewOutcome(
-    approved: AssistantPreview,
-    cancel?: boolean,
-  ): Promise<AssistantReviewOutcome | undefined>;
+  readReviewOutcome(approved: AssistantPreview): Promise<AssistantReviewOutcome | undefined>;
+  /** Cancel the approved run and return its outcome, including a save that won the race. */
+  cancelReviewOutcome(approved: AssistantPreview): Promise<AssistantReviewOutcome | undefined>;
 };

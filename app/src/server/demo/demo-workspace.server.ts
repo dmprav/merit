@@ -10,14 +10,11 @@ import {
 } from "@merit/grantmaking/server/demo";
 import { startDemoWorkspace, allowDemoEntry } from "@merit/organizations/server/demo";
 
-// Only the local web demo explicitly disables the limit. A missing address denies entry.
+// A missing address denies entry when rate limiting is enabled.
 export const checkDemoEntry = async (
   database: DatabaseRunner,
-  networkAddress: string | undefined | false,
+  networkAddress: string | undefined,
 ) => {
-  if (networkAddress === false) {
-    return null;
-  }
   if (!networkAddress) {
     return { status: "unavailable" } as const;
   }

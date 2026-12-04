@@ -33,6 +33,12 @@ export type PreviewStep<Input> = (
 
 export type WritePreview<Input> = readonly [PreviewStep<Input>, ...PreviewStep<Input>[]];
 
+type ReviewRunOperation<Name extends WorkspaceToolName> = (
+  ctx: AssistantContext,
+  input: ToolInput<Name>,
+  approved: AssistantPreview,
+) => Promise<AssistantReviewOutcome | undefined>;
+
 export type AssistantPolicy<Name extends WorkspaceToolName> = {
   access: Access;
   project: ProjectEvidence<Name>;
@@ -40,12 +46,7 @@ export type AssistantPolicy<Name extends WorkspaceToolName> = {
   description?: string;
   workspaceDiscovery?: true;
   generatedId?: keyof ToolInput<Name> & string;
-  observeRun?: (
-    ctx: AssistantContext,
-    input: ToolInput<Name>,
-    approved: AssistantPreview,
-    cancel?: boolean,
-  ) => Promise<AssistantReviewOutcome | undefined>;
+  reviewRun?: { read: ReviewRunOperation<Name>; cancel: ReviewRunOperation<Name> };
   onSuccess?: (
     input: ToolInput<Name>,
     result: ToolSuccess<Name>,
@@ -247,12 +248,15 @@ export const register = <Name extends WorkspaceToolName>(
     return (await observe(ctx, tool, policy, resolved)).observation;
   };
 
-  const reviewOutcome = async (approved: AssistantPreview, cancel?: boolean) => {
-    if (!policy.observeRun) {
+  const resolveReviewOutcome = async (
+    approved: AssistantPreview,
+    operation: ReviewRunOperation<Name> | undefined,
+  ) => {
+    if (!operation) {
       return undefined;
     }
     const resolved = await resolveInput(ctx, tool, policy, approved.input, "observe");
-    return resolved.error ? undefined : policy.observeRun(ctx, resolved.parsed, approved, cancel);
+    return resolved.error ? undefined : operation(ctx, resolved.parsed, approved);
   };
 
   return {
@@ -262,6 +266,9 @@ export const register = <Name extends WorkspaceToolName>(
       (await prepare(ctx, tool, policy, input, source)).observation,
     execute,
     read,
-    reviewOutcome,
+    readReviewOutcome: (approved: AssistantPreview) =>
+      resolveReviewOutcome(approved, policy.reviewRun?.read),
+    cancelReviewOutcome: (approved: AssistantPreview) =>
+      resolveReviewOutcome(approved, policy.reviewRun?.cancel),
   };
 };

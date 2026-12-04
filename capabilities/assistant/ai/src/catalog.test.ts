@@ -1081,7 +1081,7 @@ it("finds the review an approved AI review run already saved without running it 
     run: { runId: String(preview.input.runId), state: "saved", review: aiReview },
   });
 
-  const recovered = await catalog.reviewOutcome(preview);
+  const recovered = await catalog.readReviewOutcome(preview);
 
   expect(ops.reviews.getAiReviewRun).toHaveBeenCalledExactlyOnceWith(actor, {
     workspaceSlug,
@@ -1091,13 +1091,35 @@ it("finds the review an approved AI review run already saved without running it 
   expect(recovered?.result).toMatchObject({ status: "ok", applicationId });
   expect(recovered?.citations).toContainEqual(aiReviewCitation);
   expect(ops.reviews.startAiReviewRun).not.toHaveBeenCalled();
-  // Losing access to a run confirms neither its outcome nor cancellation.
+  expect(ops.reviews.cancelAiReviewRun).not.toHaveBeenCalled();
   vi.mocked(ops.reviews.getAiReviewRun).mockResolvedValueOnce({ status: "not_found" });
-  expect(await catalog.reviewOutcome(preview)).toBeUndefined();
+  expect(await catalog.readReviewOutcome(preview)).toBeUndefined();
+  expect(await catalog.readReviewOutcome({ ...preview, name: "request_review" })).toBeUndefined();
+  expect(await catalog.readReviewOutcome({ ...preview, input: { applicationId } })).toBeUndefined();
+});
+
+it("cancels the exact approved AI review run and returns its outcome", async () => {
+  const { ops, catalog } = aiReviewSetup();
+  const { preview } = await catalog.preview("run_ai_review", { applicationId });
+  assert(preview);
+  vi.mocked(ops.reviews.cancelAiReviewRun).mockResolvedValueOnce({
+    status: "ok",
+    run: { runId: String(preview.input.runId), state: "cancelled" },
+  });
+
+  expect(await catalog.cancelReviewOutcome(preview)).toMatchObject({
+    kind: "stopped",
+    result: { status: "cancelled" },
+  });
+  expect(ops.reviews.cancelAiReviewRun).toHaveBeenCalledExactlyOnceWith(actor, {
+    workspaceSlug,
+    publicId: applicationId,
+    runId: preview.input.runId,
+  });
+  expect(ops.reviews.getAiReviewRun).not.toHaveBeenCalled();
+
   vi.mocked(ops.reviews.cancelAiReviewRun).mockResolvedValueOnce({ status: "not_found" });
-  expect(await catalog.reviewOutcome(preview, true)).toBeUndefined();
-  expect(await catalog.reviewOutcome({ ...preview, name: "request_review" })).toBeUndefined();
-  expect(await catalog.reviewOutcome({ ...preview, input: { applicationId } })).toBeUndefined();
+  expect(await catalog.cancelReviewOutcome(preview)).toBeUndefined();
 });
 
 it("refuses an AI review run when the provider is not configured", async () => {

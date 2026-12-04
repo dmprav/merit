@@ -47,7 +47,8 @@ it("rolls back the catalog write and saves its business rejection on the approve
     read: vi.fn(),
     deliver: vi.fn(),
     retryDelivery: vi.fn(),
-    reviewOutcome: vi.fn(),
+    readReviewOutcome: vi.fn(),
+    cancelReviewOutcome: vi.fn(),
   });
 
   const turns = createAssistantTurns({
