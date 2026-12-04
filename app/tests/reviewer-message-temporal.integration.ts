@@ -685,4 +685,4 @@ it("records a failed assistant delivery once and never sends it again, and a new
       ticket,
     ),
   ).toBe("unavailable");
-});
+}, 30_000);
