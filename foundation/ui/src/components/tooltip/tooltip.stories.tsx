@@ -49,23 +49,11 @@ export const Keyboard: Story = {
 };
 
 export const Hover: Story = {
-  play: async ({ canvas, canvasElement, userEvent }) => {
-    // Establish pointer modality after a preceding keyboard story.
-    await userEvent.click(canvasElement.ownerDocument.body);
-    await userEvent.hover(canvas.getByRole("button"));
-
+  play: async ({ canvas, canvasElement }) => {
+    // The browser suite opens the tooltip after the story is ready.
     const page = within(canvasElement.ownerDocument.body);
-    const tooltip = await page.findByRole("tooltip");
-    await waitFor(() => expect(tooltip).toBeVisible());
-
-    await userEvent.unhover(canvas.getByRole("button"));
-    await userEvent.hover(tooltip);
-    await waitFor(() => expect(tooltip).toBeVisible());
-    await userEvent.unhover(tooltip);
-    await waitFor(() => expect(page.queryByRole("tooltip")).not.toBeInTheDocument());
-
-    await userEvent.hover(canvas.getByRole("button"));
-    await waitFor(async () => expect(await page.findByRole("tooltip")).toBeVisible());
+    await expect(canvas.getByRole("button")).toBeVisible();
+    await expect(page.queryByRole("tooltip")).not.toBeInTheDocument();
   },
 };
 

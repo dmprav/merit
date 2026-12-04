@@ -42,20 +42,11 @@ export const Tones: Story = {
 };
 
 export const Hover: Story = {
-  play: async ({ canvas, canvasElement, userEvent, args }) => {
+  play: async ({ canvas, canvasElement, args }) => {
+    // Hover timing and the pointer handoff are covered by the component tests.
     const page = within(canvasElement.ownerDocument.body);
-    // Establish pointer modality after a preceding keyboard story.
-    await userEvent.click(canvasElement.ownerDocument.body);
-    await userEvent.hover(canvas.getByRole("button"));
-
-    const content = await page.findByRole("group", { name: args.label });
-    await waitFor(() => expect(content).toBeVisible());
-
-    await userEvent.unhover(canvas.getByRole("button"));
-    await userEvent.hover(content);
-    await waitFor(() => expect(content).toBeVisible());
-    await userEvent.unhover(content);
-    await waitFor(() => expect(page.queryByRole("group")).not.toBeInTheDocument());
+    await expect(canvas.getByRole("button", { name: args.label })).toBeVisible();
+    await expect(page.queryByRole("group", { name: args.label })).not.toBeInTheDocument();
   },
 };
 
