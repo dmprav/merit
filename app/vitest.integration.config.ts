@@ -1,5 +1,11 @@
+import { mkdirSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { defineConfig } from "vite-plus";
 import { configDefaults } from "vite-plus/test/config";
+
+import { REPO_ROOT } from "../tooling/paths";
+import { productCoverageExcludes, productCoverageIncludes } from "../tooling/verification/coverage";
 
 const builtAppTests = [
   "tests/local-workspace.integration.ts",
@@ -7,11 +13,39 @@ const builtAppTests = [
   "tests/server-telemetry.integration.ts",
 ];
 
+const workflowCoverageDir =
+  process.env.MERIT_WORKFLOW_COVERAGE === "1"
+    ? resolve(import.meta.dirname, ".tmp/workflow-coverage", String(process.pid))
+    : undefined;
+if (workflowCoverageDir) {
+  mkdirSync(workflowCoverageDir, { recursive: true });
+  process.once("exit", () => rmSync(workflowCoverageDir, { recursive: true, force: true }));
+}
+
 export default defineConfig({
   test: {
     allowOnly: false,
     testTimeout: 10000,
     hookTimeout: 15000,
+    ...(process.env.MERIT_COVERAGE === "1"
+      ? {
+          ...(workflowCoverageDir
+            ? { env: { MERIT_WORKFLOW_COVERAGE_DIRECTORY: workflowCoverageDir } }
+            : {}),
+          coverage: {
+            allowExternal: true,
+            autoAttachSubprocess:
+              Boolean(workflowCoverageDir) || process.env.MERIT_COVERAGE_BUILT === "1",
+            include:
+              process.env.MERIT_COVERAGE_INVENTORY === "1"
+                ? productCoverageIncludes.map((glob) =>
+                    glob.startsWith("app/") ? glob.slice("app/".length) : resolve(REPO_ROOT, glob),
+                  )
+                : undefined,
+            exclude: productCoverageExcludes,
+          },
+        }
+      : {}),
     projects: [
       {
         extends: true,

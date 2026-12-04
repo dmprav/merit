@@ -178,14 +178,13 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   expect(workflowValues).not.toContain("ready:ci");
 
   const { jobs } = workflowSchema.parse(workflow);
-  const packageTests = jobIn(jobs, "package-tests");
   const stageCommands = {
     "ready:static": [
       ["build", "vp run --no-cache ready:build"],
       ["static-checks", "vp run --no-cache --ignore-depends-on ready:static"],
     ],
     "ready:tests": [
-      ["package-tests", '"${filters[@]}" test'],
+      ["package-tests", "--filter '@merit/*' --filter '!@merit/storybook' test"],
       ["storybook-vitest", "vp run --no-cache @merit/storybook#test"],
     ],
     "ready:runtime": [
@@ -208,9 +207,6 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
       commandStep(jobIn(jobs, job), command);
     }
   }
-  expect(commandStep(packageTests, '"${filters[@]}" test').env.PACKAGE_FILTERS).toBe(
-    "${{ needs.preflight.outputs.package_filters }}",
-  );
   commandStep(jobIn(jobs, "tooling-self-tests"), "vp run --no-cache test:checks");
   // Advisories block only changes to dependency files; elsewhere they are reported.
   const audit = commandStep(jobIn(jobs, "security-checks"), "vp run --no-cache check:dependencies");
@@ -395,18 +391,45 @@ test("source integration shards start before build and built-app integration use
   const integration = jobIn(jobs, "integration");
   expect(needsOf(integration)).toEqual(new Set(["preflight"]));
   expect(actionStep(integration, SETUP_WORKSPACE).with).not.toHaveProperty("download-build");
-  expect(integration.strategy?.matrix).toMatchObject({ shard: ["1/3", "2/3", "3/3"] });
+  expect(integration.strategy?.matrix).toMatchObject({ shard: ["1/3", "2/3", "3/3", "workflows"] });
   expect(integration.env.CI_SHARD).toBe("${{ matrix.shard }}");
-  commandStep(integration, '--project=source "--shard=$CI_SHARD"');
+  const run = commandStep(integration, "vp run --no-cache @merit/app#test:integration");
+  expect(run.run).toContain('selection=("--shard=$CI_SHARD")');
+  expect(run.env.MERIT_WORKFLOW_COVERAGE).toBe("${{ matrix.shard == 'workflows' && '1' || '0' }}");
   expect(uploadsIn(integration).map((step) => step.with.name)).toContain(
     "verification-failure-integration-${{ strategy.job-index }}",
   );
 
   const builtApp = jobIn(jobs, "built-app-integration");
   expect(needsOf(builtApp)).toEqual(new Set(["preflight", "build"]));
-  expect(builtApp.if).toBe(integration.if);
+  expect(builtApp.if).toBe("needs.build.result == 'success'");
   expect(actionStep(builtApp, SETUP_WORKSPACE).with["download-build"]).toBe("true");
   commandStep(builtApp, "vp run --no-cache @merit/app#test:integration --project=built-app");
+});
+
+test("workflow coverage selects every integration suite that uses startTestWorker", async () => {
+  const pattern = "app/tests/*-temporal.integration.ts";
+  const { jobs } = await readWorkflow();
+  const run = commandStep(
+    jobIn(jobs, "integration"),
+    "vp run --no-cache @merit/app#test:integration",
+  );
+  expect(run.run).toContain(`selection=("$PWD"/${pattern})`);
+
+  const selected = new Set(globSync(pattern, { cwd: REPO_ROOT }));
+  expect(selected.size).toBeGreaterThan(0);
+  const otherSuites = globSync(
+    "{app/tests,capabilities,foundation,tooling/testing}/**/*.integration.ts",
+    { cwd: REPO_ROOT, exclude: ["**/node_modules/**"] },
+  ).filter((file) => !selected.has(file));
+  const missed = await Promise.all(
+    otherSuites.map(async (file) =>
+      /\bstartTestWorker\b/u.test(await readFile(`${REPO_ROOT}/${file}`, "utf8")) ? file : null,
+    ),
+  );
+  expect(missed.filter(Boolean), `Name suites using startTestWorker to match ${pattern}`).toEqual(
+    [],
+  );
 });
 
 test("one source integration shard runs credential-free scripted cases through the eval CLI", async () => {
@@ -433,15 +456,15 @@ test("one source integration shard runs credential-free scripted cases through t
   ]);
 });
 
-test("CI uses one Storybook selection for the build and both test jobs", async () => {
+test("CI always collects Storybook coverage alongside the main build", async () => {
   const { jobs } = await readWorkflow();
+  const build = jobIn(jobs, "build");
   const output = "needs.preflight.outputs.run_storybook";
-  expect(
-    commandStep(jobIn(jobs, "build"), "vp run --no-cache ready:build").env.BUILD_STORYBOOK,
-  ).toBe(`\${{ ${output} }}`);
-  for (const id of ["storybook-vitest", "browser-storybook"]) {
-    expect(jobIn(jobs, id).if).toContain(`${output} == 'true'`);
-  }
+  expect(commandStep(build, "vp run --no-cache ready:build").env.BUILD_STORYBOOK).toBe(
+    `\${{ ${output} }}`,
+  );
+  expect(jobIn(jobs, "storybook-vitest").if).toBe(build.if);
+  expect(jobIn(jobs, "browser-storybook").if).toContain(`${output} == 'true'`);
 });
 
 test("CI builds and checks release images selected by the preflight", async () => {
@@ -463,6 +486,7 @@ test("CI publishes staged package reports even after package tests fail", async 
   const { jobs } = await readWorkflow();
   const job = jobIn(jobs, "package-tests");
   const run = commandStep(job, "--outputFile.json=.vitest-report.json");
+  expect(run.run).toContain("--coverage.allowExternal");
   const stage = commandStep(job, "node tooling/verification/ci-stage-package-reports.ts");
   const summary = commandStep(job, 'ci:summary "Package tests"');
   const upload = actionStep(job, UPLOAD_EVIDENCE);
@@ -668,11 +692,23 @@ test("the workspace browser runner forwards coverage and shard to the checked-ou
     `${REPO_ROOT}/tooling/verification/workspace-browser/run-ci-shard.sh`,
     "utf8",
   );
-  commandStep(jobIn(jobs, "browser-workspace"), WORKSPACE_BROWSER_COMMAND);
+  const workspace = jobIn(jobs, "browser-workspace");
+  const coverage = jobIn(jobs, "coverage");
+  expect(workspace.if).toBe("needs.build.result == 'success'");
+  expect(needsOf(coverage).has("browser-workspace")).toBe(true);
+  expect(uploadsIn(workspace).map((step) => step.with.name)).toContain(
+    "coverage-workspace-${{ strategy.job-index }}",
+  );
+  const mergeCoverage = commandStep(coverage, "tooling/verification/coverage-reporting/crap.ts");
+  expect(mergeCoverage.env.WORKSPACE_COVERAGE_SHARDS).toBe(
+    "${{ needs.preflight.outputs.workspace_shards }}",
+  );
+  commandStep(workspace, WORKSPACE_BROWSER_COMMAND);
   expect(runner).toContain(
     "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
   );
   expect(runner).not.toContain("ghcr.io");
+  expect(runner).toContain("-e MERIT_BROWSER_COVERAGE_REPORT");
   expect(runner).toContain("-e MERIT_CI_CROSS_BROWSER -e MERIT_CI_REPORT_DIR");
   expect(runner).toContain('-v "$RUNNER_TEMP:$RUNNER_TEMP"');
   expect(runner).toContain('vp run --no-cache @merit/app#test:workspace:all "--shard=$shard"');

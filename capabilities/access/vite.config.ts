@@ -1,6 +1,6 @@
 import { defineConfig } from "vite-plus";
 
-import { coverageDefaults } from "../../tooling/verification/coverage";
+import { coreCoverage } from "../../tooling/verification/coverage";
 import { packageIntegrationTask } from "../../tooling/verification/package-integration-task";
 
 export default defineConfig({
@@ -16,10 +16,6 @@ export default defineConfig({
   test: {
     allowOnly: false,
     include: ["src/**/*.test.ts"],
-    coverage: {
-      ...coverageDefaults,
-      include: ["src/domain/**/*.ts"],
-      exclude: ["**/*.test.ts"],
-    },
+    coverage: coreCoverage(["src/domain/**/*.ts"]),
   },
 });

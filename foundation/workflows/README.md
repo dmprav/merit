@@ -187,7 +187,7 @@ Tests never download a Temporal server. Start the Compose service with
   are unreadable. Close that client's `connection` when the test ends.
 
 Put tests that need Temporal in the integration suite, as the
-[worker integration test](../../app/tests/worker.integration.ts) does. Unit tests cover
+[worker integration test](../../app/tests/worker-temporal.integration.ts) does. Unit tests cover
 configuration, the codec, and worker orchestration without a server. Use short timeouts in
 tests, and end every test's work before stopping its worker.
 

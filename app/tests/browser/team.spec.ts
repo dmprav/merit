@@ -6,6 +6,15 @@ import { invitationLink } from "./mailpit.ts";
 import { workspaceOrigin } from "./ports.ts";
 import { test, expect } from "./workspace-test.ts";
 
+test("the workspace administrator can find Merit AI consent in Members and access", async ({
+  page,
+}) => {
+  await page.goto("/app/alder/settings/members");
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(page.getByRole("table", { name: "Members", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Merit AI", exact: true })).toBeVisible();
+});
+
 test("owner invites an administrator, grant access is explicit, and removal explains handover", async ({
   page,
   context,

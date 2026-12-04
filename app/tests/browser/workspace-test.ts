@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
 
@@ -5,9 +7,33 @@ import { seedExampleRounds } from "@merit/grantmaking/testing";
 import { test as base } from "@merit/test-support/browser";
 import { resetTestDatabase } from "@merit/test-support/test-database";
 
+import {
+  browserCoverageSample,
+  browserCoverageSampleName,
+} from "../../../tooling/verification/coverage-reporting/browser.ts";
+import { workspaceOrigin } from "./ports.ts";
+
 export { expect } from "@playwright/test";
 
 export const test = base.extend<{ workspaceDatabase: Client }>({
+  page: async ({ browserName, javaScriptEnabled, page }, use, info) => {
+    if (
+      !process.env.MERIT_BROWSER_COVERAGE_REPORT ||
+      browserName !== "chromium" ||
+      javaScriptEnabled === false
+    ) {
+      await use(page);
+      return;
+    }
+    await page.coverage.startJSCoverage({ resetOnNavigation: false });
+    await use(page);
+    const scripts = await page.coverage.stopJSCoverage();
+    const samples = scripts.flatMap(
+      (script) => browserCoverageSample(workspaceOrigin, script) ?? [],
+    );
+    await mkdir(info.outputDir, { recursive: true });
+    await writeFile(info.outputPath(browserCoverageSampleName), JSON.stringify(samples));
+  },
   workspaceDatabase: [
     // oxlint-disable-next-line no-empty-pattern -- Playwright requires destructured fixture dependencies, even when there are none.
     async ({}, use) => {

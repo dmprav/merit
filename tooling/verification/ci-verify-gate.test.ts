@@ -13,7 +13,10 @@ const skipped = { result: "skipped" };
 const renovateOnly = { result: "success", outputs: { renovate_only: "true" } };
 
 test.each([
-  ["the main build succeeded", { preflight: success, build: success, "docs-verify": skipped }],
+  [
+    "the main build succeeded",
+    { preflight: success, build: success, coverage: success, "docs-verify": skipped },
+  ],
   ["docs verification succeeded", { preflight: success, build: skipped, "docs-verify": success }],
   [
     "Renovate alone succeeded on a Renovate-only change",
@@ -24,8 +27,13 @@ test.each([
 });
 
 test.each([
-  ["preflight is missing", { build: success }, ["preflight did not succeed"]],
+  ["preflight is missing", { build: success, coverage: success }, ["preflight did not succeed"]],
   ["preflight was skipped", { preflight: skipped, build: skipped }, ["preflight did not succeed"]],
+  [
+    "the build passed without coverage",
+    { preflight: success, build: success, coverage: skipped },
+    ["coverage did not run"],
+  ],
   [
     "every verification path was skipped",
     { preflight: success, build: skipped, "docs-verify": skipped, renovate: skipped },
@@ -41,6 +49,7 @@ test.each([
     {
       preflight: success,
       build: success,
+      coverage: success,
       "browser-devtools": { result: "failure" },
       "browser-demo": { result: "cancelled" },
     },

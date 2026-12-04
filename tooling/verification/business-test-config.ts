@@ -1,6 +1,6 @@
 import { defineConfig } from "vite-plus";
 
-import { coverageDefaults } from "./coverage";
+import { coreCoverage } from "./coverage";
 import { packageIntegrationTask } from "./package-integration-task";
 
 export const businessTestConfig = (include: string[] = [], exclude: string[] = []) =>
@@ -17,10 +17,9 @@ export const businessTestConfig = (include: string[] = [], exclude: string[] = [
     test: {
       allowOnly: false,
       include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
-      coverage: {
-        ...coverageDefaults,
-        include: ["src/domain/**/*.ts", "src/api/**/*.ts", ...include],
-        exclude: ["**/*.test.ts", ...exclude],
-      },
+      coverage: coreCoverage(
+        ["src/domain/**/*.ts", "src/api/**/*.ts", ...include],
+        ["**/*.test.ts", ...exclude],
+      ),
     },
   });

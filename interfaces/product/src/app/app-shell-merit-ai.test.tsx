@@ -280,15 +280,17 @@ describe("opening", () => {
   it("stays open, with the conversation, as the person moves between pages", async () => {
     const { user, router } = await show({ open: true });
     await user.type(await messageBox(), "Who is the applicant?{Enter}");
-    await screen.findByText(assistantAnswer);
+    const announcement = within(await panel()).getByRole("status");
+    await waitFor(() => expect(announcement).toHaveTextContent(assistantAnswer));
 
     await act(() =>
       router.navigate({ to: "/app/$workspaceSlug/rounds", params: { workspaceSlug: "alder" } }),
     );
 
     expect(await panel()).toBeVisible();
-    expect(screen.getByText("Who is the applicant?")).toBeVisible();
-    expect(screen.getByText(assistantAnswer)).toBeVisible();
+    const conversation = within(screen.getByRole("log", { name: "Conversation with Merit AI" }));
+    expect(conversation.getByText("Who is the applicant?")).toBeVisible();
+    expect(conversation.getByText(assistantAnswer)).toBeVisible();
   });
 });
 
@@ -537,6 +539,21 @@ describe("live conversation", () => {
         : { action, previewId: "offer" },
     );
     expect(await screen.findByText(action === "approve" ? "Completed" : "Declined")).toBeVisible();
+  });
+
+  it("explains simulated delivery when the proposal marks it", async () => {
+    const client = assistantFixture(
+      offeredConversation({ deliveryMode: "simulated", effects: ["Contact Maya Thompson."] }),
+    );
+    await show({ open: true, client });
+    expect(await screen.findByText("Demo email delivery is simulated.")).toBeVisible();
+  });
+
+  it("keeps invitation wording from implying simulated delivery", async () => {
+    const client = assistantFixture(offeredConversation());
+    await show({ open: true, client });
+    expect(await screen.findByText("Send a reviewer invitation by email.")).toBeVisible();
+    expect(screen.queryByText("Demo email delivery is simulated.")).not.toBeInTheDocument();
   });
 
   it.each(["live", "reopened"] as const)(

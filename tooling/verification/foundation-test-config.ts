@@ -1,6 +1,6 @@
 import { defineConfig } from "vite-plus";
 
-import { coverageDefaults } from "./coverage";
+import { coreCoverage } from "./coverage";
 
 export const foundationTestConfig = () =>
   defineConfig({
@@ -15,10 +15,6 @@ export const foundationTestConfig = () =>
     test: {
       allowOnly: false,
       include: ["{src,tests}/**/*.test.ts"],
-      coverage: {
-        ...coverageDefaults,
-        include: ["src/**/*.ts"],
-        exclude: ["**/*.test.ts"],
-      },
+      coverage: coreCoverage(["src/**/*.ts"]),
     },
   });

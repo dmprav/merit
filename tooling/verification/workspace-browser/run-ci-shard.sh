@@ -19,7 +19,7 @@ node_bin="$(dirname "$(node -p process.execPath)")"
 node_root="$(dirname "$node_bin")"
 docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" \
   -e CI -e HOME="$RUNNER_TEMP/home" -e TMPDIR="$RUNNER_TEMP" \
-  -e MERIT_CI_CROSS_BROWSER -e MERIT_CI_REPORT_DIR \
+  -e MERIT_BROWSER_COVERAGE_REPORT -e MERIT_CI_CROSS_BROWSER -e MERIT_CI_REPORT_DIR \
   -e PATH="$GITHUB_WORKSPACE/node_modules/.bin:$node_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
   -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" \
   -v "$node_root:$node_root:ro" \

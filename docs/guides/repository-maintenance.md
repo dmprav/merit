@@ -158,9 +158,10 @@ when its base is edited, and when labels change. Label edits refresh the require
   dispatch runs execute every `ready` stage with fresh task results
   (`--no-cache`).
 - Package-scoped pull requests always run `build`, `static-checks`, and
-  `security-checks`, and use the workspace dependency graph to run `package-tests`,
-  `storybook-vitest`, `integration`, `tooling-self-tests`, and the `browser-*`
-  suites only for affected dependents.
+  `security-checks`. Package tests, Storybook Vitest, and both integration jobs
+  run in full to produce comparable [coverage and change-risk reports](testing.md#repository-wide-coverage-and-change-risk).
+  The workspace dependency graph selects Playwright and tooling checks for
+  affected dependents.
 - `.vite-hooks/` changes run `tooling-self-tests`. The `release-image` job runs
   when the Dockerfile, build context rules, runtime startup, deployment tooling,
   Verify workflow, or dependency inputs change, and on manual runs or unknown
@@ -178,8 +179,8 @@ shards can start after `preflight`. The required `verify` job waits for them all
 Each database integration shard starts its own Compose services. The `built-app-integration`
 job tests production startup, workspace isolation, and server telemetry with
 the emitted app. The build always checks docs and emits the app.
-Storybook builds and both Storybook test suites run on full runs and when a change
-can reach a story through its host package. Demo browser tests exercise the built
+Storybook builds and its standalone Playwright suite run on full runs and when a
+change can reach a story through its host package. Demo browser tests exercise the built
 app in loopback preview. The unsharded `browser-devtools` job exercises the same
 app on the dev server and publishes its own result. Each job connects to its own
 PostgreSQL service through `TEST_DATABASE_URL`. Workspace browser tests use the

@@ -4,6 +4,19 @@ import { openDemo, openDemoApplication } from "./demo-navigation.ts";
 import { workspaceOrigin } from "./ports.ts";
 import { test, expect } from "./workspace-test.ts";
 
+test("an account without workspace access lands on the workspace recovery page", async ({
+  context,
+  page,
+}) => {
+  await context.addCookies([
+    { name: "merit-local-person", value: "recipient", url: workspaceOrigin },
+  ]);
+  await page.goto("/app");
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(page).toHaveURL(`${workspaceOrigin}/app`);
+  await expect(page.getByRole("heading", { name: "No workspace access yet" })).toBeVisible();
+});
+
 test(
   "offline route recovery retains the document and unfinished recommendation",
   { tag: "@cross-browser" },
