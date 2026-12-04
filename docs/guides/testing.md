@@ -134,6 +134,8 @@ and `interfaces`. It combines package tests, including their execution of other
 workspace packages, Chromium Storybook Vitest tests, all three source integration
 shards, built app integration tests, and Chromium workspace browser shards.
 A separate integration shard records Temporal workflows in worker threads.
+Put integration suites using `startTestWorker` in `app/tests/*-temporal.integration.ts`
+so the shard discovers them.
 Workspace browser coverage records JavaScript execution on each test's
 primary Chromium page. The inventory includes unimported
 production files with zero hits. The merge prefers source maps from runs that

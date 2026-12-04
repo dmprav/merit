@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, globSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 import { loadConfigFromFile } from "vite-plus";
@@ -328,6 +328,30 @@ test("source integration shards start before build and built-app integration use
   expect(jobConditionOf(workflow, "built-app-integration")).toBe("needs.build.result == 'success'");
   expect(builtApp).toContain('download-build: "true"');
   expect(builtApp).toContain("vp run --no-cache @merit/app#test:integration --project=built-app");
+});
+
+test("workflow coverage selects every integration suite that uses startTestWorker", async () => {
+  const pattern = "tests/*-temporal.integration.ts";
+  const integration = jobBlock(await readWorkflow(), "integration");
+  expect(integration).toContain(`selection=(${pattern})`);
+
+  const selected = new Set(globSync(`app/${pattern}`, { cwd: REPO_ROOT }));
+  expect(selected.size).toBeGreaterThan(0);
+  const otherSuites = globSync(
+    "{app/tests,capabilities,foundation,tooling/testing}/**/*.integration.ts",
+    {
+      cwd: REPO_ROOT,
+      exclude: ["**/node_modules/**"],
+    },
+  ).filter((file) => !selected.has(file));
+  const missed = await Promise.all(
+    otherSuites.map(async (file) =>
+      /\bstartTestWorker\b/u.test(await readFile(`${REPO_ROOT}/${file}`, "utf8")) ? file : null,
+    ),
+  );
+  expect(missed.filter(Boolean), `Put suites using startTestWorker under app/${pattern}.`).toEqual(
+    [],
+  );
 });
 
 test("one source integration shard runs credential-free scripted cases through the eval CLI", async () => {

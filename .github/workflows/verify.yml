@@ -383,7 +383,7 @@ jobs:
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
           if [[ "$MERIT_WORKFLOW_COVERAGE" == '1' ]]; then
-            selection=(tests/{assistant-conversation-workflow,organization-invitation-workflow,reconcile-schedule,reviewer-message-workflow,worker}.integration.ts)
+            selection=(tests/*-temporal.integration.ts)
           else
             selection=("--shard=$INTEGRATION_SHARD")
           fi
