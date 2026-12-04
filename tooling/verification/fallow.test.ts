@@ -472,10 +472,33 @@ test("keeps health exclusions out of dead-code analysis", () => {
   ]);
 });
 
+test.each([
+  { lines: 400, exitCode: 0 },
+  { lines: 401, exitCode: 1 },
+])("enforces the production file length boundary at $lines lines", ({ lines, exitCode }) => {
+  const path = "foundation/ui/src/index.ts";
+  const source = `${"// Physical line\n".repeat(lines - 1)}export const value = 1;\n`;
+  const { exitCode: actualExitCode, report } = checkFallow({ [path]: source }, "health");
+
+  expect(actualExitCode).toBe(exitCode);
+  expect(report.findings).toEqual(
+    exitCode === 0
+      ? []
+      : [
+          expect.objectContaining({
+            path,
+            name: "<file>",
+            exceeded: "file_lines",
+            line_count: lines,
+          }),
+        ],
+  );
+});
+
 test("does not gate function length, parameter count, or estimated coverage risk", () => {
   const source = `export const long = (a: number, b: number, c: number, d: number, e: number) => {
     let value = a + b + c + d + e;
-    ${"value += 1;\n".repeat(600)}
+    ${"value += 1;\n".repeat(200)}
     return value;
   };\n${branches("untested", 15)}`;
   const { exitCode, report } = checkFallow({ "foundation/ui/src/index.ts": source }, "health");

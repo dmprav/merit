@@ -5,12 +5,10 @@ import { FormDialog } from "@merit/forms";
 import { useFormat } from "@merit/i18n/format";
 import { decodeMoney } from "@merit/money";
 import { RemotePagedContent } from "@merit/query/pages";
-import { ActionMenu } from "@merit/ui/action-menu";
 import { ActionProvenance } from "@merit/ui/action-provenance";
 import { Attribution } from "@merit/ui/attribution";
 import { Button } from "@merit/ui/button";
 import { ChoiceList } from "@merit/ui/choice-list";
-import { ConfirmationDialog } from "@merit/ui/confirmation-dialog";
 import { DateChoice } from "@merit/ui/date-choice";
 import { DialogContent, PickerPopover } from "@merit/ui/dialog";
 import { Disclosure } from "@merit/ui/disclosure";
@@ -23,7 +21,6 @@ import { PagedContent } from "@merit/ui/paged-content";
 import { PersonIdentity } from "@merit/ui/person-identity";
 import { PropertyButton } from "@merit/ui/property-button";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
-import { showToast, useEventToast, useToastWhile } from "@merit/ui/toast";
 import { Tooltip } from "@merit/ui/tooltip";
 
 import {
@@ -33,10 +30,10 @@ import {
 } from "../../controllers/preparation/preparation-state";
 import { preparationError } from "./messages";
 import { PreparationForm } from "./preparation-form";
-import styles from "./preparation.module.css";
+import { type RoundPreparationProps } from "./round-preparation-actions";
 import type { PreparationEditing } from "./use-preparation-editing";
 
-type Props = { preparation: PreparationEditing };
+export { RoundActions, RoundDeleteConfirmation, RoundFeedback } from "./round-preparation-actions";
 
 export const RoundEditButton = ({
   preparation,
@@ -88,7 +85,7 @@ export const RoundEditButton = ({
 export const RoundEditor = ({
   preparation,
   section,
-}: Props & { section: "purpose" | "criteria" | "budget" }) => {
+}: RoundPreparationProps & { section: "purpose" | "criteria" | "budget" }) => {
   const { t } = useTranslation(["roundPreparation", "common"]);
   const { money } = useFormat();
   const { round } = preparation;
@@ -228,7 +225,7 @@ export const RoundTitle = ({
   );
 };
 
-export const RoundBudget = ({ preparation }: Props) => {
+export const RoundBudget = ({ preparation }: RoundPreparationProps) => {
   const { t } = useTranslation("roundPreparation");
   const { money } = useFormat();
   const value =
@@ -373,110 +370,4 @@ const QuickEditor = ({
       )}
     </PickerPopover>
   );
-};
-
-export const RoundActions = ({
-  hasApplications,
-  pending,
-  onDelete,
-  triggerRef,
-}: {
-  hasApplications: boolean;
-  pending: boolean;
-  onDelete: () => void;
-  triggerRef: (element: HTMLButtonElement | null) => void;
-}) => {
-  const { t } = useTranslation("roundPreparation");
-  if (hasApplications) {
-    return null;
-  }
-
-  return (
-    <div className={styles.actions}>
-      <ActionMenu
-        label={t("preparation.moreActions")}
-        trigger={
-          <Button
-            ref={triggerRef}
-            variant="quiet"
-            isDisabled={pending}
-            iconOnly
-            aria-label={t("preparation.moreActions")}
-          >
-            <Icon name="more" />
-          </Button>
-        }
-        items={[{ id: "delete", label: t("preparation.delete") }]}
-        onAction={onDelete}
-      />
-    </div>
-  );
-};
-
-export const RoundDeleteConfirmation = ({ preparation }: Props) => {
-  const { t } = useTranslation(["roundPreparation", "common"]);
-  const { money } = useFormat();
-  if (preparation.round.applicationCount) {
-    return null;
-  }
-
-  return (
-    <ConfirmationDialog
-      title={t("preparation.deleteTitle")}
-      description={t("preparation.deleteDescription", { title: preparation.round.title })}
-      cancelLabel={t("common:cancel")}
-      confirmLabel={t(
-        preparation.needsDeleteRefresh ? "preparation.refresh" : "preparation.delete",
-      )}
-      pendingLabel={t("preparation.deleting")}
-      intent="destructive"
-      isOpen={preparation.deleting}
-      onOpenChange={preparation.setDeleting}
-      isPending={preparation.pending}
-      error={preparationError(t, preparation.deleteError, money, "delete")}
-      onConfirm={preparation.confirmDelete}
-    />
-  );
-};
-
-export const RoundFeedback = ({ preparation }: Props) => {
-  const { t } = useTranslation("roundPreparation");
-  const { money } = useFormat();
-  const { undo, feedback, refreshError } = preparation;
-  const canUndo = undo !== null && preparation.revision <= undo.revision;
-
-  const undoSave = async () => {
-    const failure = preparationError(t, await preparation.undoSave(), money);
-    if (failure) {
-      showToast({ tone: "danger", message: failure });
-    }
-  };
-
-  useEventToast(
-    `${feedback.event}/${canUndo}`,
-    feedback.outcome && (feedback.outcome !== "undoable" || canUndo)
-      ? {
-          tone: "success",
-          message: t(feedback.outcome === "undone" ? "preparation.undone" : "preparation.saved"),
-          action: canUndo
-            ? { label: t("preparation.undo"), onPress: () => void undoSave() }
-            : undefined,
-        }
-      : null,
-  );
-
-  useToastWhile(
-    refreshError && {
-      tone: "warning",
-      message: t(
-        refreshError === "saved" ? "preparation.refreshError" : "preparation.refreshReadError",
-      ),
-      action: {
-        label: t("preparation.refresh"),
-        onPress: () => void preparation.refresh(refreshError),
-      },
-    },
-  );
-
-  return null;
 };

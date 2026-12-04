@@ -8,7 +8,7 @@
     "maxCognitive": 15,
     "maxCyclomatic": 20,
     "maxCrap": 0,
-    "maxFileLines": 0,
+    "maxFileLines": 400,
     "ignore": [
       "**/*.gen.ts",
       "**/*.d.ts",
@@ -94,6 +94,7 @@
   "rules": {
     "complexity-cognitive": "error",
     "complexity-cyclomatic": "error",
+    "complexity-file-lines": "error",
     "unused-dev-dependencies": "error",
     "unused-catalog-entries": "error",
     "unused-component-props": "error",

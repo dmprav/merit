@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState, type ReactNode, type Ref } from "react";
 
-import styles from "./application-shell.module.css";
+import styles from "./application-sidebar.module.css";
 
 type NavigationDropTarget = { id: string; position: "before" | "after" };
 
