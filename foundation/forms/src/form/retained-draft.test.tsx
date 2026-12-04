@@ -11,9 +11,15 @@ describe("RetainedDraftNotice", () => {
   it("copies retained text to the clipboard and handles copy failures", async () => {
     const user = userEvent.setup();
     const onDiscard = vi.fn();
+    let finish!: () => void;
     const writeText = vi
       .fn<Clipboard["writeText"]>()
-      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      )
       .mockRejectedValueOnce(new Error("Denied"));
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -36,6 +42,9 @@ describe("RetainedDraftNotice", () => {
 
     await user.click(screen.getByRole("button", { name: "Copy draft" }));
     expect(writeText).toHaveBeenCalledWith("My unsaved reasoning");
+    expect(screen.getByRole("button", { name: "Copying…" })).toBeDisabled();
+    expect(screen.queryByRole("alertdialog", { name: "Draft copied" })).not.toBeInTheDocument();
+    finish();
     expect(await screen.findByRole("alertdialog", { name: "Draft copied" })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Copy draft" }));
