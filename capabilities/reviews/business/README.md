@@ -48,6 +48,9 @@ inserting the review and recording `ai_review.recorded`. A committed cancellatio
 prevents a later save. If the save commits first, the caller sees the saved review.
 The worker reports `ai_review_saved` after commit.
 Database policies limit these tables to program managers in a workspace scope.
+Reviews uses the worker-only `merit_pending_ai_review_runs` function to scan queued and running
+runs across workspaces by organization and run ID. It hands those identifiers to the worker to
+start their workflows. The workflow rechecks the run under the manager's current access.
 
 Recorded assessment commands and reads use the [money contract](../../../foundation/money/README.md).
 An unstated amount is `null`. An explicit zero is `{ "minorUnits": "0", "currency": "EUR" }`.

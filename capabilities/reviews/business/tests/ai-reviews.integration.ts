@@ -16,7 +16,7 @@ import { aiReviewLimits, type AiReviewerRequest } from "@merit/reviews/domain";
 import {
   createReviewService,
   executeAiReviewRun,
-  listPendingAiReviewRuns,
+  reconcileAiReviewRuns,
   settleInterruptedAiReviewRun,
   readApplicationAiReviews,
 } from "@merit/reviews/server";
@@ -577,7 +577,9 @@ it("claims a repeated submission once, discovers it across clients, and returns 
       service.startAiReviewRun(actor, request),
     ]),
   ).toEqual([accepted, accepted]);
-  expect(await runtime((db) => listPendingAiReviewRuns(db))).toEqual([work]);
+  const start = vi.fn(async () => true);
+  expect(await reconcileAiReviewRuns({ database: runtime, start })).toBeUndefined();
+  expect(start).toHaveBeenCalledExactlyOnceWith(work);
   const onSaved = vi.fn();
   const active = executeAiReviewRun(runtime, work, { reviewer, onSaved });
   try {

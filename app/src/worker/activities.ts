@@ -9,7 +9,7 @@ import {
   createReviewerMessageActivities,
   executeAiReviewRun,
   settleInterruptedAiReviewRun,
-  listPendingAiReviewRuns,
+  reconcileAiReviewRuns,
   type AiReviewRunWork,
   reconcileReviewerMessages,
   type ReviewerMessageActivityDependencies,
@@ -160,18 +160,7 @@ const createReviewRunActivities = (
   settleInterruptedReviewRun: reported("aiReviewRun.settle", (work: AiReviewRunWork) =>
     settleInterruptedAiReviewRun(database, work),
   ),
-  reconcileReviewRuns: reported("reconcile.reviewRuns", async () => {
-    const limit = 100;
-    let after: AiReviewRunWork | undefined;
-    for (;;) {
-      const page = await database((db) => listPendingAiReviewRuns(db, after, limit));
-      for (const work of page) {
-        await start(work);
-      }
-      after = page.at(-1);
-      if (page.length < limit || !after) {
-        return;
-      }
-    }
-  }),
+  reconcileReviewRuns: reported("reconcile.reviewRuns", () =>
+    reconcileAiReviewRuns({ database, start }),
+  ),
 });
