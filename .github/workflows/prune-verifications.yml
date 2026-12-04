@@ -19,6 +19,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # Read scout state before pruning.
       issues: read
     steps:
       - name: Check out source
@@ -34,11 +35,7 @@ jobs:
           cache: false
           run-install: false
 
-      # A record is scouted once the `records` run's cursor has passed its pull request number. The
-      # cursor is read from the head of the state comments on pinned issue #219 (the `issues: read`
-      # permission covers the read), else, while no state comment exists, from the legacy marker on
-      # pinned issue #219 or the old `verification-flakes` cursor.
-      - name: Prune scouted verification records at least 7 days old
+      - name: Prune eligible verification records
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

@@ -71,8 +71,9 @@ alongside them. Package tests run without dependency ordering, with at most two
 packages concurrently so worker pools do not saturate shared runners; they consume
 workspace source rather than each other's outputs. In CI, the
 [PR verification workflow](repository-maintenance.md#pull-request-verification) splits those
-stages into jobs, and `test:ci` verifies that every `ready` stage and
-workflow invariant remains covered. `ci:summary` ([`ci-summary.ts`](../../tooling/verification/ci-summary.ts))
+stages into jobs. `test:ci` reads workflow and composite action YAML to check job
+dependencies, permissions, pinned references, and how the jobs cover `ready`.
+Script behavior is tested through the owning scripts. `ci:summary` ([`ci-summary.ts`](../../tooling/verification/ci-summary.ts))
 publishes structured Playwright and Vitest step summaries on CI, marking each failed
 browser test as failed or flaky. Each reporting job sets `MERIT_CI_REPORT_DIR` to
 `$RUNNER_TEMP/ci-reports` once for the reporter, summary, and failure artifact.
