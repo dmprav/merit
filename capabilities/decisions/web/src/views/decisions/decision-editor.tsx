@@ -26,7 +26,7 @@ import { useFormat } from "@merit/i18n/format";
 import { fromMinorUnits, type Money } from "@merit/money";
 import { parseMoneyInput } from "@merit/money/input";
 import { Button } from "@merit/ui/button";
-import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
+import { DescriptionListFigure } from "@merit/ui/description-list";
 import { DialogContent } from "@merit/ui/dialog";
 import { useEditorFocusRestore } from "@merit/ui/editor-focus";
 import { EditorClose, EditorLoading } from "@merit/ui/editor-loading";
@@ -561,24 +561,6 @@ const OutcomeFields = ({ form }: { form: DecisionFormModel }) => {
   );
 };
 
-const BudgetFigure = ({
-  label,
-  amount,
-  isOver = false,
-}: {
-  label: string;
-  amount: string;
-  isOver?: boolean;
-}) => (
-  <DescriptionList layout="figures">
-    <DescriptionListItem label={label}>
-      <Text as="strong" variant={isOver ? "attention" : "emphasis"}>
-        {amount}
-      </Text>
-    </DescriptionListItem>
-  </DescriptionList>
-);
-
 /** The committed and available figures a draft would leave, or the excess it would cause. */
 const budgetPreview = (
   round: { budget: Money | null; committed: Money },
@@ -615,8 +597,11 @@ const DecisionBudget = ({
   return (
     <div className={localStyles.budgetContext}>
       <Stack gap={2}>
-        <BudgetFigure label={t("budget.committedBefore")} amount={money(round.totals.committed)} />
-        <BudgetFigure
+        <DescriptionListFigure
+          label={t("budget.committedBefore")}
+          amount={money(round.totals.committed)}
+        />
+        <DescriptionListFigure
           label={t("budget.availableBefore")}
           amount={round.totals.available === null ? "—" : money(round.totals.available)}
         />
@@ -637,14 +622,18 @@ const DecisionBudget = ({
             return (
               <div role="status" aria-label={t("budget.preview")}>
                 <Stack gap={2}>
-                  <BudgetFigure
+                  <DescriptionListFigure
                     label={t("budget.committedAfter")}
                     amount={committed === null ? "—" : money(committed)}
                   />
                   {excess ? (
-                    <BudgetFigure label={t("budget.over")} amount={money(excess)} isOver />
+                    <DescriptionListFigure
+                      label={t("budget.over")}
+                      amount={money(excess)}
+                      tone="attention"
+                    />
                   ) : (
-                    <BudgetFigure
+                    <DescriptionListFigure
                       label={t("budget.availableAfter")}
                       amount={available === null ? "—" : money(available)}
                     />

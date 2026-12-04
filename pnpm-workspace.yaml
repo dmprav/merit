@@ -52,10 +52,10 @@ catalog:
   "@tanstack/react-devtools": 0.10.15
   "@tanstack/react-router-devtools": 1.167.4
   "@internationalized/date": 3.12.4
-  storybook: 11.0.0-rc.1
-  "@storybook/react-vite": 11.0.0-rc.1
-  "@storybook/addon-docs": 11.0.0-rc.1
-  "@storybook/addon-a11y": 11.0.0-rc.1
+  storybook: 11.0.0-rc.3
+  "@storybook/react-vite": 11.0.0-rc.3
+  "@storybook/addon-docs": 11.0.0-rc.3
+  "@storybook/addon-a11y": 11.0.0-rc.3
   "@clerk/backend": ^3.27.0
   "@clerk/tanstack-react-start": ^1.7.11
   "@tanstack/ai-mcp": 1.3.3
@@ -69,7 +69,7 @@ catalog:
   "@testing-library/jest-dom": ^7.0.1
   "@testing-library/react": ^16.3.3
   "@testing-library/user-event": ^14.6.8
-  "@types/node": ^24
+  "@types/node": ^24.19.4
   "@types/pg": ^8.23.1
   "@types/react": ^19.3.0
   "@types/react-dom": ^19.3.0
@@ -98,7 +98,7 @@ catalog:
   # shortcut: 1.65.0 crashes Firefox accessibility checks; upgrade when https://github.com/microsoft/playwright/issues/43967 ships in a stable release.
   "@playwright/test": 1.64.1
   "@axe-core/playwright": ^4.14.0
-  "@storybook/addon-vitest": 11.0.0-rc.1
+  "@storybook/addon-vitest": 11.0.0-rc.3
   "@vitest/browser-playwright": 5.1.0
   vitest: 5.1.0
   "@stylistic/eslint-plugin": 5.10.0
@@ -115,8 +115,8 @@ catalog:
   remark-validate-links: ^13.1.0
   remark: ^15.0.1
   unified: ^11.0.5
-  "@commitlint/cli": ^21.2.4
-  "@commitlint/config-conventional": ^21.2.4
+  "@commitlint/cli": ^21.3.0
+  "@commitlint/config-conventional": ^21.3.0
   "@secretlint/core": 13.1.0
   "@secretlint/formatter": 13.1.0
   "@secretlint/secretlint-rule-preset-recommend": 13.1.0
@@ -133,7 +133,7 @@ overrides:
   "glob@>=9.0.0 <=14.0.1": 14.0.7
   # https://github.com/advisories/GHSA-g3hv-75wg-m249
   # https://github.com/advisories/GHSA-cf2h-pxjq-68xw
-  "minimatch@>=7.0.0 <11.0.7": 11.0.9
+  "minimatch@>=7.0.0 <11.0.7": 11.0.10
   # https://github.com/advisories/GHSA-37g9-w4hg-h9qr
   "ws@>=8.0.0 <8.23.0": 8.23.1
   "@esbuild-kit/core-utils>esbuild": 0.28.2

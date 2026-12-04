@@ -8,9 +8,11 @@ import {
   materialVersions,
 } from "@merit/applications/schema";
 import {
+  applicationFundingRoundJoin,
   assembleApplicationDetails,
   assembleCurrentSubmission,
   caseWithdrawn,
+  currentApplicationMaterialJoin,
   readContactsProfileMap,
   readMaterialVersionRecord,
   readWorkingRevisionsMap,
@@ -236,20 +238,8 @@ export const readApplicationSummaries = async (
       ...(relationships ? { roundTitle: fundingRounds.title, ...relationships } : {}),
     })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
     .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
     .where(
       and(
@@ -279,20 +269,8 @@ export const readApplicationContext = async (
       lastRecommendationRevision: recommendationRevision,
     })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
     .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
     .where(eq(applicationCases.id, input.applicationId));
   if (!row) {
