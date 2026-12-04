@@ -1,8 +1,8 @@
 import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 
-import { type Actor } from "@merit/auth";
 import { appUsers } from "@merit/auth/schema";
 import type { Transaction } from "@merit/db";
+import { type Actor } from "@merit/identity";
 
 import { organizationAuditActions } from "../../../domain/index";
 import { memberships, organizations } from "../membership-schema";

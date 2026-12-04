@@ -1071,6 +1071,36 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     });
   });
 
+  test.each(["domain", "api"])(
+    "business %s can use identity but rejects auth persistence",
+    async (role) => {
+      const report = await check(
+        {
+          ...grantmakingFiles,
+          "foundation/identity/package.json": JSON.stringify({
+            name: "@merit/identity",
+            exports: { ".": "./src/index.ts" },
+          }),
+          "foundation/identity/src/index.ts": "export type Actor = { userId: string };",
+          "foundation/auth/package.json": JSON.stringify({
+            name: "@merit/auth",
+            exports: { "./persistence": "./src/persistence/provenance.ts" },
+          }),
+          "foundation/auth/src/persistence/provenance.ts":
+            "export const decodeProvenanceColumns = () => undefined;",
+          [`${grantmakingRoot}/src/${role}/probe.ts`]: [
+            'export type { Actor } from "@merit/identity";',
+            'export { decodeProvenanceColumns } from "@merit/auth/persistence";',
+          ].join("\n"),
+        },
+        "Business rules and contracts cannot depend on UI or infrastructure",
+      );
+      expect(
+        report.diagnostics.filter(({ code }) => code === "boundaries(dependencies)"),
+      ).toHaveLength(1);
+    },
+  );
+
   test("checking grantmaking external dependencies preserves other packages' library ownership", async () => {
     await check({
       "capabilities/contacts/business/src/domain/probe.ts": 'export { z } from "zod";',

@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { readWorkspace } from "@merit/organizations/transactions";
 
 type Run<Schema extends z.ZodType, Result> = (

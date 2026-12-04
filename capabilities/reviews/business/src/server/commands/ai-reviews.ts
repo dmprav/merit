@@ -1,6 +1,6 @@
 import type { lockApplicationCase } from "@merit/applications/locks";
-import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import {
   ProviderSpendLimitError,

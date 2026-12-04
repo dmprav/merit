@@ -1,6 +1,6 @@
 import type { z } from "zod";
 
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 
 import type { ContactCommand, SaveContactResult } from "./commands";
 import type {

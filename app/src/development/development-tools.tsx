@@ -2,13 +2,13 @@ import { TanStackDevtools } from "@tanstack/react-devtools";
 import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 
+import { clearDrafts } from "@merit/drafts";
 import {
   localPersona,
   localPersonas,
   localPersonCookie,
   readLocalPersonCookie,
-} from "@merit/auth/local-personas";
-import { clearDrafts } from "@merit/drafts";
+} from "@merit/grantmaking/examples/local-personas";
 import { Button } from "@merit/ui/button";
 
 import styles from "./development-tools.module.css";

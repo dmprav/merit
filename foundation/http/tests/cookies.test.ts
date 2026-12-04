@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { readCookie } from "../src/cookies";
+import { readCookie } from "../src/index";
 
 it("reads the first exact cookie name and preserves its raw value", () => {
   const cookies = "visitorId=wrong; visitor=a=b%20c; visitor=later; empty=";

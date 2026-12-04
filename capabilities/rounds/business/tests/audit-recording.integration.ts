@@ -4,7 +4,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { assert, expect } from "vite-plus/test";
 
 import { withAuditFailure, recordedEvents } from "@merit/audit/testing";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
 import type { RoundChange } from "@merit/rounds/domain";
 import { createFundingRound, deleteFundingRound, editFundingRound } from "@merit/rounds/server";

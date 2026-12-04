@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import { isWithdrawn, type IntakeApplication } from "@merit/applications/domain";
-import { provenanceSchema } from "@merit/auth";
 import { calendarDateSchema } from "@merit/dates";
+import { provenanceSchema } from "@merit/identity";
 import { add, subtract, fromMinorUnits, type Money } from "@merit/money";
 
 type RecommendationApplication = IntakeApplication & {

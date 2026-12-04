@@ -2,9 +2,9 @@ import { z } from "zod";
 
 import { defineActorTool } from "@merit/ai";
 import { writeErrorSchema, revision } from "@merit/ai/contracts";
-import type { Actor } from "@merit/auth";
 import { recordDecisionRequestSchema, type DecisionsService } from "@merit/decisions/api";
 import { decisionLimits } from "@merit/decisions/domain";
+import type { Actor } from "@merit/identity";
 import { publicIdSchema } from "@merit/public-id";
 
 import { budgetFailureSchema, presentDecision, savedDecisionSchema } from "./responses";

@@ -1,6 +1,6 @@
 import { permits } from "@merit/access";
-import { type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
+import { type Actor } from "@merit/identity";
 
 import { invitationProblem, organizationAuditActions } from "../../domain/index";
 import type { Dependencies } from "../dependencies";

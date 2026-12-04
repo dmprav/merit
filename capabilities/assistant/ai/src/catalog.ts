@@ -1,6 +1,6 @@
 import { executionReceipt, type AssistantCatalog } from "@merit/assistant/tools";
-import type { Actor } from "@merit/auth";
 import { assistantWorkspaceCatalog, type WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
+import type { Actor } from "@merit/identity";
 
 import { permitsAll, workspacePermits } from "./authority";
 import type { AssistantContext, AssistantOperations } from "./operations";

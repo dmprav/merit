@@ -1,5 +1,5 @@
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import type { RoundClosureWork } from "@merit/rounds/server/grant-work";
 
 import { roundClosureInput, type RoundClosureService } from "../../api/round-closure";

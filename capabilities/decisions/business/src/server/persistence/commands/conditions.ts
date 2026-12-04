@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
-import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 
 import { decisionAuditActions } from "../../../domain/audit-actions";
 import { decisionConditionConfirmations } from "../schema";

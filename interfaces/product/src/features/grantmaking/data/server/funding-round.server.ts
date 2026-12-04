@@ -1,6 +1,5 @@
 import type { z } from "zod";
 
-import type { Identity } from "@merit/auth";
 import { withActor } from "@merit/auth/request";
 import type {
   GrantmakingQueries,
@@ -10,6 +9,7 @@ import type {
   workspaceSearchInput,
   WorkspaceApplicationsInput,
 } from "@merit/grantmaking/api";
+import type { Identity } from "@merit/identity";
 
 type WithIdentity<T> = T & { currentIdentity: () => Promise<Identity> };
 

@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { materialVersionSchema } from "@merit/applications/domain";
 import type { LockedApplicationCase } from "@merit/applications/locks";
 import { applicationCases, materialVersions } from "@merit/applications/schema";
-import { encodeProvenanceColumns } from "@merit/auth";
+import { encodeProvenanceColumns } from "@merit/auth/persistence";
 import type { Transaction } from "@merit/db";
 import { fundingRoundSchema } from "@merit/rounds/domain";
 import { readRoundCriteria } from "@merit/rounds/scope";

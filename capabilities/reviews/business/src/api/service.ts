@@ -1,4 +1,4 @@
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 
 import type { ReviewRevision } from "../domain/versions";
 

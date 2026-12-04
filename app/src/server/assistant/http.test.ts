@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import type { Identity } from "@merit/auth";
+import type { Identity } from "@merit/identity";
 
 import { handleAssistantHttp } from "./http.server";
 

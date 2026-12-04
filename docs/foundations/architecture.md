@@ -262,8 +262,9 @@ needs and rendering work, and business capabilities own query cost.
 The application keeps its server, Start, and router entry points in `app/src/`.
 `shell/` owns the root document, account-session lifecycle, styles, and messages.
 `server/` owns request identity, capability assembly, MCP authentication wiring,
-demo orchestration, and external adapters. `development/` contains the local
-identity fixtures and development tools, excluded from production builds.
+demo orchestration, and external adapters. `development/` wires local identity
+and development tools using the personas from Grantmaking's examples. Production
+builds exclude the local identity adapter and tools.
 Request context types remain browser-safe and depend on interface contracts.
 
 The [service assembly](../../app/src/server/services.server.ts) connects capability
@@ -434,9 +435,12 @@ evaluators use the same rules. Capabilities supply facts and enforce outcomes,
 while retaining ownership of transactions and validation. The access package
 imports no capability schemas; its SQL evaluator stays server-only.
 
-`foundation/auth` owns users and verified identity. Organizations owns tenants,
-memberships, invitations, and their writes. Its server-only workspace transactions bind the verified actor and selected
-workspace for PostgreSQL row security. Its authorized workspace relation applies
+`@merit/identity` defines actors, provenance, and identity outcomes for business
+code and adapters. `foundation/auth` owns authentication and user persistence.
+
+Organizations owns tenants, memberships, invitations, and their writes. Its
+server-only workspace transactions bind the verified actor and selected workspace
+for PostgreSQL row security. Its authorized workspace relation applies
 the shared action policy before other capabilities read or count grant records.
 Contacts exposes scoped profile reads and owns profile writes. The [grantmaking model](../../capabilities/grantmaking/business/README.md)
 explains application records and coordination with contacts and organizations.

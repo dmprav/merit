@@ -1,7 +1,7 @@
 import { readCaseWithdrawn } from "@merit/applications/locks";
-import { type Actor } from "@merit/auth";
 import { readContact } from "@merit/contacts/scope";
 import type { Database, Transaction } from "@merit/db";
+import { type Actor } from "@merit/identity";
 import { assignmentScope, writeScoped } from "@merit/organizations/transactions";
 
 import { reviewerActionSchema, type ReviewerService } from "../../api/reviewer";

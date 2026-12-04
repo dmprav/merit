@@ -16,6 +16,7 @@
   "dependencies": {
     "@merit/auth": "workspace:*",
     "@merit/db": "workspace:*",
+    "@merit/identity": "workspace:*",
     "drizzle-orm": "catalog:",
     "zod": "catalog:"
   },

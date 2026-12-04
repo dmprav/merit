@@ -9,9 +9,9 @@
   },
   "dependencies": {
     "@merit/assistant": "workspace:*",
-    "@merit/auth": "workspace:*",
     "@merit/crypto": "workspace:*",
     "@merit/grantmaking-ai": "workspace:*",
+    "@merit/identity": "workspace:*",
     "@merit/organizations-ai": "workspace:*",
     "@merit/reviews": "workspace:*",
     "zod": "catalog:"

@@ -1,8 +1,8 @@
 import { index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
-import type { Provenance } from "@merit/auth";
 import { appUsers } from "@merit/auth/schema";
 import { positiveCheck, uuidPk } from "@merit/db/schema";
+import type { Provenance } from "@merit/identity";
 
 export const auditEvents = pgTable(
   "audit_events",

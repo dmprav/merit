@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import { confirmDecisionConditionsInput } from "@merit/decisions/api";
+import type { Actor } from "@merit/identity";
 import { endRoundInput, roundClosureInput } from "@merit/rounds/api";
 import type { RoundClosureSummary } from "@merit/rounds/domain";
 

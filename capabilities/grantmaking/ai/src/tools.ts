@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { defineActorTool } from "@merit/ai";
 import { cursorPage, revisionPage } from "@merit/ai/contracts";
-import type { Actor } from "@merit/auth";
 import {
   contactApplicationListInput,
   contactApplicationSummarySchema,
@@ -30,6 +29,7 @@ import {
   workspaceSearchInput,
   workspaceSearchSchema,
 } from "@merit/grantmaking/api";
+import type { Actor } from "@merit/identity";
 
 import { presentRoundHistoryEntry, roundHistoryToolEntrySchema } from "./history";
 import type { GrantmakingOperations } from "./operations";

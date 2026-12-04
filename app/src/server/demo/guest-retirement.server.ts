@@ -1,6 +1,6 @@
-import type { Identity } from "@merit/auth";
 import { expireGuestSession } from "@merit/auth/server";
 import type { DatabaseRunner } from "@merit/db";
+import type { Identity } from "@merit/identity";
 import { reportError } from "@merit/telemetry/errors";
 
 import { expiredGuestCookie } from "./demo.server";

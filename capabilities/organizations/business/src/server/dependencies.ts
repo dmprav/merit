@@ -1,5 +1,5 @@
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import type { Keyring } from "@merit/workflows/encryption";
 import type { OutcomeWait } from "@merit/workflows/outcome";
 

@@ -1,5 +1,5 @@
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { readWorkspace } from "@merit/organizations/transactions";
 
 import { contactsRequestSchema, type ContactDirectory } from "../../api/queries";

@@ -1,9 +1,9 @@
 import { createApplicationTools } from "@merit/applications-ai";
 import type { ApplicationsService } from "@merit/applications/api";
-import type { Actor } from "@merit/auth";
 import { createContactTools, type ContactOperations } from "@merit/contacts-ai";
 import { createDecisionTools } from "@merit/decisions-ai";
 import type { DecisionsService } from "@merit/decisions/api";
+import type { Actor } from "@merit/identity";
 import { createWorkspaceTools, type WorkspaceOperations } from "@merit/organizations-ai";
 import { createRecommendationTools } from "@merit/recommendations-ai";
 import type { RecommendationsService } from "@merit/recommendations/api";

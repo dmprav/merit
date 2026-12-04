@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 
 import { recordAuditEvent } from "@merit/audit/server/record";
-import { actorProvenance, type Actor } from "@merit/auth";
+import { actorProvenance, type Actor } from "@merit/identity";
 
 import type { RoundClosureSummary } from "../../../domain/closure";
 import { roundAuditActions } from "../../../domain/preparation";

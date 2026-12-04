@@ -1,9 +1,9 @@
 import type { z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import { sha256Hex } from "@merit/crypto";
 import { readTransaction, type Database } from "@merit/db";
 import { pageOf } from "@merit/db/paging";
+import type { Actor } from "@merit/identity";
 
 import { teamInput, organizationIdInput, invitationTokenInput } from "../../api/identifiers";
 import {

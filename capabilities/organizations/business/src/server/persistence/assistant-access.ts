@@ -1,5 +1,5 @@
-import type { Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import type { Actor } from "@merit/identity";
 
 import { authorizedWorkspaces } from "./scope";
 

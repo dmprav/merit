@@ -1,5 +1,5 @@
-import { type Actor } from "@merit/auth";
 import { allocatePublicId, type Database, type Transaction } from "@merit/db";
+import { type Actor } from "@merit/identity";
 import { encodeMoney } from "@merit/money";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import { lockWorkspaceRow, lockGrantActor } from "@merit/organizations/locks";

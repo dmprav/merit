@@ -1,8 +1,8 @@
 import type { z } from "zod";
 
 import type { IntakeState } from "@merit/applications/api";
-import type { Actor } from "@merit/auth";
 import type { DecisionStateData } from "@merit/decisions/api";
+import type { Actor } from "@merit/identity";
 import type { AiReviewAvailability, AiReviewEntry, ReviewState } from "@merit/reviews/domain";
 import type { PreparationState } from "@merit/rounds/api";
 

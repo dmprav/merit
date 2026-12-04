@@ -13,8 +13,8 @@ import {
 } from "@merit/assistant/server/store";
 import type { AssistantCommand } from "@merit/assistant/wire";
 import type { AssistantWork } from "@merit/assistant/workflow";
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { providerDisplayName } from "@merit/organizations/domain/provider-attempt";
 import {
   deliverCommittedReviewerMessage,

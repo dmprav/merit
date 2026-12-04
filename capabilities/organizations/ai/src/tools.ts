@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { defineActorTool } from "@merit/ai";
 import { cursorPage } from "@merit/ai/contracts";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import {
   organizationProblemSchema,
   teamPageInput,

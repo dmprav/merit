@@ -1,7 +1,7 @@
-import { AuthenticationError } from "@merit/auth";
 import { verifyClerkOAuth } from "@merit/auth/clerk-oauth";
 import { resolveAccountUser } from "@merit/auth/server";
 import type { DatabaseRunner } from "@merit/db";
+import { AuthenticationError } from "@merit/identity";
 import { handleWorkspaceMcp } from "@merit/mcp";
 import { setSpanAttributes, withSpan } from "@merit/telemetry";
 

@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import { latestWithdrawalDate } from "@merit/applications/domain";
-import { provenanceSchema } from "@merit/auth";
 import { calendarDateSchema } from "@merit/dates";
+import { provenanceSchema } from "@merit/identity";
 import { compare } from "@merit/money";
 
 import { decisionLimits, decisionOutcomeSchema } from "./decision-outcome";

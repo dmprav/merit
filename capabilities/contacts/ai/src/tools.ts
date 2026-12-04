@@ -2,13 +2,13 @@ import { z } from "zod";
 
 import { defineActorTool } from "@merit/ai";
 import { cursorPage } from "@merit/ai/contracts";
-import type { Actor } from "@merit/auth";
 import {
   contactCommandSchema,
   contactCommands,
   contactListInput,
   contactReadInput,
 } from "@merit/contacts/api";
+import type { Actor } from "@merit/identity";
 
 import type { ContactOperations } from "./operations";
 import { contactSchema, contactReadErrorSchema, contactWriteErrorSchema } from "./responses";

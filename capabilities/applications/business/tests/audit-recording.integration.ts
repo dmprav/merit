@@ -6,7 +6,7 @@ import { assert, expect } from "vite-plus/test";
 import type { IntakeChange } from "@merit/applications/domain";
 import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
 import { withAuditFailure, recordedEvents } from "@merit/audit/testing";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { createFundingRound } from "@merit/rounds/server";
 

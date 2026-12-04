@@ -1,5 +1,5 @@
 import { evaluateMemberAccess, type OrganizationSubject } from "@merit/access";
-import type { Provenance } from "@merit/auth";
+import type { Provenance } from "@merit/identity";
 
 export * from "./audit-actions";
 export { providerAdmissionLimits, type ProviderAdmissionRefusal } from "./provider-admission";

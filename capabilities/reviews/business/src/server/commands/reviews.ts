@@ -1,7 +1,7 @@
 import { lockApplicationCase } from "@merit/applications/locks";
-import { actorProvenance, type Actor } from "@merit/auth";
 import { lockContactProfile } from "@merit/contacts/locks";
 import type { Database } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
 import { saveReviewRequestSchema, type SaveReviewRequest } from "../../api/commands/reviews";

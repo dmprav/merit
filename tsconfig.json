@@ -122,6 +122,9 @@
       "path": "foundation/i18n"
     },
     {
+      "path": "foundation/identity"
+    },
+    {
       "path": "foundation/money"
     },
     {

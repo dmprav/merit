@@ -2,9 +2,9 @@ import type { z } from "zod";
 
 import { applicationAuditActions } from "@merit/applications/domain";
 import { readWorkspaceActivity } from "@merit/audit/server/read";
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
 import { decisionAuditActions } from "@merit/decisions/domain";
+import type { Actor } from "@merit/identity";
 import { readWorkspace } from "@merit/organizations/transactions";
 
 import {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { AuthenticationError } from "./index";
+import { AuthenticationError } from "@merit/identity";
 
 const clerkUserSchema = z.object({
   id: z.string(),

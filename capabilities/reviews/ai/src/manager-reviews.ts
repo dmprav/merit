@@ -2,7 +2,7 @@ import type { z } from "zod";
 
 import { defineActorTool } from "@merit/ai";
 import { writeErrorSchema, revision } from "@merit/ai/contracts";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import { publicIdSchema } from "@merit/public-id";
 import { saveReviewRequestSchema, type ReviewService } from "@merit/reviews/api";
 import { reviewChanges } from "@merit/reviews/domain";
