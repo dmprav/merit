@@ -10,14 +10,12 @@
     "./paging": "./src/paging.ts",
     "./search": "./src/search.ts",
     "./runtime-grants": "./database/runtime-grants.ts",
-    "./migrate": "./database/migrate.ts",
-    "./identifiers": "./src/identifiers.ts"
+    "./migrate": "./database/migrate.ts"
   },
   "dependencies": {
     "@merit/telemetry": "workspace:*",
     "drizzle-orm": "catalog:",
-    "pg": "catalog:",
-    "zod": "catalog:"
+    "pg": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -1,10 +1,10 @@
-import { publicIdSchema } from "@merit/db/identifiers";
 import {
   budgetFailureDataSchema,
   encodeDecisionResult,
   savedDecisionDataSchema,
   type DecisionsService,
 } from "@merit/decisions/api";
+import { publicIdSchema } from "@merit/public-id";
 
 export const savedDecisionSchema = savedDecisionDataSchema.extend({
   applicationId: publicIdSchema,

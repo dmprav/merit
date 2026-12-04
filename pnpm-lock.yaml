@@ -645,6 +645,9 @@ importers:
       '@merit/product':
         specifier: workspace:*
         version: link:../interfaces/product
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../foundation/public-id
       '@merit/query':
         specifier: workspace:*
         version: link:../foundation/query
@@ -818,9 +821,9 @@ importers:
       '@merit/auth':
         specifier: workspace:*
         version: link:../../../foundation/auth
-      '@merit/db':
+      '@merit/public-id':
         specifier: workspace:*
-        version: link:../../../foundation/db
+        version: link:../../../foundation/public-id
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -858,6 +861,9 @@ importers:
       '@merit/organizations':
         specifier: workspace:*
         version: link:../../organizations/business
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       '@merit/rounds':
         specifier: workspace:*
         version: link:../../rounds/business
@@ -1020,6 +1026,9 @@ importers:
       '@merit/organizations':
         specifier: workspace:*
         version: link:../../organizations/business
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       '@merit/reviews':
         specifier: workspace:*
         version: link:../../reviews/business
@@ -1214,15 +1223,15 @@ importers:
       '@merit/auth':
         specifier: workspace:*
         version: link:../../../foundation/auth
-      '@merit/db':
-        specifier: workspace:*
-        version: link:../../../foundation/db
       '@merit/decisions':
         specifier: workspace:*
         version: link:../business
       '@merit/money':
         specifier: workspace:*
         version: link:../../../foundation/money
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1260,6 +1269,9 @@ importers:
       '@merit/organizations':
         specifier: workspace:*
         version: link:../../organizations/business
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       '@merit/rounds':
         specifier: workspace:*
         version: link:../../rounds/business
@@ -1461,6 +1473,9 @@ importers:
       '@merit/organizations':
         specifier: workspace:*
         version: link:../../organizations/business
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       '@merit/recommendations':
         specifier: workspace:*
         version: link:../../recommendations/business
@@ -1787,12 +1802,12 @@ importers:
       '@merit/auth':
         specifier: workspace:*
         version: link:../../../foundation/auth
-      '@merit/db':
-        specifier: workspace:*
-        version: link:../../../foundation/db
       '@merit/money':
         specifier: workspace:*
         version: link:../../../foundation/money
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       '@merit/recommendations':
         specifier: workspace:*
         version: link:../business
@@ -1833,6 +1848,9 @@ importers:
       '@merit/organizations':
         specifier: workspace:*
         version: link:../../organizations/business
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       '@merit/rounds':
         specifier: workspace:*
         version: link:../../rounds/business
@@ -1961,9 +1979,9 @@ importers:
       '@merit/auth':
         specifier: workspace:*
         version: link:../../../foundation/auth
-      '@merit/db':
+      '@merit/public-id':
         specifier: workspace:*
-        version: link:../../../foundation/db
+        version: link:../../../foundation/public-id
       '@merit/reviews':
         specifier: workspace:*
         version: link:../business
@@ -2010,6 +2028,9 @@ importers:
       '@merit/organizations':
         specifier: workspace:*
         version: link:../../organizations/business
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       '@merit/rounds':
         specifier: workspace:*
         version: link:../../rounds/business
@@ -2150,12 +2171,12 @@ importers:
       '@merit/auth':
         specifier: workspace:*
         version: link:../../../foundation/auth
-      '@merit/db':
-        specifier: workspace:*
-        version: link:../../../foundation/db
       '@merit/money':
         specifier: workspace:*
         version: link:../../../foundation/money
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       '@merit/rounds':
         specifier: workspace:*
         version: link:../business
@@ -2196,6 +2217,9 @@ importers:
       '@merit/organizations':
         specifier: workspace:*
         version: link:../../organizations/business
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../../foundation/public-id
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -2427,9 +2451,6 @@ importers:
       pg:
         specifier: 'catalog:'
         version: 8.23.1
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2595,6 +2616,19 @@ importers:
         version: 1.5.1(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(@vitest/browser-playwright@5.1.0)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.64.1)(terser@5.51.4)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
 
   foundation/money:
+    dependencies:
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.5.1(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(@vitest/browser-playwright@5.1.0)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.64.1)(terser@5.51.4)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
+
+  foundation/public-id:
     dependencies:
       zod:
         specifier: 'catalog:'
@@ -3074,9 +3108,6 @@ importers:
       '@merit/dates':
         specifier: workspace:*
         version: link:../../foundation/dates
-      '@merit/db':
-        specifier: workspace:*
-        version: link:../../foundation/db
       '@merit/decisions':
         specifier: workspace:*
         version: link:../../capabilities/decisions/business
@@ -3107,6 +3138,9 @@ importers:
       '@merit/organizations-web':
         specifier: workspace:*
         version: link:../../capabilities/organizations/web
+      '@merit/public-id':
+        specifier: workspace:*
+        version: link:../../foundation/public-id
       '@merit/query':
         specifier: workspace:*
         version: link:../../foundation/query

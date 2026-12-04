@@ -25,6 +25,7 @@
     "@merit/decisions": "workspace:*",
     "@merit/money": "workspace:*",
     "@merit/organizations": "workspace:*",
+    "@merit/public-id": "workspace:*",
     "@merit/recommendations": "workspace:*",
     "@merit/reviews": "workspace:*",
     "@merit/rounds": "workspace:*",

@@ -12,7 +12,7 @@
     "@merit/ai": "workspace:*",
     "@merit/applications": "workspace:*",
     "@merit/auth": "workspace:*",
-    "@merit/db": "workspace:*",
+    "@merit/public-id": "workspace:*",
     "@merit/reviews": "workspace:*",
     "zod": "catalog:"
   },

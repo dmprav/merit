@@ -11,7 +11,7 @@
     "@merit/ai": "workspace:*",
     "@merit/applications": "workspace:*",
     "@merit/auth": "workspace:*",
-    "@merit/db": "workspace:*",
+    "@merit/public-id": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

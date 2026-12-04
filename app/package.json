@@ -25,6 +25,7 @@
     "@merit/mcp": "workspace:*",
     "@merit/organizations": "workspace:*",
     "@merit/product": "workspace:*",
+    "@merit/public-id": "workspace:*",
     "@merit/query": "workspace:*",
     "@merit/recommendations": "workspace:*",
     "@merit/reviews": "workspace:*",

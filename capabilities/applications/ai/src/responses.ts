@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { publicIdSchema } from "@merit/db/identifiers";
+import { publicIdSchema } from "@merit/public-id";
 
 export const applicationCreatedSchema = z.object({
   status: z.literal("ok"),

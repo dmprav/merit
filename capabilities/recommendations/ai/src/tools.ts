@@ -1,7 +1,7 @@
 import { defineActorTool } from "@merit/ai";
 import { writeErrorSchema, revision } from "@merit/ai/contracts";
 import type { Actor } from "@merit/auth";
-import { publicIdSchema } from "@merit/db/identifiers";
+import { publicIdSchema } from "@merit/public-id";
 import {
   saveRecommendationRequestSchema,
   type RecommendationsService,

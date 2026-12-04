@@ -18,6 +18,9 @@ and foreign column names consistent across capabilities.**
 | External or provider identity | Explicit `text` primary key                            | [`app_users`](../../foundation/auth/src/persistence/schema.ts)                                   |
 | Ordered version or weak child | Composite `(parent_id, version)` or `(parent_id, id)`  | [`material_versions`](../../capabilities/applications/business/src/server/persistence/schema.ts) |
 
+Use [`@merit/public-id`](../../foundation/public-id/src/index.ts) to validate public
+IDs at input boundaries and read them from title-and-ID URL segments.
+
 Never use a mutable natural key such as `email` as a primary key; use `uuidPk()`
 with a `UNIQUE` constraint on the natural column instead. Name foreign columns
 consistently after the table they point to (`organization_id`, `round_id`,

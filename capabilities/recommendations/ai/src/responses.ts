@@ -1,4 +1,4 @@
-import { publicIdSchema } from "@merit/db/identifiers";
+import { publicIdSchema } from "@merit/public-id";
 import {
   encodeRecommendationResult,
   savedRecommendationDataSchema,

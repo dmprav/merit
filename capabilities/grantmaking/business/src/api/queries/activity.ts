@@ -2,9 +2,9 @@ import { z } from "zod";
 
 import type { ApplicationAuditAction } from "@merit/applications/domain";
 import { provenanceSchema } from "@merit/auth";
-import { publicIdSchema } from "@merit/db/identifiers";
 import type { DecisionAuditAction } from "@merit/decisions/domain";
 import { workspaceSlugSchema } from "@merit/organizations/api";
+import { publicIdSchema } from "@merit/public-id";
 import type { RecommendationAuditAction } from "@merit/recommendations/domain";
 import type { ReviewAuditAction } from "@merit/reviews/domain";
 import type { RoundAuditAction } from "@merit/rounds/domain";

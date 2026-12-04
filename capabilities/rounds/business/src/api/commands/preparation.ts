@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { publicIdSchema } from "@merit/db/identifiers";
 import { isNegative, parseMoney } from "@merit/money";
 import { workspaceSlugSchema } from "@merit/organizations/api";
+import { publicIdSchema } from "@merit/public-id";
 
 import {
   budgetReasonSchema,

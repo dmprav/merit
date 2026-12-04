@@ -125,6 +125,9 @@
       "path": "foundation/money"
     },
     {
+      "path": "foundation/public-id"
+    },
+    {
       "path": "foundation/query"
     },
     {

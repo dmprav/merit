@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { publicIdSchema } from "@merit/db/identifiers";
 import { moneyDataSchema } from "@merit/money";
+import { publicIdSchema } from "@merit/public-id";
 
 export const roundClosureSummarySchema = z.object({
   token: z.hash("sha256"),
