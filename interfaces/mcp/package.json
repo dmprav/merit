@@ -8,8 +8,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@merit/auth": "workspace:*",
     "@merit/grantmaking-ai": "workspace:*",
+    "@merit/identity": "workspace:*",
     "@merit/organizations-ai": "workspace:*",
     "@merit/reviews-ai": "workspace:*",
     "@modelcontextprotocol/server": "catalog:",

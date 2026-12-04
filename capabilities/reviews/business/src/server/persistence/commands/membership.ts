@@ -1,8 +1,8 @@
 import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
-import type { Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { fundingRounds } from "@merit/rounds/schema";
 
 import { reviewAssignments } from "../reviewer-schema";

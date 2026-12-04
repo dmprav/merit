@@ -1,8 +1,8 @@
-import type { Actor } from "@merit/auth";
 import type {
   ApplicationRecordOperations,
   WorkspaceToolOperations,
 } from "@merit/grantmaking-ai/workspace";
+import type { Actor } from "@merit/identity";
 import type { WorkspaceOperations } from "@merit/organizations-ai";
 import type { ReviewerService, ReviewService } from "@merit/reviews/api";
 

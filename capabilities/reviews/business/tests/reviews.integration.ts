@@ -7,9 +7,9 @@ import { expect } from "vite-plus/test";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { applicationTest } from "@merit/applications/testing";
 import { withAuditFailure, recordedEvents } from "@merit/audit/testing";
-import type { Actor } from "@merit/auth";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import { noContactGrantWork } from "@merit/contacts/testing";
+import type { Actor } from "@merit/identity";
 import { actor } from "@merit/organizations/testing/workspace";
 import {
   assessmentEntrySchema,

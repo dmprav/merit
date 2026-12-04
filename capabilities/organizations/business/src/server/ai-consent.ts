@@ -1,5 +1,5 @@
-import type { Actor } from "@merit/auth";
 import type { DatabaseRunner } from "@merit/db";
+import type { Actor } from "@merit/identity";
 
 import { changeAssistantConsent } from "./persistence/commands/ai-consent";
 import { writeWorkspace } from "./persistence/tenant";

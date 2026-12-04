@@ -56,6 +56,7 @@ export const ChoiceList = ({
     <div className={styles.picker} data-list-content>
       <TextField
         aria-label={searchLabel}
+        data-choice-search
         value={search}
         onChange={setSearch}
         autoFocus
@@ -84,7 +85,7 @@ export const ChoiceList = ({
           }
         }}
         disabledKeys={items.filter((item) => isDisabled || item.isDisabled).map((item) => item.id)}
-        className={popoverScroller}
+        className={`${popoverScroller} ${styles.options}`}
         items={shown}
         renderEmptyState={() => <span className={styles.empty}>{emptyLabel}</span>}
       >

@@ -1,5 +1,5 @@
 import { permits } from "@merit/access";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 
 import type { Result } from "../api/result";
 import type { Dependencies } from "./dependencies";
@@ -20,13 +20,13 @@ export const createExecution = (dependencies: Pick<Dependencies, "isOperator">) 
   const canAdminister = async (actor: Actor) =>
     permits({ operator: await dependencies.isOperator(actor) }, "administer_organizations");
 
-  const run = <T>(actor: Actor, operator: boolean, operation: () => Promise<T>) =>
+  const runAsOperator = <T>(actor: Actor, operation: () => Promise<T>) =>
     organizationResult(async () => {
-      if (operator && !(await canAdminister(actor))) {
+      if (!(await canAdminister(actor))) {
         return fail("forbidden");
       }
       return operation();
     });
 
-  return { canAdminister, run };
+  return { canAdminister, runAsOperator };
 };

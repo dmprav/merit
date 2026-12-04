@@ -4,8 +4,8 @@ import { assert, expect, vi } from "vite-plus/test";
 import { conversationState } from "@merit/assistant/domain";
 import { createAssistantTurns, type AssistantRuntimeCatalog } from "@merit/assistant/server";
 import { bindAssistantTurnStore, createAssistantStore } from "@merit/assistant/server/store";
-import type { Actor } from "@merit/auth";
 import { withDatabase, type Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { workspaceTest as it } from "@merit/organizations/testing/workspace";
 
 it("rolls back the catalog write and saves its business rejection on the approved action", async ({
@@ -47,7 +47,8 @@ it("rolls back the catalog write and saves its business rejection on the approve
     read: vi.fn(),
     deliver: vi.fn(),
     retryDelivery: vi.fn(),
-    reviewOutcome: vi.fn(),
+    readReviewOutcome: vi.fn(),
+    cancelReviewOutcome: vi.fn(),
   });
 
   const turns = createAssistantTurns({

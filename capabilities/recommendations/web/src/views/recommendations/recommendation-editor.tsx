@@ -267,12 +267,17 @@ const RecommendationWriting = ({
   return <RecommendationForm {...props} initialDraft={draft} onSave={save} />;
 };
 
-const recommendationActionLabels = (
-  recovering: boolean,
-  canResume: boolean,
-  preparingDeferral: boolean,
-  hasRecommendation: boolean,
-) => {
+const recommendationActionLabels = ({
+  recovering,
+  canResume,
+  preparingDeferral,
+  hasRecommendation,
+}: {
+  recovering: boolean;
+  canResume: boolean;
+  preparingDeferral: boolean;
+  hasRecommendation: boolean;
+}) => {
   if (recovering) {
     return actionLabels.recover;
   }
@@ -304,12 +309,12 @@ const RecommendationAction = ({
   const { t } = useTranslation("fundingRecommendations");
   const { title, managerRecommendation: recommendation } = application;
   const preparingDeferral = !recommendation && application.intakeStatus === "in_preparation";
-  const labels = recommendationActionLabels(
+  const labels = recommendationActionLabels({
     recovering,
     canResume,
     preparingDeferral,
-    Boolean(recommendation),
-  );
+    hasRecommendation: Boolean(recommendation),
+  });
   const showLabel = preparingDeferral || showActionLabel;
 
   return (

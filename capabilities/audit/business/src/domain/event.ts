@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { provenanceSchema } from "@merit/auth";
+import { provenanceSchema } from "@merit/identity";
 
 const identifier = z.string().trim().min(1).max(200);
 

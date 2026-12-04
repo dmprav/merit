@@ -1,8 +1,8 @@
-import type { Actor, Identity } from "@merit/auth";
-import { readCookie } from "@merit/auth/cookies";
 import { createGuestSession, renewGuestSession } from "@merit/auth/server";
 import type { DatabaseRunner } from "@merit/db";
 import { fundingExampleAuthor } from "@merit/grantmaking/server/demo";
+import { readCookie } from "@merit/http";
+import type { Actor, Identity } from "@merit/identity";
 import { readDemoWorkspace } from "@merit/organizations/server/demo";
 import type { DemoServices } from "@merit/product/context";
 import { reportError } from "@merit/telemetry/errors";
@@ -26,12 +26,16 @@ export const expiredGuestCookie = (secure: boolean) =>
     ...(secure ? ["Secure"] : []),
   ].join("; ");
 
+type DemoRateLimit =
+  | { enabled: false; networkAddress?: never }
+  | { enabled: true; networkAddress?: string };
+
 export const createDemoServices = (
   database: DatabaseRunner,
   identity: () => Promise<Identity>,
   guestToken: string | undefined,
   isGuest: () => Promise<boolean>,
-  networkAddress: string | undefined | false,
+  rateLimit: DemoRateLimit,
 ): DemoServices => {
   return {
     read: async () => {
@@ -55,7 +59,9 @@ export const createDemoServices = (
     },
     start: async (input) => {
       try {
-        const problem = await checkDemoEntry(database, networkAddress);
+        const problem = rateLimit.enabled
+          ? await checkDemoEntry(database, rateLimit.networkAddress)
+          : null;
         if (problem) {
           return { state: problem };
         }

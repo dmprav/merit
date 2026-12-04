@@ -2,8 +2,9 @@ import { and, desc, eq, sql } from "drizzle-orm";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { applicationCases } from "@merit/applications/schema";
-import { encodeProvenanceColumns, type Provenance } from "@merit/auth";
+import { encodeProvenanceColumns } from "@merit/auth/persistence";
 import type { Database, Transaction } from "@merit/db";
+import type { Provenance } from "@merit/identity";
 import { readAssistantConsent } from "@merit/organizations/scope";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 import { fundingRounds } from "@merit/rounds/schema";

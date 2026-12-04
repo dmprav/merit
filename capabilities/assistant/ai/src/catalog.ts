@@ -1,6 +1,6 @@
 import { executionReceipt, type AssistantCatalog } from "@merit/assistant/tools";
-import type { Actor } from "@merit/auth";
 import { assistantWorkspaceCatalog, type WorkspaceToolName } from "@merit/grantmaking-ai/workspace";
+import type { Actor } from "@merit/identity";
 
 import { permitsAll, workspacePermits } from "./authority";
 import type { AssistantContext, AssistantOperations } from "./operations";
@@ -87,8 +87,10 @@ export const createAssistantCatalog = (
     execute: async (approved) =>
       registrations().get(approved.name)?.execute(approved, preview) ??
       executionReceipt(receipt("invalid_input")),
-    reviewOutcome: async (approved, cancel = false) =>
-      registrations().get(approved.name)?.reviewOutcome(approved, cancel),
+    readReviewOutcome: async (approved) =>
+      registrations().get(approved.name)?.readReviewOutcome(approved),
+    cancelReviewOutcome: async (approved) =>
+      registrations().get(approved.name)?.cancelReviewOutcome(approved),
     read: async (name, input) => registrations().get(name)?.read(input) ?? receipt("invalid_input"),
   } satisfies AssistantCatalog;
 };

@@ -3,7 +3,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { applicationCases } from "@merit/applications/schema";
 import { readMaterialVersionRecord } from "@merit/applications/scope";
-import { decodeProvenanceColumns } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth/persistence";
 import type { Database, Transaction } from "@merit/db";
 import { criteriaVersionSchema, reviewCriteriaSchema } from "@merit/rounds/domain";
 import {

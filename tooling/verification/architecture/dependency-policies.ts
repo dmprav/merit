@@ -51,6 +51,14 @@ const layerDependencies = {
   tooling: ["ai", "app", "business", "foundation", "interface", "web"],
 };
 
+const businessOutsidePersistence = {
+  element: { path: "capabilities/*/business" },
+  file: {
+    path: "!capabilities/*/business/src/server/persistence/**",
+    categories: { anyOf: ["server"], noneOf: ["test"] },
+  },
+};
+
 // Policies are ordered: later matching permissions or restrictions win.
 export const policies = [
   { allow: { to: { module: { origin: ["external", "core"] } } } },
@@ -64,6 +72,12 @@ export const policies = [
     allow: { to: [{ element: { type: "tooling" } }, category("tooling")] },
   },
   { from: { element: { type: "tooling" } }, allow: { to: category("tooling") } },
+  forbid(
+    businessOutsidePersistence,
+    { module: { origin: "external" } },
+    "Drizzle belongs in business persistence.",
+    { source: "drizzle-orm{,/**}" },
+  ),
   forbid(
     pureBusiness,
     { module: { origin: "local" }, element: { path: "!{{ from.element.path }}" } },
@@ -97,6 +111,15 @@ export const policies = [
     allow: { to: { element: { type: "business" }, ...serverImplementation } },
   },
   ...serverImports,
+  forbid(
+    businessOutsidePersistence,
+    {
+      file: {
+        path: "capabilities/*/business/src/server/persistence/**/{schema,*-schema,*-tables}.ts",
+      },
+    },
+    "Business persistence schemas can only be imported from persistence.",
+  ),
   forbid(
     {
       element: {

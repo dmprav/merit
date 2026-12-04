@@ -1,6 +1,5 @@
+import type { Actor, Identity } from "@merit/identity";
 import { reportError } from "@merit/telemetry/errors";
-
-import type { Actor, Identity } from "./index";
 
 /** Authenticate at the interface boundary and keep unexpected failures private. */
 export const withActor = async <T>(

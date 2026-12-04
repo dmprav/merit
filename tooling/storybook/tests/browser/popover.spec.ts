@@ -235,19 +235,31 @@ test("a picker with notes around its choice list keeps every control reachable",
   expect(end.lowest).toBeLessThanOrEqual(end.innerBottom + 0.5);
 });
 
-test("a long list with notes around it scrolls as one picker, not twice", async ({
-  page,
-}, testInfo) => {
+test("a picker with notes scrolls only its options", async ({ page }, testInfo) => {
   desktopOnly(testInfo);
-  await open(page, "components-dialog--picker-with-notes", 420);
+  await open(page, "components-dialog--picker-with-notes", 520);
   const root = surface(page);
+  const dialog = page.getByRole("dialog", { name: "Request a review" });
+  const list = dialog.getByRole("listbox");
+  const note = dialog.getByText("Choose a reviewer to record a request. No message is sent.");
+  const search = dialog.getByRole("textbox");
+  const action = dialog.getByRole("button", { name: "Add reviewer" });
   const scroll = await measureScroller(root);
 
-  // The one scroll container is the picker itself, so its scrollbar is at the surface edge.
   expect(scroll.count).toBe(1);
   expect(scroll.overflows).toBe(true);
-  const end = await scrollToEnd(root);
-  expect(end.lowest).toBeLessThanOrEqual(end.innerBottom + 0.5);
+  expect(await root.evaluate((node) => node.scrollHeight - node.clientHeight)).toBe(0);
+  expect(scroll.scrollerLeft).toBeCloseTo(scroll.innerLeft, 0);
+  expect(scroll.scrollerRight).toBeCloseTo(scroll.innerRight, 0);
+  await expect(search).toBeFocused();
+  await list.focus();
+  await page.keyboard.press("End");
+  const last = list.getByRole("option", { name: "Reviewer 14", exact: true });
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(note).toBeInViewport({ ratio: 1 });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await expect(action).toBeInViewport({ ratio: 1 });
 });
 
 test("a list picker spaces its first and last rows equally", async ({ page }, testInfo) => {

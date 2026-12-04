@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { defineActorTool } from "@merit/ai";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 
 import type { DemoOperations } from "./demo-operations";
 import type { WorkspaceOperations } from "./operations";

@@ -1,6 +1,6 @@
 import { lockApplicationCase } from "@merit/applications/locks";
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
 import {

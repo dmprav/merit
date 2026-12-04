@@ -259,7 +259,7 @@ const step = async (
     return deliverNext(access, row);
   }
   if (next.action.status === "reviewing") {
-    const receipt = await access.catalog().reviewOutcome(next.action.preview);
+    const receipt = await access.catalog().readReviewOutcome(next.action.preview);
     if (!receipt || receipt.kind === "pending") {
       return false;
     }

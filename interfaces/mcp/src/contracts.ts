@@ -1,4 +1,4 @@
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 
 export const mcpScopes = [
   "workspace:read",

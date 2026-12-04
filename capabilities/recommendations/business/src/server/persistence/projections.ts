@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, lte, ne, or, sql, type SQL, type SQLWrapper } f
 
 import { applicationCases } from "@merit/applications/schema";
 import { activeCase } from "@merit/applications/scope";
-import { decodeProvenanceColumns } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth/persistence";
 import type { Database } from "@merit/db";
 
 import { recommendationVersions } from "./schema";

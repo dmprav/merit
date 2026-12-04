@@ -277,12 +277,17 @@ const newReviewDraft = (
   };
 };
 
-const useDeferredReviewOpening = (
-  ready: boolean,
-  editing: boolean,
-  hasDraft: boolean,
-  initialize: (request: ReviewOpening) => void,
-) => {
+const useDeferredReviewOpening = ({
+  ready,
+  editing,
+  hasDraft,
+  initialize,
+}: {
+  ready: boolean;
+  editing: boolean;
+  hasDraft: boolean;
+  initialize: (request: ReviewOpening) => void;
+}) => {
   const [opening, setOpening] = useState<ReviewOpening | null>(null);
   useEffect(() => {
     if (ready && opening && editing) {
@@ -326,12 +331,12 @@ const useReviewEditing = (
     },
     [application, baseline.criteriaVersion, pending, key, setReviewEdit],
   );
-  const [opening, setOpening] = useDeferredReviewOpening(
+  const [opening, setOpening] = useDeferredReviewOpening({
     ready,
     editing,
-    Boolean(draft),
+    hasDraft: Boolean(draft),
     initialize,
-  );
+  });
 
   const start = (mode: ReviewDraft["mode"], contactId = "", id: string = crypto.randomUUID()) => {
     setEditing(true);

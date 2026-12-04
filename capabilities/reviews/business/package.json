@@ -32,6 +32,7 @@
     "@merit/contacts": "workspace:*",
     "@merit/dates": "workspace:*",
     "@merit/db": "workspace:*",
+    "@merit/identity": "workspace:*",
     "@merit/money": "workspace:*",
     "@merit/organizations": "workspace:*",
     "@merit/public-id": "workspace:*",

@@ -1,6 +1,6 @@
 import { lockApplicationCase } from "@merit/applications/locks";
-import { actorProvenance, encodeProvenanceColumns, type Actor } from "@merit/auth";
 import type { DatabaseRunner, Transaction } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
@@ -120,7 +120,6 @@ export const acceptAiReviewRun = async (
       if (budget) {
         return { result: { status: "not_available", availability: budget } as const };
       }
-      const provenance = encodeProvenanceColumns(actorProvenance(actor));
       const row = await insertRun(tx, {
         ...work,
         state: "queued",
@@ -128,8 +127,7 @@ export const acceptAiReviewRun = async (
         model: reviewer.model,
         caseId: request.publicId,
         userId: actor.userId,
-        provenanceInterface: provenance.interfaceValue,
-        provenanceClientId: provenance.clientId,
+        provenance: actorProvenance(actor),
         roundId: basis.roundId,
         applicationVersion: basis.applicationVersion,
         criteriaVersion: basis.criteriaVersion,

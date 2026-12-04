@@ -22,6 +22,7 @@
   "dependencies": {
     "@merit/auth": "workspace:*",
     "@merit/db": "workspace:*",
+    "@merit/identity": "workspace:*",
     "@merit/organizations": "workspace:*",
     "@merit/public-id": "workspace:*",
     "@merit/reviews": "workspace:*",

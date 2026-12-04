@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import { sha256Hex } from "@merit/crypto";
+import type { Actor } from "@merit/identity";
 
 import {
   accessRequestInput,
@@ -15,7 +15,7 @@ import {
 } from "../../api/commands";
 import { organizationIdInput, invitationTokenInput } from "../../api/identifiers";
 import type { Dependencies } from "../dependencies";
-import { createExecution } from "../execution";
+import { createExecution, organizationResult } from "../execution";
 import { markAccessRequestReviewed } from "../persistence/commands/access-requests";
 import { fail } from "../result";
 import { requestWorkspaceAccess } from "./access-requests";
@@ -25,7 +25,7 @@ import * as provisioning from "./provisioning";
 import * as team from "./team";
 
 const createProvisioningCommands = (dependencies: Dependencies) => {
-  const { run } = createExecution(dependencies);
+  const { runAsOperator } = createExecution(dependencies);
 
   const deliver = (invitation: IssuedInvitation) => deliverInvitation(dependencies, invitation);
 
@@ -34,7 +34,7 @@ const createProvisioningCommands = (dependencies: Dependencies) => {
       actor: Actor,
       input: { requestId: string; name: string; slug: string; email: string },
     ) =>
-      run(actor, true, async () => {
+      runAsOperator(actor, async () => {
         const parsed = createOrganizationInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -50,7 +50,7 @@ const createProvisioningCommands = (dependencies: Dependencies) => {
       }),
 
     rename: (actor: Actor, input: { organizationId: string; name: string }) =>
-      run(actor, true, async () => {
+      runAsOperator(actor, async () => {
         const parsed = renameOrganizationInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -64,7 +64,7 @@ const createProvisioningCommands = (dependencies: Dependencies) => {
       }),
 
     invite: (actor: Actor, input: { organizationId: string; email: string }) =>
-      run(actor, true, async () => {
+      runAsOperator(actor, async () => {
         const parsed = replaceInvitationInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -84,7 +84,7 @@ const createProvisioningCommands = (dependencies: Dependencies) => {
       }),
 
     revoke: (actor: Actor, input: { organizationId: string }) =>
-      run(actor, true, async () => {
+      runAsOperator(actor, async () => {
         const parsed = organizationIdInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -97,7 +97,7 @@ const createProvisioningCommands = (dependencies: Dependencies) => {
       }),
 
     accept: (actor: Actor, input: { token: string }) =>
-      run(actor, false, async () => {
+      organizationResult(async () => {
         const parsed = invitationTokenInput.safeParse(input);
         if (!parsed.success) {
           return fail("not_found");
@@ -117,13 +117,11 @@ const createProvisioningCommands = (dependencies: Dependencies) => {
 };
 
 const createTeamCommands = (dependencies: Dependencies) => {
-  const { run } = createExecution(dependencies);
-
   const deliver = (invitation: IssuedInvitation) => deliverInvitation(dependencies, invitation);
 
   return {
     inviteMember: (actor: Actor, input: z.infer<typeof inviteMemberInput>) =>
-      run(actor, false, async () => {
+      organizationResult(async () => {
         const parsed = inviteMemberInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -139,7 +137,7 @@ const createTeamCommands = (dependencies: Dependencies) => {
       }),
 
     resendMemberInvitation: (actor: Actor, input: z.infer<typeof teamInvitationInput>) =>
-      run(actor, false, async () => {
+      organizationResult(async () => {
         const parsed = teamInvitationInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -162,7 +160,7 @@ const createTeamCommands = (dependencies: Dependencies) => {
       }),
 
     revokeMemberInvitation: (actor: Actor, input: z.infer<typeof teamInvitationInput>) =>
-      run(actor, false, async () => {
+      organizationResult(async () => {
         const parsed = teamInvitationInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -175,7 +173,7 @@ const createTeamCommands = (dependencies: Dependencies) => {
       }),
 
     changeMember: (actor: Actor, input: z.infer<typeof changeMemberInput>) =>
-      run(actor, false, async () => {
+      organizationResult(async () => {
         const parsed = changeMemberInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -186,7 +184,7 @@ const createTeamCommands = (dependencies: Dependencies) => {
       }),
 
     removeMember: (actor: Actor, input: z.infer<typeof memberInput>) =>
-      run(actor, false, async () => {
+      organizationResult(async () => {
         const parsed = memberInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -199,7 +197,7 @@ const createTeamCommands = (dependencies: Dependencies) => {
 };
 
 const createAccessRequestCommands = (dependencies: Dependencies) => {
-  const { run } = createExecution(dependencies);
+  const { runAsOperator } = createExecution(dependencies);
   return {
     requestAccess: (input: { email: string }) => {
       const networkAddress = dependencies.networkAddress;
@@ -210,7 +208,7 @@ const createAccessRequestCommands = (dependencies: Dependencies) => {
     },
 
     reviewAccessRequest: (actor: Actor, input: { email: string }) =>
-      run(actor, true, async () => {
+      runAsOperator(actor, async () => {
         const parsed = accessRequestInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");

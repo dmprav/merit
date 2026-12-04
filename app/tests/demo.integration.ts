@@ -289,7 +289,7 @@ test("web and MCP share the hourly demo allowance across starts and resets", asy
     async () => ({ status: "authenticated", actor }),
     undefined,
     async () => false,
-    address,
+    { enabled: true, networkAddress: address },
   );
   const mcp = createAccountDemoServices(database, address);
   using clock = vi.spyOn(Date, "now");
@@ -322,7 +322,7 @@ test("a missing address denies both demo entry points before provisioning", asyn
     async () => ({ status: "signed_out" }),
     undefined,
     async () => false,
-    undefined,
+    { enabled: true },
   );
   const mcp = createAccountDemoServices(database, undefined);
 
@@ -343,7 +343,7 @@ test("a signed-out reset expires without provisioning a guest or setting a cooki
       async () => ({ status: "signed_out" }),
       guestToken,
       async () => false,
-      "192.0.2.9",
+      { enabled: true, networkAddress: "192.0.2.9" },
     );
 
     expect(await web.start({ fresh: true, resetWorkspaceId: crypto.randomUUID() })).toEqual({
@@ -357,7 +357,7 @@ test("a signed-out reset expires without provisioning a guest or setting a cooki
     async () => ({ status: "signed_out" }),
     "a".repeat(64),
     async () => false,
-    "192.0.2.9",
+    { enabled: true, networkAddress: "192.0.2.9" },
   );
   expect(await resume.start({ fresh: false })).toEqual({ state: { status: "expired" } });
 

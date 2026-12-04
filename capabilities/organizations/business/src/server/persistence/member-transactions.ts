@@ -1,7 +1,7 @@
 import { PgTransaction } from "drizzle-orm/pg-core";
 
-import { actorProvenance, type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 
 import type { WorkspaceChange, WorkspaceChangeObserver } from "../../domain";
 import { readScoped as readTenant, writeScoped as writeTenant, type MemberScope } from "./tenant";

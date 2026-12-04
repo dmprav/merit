@@ -1,6 +1,6 @@
-import type { Actor } from "@merit/auth";
 import { sha256Hex } from "@merit/crypto";
 import type { Database, Transaction } from "@merit/db";
+import type { Actor } from "@merit/identity";
 
 import {
   lockDemoUser,

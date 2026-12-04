@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { readRoundBudgetHistory } from "@merit/rounds/readers";
 
 import { applicationAuditInput, roundBudgetHistoryInput } from "../../api/queries/reading";

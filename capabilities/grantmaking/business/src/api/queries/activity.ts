@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import type { ApplicationAuditAction } from "@merit/applications/domain";
-import { provenanceSchema } from "@merit/auth";
 import type { DecisionAuditAction } from "@merit/decisions/domain";
+import { provenanceSchema } from "@merit/identity";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 import { publicIdSchema } from "@merit/public-id";
 import type { RecommendationAuditAction } from "@merit/recommendations/domain";

@@ -1,5 +1,5 @@
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 
 import type { ContactCommand } from "../api/commands";
 import type { ContactService } from "../api/service";

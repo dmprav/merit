@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
 
 import { recordAuditEvent } from "@merit/audit/server/record";
-import { actorProvenance, type Actor, type Provenance } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import { actorProvenance, type Actor, type Provenance } from "@merit/identity";
 
 import { applicationAuditActions } from "../../../domain/audit-actions";
 import { encodeApplicationHistory, type IntakeSnapshot } from "../history-encoding";

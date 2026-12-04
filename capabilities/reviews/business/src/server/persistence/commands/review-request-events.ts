@@ -1,5 +1,5 @@
-import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 
 import type { reviewAuditActions } from "../../../domain/audit-actions";
 import { recordReviewAuditEvent } from "./audit-events";

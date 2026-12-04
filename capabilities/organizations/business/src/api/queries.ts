@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { OrganizationSubject, TeamAccess } from "@merit/access";
 import { auditPageInput } from "@merit/audit/api";
-import type { Provenance } from "@merit/auth";
+import type { Provenance } from "@merit/identity";
 
 import { workspaceSlugSchema } from "./identifiers";
 import type { AccessRequest, Organization } from "./records";

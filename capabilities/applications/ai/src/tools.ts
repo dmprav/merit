@@ -9,7 +9,7 @@ import {
   type ApplicationsService,
 } from "@merit/applications/api";
 import { intakeChanges, intakeContentSchema } from "@merit/applications/domain";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import { publicIdSchema } from "@merit/public-id";
 
 import { applicationCreatedSchema, applicationSavedSchema } from "./responses";

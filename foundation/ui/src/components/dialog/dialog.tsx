@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Dialog, DialogTrigger } from "react-aria-components/Dialog";
 import { Popover, type PopoverProps } from "react-aria-components/Popover";
 
@@ -49,6 +49,21 @@ const pixelAlignedTriggerRect = (target: Element) => {
   return new DOMRect(rect.x, top, rect.width, Math.ceil(rect.bottom) - top);
 };
 
+const createPickerScrollAnchor = () => {
+  let surface: HTMLElement | null = null;
+  return {
+    attach: (node: HTMLElement | null) => {
+      surface = node;
+    },
+    scrollRef: {
+      get current() {
+        // Keep the search in view when React Aria resizes the picker around new results.
+        return surface?.querySelector("[data-choice-search] input:focus") ? null : surface;
+      },
+    },
+  };
+};
+
 type FloatingDialogProps = {
   title: string;
   trigger: ReactNode;
@@ -75,6 +90,7 @@ const FloatingDialog = ({
 }) => {
   const compact = useMediaQuery(compactQuery);
   const picker = appearance === "picker";
+  const [pickerScrollAnchor] = useState(createPickerScrollAnchor);
 
   return (
     <DialogTrigger
@@ -87,6 +103,7 @@ const FloatingDialog = ({
     >
       {trigger}
       <Popover
+        ref={picker ? pickerScrollAnchor.attach : undefined}
         className={`${popoverSurface} ${styles.popover}`}
         data-appearance={appearance}
         placement={compact ? "bottom end" : (placement ?? "right bottom")}
@@ -94,6 +111,7 @@ const FloatingDialog = ({
         containerPadding={popoverContainerPadding}
         maxHeight={popoverMaxHeight}
         getTargetRect={picker ? pixelAlignedTriggerRect : undefined}
+        scrollRef={picker ? pickerScrollAnchor.scrollRef : undefined}
         // Pickers lock background scrolling so nested forms do not dismiss their parent.
         isNonModal={!compact && !picker}
         isKeyboardDismissDisabled={isDismissDisabled}
@@ -153,8 +171,9 @@ export const PopoverDialog = (
  * is no visible close control: it dismisses with Escape or a press outside, and React Aria adds a
  * hidden dismiss button for screen readers. Its `title` is required and always needs a `trigger` to
  * anchor to; it can add controlled isOpen and onOpenChange. A picker holding a ChoiceList has no
- * padding of its own, so the list is its one scroll container and its scrollbar sits at the picker
- * edge. It uses the shared popover surface, 6px from the trigger, fading in and out.
+ * padding of its own around the options. They scroll at the picker edge while notes, search, and
+ * actions stay in view. In short viewports the whole picker scrolls so every control has room.
+ * It uses the shared popover surface, 6px from the trigger, fading in and out.
  */
 export const PickerPopover = (
   props: FloatingDialogProps & {

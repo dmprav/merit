@@ -3,7 +3,7 @@ import type { ReadOnlyWorkspaceTool, WorkspaceToolName } from "@merit/grantmakin
 import { assignmentDelivery, invitationDelivery } from "./delivery";
 import * as evidence from "./evidence";
 import type { Access, AssistantPolicy, WritePreview } from "./registration";
-import { reviewOutcome } from "./review-run";
+import { cancelReviewOutcome, readReviewOutcome } from "./review-run";
 import type { ToolInput } from "./tool-types";
 import {
   aiReviewPreview,
@@ -126,7 +126,7 @@ export const assistantPolicy = {
     ...write("grants", application("material", aiReviewPreview)),
     project: evidence.acceptedRun,
     generatedId: "runId",
-    observeRun: reviewOutcome,
+    reviewRun: { read: readReviewOutcome, cancel: cancelReviewOutcome },
     description:
       "Propose an AI review of this application's material against its round criteria. The manager approves the preview before Merit sends the material. The assistant reports the completed review in this conversation.",
     onSuccess: (_input, _result, observation) => ({ ...observation, kind: "reviewing" }),

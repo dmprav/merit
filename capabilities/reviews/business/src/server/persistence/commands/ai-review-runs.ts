@@ -2,7 +2,9 @@ import { and, getTableColumns, inArray, sql } from "drizzle-orm";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { readMaterialVersionRecord } from "@merit/applications/scope";
+import { encodeProvenanceColumns } from "@merit/auth/persistence";
 import type { Database, Transaction } from "@merit/db";
+import type { Provenance } from "@merit/identity";
 import { criteriaVersionSchema, reviewCriteriaSchema } from "@merit/rounds/domain";
 import { criteriaVersionKey, readCriteriaByVersionsMap } from "@merit/rounds/scope";
 
@@ -15,15 +17,30 @@ export const lockRun = async (tx: Transaction, work: AiReviewRunWork) =>
 
 export const insertRun = async (
   tx: Transaction,
-  run: Omit<typeof aiReviewRuns.$inferInsert, "recordedAt">,
-) =>
-  (
+  {
+    provenance,
+    ...run
+  }: Omit<
+    typeof aiReviewRuns.$inferInsert,
+    "recordedAt" | "provenanceInterface" | "provenanceClientId"
+  > & {
+    provenance: Provenance;
+  },
+) => {
+  const { interfaceValue, clientId } = encodeProvenanceColumns(provenance);
+  return (
     await tx
       .insert(aiReviewRuns)
-      .values({ ...run, recordedAt: sql`clock_timestamp()` })
+      .values({
+        ...run,
+        provenanceInterface: interfaceValue,
+        provenanceClientId: clientId,
+        recordedAt: sql`clock_timestamp()`,
+      })
       .onConflictDoNothing()
       .returning()
   )[0];
+};
 
 export const transitionRun = async (
   tx: Transaction,

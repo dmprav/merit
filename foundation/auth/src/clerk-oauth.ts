@@ -1,7 +1,7 @@
 import { createClerkClient } from "@clerk/backend";
 import { decodeJwt } from "@clerk/backend/jwt";
 
-import { AuthenticationError } from "./index";
+import { AuthenticationError } from "@merit/identity";
 
 type ClerkOAuthConfig = {
   publishableKey: string;

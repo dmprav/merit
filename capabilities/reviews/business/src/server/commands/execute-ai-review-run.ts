@@ -1,6 +1,7 @@
 import { lockApplicationCase } from "@merit/applications/locks";
-import { decodeProvenanceColumns, type Actor } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth/persistence";
 import type { DatabaseRunner } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { ProviderSpendLimitError } from "@merit/organizations/domain/provider-attempt";
 import { writeObservedWorkspace, writeWorkspace } from "@merit/organizations/transactions";

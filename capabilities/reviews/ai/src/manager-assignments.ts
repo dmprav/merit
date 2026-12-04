@@ -1,6 +1,6 @@
 import { defineActorTool } from "@merit/ai";
 import { cursorPage } from "@merit/ai/contracts";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import {
   type ReviewerService,
   applicationReviewersPageInput,

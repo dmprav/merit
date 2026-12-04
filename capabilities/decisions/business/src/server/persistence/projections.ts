@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
 import { activeCase } from "@merit/applications/scope";
-import { decodeProvenanceColumns } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth/persistence";
 import type { Database } from "@merit/db";
 
 import { commitsFunding } from "../../domain/decision-outcome";

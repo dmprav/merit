@@ -2,7 +2,7 @@ import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { Identity } from "@merit/auth";
+import type { Identity } from "@merit/identity";
 import type { OrganizationService, Workspace } from "@merit/organizations/api";
 
 import { loadOrganization, loadOrganizations } from "./organizations.server";

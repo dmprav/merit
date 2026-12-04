@@ -1,8 +1,8 @@
-import type { Actor, Identity } from "@merit/auth";
 import { createClerkProfileReader } from "@merit/auth/clerk-users";
 import { resolveAccountUser, resolveGuestSession } from "@merit/auth/server";
 import { currentAccount } from "@merit/auth/session";
 import type { DatabaseRunner } from "@merit/db";
+import type { Actor, Identity } from "@merit/identity";
 import { setSpanAttributes, withSpan } from "@merit/telemetry";
 
 export type OrganizationIdentity = {

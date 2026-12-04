@@ -1,8 +1,8 @@
 import type { z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
 import { parseSearchTerms } from "@merit/db/search";
+import type { Actor } from "@merit/identity";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 import { readWorkspace } from "@merit/organizations/transactions";
 

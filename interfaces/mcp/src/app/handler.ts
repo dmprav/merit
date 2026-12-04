@@ -5,7 +5,7 @@ import {
   DEFAULT_MAX_REQUEST_BODY_SIZE,
 } from "@modelcontextprotocol/server";
 
-import { AuthenticationError } from "@merit/auth";
+import { AuthenticationError } from "@merit/identity";
 
 import type { McpActor } from "../contracts";
 import { createWorkspaceServer, type McpDependencies } from "./server";

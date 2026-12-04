@@ -1,4 +1,3 @@
-import type { Actor } from "@merit/auth";
 import { ensureInactiveUser } from "@merit/auth/server";
 import type { Database, DatabaseRunner } from "@merit/db";
 import { getFundingRoundPage, getFundingApplicationContext } from "@merit/grantmaking/server";
@@ -8,16 +7,14 @@ import {
   fundingExampleIds,
   seedFundingExample,
 } from "@merit/grantmaking/server/demo";
+import type { Actor } from "@merit/identity";
 import { startDemoWorkspace, allowDemoEntry } from "@merit/organizations/server/demo";
 
-// Only the local web demo explicitly disables the limit. A missing address denies entry.
+// A missing address denies entry when rate limiting is enabled.
 export const checkDemoEntry = async (
   database: DatabaseRunner,
-  networkAddress: string | undefined | false,
+  networkAddress: string | undefined,
 ) => {
-  if (networkAddress === false) {
-    return null;
-  }
   if (!networkAddress) {
     return { status: "unavailable" } as const;
   }

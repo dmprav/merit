@@ -22,6 +22,7 @@
     "@merit/grantmaking": "workspace:*",
     "@merit/http": "workspace:*",
     "@merit/i18n": "workspace:*",
+    "@merit/identity": "workspace:*",
     "@merit/mcp": "workspace:*",
     "@merit/organizations": "workspace:*",
     "@merit/product": "workspace:*",
