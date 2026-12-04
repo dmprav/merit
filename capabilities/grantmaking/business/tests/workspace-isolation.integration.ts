@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { assert, expect } from "vite-plus/test";
 
 import { createFundingApplication } from "@merit/applications/server";
-import { createDatabasePool, withDatabase, type Database } from "@merit/db";
+import { withDatabase, type Database } from "@merit/db";
 import { actor, workspaceTest } from "@merit/organizations/testing/workspace";
 import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions";
 import { createFundingRound } from "@merit/rounds/server";
@@ -51,39 +51,6 @@ const it = workspaceTest
     );
     return cases;
   });
-
-it("refuses a new runtime connection if a workspace table loses row security", async ({
-  database,
-  runtimeUrl,
-}) => {
-  const probe = async () => {
-    const pool = createDatabasePool(runtimeUrl);
-    try {
-      return await pool.run(visible);
-    } finally {
-      await pool.close();
-    }
-  };
-
-  await expect(probe()).resolves.toEqual([]);
-  await database.client.query("ALTER TABLE contacts DISABLE ROW LEVEL SECURITY");
-  try {
-    await expect(probe()).rejects.toThrow("workspace row security");
-  } finally {
-    await database.client.query("ALTER TABLE contacts ENABLE ROW LEVEL SECURITY");
-  }
-});
-
-it("enables row security on every workspace table for the runtime role", async ({ runtimeUrl }) => {
-  const unprotected = await withDatabase(runtimeUrl, (runtime) =>
-    runtime.execute(sql`
-      select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
-      and relname not in ('access_requests','access_request_limits','demo_entry_limits','app_users','guest_sessions','pending_file_deletions')
-      and not row_security_active(oid)`),
-  );
-
-  expect(unprotected.rows).toEqual([]);
-});
 
 it("shows no workspace rows on a runtime connection outside a workspace transaction", async ({
   cases: _cases,

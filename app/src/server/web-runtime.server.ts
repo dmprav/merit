@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { ServerEntry } from "@tanstack/react-start/server-entry";
 
 import { createServerAnalytics } from "@merit/analytics/server";
-import { createDatabasePool, createRequestDatabase, type DatabaseRunner } from "@merit/db";
+import { createRequestDatabase, type DatabaseRunner } from "@merit/db";
 import { mcpResourceMetadata } from "@merit/mcp";
 import { providerDisplayName } from "@merit/organizations/domain/provider-attempt";
 import { createFileStorage } from "@merit/storage";
@@ -16,6 +16,7 @@ import { createApplicationPdfHttp } from "./application-pdfs/http.server";
 import { createAssistantHost } from "./assistant/host.server";
 import { handleAssistantHttp } from "./assistant/http.server";
 import { createBackgroundWork } from "./background-work.server";
+import { createRuntimeDatabasePool } from "./database-pool.server";
 import { createDemoServices, demoCookie } from "./demo/demo.server";
 import { retireGuestBearer } from "./demo/guest-retirement.server";
 import { createFileObjects } from "./file-objects.server";
@@ -246,7 +247,7 @@ export const createWebRuntime = (config: WebRuntimeConfig, transport: WebTranspo
     reviewProvider.apiKey && reviewProvider.model
       ? { provider: providerDisplayName[reviewProvider.provider], model: reviewProvider.model }
       : undefined;
-  const pool = createDatabasePool(databaseUrl);
+  const pool = createRuntimeDatabasePool(databaseUrl);
   const database = pool.run;
 
   // A missing Temporal setting is reported on handoff without blocking the commit.

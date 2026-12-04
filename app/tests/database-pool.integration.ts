@@ -1,11 +1,20 @@
 import { sql } from "drizzle-orm";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
-import { createDatabasePool } from "@merit/db";
+import { withDatabase } from "@merit/db";
 import { databaseTest } from "@merit/test-support/database";
 
-databaseTest("reuses a verified connection after a rolled-back operation", async ({ database }) => {
-  const pool = createDatabasePool(await database.createRuntimeConnection());
+import { createRuntimeDatabasePool } from "../src/server/database-pool.server";
+
+const it = databaseTest.extend("logins", { scope: "file" }, async ({ database }) => ({
+  web: await database.createRuntimeConnection("web"),
+  worker: await database.createRuntimeConnection("worker"),
+}));
+
+const rowSecurityError = "The application database role must enforce workspace row security.";
+
+it("reuses a verified web connection after a rolled-back operation", async ({ logins }) => {
+  const pool = createRuntimeDatabasePool(logins.web);
 
   const backend = () =>
     pool.run(
@@ -39,4 +48,61 @@ databaseTest("reuses a verified connection after a rolled-back operation", async
   } finally {
     await pool.close();
   }
+});
+
+it("rejects the migration credential before running a pooled operation", async ({ database }) => {
+  const pool = createRuntimeDatabasePool(database.connectionString);
+  const operation = vi.fn(async () => "unreachable");
+
+  try {
+    await expect(pool.run(operation)).rejects.toThrow(new Error(rowSecurityError));
+    expect(operation).not.toHaveBeenCalled();
+  } finally {
+    await pool.close();
+  }
+});
+
+it.for([
+  {
+    change: "an existing workspace table loses row security",
+    unprotect: "ALTER TABLE public.contacts DISABLE ROW LEVEL SECURITY",
+    restore: "ALTER TABLE public.contacts ENABLE ROW LEVEL SECURITY",
+  },
+  {
+    change: "a new public table has no row security",
+    unprotect: "CREATE TABLE public.pool_test_unprotected (id integer primary key)",
+    restore: "DROP TABLE IF EXISTS public.pool_test_unprotected",
+  },
+])(
+  "refuses a second worker connection when $change",
+  async ({ unprotect, restore }, { database, logins }) => {
+    const pool = createRuntimeDatabasePool(logins.worker);
+    const operation = vi.fn(async () => "unreachable");
+
+    try {
+      // Holding the already verified checkout forces another physical connection.
+      await pool.run(async () => {
+        await database.client.query(unprotect);
+        try {
+          await expect(pool.run(operation)).rejects.toThrow(new Error(rowSecurityError));
+          expect(operation).not.toHaveBeenCalled();
+        } finally {
+          await database.client.query(restore);
+        }
+      });
+    } finally {
+      await pool.close();
+    }
+  },
+);
+
+it("enables row security on every workspace table for the runtime role", async ({ logins }) => {
+  const unprotected = await withDatabase(logins.worker, (runtime) =>
+    runtime.execute(sql`
+      select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
+      and relname not in ('access_requests','access_request_limits','demo_entry_limits','app_users','guest_sessions','pending_file_deletions')
+      and not row_security_active(oid)`),
+  );
+
+  expect(unprotected.rows).toEqual([]);
 });

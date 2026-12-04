@@ -300,8 +300,8 @@ reported error to choose the next check.
 
 - **The pool says the role must enforce workspace row security.** Verify the
   process’s login, its role memberships, and that the database has the current
-  policies. The [pool check](../../foundation/db/src/connection.ts) rejects a
-  connection that bypasses the workspace boundary.
+  policies. The [runtime pool check](../../app/src/server/database-pool.server.ts)
+  rejects each new connection that bypasses the workspace boundary.
 - **A write, audit insert, history read or row lock gets a permission error.**
   Check membership in `merit_app` and reapply the matching release’s runtime grants.
   An audit insert failure rolls back the save. Row locks use update privileges on

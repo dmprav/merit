@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { text } from "node:stream/consumers";
 
-import { createDatabasePool } from "@merit/db";
-
+import { createRuntimeDatabasePool } from "../../src/server/database-pool.server";
 import { readInvitationKey } from "../../src/server/runtime-config.server";
 import { createWebServices } from "../../src/server/services.server";
 
 const databaseUrl = process.env.DATABASE_URL;
 assert(databaseUrl);
-const pool = createDatabasePool(databaseUrl);
+const pool = createRuntimeDatabasePool(databaseUrl);
 const { organizations } = createWebServices({
   database: pool.run,
   invitationKey: () => readInvitationKey(process.env, false),
