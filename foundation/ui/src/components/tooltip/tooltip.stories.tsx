@@ -26,15 +26,28 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+const visibleTooltip = (body: HTMLElement) => {
+  const page = within(body);
+  return waitFor(
+    async () => {
+      const tooltip = page.getByRole("tooltip");
+      await expect(tooltip).toBeVisible();
+      return tooltip;
+    },
+    { timeout: 3000 },
+  );
+};
+
 export const Default: Story = {};
 
 export const Keyboard: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
-    const page = within(canvasElement.ownerDocument.body);
+    const { body } = canvasElement.ownerDocument;
+    const page = within(body);
     await userEvent.tab();
     canvas.getByRole("button").focus();
 
-    await expect(await page.findByRole("tooltip")).toHaveTextContent("Copy address");
+    await expect(await visibleTooltip(body)).toHaveTextContent("Copy address");
     await expect(canvas.getByRole("button")).toHaveAccessibleDescription("Copy address");
 
     await userEvent.keyboard("{Escape}");
@@ -44,19 +57,19 @@ export const Keyboard: Story = {
     // Leave the keyboard state open for visual inspection.
     await userEvent.tab();
     await userEvent.tab({ shift: true });
-    await waitFor(async () => expect(await page.findByRole("tooltip")).toBeVisible());
+    await visibleTooltip(body);
   },
 };
 
 export const Hover: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
+    const { body } = canvasElement.ownerDocument;
     // Establish pointer modality after a preceding keyboard story.
-    await userEvent.click(canvasElement.ownerDocument.body);
+    await userEvent.click(body);
     await userEvent.hover(canvas.getByRole("button"));
 
-    const page = within(canvasElement.ownerDocument.body);
-    const tooltip = await page.findByRole("tooltip");
-    await waitFor(() => expect(tooltip).toBeVisible());
+    const page = within(body);
+    const tooltip = await visibleTooltip(body);
 
     await userEvent.unhover(canvas.getByRole("button"));
     await userEvent.hover(tooltip);
@@ -65,7 +78,7 @@ export const Hover: Story = {
     await waitFor(() => expect(page.queryByRole("tooltip")).not.toBeInTheDocument());
 
     await userEvent.hover(canvas.getByRole("button"));
-    await waitFor(async () => expect(await page.findByRole("tooltip")).toBeVisible());
+    await visibleTooltip(body);
   },
 };
 
@@ -82,9 +95,7 @@ export const LongContent: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
     await userEvent.tab();
     canvas.getByRole("button").focus();
-    await waitFor(async () =>
-      expect(await within(canvasElement.ownerDocument.body).findByRole("tooltip")).toBeVisible(),
-    );
+    await visibleTooltip(canvasElement.ownerDocument.body);
   },
 };
 

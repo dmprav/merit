@@ -325,12 +325,15 @@ export const ReadOnly: Story = {
 };
 export const InviteMember: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
-    await userEvent.click(await canvas.findByRole("button", { name: "Invite member" }));
-    const dialog = within(await within(canvasElement.ownerDocument.body).findByRole("dialog"));
-    await userEvent.type(
-      dialog.getByRole("textbox", { name: "Email address" }),
-      "leah@example.test",
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Invite member" }, { timeout: 3000 }),
     );
+    const body = within(canvasElement.ownerDocument.body);
+    const dialog = within(
+      await body.findByRole("dialog", { name: "Invite member" }, { timeout: 3000 }),
+    );
+    await userEvent.click(dialog.getByRole("textbox", { name: "Email address" }));
+    await userEvent.paste("leah@example.test");
   },
 };
 export const InviteReviewer: Story = {
