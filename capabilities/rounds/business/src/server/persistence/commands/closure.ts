@@ -1,21 +1,32 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/auth";
-import type { Transaction } from "@merit/db";
 
 import type { RoundClosureSummary } from "../../../domain/closure";
 import { roundAuditActions } from "../../../domain/preparation";
 import { fundingRounds } from "../schema";
+import type { LockedFundingRound } from "./locks";
 
-export const readRoundForClosure = async (tx: Transaction, id: string) => {
-  const [row] = await tx.select().from(fundingRounds).where(eq(fundingRounds.id, id));
+export const readRoundForClosure = async ({
+  tx,
+  organizationId,
+  roundId,
+}: LockedFundingRound<"update">) => {
+  const [row] = await tx
+    .select({
+      title: fundingRounds.title,
+      revision: fundingRounds.revision,
+      endedAt: fundingRounds.endedAt,
+    })
+    .from(fundingRounds)
+    .where(and(eq(fundingRounds.organizationId, organizationId), eq(fundingRounds.id, roundId)));
   return row;
 };
 
 export const recordRoundClosure = async (
-  tx: Transaction,
-  round: typeof fundingRounds.$inferSelect,
+  { tx, organizationId, roundId }: LockedFundingRound<"update">,
+  round: { title: string; revision: number },
   summary: RoundClosureSummary,
   actor: Actor,
   name: string | null,
@@ -24,13 +35,13 @@ export const recordRoundClosure = async (
   await tx
     .update(fundingRounds)
     .set({ endedAt, revision: sql`${fundingRounds.revision} + 1` })
-    .where(eq(fundingRounds.id, round.id));
+    .where(and(eq(fundingRounds.organizationId, organizationId), eq(fundingRounds.id, roundId)));
   await recordAuditEvent(tx, {
-    organizationId: round.organizationId,
+    organizationId,
     actor: { userId: actor.userId, name, provenance: actorProvenance(actor) },
     action: roundAuditActions.end,
-    target: { type: "round", id: round.id, name: round.title, revision: round.revision + 1 },
-    context: { roundId: round.id },
+    target: { type: "round", id: roundId, name: round.title, revision: round.revision + 1 },
+    context: { roundId },
     recordedAt: endedAt,
     details: {
       funded: summary.funded,

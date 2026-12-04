@@ -1,11 +1,15 @@
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { RoundClosureWork } from "@merit/rounds/server/grant-work";
 
 import { roundClosureInput, type RoundClosureService } from "../../api/round-closure";
 import { readClosureFacts, visibleClosureRound } from "../persistence/round-closure";
 import { grantRead } from "./read";
 
-export { readClosureFacts };
+export const readLockedRoundClosureFacts: RoundClosureWork["readFacts"] = (
+  { tx, organizationId, roundId },
+  { revision, endedAt },
+) => readClosureFacts(tx, { id: roundId, organizationId, revision, endedAt });
 
 export const readRoundClosure = (
   db: Database,

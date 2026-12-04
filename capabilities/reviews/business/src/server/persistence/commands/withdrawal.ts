@@ -4,6 +4,7 @@ import { applicationCases, materialVersions } from "@merit/applications/schema";
 import type { ApplicationReviewWork } from "@merit/applications/server/grant-work";
 import type { Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import type { RoundClosureWork } from "@merit/rounds/server/grant-work";
 
 import { reviewAuditActions } from "../../../domain/audit-actions";
 import { readOutstandingCaseReviews } from "../outstanding-reviews";
@@ -21,15 +22,29 @@ export const closeReviewsForWithdrawal: ApplicationReviewWork["closeForWithdrawa
   recorder,
 ) => closeOutstandingCaseReviews(locked, recorder, "application_withdrawn");
 
-/** The caller holds the case lock or an exclusive lock on its parent round. */
-export const closeOutstandingCaseReviews = async (
-  { tx, caseId }: { tx: Transaction; caseId: string },
+export const closeReviewsForRoundClosure: RoundClosureWork["closeReviews"] = (
+  { tx, organizationId, roundId },
+  caseId,
+  recorder,
+) => closeOutstandingCaseReviews({ tx, organizationId, roundId, caseId }, recorder, "round_ended");
+
+const closeOutstandingCaseReviews = async (
+  {
+    tx,
+    organizationId,
+    roundId,
+    caseId,
+  }: {
+    tx: Transaction;
+    organizationId: string;
+    roundId: string;
+    caseId: string;
+  },
   { actor, name }: { actor: Actor; name: string },
   cause: "application_withdrawn" | "round_ended",
 ) => {
-  const outstanding = await readOutstandingCaseReviews(tx, caseId);
   const [owner] = await tx
-    .select({ title: materialVersions.title, roundId: applicationCases.roundId })
+    .select({ title: materialVersions.title })
     .from(applicationCases)
     .innerJoin(
       materialVersions,
@@ -38,11 +53,18 @@ export const closeOutstandingCaseReviews = async (
         eq(materialVersions.version, applicationCases.materialVersion),
       ),
     )
-    .where(eq(applicationCases.id, caseId));
+    .where(
+      and(
+        eq(applicationCases.id, caseId),
+        eq(applicationCases.organizationId, organizationId),
+        eq(applicationCases.roundId, roundId),
+      ),
+    );
   if (!owner) {
-    throw new Error("Application lock must remain held while closing its reviews");
+    throw new Error("Application does not belong to the locked round");
   }
 
+  const outstanding = await readOutstandingCaseReviews(tx, caseId);
   for (const { request, assignment } of outstanding) {
     await updateParticipatingRequest(tx, caseId, request.id, "cancelled", actor, name, cause);
     const [state] = await tx
@@ -56,7 +78,7 @@ export const closeOutstandingCaseReviews = async (
       name,
       request,
       revision: state?.revision ?? 0,
-      owner: { caseId, title: owner.title, roundId: owner.roundId },
+      owner: { caseId, title: owner.title, roundId },
       cause,
     });
     if (assignment) {

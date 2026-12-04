@@ -1,30 +1,64 @@
 import { randomUUID } from "node:crypto";
 
-import { assert, expect } from "vite-plus/test";
+import { assert, expect, expectTypeOf } from "vite-plus/test";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { editFundingApplication } from "@merit/applications/server";
 import { withAuditFailure } from "@merit/audit/testing";
 import { changeWorkspaceContact } from "@merit/contacts/server";
+import type { Database } from "@merit/db";
 import { confirmDecisionConditions, recordCommitteeDecision } from "@merit/decisions/server";
 import { decisionOf } from "@merit/decisions/testing";
 import { actor } from "@merit/organizations/testing/workspace";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 import { saveApplicationReview } from "@merit/reviews/server";
-import { closeOutstandingCaseReviews } from "@merit/reviews/server/integrations";
+import { closeReviewsForRoundClosure } from "@merit/reviews/server/integrations";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
-import { endRound } from "@merit/rounds/server";
+import type { LockedFundingRound } from "@merit/rounds/locks";
+import { createFundingRound, endRound } from "@merit/rounds/server";
 
 import {
   getFundingApplicationContent,
   getFundingApplicationPage,
   listWorkspaceActivity,
-  readClosureFacts,
+  readLockedRoundClosureFacts,
   readRoundClosure,
 } from "../src/server";
 import { applicationWork } from "./application-work";
 import { contactWork } from "./contact-work";
 import { roundTest } from "./round-test";
+
+const requestReview = async (
+  db: Database,
+  application: { workspaceSlug: string; publicId: string },
+) => {
+  const contact = await changeWorkspaceContact(
+    db,
+    actor,
+    {
+      workspaceSlug: application.workspaceSlug,
+      action: "create",
+      contactId: randomUUID(),
+      details: { name: "Rae Reader", email: "rae@example.test", affiliation: "" },
+    },
+    contactWork,
+  );
+  assert(contact.status === "ok");
+  expect(
+    await saveApplicationReview(db, actor, {
+      ...application,
+      expectedRevision: reviewRevisionSchema.parse(0),
+      expectedApplicationVersion: materialVersionSchema.parse(1),
+      expectedCriteriaVersion: criteriaVersionSchema.parse(1),
+      change: {
+        action: "request",
+        id: randomUUID(),
+        contactId: contact.contact.id,
+        replacesId: null,
+      },
+    }),
+  ).toMatchObject({ status: "ok" });
+};
 
 const it = roundTest.extend("closure", async ({ db, rounds }) => {
   const { workspaceSlug, publicId } = rounds.pageInput;
@@ -42,8 +76,8 @@ const it = roundTest.extend("closure", async ({ db, rounds }) => {
       as,
       { ...address, expectedToken },
       {
-        readFacts: readClosureFacts,
-        closeReviews: closeOutstandingCaseReviews,
+        readFacts: readLockedRoundClosureFacts,
+        closeReviews: closeReviewsForRoundClosure,
       },
     );
 
@@ -177,32 +211,7 @@ it("rechecks outstanding requests at confirmation and rolls back their closure w
     }),
   ).toMatchObject({ status: "ok" });
   const beforeReview = await closure.preview();
-  const contact = await changeWorkspaceContact(
-    db,
-    actor,
-    {
-      workspaceSlug: "alder",
-      action: "create",
-      contactId: randomUUID(),
-      details: { name: "Rae Reader", email: "rae@example.test", affiliation: "" },
-    },
-    contactWork,
-  );
-  assert(contact.status === "ok");
-  expect(
-    await saveApplicationReview(db, actor, {
-      ...application,
-      expectedRevision: reviewRevisionSchema.parse(0),
-      expectedApplicationVersion: materialVersionSchema.parse(1),
-      expectedCriteriaVersion: criteriaVersionSchema.parse(1),
-      change: {
-        action: "request",
-        id: randomUUID(),
-        contactId: contact.contact.id,
-        replacesId: null,
-      },
-    }),
-  ).toMatchObject({ status: "ok" });
+  await requestReview(db, application);
   expect(await closure.end(beforeReview.token)).toEqual({ status: "conflict" });
   const preview = await closure.preview();
   expect(preview).toMatchObject({ outstandingReviews: 1, declined: 1 });
@@ -215,6 +224,47 @@ it("rechecks outstanding requests at confirmation and rolls back their closure w
   expect(applicationPage?.application.reviews.requests).toMatchObject([
     { status: "cancelled", closedBy: { cause: "round_ended" } },
   ]);
+});
+
+it("keeps review requests in a sibling round when closure receives the wrong case", async ({
+  db,
+  rounds,
+}) => {
+  expectTypeOf<LockedFundingRound<"share">>().not.toMatchTypeOf<
+    Parameters<typeof closeReviewsForRoundClosure>[0]
+  >();
+
+  const application = await rounds.createApplication("Grant in another round");
+  await requestReview(db, application);
+  const { workspaceSlug } = application;
+  const round = await createFundingRound(db, actor, {
+    workspaceSlug,
+    title: "Round to close",
+    requestId: randomUUID(),
+  });
+  assert(round.status === "ok");
+  const address = { workspaceSlug, publicId: round.publicId };
+  const preview = await readRoundClosure(db, actor, address);
+  assert(preview.status === "ok");
+
+  await expect(
+    endRound(
+      db,
+      actor,
+      { ...address, expectedToken: preview.summary.token },
+      {
+        readFacts: async (locked, context) => ({
+          ...(await readLockedRoundClosureFacts(locked, context)),
+          casesWithOutstandingReviews: [application.publicId],
+        }),
+        closeReviews: closeReviewsForRoundClosure,
+      },
+    ),
+  ).rejects.toThrow("Application does not belong to the locked round");
+
+  expect(await readRoundClosure(db, actor, address)).toEqual(preview);
+  const page = await getFundingApplicationPage(db, actor, application);
+  expect(page?.application.reviews.requests).toMatchObject([{ status: "outstanding" }]);
 });
 
 it("waits for an in-flight amendment and refuses to end on the previous decision", async ({
@@ -249,8 +299,8 @@ it("waits for an in-flight amendment and refuses to end on the previous decision
         actor,
         { ...closure.address, expectedToken: preview.token },
         {
-          readFacts: readClosureFacts,
-          closeReviews: closeOutstandingCaseReviews,
+          readFacts: readLockedRoundClosureFacts,
+          closeReviews: closeReviewsForRoundClosure,
         },
       ),
   );

@@ -16,7 +16,7 @@ import { confirmDecisionConditions, createDecisionsService } from "@merit/decisi
 import { applicationDecisionWork, roundCommitments } from "@merit/decisions/server/integrations";
 import type { RoundClosureService } from "@merit/grantmaking/api";
 import {
-  readClosureFacts,
+  readLockedRoundClosureFacts,
   createGrantmakingService,
   createNavigationService,
 } from "@merit/grantmaking/server";
@@ -37,7 +37,7 @@ import {
   type ReviewerMessageWork,
 } from "@merit/reviews/server";
 import {
-  closeOutstandingCaseReviews,
+  closeReviewsForRoundClosure,
   applicationReviewWork,
   contactReviewWork,
   isCurrentAssessment,
@@ -104,8 +104,8 @@ const createGrantWorkServices = (
     endRound: ((actor, input) =>
       database((db) =>
         endRound(db, actor, input, {
-          readFacts: readClosureFacts,
-          closeReviews: closeOutstandingCaseReviews,
+          readFacts: readLockedRoundClosureFacts,
+          closeReviews: closeReviewsForRoundClosure,
         }),
       )) satisfies RoundClosureService["endRound"],
     confirmDecisionConditions: ((actor, input) =>
