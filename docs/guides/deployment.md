@@ -181,18 +181,11 @@ covers provider requirements, environment settings, and coordination with attach
 Merit's background work runs on [Temporal](../decisions/0016-temporal-background-work.md).
 The packaged worker can connect to local Temporal or Temporal Cloud using the same queues.
 
-- **A Temporal service** reachable from both the web server and the worker. Set
-  `TEMPORAL_ADDRESS` (`host:port` of the frontend) and `TEMPORAL_NAMESPACE` for the namespace
-  that holds Merit's workflows. Any address other than loopback (`localhost`, `127.0.0.1`, or
-  `[::1]`) uses TLS with the system trust store. An API key, CA, or client certificate forces
-  TLS even on loopback. A hosted service also needs `TEMPORAL_API_KEY`.
-  A private CA is `TEMPORAL_TLS_CA` (PEM, replacing the system roots). Mutual TLS is
-  `TEMPORAL_TLS_CERT` and `TEMPORAL_TLS_KEY`, and is not combined with the API key. Set
-  `TEMPORAL_ALLOW_INSECURE=1` only when the frontend cannot speak TLS and is unreachable except
-  by Merit; that sends no API key or certificate. A plaintext frontend needs that setting before
-  the new image starts. An older image does not read the certificate settings, so it cannot
-  connect to a frontend that requires them. A deployment must set the address, which has
-  no deployed default; the namespace defaults to `default`.
+- **A Temporal service** reachable from both the web server and the worker. Follow the
+  [connection settings](../../foundation/workflows/README.md#configure-the-connection).
+  For a frontend that cannot speak TLS and is reachable only by Merit, enable the plaintext
+  exception before the new image starts. An older image cannot connect to a frontend that requires
+  the new certificate settings.
 - **A payload key.** Set `TEMPORAL_PAYLOAD_KEY` to the same value in the web server and
   worker environments, and in both deploy slots. A bare base64-encoded 32-byte key
   (`openssl rand -base64 32`) is key id `1` and writes the previous ciphertext, which a
@@ -219,10 +212,8 @@ The packaged worker can connect to local Temporal or Temporal Cloud using the sa
   `WORKER_DATABASE_URL` set to the worker login described below. Keep `MERIT_LOCAL_WORKER` unset. It needs outbound
   access to Temporal, the database, and the email (Resend) and configured AI (Anthropic or OpenAI) providers its
   activities use. Stop it with `SIGTERM` so it finishes work in flight.
-- **Recovery interval.** Invitation requests hand off to Temporal immediately after commit.
-  If that handoff is lost, the worker recovers it on its next scheduled sweep or at worker startup.
-  The shared recovery Schedule runs hourly by default. Set `MERIT_RECONCILE_INTERVAL_SECONDS`
-  to a positive whole number of seconds on the worker and restart it to update the Schedule.
+- **Recovery interval.** Use the [reconciliation settings](../../foundation/workflows/README.md#reconcile-committed-work)
+  to change the worker's Schedule.
 
 ## Prepare the database
 
