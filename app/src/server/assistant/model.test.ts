@@ -50,7 +50,7 @@ it.each([
   {
     finish_reason: "stop",
     message: {
-      content: null,
+      content: "Answer",
       tool_calls: [{ type: "function", function: { name: "inspect", arguments: '{"input":{}}' } }],
     },
   },
@@ -374,7 +374,7 @@ it("budgets Claude history in native bytes and pairs retained receipts by conver
   });
 });
 
-it("accepts a complete Claude answer or clarification and rejects partial answers", async () => {
+it("accepts complete Claude answers or clarifications and rejects partial or inconsistent replies", async () => {
   const fetch = vi
     .fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(
@@ -399,6 +399,15 @@ it("accepts a complete Claude answer or clarification and rejects partial answer
       Response.json({
         stop_reason: "max_tokens",
         content: [{ type: "text", text: "Incomplete answer" }],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        stop_reason: "end_turn",
+        content: [
+          { type: "text", text: "Answer" },
+          { type: "tool_use", name: "read_application", input: { input: { id: "A" } } },
+        ],
       }),
     );
   vi.stubGlobal("fetch", fetch);
@@ -431,4 +440,5 @@ it("accepts a complete Claude answer or clarification and rejects partial answer
   await expect(run()).resolves.toEqual({ kind: "answer", text: "The invitation is pending [E1]." });
   await expect(run()).resolves.toEqual({ kind: "clarification", text: "Which application?" });
   await expect(run()).rejects.toThrow();
+  await expect(run()).rejects.toThrow("Claude returned an incomplete decision.");
 });
