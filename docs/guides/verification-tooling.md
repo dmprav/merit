@@ -74,8 +74,11 @@ workspace source rather than each other's outputs. In CI, the
 stages into jobs, and `test:ci` verifies that every `ready` stage and
 workflow invariant remains covered. `ci:summary` ([`ci-summary.ts`](../../tooling/verification/ci-summary.ts))
 publishes structured Playwright and Vitest step summaries on CI, marking each failed
-browser test as failed or flaky. After parallel package tests finish, CI stages each
-package's Vitest report in `MERIT_CI_REPORT_DIR` for the summary and failure artifact.
+browser test as failed or flaky. Each reporting job sets `MERIT_CI_REPORT_DIR` to
+`$RUNNER_TEMP/ci-reports` once for the reporter, summary, and failure artifact.
+The workspace browser container uses that directory through its existing runner
+temp mount. After parallel package tests finish, CI stages each package's Vitest
+report in the same directory.
 Database and browser checks start after package tests locally to limit competing workers.
 The application browser suites remain sequential locally, and the persisted workspace
 suite retains its single worker. The coverage and lint probes run last, on their
@@ -266,6 +269,7 @@ next candidates for tooling.
 | Feature CSS leaves type and color to the UI                                     | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
 | Shared UI CSS takes spacing, corners, motion, layers and icon sizes from tokens | `vp run check:css` ([stylelint config](../../stylelint.config.mjs), [probe tests](../../tooling/verification/checks.test.ts))            |
 | Documentation links, headings, agent budgets, review-config alignment           | `vp run check:docs`, `vp run test:docs`, `vp run test:ci` ([verification record](../../tooling/verification/verification-record.ts))     |
+| Shell commands receive Actions expressions through environment variables        | `vp run test:ci` ([workflow contracts](../../tooling/verification/ci.test.ts))                                                           |
 | Secret scanning and dependency advisories                                       | `vp run check:security` ([secrets config](../../tooling/verification/secrets.config.ts))                                                 |
 | Applied migrations & destructive git guards                                     | [Claude harness hooks](../../.claude/settings.json) & `vp run test:hooks`                                                                |
 | Agent CLIs reach GitHub only via REST `gh api`, never GraphQL                   | `vp run test:agents` ([GitHub client tests](../../tooling/agents/github.test.ts))                                                        |
