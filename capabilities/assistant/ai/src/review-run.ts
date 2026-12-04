@@ -1,4 +1,5 @@
 import type { AssistantPreview, AssistantReviewOutcome } from "@merit/assistant/tools";
+import type { AiReviewOperationResult } from "@merit/reviews/api";
 
 import { savedReviewReceipt } from "./evidence";
 import type { AssistantContext } from "./operations";
@@ -6,16 +7,37 @@ import { receipt } from "./receipt";
 import type { ToolInput } from "./tool-types";
 
 /** Observe the exact accepted run, including when its save races with Stop. */
-export const reviewOutcome = async (
+export const readReviewOutcome = async (
   { actor, workspaceSlug, ops }: AssistantContext,
   { applicationId, runId }: ToolInput<"run_ai_review">,
   approved: AssistantPreview,
-  cancel = false,
 ): Promise<AssistantReviewOutcome | undefined> => {
-  const address = { workspaceSlug, publicId: applicationId, runId };
-  const found = cancel
-    ? await ops.reviews.cancelAiReviewRun(actor, address)
-    : await ops.reviews.getAiReviewRun(actor, address);
+  const found = await ops.reviews.getAiReviewRun(actor, {
+    workspaceSlug,
+    publicId: applicationId,
+    runId,
+  });
+  return reviewRunReceipt(applicationId, approved, found);
+};
+
+export const cancelReviewOutcome = async (
+  { actor, workspaceSlug, ops }: AssistantContext,
+  { applicationId, runId }: ToolInput<"run_ai_review">,
+  approved: AssistantPreview,
+): Promise<AssistantReviewOutcome | undefined> => {
+  const found = await ops.reviews.cancelAiReviewRun(actor, {
+    workspaceSlug,
+    publicId: applicationId,
+    runId,
+  });
+  return reviewRunReceipt(applicationId, approved, found);
+};
+
+const reviewRunReceipt = (
+  applicationId: string,
+  approved: AssistantPreview,
+  found: AiReviewOperationResult,
+): AssistantReviewOutcome | undefined => {
   if (found.status !== "ok") {
     // Losing access leaves the durable outcome unknown. A later observation can still settle it.
     return undefined;

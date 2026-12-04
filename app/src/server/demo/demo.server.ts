@@ -26,12 +26,16 @@ export const expiredGuestCookie = (secure: boolean) =>
     ...(secure ? ["Secure"] : []),
   ].join("; ");
 
+type DemoRateLimit =
+  | { enabled: false; networkAddress?: never }
+  | { enabled: true; networkAddress?: string };
+
 export const createDemoServices = (
   database: DatabaseRunner,
   identity: () => Promise<Identity>,
   guestToken: string | undefined,
   isGuest: () => Promise<boolean>,
-  networkAddress: string | undefined | false,
+  rateLimit: DemoRateLimit,
 ): DemoServices => {
   return {
     read: async () => {
@@ -55,7 +59,9 @@ export const createDemoServices = (
     },
     start: async (input) => {
       try {
-        const problem = await checkDemoEntry(database, networkAddress);
+        const problem = rateLimit.enabled
+          ? await checkDemoEntry(database, rateLimit.networkAddress)
+          : null;
         if (problem) {
           return { state: problem };
         }

@@ -93,14 +93,13 @@ export const change = (state: ConversationState, status: Stored["status"]) => ({
 /** Record each accepted review under its owner's permissions, including a save that won the stop race. */
 export const settleReviewActions = async (
   state: ConversationState,
-  tools: AssistantRuntimeCatalog,
-  cancel: boolean,
+  resolveOutcome: AssistantRuntimeCatalog["readReviewOutcome"],
 ) => {
   for (const action of state.groups.flatMap((group) => group.actions)) {
     if (action.status !== "reviewing") {
       continue;
     }
-    const outcome = await tools.reviewOutcome(action.preview, cancel);
+    const outcome = await resolveOutcome(action.preview);
     if (!outcome || outcome.kind === "pending") {
       throw new Error("Could not settle the stopped review.");
     }
@@ -137,7 +136,7 @@ export const observeStoppedReviews: LockedTurnOperation = async (
   if (status !== "stopped" || !hasReviewingAction(state)) {
     return null;
   }
-  await settleReviewActions(state, catalog, false);
+  await settleReviewActions(state, (preview) => catalog.readReviewOutcome(preview));
   return change(state, "stopped");
 };
 

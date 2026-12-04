@@ -118,7 +118,9 @@ const handleWebRequest = async (
       identity.currentIdentity,
       guestToken,
       identity.isGuest,
-      development ? false : dependencies.networkAddress,
+      development
+        ? { enabled: false }
+        : { enabled: true, networkAddress: dependencies.networkAddress },
     ),
   };
 

@@ -37,29 +37,30 @@ const conflict = () => {
   throw new AssistantTurnConflict();
 };
 
+type GroupDecision =
+  | { decision: "approve"; actionIds: readonly string[] }
+  | { decision: "decline"; actionIds?: never };
+
 /** Approve the named waiting actions, or decline every waiting action in the group. */
-const decideGroup = (
-  row: Stored,
-  previewId: string,
-  actionIds: readonly string[],
-  approved: boolean,
-) => {
+const decideGroup = (row: Stored, previewId: string, decision: GroupDecision) => {
   const { state } = row;
   const group = state.groups.find((item) => item.id === previewId);
   const waiting = group?.actions.filter((item) => item.status === "waiting") ?? [];
-  const chosen = new Set(approved ? actionIds : waiting.map((item) => item.id));
+  if (row.status !== "awaiting_approval" || waiting.length === 0) {
+    return conflict();
+  }
+  const chosen = new Set(decision.actionIds);
   if (
-    row.status !== "awaiting_approval" ||
-    waiting.length === 0 ||
-    chosen.size === 0 ||
-    (approved && chosen.size !== actionIds.length) ||
-    ![...chosen].every((id) => waiting.some((item) => item.id === id))
+    decision.decision === "approve" &&
+    (chosen.size === 0 ||
+      chosen.size !== decision.actionIds.length ||
+      ![...chosen].every((id) => waiting.some((item) => item.id === id)))
   ) {
     return conflict();
   }
   state.lastInteractionAt = new Date().toISOString();
   for (const item of waiting) {
-    if (approved && chosen.has(item.id)) {
+    if (chosen.has(item.id)) {
       item.status = "approved";
       continue;
     }
@@ -74,10 +75,13 @@ const decideGroup = (
   const stillPending = state.groups.some((item) =>
     item.actions.some((action) => action.status === "waiting"),
   );
-  if (!approved && stillPending) {
+  if (decision.decision === "decline" && stillPending) {
     return change(state, "awaiting_approval");
   }
-  return change(state, approved || state.deferred.length ? "running" : "completed");
+  return change(
+    state,
+    decision.decision === "approve" || state.deferred.length ? "running" : "completed",
+  );
 };
 
 type TurnInput = { message: string; page?: string };
@@ -129,8 +133,8 @@ const commands = (deps: TurnDependencies, args: Address) => {
     return result ? view(result) : null;
   };
 
-  const decide = (previewId: string, actionIds: readonly string[], approved: boolean) =>
-    update("conversation", (row) => decideGroup(row, previewId, actionIds, approved));
+  const decide = (previewId: string, decision: GroupDecision) =>
+    update("conversation", (row) => decideGroup(row, previewId, decision));
 
   const retry = (previewId: string, actionId: string) =>
     update("workspace", async ({ state, status }, { catalog }) => {
@@ -171,7 +175,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
 };
 
 const stopOutstandingActions = async (state: ConversationState, tools: AssistantRuntimeCatalog) => {
-  await settleReviewActions(state, tools, true);
+  await settleReviewActions(state, (preview) => tools.cancelReviewOutcome(preview));
   stopActions(state);
   return change(state, "stopped");
 };
@@ -240,9 +244,10 @@ export const createAssistantTurns = (deps: TurnDependencies) => {
       workspace: string,
       id: string,
       { previewId, actionIds }: { previewId: string; actionIds: readonly string[] },
-    ) => commands(deps, [actor, workspace, id]).decide(previewId, actionIds, true),
+    ) =>
+      commands(deps, [actor, workspace, id]).decide(previewId, { decision: "approve", actionIds }),
     decline: (actor: Actor, workspace: string, id: string, { previewId }: { previewId: string }) =>
-      commands(deps, [actor, workspace, id]).decide(previewId, [], false),
+      commands(deps, [actor, workspace, id]).decide(previewId, { decision: "decline" }),
     retry: (
       actor: Actor,
       workspace: string,

@@ -30,11 +30,11 @@ import * as team from "./team";
 export const createQueries = (
   dependencies: Pick<Dependencies, "database" | "isOperator" | "verifiedEmails">,
 ) => {
-  const { run, canAdminister } = createExecution(dependencies);
+  const { runAsOperator, canAdminister } = createExecution(dependencies);
   return {
     canAdminister,
     accessRequests: (actor: Actor, input: z.input<typeof accessRequestPageInput> = {}) =>
-      run(actor, true, () => {
+      runAsOperator(actor, () => {
         const parsed = accessRequestPageInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -59,7 +59,7 @@ export const createQueries = (
     },
 
     read: (actor: Actor, input: { organizationId: string }) =>
-      run(actor, true, () => {
+      runAsOperator(actor, () => {
         const parsed = organizationIdInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");
@@ -77,9 +77,7 @@ export const createQueries = (
       }),
 
     invitation: (actor: Actor, input: { token: string }) =>
-      run(actor, false, async () => {
-        return readInvitation(dependencies, actor, input);
-      }),
+      organizationResult(() => readInvitation(dependencies, actor, input)),
 
     ...createOrganizationWorkspaceQueries(dependencies),
     ...createTeamQueries(dependencies),
@@ -167,39 +165,38 @@ const readInvitation = async (
   };
 };
 
-const createTeamQueries = (dependencies: Pick<Dependencies, "database" | "isOperator">) => {
-  const { run } = createExecution(dependencies);
+const createTeamQueries = (dependencies: Pick<Dependencies, "database">) => {
   return {
     teamOverview: (actor: Actor, input: z.input<typeof teamInput>) =>
-      run(actor, false, () =>
+      organizationResult(() =>
         dependencies.database((db) =>
           team.readTeamOverview(db, teamInput.parse(input).workspaceSlug, actor.userId),
         ),
       ),
 
     invitationsPage: (actor: Actor, input: z.input<typeof invitationPageInput>) =>
-      run(actor, false, () =>
+      organizationResult(() =>
         dependencies.database((db) =>
           team.readInvitationPage(db, actor.userId, invitationPageInput.parse(input)),
         ),
       ),
 
     teamHistoryPage: (actor: Actor, input: z.input<typeof teamHistoryInput>) =>
-      run(actor, false, () =>
+      organizationResult(() =>
         dependencies.database((db) =>
           team.readHistoryPage(db, actor.userId, teamHistoryInput.parse(input)),
         ),
       ),
 
     teamEvent: (actor: Actor, input: z.input<typeof teamEventInput>) =>
-      run(actor, false, () =>
+      organizationResult(() =>
         dependencies.database((db) =>
           team.readEventContent(db, actor.userId, teamEventInput.parse(input)),
         ),
       ),
 
     team: (actor: Actor, input: z.infer<typeof teamInput>) =>
-      run(actor, false, async () => {
+      organizationResult(async () => {
         const parsed = teamInput.safeParse(input);
         if (!parsed.success) {
           return fail("invalid_input");

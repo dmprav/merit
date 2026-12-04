@@ -1066,7 +1066,7 @@ it("settles a stopped review before opening its saved evidence", async () => {
   const running = await ctx.store.read(...address);
   assert(running);
   await ctx.store.save(...address, running.revision, { state: running.state, status: "stopped" });
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce({
+  ctx.catalog.readReviewOutcome.mockResolvedValueOnce({
     ...ok,
     kind: "completed",
     citations: [{ kind: "review", recordId: "review", label: "Review", version: "1" }],
@@ -1075,12 +1075,13 @@ it("settles a stopped review before opening its saved evidence", async () => {
     citation: { key: "E1", recordId: "review" },
     observations: [{ name: "run_ai_review" }],
   });
+  expect(ctx.catalog.cancelReviewOutcome).not.toHaveBeenCalled();
 });
 
 it("accepts once and waits on the exact run across worker steps without holding the chat lock", async () => {
   const ctx = await acceptedReview();
   let saved = false;
-  ctx.catalog.reviewOutcome.mockImplementation(async (preview) => {
+  ctx.catalog.readReviewOutcome.mockImplementation(async (preview) => {
     expect(ctx.locks.open).toBe(0);
     expect(preview).toMatchObject({ name: "run_ai_review", input: { runId: acceptedRunId } });
     return saved
@@ -1099,7 +1100,7 @@ it.each([
   ["cancelled", "stopped"],
 ])("records %s atomically when Stop races a review", async (outcome, actionStatus) => {
   const ctx = await acceptedReview();
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce({
+  ctx.catalog.cancelReviewOutcome.mockResolvedValueOnce({
     ...ok,
     kind: outcome === "ok" ? "completed" : "stopped",
     result: { status: outcome },
@@ -1108,23 +1109,23 @@ it.each([
     status: "stopped",
     groups: [{ actions: [{ status: actionStatus, canRetry: false }] }],
   });
-  expect(ctx.catalog.reviewOutcome).toHaveBeenCalledExactlyOnceWith(
+  expect(ctx.catalog.cancelReviewOutcome).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ name: "run_ai_review" }),
-    true,
   );
+  expect(ctx.catalog.readReviewOutcome).not.toHaveBeenCalled();
   expect(await ctx.turns.advance(...address)).toBe("finished");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
 it("preserves a reviewing action when cancellation cannot confirm the run, then records its saved outcome", async () => {
   const ctx = await acceptedReview();
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce(undefined);
+  ctx.catalog.cancelReviewOutcome.mockResolvedValueOnce(undefined);
   await expect(ctx.turns.stop(...address)).rejects.toThrow("Could not settle the stopped review");
   expect(await ctx.open()).toMatchObject({
     status: "running",
     groups: [{ actions: [{ status: "reviewing", canRetry: false }] }],
   });
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, kind: "completed" });
+  ctx.catalog.readReviewOutcome.mockResolvedValueOnce({ ...ok, kind: "completed" });
   expect(await ctx.turns.advance(...address)).toBe("progressed");
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
@@ -1132,7 +1133,7 @@ it("preserves a reviewing action when cancellation cannot confirm the run, then 
 
 it("requires fresh approval and a fresh identity after an interrupted provider attempt", async () => {
   const ctx = await acceptedReview();
-  ctx.catalog.reviewOutcome.mockImplementationOnce(async (approved) => ({
+  ctx.catalog.readReviewOutcome.mockImplementationOnce(async (approved) => ({
     ...ok,
     kind: "failed",
     result: { status: "unconfirmed" },
@@ -1167,9 +1168,9 @@ it("requires fresh approval and a fresh identity after an interrupted provider a
 
 it("retains an accepted run when reading its status fails and recovers the saved result on the next step", async () => {
   const ctx = await acceptedReview();
-  ctx.catalog.reviewOutcome.mockRejectedValueOnce(new Error("Database unavailable"));
+  ctx.catalog.readReviewOutcome.mockRejectedValueOnce(new Error("Database unavailable"));
   await expect(ctx.turns.advance(...address)).rejects.toThrow("Database unavailable");
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce({ ...ok, kind: "completed" });
+  ctx.catalog.readReviewOutcome.mockResolvedValueOnce({ ...ok, kind: "completed" });
   await ctx.run();
   expect((await ctx.open())?.groups[0]?.actions[0]?.status).toBe("succeeded");
   expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
@@ -1177,7 +1178,7 @@ it("retains an accepted run when reading its status fails and recovers the saved
 
 it("observes a review cancelled from another interface as stopped without offering a retry", async () => {
   const ctx = await acceptedReview();
-  ctx.catalog.reviewOutcome.mockResolvedValueOnce({
+  ctx.catalog.readReviewOutcome.mockResolvedValueOnce({
     ...ok,
     kind: "stopped",
     result: { status: "cancelled" },
@@ -1205,6 +1206,33 @@ it("approves only the named actions and declines the rest of the group", async (
   const saved = (await ctx.open())?.groups[0];
   expect(saved?.actions.map((action) => action.status)).toEqual(["succeeded", "declined"]);
   expect(ctx.catalog.execute.mock.calls.map(([preview]) => preview.input.to)).toEqual(["first"]);
+});
+
+it("declines every waiting action in a group and leaves other groups awaiting approval", async () => {
+  const ctx = await fixture();
+  ctx.model.mockResolvedValueOnce({
+    kind: "calls",
+    calls: [
+      { name: "invite", input: { to: "first" } },
+      { name: "invite", input: { to: "second" } },
+      { name: "delete_application", input: { applicationId: "app" } },
+    ],
+  });
+  await ctx.run();
+  const [invites, deletion] = (await ctx.open())?.groups ?? [];
+  assert.isDefined(invites);
+  assert.isDefined(deletion);
+
+  const declined = await ctx.turns.decline(...address, { previewId: invites.id });
+  expect(declined?.status).toBe("awaiting_approval");
+  expect(declined?.groups.map((group) => group.actions.map((action) => action.status))).toEqual([
+    ["declined", "declined"],
+    ["waiting"],
+  ]);
+  await expect(ctx.turns.decline(...address, { previewId: deletion.id })).resolves.toMatchObject({
+    status: "completed",
+  });
+  expect(ctx.catalog.execute).not.toHaveBeenCalled();
 });
 
 it("keeps a delete out of the group that invites a reviewer", async () => {
