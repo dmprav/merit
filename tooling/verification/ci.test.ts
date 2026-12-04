@@ -80,9 +80,9 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
     "ready:runtime": [
       "vp run --no-cache @merit/app#test:integration",
       "vp run --no-cache test:browser:tooling:all",
-      "vp run --no-cache test:browser:stories:all --shard=${{ matrix.shard }}",
-      "vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }}",
-      'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"',
+      'vp run --no-cache test:browser:stories:all "--shard=$CI_SHARD"',
+      'vp run --no-cache test:browser:app:all "--shard=$CI_SHARD"',
+      'bash tooling/verification/workspace-browser/run-ci-shard.sh "$CI_SHARD"',
     ],
     "ready:tooling": ["vp run --no-cache ready:tooling"],
     "check:security": ["vp run --no-cache check:secrets", "vp run --no-cache check:dependencies"],
@@ -273,6 +273,36 @@ const UPLOAD_PATHS = /^\s+path:\s*(?:\|\r?\n((?:\s{12}.*\r?\n)+)|(.+))/gm;
 
 const readWorkflow = () => readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
 
+/** Collect inline commands and indented run blocks, including steps that start with run. */
+const shellCommands = (workflow: string) => {
+  const commands = [];
+  let runIndent = Infinity;
+  for (const line of workflow.split(/\r?\n/)) {
+    if (!line.trim()) {
+      continue;
+    }
+    if (line.search(/\S/) > runIndent) {
+      commands.push(line);
+      continue;
+    }
+    const run = line.match(/^ *(?:- )?run:[ \t]*(.*)$/);
+    runIndent = run ? line.indexOf("run:") : Infinity;
+    if (run) {
+      commands.push(run[1]);
+    }
+  }
+  return commands.join("\n");
+};
+
+test.each(
+  globSync([".github/workflows/*.{yml,yaml}", ".github/actions/**/action.{yml,yaml}"], {
+    cwd: REPO_ROOT,
+  }).sort(),
+)("%s passes Actions expressions to shell commands through env", async (file) => {
+  const contents = await readFile(`${REPO_ROOT}/${file}`, "utf8");
+  expect(shellCommands(contents)).not.toContain("${{");
+});
+
 const uploadPathsIn = (text: string) =>
   [...text.matchAll(UPLOAD_PATHS)]
     .flatMap(([, block, single]) => (block ?? single ?? "").split(/\r?\n/))
@@ -317,7 +347,8 @@ test("source integration shards start before build and built-app integration use
   expect(needsOf(workflow, "integration")).toEqual(["preflight"]);
   expect(integration).not.toContain("download-build");
   expect(integration).toContain("shard: [1/3, 2/3, 3/3, workflows]");
-  expect(integration).toContain('selection=("--shard=$INTEGRATION_SHARD")');
+  expect(integration).toContain("CI_SHARD: ${{ matrix.shard }}");
+  expect(integration).toContain('selection=("--shard=$CI_SHARD")');
   expect(integration).toContain(
     "MERIT_WORKFLOW_COVERAGE: ${{ matrix.shard == 'workflows' && '1' || '0' }}",
   );
@@ -411,10 +442,6 @@ test("CI publishes staged package reports even after package tests fail", async 
   expect(steps[run]).toContain("--outputFile.json=.vitest-report.json");
   expect(steps[run]).toContain("--coverage.allowExternal");
   expect(steps[stage]).toContain("if: always()");
-  expect(steps[stage]).toContain('export MERIT_CI_REPORT_DIR="$RUNNER_TEMP/ci-reports"');
-  expect(steps[stage]).toContain(
-    'echo "MERIT_CI_REPORT_DIR=$MERIT_CI_REPORT_DIR" >> "$GITHUB_ENV"',
-  );
   expect(steps[stage]).toContain("node tooling/verification/ci-stage-package-reports.ts");
   expect(steps[summary]).toContain("if: always()");
   expect(steps[summary]).toContain('ci:summary "Package tests"');
@@ -422,6 +449,25 @@ test("CI publishes staged package reports even after package tests fail", async 
   assert(uploadStep);
   expect(uploadStep).toContain("if: failure()");
   expect(uploadPathsIn(uploadStep)).toEqual(["${{ env.MERIT_CI_REPORT_DIR }}"]);
+});
+
+test("CI initializes one report directory per job before tests and failure uploads", async () => {
+  const workflow = await readWorkflow();
+  const packages = jobBlock(workflow, "package-tests");
+  expect(packages).toMatch(/^    steps:\r?\n      - &prepare-test-reports$/m);
+  expect(packages).toContain('report_dir="$RUNNER_TEMP/ci-reports"');
+  expect(packages).toContain("MERIT_CI_REPORT_DIR=%s");
+
+  for (const job of jobIdsOf(workflow)) {
+    const block = jobBlock(workflow, job);
+    if (!block.includes("ci:summary")) {
+      continue;
+    }
+    if (job !== "package-tests") {
+      expect(block, job).toMatch(/^    steps:\r?\n      - \*prepare-test-reports$/m);
+    }
+    expect(uploadPathsIn(block), job).toContain("${{ env.MERIT_CI_REPORT_DIR }}");
+  }
 });
 
 test("CI uploads every Playwright suite's output directory from the job that runs it", async () => {
@@ -598,7 +644,7 @@ test("the workspace browser runner forwards coverage and shard to the checked-ou
     `${REPO_ROOT}/tooling/verification/workspace-browser/run-ci-shard.sh`,
     "utf8",
   );
-  expect(workspaceJob).toContain("WORKSPACE_BROWSER_SHARD: ${{ matrix.shard }}");
+  expect(workspaceJob).toContain("CI_SHARD: ${{ matrix.shard }}");
   expect(jobConditionOf(workflow, "browser-workspace")).toBe("needs.build.result == 'success'");
   expect(needsOf(workflow, "coverage")).toContain("browser-workspace");
   expect(workspaceJob).toContain("name: coverage-workspace-${{ strategy.job-index }}");
@@ -606,13 +652,14 @@ test("the workspace browser runner forwards coverage and shard to the checked-ou
     "WORKSPACE_COVERAGE_SHARDS: ${{ needs.preflight.outputs.workspace_shards }}",
   );
   expect(workspaceJob).toContain(
-    'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"',
+    'bash tooling/verification/workspace-browser/run-ci-shard.sh "$CI_SHARD"',
   );
   expect(runner).toContain(
     "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
   );
   expect(runner).not.toContain("ghcr.io");
-  expect(runner).toContain("-e MERIT_CI_CROSS_BROWSER");
   expect(runner).toContain("-e MERIT_BROWSER_COVERAGE_REPORT");
+  expect(runner).toContain("-e MERIT_CI_CROSS_BROWSER -e MERIT_CI_REPORT_DIR");
+  expect(runner).toContain('-v "$RUNNER_TEMP:$RUNNER_TEMP"');
   expect(runner).toContain('vp run --no-cache @merit/app#test:workspace:all "--shard=$shard"');
 });

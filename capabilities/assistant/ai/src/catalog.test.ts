@@ -162,7 +162,7 @@ it("keeps discovery, continuations and assignment reads inside the chat workspac
 
 const reviewerAssignment = (
   id: string,
-  status: "accepted" | "invited",
+  status: ToolSuccess<"list_my_reviews">["assignments"][number]["status"],
   evidenceAvailable: boolean,
 ): ToolSuccess<"list_my_reviews">["assignments"][number] => ({
   id,
@@ -303,6 +303,42 @@ it("checks every visible assignment in an uncited list using the evidence disclo
   ops.readWorkspace.mockResolvedValue(null);
   expect(await catalog.permits([])).toBe(false);
 });
+
+it.each([
+  { status: "accepted", evidence: true, active: { active: true } },
+  { status: "invited", evidence: false, active: { active: true } },
+  { status: "conflict", evidence: false, active: {} },
+] as const)(
+  "records the evidence and activity of the $status assignment read",
+  async ({ status, evidence, active }) => {
+    const { ops, catalog } = setup();
+    const assignment = reviewerAssignment(commandId, status, evidence);
+    const version = aiReviewEntrySchema.shape.applicationVersion.parse(
+      assignment.applicationVersion,
+    );
+    vi.mocked(ops.reviewer.read).mockResolvedValue({
+      status: "ok",
+      value: {
+        assignment,
+        material: evidence
+          ? { title: assignment.applicationTitle, version, requested: null, evidence: [] }
+          : null,
+        criteria: null,
+        draft: null,
+        assessment: null,
+        work: evidence ? { available: true } : { available: false, reason: "action_unavailable" },
+      },
+    });
+
+    const observed = await catalog.read("get_reviewer_assignment", { assignmentId: commandId });
+
+    expect(observed.result.status).toBe("ok");
+    expect(observed.dependencies).toEqual([
+      { kind: "reviewer" },
+      { kind: "assignment", assignmentId: commandId, evidence, ...active },
+    ]);
+  },
+);
 
 it("uses the version supplied by the source for material and assessment citations", async () => {
   const { ops, catalog } = setup();

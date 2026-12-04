@@ -60,7 +60,9 @@ const Layout = ({ contextFailed = false }: { contextFailed?: boolean }) => {
   });
   const { workspaces, signedOut, canAdminister, unavailable, organizationName } =
     useAdminAccess(contextFailed);
-  const workspaceLinks = workspaces.map(workspaceLink);
+  const workspaceHomeLocation = Route.useRouteContext({
+    select: (context) => context.workspaceHomeLocation,
+  });
   const pagePath = pathname.replace(/\/$/, "");
   const isRequests = pagePath === "/admin/access-requests";
 
@@ -71,7 +73,7 @@ const Layout = ({ contextFailed = false }: { contextFailed?: boolean }) => {
         brand="merit"
         account={<AdminAccount />}
         returnLink={
-          <Link {...adminRecoveryLocation(signedOut, workspaces)}>
+          <Link {...adminRecoveryLocation(signedOut, workspaces, workspaceHomeLocation)}>
             <Icon name="left" />
             {t("common:backToMerit")}
           </Link>
@@ -81,6 +83,12 @@ const Layout = ({ contextFailed = false }: { contextFailed?: boolean }) => {
       </ApplicationRecovery>
     );
   }
+
+  const workspaceLinks = workspaces.map((workspace) => (
+    <Link key={workspace.id} {...workspaceHomeLocation(workspace)}>
+      <ApplicationContextOption name={workspace.name} />
+    </Link>
+  ));
 
   return (
     <ApplicationShell
@@ -127,36 +135,21 @@ const Layout = ({ contextFailed = false }: { contextFailed?: boolean }) => {
   );
 };
 
-const workspaceLink = (workspace: Workspace) => (
-  <Link
-    key={workspace.id}
-    to={
-      workspace.canWorkOnGrants
-        ? "/app/$workspaceSlug/rounds"
-        : "/app/$workspaceSlug/settings/members"
-    }
-    params={{ workspaceSlug: workspace.slug }}
-  >
-    <ApplicationContextOption name={workspace.name} />
-  </Link>
-);
-
 const adminPageWidth = (pagePath: string) =>
   ["/admin/access-requests", "/admin/organizations"].includes(pagePath) ? "full" : "standard";
 
-const adminRecoveryLocation = (signedOut: boolean, workspaces: Workspace[]) => {
+const adminRecoveryLocation = <WorkspaceLocation,>(
+  signedOut: boolean,
+  workspaces: Workspace[],
+  workspaceHomeLocation: (workspace: Workspace) => WorkspaceLocation,
+) => {
   if (signedOut) {
     return { to: "/" as const };
   }
 
   const [workspace] = workspaces;
   if (workspaces.length === 1 && workspace) {
-    return {
-      to: workspace.canWorkOnGrants
-        ? ("/app/$workspaceSlug/rounds" as const)
-        : ("/app/$workspaceSlug/settings/members" as const),
-      params: { workspaceSlug: workspace.slug },
-    };
+    return workspaceHomeLocation(workspace);
   }
 
   return { to: workspaces.length > 1 ? ("/app" as const) : ("/" as const) };

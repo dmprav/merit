@@ -751,11 +751,54 @@ describe("conversation focus", () => {
   it("hides the composer while choosing a saved chat", async () => {
     const { user } = await show({ open: true });
     await user.type(await messageBox(), "Keep this draft");
-    await user.click(screen.getByRole("button", { name: "Recent chats" }));
+    screen.getByRole("button", { name: "Recent chats" }).focus();
+    await user.keyboard("{Enter}");
     const back = await screen.findByRole("button", { name: "Back to conversation" });
+    expect(back).toHaveFocus();
     expect(screen.queryByRole("textbox", { name: "Message to Merit AI" })).toBeNull();
-    await user.click(back);
-    expect(await messageBox()).toHaveValue("Keep this draft");
+    await user.keyboard("{Enter}");
+    const composer = await messageBox();
+    expect(composer).toHaveValue("Keep this draft");
+    expect(composer).toHaveFocus();
+  });
+
+  it("moves focus to the first recent chat and then back to the composer", async () => {
+    const client = assistantFixture(answeredConversation());
+    const [first] = await client.list();
+    const { user } = await show({
+      open: true,
+      client: {
+        ...client,
+        list: async () => [first!, { ...first!, id: "older-chat", title: "Older chat" }],
+      },
+    });
+    await screen.findByText(assistantAnswer);
+    screen.getByRole("button", { name: "Recent chats" }).focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name: assistantQuestion })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await messageBox()).toHaveFocus();
+  });
+
+  it("keeps focus in the page when recent chats finish loading after the person moves", async () => {
+    wide(true);
+    let finishLoading!: () => void;
+
+    const list: ConversationClient["list"] = () =>
+      new Promise((resolve) => {
+        finishLoading = () => resolve([]);
+      });
+
+    const { user } = await show({ open: true, client: { ...assistantFixture(), list } });
+    const recent = screen.getByRole("button", { name: "Recent chats" });
+    recent.focus();
+    await user.keyboard("{Enter}");
+    expect(recent).toBeDisabled();
+    const notes = screen.getByRole("textbox", { name: "Notes" });
+    await user.click(notes);
+    await act(async () => finishLoading());
+    await screen.findByRole("button", { name: "Back to conversation" });
+    expect(notes).toHaveFocus();
   });
 
   it("moves focus into evidence and returns it to the citation that opened it", async () => {
