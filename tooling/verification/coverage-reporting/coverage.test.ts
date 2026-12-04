@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -105,6 +105,15 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
     rmSync(join(artifacts, "coverage-integration-2"), { recursive: true });
     expect(() => mergeCoverage(root, artifacts)).toThrow(/coverage-integration-2/);
     artifact("coverage-integration-2", "coverage.json", 7, "/source/merit");
+
+    artifact("coverage-workspace-0", "coverage.json", 13, "/workspace/merit");
+    const workspaceReport = join(artifacts, "coverage-workspace-0/coverage.json");
+    const transform = readFileSync(workspaceReport, "utf8");
+    writeFileSync(workspaceReport, `[${transform},${transform}]`);
+    const withWorkspace = mergeCoverage(root, artifacts, 1).fileCoverageFor(file);
+    expect(withWorkspace.s).toEqual({ 0: 55, 1: 0, 2: 2 });
+    expect(() => mergeCoverage(root, artifacts, 2)).toThrow(/coverage-workspace-1/);
+    rmSync(join(artifacts, "coverage-workspace-0"), { recursive: true });
 
     const omitted = "app/src/omitted.ts";
     writeFileSync(join(root, omitted), "export const fail = () => {};\n");

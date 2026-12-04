@@ -119,7 +119,11 @@ const validateBaseline = (base: string | undefined, current: Baseline) => {
 
 const run = (input: string, output: string) => {
   mkdirSync(output, { recursive: true });
-  const files = writeMergedCoverage(REPO_ROOT, input, output);
+  const workspaceShards = z
+    .array(z.string())
+    .nonempty()
+    .parse(JSON.parse(process.env.WORKSPACE_COVERAGE_SHARDS ?? "[]"));
+  const files = writeMergedCoverage(REPO_ROOT, input, output, workspaceShards.length);
   const fallow = spawnSync(
     join(REPO_ROOT, "node_modules/.bin/fallow"),
     [

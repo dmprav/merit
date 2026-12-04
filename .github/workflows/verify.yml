@@ -455,7 +455,6 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           MERIT_COVERAGE: "1"
-          MERIT_COVERAGE_BUILT: "1"
         run: |
           vp run --no-cache @merit/app#test:integration --project=built-app \
             --coverage --coverage.reporter=json --reporter=default --reporter=github-actions
@@ -472,7 +471,15 @@ jobs:
           retention-days: 1
 
   coverage:
-    needs: [package-tests, storybook-vitest, integration, built-app-integration]
+    needs:
+      [
+        preflight,
+        package-tests,
+        storybook-vitest,
+        integration,
+        built-app-integration,
+        browser-workspace,
+      ]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -494,6 +501,7 @@ jobs:
       - name: Check measured change risk
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          WORKSPACE_COVERAGE_SHARDS: ${{ needs.preflight.outputs.workspace_shards }}
         run: node tooling/verification/coverage-reporting/crap.ts "$RUNNER_TEMP/coverage-inputs" "$RUNNER_TEMP/coverage-output"
 
       - name: Upload measured coverage and findings
@@ -747,7 +755,7 @@ jobs:
 
   browser-workspace:
     needs: [preflight, build]
-    if: needs.preflight.outputs.full_run == 'true' || needs.preflight.outputs.run_app == 'true'
+    if: needs.build.result == 'success'
     # Compose on the runner starts the Temporal dev server with its arguments, which service
     # containers cannot take; the tests still run inside the pinned Playwright image.
     runs-on: ubuntu-24.04
@@ -772,10 +780,22 @@ jobs:
 
       - name: Run persisted workspace browser tests in the pinned Playwright image
         env:
+          MERIT_BROWSER_COVERAGE_REPORT: ${{ runner.temp }}/workspace-browser-coverage.json
           MERIT_CI_CROSS_BROWSER: ${{ needs.preflight.outputs.run_cross_browser }}
           MERIT_CI_REPORT_DIR: /tmp/ci-reports
           WORKSPACE_BROWSER_SHARD: ${{ matrix.shard }}
         run: bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"
+
+      - name: Stage workspace browser coverage
+        run: node tooling/verification/coverage-reporting/stage.ts "$RUNNER_TEMP/coverage-artifact" "$RUNNER_TEMP/workspace-browser-coverage.json"
+
+      - name: Upload workspace browser coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-workspace-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Publish test summary
         if: always()

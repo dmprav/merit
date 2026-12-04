@@ -15,6 +15,7 @@ import {
   runWorkers,
   type WorkerSettings,
 } from "../src/worker/worker.ts";
+import { measureWorkflowSource } from "./workflow-coverage.ts";
 
 /**
  * Settings for the Compose Temporal service, for tests that need a real server.
@@ -44,13 +45,17 @@ export const startTestWorker = async (
 ): Promise<TestWorker> => {
   quietRuntime();
   const taskQueue = settings.taskQueue ?? uniqueName("test");
+  const workflows = await measureWorkflowSource(settings.workflows);
   const connection = await NativeConnection.connect(connectionOptions(config));
-  const workers = await createWorkers(connection, { ...settings, config, taskQueue }).catch(
-    async (error: unknown) => {
-      await connection.close();
-      throw error;
-    },
-  );
+  const workers = await createWorkers(connection, {
+    ...settings,
+    workflows,
+    config,
+    taskQueue,
+  }).catch(async (error: unknown) => {
+    await connection.close();
+    throw error;
+  });
   const running = runWorkers(workers);
   const client = createWorkflowClient(config);
   return {

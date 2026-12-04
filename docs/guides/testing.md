@@ -132,11 +132,13 @@ Every Verify run that builds the app produces a `measured-change-risk` artifact.
 The report covers production TypeScript under `app`, `capabilities`, `foundation`,
 and `interfaces`. It combines package tests, including their execution of other
 workspace packages, Chromium Storybook Vitest tests, all three source integration
-shards, and built app integration tests. The inventory includes unimported
+shards, built app integration tests, and Chromium workspace browser shards.
+Source integration includes code run by spawned workers and Temporal workflow
+isolates. Workspace browser coverage records JavaScript execution on each test's
+primary Chromium page. The inventory includes unimported
 production files with zero hits. The merge prefers source maps from runs that
 executed functions in the file and adds hits at matching locations.
-Standalone Playwright flows
-and scripted evals provide separate behavior checks. [Verify workflow](../../.github/workflows/verify.yml)
+[Verify workflow](../../.github/workflows/verify.yml)
 
 Open `coverage-summary.json` for counts by file, `coverage-final.json` for
 execution counts by source location, and `crap-findings.json` for measured CRAP

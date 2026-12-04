@@ -129,18 +129,21 @@ const readReports = (
   }
 
   for (const name of names) {
-    const report = z
-      .record(z.string(), z.unknown())
-      .parse(JSON.parse(readFileSync(join(directory, name), "utf8")));
-    for (const [path, coverage] of Object.entries(report)) {
-      const file = relative(sourceRoot, path);
-      if (!files.has(file)) {
-        continue;
+    const report: unknown = JSON.parse(readFileSync(join(directory, name), "utf8"));
+    const records = z
+      .array(z.record(z.string(), z.unknown()))
+      .parse(Array.isArray(report) ? report : [report]);
+    for (const record of records) {
+      for (const [path, coverage] of Object.entries(record)) {
+        const file = relative(sourceRoot, path);
+        if (!files.has(file)) {
+          continue;
+        }
+        const observation = { producer, coverage: { ...fileCoverage.parse(coverage), path: file } };
+        const existing = observations.get(file) ?? [];
+        existing.push(observation);
+        observations.set(file, existing);
       }
-      const observation = { producer, coverage: { ...fileCoverage.parse(coverage), path: file } };
-      const existing = observations.get(file) ?? [];
-      existing.push(observation);
-      observations.set(file, existing);
     }
   }
 };
@@ -148,7 +151,11 @@ const readReports = (
 const hasHits = ({ coverage }: Observation) => Object.values(coverage.s).some((count) => count > 0);
 
 const chooseReference = (records: Observation[], inventory: Observation) => {
-  const source = records.filter((record) => record.producer !== "coverage-built-app");
+  const source = records.filter(
+    (record) =>
+      record.producer !== "coverage-built-app" &&
+      !record.producer.startsWith("coverage-workspace-"),
+  );
   // Loading a component can record module hits in a React Compiler map without
   // rendering it. Prefer a source map from a run that executed a function.
   return (
@@ -183,7 +190,7 @@ const mergeObservations = (root: string, observations: ReadonlyMap<string, Obser
   return { map, measured };
 };
 
-export const mergeCoverage = (root: string, input: string) => {
+export const mergeCoverage = (root: string, input: string, workspaceShards = 0) => {
   const files = new Set(productCoverageFiles(root));
   const observations = new Map<string, Observation[]>();
   const reports = {
@@ -193,6 +200,12 @@ export const mergeCoverage = (root: string, input: string) => {
     "coverage-integration-2": ["coverage.json"],
     "coverage-storybook": ["coverage.json"],
     "coverage-built-app": ["coverage.json"],
+    ...Object.fromEntries(
+      Array.from({ length: workspaceShards }, (_, index) => [
+        `coverage-workspace-${index}`,
+        ["coverage.json"],
+      ]),
+    ),
   };
 
   const unexpected = readdirSync(input).filter((name) => !Object.hasOwn(reports, name));
@@ -246,8 +259,13 @@ const normalizeFunctions = ({ fnMap, f }: FileCoverage, lines: string[]) => {
   }
 };
 
-export const writeMergedCoverage = (root: string, input: string, output: string) => {
-  const map = mergeCoverage(root, input);
+export const writeMergedCoverage = (
+  root: string,
+  input: string,
+  output: string,
+  workspaceShards: number,
+) => {
+  const map = mergeCoverage(root, input, workspaceShards);
   const summary = Object.fromEntries(
     map
       .files()

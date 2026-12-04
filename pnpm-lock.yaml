@@ -167,6 +167,9 @@ catalogs:
     '@axe-core/playwright':
       specifier: ^4.14.0
       version: 4.14.1
+    '@bcoe/v8-coverage':
+      specifier: 1.0.2
+      version: 1.0.2
     '@clerk/backend':
       specifier: ^3.27.0
       version: 3.33.1
@@ -335,6 +338,9 @@ catalogs:
     '@vitest/istanbul-lib-coverage':
       specifier: 2.1.0
       version: 2.1.0
+    ast-v8-to-istanbul:
+      specifier: 1.0.8
+      version: 1.0.8
     aws4fetch:
       specifier: 1.0.20
       version: 1.0.20
@@ -471,6 +477,9 @@ importers:
 
   .:
     devDependencies:
+      '@bcoe/v8-coverage':
+        specifier: 'catalog:'
+        version: 1.0.2
       '@commitlint/cli':
         specifier: 'catalog:'
         version: 21.3.0(conventional-commits-parser@7.1.4)(typescript@7.0.2)
@@ -507,6 +516,9 @@ importers:
       '@vitest/istanbul-lib-coverage':
         specifier: 'catalog:'
         version: 2.1.0
+      ast-v8-to-istanbul:
+        specifier: 'catalog:'
+        version: 1.0.8
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)

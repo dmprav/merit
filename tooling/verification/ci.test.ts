@@ -289,7 +289,7 @@ const jobIdsOf = (workflow: string) =>
   );
 
 const needsOf = (workflow: string, job: string) =>
-  (jobBlock(workflow, job).match(/^ {4}needs: (.+)$/m)?.[1] ?? "")
+  (jobBlock(workflow, job).match(/^ {4}needs:\s*(\[[^\]]+\]|[^\r\n]+)/m)?.[1] ?? "")
     .replace(/^\[|\]$/g, "")
     .split(",")
     .map((id) => id.trim())
@@ -566,11 +566,18 @@ test("the DevTools check runs once from source with the same app selection as de
 test("the workspace browser runner forwards coverage and shard to the checked-out image", async () => {
   const workflow = await readWorkflow();
   const workspaceJob = jobBlock(workflow, "browser-workspace");
+  const coverage = jobBlock(workflow, "coverage");
   const runner = await readFile(
     `${REPO_ROOT}/tooling/verification/workspace-browser/run-ci-shard.sh`,
     "utf8",
   );
   expect(workspaceJob).toContain("WORKSPACE_BROWSER_SHARD: ${{ matrix.shard }}");
+  expect(jobConditionOf(workflow, "browser-workspace")).toBe("needs.build.result == 'success'");
+  expect(needsOf(workflow, "coverage")).toContain("browser-workspace");
+  expect(workspaceJob).toContain("name: coverage-workspace-${{ strategy.job-index }}");
+  expect(coverage).toContain(
+    "WORKSPACE_COVERAGE_SHARDS: ${{ needs.preflight.outputs.workspace_shards }}",
+  );
   expect(workspaceJob).toContain(
     'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"',
   );
@@ -579,5 +586,6 @@ test("the workspace browser runner forwards coverage and shard to the checked-ou
   );
   expect(runner).not.toContain("ghcr.io");
   expect(runner).toContain("-e MERIT_CI_CROSS_BROWSER");
+  expect(runner).toContain("-e MERIT_BROWSER_COVERAGE_REPORT");
   expect(runner).toContain('vp run --no-cache @merit/app#test:workspace:all "--shard=$shard"');
 });

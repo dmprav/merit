@@ -21,7 +21,9 @@ export type WorkerLogger = {
 };
 
 /** Workflow code is bundled from a source file, or supplied as an already built bundle. */
-export type WorkflowSource = { workflowsPath: string } | { workflowBundle: { code: string } };
+export type WorkflowSource =
+  | { workflowsPath: string }
+  | { workflowBundle: NonNullable<WorkerOptions["workflowBundle"]> };
 
 /** A task queue that runs activities only, with its own limit on how many run at once. */
 export type ActivityQueue = {

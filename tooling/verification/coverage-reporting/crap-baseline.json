@@ -1,13 +1,1 @@
-{
-  "app/src/development/development-tools.tsx :: MeritPanel #1": 30,
-  "app/src/router.tsx :: getScrollRestorationKey #1": 30,
-  "app/src/server/assistant/host.server.ts :: dispatch #1": 40.6,
-  "app/src/server/assistant/host.server.ts :: open #1": 30,
-  "app/src/worker/runtime.ts :: workerEmailSender #1": 42,
-  "capabilities/assistant/business/src/server/assistant-conversation.workflow.ts :: assistantConversation #1": 90,
-  "capabilities/reviews/business/src/server/ai-review.workflow.ts :: aiReviewRun #1": 30,
-  "capabilities/reviews/business/src/server/reviewer-message.workflow.ts :: deliverReviewerMessageAttempt #1": 42,
-  "interfaces/product/src/app/workspace-account.tsx :: AuthenticatedAccount #1": 72,
-  "interfaces/product/src/routes/app/$workspaceSlug/settings/members.tsx :: TeamPage #1": 42,
-  "interfaces/product/src/routes/app/index.tsx :: WorkspaceIndex #1": 30
-}
+{}
