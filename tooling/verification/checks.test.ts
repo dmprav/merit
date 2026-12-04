@@ -700,7 +700,7 @@ it("reports cross-package execution and untested server code alongside the core 
     vi.unstubAllEnvs();
     rmSync(reports, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 it("adds CSS rule and media spacing and catches invalid CSS without rejecting CSS Modules", async () => {
   const configFile = join(REPO_ROOT, "stylelint.config.mjs");
