@@ -382,6 +382,7 @@ test("CI publishes staged package reports even after package tests fail", async 
   expect(summary).toBeGreaterThan(stage);
   expect(upload).toBeGreaterThan(summary);
   expect(steps[run]).toContain("--outputFile.json=.vitest-report.json");
+  expect(steps[run]).toContain("--coverage.allowExternal");
   expect(steps[stage]).toContain("if: always()");
   expect(steps[stage]).toContain('export MERIT_CI_REPORT_DIR="$RUNNER_TEMP/ci-reports"');
   expect(steps[stage]).toContain(

@@ -22,7 +22,13 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
   };
   const branch = { type: "if", loc: range, locations: [range], line: 1 };
 
-  const artifact = (name: string, report: string, hits: number, checkout: string) => {
+  const artifact = (
+    name: string,
+    report: string,
+    hits: number,
+    checkout: string,
+    functionHits?: number,
+  ) => {
     const directory = join(artifacts, name);
     const path = `${checkout}/${file}`;
     const packageReport = name === "coverage-packages";
@@ -57,7 +63,10 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
             1: builtReport ? hits : 0,
             ...(packageReport ? { 2: 2 } : {}),
           },
-          f: { 0: packageReport ? 2 : builtReport ? 3 : 0, ...(builtReport ? { 1: 0 } : {}) },
+          f: {
+            0: functionHits ?? (packageReport ? 2 : builtReport ? 3 : 0),
+            ...(builtReport ? { 1: 0 } : {}),
+          },
           b: { 0: [builtReport ? 3 : 0], ...(builtReport ? { 1: [0] } : {}) },
         },
       }),
@@ -81,6 +90,11 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
     expect(merged.fnMap[0]).toEqual(callback);
     expect(merged.f[0]).toBe(5);
     expect(merged.b[0]).toEqual([3]);
+
+    artifact("coverage-packages", "app.json", 2, "/package/merit", 0);
+    artifact("coverage-storybook", "coverage.json", 3, "/container/merit", 1);
+    expect(mergeCoverage(root, artifacts).fileCoverageFor(file).s).toEqual({ 0: 29, 1: 0 });
+    artifact("coverage-packages", "app.json", 2, "/package/merit");
 
     artifact("coverage-storybook", "coverage.json", 0, "/container/merit");
     expect(() => mergeCoverage(root, artifacts)).toThrow(

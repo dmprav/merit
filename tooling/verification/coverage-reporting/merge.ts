@@ -147,11 +147,16 @@ const readReports = (
 
 const hasHits = ({ coverage }: Observation) => Object.values(coverage.s).some((count) => count > 0);
 
-const chooseReference = (records: Observation[], inventory: Observation) =>
-  // Package tests use their own transforms, including the React compiler. Use a
-  // runtime source map before the zero-hit inventory or a bundled map.
-  records.find((record) => record.producer !== "coverage-built-app" && hasHits(record)) ??
-  inventory;
+const chooseReference = (records: Observation[], inventory: Observation) => {
+  const source = records.filter((record) => record.producer !== "coverage-built-app");
+  // Loading a component can record module hits in a React Compiler map without
+  // rendering it. Prefer a source map from a run that executed a function.
+  return (
+    source.find(({ coverage }) => Object.values(coverage.f).some((count) => count > 0)) ??
+    source.find(hasHits) ??
+    inventory
+  );
+};
 
 const mergeObservations = (root: string, observations: ReadonlyMap<string, Observation[]>) => {
   const map = createCoverageMap();

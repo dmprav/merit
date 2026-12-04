@@ -130,10 +130,11 @@ local and ignored by Git. To regenerate them when a task is cached, use
 
 Every Verify run that builds the app produces a `measured-change-risk` artifact.
 The report covers production TypeScript under `app`, `capabilities`, `foundation`,
-and `interfaces`. It combines package tests, Chromium Storybook Vitest tests, all
-three source integration shards, and built app integration tests. The inventory
-includes unimported production files with zero hits. The merge prefers source
-locations from package and integration tests and adds hits at matching locations.
+and `interfaces`. It combines package tests, including their execution of other
+workspace packages, Chromium Storybook Vitest tests, all three source integration
+shards, and built app integration tests. The inventory includes unimported
+production files with zero hits. The merge prefers source maps from runs that
+executed functions in the file and adds hits at matching locations.
 Standalone Playwright flows
 and scripted evals provide separate behavior checks. [Verify workflow](../../.github/workflows/verify.yml)
 

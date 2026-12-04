@@ -652,7 +652,7 @@ it.each(packagesWithProbeAreas.filter(({ sourceAreas }) => sourceAreas.length > 
   30_000,
 );
 
-it("reports untested server code alongside the existing core coverage floors", () => {
+it("reports cross-package execution and untested server code alongside the core floors", () => {
   const reports = mkdtempSync(join(tmpdir(), "merit-wide-coverage-"));
   const source = "export const sign = (value: number) => value < 0 ? -1 : 1;\n";
 
@@ -661,6 +661,7 @@ it("reports untested server code alongside the existing core coverage floors", (
       "run",
       "--no-cache",
       "@merit/applications#test",
+      "--coverage.allowExternal",
       `--coverage.reportsDirectory=${reports}`,
     ]);
 
@@ -676,6 +677,11 @@ it("reports untested server code alongside the existing core coverage floors", (
           readFileSync(join(reports, "coverage-summary.json"), "utf8"),
         );
         expect(report).toHaveProperty([file, "functions", "covered"], 0);
+        const money = join(REPO_ROOT, "foundation/money/src/index.ts");
+        const measured = z
+          .record(z.string(), z.object({ functions: z.object({ covered: z.number() }) }))
+          .parse(report);
+        expect(measured[money]?.functions.covered).toBeGreaterThan(0);
       },
       "capabilities/applications/business/src/server",
     );

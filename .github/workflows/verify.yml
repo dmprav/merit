@@ -260,7 +260,7 @@ jobs:
         run: |
           vp run --no-cache --parallel --concurrency-limit 2 \
             --filter '@merit/*' --filter '!@merit/storybook' test \
-            --coverage.enabled --coverage.reporter=json \
+            --coverage.enabled --coverage.allowExternal --coverage.reporter=json \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json=.vitest-report.json
 

@@ -1,7 +1,12 @@
 import { assert, expect, it, vi } from "vite-plus/test";
 
 import { workspaceCatalog } from "@merit/grantmaking-ai/workspace";
-import { aiReviewEntrySchema, reviewRevisionSchema } from "@merit/reviews/domain";
+import {
+  aiReviewEntrySchema,
+  assessmentInputSchema,
+  emptyReviewerDraft,
+  reviewRevisionSchema,
+} from "@merit/reviews/domain";
 
 import { testAssistantOperations } from "../tests/operations";
 import { createAssistantCatalog, type AssistantOperations } from "./catalog";
@@ -190,6 +195,77 @@ const reviewerAssignment = (
   expiresAt: "2027-04-01T12:00:00.000Z",
 });
 
+it.each([
+  { status: "invited", draft: false, assessment: false },
+  { status: "accepted", draft: true, assessment: false },
+  { status: "submitted", draft: false, assessment: true },
+] as const)(
+  "cites only the evidence disclosed on a $status reviewer assignment",
+  async ({ status, draft, assessment }) => {
+    const { ops, catalog } = setup();
+    const disclosed = status !== "invited";
+    const assignment = {
+      ...reviewerAssignment(requestId, disclosed ? "accepted" : "invited", disclosed),
+      status,
+      hasSubmitted: assessment,
+      applicationVersion: 3,
+      criteriaVersion: 2,
+    };
+    const content = assessmentInputSchema.parse({
+      applicationVersion: assignment.applicationVersion,
+      criteriaVersion: assignment.criteriaVersion,
+      date: null,
+      position: "Decline",
+      amount: null,
+      reasoning: "The evidence is incomplete.",
+      observations: [],
+    });
+    const version = content.applicationVersion;
+    assert.isNotNull(version);
+    const criteria = [{ id: commandId, title: "Need" }];
+    vi.mocked(ops.reviewer.read).mockResolvedValue({
+      status: "ok",
+      value: {
+        assignment,
+        material: disclosed ? { title: "Meals", version, requested: null, evidence: [] } : null,
+        criteria: disclosed ? criteria : null,
+        draft: draft ? { revision: 6, content: emptyReviewerDraft() } : null,
+        assessment: assessment
+          ? {
+              id: commandId,
+              contactId,
+              requestId,
+              previousId: null,
+              reviewer: "Jo",
+              versions: [{ content, criteria, recorder: null, note: "" }],
+            }
+          : null,
+        work: { available: false, reason: "action_unavailable" },
+      },
+    });
+
+    const receipt = await catalog.read("get_reviewer_assignment", { assignmentId: requestId });
+
+    expect(receipt.result).toMatchObject({ status: "ok", assignment: { id: requestId } });
+    expect(receipt.result).not.toHaveProperty(["assignment", "evidenceAvailable"]);
+    expect(receipt.citations.filter(({ kind }) => kind !== "observation")).toEqual([
+      { kind: "assignment", recordId: requestId, version: "1", label: "Meals" },
+      ...(disclosed
+        ? [
+            { kind: "assigned_material", recordId: requestId, version: "3", label: "Meals" },
+            { kind: "assigned_criteria", recordId: requestId, version: "2", label: "Meals" },
+          ]
+        : []),
+      ...(draft
+        ? [{ kind: "reviewer_draft", recordId: requestId, version: "6", label: "Meals" }]
+        : []),
+      ...(assessment
+        ? [{ kind: "assessment", recordId: commandId, version: "1", label: "Jo" }]
+        : []),
+    ]);
+  },
+);
+
 it("checks every visible assignment in an uncited list using the evidence disclosure of each row", async () => {
   const { ops, catalog } = setup();
   vi.mocked(ops.reviewer.listPage).mockResolvedValue({
@@ -275,6 +351,34 @@ it("uses the version supplied by the source for material and assessment citation
     label: "Jo",
     version: "3",
   });
+});
+
+const roundFingerprint = "f".repeat(32);
+
+it.each([
+  [{ section: "criteria", criteriaVersion: 2 }, "2"],
+  [{ section: "criteria" }, roundFingerprint],
+  [{ section: "preparation_change", revision: 7 }, "7"],
+] as const)("cites round content %j at version %s", async (input, version) => {
+  const { ops, catalog } = setup();
+  vi.mocked(ops.grantmaking.roundContent).mockResolvedValue({
+    status: "ok",
+    fingerprint: roundFingerprint,
+    format: "json",
+    offset: 0,
+    nextOffset: null,
+    totalCharacters: 2,
+    content: "{}",
+  });
+
+  const receipt = await catalog.read("get_funding_round_content", {
+    roundId: applicationId,
+    ...input,
+  });
+
+  expect(receipt.citations).toEqual([
+    { kind: input.section, recordId: applicationId, label: input.section, version },
+  ]);
 });
 
 const invitationSetup = () => {

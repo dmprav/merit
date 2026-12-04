@@ -16,7 +16,9 @@ export const coreCoverage = (include: string[], exclude = ["**/*.test.ts"]) => {
 
   return {
     ...coverageDefaults,
-    include: ["src/**/*.{ts,tsx}", ...include],
+    // Vitest matches loaded external files by absolute path, and seeds unimported
+    // files by globbing from the package root.
+    include: ["**/*.{ts,tsx}", ...include],
     exclude,
     thresholds: Object.fromEntries(include.map((glob) => [glob, coverageDefaults.thresholds])),
   } satisfies TestUserConfig["coverage"];
