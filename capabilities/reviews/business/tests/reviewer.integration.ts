@@ -800,6 +800,47 @@ it.for([
   },
 );
 
+it.for([
+  { status: "invited", auditAction: "declined" },
+  { status: "accepted", auditAction: "withdrawn" },
+])(
+  "records $auditAction when a reviewer declines from $status",
+  async ({ status, auditAction }, { database, reviewerScenario: s, restricted }) => {
+    expect(await s.respond("accept")).toMatchObject({ status: "ok" });
+    if (status === "invited") {
+      await s.respond("report_conflict", "Applicant is a former colleague");
+      expect(await s.manage("clear_conflict", "Relationship assessed")).toMatchObject({
+        status: "ok",
+        value: { status: "invited" },
+      });
+      // Older releases kept the prior acceptance timestamp when clearing a conflict.
+      await database.client.query(
+        "UPDATE review_assignments SET accepted_at = now() WHERE id = $1",
+        [s.assignmentId],
+      );
+    }
+    const { assignment } = await s.read();
+    expect(assignment.status).toBe(status);
+    const declined = await restricted.respond(sam, {
+      assignmentId: s.assignmentId,
+      commandId: randomUUID(),
+      expectedRevision: assignment.revision,
+      action: "decline",
+      note: "",
+    });
+    assert(declined.status === "ok");
+    expect(declined.value.status).toBe("declined");
+    expect(
+      await recordedEvents(
+        database.client,
+        "action IN ('review_assignment.declined', 'review_assignment.withdrawn')",
+      ),
+    ).toEqual([
+      `review_assignment.${auditAction} review_assignment/${s.assignmentId}@${declined.value.revision}`,
+    ]);
+  },
+);
+
 it("keeps the reviewer as the closer of a received request through manager actions", async ({
   database,
   reviewerScenario: s,
