@@ -1,6 +1,7 @@
 import { afterEach, assert, expect, it, vi } from "vite-plus/test";
 
 import type { ApplicationRequestContext } from "../src/request-context";
+import entry from "../src/server";
 
 const { render } = vi.hoisted(() => ({
   render: vi.fn(
@@ -19,21 +20,25 @@ vi.mock("@tanstack/react-start/server-entry", () => ({
   createServerEntry: <T>(entry: T) => entry,
 }));
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(async () => {
+  try {
+    await entry.close();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
-const serve = async (origin: string) => {
+const serve = (origin: string) => {
   vi.stubEnv("APP_ORIGIN", origin);
   vi.stubEnv("CLERK_ISSUER", "https://clerk.merit.example");
   vi.stubEnv("VITE_POSTHOG_KEY", "test-analytics");
   vi.stubEnv("VITE_POSTHOG_HOST", "https://analytics.merit.example/ingest");
-  vi.resetModules();
-  const { default: entry } = await import("../src/server");
   return (url = `${origin}/app`, headers?: HeadersInit) =>
     entry.fetch(new Request(url, headers ? { headers } : undefined), {} as never);
 };
 
 it("shares a fresh nonce with the renderer and policy behind HTTPS termination", async () => {
-  const fetch = await serve("https://merit.example");
+  const fetch = serve("https://merit.example");
   const nonces = new Set<string>();
   for (const response of [await fetch(), await fetch()]) {
     const nonce = /nonce="([A-Za-z0-9+/]{22}==)"/.exec(await response.text())?.[1];
@@ -50,7 +55,7 @@ it("shares a fresh nonce with the renderer and policy behind HTTPS termination",
 });
 
 it("refuses a foreign host before rendering and drops forwarded host headers", async () => {
-  const fetch = await serve("https://merit.example");
+  const fetch = serve("https://merit.example");
   const calls = render.mock.calls.length;
   const refused = await fetch("https://attacker.example/app");
   expect(refused.status).toBe(421);
@@ -72,7 +77,7 @@ it("refuses a foreign host before rendering and drops forwarded host headers", a
 });
 
 it("omits HTTPS-only protections for a loopback HTTP origin", async () => {
-  const fetch = await serve("http://localhost:3000");
+  const fetch = serve("http://localhost:3000");
   const response = await fetch();
   expect(await response.text()).toBe("<script></script>");
   expect(render.mock.lastCall?.[1].context.secureCookies).toBe(false);
