@@ -8,15 +8,22 @@ with [AGENTS.md](../../AGENTS.md).
 
 ## Protocol
 
-1. Run `vpx tooling/agents/queue.ts check --apply`. It prints one JSON object,
+1. Make sure you can start sessions: `create_session` is among your tools, or ToolSearch
+   loads it. If it cannot, run `vpx tooling/agents/queue.ts check` without `--apply`, print
+   that this session cannot start sessions, list the sessions the command would start and
+   its `notes`, and exit. `--apply` reserves each issue, pull request, and scout run it
+   names for a session to start, so applying it here would hold that work, with nobody
+   working on it, until the reservation times out. A session a scheduled task starts
+   fresh has no `create_session`; run the check in a session that does.
+2. Run `vpx tooling/agents/queue.ts check --apply`. It prints one JSON object,
    `{"sessions": [...], "notes": [...], "closedTags": [...]}`. Never use `gh issue`, `gh pr`, or
    `gh api graphql`: Claude Code cloud sessions reject GitHub GraphQL with HTTP 403.
-2. Call `create_session` once per entry in `sessions`, in this session's environment,
+3. Call `create_session` once per entry in `sessions`, in this session's environment,
    passing the entry's `title`, `prompt`, `outcome_branch`, `tags`, `source_url`, and `model`
    unchanged. If a call fails, say so in the summary; the next check does not repeat a
    session it already recorded, so name its title.
-3. Print each line of `notes` for the maintainer.
-4. [Archive finished sessions](#archive-finished-sessions), then exit. Do not build,
+4. Print each line of `notes` for the maintainer.
+5. [Archive finished sessions](#archive-finished-sessions), then exit. Do not build,
    review, file, or advance anything yourself.
 
 If the command itself fails, print its error and exit; the next check repeats it.
