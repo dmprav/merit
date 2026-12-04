@@ -12,4 +12,4 @@ export const contactReviewWork: ContactGrantWork["reviews"] = {
   outstandingRequests: outstandingContactRequests,
 };
 
-export { closeOutstandingCaseReviews } from "./persistence/commands/withdrawal";
+export { closeReviewsForRoundClosure } from "./persistence/commands/withdrawal";

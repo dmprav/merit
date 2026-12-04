@@ -18,7 +18,7 @@ import { saveFundingRecommendation } from "@merit/recommendations/server";
 import { reviewRevisionSchema } from "@merit/reviews/domain";
 import { saveApplicationReview } from "@merit/reviews/server";
 import {
-  closeOutstandingCaseReviews,
+  closeReviewsForRoundClosure,
   isCurrentAssessment,
 } from "@merit/reviews/server/integrations";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
@@ -29,7 +29,11 @@ import {
   endRound,
 } from "@merit/rounds/server";
 
-import { readRoundClosure, readClosureFacts, getFundingApplicationPage } from "../src/server";
+import {
+  readRoundClosure,
+  readLockedRoundClosureFacts,
+  getFundingApplicationPage,
+} from "../src/server";
 import { applicationWork, roundCommitments } from "./application-work";
 import { roundTest as it } from "./round-test";
 
@@ -46,8 +50,8 @@ const end = async (
     actor,
     { workspaceSlug, publicId, expectedToken: preview.summary.token },
     {
-      readFacts: readClosureFacts,
-      closeReviews: closeOutstandingCaseReviews,
+      readFacts: readLockedRoundClosureFacts,
+      closeReviews: closeReviewsForRoundClosure,
     },
   );
 };

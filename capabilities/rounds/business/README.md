@@ -25,6 +25,11 @@ cannot be deleted. For a budget change, Decisions supplies `RoundCommitments`
 through the same contract. Rounds checks that the new budget covers the current
 commitments while holding the round lock.
 
+Ending a round passes the exclusive round lock to both closure collaborators.
+Grantmaking computes the same facts and confirmation token as the preview. Reviews
+checks that each application belongs to the locked round before closing its requests.
+The reviews and the round closure audit event commit in the same transaction.
+
 The [web package](../web/package.json) owns preparation controllers, draft recovery,
 views and messages. Combined round screens remain in grantmaking. Run
 `vp run @merit/rounds#test`, `vp run @merit/rounds-web#test`, and affected

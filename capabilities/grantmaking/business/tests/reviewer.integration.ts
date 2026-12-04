@@ -11,7 +11,7 @@ import { createInlineOrganizationService } from "@merit/organizations/server/tes
 import { actor } from "@merit/organizations/testing/workspace";
 import { saveApplicationReview } from "@merit/reviews/server";
 import {
-  closeOutstandingCaseReviews,
+  closeReviewsForRoundClosure,
   revokeMembershipReviews,
 } from "@merit/reviews/server/integrations";
 import { reviewerTest as it, sam } from "@merit/reviews/testing/reviewer";
@@ -24,7 +24,7 @@ import {
   listApplicationReviewSummaries,
   listWorkspaceApplications,
   readRoundClosure,
-  readClosureFacts,
+  readLockedRoundClosureFacts,
 } from "../src/server";
 import { applicationWork } from "./application-work";
 import { roundCommitments } from "./application-work";
@@ -504,8 +504,8 @@ membershipTest(
         actor,
         { workspaceSlug, publicId, expectedToken: preview.summary.token },
         {
-          readFacts: readClosureFacts,
-          closeReviews: closeOutstandingCaseReviews,
+          readFacts: readLockedRoundClosureFacts,
+          closeReviews: closeReviewsForRoundClosure,
         },
       ),
     ).toEqual({ status: "ok" });
