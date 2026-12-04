@@ -156,7 +156,7 @@ export default defineConfig({
       },
       "test:ci": {
         command:
-          "vp test tooling/verification/ci tooling/verification/verification-record.test.ts tooling/verification/agent-policy.test.ts tooling/verification/pr-review-packet.test.ts tooling/verification/schema-delta.test.ts tooling/verification/pr-screenshots.test.ts tooling/evals/cli.test.ts tooling/storybook/pr-screenshot-capture.test.ts",
+          "vp test tooling/verification/ci tooling/verification/verification-record.test.ts tooling/verification/agent-policy.test.ts tooling/verification/pr-review-packet.test.ts tooling/verification/pr-review/ tooling/verification/schema-delta.test.ts tooling/verification/pr-screenshots.test.ts tooling/verification/pr-screenshot/ tooling/evals/cli.test.ts tooling/storybook/pr-screenshot-capture.test.ts",
         cache: false,
       },
       "ci:review-packet": {
