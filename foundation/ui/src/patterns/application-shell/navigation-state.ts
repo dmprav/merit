@@ -1,15 +1,5 @@
 import { createContext, useEffect, useEffectEvent } from "react";
 
-const compactQuery = "(max-width: 600px)";
-
-export const subscribeViewport = (onChange: () => void) => {
-  const media = window.matchMedia(compactQuery);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-};
-
-export const isCompactViewport = () => window.matchMedia(compactQuery).matches;
-
 export const LocationKeyContext = createContext<string | undefined>(undefined);
 
 /** Navigation owns focus once a closing popup's focus scope has restored its trigger. */

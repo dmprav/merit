@@ -4,7 +4,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -12,18 +11,9 @@ import {
 import { FrameBody, FrameFooter, FrameHeader, frameRoot } from "../../components/dialog/frame";
 import framedStyles from "../../components/dialog/framed-dialog.module.css";
 import { ModalFrame } from "../../components/dialog/modal-frame";
+import { pushQuery, useMediaQuery } from "../../foundations/viewport";
 import styles from "./companion-panel.module.css";
 import { companionWidthLimits, clampWidth, ResizeSeparator } from "./companion-resize";
-
-const pushQuery = "(min-width: 1400px)";
-
-const subscribeViewport = (onChange: () => void) => {
-  const media = window.matchMedia(pushQuery);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-};
-
-const isPushViewport = () => window.matchMedia(pushQuery).matches;
 
 export type ApplicationCompanion = {
   /** Names the panel and is its visible title. */
@@ -200,7 +190,7 @@ export const CompanionPanel = ({
   onWidthChange,
   ...content
 }: ApplicationCompanion) => {
-  const push = useSyncExternalStore(subscribeViewport, isPushViewport, () => false);
+  const push = useMediaQuery(pushQuery);
   const [width, setWidth] = useState(() => clampWidth(startingWidth));
   const panel = useRef<HTMLElement>(null);
   const panelId = useId();

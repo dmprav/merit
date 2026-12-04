@@ -3,7 +3,6 @@ import {
   useContext,
   useEffect,
   useState,
-  useSyncExternalStore,
   type ReactNode,
   type MouseEvent,
 } from "react";
@@ -12,6 +11,7 @@ import { Heading } from "react-aria-components/Dialog";
 import { ButtonBase } from "../../components/button/button-base";
 import { ModalFrame } from "../../components/dialog/modal-frame";
 import { IconBase } from "../../components/icon/icon-base";
+import { compactQuery, useMediaQuery } from "../../foundations/viewport";
 import styles from "./application-shell.module.css";
 import sidebarStyles from "./application-sidebar.module.css";
 import { CompanionPanel, type ApplicationCompanion } from "./companion-panel";
@@ -19,8 +19,6 @@ import {
   LocationKeyContext,
   useCloseOnLocationChange,
   focusMainAfterRestore,
-  subscribeViewport,
-  isCompactViewport,
 } from "./navigation-state";
 
 export {
@@ -231,7 +229,7 @@ export const ApplicationShell = ({
   locationKey?: string;
   children: ReactNode;
 }) => {
-  const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
+  const compact = useMediaQuery(compactQuery);
   const navigationContent = (
     <>
       <div>

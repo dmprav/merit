@@ -1,11 +1,4 @@
-import {
-  useContext,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { useContext, useRef, useState, type ReactNode, type Ref } from "react";
 import { Dialog, DialogTrigger } from "react-aria-components/Dialog";
 import { Popover } from "react-aria-components/Popover";
 
@@ -19,14 +12,10 @@ import {
   popoverScroller,
   popoverSurface,
 } from "../../foundations/popover";
+import { compactQuery, useMediaQuery } from "../../foundations/viewport";
 import { PersonIdentity } from "../person-identity/person-identity";
 import styles from "./application-sidebar.module.css";
-import {
-  subscribeViewport,
-  isCompactViewport,
-  LocationKeyContext,
-  useCloseOnLocationChange,
-} from "./navigation-state";
+import { LocationKeyContext, useCloseOnLocationChange } from "./navigation-state";
 
 const ContextIdentity = ({ name }: { name: string }) => (
   <>
@@ -75,7 +64,7 @@ export const ApplicationContext = ({
   children?: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
-  const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
+  const compact = useMediaQuery(compactQuery);
   const locationKey = useContext(LocationKeyContext);
   useCloseOnLocationChange(locationKey, open, setOpen);
 
