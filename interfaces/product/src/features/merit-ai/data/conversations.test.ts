@@ -59,9 +59,10 @@ it("rejects instead of resolving when the server reports the conversation unavai
     "fetch",
     vi.fn(async () => new Response("event: unavailable\ndata: {}\n\n")),
   );
-  await expect(
-    conversationClient("alder").watch("id", new AbortController().signal, vi.fn()),
-  ).rejects.toBeInstanceOf(AssistantRequestError);
+  const watching = conversationClient("alder").watch("id", new AbortController().signal, vi.fn());
+  await expect(watching).rejects.toBeInstanceOf(AssistantRequestError);
+  // The dropped-stream exit also rejects, with "unavailable"; the event must not read as that.
+  await expect(watching).rejects.not.toMatchObject({ status: "unavailable" });
 });
 
 it("rejects as unavailable when a running watch stream closes without a reconnect", async () => {
