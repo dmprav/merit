@@ -52,7 +52,9 @@ visible.
 
 Keep **Start revised submission**, **Correct intake**, and **Discard working revision**
 in **Application actions**. A recorded-title correction retains the current heading until the
-correction is recorded. Identify the working revision and the version still current.
+correction is recorded. Put **Continue correcting application title** first in
+**Application actions** when a closed correction draft can be resumed.
+Identify the working revision and the version still current.
 Use **Review saved working revision** outside the editor and **View current
 submission** while editing, preserving unsaved writing. Shared-revision discard
 requires confirmation; local draft discard follows the shared editing pattern.
@@ -60,7 +62,9 @@ Deletion and shared-revision discard refresh the open confirmation after a confl
 The person reviews the current facts and explicitly confirms again.
 
 **Withdraw application** sits in **Application actions**, before **Delete application**.
-Its confirmation is the destructive shared dialog titled with the application name,
+With committed funding, explain that a new decision version must be recorded
+before withdrawing and offer only **Close**. Otherwise, use the destructive shared
+confirmation dialog titled with the application name,
 with a required **Withdrawal date** (defaulting to today) and **Reason**, and it names
 how many outstanding review requests will close only when there are some. While
 withdrawn, a distinct record under the submission heading shows the withdrawal
