@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: verify-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -30,8 +34,6 @@ jobs:
       run_storybook: ${{ steps.filter.outputs.run_storybook }}
       run_release_image: ${{ steps.filter.outputs.run_release_image }}
       run_tooling: ${{ steps.filter.outputs.run_tooling }}
-      run_package_tests: ${{ steps.filter.outputs.run_package_tests }}
-      package_filters: ${{ steps.filter.outputs.package_filters }}
       dependencies_changed: ${{ steps.filter.outputs.dependencies_changed }}
     steps:
       - name: Check out source
@@ -49,7 +51,6 @@ jobs:
 
       - name: Check verification record
         if: github.event_name == 'pull_request'
-        shell: bash
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -59,7 +60,6 @@ jobs:
 
       - name: Classify changes
         id: filter
-        shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -91,9 +91,6 @@ jobs:
     if: needs.preflight.outputs.docs_only == 'true' || needs.preflight.outputs.renovate_only == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,9 +114,6 @@ jobs:
     if: needs.preflight.outputs.docs_only != 'true' && needs.preflight.outputs.renovate_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,9 +150,6 @@ jobs:
     if: needs.preflight.outputs.docs_only != 'true' && needs.preflight.outputs.renovate_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,6 +162,7 @@ jobs:
       - name: Build workspace and check docs
         env:
           TMPDIR: ${{ runner.temp }}
+          MERIT_COVERAGE: "1"
           BUILD_STORYBOOK: ${{ needs.preflight.outputs.run_storybook }}
         run: |
           if [[ "$BUILD_STORYBOOK" == 'false' ]]; then
@@ -213,9 +205,6 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -234,13 +223,17 @@ jobs:
 
   package-tests:
     needs: [preflight, build]
-    if: needs.preflight.outputs.run_package_tests == 'true'
+    if: needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
     steps:
+      - &prepare-test-reports
+        name: Prepare test report directory
+        run: |
+          report_dir="$RUNNER_TEMP/ci-reports"
+          mkdir -p "$report_dir"
+          printf 'MERIT_CI_REPORT_DIR=%s\n' "$report_dir" >> "$GITHUB_ENV"
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -252,27 +245,33 @@ jobs:
           download-build: "true"
 
       - name: Install PDF inspection tools
-        if: needs.preflight.outputs.run_app == 'true'
         run: command -v pdfinfo && command -v qpdf || (sudo apt-get update && sudo apt-get install -y poppler-utils qpdf)
 
       - name: Run package unit and component tests
         env:
           TMPDIR: ${{ runner.temp }}
-          PACKAGE_FILTERS: ${{ needs.preflight.outputs.package_filters }}
+          MERIT_COVERAGE: "1"
         run: |
-          filter_lines=$(jq -er '.[] | "--filter", .' <<< "$PACKAGE_FILTERS")
-          readarray -t filters <<< "$filter_lines"
           vp run --no-cache --parallel --concurrency-limit 2 \
-            "${filters[@]}" test \
+            --filter '@merit/*' --filter '!@merit/storybook' test \
+            --coverage.enabled --coverage.allowExternal --coverage.reporter=json \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json=.vitest-report.json
 
+      - name: Stage package coverage
+        run: node tooling/verification/coverage-reporting/stage.ts "$RUNNER_TEMP/coverage-artifact" packages
+
+      - name: Upload package coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-packages
+          path: ${{ runner.temp }}/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Stage package test reports
         if: always()
-        run: |
-          export MERIT_CI_REPORT_DIR="$RUNNER_TEMP/ci-reports"
-          echo "MERIT_CI_REPORT_DIR=$MERIT_CI_REPORT_DIR" >> "$GITHUB_ENV"
-          node tooling/verification/ci-stage-package-reports.ts
+        run: node tooling/verification/ci-stage-package-reports.ts
 
       - name: Publish test summary
         if: always()
@@ -287,14 +286,13 @@ jobs:
 
   storybook-vitest:
     needs: preflight
-    if: needs.preflight.outputs.run_storybook == 'true'
+    if: needs.preflight.outputs.docs_only != 'true' && needs.preflight.outputs.renovate_only != 'true'
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
     timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -307,17 +305,26 @@ jobs:
         env:
           HOME: /root
           TMPDIR: ${{ runner.temp }}
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
         run: |
-          mkdir -p "$MERIT_CI_REPORT_DIR"
           vp run --no-cache @merit/storybook#test \
+            --coverage --coverage.allowExternal --coverage.reporter=json \
+            --coverage.exclude='**/node_modules/**' \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json="$MERIT_CI_REPORT_DIR/vitest.json"
 
+      - name: Stage Storybook coverage
+        run: node tooling/verification/coverage-reporting/stage.ts /tmp/coverage-artifact tooling/storybook/coverage/coverage-final.json
+
+      - name: Upload Storybook coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-storybook
+          path: /tmp/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Publish test summary
         if: always()
-        env:
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
         run: vp run --no-cache ci:summary "Storybook Vitest"
 
       - name: Upload failure evidence
@@ -325,21 +332,22 @@ jobs:
         uses: ./.github/actions/upload-failure-evidence
         with:
           name: verification-failure-storybook-vitest
-          path: /tmp/ci-reports
+          path: ${{ env.MERIT_CI_REPORT_DIR }}
 
   integration:
     needs: preflight
-    if: needs.preflight.outputs.full_run == 'true' || needs.preflight.outputs.run_app == 'true'
+    if: needs.preflight.outputs.docs_only != 'true' && needs.preflight.outputs.renovate_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/3, 2/3, 3/3]
-    defaults:
-      run:
-        shell: bash
+        shard: [1/3, 2/3, 3/3, workflows]
+    env:
+      CI_SHARD: ${{ matrix.shard }}
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -354,13 +362,31 @@ jobs:
       - name: Run database integration tests
         env:
           TMPDIR: ${{ runner.temp }}
-          MERIT_CI_REPORT_DIR: ${{ runner.temp }}/ci-reports
+          MERIT_COVERAGE: "1"
+          MERIT_COVERAGE_INVENTORY: ${{ matrix.shard == '1/3' && '1' || '0' }}
+          MERIT_WORKFLOW_COVERAGE: ${{ matrix.shard == 'workflows' && '1' || '0' }}
         run: |
-          mkdir -p "$MERIT_CI_REPORT_DIR"
+          if [[ "$MERIT_WORKFLOW_COVERAGE" == '1' ]]; then
+            selection=("$PWD"/app/tests/*-temporal.integration.ts)
+          else
+            selection=("--shard=$CI_SHARD")
+          fi
           vp run --no-cache @merit/app#test:integration \
-            --project=source --shard=${{ matrix.shard }} \
+            --project=source "${selection[@]}" \
+            --coverage --coverage.reporter=json \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json="$MERIT_CI_REPORT_DIR/vitest.json"
+
+      - name: Stage integration coverage
+        run: node tooling/verification/coverage-reporting/stage.ts "$RUNNER_TEMP/coverage-artifact" app/coverage/coverage-final.json
+
+      - name: Upload integration coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-integration-${{ matrix.shard == 'workflows' && 'workflows' || strategy.job-index }}
+          path: ${{ runner.temp }}/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Run scripted eval smoke
         if: matrix.shard == '1/3'
@@ -377,9 +403,7 @@ jobs:
 
       - name: Publish test summary
         if: always()
-        env:
-          MERIT_CI_REPORT_DIR: ${{ runner.temp }}/ci-reports
-        run: vp run --no-cache ci:summary "Integration tests (${{ matrix.shard }})"
+        run: vp run --no-cache ci:summary "Integration tests ($CI_SHARD)"
 
       - name: Collect service logs
         if: failure()
@@ -393,7 +417,7 @@ jobs:
           include-hidden-files: true
           path: |
             ${{ runner.temp }}/services.log
-            ${{ runner.temp }}/ci-reports
+            ${{ env.MERIT_CI_REPORT_DIR }}
             .tmp/evals/*/scripted-*/report.json
 
       - name: Stop test services
@@ -402,7 +426,7 @@ jobs:
 
   built-app-integration:
     needs: [preflight, build]
-    if: needs.preflight.outputs.full_run == 'true' || needs.preflight.outputs.run_app == 'true'
+    if: needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -419,16 +443,70 @@ jobs:
       - name: Test the built application
         env:
           TMPDIR: ${{ runner.temp }}
-        run: vp run --no-cache @merit/app#test:integration --project=built-app --reporter=default --reporter=github-actions
+          MERIT_COVERAGE: "1"
+          MERIT_COVERAGE_BUILT: "1"
+        run: |
+          vp run --no-cache @merit/app#test:integration --project=built-app \
+            --coverage --coverage.reporter=json --reporter=default --reporter=github-actions
+
+      - name: Stage built application coverage
+        run: node tooling/verification/coverage-reporting/stage.ts "$RUNNER_TEMP/coverage-artifact" app/coverage/coverage-final.json
+
+      - name: Upload built application coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-built-app
+          path: ${{ runner.temp }}/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    needs:
+      [
+        preflight,
+        package-tests,
+        storybook-vitest,
+        integration,
+        built-app-integration,
+        browser-workspace,
+      ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source and baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Download coverage inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/coverage-inputs
+
+      - name: Check measured change risk
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          WORKSPACE_COVERAGE_SHARDS: ${{ needs.preflight.outputs.workspace_shards }}
+        run: node tooling/verification/coverage-reporting/crap.ts "$RUNNER_TEMP/coverage-inputs" "$RUNNER_TEMP/coverage-output"
+
+      - name: Upload measured coverage and findings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measured-change-risk
+          path: ${{ runner.temp }}/coverage-output
+          retention-days: 7
 
   tooling-self-tests:
     needs: preflight
     if: needs.preflight.outputs.full_run == 'true' || needs.preflight.outputs.run_tooling == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -451,10 +529,9 @@ jobs:
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
     timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -467,16 +544,11 @@ jobs:
         env:
           HOME: /root
           TMPDIR: ${{ runner.temp }}
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
           MERIT_CI_CROSS_BROWSER: ${{ needs.preflight.outputs.run_cross_browser }}
-        run: |
-          mkdir -p "$MERIT_CI_REPORT_DIR"
-          vp run --no-cache test:browser:tooling:all
+        run: vp run --no-cache test:browser:tooling:all
 
       - name: Publish test summary
         if: always()
-        env:
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
         run: vp run --no-cache ci:summary "Tooling browser fixtures"
 
       - name: Upload failure evidence
@@ -486,7 +558,7 @@ jobs:
           name: verification-failure-browser-tooling
           path: |
             ${{ runner.temp }}/merit-browser-results
-            /tmp/ci-reports
+            ${{ env.MERIT_CI_REPORT_DIR }}
 
   browser-storybook:
     needs: [preflight, build]
@@ -498,10 +570,11 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJson(needs.preflight.outputs.storybook_shards) }}
-    defaults:
-      run:
-        shell: bash
+    env:
+      CI_SHARD: ${{ matrix.shard }}
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -516,18 +589,13 @@ jobs:
         env:
           HOME: /root
           TMPDIR: ${{ runner.temp }}
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
           MERIT_STORYBOOK_PREBUILT: "1"
           MERIT_CI_CROSS_BROWSER: ${{ needs.preflight.outputs.run_cross_browser }}
-        run: |
-          mkdir -p "$MERIT_CI_REPORT_DIR"
-          vp run --no-cache test:browser:stories:all --shard=${{ matrix.shard }}
+        run: vp run --no-cache test:browser:stories:all "--shard=$CI_SHARD"
 
       - name: Publish test summary
         if: always()
-        env:
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
-        run: vp run --no-cache ci:summary "Storybook browser (${{ matrix.shard }})"
+        run: vp run --no-cache ci:summary "Storybook browser ($CI_SHARD)"
 
       - name: Upload failure evidence
         if: failure()
@@ -536,7 +604,7 @@ jobs:
           name: verification-failure-storybook-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/merit-storybook-results-*
-            /tmp/ci-reports
+            ${{ env.MERIT_CI_REPORT_DIR }}
 
   browser-demo:
     needs: [preflight, build]
@@ -545,6 +613,7 @@ jobs:
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
     env:
       TEST_DATABASE_URL: postgres://merit:merit@postgres:5432/merit
+      CI_SHARD: ${{ matrix.shard }}
     services:
       postgres:
         image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
@@ -562,10 +631,9 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJson(needs.preflight.outputs.demo_shards) }}
-    defaults:
-      run:
-        shell: bash
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -581,17 +649,12 @@ jobs:
           MERIT_DEMO_PREBUILT: "1"
           HOME: /root
           TMPDIR: ${{ runner.temp }}
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
           MERIT_CI_CROSS_BROWSER: ${{ needs.preflight.outputs.run_cross_browser }}
-        run: |
-          mkdir -p "$MERIT_CI_REPORT_DIR"
-          vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }} --workers=3
+        run: vp run --no-cache test:browser:app:all "--shard=$CI_SHARD" --workers=3
 
       - name: Publish test summary
         if: always()
-        env:
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
-        run: vp run --no-cache ci:summary "Demo browser (${{ matrix.shard }})"
+        run: vp run --no-cache ci:summary "Demo browser ($CI_SHARD)"
 
       - name: Upload failure evidence
         if: failure()
@@ -600,7 +663,7 @@ jobs:
           name: verification-failure-demo-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/merit-demo-browser-*
-            /tmp/ci-reports
+            ${{ env.MERIT_CI_REPORT_DIR }}
 
   browser-devtools:
     needs: preflight
@@ -622,10 +685,9 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -639,32 +701,25 @@ jobs:
           MERIT_DEMO_PREBUILT: "0"
           HOME: /root
           TMPDIR: ${{ runner.temp }}
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
           MERIT_CI_CROSS_BROWSER: ${{ needs.preflight.outputs.run_cross_browser }}
-        run: |
-          mkdir -p "$MERIT_CI_REPORT_DIR"
-          vp run --no-cache test:browser:app:all devtools.demo.spec.ts
+        run: vp run --no-cache test:browser:app:all devtools.demo.spec.ts
 
       - name: Publish test summary
         if: always()
-        env:
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
         run: vp run --no-cache ci:summary "Demo development tools"
 
       - name: Upload failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-failure-evidence
         with:
           name: verification-failure-devtools
-          retention-days: 7
-          if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/merit-demo-browser-*
-            /tmp/ci-reports
+            ${{ env.MERIT_CI_REPORT_DIR }}
 
   browser-workspace:
     needs: [preflight, build]
-    if: needs.preflight.outputs.full_run == 'true' || needs.preflight.outputs.run_app == 'true'
+    if: needs.build.result == 'success'
     # Compose on the runner starts the Temporal dev server with its arguments, which service
     # containers cannot take; the tests still run inside the pinned Playwright image.
     runs-on: ubuntu-24.04
@@ -673,10 +728,11 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJson(needs.preflight.outputs.workspace_shards) }}
-    defaults:
-      run:
-        shell: bash
+    env:
+      CI_SHARD: ${{ matrix.shard }}
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -689,16 +745,24 @@ jobs:
 
       - name: Run persisted workspace browser tests in the pinned Playwright image
         env:
+          MERIT_BROWSER_COVERAGE_REPORT: ${{ runner.temp }}/workspace-browser-coverage.json
           MERIT_CI_CROSS_BROWSER: ${{ needs.preflight.outputs.run_cross_browser }}
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
-          WORKSPACE_BROWSER_SHARD: ${{ matrix.shard }}
-        run: bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"
+        run: bash tooling/verification/workspace-browser/run-ci-shard.sh "$CI_SHARD"
+
+      - name: Stage workspace browser coverage
+        run: node tooling/verification/coverage-reporting/stage.ts "$RUNNER_TEMP/coverage-artifact" "$RUNNER_TEMP/workspace-browser-coverage.json"
+
+      - name: Upload workspace browser coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-workspace-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Publish test summary
         if: always()
-        env:
-          MERIT_CI_REPORT_DIR: /tmp/ci-reports
-        run: vp run --no-cache ci:summary "Workspace browser (${{ matrix.shard }})"
+        run: vp run --no-cache ci:summary "Workspace browser ($CI_SHARD)"
 
       - name: Collect service logs
         if: failure()
@@ -712,7 +776,7 @@ jobs:
           path: |
             ${{ runner.temp }}/merit-workspace-browser-*
             ${{ runner.temp }}/services.log
-            /tmp/ci-reports
+            ${{ env.MERIT_CI_REPORT_DIR }}
 
       - name: Stop test services
         if: always()
@@ -732,6 +796,7 @@ jobs:
       - storybook-vitest
       - integration
       - built-app-integration
+      - coverage
       - tooling-self-tests
       - browser-tooling
       - browser-storybook
@@ -754,7 +819,6 @@ jobs:
           run-install: false
 
       - name: Summarize verification outcome
-        shell: bash
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: node tooling/verification/ci-verify-gate.ts

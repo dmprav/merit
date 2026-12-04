@@ -94,7 +94,7 @@ test.describe("conversation pattern scrolling", () => {
   });
 });
 
-test.describe("Merit AI conversation scrolling", () => {
+test.describe("Merit AI conversation", () => {
   test.beforeEach(async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop", "Sets its own viewport size.");
     await page.setViewportSize({ width: 1440, height: 800 });
@@ -104,6 +104,17 @@ test.describe("Merit AI conversation scrolling", () => {
 
   // The announcement region repeats the answer, so the text is looked up in the thread itself.
   const threadOf = (page: Page) => page.getByRole("log", { name: "Conversation with Merit AI" });
+
+  test("moves keyboard focus to the first saved chat when recent chats open", async ({ page }) => {
+    await open(page, "features-merit-ai-conversation--answer-with-evidence");
+    await page.getByRole("button", { name: "Recent chats" }).focus();
+    await page.keyboard.press("Enter");
+
+    const savedChat = panelOf(page).getByRole("button", {
+      name: "What changed on this application?",
+    });
+    await expect(savedChat).toBeFocused();
+  });
 
   test("follows an answer as it streams, and when the viewport shortens", async ({ page }) => {
     await open(page, "features-merit-ai-conversation--long-streaming-answer");

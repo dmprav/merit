@@ -12,6 +12,7 @@ import { Text } from "@merit/ui/text";
 
 import { unfinished } from "../contracts";
 import type { MeritAiChat } from "../controllers/use-merit-ai-chat";
+import { ChatHistory } from "./chat-history";
 import styles from "./merit-ai.module.css";
 import { Proposal } from "./proposal";
 import { RecordValue, readableName } from "./record-fields";
@@ -160,7 +161,7 @@ const Messages = ({
   );
 };
 
-const ConversationWork = ({ chat, isDemo }: { chat: MeritAiChat; isDemo: boolean }) => {
+const ConversationWork = ({ chat }: { chat: MeritAiChat }) => {
   const { t } = useTranslation("meritAi");
   const { snapshot } = chat;
   const working = snapshot?.status === "running";
@@ -179,7 +180,7 @@ const ConversationWork = ({ chat, isDemo }: { chat: MeritAiChat; isDemo: boolean
         </details>
       )}
       {snapshot?.groups.map((group) => (
-        <Proposal key={group.id} group={group} chat={chat} isDemo={isDemo} />
+        <Proposal key={group.id} group={group} chat={chat} />
       ))}
       {snapshot?.status === "awaiting_approval" && (
         <Button
@@ -239,7 +240,15 @@ const Suggestions = ({
   );
 };
 
-export const ChatNavigation = ({ chat, checking }: { chat: MeritAiChat; checking: boolean }) => {
+export const ChatNavigation = ({
+  chat,
+  checking,
+  recentChats,
+}: {
+  chat: MeritAiChat;
+  checking: boolean;
+  recentChats: RefObject<HTMLButtonElement | null>;
+}) => {
   const { t } = useTranslation("meritAi");
   const disabled = chat.busy || checking;
   return (
@@ -247,7 +256,12 @@ export const ChatNavigation = ({ chat, checking }: { chat: MeritAiChat; checking
       <Button variant="quiet" isDisabled={disabled} onPress={chat.fresh}>
         {t("fresh")}
       </Button>
-      <Button variant="quiet" isDisabled={disabled} onPress={() => void chat.showHistory()}>
+      <Button
+        ref={recentChats}
+        variant="quiet"
+        isDisabled={disabled}
+        onPress={() => void chat.showHistory()}
+      >
         {t("recent")}
       </Button>
     </Inline>
@@ -285,44 +299,44 @@ const useEvidenceFocus = ({ evidence, cite, clearEvidence }: MeritAiChat) => {
 
 export const MeritAiConversation = ({
   chat,
-  isDemo,
   attached,
   onAsk,
   checking,
+  recentChats,
 }: {
   chat: MeritAiChat;
-  isDemo: boolean;
   attached: boolean;
   onAsk: (text: string) => void;
   checking: boolean;
+  recentChats: RefObject<HTMLButtonElement | null>;
 }) => {
   const { t } = useTranslation("meritAi");
   const { snapshot, history, evidence } = chat;
   const { prefix, back, openEvidence, returnToCitation } = useEvidenceFocus(chat);
   const disabled = chat.busy || checking;
+  const firstHistoryAction = useRef<HTMLButtonElement>(null);
+  const openedHistory = useRef<typeof history>(null);
+  useLayoutEffect(() => {
+    // The list can render before its buttons are enabled.
+    if (disabled || history === openedHistory.current) {
+      return;
+    }
+    openedHistory.current = history;
+    const active = document.activeElement;
+    if (history && (active === document.body || active === recentChats.current)) {
+      firstHistoryAction.current?.focus();
+    }
+  }, [disabled, history, recentChats]);
   return (
     <div className={styles.thread} data-empty={!snapshot?.messages.length || undefined}>
       <ErrorNotice chat={chat} />
       {history ? (
-        <Stack gap={2}>
-          <Text as="strong" variant="emphasis">
-            {t("recent")}
-          </Text>
-          {history.length === 0 && <p>{t("noHistory")}</p>}
-          {history.map((item) => (
-            <Button
-              key={item.id}
-              variant="quiet"
-              isDisabled={disabled}
-              onPress={() => void chat.select(item.id)}
-            >
-              {item.title || t("untitled")}
-            </Button>
-          ))}
-          <Button variant="secondary" onPress={chat.closeHistory}>
-            {t("back")}
-          </Button>
-        </Stack>
+        <ChatHistory
+          chat={chat}
+          history={history}
+          disabled={disabled}
+          firstHistoryAction={firstHistoryAction}
+        />
       ) : evidence ? (
         <Stack gap={2}>
           <Text as="strong" variant="emphasis">
@@ -347,7 +361,7 @@ export const MeritAiConversation = ({
           {!snapshot?.messages.length && !chat.error && (
             <Suggestions attached={attached} onAsk={onAsk} disabled={disabled} />
           )}
-          <ConversationWork chat={chat} isDemo={isDemo} />
+          <ConversationWork chat={chat} />
           <StatusMessage
             message={chat.announcement?.text ?? null}
             eventId={chat.announcement?.id ?? ""}

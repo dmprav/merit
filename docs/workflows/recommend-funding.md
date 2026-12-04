@@ -53,19 +53,18 @@ Saved recommendations persist on the server. The
 [demo's progress rules](public-demo-and-access.md#keep-the-visitors-progress)
 define the lifetime and reset behavior of its isolated workspace.
 
-Tabs signed into the same account in one browser share the unfinished recommendation. Editing
-the amount in one tab and the reasoning in another preserves both changes. When both edit
-the same field, the last local write to that field wins. Saving from either tab commits the
-recommendation. Discarding the shared draft closes it across tabs.
+Tabs signed into the same account in one browser share the unfinished
+recommendation. Saving or discarding clears the reviewed copy. Later edits in
+another tab remain available.
+See the [shared editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx#recover-safely).
 
-A workspace save checks current manager access and the recommendation revision and
-application version on which the draft was started. If either has changed, the
-editor keeps the draft and shows a notification. **Replace saved recommendation**
-saves the whole draft against the displayed revision. When application material
-changed, **Save for application vN** records the recommendation against that version.
-Another intervening change requires a fresh explicit save. If the latest record
-could not be loaded, **Retry loading latest** repeats the read. On a readable withdrawn
-application, a manager can recover unfinished local writing to copy or discard it.
+A workspace save checks current manager access, the original recommendation
+revision, and the original application material version. If either has changed,
+Merit keeps the draft and requires an explicit save of the whole recommendation
+against the refreshed revision and material version. Each further change requires
+another explicit save. When the latest record is unavailable, recovery retries
+only the read. A manager can still copy or discard unfinished writing on a
+readable withdrawn application. See the [recommendation walkthrough](../guides/recommendation-walkthrough.md#present-the-result-without-losing-the-draft-or-repeating-a-write).
 
 A manager can ask an MCP client to use a reviewer’s proposal only if the
 assessment still uses current evidence. To request this check, the client sends

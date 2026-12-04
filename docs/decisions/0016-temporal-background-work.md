@@ -27,14 +27,10 @@ starts. Workflows start after commit with an identifier derived from the
 committed record, such as the message, invitation, or conversation ID, so starting
 the same work twice cannot duplicate it. Reconciliation recovers committed work
 whose workflow failed to start or wake. When Temporal is unavailable, requests still commit and their work starts
-once it returns. Organization invitations save their verification hash and an
-AES-GCM-encrypted copy of the token in the issuing transaction. The web server and
-worker encrypt that copy with `INVITATION_TOKEN_KEY` and bind the ciphertext to the
-invitation ID and its key id. The worker releases the database copy when its send
-activity starts, and reconciliation releases it after confirming the same workflow.
-The request that starts the workflow cannot erase the envelope. Reconciliation retries an
-unconfirmed start under the same workflow ID and discards expired handoffs.
-Delivery, acceptance and revocation clear the envelope in their own transactions.
+once it returns. Organization invitations retain enough information in PostgreSQL to recover
+a lost handoff using an encrypted copy of the token. See
+[invitation delivery](../../capabilities/organizations/business/README.md#transactions-and-integration-entries)
+for the envelope lifecycle.
 
 Activities read current facts, recheck authority and state, and record outcomes
 through the existing guards: delivery tokens, revisions, and the email provider's
@@ -43,27 +39,21 @@ snapshots, and workspace consent keep their current meaning.
 
 ## Retry deliveries for a bounded time
 
-A retryable email failure uses backoff for about fifteen minutes, and the message
-shows as retrying meanwhile. Invalid sender configuration and Resend authentication
-or permission failures are recorded as failed after one attempt. The existing
-manual retry and resend actions remain available. Invitation expiry is checked
-before each attempt.
+Automatic delivery retries have a time limit so people can see when delivery needs
+attention and decide whether to try again. See the
+[Reviews](../../capabilities/reviews/business/README.md) and
+[Organizations](../../capabilities/organizations/business/README.md#transactions-and-integration-entries)
+delivery rules.
 
 ## Keep confidential material out of workflow history
 
-Workflow inputs and activity results contain record identifiers only. Activities
-read everything else from PostgreSQL under current permissions. The sole
-exception is the raw organization-invitation token, which travels in a payload
-encrypted with a server-held key. Sending the email does not remove it: Temporal
-history keeps the encrypted token for the namespace's retention period. Grant
-content, email addresses, rendered messages, and AI conversations never enter
-Temporal history.
+Activities read business records from PostgreSQL under current authority. Workflow history
+needs only the information required to resume work. An organization invitation carries its
+token in an encrypted payload so delivery can resume after the handoff.
 
-Updated 30 November 2026. Payload encryption is a keyring. A bare
-`TEMPORAL_PAYLOAD_KEY` is key id `1` and keeps the previous ciphertext while an older
-release can still take work. A key list writes with its first id. Rotation adds the new
-id everywhere before any process writes with it. Invitation handoffs use their own
-keyring, `INVITATION_TOKEN_KEY`.
+Updated 30 November 2026. Key rotation preserves readability for workflows that started
+before the rollout. The [workflows package](../../foundation/workflows/README.md#keep-payloads-small-and-encrypted)
+defines what history retains and how payload keys rotate.
 
 ## Ownership and local runtime
 
@@ -82,16 +72,10 @@ the only execution path.
 
 ## Secure the connection
 
-The frontend is reached over TLS except a loopback address with no API key and no TLS
-material, which is the Compose development server. A hosted service uses an API key with the system trust store. A self-hosted
-service that uses private certificates supplies a CA and, when it requires mutual TLS,
-a client certificate and key. Those two credentials are not combined.
-
-`TEMPORAL_ALLOW_INSECURE=1` is the explicit exception for a frontend that cannot speak
-TLS, such as the development server on a private Docker network. It is refused when an
-API key or TLS material is also set, so a credential never travels on that connection.
-Plaintext leaves workflow identifiers visible and lets anyone who can reach the frontend
-start, signal, cancel, or terminate workflows.
+Merit defaults to TLS for remote Temporal connections because plaintext exposes workflow
+identifiers and lets anyone who can reach the frontend control workflows. The
+[workflows package](../../foundation/workflows/README.md#configure-the-connection)
+defines the allowed connection settings.
 
 ## Costs and reasons to reconsider
 

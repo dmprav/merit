@@ -292,8 +292,12 @@ const it = roundTest
       model,
     );
 
-    const command = (input: AssistantCommand, who = actor, slug = workspaceSlug) =>
-      host.command(who, slug, input, new AbortController().signal);
+    const command = (
+      input: AssistantCommand,
+      who = actor,
+      slug = workspaceSlug,
+      signal = new AbortController().signal,
+    ) => host.command(who, slug, input, signal);
 
     const admin = { userId: "birch-manager" };
     expect((await command({ action: "set_consent", enabled: true }, admin)).status).toBe(200);
@@ -836,6 +840,38 @@ it(
 
     expect((await s.settled(id)).messages.at(-1)?.text).toBe("Recovered.");
     await s.closed(id);
+  },
+);
+
+it(
+  "recovers a missed start when a reader opens the conversation stream",
+  { timeout: 30_000 },
+  async ({ scenario: s }) => {
+    s.fetchModel.mockResolvedValue(answer("Recovered."));
+    const id = await s.create();
+    // The request committed, but its wake never reached Temporal.
+    expect(await s.driver.turns.start(actor, workspaceSlug, id, { message: "Go." })).toBeTruthy();
+    expect((await s.open(id)).status).toBe("running");
+    expect(s.fetchModel).not.toHaveBeenCalled();
+
+    const response = await s.command(
+      { action: "watch", id },
+      actor,
+      workspaceSlug,
+      AbortSignal.timeout(15_000),
+    );
+    expect(response.headers.get("Content-Type")).toBe("text/event-stream");
+    const conversationEvent = "event: conversation\ndata: ";
+    const updates = (await response.text())
+      .split("\n\n")
+      .filter((event) => event.startsWith(conversationEvent))
+      .map((event) => snapshot.parse(JSON.parse(event.slice(conversationEvent.length))));
+
+    expect(updates.at(0)?.status).toBe("running");
+    expect(updates.at(-1)?.status).toBe("completed");
+    expect(updates.at(-1)?.messages.at(-1)).toEqual({ role: "assistant", text: "Recovered." });
+    await s.closed(id);
+    expect(s.fetchModel).toHaveBeenCalledTimes(1);
   },
 );
 

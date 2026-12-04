@@ -157,6 +157,7 @@ export const MeritAi = ({
     widthStorage: setup.widthStorage ?? panelWidthStorage,
   });
   const chat = useMeritAiChat(client, panel.isOpen);
+  const recentChats = useRef<HTMLButtonElement>(null);
   useRefreshGrantWork(workspaceSlug, chat.snapshot);
   useShortcut("j", panel.toggle);
   const { box, pending, cancel, checking, consentError, ask, accept } = useFirstUse(
@@ -173,12 +174,12 @@ export const MeritAi = ({
     resizeLabel: t("resize"),
     width: panel.width,
     onWidthChange: panel.saveWidth,
-    headerActions: <ChatNavigation chat={chat} checking={checking} />,
+    headerActions: <ChatNavigation chat={chat} checking={checking} recentChats={recentChats} />,
     children: (
       <MeritAiConversation
         chat={chat}
         checking={checking}
-        isDemo={isDemo}
+        recentChats={recentChats}
         attached={panel.applicationAttached}
         onAsk={(question) => void ask(question)}
       />

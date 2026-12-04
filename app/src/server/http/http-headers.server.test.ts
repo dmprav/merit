@@ -11,6 +11,13 @@ const policy = createDocumentPolicy(
   false,
 );
 
+const directiveSources = (policy: string, name: string) =>
+  policy
+    .split(/[;,]/)
+    .map((directive) => directive.trim().split(/\s+/))
+    .find(([directive]) => directive === name)
+    ?.slice(1);
+
 it("protects HTML while preserving stricter route headers", () => {
   const { headers } = applySecurityHeaders(
     new Response("page", {
@@ -37,10 +44,17 @@ it("protects HTML while preserving stricter route headers", () => {
   expect(headers.get("Cache-Control")).toContain("no-store");
   expect(headers.has("Content-Security-Policy-Report-Only")).toBe(false);
   expect(headers.has("Reporting-Endpoints")).toBe(false);
-  const enforced = headers.get("Content-Security-Policy");
+  const enforced = headers.get("Content-Security-Policy") ?? "";
   expect(enforced).toContain("script-src 'self' 'nonce-request-nonce' https://clerk.merit.example");
   expect(enforced).toContain("https://analytics.merit.example");
   expect(enforced).toContain("default-src 'self'");
+  expect(directiveSources(enforced, "frame-src")).toEqual(
+    expect.arrayContaining(["https://challenges.cloudflare.com", "https://*.protect.clerk.com"]),
+  );
+  expect(directiveSources(enforced, "img-src")).toEqual(
+    expect.arrayContaining(["data:", "https://img.clerk.com"]),
+  );
+  expect(directiveSources(enforced, "worker-src")).toEqual(expect.arrayContaining(["blob:"]));
   expect(enforced).toContain("form-action 'self' https://clerk.merit.example");
   expect(enforced).not.toContain("report-to");
 });
@@ -80,6 +94,10 @@ it.each([
   const csp = headers.get("Content-Security-Policy") ?? "";
   expect(csp).toContain(`frame-ancestors ${ancestors}`);
   expect(csp.includes("script-src 'none'")).toBe(type === "application/pdf");
+  if (type === "application/pdf") {
+    expect(directiveSources(csp, "connect-src")).toEqual(["'none'"]);
+    expect(directiveSources(csp, "form-action")).toEqual(["'none'"]);
+  }
   expect(csp.includes("nonce-request-nonce")).toBe(type === "text/html");
   expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
 });

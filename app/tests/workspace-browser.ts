@@ -10,6 +10,7 @@ import { loadEnvLocalFiles } from "@merit/test-support/env";
 import { createTestDatabase } from "@merit/test-support/test-database";
 import { createWorkflowClient, readTemporalConfig } from "@merit/workflows/client";
 
+import { writeBrowserCoverage } from "../../tooling/verification/coverage-reporting/browser.ts";
 import { workspaceOrigin } from "./browser/ports.ts";
 
 loadEnvLocalFiles([
@@ -64,6 +65,10 @@ try {
   }
 
   process.exitCode = result.status ?? 1;
+  const coverageReport = process.env.MERIT_BROWSER_COVERAGE_REPORT;
+  if (coverageReport && result.status === 0) {
+    await writeBrowserCoverage(output, coverageReport);
+  }
 } finally {
   try {
     // The worker's Schedule outlives it, and would keep firing on a queue nothing polls. A bad

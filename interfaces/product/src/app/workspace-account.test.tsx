@@ -1,9 +1,20 @@
 import "@merit/test-support/ui/start-request-cookies";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { clearDrafts } from "@merit/drafts";
 
 import { WebMessagesProvider } from "./messages";
 import { WorkspaceAccount } from "./workspace-account";
+
+const { signOut } = vi.hoisted(() => ({ signOut: vi.fn() }));
+
+vi.mock("@clerk/tanstack-react-start", () => ({
+  useClerk: () => ({ signOut }),
+  useUser: () => ({ isLoaded: true, user: { fullName: "Dana Reed" } }),
+}));
+vi.mock("@merit/drafts", () => ({ clearDrafts: vi.fn() }));
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -11,6 +22,26 @@ afterEach(() => {
 });
 
 describe("WorkspaceAccount", () => {
+  it("waits for draft cleanup before signing out", async () => {
+    vi.stubEnv("MERIT_LOCAL_WORKSPACE", "");
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "configured");
+    const finishCleanup = vi.fn<() => void>();
+    vi.mocked(clearDrafts).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => finishCleanup.mockImplementation(() => resolve(true))),
+    );
+    const user = userEvent.setup();
+
+    render(<WorkspaceAccount />, { wrapper: WebMessagesProvider });
+    await user.click(screen.getByRole("button", { name: "Dana Reed: Account menu" }));
+    await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+
+    expect(clearDrafts).toHaveBeenCalledOnce();
+    expect(signOut).not.toHaveBeenCalled();
+    finishCleanup();
+    await waitFor(() => expect(signOut).toHaveBeenCalledExactlyOnceWith({ redirectUrl: "/" }));
+  });
+
   it("reads the dev-only local persona cookie when MERIT_LOCAL_WORKSPACE is enabled", () => {
     vi.stubEnv("MERIT_LOCAL_WORKSPACE", "true");
     document.cookie = "merit-local-person=operator; Path=/";

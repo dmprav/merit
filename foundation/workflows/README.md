@@ -16,7 +16,7 @@ environment, and pass the result to the client and worker.
 | ------------------------- | ---------------- | --------- | ---------------------------------------------------------------------- |
 | `TEMPORAL_ADDRESS`        | `127.0.0.1:7233` | Required  | `host:port` of the Temporal frontend.                                  |
 | `TEMPORAL_NAMESPACE`      | `default`        | `default` | Namespace for workflows and task queues.                               |
-| `TEMPORAL_API_KEY`        | Unset            | Optional  | Credential for a hosted service. Sent only over TLS.                   |
+| `TEMPORAL_API_KEY`        | Unset            | Optional  | Set for API-key-authenticated hosted endpoints. Sent only over TLS.    |
 | `TEMPORAL_TLS_CA`         | Unset            | Optional  | PEM CA bundle. Replaces the system trust store.                        |
 | `TEMPORAL_TLS_CERT`       | Unset            | Optional  | PEM client certificate for mutual TLS. Required with the key.          |
 | `TEMPORAL_TLS_KEY`        | Unset            | Optional  | PEM client private key for mutual TLS. Required with the certificate.  |
@@ -46,7 +46,10 @@ control of the frontend.
 
 Workflow inputs and activity results carry record identifiers only; activities read
 everything else from PostgreSQL under current permissions. The one exception, the raw
-organization-invitation token, travels only inside an encrypted payload.
+organization-invitation token, travels only inside an encrypted payload. Temporal keeps that
+encrypted token in workflow history for the namespace's retention period, even after the email
+is sent. Grant content, email addresses, rendered messages, and AI conversations stay out of
+workflow history.
 
 `createDataConverter` (worker) and `createClientDataConverter` (client) apply a codec to
 every payload the client and worker exchange with the server. Each payload, metadata
@@ -113,9 +116,12 @@ Callers that supply their own interval can set `maxIntervalMs` to enable backoff
 
 `ensureSchedule(client, settings)` creates a Schedule or updates the existing one in place,
 keeping its paused state, so every worker start can call it. The application worker ensures
-`merit-reconcile`, which runs the `reconcile` workflow hourly by default. The workflow runs a list of
-reconcilers, one activity each, that list committed unfinished work in Postgres and start the
-workflows that are missing. Add a reconciler to
+`merit-reconcile`, which runs the `reconcile` workflow hourly by default. Set
+`MERIT_RECONCILE_INTERVAL_SECONDS` to a positive whole number of seconds on the worker and
+restart it to change the interval. Pausing the Schedule in the Temporal UI stops recovery while
+ordinary workflow starts continue.
+The workflow runs a list of reconcilers, one activity each, that list committed unfinished work
+in Postgres and start the workflows that are missing. Add a reconciler to
 [`reconcile.workflow.ts`](../../app/src/worker/reconcile.workflow.ts) and its activity to
 [`activities.ts`](../../app/src/worker/activities.ts). The `conversations` reconciler signals
 (signal-with-start) the workflow of every running Merit AI conversation. After it opens readiness,
@@ -181,7 +187,7 @@ Tests never download a Temporal server. Start the Compose service with
   are unreadable. Close that client's `connection` when the test ends.
 
 Put tests that need Temporal in the integration suite, as the
-[worker integration test](../../app/tests/worker.integration.ts) does. Unit tests cover
+[worker integration test](../../app/tests/worker-temporal.integration.ts) does. Unit tests cover
 configuration, the codec, and worker orchestration without a server. Use short timeouts in
 tests, and end every test's work before stopping its worker.
 

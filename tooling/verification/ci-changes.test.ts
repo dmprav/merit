@@ -67,7 +67,6 @@ describe("ci-changes", () => {
       expect(result.run_storybook).toBe(true);
       expect(result.run_release_image).toBe(eventName === "workflow_dispatch");
       expect(result.run_tooling).toBe(true);
-      expect(result.package_filters).toEqual(["@merit/*", "!@merit/storybook"]);
     }
   });
 
@@ -85,11 +84,11 @@ describe("ci-changes", () => {
   });
 
   test.each([
-    ["tooling/evals/cli.ts", ["@merit/app", "@merit/evals"]],
-    ["tooling/evals/src/checkpoint.ts", ["@merit/app", "@merit/evals"]],
-    ["tooling/evals/src/report.ts", ["@merit/app", "@merit/evals"]],
-    ["app/tests/evals/mcp/run.ts", ["@merit/app"]],
-  ])("selects app integration and affected package tests for %s", (file, packageFilters) => {
+    "tooling/evals/cli.ts",
+    "tooling/evals/src/checkpoint.ts",
+    "tooling/evals/src/report.ts",
+    "app/tests/evals/mcp/run.ts",
+  ])("selects app checks for %s", (file) => {
     const result = classifyChangedFiles({
       eventName: "pull_request",
       changedFiles: [file],
@@ -97,8 +96,6 @@ describe("ci-changes", () => {
     });
     expect(result.full_run).toBe(false);
     expect(result.run_app).toBe(true);
-    expect(result.run_package_tests).toBe(true);
-    expect(result.package_filters).toEqual(packageFilters);
   });
 
   test("routes verification records like documentation", () => {
@@ -124,7 +121,6 @@ describe("ci-changes", () => {
     expect(codeResult.docs_only).toBe(false);
     expect(codeResult.full_run).toBe(false);
     expect(codeResult.run_tooling).toBe(false);
-    expect(codeResult.package_filters).toContain("@merit/grantmaking");
 
     const renovateResult = classifyChangedFiles({
       eventName: "pull_request",
@@ -177,9 +173,6 @@ describe("ci-changes", () => {
     expect(result.run_app).toBe(true);
     expect(result.run_storybook).toBe(true);
     expect(result.run_tooling).toBe(false);
-    expect(result.run_package_tests).toBe(true);
-    expect(result.package_filters).toContain("@merit/grantmaking");
-    expect(result.package_filters).toContain("@merit/app");
   });
 
   test("skips Storybook for an app server change", () => {
@@ -204,14 +197,12 @@ describe("ci-changes", () => {
     expect(result.run_storybook).toBe(true);
   });
 
-  test("routes reviewer tool changes to the AI package and MCP consumer", () => {
+  test("routes reviewer tool changes to the app through its MCP consumer", () => {
     const result = classifyChangedFiles({
       eventName: "pull_request",
       changedFiles: ["capabilities/reviews/ai/src/tools.ts"],
       workspacePackages,
     });
-    expect(result.package_filters).toContain("@merit/reviews-ai");
-    expect(result.package_filters).toContain("@merit/mcp");
     expect(result.run_app).toBe(true);
   });
 

@@ -8,6 +8,7 @@
     "prepare": "vp config --no-agent"
   },
   "devDependencies": {
+    "@bcoe/v8-coverage": "catalog:",
     "@commitlint/cli": "catalog:",
     "@commitlint/config-conventional": "catalog:",
     "@secretlint/core": "catalog:",
@@ -19,6 +20,8 @@
     "@types/node": "catalog:",
     "@types/pngjs": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "@vitest/istanbul-lib-coverage": "catalog:",
+    "ast-v8-to-istanbul": "catalog:",
     "drizzle-orm": "catalog:",
     "eslint-plugin-boundaries": "catalog:",
     "eslint-plugin-playwright": "catalog:",

@@ -35,12 +35,10 @@ edit. Bind approval to the previewed action. Recheck authority and relevant
 revisions at execution. When a change makes the preview stale, obtain approval
 for an updated preview.
 
-A single confirmation can cover independent actions of one tool when the person
-can review each target and effect up front. Consequential actions such as a
-committee decision need their own preview. If an action depends on an earlier
-result, wait for that result before presenting it. Apply the same approval
-boundary before sending an unnamed record to the provider unless it is identified
-by a singular link from a record the conversation has already read. The
+A person must be able to review every action that a confirmation covers. Wait
+for prerequisite results before presenting dependent actions. Apply the same
+approval boundary to record reads that require confirmation before their
+contents are sent to the provider. The
 [client contract](../guides/merit-ai.md#use-the-endpoint) defines grouping,
 selection, and which reads require approval.
 

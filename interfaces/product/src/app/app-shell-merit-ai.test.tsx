@@ -280,15 +280,17 @@ describe("opening", () => {
   it("stays open, with the conversation, as the person moves between pages", async () => {
     const { user, router } = await show({ open: true });
     await user.type(await messageBox(), "Who is the applicant?{Enter}");
-    await screen.findByText(assistantAnswer);
+    const announcement = within(await panel()).getByRole("status");
+    await waitFor(() => expect(announcement).toHaveTextContent(assistantAnswer));
 
     await act(() =>
       router.navigate({ to: "/app/$workspaceSlug/rounds", params: { workspaceSlug: "alder" } }),
     );
 
     expect(await panel()).toBeVisible();
-    expect(screen.getByText("Who is the applicant?")).toBeVisible();
-    expect(screen.getByText(assistantAnswer)).toBeVisible();
+    const conversation = within(screen.getByRole("log", { name: "Conversation with Merit AI" }));
+    expect(conversation.getByText("Who is the applicant?")).toBeVisible();
+    expect(conversation.getByText(assistantAnswer)).toBeVisible();
   });
 });
 
@@ -561,6 +563,21 @@ describe("live conversation", () => {
     expect(await screen.findByText(action === "approve" ? "Completed" : "Declined")).toBeVisible();
   });
 
+  it("explains simulated delivery when the proposal marks it", async () => {
+    const client = assistantFixture(
+      offeredConversation({ deliveryMode: "simulated", effects: ["Contact Maya Thompson."] }),
+    );
+    await show({ open: true, client });
+    expect(await screen.findByText("Demo email delivery is simulated.")).toBeVisible();
+  });
+
+  it("keeps invitation wording from implying simulated delivery", async () => {
+    const client = assistantFixture(offeredConversation());
+    await show({ open: true, client });
+    expect(await screen.findByText("Send a reviewer invitation by email.")).toBeVisible();
+    expect(screen.queryByText("Demo email delivery is simulated.")).not.toBeInTheDocument();
+  });
+
   it.each(["live", "reopened"] as const)(
     "refreshes existing grant-work cache entries after a %s successful action",
     async (mode) => {
@@ -771,11 +788,54 @@ describe("conversation focus", () => {
   it("hides the composer while choosing a saved chat", async () => {
     const { user } = await show({ open: true });
     await user.type(await messageBox(), "Keep this draft");
-    await user.click(screen.getByRole("button", { name: "Recent chats" }));
+    screen.getByRole("button", { name: "Recent chats" }).focus();
+    await user.keyboard("{Enter}");
     const back = await screen.findByRole("button", { name: "Back to conversation" });
+    expect(back).toHaveFocus();
     expect(screen.queryByRole("textbox", { name: "Message to Merit AI" })).toBeNull();
-    await user.click(back);
-    expect(await messageBox()).toHaveValue("Keep this draft");
+    await user.keyboard("{Enter}");
+    const composer = await messageBox();
+    expect(composer).toHaveValue("Keep this draft");
+    expect(composer).toHaveFocus();
+  });
+
+  it("moves focus to the first recent chat and then back to the composer", async () => {
+    const client = assistantFixture(answeredConversation());
+    const [first] = await client.list();
+    const { user } = await show({
+      open: true,
+      client: {
+        ...client,
+        list: async () => [first!, { ...first!, id: "older-chat", title: "Older chat" }],
+      },
+    });
+    await screen.findByText(assistantAnswer);
+    screen.getByRole("button", { name: "Recent chats" }).focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name: assistantQuestion })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await messageBox()).toHaveFocus();
+  });
+
+  it("keeps focus in the page when recent chats finish loading after the person moves", async () => {
+    wide(true);
+    let finishLoading!: () => void;
+
+    const list: ConversationClient["list"] = () =>
+      new Promise((resolve) => {
+        finishLoading = () => resolve([]);
+      });
+
+    const { user } = await show({ open: true, client: { ...assistantFixture(), list } });
+    const recent = screen.getByRole("button", { name: "Recent chats" });
+    recent.focus();
+    await user.keyboard("{Enter}");
+    expect(recent).toBeDisabled();
+    const notes = screen.getByRole("textbox", { name: "Notes" });
+    await user.click(notes);
+    await act(async () => finishLoading());
+    await screen.findByRole("button", { name: "Back to conversation" });
+    expect(notes).toHaveFocus();
   });
 
   it("moves focus into evidence and returns it to the citation that opened it", async () => {

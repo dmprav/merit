@@ -135,13 +135,19 @@ export const AnswerWithEvidence: Story = {
   },
 };
 export const ProposalAwaiting: Story = {
-  args: { initial: offeredConversation() },
+  args: {
+    initial: offeredConversation({
+      deliveryMode: "simulated",
+      effects: ["Simulate an invitation email to maya@example.test. No email will be sent."],
+    }),
+  },
   play: async ({ canvasElement }) => {
     await waitFor(async () =>
       expect(
         await page(canvasElement).findByRole("button", { name: "Approve selected" }),
       ).toBeVisible(),
     );
+    await expect(page(canvasElement).getByText("Demo email delivery is simulated.")).toBeVisible();
   },
 };
 export const Working: Story = {

@@ -117,6 +117,45 @@ it("retains reported zero and discards malformed optional metadata without losin
   });
 });
 
+it("keeps Claude token usage when the reply reports null cache counters", async () => {
+  const config = {
+    provider: "anthropic",
+    apiKey: "test-only-private",
+    model: "claude-haiku-5-5",
+  } as const;
+  const persist = vi.fn(async () => {});
+  const attempt = observeProviderAttempt(
+    { ...identity, provider: config.provider, requestedModel: config.model },
+    persist,
+  );
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      model: config.model,
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "Answer" }],
+      usage: {
+        input_tokens: 40,
+        output_tokens: 8,
+        cache_creation_input_tokens: null,
+        cache_read_input_tokens: null,
+      },
+    }),
+  );
+
+  await createProviderAdapter(config).assistant([], [], undefined, undefined, attempt);
+  await attempt.finish("succeeded");
+
+  expect(persist).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      outcome: "succeeded",
+      returnedModel: config.model,
+      inputTokens: 40,
+      outputTokens: 8,
+      cachedInputTokens: undefined,
+    }),
+  );
+});
+
 it("keeps a successful response usable if an observer fails", async () => {
   const persist = vi.fn(async () => {});
   const attempt = observeProviderAttempt(identity, persist, undefined, () => () => {
