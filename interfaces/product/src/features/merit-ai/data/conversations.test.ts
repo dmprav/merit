@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { answeredConversation } from "../../../../tests/assistant-fixture";
+import { AssistantRequestError } from "../contracts";
 import { conversationClient } from "./conversations";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -51,6 +52,35 @@ it.each(["receipt", "paused"] as const)("observes a stopped delivery until %s", 
   });
   expect(observed).toEqual(ending === "receipt" ? [waiting, snapshot] : [waiting]);
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("rejects instead of resolving when the server reports the conversation unavailable", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("event: unavailable\ndata: {}\n\n")),
+  );
+  await expect(
+    conversationClient("alder").watch("id", new AbortController().signal, vi.fn()),
+  ).rejects.toBeInstanceOf(AssistantRequestError);
+});
+
+it("rejects as unavailable when a running watch stream closes without a reconnect", async () => {
+  const running = { ...answeredConversation(), status: "running" as const };
+  const controller = new AbortController();
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      // Without the rejection the client would re-watch forever; stop it after a few tries.
+      if (++calls >= 3) {
+        controller.abort();
+      }
+      return new Response(`event: conversation\ndata: ${JSON.stringify(running)}\n\n`);
+    }),
+  );
+  await expect(
+    conversationClient("alder").watch(running.id, controller.signal, vi.fn()),
+  ).rejects.toMatchObject({ status: "unavailable" });
 });
 
 it("retains the retry time reported by a blocked command", async () => {
