@@ -9,6 +9,7 @@
   composes: focusBar from "./popover.module.css";
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: var(--space-2);
   min-height: 2.5rem;
   /* A list below carries its own inset, so only the rest of one space-1 gap is added. */

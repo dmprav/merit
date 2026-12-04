@@ -4,6 +4,12 @@
   min-height: 0;
 }
 
+.options {
+  /* stylelint-disable-next-line property-no-unknown -- CSS Modules shares the popover gutter. */
+  composes: divided from "../../foundations/popover.module.css";
+  padding-inline: var(--divider-inline);
+}
+
 .empty {
   display: block;
   padding: var(--space-2);

@@ -318,6 +318,28 @@ export const ChangedApplication: Story = {
     await expect(canvas.getByRole("heading", { name: /Awaiting assessments/ })).toBeVisible();
   },
 };
+
+/** Lets browser checks release the contact response after the search has taken focus. */
+export const LoadingReviewContacts: Story = {
+  beforeEach: () => {
+    const read = mocked(readContacts).getMockImplementation()!;
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      release = () => resolve();
+    });
+
+    window.addEventListener("story:release-review-contacts", release, { once: true });
+    mocked(readContacts).mockImplementation(async (options) => {
+      await ready;
+      return read(options);
+    });
+    return () => {
+      window.removeEventListener("story:release-review-contacts", release);
+      release();
+    };
+  },
+};
+
 export const RecordingAssessment: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
     await recordAssessment({ canvas, canvasElement, userEvent });
