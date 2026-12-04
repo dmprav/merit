@@ -19,6 +19,32 @@ it.each([
   expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe(expected);
 });
 
+// Each blank page fixture has one inspected name in an inert catalog field.
+const activeNameFixtures = [
+  ["active-name-aa.pdf", "/AA"],
+  ["active-name-embedded-files.pdf", "/EmbeddedFiles"],
+  ["active-name-import-data.pdf", "/ImportData"],
+  ["active-name-javascript.pdf", "/JavaScript"],
+  ["active-name-js.pdf", "/JS"],
+  ["active-name-launch.pdf", "/Launch"],
+  ["active-name-open-action.pdf", "/OpenAction"],
+  ["active-name-rich-media.pdf", "/RichMedia"],
+  ["active-name-submit-form.pdf", "/SubmitForm"],
+  ["active-name-xfa.pdf", "/XFA"],
+];
+const rejectionNames = new Set([
+  "/EF",
+  "/OnInstantiate",
+  ...activeNameFixtures.map(([, name]) => name),
+]);
+
+it.each(activeNameFixtures)("rejects %s carrying only %s", async (fixture, marker) => {
+  const bytes = await readFile(new URL("./fixtures/active-names/" + fixture, import.meta.url));
+  const names = bytes.toString("latin1").match(/\/[^\s/()[\]{}<>%]+/gu) ?? [];
+  expect(names.filter((name) => rejectionNames.has(name))).toEqual([marker]);
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
+});
+
 it("rejects JavaScript hidden inside an object stream", async () => {
   const bytes = await readFile(new URL("./fixtures/javascript-object-stream.pdf", import.meta.url));
   const text = bytes.toString("latin1");
