@@ -38,7 +38,7 @@ export const productCoverageIncludes = [
 
 export const productCoverageExcludes = [
   "**/*.{test,spec,stories,fixtures,story-fixtures,gen,d}.{ts,tsx}",
-  "**/{tests,fixtures,__fixtures__,__mocks__}/**",
+  "**/{testing,tests,fixtures,__fixtures__,__mocks__}/**",
   "**/node_modules/**",
 ];
 

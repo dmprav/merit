@@ -65,20 +65,21 @@ export const collectRisk = (
   const risk = new Map<string, { score: number; line: number }>();
   const unmatched: string[] = [];
   for (const finding of findings) {
+    const id = functionId(finding);
+    const fingerprint =
+      (duplicates.get(id) ?? 0) > 1
+        ? ` @${sourceFingerprint(readSource(finding.path), finding.line, finding.col, finding.line_count)}`
+        : "";
+    const key = `${id}${fingerprint}`;
+    const occurrence = (occurrences.get(key) ?? 0) + 1;
+    occurrences.set(key, occurrence);
+
     // At 0% coverage the score is CC squared plus CC. Smaller functions cannot fail this gate.
     const maxScore = finding.cyclomatic * (finding.cyclomatic + 1);
     if (finding.coverage_source !== "istanbul" && maxScore >= threshold) {
       unmatched.push(`${finding.path}:${finding.line} ${finding.name}`);
     }
     if (finding.coverage_source === "istanbul" && (finding.crap ?? 0) >= threshold) {
-      const id = functionId(finding);
-      const fingerprint =
-        (duplicates.get(id) ?? 0) > 1
-          ? ` @${sourceFingerprint(readSource(finding.path), finding.line, finding.col, finding.line_count)}`
-          : "";
-      const key = `${id}${fingerprint}`;
-      const occurrence = (occurrences.get(key) ?? 0) + 1;
-      occurrences.set(key, occurrence);
       risk.set(`${key} #${occurrence}`, { score: finding.crap ?? 0, line: finding.line });
     }
   }

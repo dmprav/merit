@@ -4,17 +4,17 @@ import { isAbsolute, join, relative } from "node:path";
 
 import {
   createCoverageMap,
-  type CoverageMap,
   type FileCoverage,
   type FileCoverageData,
   type FunctionMapping,
+  type Location,
 } from "@vitest/istanbul-lib-coverage";
 import { z } from "zod";
 
 import { isProductCoveragePath } from "../coverage.ts";
 import { coveragePackageDirectories, packageCoverageName } from "./stage.ts";
 
-export const productCoverageFiles = (root: string) =>
+const productCoverageFiles = (root: string) =>
   execFileSync("git", ["ls-files", "-z", "--", "app", "capabilities", "foundation", "interfaces"], {
     cwd: root,
     encoding: "utf8",
@@ -34,8 +34,36 @@ const coverageFields = z.object({
 
 const fileCoverage = z.custom<FileCoverageData>((value) => coverageFields.safeParse(value).success);
 
+type Observation = { producer: string; coverage: FileCoverageData };
+
+const inventoryProducer = "coverage-integration-0";
+
 const functionRange = (fn: FunctionMapping) =>
   JSON.stringify([fn.decl, fn.loc.start, fn.loc.end.line]);
+
+const positionOrder = (a: Location, b: Location) => a.line - b.line || a.column - b.column;
+
+const restoreFunctionLocations = (record: FileCoverageData, inventory: FileCoverageData) => {
+  const original = Object.values(inventory.fnMap);
+  for (const [id, fn] of Object.entries(record.fnMap)) {
+    if (!/^_temp\d*$/u.test(fn.name)) {
+      continue;
+    }
+    // The React compiler can hoist a callback and map its temporary name inside
+    // the original declaration. Require one source callback with the same end.
+    const candidates = original.filter(
+      (source) =>
+        positionOrder(source.decl.start, fn.decl.start) <= 0 &&
+        positionOrder(fn.decl.start, source.loc.start) <= 0 &&
+        source.loc.end.line === fn.loc.end.line &&
+        source.loc.end.column === fn.loc.end.column,
+    );
+    const [candidate] = candidates;
+    if (candidates.length === 1 && candidate) {
+      record.fnMap[id] = candidate;
+    }
+  }
+};
 
 const addHits = <Location>(
   metadata: Record<string, Location>,
@@ -72,8 +100,7 @@ const addBranchHits = (target: FileCoverage, other: FileCoverageData) => {
 };
 
 const addFileHits = (target: FileCoverage, other: FileCoverageData) => {
-  // The source inventory defines the denominator. A hit on an enclosing bundled
-  // range does not establish that the source statement ran.
+  // A hit on an enclosing bundled range does not establish that a statement ran.
   const observed = addHits(
     target.statementMap,
     target.s,
@@ -86,19 +113,19 @@ const addFileHits = (target: FileCoverage, other: FileCoverageData) => {
   return observed;
 };
 
-const addReports = (
-  map: CoverageMap,
+const readReports = (
+  observations: Map<string, Observation[]>,
   files: ReadonlySet<string>,
-  directory: string,
+  input: string,
+  producer: string,
   names: string[],
-  inventory: boolean,
 ) => {
+  const directory = join(input, producer);
   const sourceRoot = readFileSync(join(directory, "root.txt"), "utf8").trim();
   if (!isAbsolute(sourceRoot)) {
     throw new Error(`Invalid checkout root in ${directory}: ${sourceRoot}`);
   }
 
-  let observed = false;
   for (const name of names) {
     const report = z
       .record(z.string(), z.unknown())
@@ -108,47 +135,77 @@ const addReports = (
       if (!files.has(file)) {
         continue;
       }
-      const record = fileCoverage.parse(coverage);
-      if (inventory) {
-        map.addFileCoverage({ ...record, path: file });
-      }
-      const hits = inventory
-        ? Object.values(record.s).some((count) => count > 0)
-        : addFileHits(map.fileCoverageFor(file), record);
-      observed ||= hits;
+      const observation = { producer, coverage: { ...fileCoverage.parse(coverage), path: file } };
+      const existing = observations.get(file) ?? [];
+      existing.push(observation);
+      observations.set(file, existing);
     }
-  }
-  if (!observed) {
-    throw new Error(`No product execution coverage in ${directory}`);
   }
 };
 
-export const mergeCoverage = (root: string, input: string) => {
-  const map = createCoverageMap();
-  const files = new Set(productCoverageFiles(root));
-  addReports(map, files, join(input, "coverage-integration-0"), ["coverage.json"], true);
-  const reported = new Set(map.files());
-  const missing = [...files].filter((file) => !reported.has(file));
-  if (missing.length > 0) {
-    throw new Error(`Coverage is missing ${missing.length} source files:\n${missing.join("\n")}`);
-  }
+const hasHits = ({ coverage }: Observation) => Object.values(coverage.s).some((count) => count > 0);
 
+const chooseReference = (records: Observation[], inventory: Observation) =>
+  // Package tests use their own transforms, including the React compiler. Use a
+  // runtime source map before the zero-hit inventory or a bundled map.
+  records.find((record) => record.producer !== "coverage-built-app" && hasHits(record)) ??
+  inventory;
+
+const mergeObservations = (observations: ReadonlyMap<string, Observation[]>) => {
+  const map = createCoverageMap();
+  const measured = new Set<string>();
+  for (const [file, records] of observations) {
+    const inventory = records.find(({ producer }) => producer === inventoryProducer);
+    if (!inventory) {
+      throw new Error(`No source locations for ${file}`);
+    }
+    for (const record of records) {
+      restoreFunctionLocations(record.coverage, inventory.coverage);
+    }
+    const reference = chooseReference(records, inventory);
+    map.addFileCoverage(reference.coverage);
+    const target = map.fileCoverageFor(file);
+    for (const record of records) {
+      const hits = record === reference ? hasHits(record) : addFileHits(target, record.coverage);
+      if (hits) {
+        measured.add(record.producer);
+      }
+    }
+  }
+  return { map, measured };
+};
+
+export const mergeCoverage = (root: string, input: string) => {
+  const files = new Set(productCoverageFiles(root));
+  const observations = new Map<string, Observation[]>();
   const reports = {
     "coverage-packages": coveragePackageDirectories(root).map(packageCoverageName),
-    "coverage-storybook": ["coverage.json"],
+    [inventoryProducer]: ["coverage.json"],
     "coverage-integration-1": ["coverage.json"],
     "coverage-integration-2": ["coverage.json"],
+    "coverage-storybook": ["coverage.json"],
     "coverage-built-app": ["coverage.json"],
   };
 
-  const unexpected = readdirSync(input).filter(
-    (name) => name !== "coverage-integration-0" && !Object.hasOwn(reports, name),
-  );
+  const unexpected = readdirSync(input).filter((name) => !Object.hasOwn(reports, name));
   if (unexpected.length > 0) {
     throw new Error(`Unexpected coverage producers: ${unexpected.join(", ")}`);
   }
   for (const [producer, names] of Object.entries(reports)) {
-    addReports(map, files, join(input, producer), names, false);
+    readReports(observations, files, input, producer, names);
+  }
+
+  const missing = [...files].filter(
+    (file) => !observations.get(file)?.some(({ producer }) => producer === inventoryProducer),
+  );
+  if (missing.length > 0) {
+    throw new Error(`Coverage is missing ${missing.length} source files:\n${missing.join("\n")}`);
+  }
+
+  const { map, measured } = mergeObservations(observations);
+  const unmeasured = Object.keys(reports).filter((producer) => !measured.has(producer));
+  if (unmeasured.length > 0) {
+    throw new Error(`No matching product execution coverage from ${unmeasured.join(", ")}`);
   }
   return map;
 };

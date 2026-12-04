@@ -655,6 +655,7 @@ it.each(packagesWithProbeAreas.filter(({ sourceAreas }) => sourceAreas.length > 
 it("reports untested server code alongside the existing core coverage floors", () => {
   const reports = mkdtempSync(join(tmpdir(), "merit-wide-coverage-"));
   const source = "export const sign = (value: number) => value < 0 ? -1 : 1;\n";
+
   const check = () =>
     run([
       "run",

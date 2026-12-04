@@ -14,10 +14,17 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
   const point = { line: 1, column: 0 };
   const range = { start: point, end: { ...point, column: 6 } };
   const artifacts = join(root, "artifacts");
+  const callback = {
+    name: "(anonymous_0)",
+    decl: range,
+    loc: { start: range.end, end: { line: 3, column: 4 } },
+    line: 1,
+  };
 
   const artifact = (name: string, report: string, hits: number, checkout: string) => {
     const directory = join(artifacts, name);
     const path = `${checkout}/${file}`;
+    const packageReport = name === "coverage-packages";
     mkdirSync(directory, { recursive: true });
     writeFileSync(join(directory, "root.txt"), checkout);
     writeFileSync(
@@ -31,11 +38,22 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
               name === "coverage-built-app"
                 ? { start: point, end: { line: 4, column: 0 } }
                 : { start: { line: 2, column: 2 }, end: { line: 2, column: 8 } },
+            ...(packageReport
+              ? { 2: { start: { line: 3, column: 1 }, end: { line: 3, column: 4 } } }
+              : {}),
           },
-          fnMap: {},
+          fnMap: {
+            0: packageReport
+              ? { ...callback, name: "_temp3", decl: { ...range, start: { ...point, column: 2 } } }
+              : callback,
+          },
           branchMap: {},
-          s: { 0: hits, 1: name === "coverage-built-app" ? hits : 0 },
-          f: {},
+          s: {
+            0: hits,
+            1: name === "coverage-built-app" ? hits : 0,
+            ...(packageReport ? { 2: 2 } : {}),
+          },
+          f: { 0: packageReport ? 2 : 0 },
           b: {},
         },
       }),
@@ -54,16 +72,20 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
     artifact("coverage-integration-1", "coverage.json", 5, "/source/merit");
     artifact("coverage-integration-2", "coverage.json", 7, "/source/merit");
     artifact("coverage-built-app", "coverage.json", 11, "/built/merit");
-    expect(mergeCoverage(root, artifacts).fileCoverageFor(file).s).toEqual({ 0: 29, 1: 0 });
+    const merged = mergeCoverage(root, artifacts).fileCoverageFor(file);
+    expect(merged.s).toEqual({ 0: 29, 1: 0, 2: 2 });
+    expect(merged.fnMap[0]).toEqual(callback);
+    expect(merged.f[0]).toBe(2);
 
     artifact("coverage-storybook", "coverage.json", 0, "/container/merit");
     expect(() => mergeCoverage(root, artifacts)).toThrow(
-      /No product execution coverage.*coverage-storybook/,
+      /No matching product execution coverage from coverage-storybook/,
     );
     artifact("coverage-storybook", "coverage.json", 3, "/container/merit");
 
     rmSync(join(artifacts, "coverage-integration-2"), { recursive: true });
     expect(() => mergeCoverage(root, artifacts)).toThrow(/coverage-integration-2/);
+    artifact("coverage-integration-2", "coverage.json", 7, "/source/merit");
 
     const omitted = "app/src/omitted.ts";
     writeFileSync(join(root, omitted), "export const fail = () => {};\n");
@@ -123,4 +145,34 @@ test("a new same-name function cannot use the existing function's baseline", () 
   const baseline = Object.fromEntries([...original].map(([key, { score }]) => [key, score]));
   const current = collect("three\none\ntwo", [1, 2, 3]);
   expect(compareRisk(current, baseline).map(([, { line }]) => line)).toEqual([1]);
+});
+
+test("an identical callback retains its baseline when a sibling improves", () => {
+  const path = "app/src/server.ts";
+  const finding = {
+    path,
+    name: "callback",
+    col: 1,
+    cyclomatic: 6,
+    line_count: 1,
+    coverage_source: "istanbul",
+  };
+
+  const collect = (firstScore: number) =>
+    collectRisk(
+      "/repo",
+      new Set([path]),
+      {
+        findings: [
+          { ...finding, line: 1, crap: firstScore },
+          { ...finding, line: 2, crap: 42 },
+        ],
+      },
+      () => "same\nsame",
+    ).risk;
+
+  const original = collect(30);
+  const baseline = Object.fromEntries([...original].map(([key, { score }]) => [key, score]));
+  expect(compareRisk(collect(15), baseline)).toEqual([]);
+  expect(resolvedRisk(collect(15), baseline)).toHaveLength(1);
 });
