@@ -78,7 +78,7 @@ When another device changes the draft, **Autosave paused** appears in its footer
 preserves the explanation on the current page.
 
 When access ends, one state heading and explanation replace the application and
-editor. Any unsaved writing stays in a separate **Unsaved assessment** section.
+editor. Any unsaved writing stays in the shared **Unsaved assessment** notice.
 **Copy draft** copies its field labels and exact values, including criterion notes
 and the amendment explanation. A confirmation follows a successful clipboard
 write; failure leaves the text visible with a retry or manual-copy explanation.

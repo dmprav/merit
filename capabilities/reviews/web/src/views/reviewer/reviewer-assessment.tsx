@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { RetainedDraftNotice } from "@merit/forms";
 import { useLocaleSettings } from "@merit/i18n";
 import { decodeMoney } from "@merit/money";
 import type { ReviewerPage } from "@merit/reviews/api";
@@ -9,7 +10,6 @@ import { Attribution } from "@merit/ui/attribution";
 import { Button } from "@merit/ui/button";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { Disclosure } from "@merit/ui/disclosure";
-import { Divider } from "@merit/ui/divider";
 import { Icon } from "@merit/ui/icon";
 import { Inline, Reading, Stack } from "@merit/ui/layout";
 import { Link } from "@merit/ui/link";
@@ -23,7 +23,7 @@ import { Text } from "@merit/ui/text";
 import { TextField } from "@merit/ui/text-field";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 import { CalendarDate } from "@merit/ui/timestamp";
-import { showToast, useEventToast } from "@merit/ui/toast";
+import { useEventToast } from "@merit/ui/toast";
 import { Toggletip } from "@merit/ui/toggletip";
 import { Tooltip } from "@merit/ui/tooltip";
 import { VisuallyHidden } from "@merit/ui/visually-hidden";
@@ -451,52 +451,24 @@ const EarlierVersions = ({ page }: { page: ReviewerPage }) => {
 export const RetainedDraft = ({ work }: { work: ReviewerWork }) => {
   const { t } = useTranslation("reviewer");
   const fields = useDraftFields(work.draft);
-  const [copying, setCopying] = useState(false);
   if (work.canWrite || !work.dirty || !work.draft) {
     return null;
   }
 
-  const copy = async () => {
-    setCopying(true);
-    try {
-      await navigator.clipboard.writeText(
-        [
-          work.page.assignment.applicationTitle,
-          ...fields.map((field) => `${field.label}\n${field.value}`),
-        ].join("\n\n"),
-      );
-      showToast({ tone: "success", message: t("draftCopied") });
-    } catch {
-      showToast({ tone: "danger", message: t("copyFailed") });
-    }
-    setCopying(false);
-  };
-
   return (
-    <Stack as="section" gap={5} aria-label={t("unsavedAssessment")}>
-      <Divider spacing={5} />
-      <Stack gap={3}>
-        <SectionHeader
-          title={t("unsavedAssessment")}
-          aside={
-            <Inline>
-              <Button variant="secondary" isDisabled={copying} onPress={() => void copy()}>
-                {t(copying ? "copyingDraft" : "copyDraft")}
-              </Button>
-              <Button
-                variant="quiet"
-                isDisabled={work.busy || copying}
-                onPress={work.discardRetainedDraft}
-              >
-                {t("discardDraft")}
-              </Button>
-            </Inline>
-          }
-        />
-        <p>{t("retainedDraft")}</p>
-        <DraftFields fields={fields} />
-      </Stack>
-    </Stack>
+    <RetainedDraftNotice
+      title={t("unsavedAssessment")}
+      message={t("retainedDraft")}
+      copyFailedLabel={t("copyFailed")}
+      textToCopy={[
+        work.page.assignment.applicationTitle,
+        ...fields.map((field) => `${field.label}\n${field.value}`),
+      ].join("\n\n")}
+      isDisabled={work.busy}
+      onDiscard={work.discardRetainedDraft}
+    >
+      <DraftFields fields={fields} />
+    </RetainedDraftNotice>
   );
 };
 
