@@ -136,6 +136,7 @@ const clientDependencies = [
 
 export default defineConfig({
   publicDir: "./public",
+  build: { sourcemap: process.env.MERIT_COVERAGE === "1" },
   // Task discovery must not run plugin hooks that clear the production output.
   plugins: lazyPlugins(() => [
     localWorkspace(),

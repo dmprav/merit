@@ -280,15 +280,17 @@ describe("opening", () => {
   it("stays open, with the conversation, as the person moves between pages", async () => {
     const { user, router } = await show({ open: true });
     await user.type(await messageBox(), "Who is the applicant?{Enter}");
-    await screen.findByText(assistantAnswer);
+    const announcement = within(await panel()).getByRole("status");
+    await waitFor(() => expect(announcement).toHaveTextContent(assistantAnswer));
 
     await act(() =>
       router.navigate({ to: "/app/$workspaceSlug/rounds", params: { workspaceSlug: "alder" } }),
     );
 
     expect(await panel()).toBeVisible();
-    expect(screen.getByText("Who is the applicant?")).toBeVisible();
-    expect(screen.getByText(assistantAnswer)).toBeVisible();
+    const conversation = within(screen.getByRole("log", { name: "Conversation with Merit AI" }));
+    expect(conversation.getByText("Who is the applicant?")).toBeVisible();
+    expect(conversation.getByText(assistantAnswer)).toBeVisible();
   });
 });
 

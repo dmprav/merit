@@ -74,8 +74,7 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
       "vp run --no-cache --ignore-depends-on ready:static",
     ],
     "ready:tests": [
-      "PACKAGE_FILTERS: ${{ needs.preflight.outputs.package_filters }}",
-      '"${filters[@]}" test',
+      "--filter '@merit/*' --filter '!@merit/storybook' test",
       "vp run --no-cache @merit/storybook#test",
     ],
     "ready:runtime": [
@@ -320,7 +319,7 @@ const jobIdsOf = (workflow: string) =>
   );
 
 const needsOf = (workflow: string, job: string) =>
-  (jobBlock(workflow, job).match(/^ {4}needs: (.+)$/m)?.[1] ?? "")
+  (jobBlock(workflow, job).match(/^ {4}needs:\s*(\[[^\]]+\]|[^\r\n]+)/m)?.[1] ?? "")
     .replace(/^\[|\]$/g, "")
     .split(",")
     .map((id) => id.trim())
@@ -347,18 +346,43 @@ test("source integration shards start before build and built-app integration use
   const integration = jobBlock(workflow, "integration");
   expect(needsOf(workflow, "integration")).toEqual(["preflight"]);
   expect(integration).not.toContain("download-build");
-  expect(integration).toContain("shard: [1/3, 2/3, 3/3]");
+  expect(integration).toContain("shard: [1/3, 2/3, 3/3, workflows]");
   expect(integration).toContain("CI_SHARD: ${{ matrix.shard }}");
-  expect(integration).toContain('--project=source "--shard=$CI_SHARD"');
+  expect(integration).toContain('selection=("--shard=$CI_SHARD")');
+  expect(integration).toContain(
+    "MERIT_WORKFLOW_COVERAGE: ${{ matrix.shard == 'workflows' && '1' || '0' }}",
+  );
   expect(integration).toContain("name: verification-failure-integration-${{ strategy.job-index }}");
 
   const builtApp = jobBlock(workflow, "built-app-integration");
   expect(needsOf(workflow, "built-app-integration")).toEqual(["preflight", "build"]);
-  expect(jobConditionOf(workflow, "built-app-integration")).toBe(
-    jobConditionOf(workflow, "integration"),
-  );
+  expect(jobConditionOf(workflow, "built-app-integration")).toBe("needs.build.result == 'success'");
   expect(builtApp).toContain('download-build: "true"');
   expect(builtApp).toContain("vp run --no-cache @merit/app#test:integration --project=built-app");
+});
+
+test("workflow coverage selects every integration suite that uses startTestWorker", async () => {
+  const pattern = "app/tests/*-temporal.integration.ts";
+  const integration = jobBlock(await readWorkflow(), "integration");
+  expect(integration).toContain(`selection=("$PWD"/${pattern})`);
+
+  const selected = new Set(globSync(pattern, { cwd: REPO_ROOT }));
+  expect(selected.size).toBeGreaterThan(0);
+  const otherSuites = globSync(
+    "{app/tests,capabilities,foundation,tooling/testing}/**/*.integration.ts",
+    {
+      cwd: REPO_ROOT,
+      exclude: ["**/node_modules/**"],
+    },
+  ).filter((file) => !selected.has(file));
+  const missed = await Promise.all(
+    otherSuites.map(async (file) =>
+      /\bstartTestWorker\b/u.test(await readFile(`${REPO_ROOT}/${file}`, "utf8")) ? file : null,
+    ),
+  );
+  expect(missed.filter(Boolean), `Name suites using startTestWorker to match ${pattern}`).toEqual(
+    [],
+  );
 });
 
 test("one source integration shard runs credential-free scripted cases through the eval CLI", async () => {
@@ -382,11 +406,11 @@ test("one source integration shard runs credential-free scripted cases through t
   ]);
 });
 
-test("CI uses one Storybook selection for the build and both test jobs", async () => {
+test("CI always collects Storybook coverage alongside the main build", async () => {
   const workflow = await readWorkflow();
   const storybookOutput = "needs.preflight.outputs.run_storybook";
   expect(jobBlock(workflow, "build")).toContain(`BUILD_STORYBOOK: \${{ ${storybookOutput} }}`);
-  expect(jobConditionOf(workflow, "storybook-vitest")).toContain(`${storybookOutput} == 'true'`);
+  expect(jobConditionOf(workflow, "storybook-vitest")).toBe(jobConditionOf(workflow, "build"));
   expect(jobConditionOf(workflow, "browser-storybook")).toContain(`${storybookOutput} == 'true'`);
 });
 
@@ -416,6 +440,7 @@ test("CI publishes staged package reports even after package tests fail", async 
   expect(summary).toBeGreaterThan(stage);
   expect(upload).toBeGreaterThan(summary);
   expect(steps[run]).toContain("--outputFile.json=.vitest-report.json");
+  expect(steps[run]).toContain("--coverage.allowExternal");
   expect(steps[stage]).toContain("if: always()");
   expect(steps[stage]).toContain("node tooling/verification/ci-stage-package-reports.ts");
   expect(steps[summary]).toContain("if: always()");
@@ -614,11 +639,18 @@ test("the DevTools check runs once from source with the same app selection as de
 test("the workspace browser runner forwards coverage and shard to the checked-out image", async () => {
   const workflow = await readWorkflow();
   const workspaceJob = jobBlock(workflow, "browser-workspace");
+  const coverage = jobBlock(workflow, "coverage");
   const runner = await readFile(
     `${REPO_ROOT}/tooling/verification/workspace-browser/run-ci-shard.sh`,
     "utf8",
   );
   expect(workspaceJob).toContain("CI_SHARD: ${{ matrix.shard }}");
+  expect(jobConditionOf(workflow, "browser-workspace")).toBe("needs.build.result == 'success'");
+  expect(needsOf(workflow, "coverage")).toContain("browser-workspace");
+  expect(workspaceJob).toContain("name: coverage-workspace-${{ strategy.job-index }}");
+  expect(coverage).toContain(
+    "WORKSPACE_COVERAGE_SHARDS: ${{ needs.preflight.outputs.workspace_shards }}",
+  );
   expect(workspaceJob).toContain(
     'bash tooling/verification/workspace-browser/run-ci-shard.sh "$CI_SHARD"',
   );
@@ -626,6 +658,7 @@ test("the workspace browser runner forwards coverage and shard to the checked-ou
     "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
   );
   expect(runner).not.toContain("ghcr.io");
+  expect(runner).toContain("-e MERIT_BROWSER_COVERAGE_REPORT");
   expect(runner).toContain("-e MERIT_CI_CROSS_BROWSER -e MERIT_CI_REPORT_DIR");
   expect(runner).toContain('-v "$RUNNER_TEMP:$RUNNER_TEMP"');
   expect(runner).toContain('vp run --no-cache @merit/app#test:workspace:all "--shard=$shard"');

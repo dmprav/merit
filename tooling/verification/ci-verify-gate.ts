@@ -39,6 +39,9 @@ export const evaluateVerificationGate = (needs: VerificationNeeds) => {
   } else if (!ranMain && !ranDocs && !ranRenovateOnly) {
     failures.push("no verification path ran");
   }
+  if (ranMain && (!needs.coverage || needs.coverage.result === "skipped")) {
+    failures.push("coverage did not run");
+  }
 
   return { failures, summary: `${lines.join("\n")}\n` };
 };

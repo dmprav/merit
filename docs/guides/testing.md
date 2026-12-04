@@ -102,14 +102,14 @@ checks do not require a second test run. For focused development, run
 `vp test <test-file>` from the affected package directory, then finish with the
 full package command.
 
-The [shared coverage defaults](../../tooling/verification/coverage.ts) own the
+The [shared coverage configuration](../../tooling/verification/coverage.ts) owns the
 provider, reports, and four 100% thresholds. Each package’s `vite.config.ts`,
 usually through the [business preset](../../tooling/verification/business-test-config.ts),
 includes its measured source files, including files no test imports. Tests,
 fixtures, and static example records stay outside the measurement. Business operations,
-database queries and writes, UI, and application wiring remain verified by their
-existing suites without coverage thresholds. Keep the V8 coverage provider version aligned with Vite+'s
-Vitest version when upgrading the toolchain.
+database queries and writes, UI, and application wiring use the repository-wide
+coverage report described below. Keep the V8 coverage provider version aligned
+with Vite+'s Vitest version when upgrading the toolchain.
 
 When changing how the thresholds or measured files are enforced, follow the
 [lint and coverage probe instructions](verification-tooling.md#check-lint-and-coverage-enforcement).
@@ -125,6 +125,38 @@ package to inspect uncovered paths. The terminal prints a summary;
 `coverage/coverage-summary.json` records total and covered counts. Reports are
 local and ignored by Git. To regenerate them when a task is cached, use
 `vp run --no-cache @merit/grantmaking#test`.
+
+## Repository-wide coverage and change risk
+
+Every Verify run that builds the app produces a `measured-change-risk` artifact.
+The report covers production TypeScript under `app`, `capabilities`, `foundation`,
+and `interfaces`. It combines package tests, including their execution of other
+workspace packages, Chromium Storybook Vitest tests, all three source integration
+shards, built app integration tests, and Chromium workspace browser shards.
+A separate integration shard records Temporal workflows in worker threads.
+Put integration suites using `startTestWorker` in `app/tests/*-temporal.integration.ts`
+so the shard discovers them.
+Workspace browser coverage records JavaScript execution on each test's
+primary Chromium page. The inventory includes unimported
+production files with zero hits. The merge prefers source maps from runs that
+executed functions in the file and adds hits at matching locations.
+[Verify workflow](../../.github/workflows/verify.yml)
+
+Open `coverage-summary.json` for counts by file, `coverage-final.json` for
+execution counts by source location, and `crap-findings.json` for measured CRAP
+scores of 30 or more. CRAP combines cyclomatic complexity and statement coverage
+per function. The job fails when a function adds a finding or exceeds its
+[recorded baseline score](../../tooling/verification/coverage-reporting/crap-baseline.json).
+The gate requires reports from every producer and measured data for functions
+that could reach the threshold. Import-based coverage estimates cannot pass the
+gate.
+
+The check requires lower or removed baseline entries in the PR that reduces the
+measured risk. Take the updated values from the artifact. The check rejects new
+baseline entries and higher scores. For same-name functions in a file, a source
+fingerprint keeps existing debt tied to the function that incurred it. Clearing a
+finding typically means testing a missing outcome at the owning layer or reducing
+the function's complexity.
 
 ### Coverage policy changes
 
