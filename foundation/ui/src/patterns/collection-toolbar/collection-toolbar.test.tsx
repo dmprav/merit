@@ -156,6 +156,7 @@ it("removes an active filter from its chip and returns focus to the filter trigg
   await user.click(filter);
   await user.click(screen.getByRole("button", { name: "Status All" }));
   await user.click(screen.getByRole("option", { name: "Ready" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Status Ready" })).toHaveFocus());
   await user.keyboard("{Escape}");
   await waitFor(() => expect(filter).toHaveFocus());
 
