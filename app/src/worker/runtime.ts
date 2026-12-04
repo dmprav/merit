@@ -58,7 +58,9 @@ export const createWorkerRuntime = (
   });
   const modelProvider = readAiProviderConfig(env);
 
-  const invitationKey = () => readInvitationKey(env, local || preview);
+  const invitationKeyring = readInvitationKey(env, local || preview);
+
+  const invitationKey = () => invitationKeyring;
 
   const analytics = createServerAnalytics({
     apiKey: env.VITE_POSTHOG_KEY,
