@@ -503,6 +503,20 @@ test.each([
   );
 });
 
+test("enforces file length and complexity for agent hooks", () => {
+  const path = ".agents/hooks/guard-git.mjs";
+  const source = `${"// Physical line\n".repeat(401)}${branches("choose", 16).replace(": number", "")}`;
+  const { exitCode, report } = checkFallow({ [path]: source }, "health");
+
+  expect(exitCode).toBe(1);
+  expect(report.findings).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ path, name: "<file>", exceeded: "file_lines" }),
+      expect.objectContaining({ path, name: "choose", exceeded: "cognitive" }),
+    ]),
+  );
+});
+
 test("does not gate function length, parameter count, or estimated coverage risk", () => {
   const source = `export const long = (a: number, b: number, c: number, d: number, e: number) => {
     let value = a + b + c + d + e;
@@ -533,23 +547,23 @@ test("runs complexity as a required static check with the tested production flag
 });
 
 const duplicatedSource = (entries: number) => `export const buildInventory = () => {
-  const inventory = new Map<number, string>();
+  const inventory = new Map();
 ${Array.from({ length: entries }, (_, index) => `  inventory.set(${index}, "item-${index}");`).join("\n")}
   return inventory;
 };`;
 
-test("fails on a substantial clone in the same production directory", () => {
+test.each([
+  ["app/src/first.ts", "app/src/second.ts"],
+  [".agents/hooks/guard-git.mjs", ".agents/hooks/other.mjs"],
+])("fails on a substantial clone in %s and %s", (first, second) => {
   const source = duplicatedSource(20);
-  const { exitCode, report } = checkFallow(
-    { "app/src/first.ts": source, "app/src/second.ts": source },
-    "dupes",
-  );
+  const { exitCode, report } = checkFallow({ [first]: source, [second]: source }, "dupes");
 
   expect(exitCode).toBe(1);
   expect(report.clone_groups).toHaveLength(1);
   expect(
     report.clone_groups.flatMap((group) => group.instances.map(({ file }) => file)).toSorted(),
-  ).toEqual(["app/src/first.ts", "app/src/second.ts"]);
+  ).toEqual([first, second].toSorted());
 });
 
 test.each([

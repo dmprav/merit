@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
+
+import { readHookInput } from "./hook-input.mjs";
 
 const MIGRATIONS_PREFIX = "foundation/db/database/migrations/";
 
@@ -23,41 +25,6 @@ const git = (args, cwd) => {
   }
 };
 
-/** @returns {{ targetPath?: string; eventCwd?: string }} */
-const readHookInput = () => {
-  try {
-    const raw = readFileSync(0, "utf8").trim();
-    if (!raw) {
-      return {};
-    }
-    /** @type {unknown} */
-    const payload = JSON.parse(raw);
-    if (typeof payload !== "object" || payload === null) {
-      return {};
-    }
-    const eventCwd =
-      "cwd" in payload && typeof payload.cwd === "string" && payload.cwd.length > 0
-        ? payload.cwd
-        : undefined;
-    if (!("tool_input" in payload)) {
-      return { eventCwd };
-    }
-    const toolInput = payload.tool_input;
-    if (typeof toolInput !== "object" || toolInput === null) {
-      return { eventCwd };
-    }
-    if ("file_path" in toolInput && typeof toolInput.file_path === "string") {
-      return { targetPath: toolInput.file_path, eventCwd };
-    }
-    if ("path" in toolInput && typeof toolInput.path === "string") {
-      return { targetPath: toolInput.path, eventCwd };
-    }
-    return { eventCwd };
-  } catch {
-    return {};
-  }
-};
-
 /** @param {string} cwd */
 const baseRef = (cwd) => {
   for (const ref of ["origin/main", "main", "HEAD"]) {
@@ -69,8 +36,9 @@ const baseRef = (cwd) => {
 };
 
 const main = () => {
-  const { targetPath, eventCwd } = readHookInput();
-  if (!targetPath) {
+  const { eventCwd, toolInput } = readHookInput();
+  const targetPath = typeof toolInput.file_path === "string" ? toolInput.file_path : toolInput.path;
+  if (typeof targetPath !== "string" || !targetPath) {
     process.exit(0);
   }
 

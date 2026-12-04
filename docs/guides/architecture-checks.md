@@ -4,7 +4,11 @@ Run `vp run architecture` after moving code or changing dependencies. It checks
 package and runtime boundaries with JS Boundaries, library and I/O ownership
 with native lint rules, dependency cycles within and across capabilities, capability TypeScript
 program isolation, and the [cross-cutting mechanisms map](#inspect-cross-cutting-mechanisms).
-The pre-commit hook and `vp run ready` run the same command.
+The pre-commit hook and `vp run ready` run the same command. Dependencies need a
+matching permission in the
+[ordered dependency policies](../../tooling/verification/architecture/dependency-policies.ts).
+Layer permissions cover the usual dependency directions. More specific rules
+enforce source roles, public exports, and approved server integrations.
 
 Package `exports` define the public API. Importing another capability's server
 code also requires an approved consumer and entry. A new server export does not

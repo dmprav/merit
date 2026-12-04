@@ -31,7 +31,8 @@ Run git with `runGit` from [`tooling/git.ts`](../../tooling/git.ts) rather than 
 List a pull request's changed files with `readChangedFiles` and
 `resolvePrRange` from `verification/verification-record.ts`, which reports a rename's old and new
 path; CI runs it before installing dependencies and copies it with `agent-policy.ts` from the base
-commit, so it imports only Node built-ins. A label change reruns the required
+commit, so both files import only Node built-ins and keep local Git and REST
+`gh api` calls. A label change reruns the required
 [`agent-policy`](../../.github/workflows/agent-policy.yml) check independently of
 the Verify workflow.
 Parse a CLI's arguments with `parseCliArgs` from `cli.ts`, a strict `util.parseArgs` wrapper:
@@ -172,6 +173,8 @@ in [`.fallowrc.jsonc`](../../.fallowrc.jsonc). The
 [complexity policy](coding-conventions.md#check-function-complexity) explains
 `vp run check:complexity`; health-only exclusions do not exempt files from
 dependency or unused-code checks.
+Fallow explicitly includes `.agents/hooks/` in discovery, so the hook scripts
+share the file length, complexity, and duplication limits.
 
 Run `vp run check:duplication` to check production code across the repository,
 including copies in the same file or directory. It reports clone groups of
@@ -204,6 +207,7 @@ type declarations, CSS Modules, test integrity, and coverage enforcement through
 Vitest lint covers unit, integration, and eval suites. Playwright lint covers browser specs,
 including the Checkly demo monitor. It allows platform-specific skips and rejects focused tests,
 duplicate titles, unconditional skips and fixmes, and fixed waits.
+Stylelint requires a reason on every disable and reports disables that suppress no violation.
 
 ## Check commit-message validation
 

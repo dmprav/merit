@@ -64,6 +64,8 @@ const layerValue = /^(?:var\(--z-[a-z-]+\)|var\(--[a-z-]+, var\(--z-[a-z-]+\)\)|
 /** @type {import("stylelint").Config} */
 export default {
   plugins: ["./tooling/stylelint/icon-size.mjs"],
+  reportDescriptionlessDisables: true,
+  reportNeedlessDisables: true,
   ignoreFiles: [
     "**/node_modules/**",
     "**/dist/**",

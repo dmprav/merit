@@ -745,6 +745,30 @@ it("adds CSS rule and media spacing and catches invalid CSS without rejecting CS
   );
 });
 
+it.each([
+  ["", "#fff", "--report-descriptionless-disables"],
+  [" -- Probe a stale exception.", "var(--foreground)", "--report-needless-disables"],
+])(
+  "rejects invalid CSS suppressions (%s, %s)",
+  (reason, color, diagnostic) => {
+    withSource(
+      "probe.module.css",
+      `/* stylelint-disable-next-line color-no-hex${reason} */
+.probe { color: ${color}; }
+`,
+      (path) => {
+        const result = run(["run", "check:css"]);
+        const output = result.stdout + result.stderr;
+        expect(result.status, output).toBe(2);
+        expect(output).toContain(relative(REPO_ROOT, path));
+        expect(output).toContain(diagnostic);
+      },
+      "interfaces/site/src",
+    );
+  },
+  35_000,
+);
+
 it("requires colors from tokens outside the token file", async () => {
   const configFile = join(REPO_ROOT, "stylelint.config.mjs");
   const code =

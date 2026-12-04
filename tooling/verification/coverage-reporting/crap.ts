@@ -1,10 +1,11 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 
 import { z } from "zod";
 
+import { runGit } from "../../git.ts";
 import { REPO_ROOT } from "../../paths.ts";
 import { writeMergedCoverage } from "./merge.ts";
 
@@ -96,19 +97,13 @@ const validateBaseline = (base: string | undefined, current: Baseline) => {
   if (!base) {
     return;
   }
-  const ref = execFileSync("git", ["rev-parse", "--verify", `${base}^{commit}`], {
-    encoding: "utf8",
-  }).trim();
-  const exists = execFileSync("git", ["ls-tree", "--name-only", ref, "--", baselinePath], {
-    encoding: "utf8",
-  }).trim();
+  const ref = runGit(REPO_ROOT, ["rev-parse", "--verify", `${base}^{commit}`]).trim();
+  const exists = runGit(REPO_ROOT, ["ls-tree", "--name-only", ref, "--", baselinePath]).trim();
   // The PR that introduces the baseline measures the existing source in the same coverage run.
   if (!exists) {
     return;
   }
-  const previous = rules.parse(
-    JSON.parse(execFileSync("git", ["show", `${ref}:${baselinePath}`], { encoding: "utf8" })),
-  );
+  const previous = rules.parse(JSON.parse(runGit(REPO_ROOT, ["show", `${ref}:${baselinePath}`])));
   const raised = Object.entries(current).filter(([id, score]) => score > (previous[id] ?? 0));
   if (raised.length > 0) {
     throw new Error(

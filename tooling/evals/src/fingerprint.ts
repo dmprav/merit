@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { runGit } from "../../git.ts";
 
 export const fingerprint = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -23,25 +24,28 @@ export const sourceDigests = (root: string, paths: string[]) =>
     }
   });
 
-const evalGit = (root: string, args: string[]) =>
-  execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+const gitOptions = { maxBuffer: 32 * 1024 * 1024 };
 
 export const evalFiles = (root: string, args: string[]) =>
   [
     ...new Set(
-      evalGit(root, ["ls-files", "-z", ...args])
+      runGit(root, ["ls-files", "-z", ...args], gitOptions)
         .split("\0")
         .filter(Boolean),
     ),
   ].sort();
 
 export const worktreeIdentity = (root: string) => {
-  const head = evalGit(root, ["rev-parse", "HEAD"]).trim();
+  const head = runGit(root, ["rev-parse", "HEAD"], gitOptions).trim();
   return {
     head,
     sourceHash: fingerprint({
       head,
-      edits: evalGit(root, ["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD", "--"]),
+      edits: runGit(
+        root,
+        ["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD", "--"],
+        gitOptions,
+      ),
       untracked: sourceDigests(
         root,
         evalFiles(root, [

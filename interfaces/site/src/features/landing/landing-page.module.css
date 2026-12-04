@@ -183,8 +183,7 @@
 }
 
 .invitation {
-  /* An inverted band remaps the site tokens; move it to tokens.css if another surface needs it. */
-  /* stylelint-disable color-no-hex */
+  /* stylelint-disable color-no-hex -- The inverted invitation band remaps site tokens locally. */
   --background: #354563;
   --foreground: #ffffff;
   --muted: #dce3ef;

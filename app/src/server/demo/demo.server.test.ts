@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-import type { Identity } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Identity } from "@merit/identity";
 import { setErrorReporter } from "@merit/telemetry/errors";
 
 import { demoDestination } from "./demo-workspace.server";

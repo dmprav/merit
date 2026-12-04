@@ -144,7 +144,7 @@ export default defineConfig({
       "boundaries/dependencies": [
         "error",
         {
-          default: "allow",
+          default: "disallow",
           // File-role rules also apply within a package.
           checkInternals: true,
           checkAllOrigins: true,
