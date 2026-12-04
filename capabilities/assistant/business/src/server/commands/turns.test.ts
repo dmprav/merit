@@ -1329,6 +1329,7 @@ it("publishes the budget retry time on a failed turn and clears it on a new ques
 });
 
 it.each([
+  ["nothing changes", async () => {}],
   [
     "the chat is deleted",
     async (ctx: Awaited<ReturnType<typeof fixture>>) => {

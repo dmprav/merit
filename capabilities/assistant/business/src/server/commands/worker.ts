@@ -156,17 +156,20 @@ const endModelRequest = async (
   held: { admissionId?: string; attempt?: ProviderAttempt },
   reply: Promise<unknown> | undefined,
 ) => {
-  if (reply) {
-    await reply.catch(() => undefined);
-  } else {
-    await held.attempt?.finish("not_sent");
-    await settleAttempt(access, id, "conversation", (current) => {
-      delete current.modelAttempt;
-      current.steps--;
-      return change(current, "running");
-    });
+  try {
+    if (reply) {
+      await reply.catch(() => undefined);
+    } else {
+      await held.attempt?.finish("not_sent");
+      await settleAttempt(access, id, "conversation", (current) => {
+        delete current.modelAttempt;
+        current.steps--;
+        return change(current, "running");
+      });
+    }
+  } finally {
+    await access.finishAdmission(held.admissionId);
   }
-  await access.finishAdmission(held.admissionId);
 };
 
 const runModel = async (
