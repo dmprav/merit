@@ -10,6 +10,7 @@ import {
   AssistantStoreError,
   createAssistantStore,
 } from "@merit/assistant/server/store";
+import type { AssistantCommand } from "@merit/assistant/wire";
 import type { AssistantWork } from "@merit/assistant/workflow";
 import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
@@ -27,7 +28,7 @@ import {
 } from "../ai-providers/ai-provider-attempt.server";
 import type { AiProviderConfig } from "../runtime-config.server";
 import { createToolOperations, type GrantServiceDependencies } from "../services.server";
-import { assistantJson, type AssistantCommand } from "./http.server";
+import { assistantJson } from "./http.server";
 import { createAssistantWatch } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */

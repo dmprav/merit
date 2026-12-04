@@ -47,6 +47,9 @@ Owners and administrators can also change this setting in **Workspace settings**
 The first live chat or review request in a demo asks its visitor to opt in to
 both features. The chat panel uses the same backend in both environments.
 
+The composer and the Assistant HTTP endpoint trim leading and trailing whitespace
+before checking a message. The resulting message must contain 1 to 16,000 characters.
+
 ## When a turn stops advancing
 
 - If `create` returns HTTP 503 with `{"status":"provider_unconfigured"}`, check

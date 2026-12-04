@@ -7,13 +7,13 @@ import {
   savedEvidenceSchema,
   type Conversation,
 } from "@merit/assistant/conversation";
+import type { AssistantCommand } from "@merit/assistant/wire";
 import { createTestDatabase } from "@merit/test-support/test-database";
 
 import {
   createAssistantHost,
   createAssistantRuntime,
 } from "../../../src/server/assistant/host.server";
-import type { AssistantCommand } from "../../../src/server/assistant/http.server";
 import type { AiProviderConfig } from "../../../src/server/runtime-config.server";
 import {
   applicationTitle,

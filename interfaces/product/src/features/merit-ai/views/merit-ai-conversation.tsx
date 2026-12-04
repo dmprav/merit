@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
+import { assistantMessageSchema } from "@merit/assistant/wire";
 import { Button } from "@merit/ui/button";
 import { Conversation, ConversationMessage } from "@merit/ui/conversation";
 import { Inline, Stack } from "@merit/ui/layout";
@@ -48,7 +49,7 @@ export const MeritAiComposer = ({
           chat.busy ||
           checking ||
           Boolean(chat.snapshot && unfinished(chat.snapshot.status)) ||
-          chat.draft.length > 16000
+          !assistantMessageSchema.safeParse(chat.draft).success
         }
         placeholder={t("message.placeholder")}
         stopLabel={t("message.stop")}

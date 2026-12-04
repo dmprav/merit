@@ -75,7 +75,7 @@ const useFirstUse = (
   };
 
   const ask = async (message: string) => {
-    if (chat.busy || !message.trim() || message.length > 16000) {
+    if (chat.busy) {
       return;
     }
     const trigger = document.activeElement;

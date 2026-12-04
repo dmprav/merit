@@ -1,4 +1,5 @@
 import type { Conversation, Evidence, Summary } from "@merit/assistant/conversation";
+import type { AssistantCommand } from "@merit/assistant/wire";
 
 /** Where the panel's width is kept between visits. */
 export type PanelWidthStorage = {
@@ -6,12 +7,11 @@ export type PanelWidthStorage = {
   save: (width: number) => void;
 };
 
-type Decision =
-  | { action: "start"; message: string; page?: string }
-  | { action: "stop" }
-  | { action: "approve"; previewId: string; actionIds: string[] }
-  | { action: "decline"; previewId: string }
-  | { action: "retry"; previewId: string; actionId: string };
+type TurnAction = "start" | "stop" | "approve" | "decline" | "retry";
+
+type Decision = {
+  [Action in TurnAction]: Omit<Extract<AssistantCommand, { action: Action }>, "id">;
+}[TurnAction];
 
 export const unfinished = (status: Conversation["status"]) =>
   status === "running" || status === "awaiting_approval";
