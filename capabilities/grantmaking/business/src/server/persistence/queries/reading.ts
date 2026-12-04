@@ -1,7 +1,12 @@
 import { and, eq, gt, isNull, isNotNull, or, sql } from "drizzle-orm";
 
 import { applicationCases, materialDrafts, materialVersions } from "@merit/applications/schema";
-import { caseWithdrawn, requestedMoneyData } from "@merit/applications/scope";
+import {
+  applicationFundingRoundJoin,
+  caseWithdrawn,
+  currentApplicationMaterialJoin,
+  requestedMoneyData,
+} from "@merit/applications/scope";
 import type { Database } from "@merit/db";
 import { decisionRevision, readDecisionStatesMap } from "@merit/decisions/scope";
 import { authorizedWorkspaces } from "@merit/organizations/scope";
@@ -188,20 +193,8 @@ export const readApplicationSummaries = async (
       ...(relationships ? { roundTitle: fundingRounds.title, ...relationships } : {}),
     })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
     .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
     .where(
       and(
@@ -231,20 +224,8 @@ export const readApplicationContext = async (
       lastRecommendationRevision: recommendationRevision,
     })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
     .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
     .where(eq(applicationCases.id, input.applicationId));
   if (!row) {

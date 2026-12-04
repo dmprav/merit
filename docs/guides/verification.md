@@ -47,8 +47,9 @@ Docker in agent environments).
 `vp run ready` checks documentation links and their regression
 tests, builds the application, and checks formatting, TypeScript and CSS lint,
 React Compiler diagnostics, independent capability types, dependency boundaries,
-unused code, and production file length and function complexity. It also runs tests (including
-core coverage checks and all Storybook stories), checks migration metadata,
+unused code, and limits on production file length, function complexity, and code
+duplication. It also runs tests (including core coverage checks and all Storybook
+stories), checks migration metadata,
 scans for secrets and dependency advisories, and verifies representative browser
 flows. [Install the Playwright engines](#browser-compatibility) before running browser checks.
 
@@ -106,6 +107,7 @@ Choose checks for the part you changed:
 | Check dependency boundaries after moving code or changing imports | `vp run architecture`                                                 |
 | Check for unused code and incorrect dependency declarations       | `vp run code-health`                                                  |
 | Check production file length and function complexity              | `vp run check:complexity`                                             |
+| Check production code duplication                                 | `vp run check:duplication`                                            |
 | Scan repository files for secrets and audit dependencies          | `vp run check:security`                                               |
 | Run package tests                                                 | `vp run -r test`, or `vp run <package>#test` for the affected package |
 | Check all stories, their interactions, and accessibility          | `vp run test:stories`                                                 |

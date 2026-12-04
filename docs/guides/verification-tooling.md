@@ -167,13 +167,21 @@ in [`.fallowrc.jsonc`](../../.fallowrc.jsonc). The
 `vp run check:complexity`; health-only exclusions do not exempt files from
 dependency or unused-code checks.
 
+Run `vp run check:duplication` to check production code across the repository,
+including copies in the same file or directory. It reports clone groups of
+15 lines or more and fails when a group remains after exclusions. Generated
+TypeScript is excluded. Reuse an existing implementation when the copies share
+meaning and failure behavior. If both copies belong to separate contracts,
+record the reason beside the group's fingerprint and instance count in
+`duplicates.ignoredClones`. Adding another copy makes the group reportable again.
+
 Run `vp run test:fallow` when changing the configuration or upgrading Fallow. Its
 [regression tests](../../tooling/verification/fallow.test.ts) cover Merit-specific configuration: package cycles with type-only edges, framework
 entry-point discovery, exported interfaces, suppression policy, complexity limits,
-production discovery, exclusions, and the configured reviewer exception. Generic
+production discovery, duplication, exclusions, and the configured reviewer exception. Generic
 parser, file-cycle, and unused-symbol algorithms are left to upstream tests; the
 actual repository checks still run those rules. They also verify
-that the static suite runs the complexity command with the tested flags. Run
+that the static suite runs the complexity and duplication commands with the tested flags. Run
 `vp run check:complexity` against the workspace after a policy change and review
 any exception statuses in `fallow health --complexity --production --format json`.
 
@@ -248,6 +256,7 @@ next candidates for tooling.
 | Capability, role, and browser/server seams                                      | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
 | Dead code, unused exports, package cycles                                       | `vp run code-health` & `vp run architecture` ([Fallow config](../../.fallowrc.jsonc))                                                    |
 | Function length, complexity, unsafe `any`                                       | `vp run check:code` & `vp run check:complexity` ([lint rules](../../tooling/verification/lint.ts))                                       |
+| Production code duplication                                                     | `vp run check:duplication` ([Fallow config](../../.fallowrc.jsonc))                                                                      |
 | At most 15 direct files per source directory                                    | `vp run check:code` ([directory check](../../tooling/verification/source-directories.ts))                                                |
 | No `!`, unsafe `as`, or unreasoned suppressions                                 | `vp run check:code` ([lint rules](../../tooling/verification/lint.ts))                                                                   |
 | Business core branch coverage                                                   | `vp run <package>#test` ([probe tests](../../tooling/verification/checks.test.ts))                                                       |

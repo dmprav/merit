@@ -34,6 +34,18 @@ export const roundWithdrawnCount = (round: { organizationId: AnyColumn; id: AnyC
     where withdrawn.organization_id = ${round.organizationId} and withdrawn.round_id = ${round.id}
     and ${withdrawnCase("withdrawn")})`;
 
+/** Match the recorded material version named by the application case. */
+export const currentApplicationMaterialJoin = and(
+  eq(materialVersions.caseId, applicationCases.id),
+  eq(materialVersions.version, applicationCases.materialVersion),
+);
+
+/** Match the case's round within its workspace. */
+export const applicationFundingRoundJoin = and(
+  eq(fundingRounds.organizationId, applicationCases.organizationId),
+  eq(fundingRounds.id, applicationCases.roundId),
+);
+
 /** The application and round columns a funding save reads: title, material version, round budget. */
 export const readCaseFundingContext = async (
   tx: Transaction,
@@ -53,20 +65,8 @@ export const readCaseFundingContext = async (
       withdrawnApplications: roundWithdrawnCount(fundingRounds),
     })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
     .where(
       and(eq(applicationCases.organizationId, organizationId), eq(applicationCases.id, caseId)),
     );

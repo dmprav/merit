@@ -19,6 +19,8 @@ export {
   caseWithdrawn,
   activeCase,
   roundWithdrawnCount,
+  currentApplicationMaterialJoin,
+  applicationFundingRoundJoin,
   readCaseFundingContext,
 } from "./case-funding";
 export {
