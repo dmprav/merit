@@ -1,5 +1,7 @@
 import { workspaceHomeLocation } from "./shared/workspace-location";
 
+export { workspaceHomeLocation };
+
 /** Pure destination definitions, safe for browser and server composition. */
 export const productLinks = {
   workspaceHome: (workspace: Parameters<typeof workspaceHomeLocation>[0]) => {

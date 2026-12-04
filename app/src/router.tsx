@@ -3,6 +3,7 @@ import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query
 import { getGlobalStartContext } from "@tanstack/react-start";
 
 import { defaultLocale } from "@merit/i18n";
+import { workspaceHomeLocation } from "@merit/product/links";
 import { createQueryClient } from "@merit/query";
 
 import { requestAccess } from "./access-request.functions";
@@ -17,6 +18,7 @@ export const getRouter = () => {
       queryClient,
       locale: defaultLocale,
       requestAccess: (data) => requestAccess({ data }),
+      workspaceHomeLocation,
     },
     defaultPreloadStaleTime: 0,
     scrollRestoration: true,
