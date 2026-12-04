@@ -13,11 +13,10 @@ const builtAppTests = [
   "tests/server-telemetry.integration.ts",
 ];
 
-const workflowCoveragePath =
-  process.env.MERIT_COVERAGE === "1" ? `.tmp/workflow-coverage/${process.pid}` : undefined;
-const workflowCoverageDir = workflowCoveragePath
-  ? resolve(import.meta.dirname, workflowCoveragePath)
-  : undefined;
+const workflowCoverageDir =
+  process.env.MERIT_WORKFLOW_COVERAGE === "1"
+    ? resolve(import.meta.dirname, ".tmp/workflow-coverage", String(process.pid))
+    : undefined;
 if (workflowCoverageDir) {
   mkdirSync(workflowCoverageDir, { recursive: true });
   process.once("exit", () => rmSync(workflowCoverageDir, { recursive: true, force: true }));
@@ -28,22 +27,20 @@ export default defineConfig({
     allowOnly: false,
     testTimeout: 10000,
     hookTimeout: 15000,
-    ...(workflowCoverageDir
+    ...(process.env.MERIT_COVERAGE === "1"
       ? {
-          env: { MERIT_WORKFLOW_COVERAGE_DIRECTORY: workflowCoverageDir },
+          ...(workflowCoverageDir
+            ? { env: { MERIT_WORKFLOW_COVERAGE_DIRECTORY: workflowCoverageDir } }
+            : {}),
           coverage: {
             allowExternal: true,
-            autoAttachSubprocess: true,
+            autoAttachSubprocess:
+              Boolean(workflowCoverageDir) || process.env.MERIT_COVERAGE_BUILT === "1",
             include:
               process.env.MERIT_COVERAGE_INVENTORY === "1"
-                ? [
-                    ...productCoverageIncludes.map((glob) =>
-                      glob.startsWith("app/")
-                        ? glob.slice("app/".length)
-                        : resolve(REPO_ROOT, glob),
-                    ),
-                    `${workflowCoveragePath}/*.js`,
-                  ]
+                ? productCoverageIncludes.map((glob) =>
+                    glob.startsWith("app/") ? glob.slice("app/".length) : resolve(REPO_ROOT, glob),
+                  )
                 : undefined,
             exclude: productCoverageExcludes,
           },

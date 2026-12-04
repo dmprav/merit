@@ -316,8 +316,11 @@ test("source integration shards start before build and built-app integration use
   const integration = jobBlock(workflow, "integration");
   expect(needsOf(workflow, "integration")).toEqual(["preflight"]);
   expect(integration).not.toContain("download-build");
-  expect(integration).toContain("shard: [1/3, 2/3, 3/3]");
-  expect(integration).toContain("--project=source --shard=${{ matrix.shard }}");
+  expect(integration).toContain("shard: [1/3, 2/3, 3/3, workflows]");
+  expect(integration).toContain('selection=("--shard=$INTEGRATION_SHARD")');
+  expect(integration).toContain(
+    "MERIT_WORKFLOW_COVERAGE: ${{ matrix.shard == 'workflows' && '1' || '0' }}",
+  );
   expect(integration).toContain("name: verification-failure-integration-${{ strategy.job-index }}");
 
   const builtApp = jobBlock(workflow, "built-app-integration");

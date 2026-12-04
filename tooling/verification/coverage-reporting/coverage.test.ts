@@ -10,7 +10,7 @@ import { mergeCoverage } from "./merge.ts";
 
 test("merges shard and browser hits by repository path and rejects omitted source", () => {
   const root = mkdtempSync(join(tmpdir(), "merit-coverage-"));
-  const file = "app/src/server.ts";
+  const file = "app/src/server.workflow.ts";
   const point = { line: 1, column: 0 };
   const range = { start: point, end: { ...point, column: 6 } };
   const artifacts = join(root, "artifacts");
@@ -84,16 +84,17 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
     artifact("coverage-integration-0", "coverage.json", 1, "/source/merit");
     artifact("coverage-integration-1", "coverage.json", 5, "/source/merit");
     artifact("coverage-integration-2", "coverage.json", 7, "/source/merit");
+    artifact("coverage-integration-workflows", "coverage.json", 17, "/workflow/merit");
     artifact("coverage-built-app", "coverage.json", 11, "/built/merit");
     const merged = mergeCoverage(root, artifacts).fileCoverageFor(file);
-    expect(merged.s).toEqual({ 0: 29, 1: 0, 2: 2 });
+    expect(merged.s).toEqual({ 0: 46, 1: 0, 2: 2 });
     expect(merged.fnMap[0]).toEqual(callback);
     expect(merged.f[0]).toBe(5);
     expect(merged.b[0]).toEqual([3]);
 
     artifact("coverage-packages", "app.json", 2, "/package/merit", 0);
     artifact("coverage-storybook", "coverage.json", 3, "/container/merit", 1);
-    expect(mergeCoverage(root, artifacts).fileCoverageFor(file).s).toEqual({ 0: 29, 1: 0 });
+    expect(mergeCoverage(root, artifacts).fileCoverageFor(file).s).toEqual({ 0: 46, 1: 0 });
     artifact("coverage-packages", "app.json", 2, "/package/merit");
 
     artifact("coverage-storybook", "coverage.json", 0, "/container/merit");
@@ -111,7 +112,7 @@ test("merges shard and browser hits by repository path and rejects omitted sourc
     const transform = readFileSync(workspaceReport, "utf8");
     writeFileSync(workspaceReport, `[${transform},${transform}]`);
     const withWorkspace = mergeCoverage(root, artifacts, 1).fileCoverageFor(file);
-    expect(withWorkspace.s).toEqual({ 0: 55, 1: 0, 2: 2 });
+    expect(withWorkspace.s).toEqual({ 0: 72, 1: 0, 2: 2 });
     expect(() => mergeCoverage(root, artifacts, 2)).toThrow(/coverage-workspace-1/);
     rmSync(join(artifacts, "coverage-workspace-0"), { recursive: true });
 

@@ -133,8 +133,8 @@ The report covers production TypeScript under `app`, `capabilities`, `foundation
 and `interfaces`. It combines package tests, including their execution of other
 workspace packages, Chromium Storybook Vitest tests, all three source integration
 shards, built app integration tests, and Chromium workspace browser shards.
-Source integration includes code run by spawned workers and Temporal workflow
-isolates. Workspace browser coverage records JavaScript execution on each test's
+A separate integration shard records Temporal workflows in worker threads.
+Workspace browser coverage records JavaScript execution on each test's
 primary Chromium page. The inventory includes unimported
 production files with zero hits. The merge prefers source maps from runs that
 executed functions in the file and adds hits at matching locations.

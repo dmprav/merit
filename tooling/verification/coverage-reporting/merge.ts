@@ -37,6 +37,7 @@ const fileCoverage = z.custom<FileCoverageData>((value) => coverageFields.safePa
 type Observation = { producer: string; coverage: FileCoverageData };
 
 const inventoryProducer = "coverage-integration-0";
+const workflowProducer = "coverage-integration-workflows";
 
 const functionRange = (fn: FunctionMapping) =>
   JSON.stringify([fn.decl, fn.loc.start, fn.loc.end.line]);
@@ -154,6 +155,7 @@ const chooseReference = (records: Observation[], inventory: Observation) => {
   const source = records.filter(
     (record) =>
       record.producer !== "coverage-built-app" &&
+      record.producer !== workflowProducer &&
       !record.producer.startsWith("coverage-workspace-"),
   );
   // Loading a component can record module hits in a React Compiler map without
@@ -192,12 +194,14 @@ const mergeObservations = (root: string, observations: ReadonlyMap<string, Obser
 
 export const mergeCoverage = (root: string, input: string, workspaceShards = 0) => {
   const files = new Set(productCoverageFiles(root));
+  const workflows = new Set([...files].filter((file) => file.endsWith(".workflow.ts")));
   const observations = new Map<string, Observation[]>();
   const reports = {
     "coverage-packages": coveragePackageDirectories(root).map(packageCoverageName),
     [inventoryProducer]: ["coverage.json"],
     "coverage-integration-1": ["coverage.json"],
     "coverage-integration-2": ["coverage.json"],
+    [workflowProducer]: ["coverage.json"],
     "coverage-storybook": ["coverage.json"],
     "coverage-built-app": ["coverage.json"],
     ...Object.fromEntries(
@@ -213,7 +217,13 @@ export const mergeCoverage = (root: string, input: string, workspaceShards = 0) 
     throw new Error(`Unexpected coverage producers: ${unexpected.join(", ")}`);
   }
   for (const [producer, names] of Object.entries(reports)) {
-    readReports(observations, files, input, producer, names);
+    readReports(
+      observations,
+      producer === workflowProducer ? workflows : files,
+      input,
+      producer,
+      names,
+    );
   }
 
   const missing = [...files].filter(
