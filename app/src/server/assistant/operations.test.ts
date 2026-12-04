@@ -1,0 +1,99 @@
+import { expect, it, vi } from "vite-plus/test";
+
+import type { Conversation } from "@merit/assistant/conversation";
+
+import { createAssistantOperations } from "./operations.server";
+
+const actor = { userId: "sam" };
+const workspace = "alder";
+const id = "01h000000000";
+const work = { userId: actor.userId, workspaceSlug: workspace, conversationId: id };
+const snapshot: Conversation = {
+  id,
+  status: "running",
+  revision: 1,
+  messages: [],
+  groups: [],
+  progress: [],
+};
+
+type Store = Parameters<typeof createAssistantOperations>[0]["store"];
+
+const setup = () => {
+  const setConsent = vi.fn<Store["setConsent"]>();
+  const wake = vi.fn(async () => false);
+  const notifyStopped = vi.fn<(id: string) => Promise<void>>(async () => {});
+  const stopReviewWork = vi.fn(async () => {});
+  const open = vi.fn(async () => snapshot);
+  const operations = createAssistantOperations({
+    store: { getConsent: async () => true, setConsent, head: async () => null },
+    turns: {
+      start: async () => snapshot,
+      approve: async () => null,
+      retry: async () => null,
+      decline: async () => null,
+      stop: async () => null,
+      remove: async () => false,
+      open,
+    },
+    settings: {
+      provider: "OpenAI",
+      model: "gpt-4.1-mini",
+      configured: true,
+      reviewConfigured: true,
+    },
+    wake,
+    notifyStopped,
+    stopReviewWork,
+  });
+  return { operations, setConsent, wake, notifyStopped, stopReviewWork, open };
+};
+
+it("notifies affected chats and reviews after consent withdrawal commits", async () => {
+  const { operations, setConsent, notifyStopped, stopReviewWork } = setup();
+  let commit!: (change: Awaited<ReturnType<Store["setConsent"]>>) => void;
+  setConsent.mockReturnValueOnce(
+    new Promise((resolve) => {
+      commit = resolve;
+    }),
+  );
+  const review = { organizationId: "org", runId: "run" };
+
+  const result = operations.setConsent(actor, workspace, false);
+  expect(setConsent).toHaveBeenCalledWith(actor, workspace, false);
+  expect(notifyStopped).not.toHaveBeenCalled();
+  expect(stopReviewWork).not.toHaveBeenCalled();
+
+  commit({ enabled: false, ending: [id, "another-chat"], endingReviews: [review] });
+  await expect(result).resolves.toMatchObject({ status: "saved", settings: { enabled: false } });
+  expect(notifyStopped.mock.calls.map(([conversationId]) => conversationId)).toEqual([
+    id,
+    "another-chat",
+  ]);
+  expect(stopReviewWork).toHaveBeenCalledExactlyOnceWith(review);
+});
+
+it("returns a queued snapshot when waking the workflow fails", async () => {
+  const { operations, wake } = setup();
+
+  await expect(
+    operations.enqueue(actor, workspace, { action: "start", id, message: "Compare requests" }),
+  ).resolves.toEqual({ status: "accepted", snapshot });
+  expect(wake).toHaveBeenCalledExactlyOnceWith(work);
+});
+
+it("attempts one workflow wake for running work in each watch stream", async () => {
+  const { operations, open, wake } = setup();
+  open.mockResolvedValueOnce({ ...snapshot, status: "idle" });
+  const first = operations.watchRead(actor, workspace, id);
+
+  await first.open();
+  expect(wake).not.toHaveBeenCalled();
+  await first.open();
+  await first.open();
+  expect(wake).toHaveBeenCalledExactlyOnceWith(work);
+
+  const second = operations.watchRead(actor, workspace, id);
+  await second.open();
+  expect(wake).toHaveBeenCalledTimes(2);
+});
