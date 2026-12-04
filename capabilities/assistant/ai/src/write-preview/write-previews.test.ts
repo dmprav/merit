@@ -301,6 +301,19 @@ it.each(Object.entries(writes))(
   },
 );
 
+it.each(["save_reviewer_draft", "submit_reviewer_assessment"] as const)(
+  "records an evidence dependency when previewing %s",
+  async (name) => {
+    const { result, dependencies } = await setup().preview(name, writes[name].input);
+
+    expect(result.status).toBe("ok");
+    expect(dependencies).toEqual([
+      { kind: "reviewer" },
+      { kind: "assignment", assignmentId, evidence: true, active: true },
+    ]);
+  },
+);
+
 it.each(["publish_application_revision", "discard_application_revision"])(
   "refuses to preview %s when the application has no working revision",
   async (name) => {
