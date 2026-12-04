@@ -6,6 +6,7 @@ import {
   type Evidence,
   type Summary,
 } from "@merit/assistant/conversation";
+import { assistantMessageSchema } from "@merit/assistant/wire";
 
 import { AssistantRequestError, type ConversationClient } from "../contracts";
 
@@ -235,7 +236,8 @@ const turnCommands = (
     change,
     send: (message: string, page?: string, authorize?: () => Promise<boolean>) =>
       run(async (active) => {
-        if (!message.trim() || (authorize && !(await authorize()))) {
+        const parsed = assistantMessageSchema.safeParse(message);
+        if (!parsed.success || (authorize && !(await authorize()))) {
           return;
         }
         const chat = snapshot ?? (await client.create());
@@ -246,12 +248,12 @@ const turnCommands = (
           setSnapshot(chat);
         }
         // Closing the panel detaches its reader; the submitted turn still goes to the worker.
-        const next = await client.change(chat.id, { action: "start", message, page });
+        const next = await client.change(chat.id, { action: "start", message: parsed.data, page });
         if (active()) {
           announce(next);
           updateSnapshot(next);
           setDrafts((saved) => {
-            if (saved[chat.id]?.trim() !== message.trim()) {
+            if (saved[chat.id]?.trim() !== parsed.data) {
               return saved;
             }
             const { [chat.id]: _submitted, ...remaining } = saved;

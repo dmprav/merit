@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
 
+import type { AssistantCommand } from "@merit/assistant/wire";
+
 import { createAssistantHost } from "./host.server";
-import type { AssistantCommand } from "./http.server";
 
 const host = (apiKey: string) => {
   const database = vi.fn(async () => {

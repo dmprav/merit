@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 import { shouldWatchConversation } from "@merit/assistant/conversation";
+import { assistantStreamEvent, type AssistantStreamEvent } from "@merit/assistant/wire";
 import { providerAdmissionLimits } from "@merit/organizations/domain";
 import { setSpanAttributes, startSpan } from "@merit/telemetry";
 
@@ -8,7 +9,7 @@ import { assistantJson } from "./http.server";
 
 type Head = { revision: number; status: string; pendingDelivery?: boolean };
 
-type WatchEvent = { name: "conversation" | "reconnect" | "paused" | "unavailable"; data: unknown };
+type WatchEvent = { name: AssistantStreamEvent; data: unknown };
 
 type WatchPoll<Snapshot> = {
   stop: boolean;
@@ -66,11 +67,13 @@ const pollHead = async <Snapshot extends Head>(
 ) => {
   await delay(750, undefined, { signal });
   if (Date.now() - started >= providerAdmissionLimits.watchLifetimeMs) {
-    return snapshot.status === "running" ? ("reconnect" as const) : ("paused" as const);
+    return snapshot.status === "running"
+      ? assistantStreamEvent.reconnect
+      : assistantStreamEvent.paused;
   }
   const head = await read.poll();
   if (!head) {
-    return "unavailable" as const;
+    return assistantStreamEvent.unavailable;
   }
   return head.revision === snapshot.revision ? ("wait" as const) : ("reload" as const);
 };
@@ -79,7 +82,10 @@ const pollHead = async <Snapshot extends Head>(
 const published = (snapshot: Head, revision: number) => ({
   revision: snapshot.revision === revision ? revision : snapshot.revision,
   watching: shouldWatchConversation(snapshot),
-  events: snapshot.revision === revision ? [] : [{ name: "conversation" as const, data: snapshot }],
+  events:
+    snapshot.revision === revision
+      ? []
+      : [{ name: assistantStreamEvent.conversation, data: snapshot }],
 });
 
 /**
@@ -102,7 +108,11 @@ const followHead = async <Snapshot extends Head>(
   const opened = await read.open();
   return opened
     ? { stop: false, events: [], snapshot: opened }
-    : { stop: true, events: [{ name: "unavailable", data: {} }], snapshot: opened };
+    : {
+        stop: true,
+        events: [{ name: assistantStreamEvent.unavailable, data: {} }],
+        snapshot: opened,
+      };
 };
 
 const eventStream = (events: AsyncGenerator<Uint8Array>, reader: AbortController) =>
@@ -151,7 +161,7 @@ const watchAssistant = async <Snapshot extends Head>(
   const started = Date.now();
   const watch = observeWatch(signal);
 
-  const event = (name: string, data: unknown) =>
+  const event = (name: AssistantStreamEvent, data: unknown) =>
     encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
 
   const written = function* (events: WatchEvent[]) {
@@ -184,11 +194,11 @@ const watchAssistant = async <Snapshot extends Head>(
         }
       }
       if (!signal.aborted && !snapshot) {
-        yield event("unavailable", {});
+        yield event(assistantStreamEvent.unavailable, {});
       }
     } catch {
       if (!signal.aborted) {
-        yield event("unavailable", {});
+        yield event(assistantStreamEvent.unavailable, {});
       }
     } finally {
       watch.close();

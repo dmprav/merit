@@ -8,6 +8,7 @@ import {
   type Conversation,
   type Summary,
 } from "@merit/assistant/conversation";
+import { assistantStreamEvent, type AssistantCommand } from "@merit/assistant/wire";
 
 import { AssistantRequestError, type ConversationClient } from "../contracts";
 
@@ -19,16 +20,16 @@ const failure = z.object({
 
 const readFrame = (frame: string, publish: (snapshot: Conversation) => void) => {
   const [name, data] = frame.split("\n");
-  if (name === "event: unavailable") {
+  if (name === `event: ${assistantStreamEvent.unavailable}`) {
     throw new AssistantRequestError("not_found");
   }
-  if (name === "event: paused") {
+  if (name === `event: ${assistantStreamEvent.paused}`) {
     return "complete";
   }
-  if (name === "event: reconnect") {
+  if (name === `event: ${assistantStreamEvent.reconnect}`) {
     return "reconnect";
   }
-  if (name === "event: conversation" && data?.startsWith("data: ")) {
+  if (name === `event: ${assistantStreamEvent.conversation}` && data?.startsWith("data: ")) {
     const snapshot = conversationSnapshot.parse(JSON.parse(data.slice(6)));
     publish(snapshot);
     if (!shouldWatchConversation(snapshot)) {
@@ -79,7 +80,7 @@ const readSnapshots = async (
 
 /** All chat commands go through the same authenticated workspace endpoint. */
 export const conversationClient = (workspace: string): ConversationClient => {
-  const request = async (command: object, signal?: AbortSignal) => {
+  const request = async (command: AssistantCommand, signal?: AbortSignal) => {
     const response = await fetch(`/api/assistant/${encodeURIComponent(workspace)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

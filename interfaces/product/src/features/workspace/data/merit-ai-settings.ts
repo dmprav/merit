@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
+import type { AssistantCommand } from "@merit/assistant/wire";
 import { privateKey } from "@merit/query";
 
 import { grantWorkQueryKey } from "../../../shared/grant-work-query-key";
@@ -15,7 +16,7 @@ const settings = z.object({
 
 const request = async (
   slug: string,
-  command: { action: "settings" } | { action: "set_consent"; enabled: boolean },
+  command: Extract<AssistantCommand, { action: "settings" | "set_consent" }>,
   signal?: AbortSignal,
 ) => {
   const response = await fetch(`/api/assistant/${encodeURIComponent(slug)}`, {

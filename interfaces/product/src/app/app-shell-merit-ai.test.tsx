@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vite-plus/test";
 
@@ -503,6 +503,28 @@ describe("live conversation", () => {
     expect(await screen.findByText("€22,000")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Back to conversation" }));
     expect(screen.getByText(assistantAnswer)).toBeVisible();
+  });
+
+  it("counts a message's characters after trimming before sending", async () => {
+    const client = assistantFixture();
+    const change = vi.spyOn(client, "change");
+    const { user } = await show({ open: true, client });
+    const input = await messageBox();
+    const send = screen.getByRole("button", { name: "Send message" });
+    const limit = "x".repeat(16_000);
+
+    fireEvent.change(input, { target: { value: ` ${limit}x ` } });
+    expect(send).toBeDisabled();
+    fireEvent.change(input, { target: { value: ` ${limit} ` } });
+    expect(send).toBeEnabled();
+    await user.click(send);
+
+    expect(await screen.findByText(assistantAnswer)).toBeVisible();
+    expect(change).toHaveBeenCalledWith(expect.any(String), {
+      action: "start",
+      message: limit,
+      page: exampleHome,
+    });
   });
 
   it("sends the next question without a detached page", async () => {
