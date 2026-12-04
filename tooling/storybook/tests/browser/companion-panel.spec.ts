@@ -149,7 +149,10 @@ for (const close of ["Escape", "Close"] as const) {
       });
 
       const { opener, sheet } = await narrowOpenPanel(page);
-      await sheet.locator("..").evaluate((modal) => {
+      const modal = sheet.locator("..");
+      // Touch emulation can delay the entrance until after the message field receives focus.
+      await expect(modal).toHaveAttribute("data-entering", "true");
+      await modal.evaluate((modal) => {
         const entrance = modal
           .getAnimations()
           .find((animation) => animation.playState === "running");
@@ -157,7 +160,7 @@ for (const close of ["Escape", "Close"] as const) {
           throw new Error("Expected the sheet's entrance to be running before dismissal");
         }
 
-        // Make a late cancellation of the interrupted entrance deterministic in both engines.
+        // Make a late cancellation of the interrupted entrance deterministic across browsers.
         const observer = new MutationObserver(() => {
           if (modal.hasAttribute("data-exiting")) {
             observer.disconnect();
