@@ -715,24 +715,16 @@ describe("organization team", () => {
     });
   });
 
-  it.for([
-    { step: "acknowledgement", failure: "fails" },
-    { step: "acknowledgement", failure: "stalls" },
-    { step: "outcome read", failure: "fails" },
-  ])(
-    "keeps a committed invitation and answers when the $step $failure",
-    async ({ step, failure }, { runtimeUrl, members: { team } }) => {
-      let postCommitCalls = 0;
+  it.for([{ failure: "fails" }, { failure: "stalls" }])(
+    "keeps a committed invitation and answers when the outcome read $failure",
+    async ({ failure }, { runtimeUrl, members: { team } }) => {
       let started = false;
       const reported = vi.fn();
       const flaky = createOrganizationService({
         invitationKey: () => singleKey(new Uint8Array(32)),
         revokeReviewAccess: async () => {},
         database: (operation) => {
-          if (started) {
-            postCommitCalls += 1;
-          }
-          if (!started || (step === "outcome read" && postCommitCalls === 1)) {
+          if (!started) {
             return withDatabase(runtimeUrl, operation);
           }
           return failure === "fails"
@@ -741,12 +733,12 @@ describe("organization team", () => {
         },
         isOperator: async () => false,
         verifiedEmails: async (actor) => [`${actor.userId}@example.test`],
-        // The first post-commit database call acknowledges the start, then the request reads the outcome.
+        // The workflow starts after commit, before the request reads the outcome.
         start: async () => {
           started = true;
           return true;
         },
-        wait: { timeoutMs: 50, intervalMs: 1 },
+        wait: { timeoutMs: failure === "stalls" ? 50 : 0, intervalMs: 1 },
         onOutcomeError: reported,
       });
       const requestId = randomUUID();
