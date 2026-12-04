@@ -1,28 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
-const REQUIRED_HOOK_FILES = ["pre-commit", "commit-msg"];
+import { readHookInput } from "./hook-input.mjs";
 
-/** @returns {string | undefined} */
-const readEventCwd = () => {
-  try {
-    const raw = readFileSync(0, "utf8").trim();
-    if (!raw) {
-      return undefined;
-    }
-    /** @type {unknown} */
-    const payload = JSON.parse(raw);
-    if (typeof payload !== "object" || payload === null) {
-      return undefined;
-    }
-    return "cwd" in payload && typeof payload.cwd === "string" && payload.cwd.length > 0
-      ? payload.cwd
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
+const REQUIRED_HOOK_FILES = ["pre-commit", "commit-msg"];
 
 /**
  * @param {string[]} args
@@ -40,7 +22,8 @@ const git = (args, cwd) => {
   }
 };
 
-const cwd = readEventCwd() || process.cwd();
+const { eventCwd } = readHookInput();
+const cwd = eventCwd || process.cwd();
 const repoRoot = git(["rev-parse", "--show-toplevel"], cwd) || cwd;
 const hooksPath = git(["config", "--get", "core.hooksPath"], repoRoot);
 const hooksDir = hooksPath

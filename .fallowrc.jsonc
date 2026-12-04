@@ -2,6 +2,7 @@
   "$schema": "./node_modules/fallow/schema.json",
   "minimumVersion": "3.41.0",
   "failOnParseError": true,
+  "ignorePatterns": ["!.agents/hooks/**"],
   // Agent images ship the Docker daemon; tooling/scripts/start-services.ts starts it.
   "ignoreBinaries": ["dockerd"],
   "duplicates": {
@@ -47,6 +48,8 @@
     },
   ],
   "supportEntry": [
+    // The agent harness invokes these scripts directly from its hook configuration.
+    ".agents/hooks/{guard-git,guard-migrations,session-health}.mjs",
     // Drizzle Kit reads the private recording table from the configured schema path.
     "foundation/db/database/recording-schema.ts",
     // The release image starts its HTTP server through app/runtime/start.

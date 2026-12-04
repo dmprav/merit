@@ -41,8 +41,29 @@ const directionRules = capabilityGroups.flatMap((group, index) =>
   }),
 );
 
+const layerDependencies = {
+  foundation: ["foundation"],
+  business: ["business", "foundation"],
+  ai: ["ai", "business", "foundation"],
+  web: ["web", "business", "foundation"],
+  interface: ["ai", "business", "foundation", "web"],
+  app: ["ai", "business", "foundation", "interface", "web"],
+  tooling: ["ai", "app", "business", "foundation", "interface", "web"],
+};
+
 // Policies are ordered: later matching permissions or restrictions win.
 export const policies = [
+  { allow: { to: { module: { origin: ["external", "core"] } } } },
+  { allow: { to: { element: { path: "{{ from.element.path }}" } } } },
+  ...Object.entries(layerDependencies).map(([type, dependencies]) => ({
+    from: { element: { type } },
+    allow: { to: { element: { type: dependencies } } },
+  })),
+  {
+    from: category("tooling"),
+    allow: { to: [{ element: { type: "tooling" } }, category("tooling")] },
+  },
+  { from: { element: { type: "tooling" } }, allow: { to: category("tooling") } },
   forbid(
     pureBusiness,
     { module: { origin: "local" }, element: { path: "!{{ from.element.path }}" } },

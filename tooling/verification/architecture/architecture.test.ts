@@ -176,7 +176,7 @@ const checkSetupMargin = 5_000;
 const checkTimeout = (checks = 1) => checks * (linterTimeout + checkSetupMargin);
 
 const check = async (files: Record<string, string>, message?: string, viaVp = false) => {
-  const root = mkdtempSync(join(tmpdir(), "merit-boundaries-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "merit-boundaries-")));
   const contents: Record<string, string> = {
     ".gitignore": "node_modules/\n",
     "package.json": JSON.stringify({ private: true, type: "module" }),
@@ -299,6 +299,21 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
 
   test("public package exports authorize re-exported implementation without a second file list", async () => {
     await check({ [source]: 'export { value } from "@merit/contacts/domain";' });
+  });
+
+  test("denies an undeclared web-to-AI dependency even in a test", async () => {
+    await check(
+      {
+        "capabilities/grantmaking/web/src/probe.test.ts": 'export { tool } from "@merit/probe-ai";',
+        "capabilities/probe/ai/package.json": JSON.stringify({
+          name: "@merit/probe-ai",
+          type: "module",
+          exports: "./src/index.ts",
+        }),
+        "capabilities/probe/ai/src/index.ts": "export const tool = 1;",
+      },
+      "There is no policy allowing dependencies",
+    );
   });
 
   test.each(

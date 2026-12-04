@@ -1,4 +1,8 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "vite-plus/test";
 
@@ -71,6 +75,39 @@ describe("agent footer", () => {
 });
 
 describe("agent-policy", () => {
+  test("prefers live REST labels to the workflow event labels", () => {
+    const dir = mkdtempSync(join(tmpdir(), "merit-agent-labels-"));
+    try {
+      writeFileSync(
+        join(dir, "gh"),
+        `#!/bin/sh
+[ "$#" -eq 2 ] && [ "$1" = api ] && [ "$2" = 'repos/{owner}/{repo}/pulls/42' ] || exit 1
+printf '%s' '{"labels":[{"name":"agent:read"}]}'
+`,
+        { mode: 0o700 },
+      );
+      const result = spawnSync(
+        process.execPath,
+        [fileURLToPath(new URL("./agent-policy.ts", import.meta.url))],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PATH: dir,
+            MERIT_REPO_ROOT: dir,
+            PR_NUMBER: "42",
+            PR_LABELS_JSON: JSON.stringify([AGENT_LABELS.pr]),
+          },
+        },
+      );
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain("agent-policy: exempt");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("exempts pull requests not labeled agent:pr", () => {
     const result = checkAgentPolicy({
       labels: [AGENT_LABELS.read],

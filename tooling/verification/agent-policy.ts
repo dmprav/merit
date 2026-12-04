@@ -291,7 +291,8 @@ const parseLabelNames = (rawLabels: unknown): string[] => {
 
 const fetchLivePrLabels = (repoRoot: string, prNumber: string): string[] | null => {
   try {
-    const raw = execFileSync("gh", ["pr", "view", prNumber, "--json", "labels"], {
+    // CI copies this script from the trusted base before installing dependencies.
+    const raw = execFileSync("gh", ["api", `repos/{owner}/{repo}/pulls/${prNumber}`], {
       cwd: repoRoot,
       encoding: "utf8",
     });

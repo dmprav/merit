@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { parseCliArgs } from "../cli.ts";
+import { runGit } from "../git.ts";
 import { REPO_ROOT } from "../paths.ts";
 import {
   AGENT_LABELS,
@@ -98,12 +98,9 @@ export const verifyEvidenceBranch = (
     return;
   }
 
-  const git = (args: readonly string[]) =>
-    execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", stdio: "pipe" });
-
   try {
-    git(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
-    git(["merge-base", "--is-ancestor", commit, `origin/${branch}`]);
+    runGit(repoRoot, ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+    runGit(repoRoot, ["merge-base", "--is-ancestor", commit, `origin/${branch}`]);
   } catch (error) {
     throw new Error(
       `Evidence commit ${commit} is not reachable from origin/${branch}. Push the evidence branch, then file again.`,

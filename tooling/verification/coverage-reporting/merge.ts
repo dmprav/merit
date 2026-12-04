@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 
@@ -11,14 +10,12 @@ import {
 } from "@vitest/istanbul-lib-coverage";
 import { z } from "zod";
 
+import { runGit } from "../../git.ts";
 import { isProductCoveragePath } from "../coverage.ts";
 import { coveragePackageDirectories, packageCoverageName } from "./stage.ts";
 
 const productCoverageFiles = (root: string) =>
-  execFileSync("git", ["ls-files", "-z", "--", "app", "capabilities", "foundation", "interfaces"], {
-    cwd: root,
-    encoding: "utf8",
-  })
+  runGit(root, ["ls-files", "-z", "--", "app", "capabilities", "foundation", "interfaces"])
     .split("\0")
     .filter(isProductCoveragePath);
 
