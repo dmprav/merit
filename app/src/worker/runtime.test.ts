@@ -43,3 +43,15 @@ it("requires a worker credential for custom local databases", () => {
     "postgres://merit_worker:merit@127.0.0.1:55432/merit",
   );
 });
+
+it("refuses to start a deployed worker without INVITATION_TOKEN_KEY", () => {
+  vi.stubEnv("MERIT_LOCAL_PREVIEW", undefined);
+  expect(() =>
+    createWorkerRuntime({
+      TEMPORAL_ADDRESS: "temporal.example:7233",
+      TEMPORAL_PAYLOAD_KEY: randomBytes(32).toString("base64"),
+      WORKER_DATABASE_URL: "postgres://localhost/worker",
+      APP_ORIGIN: "https://worker.example",
+    }),
+  ).toThrow("INVITATION_TOKEN_KEY is required.");
+});
