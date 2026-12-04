@@ -79,13 +79,11 @@ actions, separate from an applicant's act of submission.
 
 ## Edit application details and material
 
-The [contact workflow](manage-contacts.md) uses shared workspace contacts,
-independently of application records. The contact is editable in **Application details**,
-alongside the recorded applicant information. In the details form, contact selection
-stays local until Save commits it with the other edits. The standalone contact
-picker commits immediately and offers revision-checked Undo. Editing a person’s shared details
-happens in **Contacts**, with its scope explained in the editor. Historical
-application records preserve the recorded details.
+A contact selection made while editing application details stays local until the
+manager saves those details. Selecting a contact on its own commits immediately
+and can be undone while its saved revision is current. Editing a shared contact
+is a separate operation. Historical application records preserve the recorded
+details. See the [contact workflow](manage-contacts.md).
 
 Preparation includes the title, applicant, contact, requested amount, project dates,
 and submitted sections. Project dates accept flexible periods such as
@@ -134,17 +132,14 @@ the entered name; the current title stays unchanged until the manager explains,
 saves, and records that correction. Local unsaved writing follows the shared
 [editing pattern](../../foundation/ui/src/patterns/editing/editing.mdx), while
 saved preparation and working revisions are shared.
-Staff summary and applicant contact changes save directly as field-level updates without
-blocking on unrelated edits. For shared application content and working revisions, saving combines edits to independent
-fields and retains the latest values in untouched fields. If both people changed the
-same field to different values, or a new working revision replaced the one originally
-edited, a warning toast tells the manager the application changed. **Save my changes over latest**
-saves their edited fields and keeps the latest values in untouched fields. Another race requires a
-fresh explicit save. Close and Discard changes keep their usual behavior.
-If a working revision is published or discarded elsewhere before saving, the retained draft
-notice lets the author copy or discard their unsaved text. A closed changed draft keeps
-its pencil as Continue editing, and a closed title draft keeps Continue correcting application
-title first in the intake menu, so the notice stays reachable.
+Staff summary and applicant contact changes save independently of unrelated edits.
+Saves of shared content merge edits to separate fields and keep the latest values
+in untouched fields. Different edits to the same field or a replaced working
+revision leave the draft intact and require the manager to explicitly save their
+edited fields against the latest revision. Another conflict requires a fresh
+explicit save. If someone records or discards the working revision before the
+author saves, the author can still reopen the draft to copy or discard the text.
+See the [intake presentation guide](../../capabilities/applications/web/src/views/intake/README.md#make-preparation-and-revision-states-clear).
 
 **Mark ready for review** requires a title, applicant, confirmed requested amount,
 and at least one substantive section, with a heading and response for every section.
@@ -224,19 +219,14 @@ person or verified client and the server clock.
 An application whose current committee decision is Fund or Fund with conditions cannot be
 withdrawn: the server rejects it with `application_has_commitment`, so a new decision
 version, such as Decline with an explanation, must be [recorded](record-decisions.md) first.
-The withdrawal dialog explains this and offers only **Close**, so no date or reason is
-entered for a withdrawal that cannot be recorded.
-A current Defer or Decline does not block withdrawal; the decision stays readable but
-cannot change until the application is reinstated.
+A current Defer or Decline allows withdrawal. The decision stays readable and
+can change once the application is reinstated.
 
 Withdrawal keeps the intake state, working revision, material version, and judgment
-bases exactly as they were. It does close every **outstanding** review request on
-the case and ends the reviewer access linked to each, in the same transaction. Each
-closed request records that the application was withdrawn, so request history reads
-**Closed: application withdrawn** and differs from a manager's cancellation.
-Received and cancelled requests, submitted assessments, and reviewers' private
-drafts are untouched. Nothing needs cleaning up first, so an applicant-initiated
-withdrawal could use the same operation later.
+bases exactly as they were. In the same transaction it closes every outstanding
+review request on the case and ends its linked reviewer access. Request history
+records withdrawal as the closure reason. Received and cancelled requests,
+submitted assessments, and reviewers' private drafts are untouched.
 
 While withdrawn, the case is read-only. The server rejects changes to the following records with
 `application_withdrawn` on the web and through MCP: intake content, details, readiness,
@@ -244,27 +234,26 @@ working revisions, title corrections, contact selection, deletion, review reques
 assessments, reviewer invitations and assignment changes, reviewer submissions, and
 recommendation and committee decision saves. Starting a live [AI review](review-applications.md#ask-merit-ai-for-another-perspective)
 returns `not_available` with reason `withdrawn` on an in-progress round in a standard
-workspace. Reads still return the whole case, including the withdrawal's
-date, reason, recorder, and time. The application view shows a **Withdrawn** status
-with those facts and hides the actions the server would refuse.
+workspace. Reads still return the whole case, including its withdrawn status
+and the withdrawal's date, reason, recorder, and time.
 
 A withdrawn application stops counting as work or demand. Round totals leave out
 its requested amount, unknown-request count, recommended allocation, and the
 review progress of its requests, and a sibling's recommendation is checked against
 totals without it. Wherever totals appear, they name how many withdrawn
-applications were not counted. The round list marks withdrawn applications; its
-**Participation** filter alone decides whether they are included.
+applications were excluded. The round list identifies withdrawn cases and
+includes them according to its participation filter.
 
-**Reinstate application** requires a reason of the same kind. It returns the case to
-its retained status and working revision, and its recommendation counts again.
-Reinstatement does not reopen the review requests or reviewer assignments the
-withdrawal closed: managers request reviews again or use **Reinstate assignment**.
-Withdrawal and reinstatement use the same intake-revision check as other writes.
-After a conflict the open confirmation refreshes the current state and retains the reason.
-The manager must confirm the refreshed facts before the action can proceed. If the action no longer applies, the pending confirmation closes. A pending discard ends when the specific working revision it targeted has ended. Each is recorded in
-application history and audited as `application.withdraw` or `application.reinstate`.
-Withdrawing again after a reinstatement records a new event; recorded dates and
-reasons are not edited.
+Reinstatement requires a reason of the same kind, restores the retained status and
+working revision, and counts the recommendation again. To resume reviews closed
+by withdrawal, managers request them again or explicitly reinstate assignments.
+Withdrawal and reinstatement check the intake revision. A conflict refreshes
+the case, keeps the entered reason, and requires the manager to confirm the
+refreshed facts.
+A pending action ends if it no longer applies, including a discard whose target
+revision has ended. The history and audit record every withdrawal and
+reinstatement as a new event, leaving earlier dates and reasons intact. The
+audit actions are `application.withdraw` and `application.reinstate`.
 
 ## Read and write guarantees
 

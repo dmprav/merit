@@ -8,8 +8,9 @@ import { makeApplication, makeRound } from "@merit/grantmaking/testing/fixtures"
 import { fromMinorUnits } from "@merit/money";
 
 import { GrantmakingMessagesProvider } from "../../../messages";
-import { ApplicationHistory, SnapshotComparison } from "./application-history";
+import { ApplicationHistory } from "./application-history";
 import type { ApplicationHistoryEntry } from "./application-history-model";
+import { SnapshotComparison } from "./application-snapshots";
 
 const round = roundView(makeRound());
 const original = applicationView(makeApplication());

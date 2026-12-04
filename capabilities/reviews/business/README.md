@@ -66,18 +66,22 @@ applied. Reusing the ID for another action returns a conflict.
 Reviewer invitation and submission emails are delivered by the `reviewer-message:<messageId>`
 [workflow](src/server/reviewer-message.workflow.ts), started after the message commits. Its
 [activities](src/server/commands/reviewer-delivery.ts) recheck the message, the assignment and the
-member's access before every attempt, send with the message ID as the provider's idempotency key,
-and record the outcome through `merit_finish_reviewer_message` with the message's delivery token.
-The message stays `pending` during about fifteen minutes of automatic retries, then becomes
-`failed`; resend queues a newer message with its own workflow. `retry_notification` resets the
+member's access before every attempt, allow ten seconds per send attempt, and use the message ID
+as the provider's idempotency key. They record the outcome through
+`merit_finish_reviewer_message` with the message's delivery token. The message stays `pending`
+during about fifteen minutes of automatic retries, then becomes `failed`. Invalid sender
+configuration and Resend authentication or permission failures stop automatic delivery after
+one attempt. Resend queues a newer message with its own workflow. `retry_notification` resets the
 failed message to `pending` with a fresh delivery token through `merit_retry_reviewer_message`, in
 the command's transaction, then runs its workflow again under the same ID; a run still open when
 the retry happens delivers it again before it closes, and reconciliation restarts any pending
 message whose run has closed. The assistant's retry of a failed invitation it saved uses the same
 function, in its own transaction. The function revives only the newest message of its kind in a
 workspace the member can access, and an invitation only while its assignment is still invited and
-unexpired. A workflow sends only a message that is still `pending`. Requests wait briefly for the
-first outcome by polling Postgres.
+unexpired. A workflow sends only a message that is still `pending`. Requests
+[poll Postgres briefly](../../../foundation/workflows/README.md#wait-briefly-for-the-first-outcome).
+Merit AI uses the same workflow for the exact approved message while it is pending and reads
+the stored status when delivery is settled.
 A privileged `merit_pending_reviewer_messages` function lists, across workspaces, identifiers
 of the newest unfinished message per kind and assignment whose acting member is active with a
 membership in an active workspace, so reconciliation can start missing workflows. An invitation

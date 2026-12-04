@@ -42,6 +42,7 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
     hasCurrentModelAttempt: async (_actor, _slug, _id, attemptId) =>
       row?.status === "running" && row.state.modelAttempt?.id === attemptId,
     getConsent: vi.fn(async () => true),
+    inWorkspace: async (_actor, _slug, operation) => operation(tx),
     create: async (_, workspaceSlug, initial) => {
       row = {
         id: "chat",
@@ -176,7 +177,7 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
     busy: async () => false,
     refusal: async () => null,
     admit: async () => ({ ok: true, id: "admission" }),
-    finish: async () => {},
+    finish: vi.fn(async () => {}),
   };
   const turns = createAssistantTurns({
     store,
@@ -197,6 +198,7 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
     locks,
     model,
     store,
+    admission,
     run: () => turns.run(...address),
     open: () => turns.open(...address),
   };

@@ -1,21 +1,37 @@
-import { and, asc, eq, inArray, sql, type AnyColumn } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { contacts } from "@merit/contacts/schema";
-import type { Database, Transaction } from "@merit/db";
-import { containsEveryWord, matchRank, titleOrder, type SearchTerms } from "@merit/db/search";
-import { fundingRounds } from "@merit/rounds/schema";
-import { toMoneyData } from "@merit/rounds/scope";
+import type { Database } from "@merit/db";
 
-import { pdfSampleSchema, type ApplicationPdf, type PdfSample } from "../../domain/pdf";
+import { type ApplicationPdf } from "../../domain/pdf";
+import { requestedMoneyData } from "./case-funding";
 import {
-  applicationCases,
-  applicationPdfs,
+  type applicationCases,
   materialVersions,
   materialVersionAnswers,
   materialVersionEvidence,
   materialDrafts,
   materialDraftAnswers,
 } from "./schema";
+
+export {
+  requestedMoneyData,
+  caseWithdrawn,
+  activeCase,
+  roundWithdrawnCount,
+  currentApplicationMaterialJoin,
+  applicationFundingRoundJoin,
+  readCaseFundingContext,
+} from "./case-funding";
+export {
+  applicationSearchTitle,
+  applicationSearchApplicant,
+  applicationSearchTitleOrder,
+  applicationSearchMatch,
+  applicationPhraseMatch,
+  applicationSearchRank,
+} from "./application-search";
+export { findCasePdfReference } from "./application-pdf";
 
 type AnswerRecord = { questionId: string; question: string; response: string };
 
@@ -43,16 +59,6 @@ type ApplicationMaterialData = {
 };
 
 const materialVersionKey = (caseId: string, version: number) => `${caseId}:${version}`;
-
-export const requestedMoneyData = (
-  minorUnits: string | null,
-  currency: "EUR" | null,
-): { minorUnits: string; currency: "EUR" } | null => {
-  if (minorUnits === null || currency === null) {
-    return null;
-  }
-  return { minorUnits, currency };
-};
 
 const assembleWithdrawal = (caseRow: CaseRow) =>
   caseRow.withdrawnOn === null ||
@@ -370,137 +376,4 @@ export const readWorkingRevisionsMap = async (db: Database, caseIds: string[]) =
     });
   }
   return result;
-};
-
-// The one SQL meaning of "withdrawn". Round totals, review progress, sibling allocations, and
-// lists all use these fragments, so the business predicate (`isWithdrawn`) has one storage form.
-const withdrawnColumn = (alias: string) => sql.raw(`${alias}.withdrawn_on`);
-
-/** Whether the case is withdrawn, for queries that select from `application_cases` directly. */
-export const caseWithdrawn = sql<boolean>`${applicationCases.withdrawnOn} is not null`;
-
-/** Withdrawn applications leave round totals and review progress. `alias` names the case table. */
-export const activeCase = (alias: string) => sql<boolean>`${withdrawnColumn(alias)} is null`;
-
-const withdrawnCase = (alias: string) => sql<boolean>`${withdrawnColumn(alias)} is not null`;
-
-/** The number of withdrawn applications in the selected round, disclosed beside its totals. */
-export const roundWithdrawnCount = (round: { organizationId: AnyColumn; id: AnyColumn }) =>
-  sql<number>`(select count(*)::integer from ${applicationCases} withdrawn
-    where withdrawn.organization_id = ${round.organizationId} and withdrawn.round_id = ${round.id}
-    and ${withdrawnCase("withdrawn")})`;
-
-/** The application and round columns a funding save reads: title, material version, round budget. */
-export const readCaseFundingContext = async (
-  tx: Transaction,
-  organizationId: string,
-  caseId: string,
-) => {
-  const [row] = await tx
-    .select({
-      title: materialVersions.title,
-      requestedMinorUnits: materialVersions.requestedMinorUnits,
-      requestedCurrency: materialVersions.requestedCurrency,
-      applicationVersion: applicationCases.materialVersion,
-      intakeStatus: applicationCases.intakeStatus,
-      roundId: fundingRounds.id,
-      roundBudget: fundingRounds.budgetMinorUnits,
-      roundCurrency: fundingRounds.currency,
-      withdrawnApplications: roundWithdrawnCount(fundingRounds),
-    })
-    .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
-    .where(
-      and(eq(applicationCases.organizationId, organizationId), eq(applicationCases.id, caseId)),
-    );
-  if (!row) {
-    return null;
-  }
-  return {
-    title: row.title,
-    requested: requestedMoneyData(row.requestedMinorUnits, row.requestedCurrency),
-    applicationVersion: row.applicationVersion,
-    intakeStatus: row.intakeStatus,
-    roundId: row.roundId,
-    roundBudget: toMoneyData(row.roundBudget, row.roundCurrency),
-    withdrawnApplications: row.withdrawnApplications,
-  };
-};
-
-// Workspace search reads the current recorded title and applicant stored on the case, so working
-// revisions, drafts, and superseded versions never match. The index covers this exact expression.
-const searchApplicant = sql`${applicationCases.searchApplicant}`;
-
-/** The title shown for a search result: the current recorded title. */
-export const applicationSearchTitle = sql<string>`${applicationCases.searchTitle}`;
-
-/** The applicant shown for a search result; null when none was recorded. */
-export const applicationSearchApplicant = sql<
-  string | null
->`nullif(${applicationCases.searchApplicant}, '')`;
-
-/** Orders applications by title the way people read it: case-insensitive, English. */
-export const applicationSearchTitleOrder = titleOrder(applicationSearchTitle);
-
-const searchText = sql`${applicationCases.searchTitle} || ' ' || ${applicationCases.searchApplicant}`;
-
-/** Whether every word appears in the application's title and applicant together. */
-export const applicationSearchMatch = (terms: SearchTerms) => containsEveryWord(searchText, terms);
-
-/** The overview matches a contiguous phrase, preserving accents, spaces and punctuation. */
-export const applicationPhraseMatch = (phrase: string) => {
-  // ASCII trigrams narrow candidates through the folded index without changing literal matching.
-  const words = phrase.match(/[a-z0-9]{3,}/gi);
-  return and(
-    words ? containsEveryWord(searchText, { words, whole: phrase }) : undefined,
-    sql`strpos(lower(${searchText}), lower(${phrase})) > 0`,
-  );
-};
-
-/** 0 when the title or applicant equals the whole query, 1 when one starts with it, 2 otherwise. */
-export const applicationSearchRank = (terms: SearchTerms) =>
-  matchRank([applicationSearchTitle, searchApplicant], terms);
-
-export type ApplicationPdfFile =
-  | { filename: string; reference: { objectKey: string; sha256: string; byteLength: number } }
-  | { filename: string; sample: PdfSample; byteLength: number };
-
-/** The caller already authorized this case (and the pinned PDF ID for an assigned reviewer). */
-export const findCasePdfReference = async (
-  db: Database,
-  caseId: string,
-  id: string,
-  stagingUserId?: string,
-): Promise<ApplicationPdfFile | null> => {
-  const [file] = await db
-    .select()
-    .from(applicationPdfs)
-    .where(and(eq(applicationPdfs.caseId, caseId), eq(applicationPdfs.id, id)));
-  if (!file || (file.attachedAt === null && file.uploaderId !== stagingUserId)) {
-    return null;
-  }
-  const sample = pdfSampleSchema.safeParse(file.sample);
-  if (sample.success) {
-    return { filename: file.filename, sample: sample.data, byteLength: file.byteLength };
-  }
-  if (!file.objectKey || !file.sha256) {
-    return null;
-  }
-  return {
-    filename: file.filename,
-    reference: { objectKey: file.objectKey, sha256: file.sha256, byteLength: file.byteLength },
-  };
 };

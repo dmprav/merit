@@ -1,5 +1,5 @@
 import { type Actor } from "@merit/auth";
-import { allocatePublicId, type Database } from "@merit/db";
+import { allocatePublicId, type Database, type Transaction } from "@merit/db";
 import { encodeMoney } from "@merit/money";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import { lockWorkspaceRow, lockGrantActor } from "@merit/organizations/locks";
@@ -28,6 +28,21 @@ import {
   recordPreparationChange,
   recordPreparationDeletion,
 } from "../persistence/commands/preparation";
+
+const lockOpenPreparationRound = async (
+  tx: Transaction,
+  userId: string,
+  request: { workspaceSlug: string; publicId: string },
+) => {
+  const row = await lockPreparationRoundAccess(tx, userId, request);
+  if (!row) {
+    return { status: "not_found" } as const;
+  }
+  if (row.roundEnded) {
+    return { status: "invalid", error: "round_ended" } as const;
+  }
+  return { status: "ok", row } as const;
+};
 
 export const createFundingRound = async (
   db: Database,
@@ -94,13 +109,11 @@ export const editFundingRound = async (
 
   const request = parsed.data;
   return writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
-    const row = await lockPreparationRoundAccess(tx, actor.userId, request);
-    if (!row) {
-      return { status: "not_found" } as const;
+    const locked = await lockOpenPreparationRound(tx, actor.userId, request);
+    if (locked.status !== "ok") {
+      return locked;
     }
-    if (row.roundEnded) {
-      return { status: "invalid", error: "round_ended" } as const;
-    }
+    const { row } = locked;
     if (roundEditRequiresRevision(request) && row.revision !== request.expectedRevision) {
       return { status: "conflict" } as const;
     }
@@ -151,13 +164,11 @@ export const deleteFundingRound = async (
 
   const request = parsed.data;
   return writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
-    const row = await lockPreparationRoundAccess(tx, actor.userId, request);
-    if (!row) {
-      return { status: "not_found" } as const;
+    const locked = await lockOpenPreparationRound(tx, actor.userId, request);
+    if (locked.status !== "ok") {
+      return locked;
     }
-    if (row.roundEnded) {
-      return { status: "invalid", error: "round_ended" } as const;
-    }
+    const { row } = locked;
     if (row.revision !== request.expectedRevision) {
       return { status: "conflict" } as const;
     }

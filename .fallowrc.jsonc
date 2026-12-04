@@ -4,11 +4,30 @@
   "failOnParseError": true,
   // Agent images ship the Docker daemon; tooling/scripts/start-services.ts starts it.
   "ignoreBinaries": ["dockerd"],
+  "duplicates": {
+    "ignore": ["**/*.gen.ts"],
+    "ignoredClones": [
+      // Decision and recommendation recovery retain different draft fields and save results.
+      "dup:a687bed8:2",
+      // Decision and recommendation saves own different optimistic baselines and outcomes.
+      "dup:c3a259ed:2",
+      // Each interface binds its own development cookie context to the shared persona UI.
+      "dup:fcaa0ab4:2",
+      // Recommendation recovery tracks the material basis as well as the record revision.
+      "dup:4671fc2f:2",
+      // The editors use separate form schemas and validation messages.
+      "dup:0630c511:2",
+      // Each editor composes its own summary and form using the shared draft editor.
+      "dup:8f17d92a:2",
+      // Invite and clear-conflict dialogs own different reviewer actions and eligibility.
+      "dup:6bc1e8e3:2",
+    ],
+  },
   "health": {
     "maxCognitive": 15,
     "maxCyclomatic": 20,
     "maxCrap": 0,
-    "maxFileLines": 0,
+    "maxFileLines": 400,
     "ignore": [
       "**/*.gen.ts",
       "**/*.d.ts",
@@ -94,6 +113,7 @@
   "rules": {
     "complexity-cognitive": "error",
     "complexity-cyclomatic": "error",
+    "complexity-file-lines": "error",
     "unused-dev-dependencies": "error",
     "unused-catalog-entries": "error",
     "unused-component-props": "error",
