@@ -45,7 +45,7 @@ export const startTestWorker = async (
 ): Promise<TestWorker> => {
   quietRuntime();
   const taskQueue = settings.taskQueue ?? uniqueName("test");
-  const workflows = await measureWorkflowSource(settings.workflows);
+  const workflows = await measureWorkflowSource(settings.workflows, config.payloadKeyring);
   const connection = await NativeConnection.connect(connectionOptions(config));
   const workers = await createWorkers(connection, {
     ...settings,

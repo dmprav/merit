@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import { bundleWorkflowCode } from "@temporalio/worker";
 
+import type { Keyring } from "../src/encryption/keyring.ts";
+import { createDataConverter } from "../src/encryption/payload-codec.ts";
 import type { WorkflowSource } from "../src/worker/worker.ts";
 
 const bundles = new Map<string, Promise<WorkflowSource>>();
@@ -11,8 +13,14 @@ const bundles = new Map<string, Promise<WorkflowSource>>();
 const materializeBundle = async (
   workflowsPath: string,
   directory: string,
+  keyring: Keyring,
 ): Promise<WorkflowSource> => {
-  const { code } = await bundleWorkflowCode({ workflowsPath });
+  const { failureConverterPath, payloadConverterPath } = createDataConverter(keyring);
+  const { code } = await bundleWorkflowCode({
+    workflowsPath,
+    failureConverterPath,
+    payloadConverterPath,
+  });
   const mapStart = code.lastIndexOf("//# sourceMappingURL=data:");
   if (mapStart < 0) {
     throw new Error(`The Temporal bundle for ${workflowsPath} has no inline source map.`);
@@ -32,6 +40,7 @@ const materializeBundle = async (
 
 export const measureWorkflowSource = (
   source: WorkflowSource,
+  keyring: Keyring,
 ): WorkflowSource | Promise<WorkflowSource> => {
   const directory = process.env.MERIT_WORKFLOW_COVERAGE_DIRECTORY;
   if (!directory || !("workflowsPath" in source)) {
@@ -39,7 +48,8 @@ export const measureWorkflowSource = (
   }
   // Several tests start new workers on unique queues from the same workflow entry point.
   const bundle =
-    bundles.get(source.workflowsPath) ?? materializeBundle(source.workflowsPath, directory);
+    bundles.get(source.workflowsPath) ??
+    materializeBundle(source.workflowsPath, directory, keyring);
   bundles.set(source.workflowsPath, bundle);
   return bundle;
 };
