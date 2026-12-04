@@ -74,8 +74,7 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
       "vp run --no-cache --ignore-depends-on ready:static",
     ],
     "ready:tests": [
-      "PACKAGE_FILTERS: ${{ needs.preflight.outputs.package_filters }}",
-      '"${filters[@]}" test',
+      "--filter '@merit/*' --filter '!@merit/storybook' test",
       "vp run --no-cache @merit/storybook#test",
     ],
     "ready:runtime": [
@@ -323,9 +322,7 @@ test("source integration shards start before build and built-app integration use
 
   const builtApp = jobBlock(workflow, "built-app-integration");
   expect(needsOf(workflow, "built-app-integration")).toEqual(["preflight", "build"]);
-  expect(jobConditionOf(workflow, "built-app-integration")).toBe(
-    jobConditionOf(workflow, "integration"),
-  );
+  expect(jobConditionOf(workflow, "built-app-integration")).toBe("needs.build.result == 'success'");
   expect(builtApp).toContain('download-build: "true"');
   expect(builtApp).toContain("vp run --no-cache @merit/app#test:integration --project=built-app");
 });
@@ -351,11 +348,11 @@ test("one source integration shard runs credential-free scripted cases through t
   ]);
 });
 
-test("CI uses one Storybook selection for the build and both test jobs", async () => {
+test("CI always collects Storybook coverage alongside the main build", async () => {
   const workflow = await readWorkflow();
   const storybookOutput = "needs.preflight.outputs.run_storybook";
   expect(jobBlock(workflow, "build")).toContain(`BUILD_STORYBOOK: \${{ ${storybookOutput} }}`);
-  expect(jobConditionOf(workflow, "storybook-vitest")).toContain(`${storybookOutput} == 'true'`);
+  expect(jobConditionOf(workflow, "storybook-vitest")).toBe(jobConditionOf(workflow, "build"));
   expect(jobConditionOf(workflow, "browser-storybook")).toContain(`${storybookOutput} == 'true'`);
 });
 

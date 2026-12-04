@@ -5,7 +5,7 @@ import { dirname, join, relative } from "node:path";
 
 import stylelint from "stylelint";
 import { loadConfigFromFile } from "vite-plus";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { REPO_ROOT } from "../paths.ts";
@@ -651,6 +651,49 @@ it.each(packagesWithProbeAreas.filter(({ sourceAreas }) => sourceAreas.length > 
   },
   30_000,
 );
+
+it("reports untested server code alongside the existing core coverage floors", () => {
+  const reports = mkdtempSync(join(tmpdir(), "merit-wide-coverage-"));
+  const source = "export const sign = (value: number) => value < 0 ? -1 : 1;\n";
+  const check = () =>
+    run([
+      "run",
+      "--no-cache",
+      "@merit/applications#test",
+      `--coverage.reportsDirectory=${reports}`,
+    ]);
+
+  vi.stubEnv("MERIT_COVERAGE", "1");
+  try {
+    withSource(
+      "unimported.ts",
+      source,
+      (file) => {
+        const result = check();
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+        const report: unknown = JSON.parse(
+          readFileSync(join(reports, "coverage-summary.json"), "utf8"),
+        );
+        expect(report).toHaveProperty([file, "functions", "covered"], 0);
+      },
+      "capabilities/applications/business/src/server",
+    );
+
+    withSource(
+      "unimported.ts",
+      source,
+      () => {
+        const result = check();
+        expect(result.status, result.stdout + result.stderr).not.toBe(0);
+        expect(result.stdout + result.stderr).toMatch(/Coverage for .+ does not meet .+ threshold/);
+      },
+      "capabilities/applications/business/src/domain",
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(reports, { recursive: true, force: true });
+  }
+});
 
 it("adds CSS rule and media spacing and catches invalid CSS without rejecting CSS Modules", async () => {
   const configFile = join(REPO_ROOT, "stylelint.config.mjs");

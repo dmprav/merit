@@ -24,8 +24,6 @@ export type ChangeClassification = {
   run_storybook: boolean;
   run_release_image: boolean;
   run_tooling: boolean;
-  run_package_tests: boolean;
-  package_filters: string[];
   dependencies_changed: boolean;
 };
 
@@ -45,8 +43,6 @@ const WORKSPACE_PACKAGE_PATTERNS = [
   "tooling/storybook/package.json",
   "tooling/testing/package.json",
 ];
-
-const ALL_PACKAGES_FILTER = ["@merit/*", "!@merit/storybook"];
 
 const shardList = (count: number) =>
   Array.from({ length: count }, (_, index) => `${index + 1}/${count}`);
@@ -199,8 +195,6 @@ type ChangeScope =
       runApp: boolean;
       runStorybook: boolean;
       runTooling: boolean;
-      /** Workspace packages whose tests run; Storybook runs as its own job. */
-      packageFilters: string[];
     };
 
 type ChangePlan = {
@@ -226,9 +220,6 @@ const affectedScope = (files: string[], workspacePackages: WorkspacePackage[]): 
     runApp: affected.has(APP_PACKAGE),
     runStorybook,
     runTooling: files.some(isToolingFile),
-    packageFilters: [...affected]
-      .filter((name) => name !== STORYBOOK_PACKAGE)
-      .sort((a, b) => a.localeCompare(b)),
   };
 };
 
@@ -305,7 +296,6 @@ const toWorkflowOutputs = ({
 }: ChangePlan): ChangeClassification => {
   const full = scope.mode === "full";
   const affected = scope.mode === "affected" ? scope : null;
-  const packageFilters = full ? ALL_PACKAGES_FILTER : (affected?.packageFilters ?? []);
   const shardCounts = runCrossBrowser ? BROWSER_SHARD_COUNTS.full : BROWSER_SHARD_COUNTS.chromium;
   return {
     renovate,
@@ -320,8 +310,6 @@ const toWorkflowOutputs = ({
     run_storybook: full || affected?.runStorybook === true,
     run_release_image: runReleaseImage,
     run_tooling: full || affected?.runTooling === true,
-    run_package_tests: packageFilters.length > 0,
-    package_filters: packageFilters,
     dependencies_changed: dependenciesChanged,
   };
 };

@@ -19,6 +19,7 @@
     "@types/node": "catalog:",
     "@types/pngjs": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "@vitest/istanbul-lib-coverage": "catalog:",
     "drizzle-orm": "catalog:",
     "eslint-plugin-boundaries": "catalog:",
     "eslint-plugin-playwright": "catalog:",

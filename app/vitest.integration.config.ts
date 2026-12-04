@@ -1,5 +1,10 @@
+import { resolve } from "node:path";
+
 import { defineConfig } from "vite-plus";
 import { configDefaults } from "vite-plus/test/config";
+
+import { REPO_ROOT } from "../tooling/paths";
+import { productCoverageExcludes, productCoverageIncludes } from "../tooling/verification/coverage";
 
 const builtAppTests = [
   "tests/local-workspace.integration.ts",
@@ -12,6 +17,21 @@ export default defineConfig({
     allowOnly: false,
     testTimeout: 10000,
     hookTimeout: 15000,
+    ...(process.env.MERIT_COVERAGE === "1"
+      ? {
+          coverage: {
+            allowExternal: true,
+            autoAttachSubprocess: process.env.MERIT_COVERAGE_BUILT === "1",
+            include:
+              process.env.MERIT_COVERAGE_INVENTORY === "1"
+                ? productCoverageIncludes.map((glob) =>
+                    glob.startsWith("app/") ? glob.slice("app/".length) : resolve(REPO_ROOT, glob),
+                  )
+                : undefined,
+            exclude: productCoverageExcludes,
+          },
+        }
+      : {}),
     projects: [
       {
         extends: true,

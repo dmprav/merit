@@ -30,8 +30,6 @@ jobs:
       run_storybook: ${{ steps.filter.outputs.run_storybook }}
       run_release_image: ${{ steps.filter.outputs.run_release_image }}
       run_tooling: ${{ steps.filter.outputs.run_tooling }}
-      run_package_tests: ${{ steps.filter.outputs.run_package_tests }}
-      package_filters: ${{ steps.filter.outputs.package_filters }}
       dependencies_changed: ${{ steps.filter.outputs.dependencies_changed }}
     steps:
       - name: Check out source
@@ -171,6 +169,7 @@ jobs:
       - name: Build workspace and check docs
         env:
           TMPDIR: ${{ runner.temp }}
+          MERIT_COVERAGE: "1"
           BUILD_STORYBOOK: ${{ needs.preflight.outputs.run_storybook }}
         run: |
           if [[ "$BUILD_STORYBOOK" == 'false' ]]; then
@@ -234,7 +233,7 @@ jobs:
 
   package-tests:
     needs: [preflight, build]
-    if: needs.preflight.outputs.run_package_tests == 'true'
+    if: needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -252,20 +251,29 @@ jobs:
           download-build: "true"
 
       - name: Install PDF inspection tools
-        if: needs.preflight.outputs.run_app == 'true'
         run: command -v pdfinfo && command -v qpdf || (sudo apt-get update && sudo apt-get install -y poppler-utils qpdf)
 
       - name: Run package unit and component tests
         env:
           TMPDIR: ${{ runner.temp }}
-          PACKAGE_FILTERS: ${{ needs.preflight.outputs.package_filters }}
+          MERIT_COVERAGE: "1"
         run: |
-          filter_lines=$(jq -er '.[] | "--filter", .' <<< "$PACKAGE_FILTERS")
-          readarray -t filters <<< "$filter_lines"
           vp run --no-cache --parallel --concurrency-limit 2 \
-            "${filters[@]}" test \
+            --filter '@merit/*' --filter '!@merit/storybook' test \
+            --coverage.enabled --coverage.reporter=json \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json=.vitest-report.json
+
+      - name: Stage package coverage
+        run: node tooling/verification/coverage-reporting/stage.ts "$RUNNER_TEMP/coverage-artifact" packages
+
+      - name: Upload package coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-packages
+          path: ${{ runner.temp }}/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Stage package test reports
         if: always()
@@ -287,7 +295,7 @@ jobs:
 
   storybook-vitest:
     needs: preflight
-    if: needs.preflight.outputs.run_storybook == 'true'
+    if: needs.preflight.outputs.docs_only != 'true' && needs.preflight.outputs.renovate_only != 'true'
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
     timeout-minutes: 15
@@ -311,8 +319,21 @@ jobs:
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
           vp run --no-cache @merit/storybook#test \
+            --coverage --coverage.allowExternal --coverage.reporter=json \
+            --coverage.exclude='**/node_modules/**' \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json="$MERIT_CI_REPORT_DIR/vitest.json"
+
+      - name: Stage Storybook coverage
+        run: node tooling/verification/coverage-reporting/stage.ts /tmp/coverage-artifact tooling/storybook/coverage/coverage-final.json
+
+      - name: Upload Storybook coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-storybook
+          path: /tmp/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Publish test summary
         if: always()
@@ -329,7 +350,7 @@ jobs:
 
   integration:
     needs: preflight
-    if: needs.preflight.outputs.full_run == 'true' || needs.preflight.outputs.run_app == 'true'
+    if: needs.preflight.outputs.docs_only != 'true' && needs.preflight.outputs.renovate_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -355,12 +376,26 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           MERIT_CI_REPORT_DIR: ${{ runner.temp }}/ci-reports
+          MERIT_COVERAGE: "1"
+          MERIT_COVERAGE_INVENTORY: ${{ matrix.shard == '1/3' && '1' || '0' }}
         run: |
           mkdir -p "$MERIT_CI_REPORT_DIR"
           vp run --no-cache @merit/app#test:integration \
             --project=source --shard=${{ matrix.shard }} \
+            --coverage --coverage.reporter=json \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json="$MERIT_CI_REPORT_DIR/vitest.json"
+
+      - name: Stage integration coverage
+        run: node tooling/verification/coverage-reporting/stage.ts "$RUNNER_TEMP/coverage-artifact" app/coverage/coverage-final.json
+
+      - name: Upload integration coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-integration-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Run scripted eval smoke
         if: matrix.shard == '1/3'
@@ -402,7 +437,7 @@ jobs:
 
   built-app-integration:
     needs: [preflight, build]
-    if: needs.preflight.outputs.full_run == 'true' || needs.preflight.outputs.run_app == 'true'
+    if: needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -419,7 +454,55 @@ jobs:
       - name: Test the built application
         env:
           TMPDIR: ${{ runner.temp }}
-        run: vp run --no-cache @merit/app#test:integration --project=built-app --reporter=default --reporter=github-actions
+          MERIT_COVERAGE: "1"
+          MERIT_COVERAGE_BUILT: "1"
+        run: |
+          vp run --no-cache @merit/app#test:integration --project=built-app \
+            --coverage --coverage.reporter=json --reporter=default --reporter=github-actions
+
+      - name: Stage built application coverage
+        run: node tooling/verification/coverage-reporting/stage.ts "$RUNNER_TEMP/coverage-artifact" app/coverage/coverage-final.json
+
+      - name: Upload built application coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-built-app
+          path: ${{ runner.temp }}/coverage-artifact
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    needs: [package-tests, storybook-vitest, integration, built-app-integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source and baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Download coverage inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/coverage-inputs
+
+      - name: Check measured change risk
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tooling/verification/coverage-reporting/crap.ts "$RUNNER_TEMP/coverage-inputs" "$RUNNER_TEMP/coverage-output"
+
+      - name: Upload measured coverage and findings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measured-change-risk
+          path: ${{ runner.temp }}/coverage-output
+          retention-days: 7
 
   tooling-self-tests:
     needs: preflight
@@ -732,6 +815,7 @@ jobs:
       - storybook-vitest
       - integration
       - built-app-integration
+      - coverage
       - tooling-self-tests
       - browser-tooling
       - browser-storybook
