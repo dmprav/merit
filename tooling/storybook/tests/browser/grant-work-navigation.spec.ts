@@ -267,7 +267,7 @@ test(
   async ({ page }, testInfo) => {
     await page.setViewportSize({ ...page.viewportSize()!, height: 360 });
     await page.goto(
-      "/iframe.html?id=features-applications-manage-reviews--changed-application&viewMode=story",
+      "/iframe.html?id=features-applications-manage-reviews--loading-review-contacts&viewMode=story",
     );
     await expect(page.locator("#storybook-root")).toHaveAttribute("data-story-ready", "true");
     const add = page.getByRole("button", { name: "Add", exact: true });
@@ -275,17 +275,26 @@ test(
     await add.press("Enter");
     await page.getByRole("menuitem", { name: "Request review", exact: true }).press("Enter");
     const picker = page.getByRole("dialog", { name: "Request review", exact: true });
-    const surface = page.locator('[data-appearance="picker"]').filter({ has: picker });
     const search = picker.getByRole("textbox", { name: "Find a contact" });
+    const surface = page.locator('[data-appearance="picker"]').filter({ has: picker });
+    const list = picker.getByRole("listbox");
+    const disabled = list.getByRole("option", { name: /Jules Patel/ });
     await expect(search).toBeFocused();
     await expect(search).toBeInViewport({ ratio: 1 });
-    await expect(picker.getByRole("option", { name: /Jules Patel/ })).toBeDisabled();
+    await expect(disabled).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event("story:release-review-contacts")));
+    await expect(disabled).toBeDisabled();
     await expect
       .poll(() => surface.evaluate((node) => node.scrollHeight - node.clientHeight))
       .toBeGreaterThan(0);
+    await expect(search).toBeFocused();
+    await expect(search).toBeInViewport({ ratio: 1 });
 
+    await disabled.scrollIntoViewIfNeeded();
+    await expect(disabled).toBeInViewport({ ratio: 1 });
     const create = picker.getByRole("button", { name: "Add contact", exact: true });
     await create.focus();
+    await expect(create).toBeFocused();
     await expect(create).toBeInViewport({ ratio: 1 });
     await expect.poll(() => surface.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     await search.focus();

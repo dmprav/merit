@@ -288,7 +288,7 @@ const PickerWithNotesExample = () => {
   );
 };
 
-/** A long list with a note above it: the picker is the one scroller, with its scrollbar at the edge. */
+/** The note, search, and add action stay in view while the options scroll. */
 export const PickerWithNotes: Story = {
   render: () => <PickerWithNotesExample />,
   play: async ({ canvasElement }) => {
