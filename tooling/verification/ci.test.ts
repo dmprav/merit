@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
@@ -149,6 +150,7 @@ const containerImage = (job: Job) =>
   typeof job.container === "string" ? job.container : job.container?.image;
 
 const SETUP_WORKSPACE = "./.github/actions/setup-workspace";
+const PULL_COMPOSE = "./.github/actions/pull-verify-compose";
 const UPLOAD_EVIDENCE = "./.github/actions/upload-failure-evidence";
 const WORKSPACE_BROWSER_COMMAND =
   'bash tooling/verification/workspace-browser/run-ci-shard.sh "$CI_SHARD"';
@@ -404,7 +406,11 @@ test("source integration shards start before build and built-app integration use
   expect(needsOf(builtApp)).toEqual(new Set(["preflight", "build"]));
   expect(builtApp.if).toBe("needs.build.result == 'success'");
   expect(actionStep(builtApp, SETUP_WORKSPACE).with["download-build"]).toBe("true");
-  commandStep(builtApp, "vp run --no-cache @merit/app#test:integration --project=built-app");
+  const builtRun = commandStep(
+    builtApp,
+    "vp run --no-cache @merit/app#test:integration --project=built-app",
+  );
+  expect(builtRun.run).toContain('--outputFile.json="$MERIT_CI_REPORT_DIR/vitest.json"');
 });
 
 test("workflow coverage selects every integration suite that uses startTestWorker", async () => {
@@ -499,7 +505,12 @@ test("CI publishes staged package reports even after package tests fail", async 
   expect(uploadPaths(upload)).toEqual(["${{ env.MERIT_CI_REPORT_DIR }}"]);
 });
 
-test("CI initializes one report directory per job before tests and failure uploads", async () => {
+const testCommand =
+  /\b(?:vp test|vp run [^\n]*\b(?:test\b|ready:(?:static|tooling)\b)|test_\w+\.py|run-ci-shard\.sh)/u;
+
+const runsTests = (step: Step) => testCommand.test(step.run?.replaceAll("\\\n", " ") ?? "");
+
+test("Verify test jobs initialize reports, always summarize, and upload evidence on failure", async () => {
   const { jobs } = await readWorkflow();
   const prepare = jobIn(jobs, "package-tests").steps[0];
   assert(prepare?.run);
@@ -510,18 +521,87 @@ test("CI initializes one report directory per job before tests and failure uploa
   );
   expect(prepare.if).toBeUndefined();
 
-  for (const [id, job] of Object.entries(jobs)) {
-    if (!job.steps.some((step) => step.run?.includes("ci:summary"))) {
-      continue;
-    }
+  const testJobs = Object.entries(jobs).filter(([, job]) => job.steps.some(runsTests));
+  expect(testJobs.map(([id]) => id)).toEqual(
+    expect.arrayContaining(["package-tests", "tooling-self-tests", "built-app-integration"]),
+  );
+  for (const [id, job] of testJobs) {
     expect(job.steps[0], id).toEqual(prepare);
     expect(
       job.steps.filter((step) => step.run?.includes("MERIT_CI_REPORT_DIR=%s")),
       id,
     ).toHaveLength(1);
-    const failureUploads = uploadsIn(job).filter((step) => step.if === "failure()");
-    expect(failureUploads.flatMap(uploadPaths), id).toContain("${{ env.MERIT_CI_REPORT_DIR }}");
+    const summary = commandStep(job, "vp run --no-cache ci:summary");
+    const upload = actionStep(job, UPLOAD_EVIDENCE);
+    const lastTest = job.steps.findLastIndex(runsTests);
+    expect(summary.if, id).toBe("always()");
+    expect(job.steps.indexOf(summary), id).toBeGreaterThan(lastTest);
+    expect(job.steps.indexOf(upload), id).toBeGreaterThan(job.steps.indexOf(summary));
+    expect(upload.if, id).toBe("failure()");
+    expect(uploadPaths(upload), id).toContain("${{ env.MERIT_CI_REPORT_DIR }}");
   }
+});
+
+test("Compose-backed Verify jobs use the shared pull retry action before starting services", async () => {
+  const { jobs } = await readWorkflow();
+  const composeJobs = Object.entries(jobs).filter(([, job]) =>
+    job.steps.some(
+      (step) => usesAction(step, PULL_COMPOSE) || /\bdocker compose\b/u.test(step.run ?? ""),
+    ),
+  );
+  expect(composeJobs.map(([id]) => id)).toEqual(
+    expect.arrayContaining(["integration", "browser-workspace"]),
+  );
+  for (const [id, job] of composeJobs) {
+    const pull = actionStep(job, PULL_COMPOSE);
+    const startup = job.steps.find((step) => step.run?.includes("docker compose up"));
+    const firstTest = job.steps.findIndex(runsTests);
+    expect(
+      job.steps.some((step) => step.run?.includes("docker compose pull")),
+      id,
+    ).toBe(false);
+    expect(pull.if, id).toBeUndefined();
+    expect(pull["continue-on-error"], id).toBeUndefined();
+    expect(job.steps.indexOf(pull), id).toBeLessThan(firstTest);
+    if (startup) {
+      expect(job.steps.indexOf(pull), id).toBeLessThan(job.steps.indexOf(startup));
+      expect(startup.run, id).toContain("--pull never");
+    }
+  }
+});
+
+test.each([
+  { failures: 0, delays: [], status: 0, pulls: 1 },
+  { failures: 1, delays: ["5"], status: 0, pulls: 2 },
+  { failures: 2, delays: ["5", "15"], status: 0, pulls: 3 },
+  { failures: 3, delays: ["5", "15"], status: 42, pulls: 3 },
+])("Compose pull exits $status after $failures failed attempts", async (scenario) => {
+  const action = await readAction("actions/pull-verify-compose/action.yml");
+  const pull = action.runs.steps[0]?.run;
+  assert(pull);
+  const probe = `
+    failures=$1
+    docker() {
+      [[ "$*" == "compose pull --policy missing" ]] || return 99
+      echo pull
+      if (( failures > 0 )); then
+        failures=$((failures - 1))
+        return 42
+      fi
+    }
+    sleep() { echo "sleep $1"; }
+    ${pull}
+  `;
+  const result = spawnSync("bash", ["-e", "-c", probe, "pull-probe", String(scenario.failures)], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  expect(result.status, result.stderr).toBe(scenario.status);
+  const commands = result.stdout.split("\n");
+  expect(commands.filter((line) => line === "pull")).toHaveLength(scenario.pulls);
+  expect(commands.filter((line) => line.startsWith("sleep "))).toEqual(
+    scenario.delays.map((delay) => `sleep ${delay}`),
+  );
 });
 
 test("CI uploads every Playwright suite's output directory from the job that runs it", async () => {
@@ -707,6 +787,7 @@ test("the workspace browser runner forwards coverage and shard to the checked-ou
   expect(runner).toContain(
     "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
   );
+  expect(runner).toContain("docker compose up -d --wait --pull never");
   expect(runner).not.toContain("ghcr.io");
   expect(runner).toContain("-e MERIT_BROWSER_COVERAGE_REPORT");
   expect(runner).toContain("-e MERIT_CI_CROSS_BROWSER -e MERIT_CI_REPORT_DIR");
