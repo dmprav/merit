@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 
 import { createMessages, MessagesProvider, type LocaleSettings } from "@merit/i18n";
 import type { OrganizationService } from "@merit/organizations/api";
+import type { workspaceHomeLocation } from "@merit/product/links";
 import { reportError } from "@merit/telemetry/errors";
 import { Link } from "@merit/ui/link";
 import { StateMessage } from "@merit/ui/state-message";
@@ -129,6 +130,7 @@ const Root = ({ children }: { children: ReactNode }) => {
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
   requestAccess: OrganizationService["requestAccess"];
+  workspaceHomeLocation: typeof workspaceHomeLocation;
   locale: LocaleSettings;
 }>()({
   head: ({ match: { context } }) => ({

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 import { loadConfigFromFile } from "vite-plus";
@@ -112,12 +112,12 @@ const readYaml = async (path: string): Promise<unknown> =>
 const readWorkflow = async (file = "verify.yml") =>
   workflowSchema.parse(await readYaml(`workflows/${file}`));
 
-const actionFile = (name: string) => {
-  const path = `actions/${name}/action.yml`;
-  return existsSync(`${REPO_ROOT}/.github/${path}`) ? path : `actions/${name}/action.yaml`;
-};
+const readAction = async (file: string) => actionSchema.parse(await readYaml(file));
 
-const readAction = async (name: string) => actionSchema.parse(await readYaml(actionFile(name)));
+const workflowFiles = globSync("*.{yml,yaml}", { cwd: `${REPO_ROOT}/.github/workflows` }).sort();
+const actionFiles = globSync("actions/**/action.{yml,yaml}", {
+  cwd: `${REPO_ROOT}/.github`,
+}).sort();
 
 const jobIn = (jobs: Jobs, id: string) => {
   const job = jobs[id];
@@ -150,6 +150,8 @@ const containerImage = (job: Job) =>
 
 const SETUP_WORKSPACE = "./.github/actions/setup-workspace";
 const UPLOAD_EVIDENCE = "./.github/actions/upload-failure-evidence";
+const WORKSPACE_BROWSER_COMMAND =
+  'bash tooling/verification/workspace-browser/run-ci-shard.sh "$CI_SHARD"';
 
 const uploadsIn = (job: Job) =>
   job.steps.filter(
@@ -169,10 +171,14 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
   const tasks = await loadTasks();
   const ready = tasks.ready;
   assert(ready && typeof ready === "object" && !Array.isArray(ready) && ready.dependsOn);
-  const { jobs } = await readWorkflow();
+  const workflow = await readYaml("workflows/verify.yml");
+  // Retired identifiers can appear in any field, including workflow env and action inputs.
+  const workflowValues = JSON.stringify(workflow);
+  expect(workflowValues).not.toContain("MERIT_BROWSER_RETRIES");
+  expect(workflowValues).not.toContain("ready:ci");
+
+  const { jobs } = workflowSchema.parse(workflow);
   const packageTests = jobIn(jobs, "package-tests");
-  const workspaceRunner =
-    'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"';
   const stageCommands = {
     "ready:static": [
       ["build", "vp run --no-cache ready:build"],
@@ -185,12 +191,9 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
     "ready:runtime": [
       ["integration", "vp run --no-cache @merit/app#test:integration"],
       ["browser-tooling", "vp run --no-cache test:browser:tooling:all"],
-      [
-        "browser-storybook",
-        "vp run --no-cache test:browser:stories:all --shard=${{ matrix.shard }}",
-      ],
-      ["browser-demo", "vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }}"],
-      ["browser-workspace", workspaceRunner],
+      ["browser-storybook", 'vp run --no-cache test:browser:stories:all "--shard=$CI_SHARD"'],
+      ["browser-demo", 'vp run --no-cache test:browser:app:all "--shard=$CI_SHARD"'],
+      ["browser-workspace", WORKSPACE_BROWSER_COMMAND],
     ],
     "ready:tooling": [["tooling-self-tests", "vp run --no-cache ready:tooling"]],
     "check:security": [
@@ -205,13 +208,6 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
       commandStep(jobIn(jobs, job), command);
     }
   }
-  for (const job of Object.values(jobs)) {
-    expect(job.env).not.toHaveProperty("MERIT_BROWSER_RETRIES");
-    for (const step of job.steps) {
-      expect(step.env).not.toHaveProperty("MERIT_BROWSER_RETRIES");
-      expect(step.run ?? "").not.toContain("ready:ci");
-    }
-  }
   expect(commandStep(packageTests, '"${filters[@]}" test').env.PACKAGE_FILTERS).toBe(
     "${{ needs.preflight.outputs.package_filters }}",
   );
@@ -224,14 +220,9 @@ test("CI verify workflow covers every ready stage and sharded browser suite", as
 });
 
 test("external Actions and job container images are pinned", async () => {
-  const files = readdirSync(`${REPO_ROOT}/.github/workflows`).filter((name) =>
-    /\.ya?ml$/.test(name),
-  );
-  const workflows = await Promise.all(files.map(readWorkflow));
-  const actions = readdirSync(`${REPO_ROOT}/.github/actions`, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name);
-  const metadata = await Promise.all(actions.map(readAction));
+  const workflows = await Promise.all(workflowFiles.map(readWorkflow));
+  const metadata = await Promise.all(actionFiles.map(readAction));
+  const localActions = new Set(actionFiles.map((file) => file.replace(/\/action\.ya?ml$/, "")));
   const jobs = workflows.flatMap(({ jobs }) => Object.values(jobs));
   const uses = [
     ...jobs,
@@ -240,9 +231,9 @@ test("external Actions and job container images are pinned", async () => {
   ].flatMap(({ uses }) => uses ?? []);
   for (const ref of uses) {
     if (ref.startsWith("./.github/actions/")) {
-      expect(actions).toContain(ref.slice("./.github/actions/".length));
+      expect(localActions.has(ref.slice("./.github/".length)), ref).toBe(true);
     } else if (ref.startsWith("./.github/workflows/")) {
-      expect(files).toContain(ref.slice("./.github/workflows/".length));
+      expect(workflowFiles).toContain(ref.slice("./.github/workflows/".length));
     } else if (ref.startsWith("docker://")) {
       expect(ref).toMatch(/@sha256:[0-9a-f]{64}$/);
     } else {
@@ -263,6 +254,28 @@ test("external Actions and job container images are pinned", async () => {
     }
   }
 });
+
+test.each(workflowFiles)(
+  "workflow %s passes Actions expressions to shell commands through env",
+  async (file) => {
+    const { jobs } = await readWorkflow(file);
+    for (const [id, job] of Object.entries(jobs)) {
+      for (const step of job.steps) {
+        expect(step.run ?? "", id).not.toContain("${{");
+      }
+    }
+  },
+);
+
+test.each(actionFiles)(
+  "%s passes Actions expressions to shell commands through env",
+  async (file) => {
+    const { runs } = await readAction(file);
+    for (const step of runs.steps) {
+      expect(step.run ?? "").not.toContain("${{");
+    }
+  },
+);
 
 test("the pruning workflow runs only on main using repository history and no install", async () => {
   const workflow = await readWorkflow("prune-verifications.yml");
@@ -314,10 +327,14 @@ test("review screenshots capture without the publishing token and post only capt
 });
 
 test("the lockfile verdict comes from the current successful build", async () => {
+  const setupFile = actionFiles.find((file) =>
+    /^actions\/setup-workspace\/action\.ya?ml$/.test(file),
+  );
+  assert(setupFile, "Missing setup-workspace action metadata");
   const [{ jobs }, review, setup] = await Promise.all([
     readWorkflow(),
     readWorkflow("review-packet.yml"),
-    readAction("setup-workspace"),
+    readAction(setupFile),
   ]);
   const buildOutputs = uploadsIn(jobIn(jobs, "build")).find(
     (step) => step.with.name === "build-outputs",
@@ -379,7 +396,8 @@ test("source integration shards start before build and built-app integration use
   expect(needsOf(integration)).toEqual(new Set(["preflight"]));
   expect(actionStep(integration, SETUP_WORKSPACE).with).not.toHaveProperty("download-build");
   expect(integration.strategy?.matrix).toMatchObject({ shard: ["1/3", "2/3", "3/3"] });
-  commandStep(integration, "--project=source --shard=${{ matrix.shard }}");
+  expect(integration.env.CI_SHARD).toBe("${{ matrix.shard }}");
+  commandStep(integration, '--project=source "--shard=$CI_SHARD"');
   expect(uploadsIn(integration).map((step) => step.with.name)).toContain(
     "verification-failure-integration-${{ strategy.job-index }}",
   );
@@ -452,11 +470,34 @@ test("CI publishes staged package reports even after package tests fail", async 
   expect(job.steps.indexOf(stage)).toBeLessThan(job.steps.indexOf(summary));
   expect(job.steps.indexOf(summary)).toBeLessThan(job.steps.indexOf(upload));
   expect(stage.if).toBe("always()");
-  expect(stage.run).toContain('export MERIT_CI_REPORT_DIR="$RUNNER_TEMP/ci-reports"');
-  expect(stage.run).toContain('echo "MERIT_CI_REPORT_DIR=$MERIT_CI_REPORT_DIR" >> "$GITHUB_ENV"');
   expect(summary.if).toBe("always()");
   expect(upload.if).toBe("failure()");
   expect(uploadPaths(upload)).toEqual(["${{ env.MERIT_CI_REPORT_DIR }}"]);
+});
+
+test("CI initializes one report directory per job before tests and failure uploads", async () => {
+  const { jobs } = await readWorkflow();
+  const prepare = jobIn(jobs, "package-tests").steps[0];
+  assert(prepare?.run);
+  expect(prepare.run).toContain('report_dir="$RUNNER_TEMP/ci-reports"');
+  expect(prepare.run).toContain('mkdir -p "$report_dir"');
+  expect(prepare.run).toContain(
+    'printf \'MERIT_CI_REPORT_DIR=%s\\n\' "$report_dir" >> "$GITHUB_ENV"',
+  );
+  expect(prepare.if).toBeUndefined();
+
+  for (const [id, job] of Object.entries(jobs)) {
+    if (!job.steps.some((step) => step.run?.includes("ci:summary"))) {
+      continue;
+    }
+    expect(job.steps[0], id).toEqual(prepare);
+    expect(
+      job.steps.filter((step) => step.run?.includes("MERIT_CI_REPORT_DIR=%s")),
+      id,
+    ).toHaveLength(1);
+    const failureUploads = uploadsIn(job).filter((step) => step.if === "failure()");
+    expect(failureUploads.flatMap(uploadPaths), id).toContain("${{ env.MERIT_CI_REPORT_DIR }}");
+  }
 });
 
 test("CI uploads every Playwright suite's output directory from the job that runs it", async () => {
@@ -595,6 +636,7 @@ test("browser jobs pass the classified coverage and shards to their runners", as
     const job = jobIn(jobs, id);
     expect(commandStep(job, command).env.MERIT_CI_CROSS_BROWSER).toBe(crossBrowserEnv);
     if (shardsOutput) {
+      expect(job.env.CI_SHARD).toBe("${{ matrix.shard }}");
       expect(job.strategy?.matrix).toMatchObject({
         shard: `\${{ fromJson(needs.preflight.outputs.${shardsOutput}) }}`,
       });
@@ -626,15 +668,12 @@ test("the workspace browser runner forwards coverage and shard to the checked-ou
     `${REPO_ROOT}/tooling/verification/workspace-browser/run-ci-shard.sh`,
     "utf8",
   );
-  const command =
-    'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"';
-  expect(commandStep(jobIn(jobs, "browser-workspace"), command).env.WORKSPACE_BROWSER_SHARD).toBe(
-    "${{ matrix.shard }}",
-  );
+  commandStep(jobIn(jobs, "browser-workspace"), WORKSPACE_BROWSER_COMMAND);
   expect(runner).toContain(
     "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
   );
   expect(runner).not.toContain("ghcr.io");
-  expect(runner).toContain("-e MERIT_CI_CROSS_BROWSER");
+  expect(runner).toContain("-e MERIT_CI_CROSS_BROWSER -e MERIT_CI_REPORT_DIR");
+  expect(runner).toContain('-v "$RUNNER_TEMP:$RUNNER_TEMP"');
   expect(runner).toContain('vp run --no-cache @merit/app#test:workspace:all "--shard=$shard"');
 });

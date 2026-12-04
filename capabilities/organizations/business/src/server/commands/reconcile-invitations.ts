@@ -18,13 +18,15 @@ export const reconcileOrganizationInvitations = async ({
   let listed = 0;
   let handedOff = 0;
   let unreadable = false;
+  // A missing or invalid key is configuration, so it propagates instead of marking rows unreadable.
+  const key = invitationKey();
   for (;;) {
     const page = await database((db) => listPendingInvitationDispatches(db, pageSize, after));
     for (const { invitationId, ciphertext } of page) {
       listed += 1;
       let token: string;
       try {
-        token = openInvitationToken(invitationKey(), invitationId, ciphertext);
+        token = openInvitationToken(key, invitationId, ciphertext);
       } catch {
         // Continue past damaged envelopes. Report the scan without exposing any payload.
         unreadable = true;

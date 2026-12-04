@@ -28,23 +28,15 @@ so managers read both kinds of record the same way.
 
 ## Why it reads only material and criteria
 
-The model receives one material version of the application (title, applicant,
-requested amount, project period, submitted date and each submitted answer) and the round's
-current criteria. It never receives assessments, recommendations, staff summaries
-or manager notes, contacts, or other applications. This keeps a review
-reproducible from what the manager can see in the application, limits what leaves
-the workspace, and stops the model from echoing a reviewer's judgment back as an
-independent perspective.
+Each review uses one version of the application material and the round's
+criteria. This keeps the review reproducible from what the manager can see,
+limits what leaves the workspace, and stops the model from echoing a reviewer's
+judgment back as an independent perspective.
 
-Every quote the model cites must appear, ignoring case and spacing, in the field
-it names. A quote is that whole field, or at least 20 characters of it. An answer
-citation says whether it quotes the question or the response. Each claim cites
-an application field or response. A question can give context for that evidence.
-The proposed amount cannot exceed the amount the application requested.
-A review with an unverifiable
-citation, an amount above the request, malformed output or a provider failure is
-discarded whole. Nothing partial is saved. The round's criteria travel with the
-instructions. The application is the only user message.
+The [review workflow](../workflows/review-applications.md#ask-merit-ai-for-another-perspective)
+defines which material the model receives and what it can cite. A review with
+an unverifiable citation, an amount above the request, malformed output or a
+provider failure is discarded whole.
 
 ## Why it runs only on demand
 
@@ -81,9 +73,9 @@ administrator turns it on before Merit sends material to the provider. Turning i
 off blocks new runs and cancels outstanding ones. Restoring consent permits new submissions. Saved reviews stay readable, because the material was
 already shared under consent and the record belongs to the workspace. The other
 conditions a run needs are in the
-[availability table](../workflows/review-applications.md#ask-merit-ai-for-another-perspective). Public
-demo workspaces make no provider calls; each example application carries one
-prepared review whose provider is "Example".
+[availability table](../workflows/review-applications.md#ask-merit-ai-for-another-perspective).
+Each example application in the public demo includes a prepared review whose
+provider is "Example".
 
 Only program managers who work on grants run or read AI reviews. Reviewer
 members never receive them in a read model, screen, MCP tool or assistant tool

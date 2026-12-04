@@ -3,7 +3,7 @@ import { assert, expect, vi } from "vite-plus/test";
 
 import { createFundingApplication } from "@merit/applications/server";
 import { appUsers, guestSessions } from "@merit/auth/schema";
-import { ensureInactiveUser, createGuestSession } from "@merit/auth/server";
+import { createGuestSession, ensureInactiveUser, expireGuestSession } from "@merit/auth/server";
 import { listWorkspaceContacts } from "@merit/contacts/server";
 import { withDatabase, type Database, type DatabaseRunner } from "@merit/db";
 import { recordCommitteeDecision } from "@merit/decisions/server";
@@ -431,6 +431,20 @@ test("cleanup removes expired guest data while preserving account and sample aut
   expect(await db.select().from(appUsers).where(eq(appUsers.id, guest.userId))).toHaveLength(0);
   expect(
     await db.select().from(appUsers).where(eq(appUsers.id, "merit-example-author")),
+  ).toHaveLength(1);
+});
+
+test("cleanup preserves a retired guest whose demo is still active", async ({ db }) => {
+  const guest = await createGuestSession(db, "Demo guest");
+  const demo = await start(db, guest.userId);
+  assert(demo.status === "ready");
+  expect(await expireGuestSession(db, guest.token)).toBe(true);
+
+  await removeExpiredDemoData(db, emptyStorage);
+
+  expect(await db.select().from(appUsers).where(eq(appUsers.id, guest.userId))).toHaveLength(1);
+  expect(
+    await db.select().from(organizations).where(eq(organizations.id, demo.workspace.id)),
   ).toHaveLength(1);
 });
 

@@ -26,8 +26,8 @@ const anthropicMetadata = z.object({
     .object({
       input_tokens: tokenCount,
       inference_geo: z.enum(["us", "global"]).optional().catch(undefined),
-      cache_creation_input_tokens: receiptCount,
-      cache_read_input_tokens: receiptCount,
+      cache_creation_input_tokens: receiptCount.nullable(),
+      cache_read_input_tokens: receiptCount.nullable(),
       output_tokens: tokenCount,
     })
     .optional()
@@ -49,7 +49,7 @@ const readMetadata = (reply: unknown) => {
   return {
     returnedModel: model,
     inputTokens: total === undefined || total > 2_147_483_647 ? undefined : total,
-    cachedInputTokens: usage?.cache_read_input_tokens,
+    cachedInputTokens: usage?.cache_read_input_tokens ?? undefined,
     ...(usage?.inference_geo && { inferenceGeo: usage.inference_geo }),
     outputTokens: usage?.output_tokens,
   };

@@ -79,6 +79,7 @@ export type TurnDependencies = {
     | "read"
     | "save"
     | "runLocked"
+    | "inWorkspace"
     | "remove"
   >;
   /** Capture workflow notifications until after the conversation transaction commits. */
@@ -201,6 +202,18 @@ const workspaceAdmission = {
   finish: finishProviderCall,
 };
 
+/** The provider admission port, and the way to finish a held admission whatever became of the chat. */
+const admissionAccess = (deps: TurnDependencies, actor: Actor, workspace: string) => {
+  const admission = deps.admission ?? workspaceAdmission;
+  return {
+    admission,
+    finishAdmission: (admissionId: string | undefined) =>
+      admissionId
+        ? deps.store.inWorkspace(actor, workspace, (tx) => admission.finish(tx, admissionId))
+        : undefined,
+  };
+};
+
 export const conversationAccess = (
   deps: TurnDependencies,
   actor: Actor,
@@ -282,7 +295,7 @@ export const conversationAccess = (
     locked,
     remove,
     catalog,
-    admission: deps.admission ?? workspaceAdmission,
+    ...admissionAccess(deps, actor, workspace),
     hasCurrentModelAttempt: (attemptId: string) =>
       store.hasCurrentModelAttempt(actor, workspace, id, attemptId),
     consent: () => store.getConsent(actor, workspace),

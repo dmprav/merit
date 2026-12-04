@@ -54,6 +54,22 @@ const teamWorkspace: Workspace = {
   canAssessGrants: false,
 };
 
+const reviewerWorkspace: Workspace = {
+  ...grantWorkspace,
+  id: "org-3",
+  name: "Cedar Fund",
+  slug: "cedar",
+  role: "reviewer",
+  canWorkOnGrants: false,
+  canViewTeam: false,
+};
+
+const workspaceRoutes: Record<string, string> = {
+  alder: "/app/$workspaceSlug/rounds",
+  birch: "/app/$workspaceSlug/settings/members",
+  cedar: "/app/$workspaceSlug/work",
+};
+
 const renderPage = async (
   path: string,
   contextStatus: "ok" | "unavailable" | "signed_out" = "ok",
@@ -105,7 +121,13 @@ const renderPage = async (
     createRoute({ getParentRoute: () => Route, path, component: () => <h1>Page content</h1> }),
   );
   const router = createRouter({
-    context: { queryClient: client },
+    context: {
+      queryClient: client,
+      workspaceHomeLocation: ({ slug }: Workspace) => ({
+        to: workspaceRoutes[slug],
+        params: { workspaceSlug: slug },
+      }),
+    },
     routeTree: root.addChildren([Route.addChildren(children)]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -222,6 +244,7 @@ it.each([
   { workspaces: [], destination: "/" },
   { workspaces: [grantWorkspace], destination: "/app/alder/rounds" },
   { workspaces: [teamWorkspace], destination: "/app/birch/settings/members" },
+  { workspaces: [reviewerWorkspace], destination: "/app/cedar/work" },
   { workspaces: [grantWorkspace, teamWorkspace], destination: "/app" },
 ])(
   "returns nonoperators to $destination from their available workspaces",
@@ -278,6 +301,11 @@ it.each([
     workspaces: [teamWorkspace],
     navigation: [["Birch Trust", "/app/birch/settings/members"]],
   },
+  {
+    label: "one reviewer workspace as a work link",
+    workspaces: [reviewerWorkspace],
+    navigation: [["Cedar Fund", "/app/cedar/work"]],
+  },
 ])(
   "offers operators $label in navigation without a switcher",
   async ({ workspaces, navigation }) => {
@@ -291,7 +319,11 @@ it.each([
 );
 
 it("offers operators several workspaces only as switcher options", async () => {
-  await renderPage("/admin/organizations", "ok", "ok", true, [grantWorkspace, teamWorkspace]);
+  await renderPage("/admin/organizations", "ok", "ok", true, [
+    grantWorkspace,
+    teamWorkspace,
+    reviewerWorkspace,
+  ]);
   const user = userEvent.setup();
 
   expect(workspaceLinks()).toEqual([]);
@@ -300,6 +332,7 @@ it("offers operators several workspaces only as switcher options", async () => {
   expect(workspaceLinks()).toEqual([
     ["Alder Foundation", "/app/alder/rounds"],
     ["Birch Trust", "/app/birch/settings/members"],
+    ["Cedar Fund", "/app/cedar/work"],
   ]);
 });
 

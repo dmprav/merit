@@ -37,3 +37,10 @@ it("submits access requests through the router context", async () => {
   await expect(context!.requestAccess(data)).resolves.toEqual({ status: "limited" });
   expect(requestAccess).toHaveBeenCalledWith({ data });
 });
+
+it("supplies the product workspace home to application routes", () => {
+  const { context } = getRouter().options;
+  expect(
+    context!.workspaceHomeLocation({ slug: "cedar", canWorkOnGrants: false, canViewTeam: false }),
+  ).toEqual({ to: "/app/$workspaceSlug/work", params: { workspaceSlug: "cedar" } });
+});
