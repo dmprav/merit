@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import {
   Button,
   Disclosure as AriaDisclosure,
@@ -45,31 +45,54 @@ export const Disclosure = ({
   isExpanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   children: ReactNode;
-}) => (
-  <AriaDisclosure
-    className={styles.disclosure}
-    defaultExpanded={defaultExpanded}
-    isExpanded={isExpanded}
-    onExpandedChange={onExpandedChange}
-  >
-    <Heading level={headingLevel} className={styles.heading}>
-      <Button slot="trigger" className={styles.trigger}>
-        <span>{title}</span>
-        {/* The space keeps the title and count separate words in the accessible name. */}
-        {count !== undefined && (
-          <>
-            {" "}
-            <Count>{count}</Count>
-          </>
-        )}
-        {/* Styled to come first, as a quiet cue that the section opens. */}
-        <IconBase name="right" className={styles.chevron} />
-      </Button>
-    </Heading>
-    <DisclosurePanel className={styles.panel}>
-      <div className={styles.content} data-indent={indent || undefined}>
-        {children}
-      </div>
-    </DisclosurePanel>
-  </AriaDisclosure>
-);
+}) => {
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) {
+      return;
+    }
+
+    // React Aria may finish a collapse after the panel has reopened.
+    const observer = new MutationObserver(() => {
+      if (
+        panel.getAttribute("aria-hidden") === "false" &&
+        panel.getAttribute("hidden") === "until-found"
+      ) {
+        panel.removeAttribute("hidden");
+      }
+    });
+    observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <AriaDisclosure
+      className={styles.disclosure}
+      defaultExpanded={defaultExpanded}
+      isExpanded={isExpanded}
+      onExpandedChange={onExpandedChange}
+    >
+      <Heading level={headingLevel} className={styles.heading}>
+        <Button slot="trigger" className={styles.trigger}>
+          <span>{title}</span>
+          {/* The space keeps the title and count separate words in the accessible name. */}
+          {count !== undefined && (
+            <>
+              {" "}
+              <Count>{count}</Count>
+            </>
+          )}
+          {/* Styled to come first, as a quiet cue that the section opens. */}
+          <IconBase name="right" className={styles.chevron} />
+        </Button>
+      </Heading>
+      <DisclosurePanel ref={panelRef} className={styles.panel}>
+        <div className={styles.content} data-indent={indent || undefined}>
+          {children}
+        </div>
+      </DisclosurePanel>
+    </AriaDisclosure>
+  );
+};

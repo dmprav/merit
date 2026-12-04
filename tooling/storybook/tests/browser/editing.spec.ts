@@ -137,8 +137,52 @@ test.describe("disclosure", () => {
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
+  test("reopening during collapse keeps the panel accessible @cross-browser", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await open(page, "components-disclosure--expanded");
+    const trigger = page.getByRole("button", { name: /Earlier versions/ });
+    const panel = page.getByRole("group", { name: /Earlier versions/, includeHidden: true });
+
+    await trigger.evaluate(async (button: HTMLButtonElement) => {
+      const panel = document.getElementById(button.getAttribute("aria-controls")!)!;
+      const getAnimations = panel.getAnimations.bind(panel);
+      let finishCollapse!: () => void;
+      const finished = new Promise<void>((resolve) => {
+        finishCollapse = resolve;
+      });
+      // Hold the completion React Aria sees so it arrives after the reopen in every engine.
+      panel.getAnimations = () => {
+        panel.getAnimations = getAnimations;
+        const [transition] = getAnimations();
+        if (!transition) {
+          throw new Error("Expected a collapse transition");
+        }
+        transition.pause();
+        Object.defineProperty(transition, "finished", { configurable: true, value: finished });
+        return [transition];
+      };
+
+      button.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      button.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      finishCollapse();
+      await finished;
+    });
+
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(panel).not.toHaveAttribute("hidden", "until-found");
+    await expect(
+      page.getByRole("group", { name: /Earlier versions/ }).getByText("Version 1 recommended"),
+    ).toBeVisible();
+
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(panel).toHaveAttribute("hidden", "until-found");
+  });
+
   for (const motion of ["no-preference", "reduce"] as const) {
-    test(`the panel height ${motion === "reduce" ? "does not animate" : "animates"} with ${motion} motion`, async ({
+    test(`the panel height ${motion === "reduce" ? "does not animate" : "animates"} with ${motion} motion @cross-browser`, async ({
       page,
     }) => {
       await page.emulateMedia({ reducedMotion: motion });
