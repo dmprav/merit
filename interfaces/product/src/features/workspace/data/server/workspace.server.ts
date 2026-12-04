@@ -1,5 +1,5 @@
-import type { Identity } from "@merit/auth";
 import { withActor } from "@merit/auth/request";
+import type { Identity } from "@merit/identity";
 import type { OrganizationService } from "@merit/organizations/api";
 
 export const loadWorkspace = (

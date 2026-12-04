@@ -1,8 +1,8 @@
 import { type z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
 import { pageOf } from "@merit/db/paging";
+import type { Actor } from "@merit/identity";
 import { decodeMoney, encodeMoney, fromMinorUnits } from "@merit/money";
 import { compareReviewBasis, reviewCriteriaSchema, reviewFreshness } from "@merit/reviews/domain";
 import { readRoundPreparationHistory } from "@merit/rounds/readers";

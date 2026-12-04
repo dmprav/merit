@@ -1,6 +1,6 @@
-import type { Actor } from "@merit/auth";
 import { sha256Hex } from "@merit/crypto";
 import type { Transaction } from "@merit/db";
+import type { Actor } from "@merit/identity";
 
 import type { Dependencies } from "../dependencies";
 import { sealInvitationToken } from "../invitation-token";

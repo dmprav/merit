@@ -1,5 +1,5 @@
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 
 import type { AiReviewRunWork } from "../api/commands/ai-reviews";

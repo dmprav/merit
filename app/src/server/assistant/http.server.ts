@@ -1,5 +1,5 @@
 import { assistantCommandSchema, type AssistantCommand } from "@merit/assistant/wire";
-import type { Actor, Identity } from "@merit/auth";
+import type { Actor, Identity } from "@merit/identity";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 
 import { readBoundedBody } from "../http/bounded-body.server";

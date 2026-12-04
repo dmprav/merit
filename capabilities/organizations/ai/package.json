@@ -11,7 +11,7 @@
   "dependencies": {
     "@merit/access": "workspace:*",
     "@merit/ai": "workspace:*",
-    "@merit/auth": "workspace:*",
+    "@merit/identity": "workspace:*",
     "@merit/organizations": "workspace:*",
     "zod": "catalog:"
   },

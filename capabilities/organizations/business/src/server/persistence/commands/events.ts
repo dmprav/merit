@@ -1,7 +1,7 @@
 import type { OrganizationSubject } from "@merit/access";
 import { recordAuditEvent } from "@merit/audit/server/record";
-import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 
 import type { organizationAuditActions } from "../../../domain/index";
 import type { Invitation } from "./invitations";

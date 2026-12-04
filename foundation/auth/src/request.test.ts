@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { Identity } from "./index";
+import type { Identity } from "@merit/identity";
+
 import { withActor } from "./request";
 
 afterEach(() => vi.restoreAllMocks());

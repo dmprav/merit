@@ -1,4 +1,4 @@
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import type { MoneyData } from "@merit/money";
 
 type NotFound = { status: "not_found" };

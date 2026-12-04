@@ -2,7 +2,11 @@ import { createIsomorphicFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { useTranslation } from "react-i18next";
 
-import { localPersona, localPersonCookie, readLocalPersonCookie } from "@merit/auth/local-personas";
+import {
+  localPersona,
+  localPersonCookie,
+  readLocalPersonCookie,
+} from "@merit/grantmaking/examples/local-personas";
 import { ApplicationAccount } from "@merit/ui/application-shell";
 
 const readPerson = createIsomorphicFn()

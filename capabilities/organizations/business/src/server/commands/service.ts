@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import { sha256Hex } from "@merit/crypto";
+import type { Actor } from "@merit/identity";
 
 import {
   accessRequestInput,

@@ -1,8 +1,8 @@
 import { type z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
 import { pageOf } from "@merit/db/paging";
+import type { Actor } from "@merit/identity";
 import { readWorkspace } from "@merit/organizations/transactions";
 
 import { contactListInput, contactReadInput } from "../../api/queries";

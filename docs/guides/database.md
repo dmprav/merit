@@ -38,7 +38,7 @@ so storage rejects invalid writes regardless of caller.**
 - **Provenance pairs:** An (`interface`, `client_id`) column pair must carry
   `provenanceCheck(...)`, passing `user` where the table has a recorder user
   column, and be encoded and decoded with `encodeProvenanceColumns` and
-  `decodeProvenanceColumns` from `@merit/auth`.
+  `decodeProvenanceColumns` from `@merit/auth/persistence`.
 - **Bounds and non-blank labels:** Version numbers must check `> 0`, optimistic
   revisions and list positions must check `>= 0`, and free-form status labels
   such as `decision_status` must check `length(btrim(...)) > 0`.

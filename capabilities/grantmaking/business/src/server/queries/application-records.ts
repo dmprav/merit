@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
-import type { Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { reviewIdSchema } from "@merit/reviews/domain";
 
 import { applicationReadInput } from "../../api/queries/reading";

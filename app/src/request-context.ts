@@ -1,10 +1,10 @@
 import type { RequestServerFn } from "@tanstack/react-start";
 
 import type { ApplicationsService } from "@merit/applications/api";
-import type { Identity } from "@merit/auth";
 import type { ContactService } from "@merit/contacts/api";
 import type { DecisionsService } from "@merit/decisions/api";
 import type { GrantmakingQueries, NavigationService } from "@merit/grantmaking/api";
+import type { Identity } from "@merit/identity";
 import type { OrganizationService } from "@merit/organizations/api";
 import type { DemoServices } from "@merit/product/context";
 import type { RecommendationsService } from "@merit/recommendations/api";

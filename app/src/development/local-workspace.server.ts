@@ -1,5 +1,5 @@
-import { localPersona, readLocalPersonCookie } from "@merit/auth/local-personas";
 import type { DatabaseRunner } from "@merit/db";
+import { localPersona, readLocalPersonCookie } from "@merit/grantmaking/examples/local-personas";
 import { isLoopbackHostname } from "@merit/http";
 
 import { createWebIdentity, resolveAccountSession } from "../server/identity.server";

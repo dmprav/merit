@@ -13,7 +13,6 @@
     "./provider": "./src/provider.tsx"
   },
   "dependencies": {
-    "@merit/auth": "workspace:*",
     "@merit/contacts": "workspace:*",
     "@merit/drafts": "workspace:*",
     "@merit/forms": "workspace:*",

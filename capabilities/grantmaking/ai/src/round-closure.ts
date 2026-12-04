@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { defineActorTool } from "@merit/ai";
-import type { Actor } from "@merit/auth";
 import {
   applicationReadInput,
   confirmDecisionConditionsInput,
@@ -9,6 +8,7 @@ import {
   roundClosureSummarySchema,
   roundReadInput,
 } from "@merit/grantmaking/api";
+import type { Actor } from "@merit/identity";
 
 import type { GrantmakingOperations } from "./operations";
 

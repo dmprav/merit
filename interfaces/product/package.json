@@ -30,6 +30,7 @@
     "@merit/grantmaking": "workspace:*",
     "@merit/grantmaking-web": "workspace:*",
     "@merit/i18n": "workspace:*",
+    "@merit/identity": "workspace:*",
     "@merit/money": "workspace:*",
     "@merit/organizations": "workspace:*",
     "@merit/organizations-web": "workspace:*",

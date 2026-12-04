@@ -1,8 +1,8 @@
 import type { IntakeState } from "@merit/applications/api";
 import { workingRevisionSchema, materialVersionSchema } from "@merit/applications/domain";
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
 import { decisionUsage } from "@merit/decisions/domain";
+import type { Actor } from "@merit/identity";
 import { fromMinorUnits } from "@merit/money";
 import { workspaceSlugSchema } from "@merit/organizations/api";
 import { readWorkspace } from "@merit/organizations/transactions";

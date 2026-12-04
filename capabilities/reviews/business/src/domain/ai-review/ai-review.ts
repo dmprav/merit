@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { decodeApplicationMaterial, materialVersionSchema } from "@merit/applications/domain";
-import { provenanceSchema } from "@merit/auth";
+import { provenanceSchema } from "@merit/identity";
 import { moneyDataSchema } from "@merit/money";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 

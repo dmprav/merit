@@ -1,9 +1,10 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { lockCaseRow, type LockedApplicationCase } from "@merit/applications/locks";
-import { actorProvenance, encodeProvenanceColumns, type Actor } from "@merit/auth";
+import { encodeProvenanceColumns } from "@merit/auth/persistence";
 import { appUsers } from "@merit/auth/schema";
 import type { Transaction } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 import { lockWorkspaceRow, lockGrantActor } from "@merit/organizations/locks";
 import { lockFundingRound } from "@merit/rounds/locks";
 

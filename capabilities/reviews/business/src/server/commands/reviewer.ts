@@ -1,5 +1,5 @@
-import { type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
+import { type Actor } from "@merit/identity";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
 import { manageReviewerSchema, type ReviewerService } from "../../api/reviewer";

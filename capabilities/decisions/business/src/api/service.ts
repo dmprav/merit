@@ -1,4 +1,4 @@
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import type { Money } from "@merit/money";
 
 import type { DecisionIssueCode, DecisionVersion } from "../domain/decision";

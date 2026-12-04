@@ -1,7 +1,7 @@
 import type { Conversation } from "@merit/assistant/conversation";
 import type { AssistantCommand } from "@merit/assistant/wire";
 import type { AssistantWork } from "@merit/assistant/workflow";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import type { AiReviewRunWork } from "@merit/reviews/api";
 
 type Command<Action extends AssistantCommand["action"]> = Extract<

@@ -1,4 +1,4 @@
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 import type { ReviewService } from "@merit/reviews/api";
 
 import { createAiReviewTools } from "./ai-reviews";

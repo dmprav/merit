@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { AuthenticationError } from "@merit/auth";
+import { AuthenticationError } from "@merit/identity";
 
 import { actor } from "../../tests/client";
 import { testOperations } from "../../tests/operations";

@@ -29,6 +29,7 @@
     "@merit/auth": "workspace:*",
     "@merit/crypto": "workspace:*",
     "@merit/db": "workspace:*",
+    "@merit/identity": "workspace:*",
     "@merit/workflows": "workspace:*",
     "@temporalio/workflow": "catalog:",
     "drizzle-orm": "catalog:",

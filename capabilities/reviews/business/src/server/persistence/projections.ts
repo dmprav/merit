@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
-import { decodeProvenanceColumns } from "@merit/auth";
+import { decodeProvenanceColumns } from "@merit/auth/persistence";
 import type { Database } from "@merit/db";
 import {
   criteriaVersionKey,

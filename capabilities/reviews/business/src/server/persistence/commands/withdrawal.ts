@@ -2,8 +2,8 @@ import { and, eq } from "drizzle-orm";
 
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import type { ApplicationReviewWork } from "@merit/applications/server/grant-work";
-import type { Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import type { RoundClosureWork } from "@merit/rounds/server/grant-work";
 
 import { reviewAuditActions } from "../../../domain/audit-actions";

@@ -1,8 +1,8 @@
 import type { z } from "zod";
 
 import { permits } from "@merit/access";
-import { type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
+import { type Actor } from "@merit/identity";
 
 import type { memberInput, changeMemberInput, inviteMemberInput } from "../../api/commands";
 import {

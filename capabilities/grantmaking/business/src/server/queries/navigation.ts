@@ -1,5 +1,5 @@
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { readScoped } from "@merit/organizations/transactions";
 
 import type { NavigationPinsResult } from "../../api/navigation";

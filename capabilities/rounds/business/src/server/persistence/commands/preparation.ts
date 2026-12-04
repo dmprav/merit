@@ -1,8 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 
 import { recordAuditEvent } from "@merit/audit/server/record";
-import { actorProvenance, type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 import type { LockedWorkspace } from "@merit/organizations/locks";
 
 import { encodeRound, type FundingRoundData } from "../../../domain/encoding";

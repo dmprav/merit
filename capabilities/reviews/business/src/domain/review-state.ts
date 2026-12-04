@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import { materialVersionSchema } from "@merit/applications/domain";
-import { provenanceSchema } from "@merit/auth";
 import { calendarDateSchema } from "@merit/dates";
+import { provenanceSchema } from "@merit/identity";
 import { encodeMoney, moneyDataSchema, parseMoney } from "@merit/money";
 import { reviewCriteriaSchema, criteriaVersionSchema } from "@merit/rounds/domain";
 

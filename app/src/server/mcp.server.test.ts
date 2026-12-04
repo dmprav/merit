@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-import { AuthenticationError } from "@merit/auth";
 import { verifyClerkOAuth } from "@merit/auth/clerk-oauth";
 import { resolveAccountUser, resolveGuestSession } from "@merit/auth/server";
 import { currentAccount } from "@merit/auth/session";
 import type { Database } from "@merit/db";
+import { AuthenticationError } from "@merit/identity";
 
 import { authenticateMcp } from "./mcp.server";
 

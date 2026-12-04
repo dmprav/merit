@@ -1,6 +1,6 @@
 import { lockApplicationCase, type LockedApplicationCase } from "@merit/applications/locks";
-import { actorProvenance, type Actor } from "@merit/auth";
 import type { Database, Transaction } from "@merit/db";
+import { actorProvenance, type Actor } from "@merit/identity";
 import { compare } from "@merit/money";
 import type { WorkspaceChangeObserver } from "@merit/organizations/domain";
 import { writeObservedWorkspace } from "@merit/organizations/transactions";

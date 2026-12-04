@@ -1,5 +1,5 @@
 import { permits } from "@merit/access";
-import type { Actor } from "@merit/auth";
+import type { Actor } from "@merit/identity";
 
 import type { Result } from "../api/result";
 import type { Dependencies } from "./dependencies";

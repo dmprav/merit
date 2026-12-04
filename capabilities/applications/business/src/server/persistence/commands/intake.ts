@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 
-import { type Actor } from "@merit/auth";
 import type { Transaction } from "@merit/db";
+import { type Actor } from "@merit/identity";
 import { decodeMoney } from "@merit/money";
 import type { LockedFundingRound } from "@merit/rounds/locks";
 

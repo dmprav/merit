@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 
-import type { Actor } from "@merit/auth";
 import type { DatabaseRunner, Transaction } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import {
   setWorkspaceAiConsent,
   hasAssistantConsent,

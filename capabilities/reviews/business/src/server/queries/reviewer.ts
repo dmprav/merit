@@ -1,8 +1,8 @@
 import { encodeApplicationMaterial } from "@merit/applications/api";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { readAuditHistory } from "@merit/audit/server/read";
-import type { Actor } from "@merit/auth";
 import type { Database } from "@merit/db";
+import type { Actor } from "@merit/identity";
 import { assignmentScope, readScoped, readWorkspace } from "@merit/organizations/transactions";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
