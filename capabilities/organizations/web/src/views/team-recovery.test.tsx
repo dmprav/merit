@@ -151,6 +151,56 @@ it("closes member access without recreating a shared draft removed by another ta
   expect(updateAccess).not.toHaveBeenCalled();
 });
 
+it.each([
+  {
+    menuItem: "Edit access",
+    title: "Edit access for Casey Member",
+    action: "Save access",
+  },
+  {
+    menuItem: "Remove from organization",
+    title: "Remove Casey Member from Alder Foundation?",
+    action: "Remove from organization",
+  },
+])(
+  "replaces the $menuItem dialog when the member becomes an administrator",
+  async ({ menuItem, title, action }) => {
+    const subject = teamFixture.members[1]!;
+    const member = {
+      ...subject,
+      membershipId: "00000000-0000-4000-a000-000000000003",
+      userId: "member",
+      name: "Casey Member",
+      email: "casey@example.test",
+      administration: "none" as const,
+    };
+    const user = userEvent.setup();
+    const { data, recover, refresh } = show();
+    data.team = { ...teamFixture, subject, members: [...teamFixture.members, member] };
+    recover("access");
+
+    await user.click(screen.getByRole("button", { name: "Actions for Casey Member" }));
+    await user.click(screen.getByRole("menuitem", { name: menuItem }));
+    expect(
+      within(screen.getByRole("dialog", { name: title })).getByRole("button", { name: action }),
+    ).toBeEnabled();
+
+    data.team = {
+      ...data.team,
+      members: [
+        ...teamFixture.members,
+        { ...member, administration: "administrator", version: member.version + 1 },
+      ],
+    };
+    refresh();
+
+    expect(screen.queryByRole("dialog", { name: title })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Review the latest team" })).toHaveTextContent(
+      "This action is no longer available for the current team.",
+    );
+  },
+);
+
 it("refreshes pristine access fields with the membership version used by Save", async () => {
   const { data, refresh, recover } = show();
   const user = userEvent.setup();
