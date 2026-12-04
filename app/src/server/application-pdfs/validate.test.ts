@@ -14,18 +14,35 @@ it.each([
   ["empty-crop.pdf", "invalid"],
   ["zero-width-second-page.pdf", "invalid"],
   ["javascript.pdf", "invalid"],
-  // Each blank page fixture has one inspected name in an inert catalog field.
-  ["active-name-aa.pdf", "invalid"],
-  ["active-name-embedded-files.pdf", "invalid"],
-  ["active-name-import-data.pdf", "invalid"],
-  ["active-name-js.pdf", "invalid"],
-  ["active-name-launch.pdf", "invalid"],
-  ["active-name-rich-media.pdf", "invalid"],
-  ["active-name-submit-form.pdf", "invalid"],
-  ["active-name-xfa.pdf", "invalid"],
 ])("classifies %s as %s", async (name, expected) => {
   const bytes = await readFile(new URL("./fixtures/" + name, import.meta.url));
   expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe(expected);
+});
+
+// Each blank page fixture has one inspected name in an inert catalog field.
+const activeNameFixtures = [
+  ["active-name-aa.pdf", "/AA"],
+  ["active-name-embedded-files.pdf", "/EmbeddedFiles"],
+  ["active-name-import-data.pdf", "/ImportData"],
+  ["active-name-javascript.pdf", "/JavaScript"],
+  ["active-name-js.pdf", "/JS"],
+  ["active-name-launch.pdf", "/Launch"],
+  ["active-name-open-action.pdf", "/OpenAction"],
+  ["active-name-rich-media.pdf", "/RichMedia"],
+  ["active-name-submit-form.pdf", "/SubmitForm"],
+  ["active-name-xfa.pdf", "/XFA"],
+];
+const rejectionNames = new Set([
+  "/EF",
+  "/OnInstantiate",
+  ...activeNameFixtures.map(([, name]) => name),
+]);
+
+it.each(activeNameFixtures)("rejects %s carrying only %s", async (fixture, marker) => {
+  const bytes = await readFile(new URL("./fixtures/active-names/" + fixture, import.meta.url));
+  const names = bytes.toString("latin1").match(/\/[^\s/()[\]{}<>%]+/gu) ?? [];
+  expect(names.filter((name) => rejectionNames.has(name))).toEqual([marker]);
+  expect(await inspectSubmittedPdf(bytes, new AbortController().signal)).toBe("invalid");
 });
 
 it("rejects JavaScript hidden inside an object stream", async () => {
