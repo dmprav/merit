@@ -161,8 +161,8 @@ export const changeReviewerParticipation = async (
     status,
     revision,
     ...(action === "reinstate" ? { membershipId } : {}),
-    ...(action === "clear_conflict" ? { conflict: "", expiresAt: expires() } : {}),
-    ...(status === "invited" ? { expiresAt: expires() } : {}),
+    ...(action === "clear_conflict" ? { conflict: "" } : {}),
+    ...(status === "invited" ? { acceptedAt: null, expiresAt: expires() } : {}),
   });
   if (!assignment.assessmentId) {
     await updateParticipatingRequest(

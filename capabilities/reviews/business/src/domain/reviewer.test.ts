@@ -82,7 +82,7 @@ it("requires a change note before an amendment can be submitted", () => {
 
 it.each([
   ["invited", "accept", false, false, "", "", "accepted"],
-  ["invited", "accept", true, true, "", "", "submitted"],
+  ["invited", "accept", false, true, "", "", "submitted"],
   ["accepted", "accept", true, false, "", "", "action_unavailable"],
   ["invited", "decline", false, false, "", "", "declined"],
   ["accepted", "decline", true, false, "", "", "declined"],
@@ -102,6 +102,7 @@ it.each([
   ["declined", "cancel", false, false, "", "", "action_unavailable"],
   ["cancelled", "reinstate", true, false, "Unresolved", "", "conflict"],
   ["cancelled", "reinstate", false, false, "", "", "invited"],
+  ["cancelled", "reinstate", false, true, "", "", "invited"],
   ["cancelled", "reinstate", true, false, "", "", "accepted"],
   ["cancelled", "reinstate", true, true, "", "", "submitted"],
   ["accepted", "reinstate", true, false, "", "", "action_unavailable"],
