@@ -8,6 +8,7 @@ import {
 import {
   AssistantConversationBusy,
   AssistantStoreError,
+  bindAssistantTurnStore,
   createAssistantStore,
 } from "@merit/assistant/server/store";
 import type { AssistantCommand } from "@merit/assistant/wire";
@@ -251,10 +252,10 @@ export const createAssistantRuntime = (
   config: AiProviderConfig,
 ) => {
   const store = createAssistantStore(dependencies.database);
-  const turns = createAssistantTurns({
+  const catalog = catalogFor(dependencies);
+  const turnStore = bindAssistantTurnStore({
     store,
-    catalog: catalogFor(dependencies),
-    model: createProviderAdapter(config).assistant,
+    catalog,
     prepareAttempt: (tx, organizationId, attemptId, conversationId, turnNumber) =>
       prepareAiAttempt(
         dependencies.database,
@@ -270,6 +271,11 @@ export const createAssistantRuntime = (
         config.provider,
         dependencies.observeProvider,
       ),
+  });
+  const turns = createAssistantTurns({
+    store: turnStore,
+    catalog,
+    model: createProviderAdapter(config).assistant,
   });
   return { store, turns, configured: Boolean(config.model && config.apiKey) };
 };

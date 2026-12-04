@@ -53,7 +53,8 @@ const record = async (
   outcome: DeliveryOutcome | "error",
 ): Promise<Settlement> => {
   let settlement: Settlement = "unchanged";
-  const result = await access.locked("latest", "conversation", (state, _tools, _prepare, row) => {
+  const result = await access.locked("latest", "conversation", (row) => {
+    const { state } = row;
     const group = state.groups.find((item) =>
       item.actions.some((action) => action.deliveryAttempt?.id === attemptId),
     );
@@ -106,7 +107,7 @@ export const deliverNext = async (access: Access, row: Stored) => {
     );
   }
   const id = crypto.randomUUID();
-  const claimed = await access.locked(row, "conversation", (state) => {
+  const claimed = await access.locked(row, "conversation", ({ state }) => {
     const pending = nextAction(state);
     if (!pending?.action.delivery || pending.action.status !== "delivering") {
       throw new Error("No pending delivery.");
@@ -120,7 +121,7 @@ export const deliverNext = async (access: Access, row: Stored) => {
   const sent: { outcome?: ReturnType<typeof ask> } = {};
   // A concurrent Stop or Delete can invalidate the durable claim before the message is touched.
   // Start the pool-backed operation under this last gate, then release the chat lock.
-  const dispatched = await access.locked(claimed, "conversation", (state) => {
+  const dispatched = await access.locked(claimed, "conversation", ({ state }) => {
     const pending = nextAction(state);
     if (!pending?.action.delivery || pending.action.deliveryAttempt?.id !== id) {
       throw new Error("No claimed delivery.");

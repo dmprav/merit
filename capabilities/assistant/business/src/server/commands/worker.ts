@@ -9,7 +9,8 @@ import type { AssistantDecision, AssistantModel } from "../../api/model";
 import type { TurnStep } from "../../api/workflow";
 import { observationTool } from "../../domain/observation";
 import { unsettledDelivery, messagePosition, type ConversationState } from "../../domain/state";
-import { change, type Access, type AdmissionScope, type LockedUpdate, type Stored } from "./access";
+import type { LockedTurn, LockedTurnOperation } from "../../domain/turn-execution";
+import { change, type Access, type Stored } from "./access";
 import { deliverNext, settleStopped } from "./delivery";
 import {
   applyDecision,
@@ -32,15 +33,15 @@ const settleAttempt = async (
   access: Access,
   attempt: string,
   intent: "conversation" | "workspace",
-  update: LockedUpdate,
+  update: LockedTurnOperation,
 ) => {
   let matched = false;
-  const result = await access.locked("latest", intent, (state, tools, prepare, current) => {
-    if (current.status !== "running" || state.modelAttempt?.id !== attempt) {
+  const result = await access.locked("latest", intent, (current, turn) => {
+    if (current.status !== "running" || current.state.modelAttempt?.id !== attempt) {
       return null;
     }
     matched = true;
-    return update(state, tools, prepare, current);
+    return update(current, turn);
   });
   return Boolean(result && matched);
 };
@@ -56,8 +57,8 @@ const settleDecision = async (
 ) => {
   let rejectedCitation = false;
   const intent = decision.kind === "calls" ? lockForCalls(decision.calls) : "conversation";
-  const settled = await settleAttempt(access, id, intent, async (current, catalog) => {
-    const updated = await applyDecision(current, catalog, decision);
+  const settled = await settleAttempt(access, id, intent, async ({ state }, { catalog }) => {
+    const updated = await applyDecision(state, catalog, decision);
     rejectedCitation = decision.kind !== "calls" && updated.status === "running";
     return updated;
   });
@@ -111,26 +112,17 @@ const accountForReply = async (
 const budgetMessage = "This workspace has reached its Merit AI limit. Ask again later.";
 
 const holdModelSlot = async (
-  access: Access,
   id: string,
   held: { admissionId?: string; attempt?: ProviderAttempt },
   state: ConversationState,
-  prepare: Parameters<LockedUpdate>[2],
-  scope: AdmissionScope | undefined,
+  { prepareAttempt, admission }: LockedTurn,
 ) => {
   if (state.steps >= 24) {
     state.error =
       "This turn reached its investigation limit. Ask a follow-up question to continue.";
     return change(state, "failed");
   }
-  if (!scope) {
-    return null;
-  }
-  const admitted = await access.admission.admit(scope.tx, {
-    organizationId: scope.organizationId,
-    userId: scope.userId,
-    kind: "assistant_step",
-  });
+  const admitted = await admission.admit();
   if (!admitted.ok) {
     if (admitted.reason === "in_flight") {
       return null;
@@ -139,7 +131,7 @@ const holdModelSlot = async (
     return change(state, "failed");
   }
   held.admissionId = admitted.id;
-  held.attempt = await prepare(id);
+  held.attempt = await prepareAttempt(id);
   state.steps++;
   state.modelAttempt = {
     id,
@@ -161,10 +153,10 @@ const endModelRequest = async (
       await reply.catch(() => undefined);
     } else {
       await held.attempt?.finish("not_sent");
-      await settleAttempt(access, id, "conversation", (current) => {
-        delete current.modelAttempt;
-        current.steps--;
-        return change(current, "running");
+      await settleAttempt(access, id, "conversation", ({ state }) => {
+        delete state.modelAttempt;
+        state.steps--;
+        return change(state, "running");
       });
     }
   } finally {
@@ -182,11 +174,8 @@ const runModel = async (
   const held: { admissionId?: string; attempt?: ProviderAttempt } = {};
   let request: ReturnType<typeof watchModelRequest> | undefined;
   let reply: ReturnType<typeof accountForReply> | undefined;
-  const claimed = await access.locked(
-    row,
-    "conversation",
-    (state, _catalog, prepare, _current, scope) =>
-      holdModelSlot(access, id, held, state, prepare, scope),
+  const claimed = await access.locked(row, "conversation", ({ state }, turn) =>
+    holdModelSlot(id, held, state, turn),
   );
   if (claimed?.status !== "running") {
     // A refused budget writes the failure. Waiting for an in-flight slot writes nothing.
@@ -194,7 +183,7 @@ const runModel = async (
   }
   try {
     // Recheck the live claim and consent under the lock after committing the accounting row.
-    await settleAttempt(access, id, "conversation", async (state, catalog) => {
+    await settleAttempt(access, id, "conversation", async ({ state }, { catalog }) => {
       const tools = state.partialFailure ? [] : await catalog.list();
       cancellation?.throwIfAborted();
       request = watchModelRequest(() => access.hasCurrentModelAttempt(id), cancellation);
@@ -227,15 +216,15 @@ const runModel = async (
     try {
       const decision = await reply;
       if (!decision) {
-        return await settleAttempt(access, id, "conversation", (current) => {
-          delete current.modelAttempt;
-          return change(current, "running");
+        return await settleAttempt(access, id, "conversation", ({ state }) => {
+          delete state.modelAttempt;
+          return change(state, "running");
         });
       }
       return await settleDecision(access, id, decision, held.attempt?.provider);
     } catch (error) {
-      await settleAttempt(access, id, "conversation", (current) =>
-        failModelAttempt(current, error),
+      await settleAttempt(access, id, "conversation", ({ state }) =>
+        failModelAttempt(state, error),
       );
       return false;
     }
@@ -258,7 +247,11 @@ const step = async (
   const next = nextAction(state);
   if (!next) {
     if (state.deferred.length) {
-      return Boolean(await access.locked(row, lockForCalls(state.deferred), prepareDeferred));
+      return Boolean(
+        await access.locked(row, lockForCalls(state.deferred), ({ state }, { catalog }) =>
+          prepareDeferred(state, catalog),
+        ),
+      );
     }
     return runModel(access, row, model, cancellation);
   }
@@ -271,20 +264,24 @@ const step = async (
       return false;
     }
     return Boolean(
-      await access.locked(row, "workspace", (current, tools) => {
-        const found = nextAction(current);
+      await access.locked(row, "workspace", ({ state }, { catalog }) => {
+        const found = nextAction(state);
         if (!found) {
-          return change(current, row.status);
+          return change(state, row.status);
         }
-        return applyReceipt(current, tools, found.group, found.action, receipt);
+        return applyReceipt(state, catalog, found.group, found.action, receipt);
       }),
     );
   }
   try {
-    return Boolean(await access.locked(row, "workspace", executeNext));
+    return Boolean(
+      await access.locked(row, "workspace", ({ state }, { catalog }) =>
+        executeNext(state, catalog),
+      ),
+    );
   } catch {
     // The command and outcome shared a transaction. A committed delivery has its own ticket.
-    return Boolean(await access.locked(row, "conversation", failNext));
+    return Boolean(await access.locked(row, "conversation", ({ state }) => failNext(state)));
   }
 };
 

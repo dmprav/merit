@@ -1,10 +1,11 @@
 import { vi } from "vite-plus/test";
 
-import type { Transaction } from "@merit/db";
+import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 
 import type { AssistantDecision } from "../src/api/model";
-import { initialState, savedEvidence } from "../src/domain/state";
+import { savedEvidence, turnCount } from "../src/domain/state";
 import type { AssistantPreview, AssistantReceipt } from "../src/domain/tools";
+import type { LockedTurn } from "../src/domain/turn-execution";
 import type { Stored, TurnDependencies } from "../src/server/commands/access";
 import { createAssistantTurns } from "../src/server/commands/turns";
 
@@ -30,26 +31,34 @@ export const calls = (name: string, ...recipients: string[]): AssistantDecision 
 
 export const answer = (text: string): AssistantDecision => ({ kind: "answer", text });
 
-export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"]) => {
+type PrepareAttempt = (
+  organizationId: string,
+  attemptId: string,
+  conversationId: string,
+  turnNumber: number,
+) => Promise<ProviderAttempt>;
+
+export const fixture = async (prepareAttempt?: PrepareAttempt) => {
   let row: Stored | null = null;
   // How many conversation locks are open: a slow tool must run while this is zero.
   const locks = { open: 0 };
   let previousLock = Promise.resolve();
-  const tx = {
-    transaction: async <T>(work: (tx: Transaction) => Promise<T>) => work({} as Transaction),
-  } as Transaction;
+  const finishAdmission = vi.fn<TurnDependencies["store"]["finishAdmission"]>(async () => {});
+  const admission: LockedTurn["admission"] = {
+    busy: async () => false,
+    refusal: async () => null,
+    admit: async () => ({ ok: true, id: "admission" }),
+  };
   const store: TurnDependencies["store"] = {
     hasCurrentModelAttempt: async (_actor, _slug, _id, attemptId) =>
       row?.status === "running" && row.state.modelAttempt?.id === attemptId,
     getConsent: vi.fn(async () => true),
-    inWorkspace: async (_actor, _slug, operation) => operation(tx),
+    finishAdmission,
     create: async (_, workspaceSlug, initial) => {
       row = {
         id: "chat",
         workspaceSlug,
         revision: 0,
-        status: "idle",
-        state: initialState(),
         createdAt: "",
         updatedAt: "",
         ...initial,
@@ -93,12 +102,10 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
     }),
     read: async () => structuredClone(row),
     remove: async (user, slug, id, beforeDelete) => {
-      if (!row || (typeof beforeDelete === "number" && row.revision !== beforeDelete)) {
+      if (!row) {
         return false;
       }
-      if (typeof beforeDelete === "function") {
-        await store.runLocked(user, slug, id, "latest", beforeDelete, "stop");
-      }
+      await store.runLocked(user, slug, id, "latest", beforeDelete, "stop", "full");
       row = null;
       return true;
     },
@@ -129,7 +136,12 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
           return null;
         }
         const current = structuredClone(row);
-        const checkpoint = await operation(tx, current, "workspace");
+        const turns = turnCount(current.state);
+        const checkpoint = await operation(current, {
+          catalog,
+          admission,
+          prepareAttempt: async (attemptId) => prepareAttempt?.("workspace", attemptId, id, turns),
+        });
         return checkpoint
           ? await store.save(user, slug, id, current.revision, checkpoint)
           : current;
@@ -173,18 +185,10 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
   };
   const model = vi.fn<TurnDependencies["model"]>(async () => answer("Done."));
   const create = vi.fn<TurnDependencies["catalog"]>(() => catalog);
-  const admission: TurnDependencies["admission"] = {
-    busy: async () => false,
-    refusal: async () => null,
-    admit: async () => ({ ok: true, id: "admission" }),
-    finish: vi.fn(async () => {}),
-  };
   const turns = createAssistantTurns({
     store,
     model,
     catalog: create,
-    admission,
-    prepareAttempt,
   });
   await turns.create(actor, "workspace");
   await turns.start(...address, {
@@ -198,7 +202,7 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
     locks,
     model,
     store,
-    admission,
+    finishAdmission,
     run: () => turns.run(...address),
     open: () => turns.open(...address),
   };

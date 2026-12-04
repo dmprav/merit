@@ -627,9 +627,9 @@ it(
 );
 
 it(
-  "aborts the in-flight model request when the conversation is deleted",
+  "aborts the in-flight model request and releases its admission when the conversation is deleted",
   { timeout: 30_000 },
-  async ({ scenario: s }) => {
+  async ({ scenario: s, database }) => {
     const requests: Array<AbortSignal | null | undefined> = [];
     s.fetchModel.mockImplementationOnce(held(requests)).mockResolvedValue(answer("Late."));
     const id = await s.create();
@@ -643,6 +643,12 @@ it(
       interval: 50,
     });
     await s.closed(id);
+    const { rows } = await database.client.query<{ finished: boolean }>(
+      `select finished_at is not null as finished from provider_admissions
+       where organization_id = $1 and user_id = $2 and kind = 'assistant_step'`,
+      [workspaceSlug, actor.userId],
+    );
+    expect(rows).toEqual([{ finished: true }]);
   },
 );
 

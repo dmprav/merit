@@ -136,20 +136,20 @@ complete list of permitted integrations. Composition tests can also import publi
 entries to exercise behavior across capabilities, including the assistant store in the
 assignment-access integration suite.
 
-| Consumer                              | Permitted integration                                                                                               |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Applications and Reviews commands     | Contact lookup through `@merit/contacts/scope`.                                                                     |
-| Capability commands                   | Organization locks through `@merit/organizations/locks` (and downstream grant-work locks).                          |
-| Approved persistence roles            | Shared schemas and scopes through `./schema` and `./scope`; shared policy bindings may use `@merit/access/scope`.   |
-| Applications and Reviews integrations | The type-only `@merit/contacts/server/grant-work` interface, each implementing the part about its own records.      |
-| Grantmaking demo seeding              | Grant-work and contact demo seeding through `@merit/*/server/demo`, excluding `organizations/server/demo`.          |
-| Audit recording and history           | Write-owning commands record through `@merit/audit/server/record`; queries read through `@merit/audit/server/read`. |
-| Assistant host                        | Conversation operations and storage through `@merit/assistant/server` and `@merit/assistant/server/store`.          |
-| Assistant persistence                 | Membership and consent under the workspace lock through `@merit/organizations/server/ai-consent`.                   |
-| Assistant turns and reviews           | Workspace provider admission through `@merit/organizations/provider-admission`.                                     |
-| Assistant host                        | Post-commit reviewer message delivery and retry through `@merit/reviews/server/delivery`.                           |
-| Background work and worker activities | Delivery and reconciliation through `@merit/reviews/server` and `@merit/organizations/server`.                      |
-| Worker workflow bundle                | Deterministic workflows through the Assistant, Reviews, and Organizations `/server/workflow` entries.               |
+| Consumer                                  | Permitted integration                                                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Applications and Reviews commands         | Contact lookup through `@merit/contacts/scope`.                                                                     |
+| Capability commands                       | Organization locks through `@merit/organizations/locks` (and downstream grant-work locks).                          |
+| Approved persistence roles                | Shared schemas and scopes through `./schema` and `./scope`; shared policy bindings may use `@merit/access/scope`.   |
+| Applications and Reviews integrations     | The type-only `@merit/contacts/server/grant-work` interface, each implementing the part about its own records.      |
+| Grantmaking demo seeding                  | Grant-work and contact demo seeding through `@merit/*/server/demo`, excluding `organizations/server/demo`.          |
+| Audit recording and history               | Write-owning commands record through `@merit/audit/server/record`; queries read through `@merit/audit/server/read`. |
+| Assistant host                            | Conversation operations and storage through `@merit/assistant/server` and `@merit/assistant/server/store`.          |
+| Assistant persistence                     | Membership and consent under the workspace lock through `@merit/organizations/server/ai-consent`.                   |
+| Assistant and Reviews command persistence | Workspace provider admission through `@merit/organizations/provider-admission`.                                     |
+| Assistant host                            | Post-commit reviewer message delivery and retry through `@merit/reviews/server/delivery`.                           |
+| Background work and worker activities     | Delivery and reconciliation through `@merit/reviews/server` and `@merit/organizations/server`.                      |
+| Worker workflow bundle                    | Deterministic workflows through the Assistant, Reviews, and Organizations `/server/workflow` entries.               |
 
 Organizations, Applications, Rounds, Reviews, Recommendations, and Decisions record
 audit events in the same transaction as the command. Grantmaking, Organizations, and

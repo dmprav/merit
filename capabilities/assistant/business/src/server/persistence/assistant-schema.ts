@@ -23,6 +23,7 @@ import {
 } from "@merit/db/schema";
 import { organizations } from "@merit/organizations/schema";
 
+import { assistantStatuses } from "../../domain/checkpoint";
 import {
   actionStatuses,
   type Action,
@@ -30,16 +31,6 @@ import {
   type Message,
 } from "../../domain/state";
 import { workspaceDependencyKinds } from "../../domain/tools";
-
-const assistantStatuses = [
-  "idle",
-  "running",
-  "awaiting_approval",
-  "completed",
-  "stopped",
-  "failed",
-  "unavailable",
-] as const;
 
 export const assistantConversations = pgTable(
   "assistant_conversations",

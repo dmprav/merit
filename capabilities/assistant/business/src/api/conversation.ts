@@ -1,17 +1,10 @@
 import { z } from "zod";
 
+import { assistantStatuses } from "../domain/checkpoint";
 import { actionStatuses, savedEvidenceSchema } from "../domain/state";
 import { assistantCitationSchema, assistantPreviewSchema } from "../domain/tools";
 
-const status = z.enum([
-  "idle",
-  "running",
-  "awaiting_approval",
-  "completed",
-  "stopped",
-  "failed",
-  "unavailable",
-]);
+const status = z.enum(assistantStatuses);
 const citation = assistantCitationSchema.extend({ key: z.string() });
 export { savedEvidenceSchema };
 
@@ -66,5 +59,7 @@ export const shouldWatchConversation = (snapshot: { status: string; pendingDeliv
 export type Conversation = z.infer<typeof conversationSnapshot>;
 
 export type Summary = z.infer<typeof conversationSummary>;
+
+export type ConversationPage = z.infer<typeof conversationList>;
 
 export type Evidence = z.infer<typeof savedEvidenceSchema>;

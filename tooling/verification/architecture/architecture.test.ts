@@ -140,6 +140,7 @@ const collaborationFiles = {
       "./schema": "./src/server/persistence/membership-schema.ts",
       "./server/ai-consent": "./src/server/ai-consent.ts",
       "./server/provider-attempts": "./src/server/persistence/commands/provider-attempts.ts",
+      "./provider-admission": "./src/server/persistence/provider-admission.ts",
       "./scope": "./src/server/persistence/scope.ts",
       "./locks": "./src/server/persistence/commands/locks.ts",
     },
@@ -159,6 +160,7 @@ const collaborationFiles = {
       `${organizationsRoot}/src/server/ai-consent.ts`,
       `${organizationsRoot}/src/server/persistence/commands/assistant.ts`,
       `${organizationsRoot}/src/server/persistence/commands/provider-attempts.ts`,
+      `${organizationsRoot}/src/server/persistence/provider-admission.ts`,
       "capabilities/access/src/persistence/scope.ts",
     ].map((path) => [path, "export const value = 1; export type Value = number;"]),
   ),
@@ -1249,6 +1251,8 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
         'export { value } from "@merit/organizations/server/provider-attempts";',
       "capabilities/assistant/business/src/server/persistence/commands/store.ts":
         'export { value } from "@merit/organizations/server/ai-consent";',
+      "capabilities/assistant/business/src/server/persistence/commands/turn-store.ts":
+        'export { value } from "@merit/organizations/provider-admission";',
     });
   });
 
@@ -1282,6 +1286,10 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     [
       "capabilities/assistant/business/src/server/commands/access.ts",
       "@merit/reviews/server/delivery",
+    ],
+    [
+      "capabilities/assistant/business/src/server/commands/access.ts",
+      "@merit/organizations/provider-admission",
     ],
     ["app/src/server/assistant/host.server.ts", "@merit/organizations/server/ai-consent"],
     ["app/src/server/services.server.ts", "@merit/reviews/server/delivery"],

@@ -12,16 +12,15 @@ import {
   type AssistantOwner,
 } from "@merit/organizations/server/ai-consent";
 
+import type {
+  AssistantCheckpoint,
+  CheckpointIntent,
+  CheckpointView,
+} from "../../../domain/checkpoint";
 import { conversationState } from "../../../domain/state";
-import {
-  ownedConversation,
-  type AssistantCheckpoint,
-  type CheckpointIntent,
-  type CheckpointOperation,
-} from "../assistant-conversations";
+import { ownedConversation, type CheckpointOperation } from "../assistant-conversations";
 import { assistantConversations as conversations } from "../assistant-schema";
 import {
-  type CheckpointView,
   applyConsentStop,
   checkpointColumns,
   readCheckpoint,

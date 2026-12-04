@@ -9,6 +9,7 @@ import {
   recordReceipt,
   type ConversationState,
 } from "../../domain/state";
+import type { LockedTurnOperation } from "../../domain/turn-execution";
 import {
   AssistantRateLimited,
   AssistantTurnConflict,
@@ -18,10 +19,8 @@ import {
   settleReviewActions,
   turnPending,
   view,
-  type Access,
   type AssistantRuntimeCatalog,
   type Stored,
-  type LockedUpdate,
   type TurnDependencies,
 } from "./access";
 import { advanceTurn, runTurn } from "./worker";
@@ -40,12 +39,12 @@ const conflict = () => {
 
 /** Approve the named waiting actions, or decline every waiting action in the group. */
 const decideGroup = (
-  state: ConversationState,
   row: Stored,
   previewId: string,
   actionIds: readonly string[],
   approved: boolean,
 ) => {
+  const { state } = row;
   const group = state.groups.find((item) => item.id === previewId);
   const waiting = group?.actions.filter((item) => item.status === "waiting") ?? [];
   const chosen = new Set(approved ? actionIds : waiting.map((item) => item.id));
@@ -84,15 +83,15 @@ const decideGroup = (
 type TurnInput = { message: string; page?: string };
 
 const beginTurn =
-  (input: TurnInput, admission: Access["admission"]): LockedUpdate =>
-  async (state, _tools, _prepare, row, scope) => {
-    if (turnPending(row.status) || !input.message.trim()) {
+  (input: TurnInput): LockedTurnOperation =>
+  async ({ state, status }, { admission }) => {
+    if (turnPending(status) || !input.message.trim()) {
       return conflict();
     }
-    if (!scope || (await admission.busy(scope.tx, scope.userId))) {
+    if (await admission.busy()) {
       throw new AssistantRateLimited("conversation");
     }
-    const refusal = await admission.refusal(scope.tx, scope.organizationId);
+    const refusal = await admission.refusal();
     if (refusal === "hourly" || refusal === "daily") {
       throw new AssistantRateLimited("budget");
     }
@@ -116,39 +115,33 @@ const beginTurn =
 const commands = (deps: TurnDependencies, args: Address) => {
   const access = conversationAccess(deps, ...args);
 
-  const update = async (intent: "conversation" | "workspace", operation: LockedUpdate) => {
+  const update = async (intent: "conversation" | "workspace", operation: LockedTurnOperation) => {
     const row = await access.read();
     if (!row) {
       return null;
     }
-    const result = await access.locked(
-      "latest",
-      intent,
-      (state, tools, prepare, current, scope) => {
-        if (current.revision !== row.revision) {
-          return conflict();
-        }
-        return operation(state, tools, prepare, current, scope);
-      },
-    );
+    const result = await access.locked("latest", intent, (current, turn) => {
+      if (current.revision !== row.revision) {
+        return conflict();
+      }
+      return operation(current, turn);
+    });
     return result ? view(result) : null;
   };
 
   const decide = (previewId: string, actionIds: readonly string[], approved: boolean) =>
-    update("conversation", (state, _tools, _prepare, row) =>
-      decideGroup(state, row, previewId, actionIds, approved),
-    );
+    update("conversation", (row) => decideGroup(row, previewId, actionIds, approved));
 
   const retry = (previewId: string, actionId: string) =>
-    update("workspace", async (state, tools, _prepare, row) => {
+    update("workspace", async ({ state, status }, { catalog }) => {
       const group = state.groups.find((item) => item.id === previewId);
       const action = group?.actions.find((item) => item.id === actionId);
-      if (turnPending(row.status) || !action || action.status !== "failed") {
+      if (turnPending(status) || !action || action.status !== "failed") {
         return conflict();
       }
       if (action.delivery) {
-        await tools.retryDelivery(action.delivery);
-        if (row.status === "stopped") {
+        await catalog.retryDelivery(action.delivery);
+        if (status === "stopped") {
           // Stop ended assistant work: only resend the email. A fresh attempt lets the stopped
           // conversation record this send's outcome without resuming the action.
           leaveUnconfirmed(action, { id: crypto.randomUUID() });
@@ -161,10 +154,10 @@ const commands = (deps: TurnDependencies, args: Address) => {
         return conflict();
       }
       const { name, input } = action.retry;
-      const fresh = await tools.preview(name, input, "retry");
+      const fresh = await catalog.preview(name, input, "retry");
       recordReceipt(state, name, input, fresh);
       if (!fresh.preview) {
-        return change(state, row.status);
+        return change(state, status);
       }
       // Supersede this retry opportunity so an earlier action cannot be retried twice.
       delete action.retry;
@@ -172,7 +165,7 @@ const commands = (deps: TurnDependencies, args: Address) => {
       return change(state, "awaiting_approval");
     });
 
-  const start = (input: TurnInput) => update("conversation", beginTurn(input, access.admission));
+  const start = (input: TurnInput) => update("conversation", beginTurn(input));
 
   return { start, decide, retry };
 };
@@ -183,10 +176,10 @@ const stopOutstandingActions = async (state: ConversationState, tools: Assistant
   return change(state, "stopped");
 };
 
-const stopCurrent: LockedUpdate = (state, tools, prepare, current) =>
+const stopCurrent: LockedTurnOperation = (current, turn) =>
   turnPending(current.status)
-    ? stopOutstandingActions(state, tools)
-    : observeStoppedReviews(state, tools, prepare, current);
+    ? stopOutstandingActions(current.state, turn.catalog)
+    : observeStoppedReviews(current, turn);
 
 const stopTurn = async (deps: TurnDependencies, args: Address) => {
   const stopped = await conversationAccess(deps, ...args).locked("latest", "stop", stopCurrent);
