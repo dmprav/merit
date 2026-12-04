@@ -8,7 +8,7 @@ import {
   popoverOffset,
   popoverSurface,
 } from "../../foundations/popover";
-import { useMediaQuery } from "../../foundations/viewport";
+import { compactQuery, useMediaQuery } from "../../foundations/viewport";
 import { DialogContent, DialogFrameContext } from "./dialog-content";
 import styles from "./dialog.module.css";
 import { FrameHeader, frameRoot } from "./frame";
@@ -40,8 +40,6 @@ export const ModalDialog = (props: FramedDialogProps) => <FramedDialog {...props
  * and onOpenChange, `context` and DialogContent body as ModalDialog.
  */
 export const SidePanel = (props: FramedDialogProps) => <FramedDialog {...props} frame="end" />;
-
-const compactQuery = "(max-width: 600px)";
 
 const pixelAlignedTriggerRect = (target: Element) => {
   const rect = target.getBoundingClientRect();

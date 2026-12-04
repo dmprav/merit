@@ -11,7 +11,7 @@ import { Heading } from "react-aria-components/Dialog";
 import { ButtonBase } from "../../components/button/button-base";
 import { ModalFrame } from "../../components/dialog/modal-frame";
 import { IconBase } from "../../components/icon/icon-base";
-import { useMediaQuery } from "../../foundations/viewport";
+import { compactQuery, useMediaQuery } from "../../foundations/viewport";
 import styles from "./application-shell.module.css";
 import sidebarStyles from "./application-sidebar.module.css";
 import { CompanionPanel, type ApplicationCompanion } from "./companion-panel";
@@ -19,7 +19,6 @@ import {
   LocationKeyContext,
   useCloseOnLocationChange,
   focusMainAfterRestore,
-  compactQuery,
 } from "./navigation-state";
 
 export {

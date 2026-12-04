@@ -11,11 +11,9 @@ import {
 import { FrameBody, FrameFooter, FrameHeader, frameRoot } from "../../components/dialog/frame";
 import framedStyles from "../../components/dialog/framed-dialog.module.css";
 import { ModalFrame } from "../../components/dialog/modal-frame";
-import { useMediaQuery } from "../../foundations/viewport";
+import { pushQuery, useMediaQuery } from "../../foundations/viewport";
 import styles from "./companion-panel.module.css";
 import { companionWidthLimits, clampWidth, ResizeSeparator } from "./companion-resize";
-
-const pushQuery = "(min-width: 1400px)";
 
 export type ApplicationCompanion = {
   /** Names the panel and is its visible title. */

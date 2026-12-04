@@ -12,10 +12,10 @@ import {
   popoverScroller,
   popoverSurface,
 } from "../../foundations/popover";
-import { useMediaQuery } from "../../foundations/viewport";
+import { compactQuery, useMediaQuery } from "../../foundations/viewport";
 import { PersonIdentity } from "../person-identity/person-identity";
 import styles from "./application-sidebar.module.css";
-import { compactQuery, LocationKeyContext, useCloseOnLocationChange } from "./navigation-state";
+import { LocationKeyContext, useCloseOnLocationChange } from "./navigation-state";
 
 const ContextIdentity = ({ name }: { name: string }) => (
   <>

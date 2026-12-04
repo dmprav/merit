@@ -1,7 +1,5 @@
 import { createContext, useEffect, useEffectEvent } from "react";
 
-export const compactQuery = "(max-width: 600px)";
-
 export const LocationKeyContext = createContext<string | undefined>(undefined);
 
 /** Navigation owns focus once a closing popup's focus scope has restored its trigger. */
