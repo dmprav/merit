@@ -178,7 +178,6 @@ export const MeritAi = ({
       <MeritAiConversation
         chat={chat}
         checking={checking}
-        isDemo={isDemo}
         attached={panel.applicationAttached}
         onAsk={(question) => void ask(question)}
       />

@@ -539,6 +539,21 @@ describe("live conversation", () => {
     expect(await screen.findByText(action === "approve" ? "Completed" : "Declined")).toBeVisible();
   });
 
+  it("explains simulated delivery when the proposal marks it", async () => {
+    const client = assistantFixture(
+      offeredConversation({ deliveryMode: "simulated", effects: ["Contact Maya Thompson."] }),
+    );
+    await show({ open: true, client });
+    expect(await screen.findByText("Demo email delivery is simulated.")).toBeVisible();
+  });
+
+  it("keeps invitation wording from implying simulated delivery", async () => {
+    const client = assistantFixture(offeredConversation());
+    await show({ open: true, client });
+    expect(await screen.findByText("Send a reviewer invitation by email.")).toBeVisible();
+    expect(screen.queryByText("Demo email delivery is simulated.")).not.toBeInTheDocument();
+  });
+
   it.each(["live", "reopened"] as const)(
     "refreshes existing grant-work cache entries after a %s successful action",
     async (mode) => {

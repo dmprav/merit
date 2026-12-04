@@ -32,7 +32,14 @@ export const answeredConversation = (): Conversation => ({
   progress: [{ name: "read_application", status: "ok", citations: [applicationCitation] }],
 });
 
-export const offeredConversation = (): Conversation => ({
+export const offeredConversation = (
+  delivery: Pick<
+    Conversation["groups"][number]["actions"][number]["preview"],
+    "effects" | "deliveryMode"
+  > = {
+    effects: ["Send a reviewer invitation by email."],
+  },
+): Conversation => ({
   ...answeredConversation(),
   status: "awaiting_approval",
   groups: [
@@ -49,7 +56,7 @@ export const offeredConversation = (): Conversation => ({
             targets: [
               { kind: "application", id: "workshop", label: "Workshop Saturdays", version: "2" },
             ],
-            effects: ["Send a reviewer invitation by email."],
+            ...delivery,
           },
         },
       ],
