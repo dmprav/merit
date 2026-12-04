@@ -1,6 +1,10 @@
+import { join } from "node:path";
+
 import { defineConfig } from "vite-plus";
 
 import { lint } from "./tooling/verification/lint";
+
+const reportDir = process.env.MERIT_CI_REPORT_DIR;
 
 export default defineConfig({
   staged: {
@@ -19,7 +23,14 @@ export default defineConfig({
     },
   },
   lint,
-  test: { allowOnly: false },
+  test: {
+    allowOnly: false,
+    ...(reportDir && {
+      reporters: ["default", "github-actions", "json"],
+      // Tooling runs several Vitest commands in one job, each in its own process.
+      outputFile: { json: join(reportDir, `vitest-${process.pid}.json`) },
+    }),
+  },
   run: {
     // Cloud sandboxes and WSL2 inherit a seccomp user-notify listener, which makes
     // Vite Task's file-tracking listener fail with EBUSY (voidzero-dev/vite-plus#1643).

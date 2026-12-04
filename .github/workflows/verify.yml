@@ -92,6 +92,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - &prepare-test-reports
+        name: Prepare test report directory
+        run: |
+          report_dir="$RUNNER_TEMP/ci-reports"
+          mkdir -p "$report_dir"
+          printf 'MERIT_CI_REPORT_DIR=%s\n' "$report_dir" >> "$GITHUB_ENV"
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,6 +115,17 @@ jobs:
           vp fmt --check
           vp run --no-cache check:secrets
           vp run --no-cache test:ci
+
+      - name: Publish test summary
+        if: always()
+        run: vp run --no-cache ci:summary "Documentation verification"
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: ./.github/actions/upload-failure-evidence
+        with:
+          name: verification-failure-docs
+          path: ${{ env.MERIT_CI_REPORT_DIR }}
 
   security-checks:
     needs: preflight
@@ -190,22 +208,40 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Set up workspace
+        uses: ./.github/actions/setup-workspace
+
       - name: Build the release image
         run: docker build -t merit:local .
 
       - name: Check the release entrypoint and origin configuration
-        run: python3 -B tooling/deploy/test_release_origin.py
+        run: python3 -B tooling/deploy/test_release_origin.py 2>&1 | tee "$MERIT_CI_REPORT_DIR/release-image.log"
+
+      - name: Publish test summary
+        if: always()
+        run: vp run --no-cache ci:summary "Release image checks"
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: ./.github/actions/upload-failure-evidence
+        with:
+          name: verification-failure-release-image
+          path: ${{ env.MERIT_CI_REPORT_DIR }}
 
   static-checks:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -221,18 +257,24 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: vp run --no-cache --ignore-depends-on ready:static
 
+      - name: Publish test summary
+        if: always()
+        run: vp run --no-cache ci:summary "Static checks"
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: ./.github/actions/upload-failure-evidence
+        with:
+          name: verification-failure-static-checks
+          path: ${{ env.MERIT_CI_REPORT_DIR }}
+
   package-tests:
     needs: [preflight, build]
     if: needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - &prepare-test-reports
-        name: Prepare test report directory
-        run: |
-          report_dir="$RUNNER_TEMP/ci-reports"
-          mkdir -p "$report_dir"
-          printf 'MERIT_CI_REPORT_DIR=%s\n' "$report_dir" >> "$GITHUB_ENV"
+      - *prepare-test-reports
 
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -356,8 +398,11 @@ jobs:
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
 
+      - name: Pull Compose service images
+        uses: ./.github/actions/pull-verify-compose
+
       - name: Start Compose services (PostgreSQL, Mailpit, storage, Temporal)
-        run: docker compose up -d --wait
+        run: docker compose up -d --wait --pull never
 
       - name: Run database integration tests
         env:
@@ -430,6 +475,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -447,7 +494,9 @@ jobs:
           MERIT_COVERAGE_BUILT: "1"
         run: |
           vp run --no-cache @merit/app#test:integration --project=built-app \
-            --coverage --coverage.reporter=json --reporter=default --reporter=github-actions
+            --coverage --coverage.reporter=json \
+            --reporter=default --reporter=github-actions --reporter=json \
+            --outputFile.json="$MERIT_CI_REPORT_DIR/vitest.json"
 
       - name: Stage built application coverage
         run: node tooling/verification/coverage-reporting/stage.ts "$RUNNER_TEMP/coverage-artifact" app/coverage/coverage-final.json
@@ -459,6 +508,17 @@ jobs:
           path: ${{ runner.temp }}/coverage-artifact
           if-no-files-found: error
           retention-days: 1
+
+      - name: Publish test summary
+        if: always()
+        run: vp run --no-cache ci:summary "Built application integration"
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: ./.github/actions/upload-failure-evidence
+        with:
+          name: verification-failure-built-app-integration
+          path: ${{ env.MERIT_CI_REPORT_DIR }}
 
   coverage:
     needs:
@@ -508,6 +568,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - *prepare-test-reports
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -522,6 +584,17 @@ jobs:
         run: |
           vp run --no-cache ready:tooling
           vp run --no-cache test:checks
+
+      - name: Publish test summary
+        if: always()
+        run: vp run --no-cache ci:summary "Tooling self-tests"
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: ./.github/actions/upload-failure-evidence
+        with:
+          name: verification-failure-tooling-self-tests
+          path: ${{ env.MERIT_CI_REPORT_DIR }}
 
   browser-tooling:
     needs: preflight
@@ -742,6 +815,9 @@ jobs:
         uses: ./.github/actions/setup-workspace
         with:
           download-build: "true"
+
+      - name: Pull Compose service images
+        uses: ./.github/actions/pull-verify-compose
 
       - name: Run persisted workspace browser tests in the pinned Playwright image
         env:

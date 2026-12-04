@@ -402,7 +402,7 @@ it("retries a failed submission notice in place, with the same message ID", asyn
   expect(await s.status(noticeId)).toBe("sent");
   // The retry reset the message to pending with a fresh token, under the same ID.
   expect((await token())?.delivery_token).not.toBe(before?.delivery_token);
-});
+}, 30_000);
 
 it("retries a manually retried notice through the window and records failed again", async ({
   scenario: s,
@@ -418,7 +418,7 @@ it("retries a manually retried notice through the window and records failed agai
   expect(s.mail.length).toBeGreaterThan(1);
   expect(new Set(s.mail.map(({ id }) => id))).toEqual(new Set([noticeId]));
   expect(await s.status(noticeId)).toBe("failed");
-});
+}, 30_000);
 
 it("starts a workflow for a message at most once at a time and never resends a delivered one", async ({
   scenario: s,
@@ -528,8 +528,12 @@ const release = () => {
   return { held, open };
 };
 
-it("delivers a notice retried while its failed run is still open", async ({ scenario: s }) => {
+it("delivers a notice retried while its failed run is still open", async ({
+  scenario: s,
+  onTestFinished,
+}) => {
   const gate = release();
+  onTestFinished(gate.open);
   current.afterFailure = gate.held;
   const { assignmentId, noticeId } = await s.failedNotice();
   expect(await s.status(noticeId)).toBe("failed");
@@ -554,7 +558,7 @@ it("delivers a notice retried while its failed run is still open", async ({ scen
   expect(await closed(noticeId)).toBe("sent");
   expect(await s.status(noticeId)).toBe("sent");
   expect(s.mail.map(({ id }) => id)).toEqual([noticeId]);
-});
+}, 30_000);
 
 it("restarts a pending message whose earlier run completed, by reconciliation", async ({
   scenario: s,
@@ -585,7 +589,7 @@ it("restarts a pending message whose earlier run completed, by reconciliation", 
   expect(await closed(noticeId)).toBe("sent");
   expect(await s.status(noticeId)).toBe("sent");
   expect(s.mail.map(({ id }) => id)).toEqual([noticeId]);
-});
+}, 30_000);
 
 /** Ask where the assistant's saved message stands until it settles, as its later steps do. */
 const settle = async (

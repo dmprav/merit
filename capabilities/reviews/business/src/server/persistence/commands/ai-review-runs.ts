@@ -50,6 +50,17 @@ export const reviewRunAddress = async (db: Database, work: AiReviewRunWork) =>
     )
   ).rows[0];
 
+export const listPendingAiReviewRuns = async (
+  db: Database,
+  after: AiReviewRunWork | undefined,
+  limit: number,
+) =>
+  (
+    await db.execute<AiReviewRunWork>(
+      sql`select * from merit_pending_ai_review_runs(${after?.organizationId ?? null},${after?.runId ?? null},${limit})`,
+    )
+  ).rows;
+
 export const readPinnedRunBasis = async (
   tx: Transaction,
   run: Pick<StoredRun, "caseId" | "applicationVersion" | "roundId" | "criteriaVersion">,

@@ -30,6 +30,7 @@ import {
 import type { AiProviderConfig } from "../runtime-config.server";
 import { createToolOperations, type GrantServiceDependencies } from "../services.server";
 import { assistantJson } from "./http.server";
+import { createAssistantOperations } from "./operations.server";
 import { createAssistantWatch } from "./watch.server";
 
 /** What a turn needs to run, in the web server and in the worker that drives turns. */
@@ -97,76 +98,17 @@ const catalogFor = (dependencies: AssistantRuntimeDependencies) => {
 };
 
 type Backend = {
-  store: ReturnType<typeof createAssistantStore>;
+  operations: ReturnType<typeof createAssistantOperations>;
   watch: ReturnType<typeof createAssistantWatch>;
   turns: ReturnType<typeof createAssistantTurns>;
-  wake: Dependencies["wakeConversation"];
-  notifyStopped: Dependencies["notifyConversationStopped"];
-  stopReviewWork: Dependencies["stopReviewWork"];
-  provider: string;
-  reviewConfigured: boolean;
-  model: string;
   configured: boolean;
 };
-
-type Settings = Extract<AssistantCommand, { action: "settings" | "set_consent" }>;
-
-type Work = Extract<AssistantCommand, { action: "start" | "approve" | "retry" }>;
 
 const missing = () => assistantJson({ status: "not_found" }, 404);
 
 const unavailable = () => assistantJson({ status: "provider_unconfigured" }, 503);
 
 const show = (value: unknown) => (value == null ? missing() : assistantJson(value));
-
-const settings = async (
-  { configured, reviewConfigured, provider, model, store, notifyStopped, stopReviewWork }: Backend,
-  actor: Actor,
-  workspace: string,
-  input: Settings,
-) => {
-  if (input.action === "set_consent" && input.enabled && !configured && !reviewConfigured) {
-    return unavailable();
-  }
-  if (input.action === "settings") {
-    const enabled = await store.getConsent(actor, workspace);
-    return assistantJson({ provider, model: model || null, configured, reviewConfigured, enabled });
-  }
-  // Withdrawn consent ends every member's running chats in the workspace. The administrator's
-  // own authorized change reports which ones, so no caller can list them without authority.
-  const {
-    enabled,
-    ending,
-    endingReviews = [],
-  } = await store.setConsent(actor, workspace, input.enabled);
-  await Promise.all([
-    ...ending.map(notifyStopped),
-    ...endingReviews.map((run) => stopReviewWork?.(run)),
-  ]);
-  return assistantJson({ provider, model: model || null, configured, reviewConfigured, enabled });
-};
-
-const enqueue = async (
-  { turns, wake, configured }: Backend,
-  actor: Actor,
-  workspace: string,
-  input: Work,
-) => {
-  if (!configured) {
-    return unavailable();
-  }
-  const snapshot =
-    input.action === "start"
-      ? await turns.start(actor, workspace, input.id, input)
-      : input.action === "approve"
-        ? await turns.approve(actor, workspace, input.id, input)
-        : await turns.retry(actor, workspace, input.id, input);
-  if (!snapshot) {
-    return missing();
-  }
-  await wake({ userId: actor.userId, workspaceSlug: workspace, conversationId: input.id });
-  return assistantJson(snapshot, 202);
-};
 
 const dispatch = async (
   backend: Backend,
@@ -175,11 +117,14 @@ const dispatch = async (
   input: AssistantCommand,
   signal: AbortSignal,
 ) => {
-  const { turns } = backend;
+  const { turns, operations } = backend;
   switch (input.action) {
     case "settings":
-    case "set_consent":
-      return settings(backend, actor, workspace, input);
+      return assistantJson(await operations.readSettings(actor, workspace));
+    case "set_consent": {
+      const result = await operations.setConsent(actor, workspace, input.enabled);
+      return result.status === "saved" ? assistantJson(result.settings) : unavailable();
+    }
     case "evidence":
       return show(await turns.evidence(actor, workspace, input.id, input.key));
     case "resume":
@@ -192,57 +137,29 @@ const dispatch = async (
       return backend.configured
         ? assistantJson(await turns.create(actor, workspace), 201)
         : unavailable();
-    case "delete": {
-      const removed = await turns.remove(actor, workspace, input.id);
-      if (removed) {
-        await backend.notifyStopped(input.id);
-      }
-      return removed ? assistantJson({ status: "deleted" }) : missing();
-    }
-    case "watch": {
-      // Waking is idempotent: opening a stream on running work makes sure something drives it.
-      let woken = false;
-      return backend.watch(
-        {
-          open: async () => {
-            const snapshot = await turns.open(actor, workspace, input.id);
-            if (snapshot?.status === "running" && backend.configured && !woken) {
-              woken = true;
-              await backend.wake({
-                userId: actor.userId,
-                workspaceSlug: workspace,
-                conversationId: input.id,
-              });
-            }
-            return snapshot;
-          },
-          poll: () => backend.store.head(actor, workspace, input.id),
-        },
-        signal,
-      );
-    }
+    case "delete":
+      return (await operations.remove(actor, workspace, input.id))
+        ? assistantJson({ status: "deleted" })
+        : missing();
+    case "watch":
+      return backend.watch(operations.watchRead(actor, workspace, input.id), signal);
     case "open":
       return show(await turns.open(actor, workspace, input.id));
-    case "stop": {
-      const snapshot = await turns.stop(actor, workspace, input.id);
-      if (snapshot) {
-        await backend.notifyStopped(input.id);
+    case "stop":
+      return show(await operations.stop(actor, workspace, input.id));
+    case "decline":
+      return show(await operations.decline(actor, workspace, input));
+    default: {
+      const result = await operations.enqueue(actor, workspace, input);
+      switch (result.status) {
+        case "provider_unconfigured":
+          return unavailable();
+        case "not_found":
+          return missing();
+        case "accepted":
+          return assistantJson(result.snapshot, 202);
       }
-      return show(snapshot);
     }
-    case "decline": {
-      const snapshot = await turns.decline(actor, workspace, input.id, input);
-      if (snapshot?.status === "running" && backend.configured) {
-        await backend.wake({
-          userId: actor.userId,
-          workspaceSlug: workspace,
-          conversationId: input.id,
-        });
-      }
-      return show(snapshot);
-    }
-    default:
-      return enqueue(backend, actor, workspace, input);
   }
 };
 
@@ -282,18 +199,20 @@ export const createAssistantRuntime = (
 
 export const createAssistantHost = (dependencies: Dependencies, config: AiProviderConfig) => {
   const { store, turns, configured } = createAssistantRuntime(dependencies, config);
-  const backend = {
-    configured,
-    provider: providerDisplayName[config.provider],
-    reviewConfigured: Boolean(dependencies.aiReviewProvider),
-    model: config.model,
+  const operations = createAssistantOperations({
+    settings: {
+      provider: providerDisplayName[config.provider],
+      model: config.model || null,
+      configured,
+      reviewConfigured: Boolean(dependencies.aiReviewProvider),
+    },
     store,
-    watch: createAssistantWatch(),
     turns,
     wake: dependencies.wakeConversation,
     notifyStopped: dependencies.notifyConversationStopped,
     stopReviewWork: dependencies.stopReviewWork,
-  };
+  });
+  const backend = { configured, operations, turns, watch: createAssistantWatch() };
   return {
     command: async (
       actor: Actor,

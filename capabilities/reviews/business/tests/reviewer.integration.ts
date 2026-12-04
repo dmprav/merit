@@ -14,12 +14,14 @@ import { reviewRevisionSchema } from "@merit/reviews/domain";
 import {
   createReviewerService,
   createReviewerMessageActivities,
-  listPendingReviewerMessageWork,
+  reconcileReviewerMessages,
   saveApplicationReview,
+  type ReviewerMessageWork,
 } from "@merit/reviews/server";
 import { createInlineReviewerService } from "@merit/reviews/testing";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
+import { listPendingReviewerMessages } from "../src/server/persistence/reviewer-records";
 import { assessmentContent } from "./assessment-test";
 import { reviewerTest, sam } from "./reviewer-test";
 
@@ -207,7 +209,7 @@ it.for(["resend", "retry_notification"] as const)(
     await database.client.query("UPDATE reviewer_messages SET status = 'pending' WHERE id = $1", [
       message.id,
     ]);
-    expect(await listPendingReviewerMessageWork((operation) => operation(db), 100)).toEqual([
+    expect(await listPendingReviewerMessages(db, 100)).toEqual([
       { kind, assignmentId: s.assignmentId, messageId: message.id, userId: "other" },
     ]);
   },
@@ -1489,12 +1491,82 @@ it("requires the invited membership even before acceptance", async ({
   expect(await s.respond("accept")).toMatchObject({ status: "ok" });
 });
 
+it("reconciles all pages and retries a missed reviewer message start on the next scan", async ({
+  database,
+  reviewerScenario: s,
+}) => {
+  // Give each cloned request its own contact so all the requests can be outstanding.
+  const { rows } = await database.client.query<{ id: string }>(
+    `WITH recipients AS (
+       INSERT INTO contacts (organization_id, name, email)
+       SELECT organization_id, name, email FROM contacts CROSS JOIN generate_series(1, 101)
+       WHERE id = $1
+       RETURNING id
+     ), requests AS (
+       INSERT INTO review_requests (organization_id, case_id, id, contact_id, reviewer,
+         material_version, criteria_round_id, criteria_version, status, position)
+       SELECT organization_id, case_id, gen_random_uuid(), recipients.id, reviewer,
+         material_version, criteria_round_id, criteria_version, status,
+         position + row_number() OVER (ORDER BY recipients.id)
+       FROM review_requests CROSS JOIN recipients WHERE review_requests.id = $2
+       RETURNING id
+     ), assignments AS (
+       INSERT INTO review_assignments (id, organization_id, case_id, request_id, email,
+         reviewer_user_id, membership_id, manager_user_id, manager_name, manager_email, expires_at)
+       SELECT requests.id, organization_id, case_id, requests.id, email,
+         reviewer_user_id, membership_id, manager_user_id, manager_name, manager_email, expires_at
+       FROM review_assignments CROSS JOIN requests WHERE review_assignments.id = $3
+       RETURNING id, email
+     )
+     INSERT INTO reviewer_messages (id, assignment_id, kind, recipient)
+     SELECT id, id, 'invitation', email FROM assignments
+     RETURNING id`,
+    [s.contactId, s.requestId, s.assignmentId],
+  );
+  const expected = rows.map(({ id }) => id).sort();
+  expect(expected).toHaveLength(101);
+  const workerUrl = await database.createRuntimeConnection("worker");
+  const attempted: ReviewerMessageWork[] = [];
+  const running = new Set<string>();
+  let unavailable = true;
+
+  const reconcile = () =>
+    reconcileReviewerMessages({
+      database: (operation) => withDatabase(workerUrl, operation),
+      start: async (work) => {
+        attempted.push(work);
+        if (unavailable && work.messageId === expected[99]) {
+          return "failed";
+        }
+        if (running.has(work.messageId)) {
+          return "exists";
+        }
+        running.add(work.messageId);
+        return "started";
+      },
+    });
+
+  const messages = expected.map((id) => ({
+    messageId: id,
+    assignmentId: id,
+    kind: "invitation",
+    userId: actor.userId,
+  }));
+
+  expect(await reconcile()).toEqual({ listed: 101, started: 100 });
+  expect(attempted.splice(0)).toEqual(messages);
+  unavailable = false;
+  expect(await reconcile()).toEqual({ listed: 101, started: 1 });
+  expect(attempted.splice(0)).toEqual(messages);
+  expect(await reconcile()).toEqual({ listed: 101, started: 0 });
+});
+
 it("lists unfinished reviewer messages across workspaces for reconciliation, newest and deliverable only", async ({
   db,
   database,
   reviewerScenario: s,
 }) => {
-  const pending = () => listPendingReviewerMessageWork((operation) => operation(db), 100);
+  const pending = () => listPendingReviewerMessages(db, 100);
 
   const status = (id: string, value: string) =>
     database.client.query("UPDATE reviewer_messages SET status = $2 WHERE id = $1", [id, value]);
@@ -1547,9 +1619,7 @@ it("lists a pending message only while its actor could still deliver it", async 
   reviewerScenario: s,
 }) => {
   const listed = async () =>
-    (await listPendingReviewerMessageWork((operation) => operation(db), 100)).map(
-      ({ messageId }) => messageId,
-    );
+    (await listPendingReviewerMessages(db, 100)).map(({ messageId }) => messageId);
 
   const invitationId = s.invitation.commandId;
   await database.client.query("UPDATE reviewer_messages SET status = 'pending' WHERE id = $1", [
@@ -1622,9 +1692,7 @@ it("lists a pending submission notice for the manager once the reviewer cannot a
   );
 
   const actors = async () =>
-    (await listPendingReviewerMessageWork((operation) => operation(db), 100)).map(
-      ({ userId }) => userId,
-    );
+    (await listPendingReviewerMessages(db, 100)).map(({ userId }) => userId);
 
   expect(await actors()).toEqual([sam.userId]);
 
@@ -1661,7 +1729,7 @@ it("lists a pending submission notice under the submitting reviewer", async ({
     [s.assignmentId],
   );
 
-  const work = await listPendingReviewerMessageWork((operation) => operation(db), 100);
+  const work = await listPendingReviewerMessages(db, 100);
 
   expect(work).toEqual([
     expect.objectContaining({
@@ -1670,11 +1738,7 @@ it("lists a pending submission notice under the submitting reviewer", async ({
       userId: sam.userId,
     }),
   ]);
-  const page = await listPendingReviewerMessageWork(
-    (operation) => operation(db),
-    100,
-    work[0]?.messageId,
-  );
+  const page = await listPendingReviewerMessages(db, 100, work[0]?.messageId);
   expect(page).toEqual([]);
 });
 

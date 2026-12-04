@@ -1,10 +1,59 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vite-plus/test";
 
 import { Button } from "../button/button";
 import { PopoverDialog } from "../dialog/dialog";
 import { Tooltip } from "./tooltip";
+import { TOOLTIP_CLOSE_DELAY, TOOLTIP_OPEN_DELAY } from "./tooltip-base";
+
+it("opens after the hover delay, stays open over the tooltip, and closes after leaving", () => {
+  vi.useFakeTimers();
+  const mouse = { pointerType: "mouse" };
+
+  const advance = (milliseconds: number) => {
+    act(() => {
+      vi.advanceTimersByTime(milliseconds);
+    });
+  };
+
+  try {
+    render(
+      <Tooltip content="Copy address">
+        <Button>Copy</Button>
+      </Tooltip>,
+    );
+    const trigger = screen.getByRole("button", { name: "Copy" });
+    fireEvent.pointerMove(trigger, mouse);
+    fireEvent.pointerOver(trigger, mouse);
+    advance(TOOLTIP_OPEN_DELAY - 1);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    advance(1);
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip).toBeVisible();
+
+    fireEvent.pointerOut(trigger, { ...mouse, relatedTarget: tooltip });
+    fireEvent.pointerOver(tooltip, { ...mouse, relatedTarget: trigger });
+    advance(TOOLTIP_CLOSE_DELAY);
+    expect(tooltip).toBeVisible();
+
+    fireEvent.pointerOut(tooltip, { ...mouse, relatedTarget: document.body });
+    advance(TOOLTIP_CLOSE_DELAY - 1);
+    expect(tooltip).toBeVisible();
+    advance(1);
+    expect(tooltip).not.toBeInTheDocument();
+
+    fireEvent.pointerOver(trigger, mouse);
+    advance(TOOLTIP_OPEN_DELAY);
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    fireEvent.pointerOut(trigger, { ...mouse, relatedTarget: document.body });
+  } finally {
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    vi.useRealTimers();
+  }
+});
 
 it("describes a focused control, dismisses with Escape, and preserves the action", async () => {
   const user = userEvent.setup();

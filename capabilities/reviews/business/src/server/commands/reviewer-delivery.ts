@@ -1,5 +1,6 @@
 import type { Database } from "@merit/db";
 import { assignmentScope, readScoped } from "@merit/organizations/transactions";
+import type { StartOutcome } from "@merit/workflows";
 import { waitForOutcome, type OutcomeWait } from "@merit/workflows/outcome";
 
 import type { ReviewerDelivery, ReviewerMessage } from "../../api/reviewer";
@@ -324,15 +325,32 @@ export const createReviewerMessageActivities = (
 export type ReviewerMessageActivities = ReturnType<typeof createReviewerMessageActivities>;
 
 /**
- * Committed messages that still await delivery, across workspaces, as workflow input. Reconciliation
- * restarts a workflow for each page, so a message whose earlier run completed is delivered again
- * (each run rechecks the message and sends nothing for one already sent); one that runs is left alone.
+ * Hand committed pending messages to the worker across workspaces. A failed start leaves the
+ * message discoverable on the next scan. Delivery activities record the eventual outcome.
  */
-export const listPendingReviewerMessageWork = async (
-  database: ReviewerDeliveryDependencies["database"],
-  limit: number,
-  after?: string,
-): Promise<ReviewerMessageWork[]> =>
-  (await database((db) => listPendingReviewerMessages(db, limit, after))).map(
-    ({ messageId, assignmentId, kind, userId }) => ({ messageId, assignmentId, kind, userId }),
-  );
+export const reconcileReviewerMessages = async ({
+  database,
+  start,
+}: {
+  database: ReviewerDeliveryDependencies["database"];
+  start: (work: ReviewerMessageWork) => Promise<StartOutcome>;
+}) => {
+  const pageSize = 100;
+  let after: string | undefined;
+  let listed = 0;
+  let started = 0;
+  for (;;) {
+    const page = await database((db) => listPendingReviewerMessages(db, pageSize, after));
+    for (const { messageId, assignmentId, kind, userId } of page) {
+      listed += 1;
+      if ((await start({ messageId, assignmentId, kind, userId })) === "started") {
+        started += 1;
+      }
+    }
+    const last = page.at(-1);
+    if (!last || page.length < pageSize) {
+      return { listed, started };
+    }
+    after = last.messageId;
+  }
+};

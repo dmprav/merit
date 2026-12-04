@@ -205,8 +205,10 @@ Jobs that start independently, including Review Packet, check the lockfile onlin
 
 The [workspace shard runner](../../tooling/verification/workspace-browser/run-ci-shard.sh)
 builds the checked-out [PDF-enabled Playwright image](../../tooling/verification/workspace-browser/Dockerfile)
-while its Compose services start. Verify publishes the results, collects failure
-evidence, and tears down the services.
+while its Compose services start. The integration and workspace browser jobs
+pull their pinned Compose images first through the same action, with up to
+three attempts and waits of 5 and 15 seconds. Verify publishes the results,
+collects failure evidence, and tears down the services.
 
 On every pull request, the `preflight` job
 ([`verification-record.ts`](../../tooling/verification/verification-record.ts)) checks
@@ -218,11 +220,12 @@ Jobs use the repository’s Vite+, Node.js, and pnpm pins.
 
 New commits cancel the previous run for that PR. Vitest and Playwright emit GitHub
 annotations and structured job summaries via `ci:summary`
-([`ci-summary.ts`](../../tooling/verification/ci-summary.ts)), and failed package,
-integration, or browser jobs retain service logs, browser screenshots, traces, and
-JSON/JUnit reports in artifacts for seven days. A manual run is also available through
-**Actions → Verify** after the workflow reaches the default branch. For screenshot
-failures, follow [visual baseline review](ui-verification.md#review-visual-changes);
+([`ci-summary.ts`](../../tooling/verification/ci-summary.ts)). Failed test jobs
+retain the reports and diagnostics they produced for seven days, including
+tooling and built-app Vitest reports, Compose logs, and browser screenshots and
+traces. The release image job retains the Python smoke check log. A manual run is
+also available through **Actions → Verify** after the workflow reaches the default
+branch. For screenshot failures, follow [visual baseline review](ui-verification.md#review-visual-changes);
 CI never accepts new screenshots automatically.
 
 PR verification runs without production credentials, using disposable databases

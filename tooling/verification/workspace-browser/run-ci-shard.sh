@@ -4,7 +4,7 @@ set -euo pipefail
 shard="$1"
 : "${MERIT_CI_REPORT_DIR:?Set the report directory under RUNNER_TEMP}"
 
-docker compose up -d --wait &
+docker compose up -d --wait --pull never &
 services_pid=$!
 image_status=0
 docker build -t merit-workspace-browser tooling/verification/workspace-browser || image_status=$?

@@ -1,10 +1,8 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
-import type { Database, Transaction } from "@merit/db";
+import type { Transaction } from "@merit/db";
 import { authorizedWorkspaces } from "@merit/organizations/scope";
-
-import type { AiReviewRunWork } from "../../../domain/ai-review/ai-review";
 
 /** The workspace of an application, only when the actor works on grants there. */
 export const readAiReviewWorkspace = async (
@@ -21,10 +19,3 @@ export const readAiReviewWorkspace = async (
     .where(eq(applicationCases.id, caseId));
   return row;
 };
-
-export const listPendingAiReviewRuns = async (db: Database, after?: AiReviewRunWork, limit = 100) =>
-  (
-    await db.execute<AiReviewRunWork>(
-      sql`select * from merit_pending_ai_review_runs(${after?.organizationId ?? null},${after?.runId ?? null},${limit})`,
-    )
-  ).rows;

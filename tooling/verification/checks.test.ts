@@ -13,6 +13,7 @@ import { typecheckTask } from "./typecheck";
 
 const lintResult = z.object({ diagnostics: z.array(z.object({ code: z.string() })) });
 
+// Two sequential long-running calls need a test budget above their combined 60 seconds.
 const run = (args: string[], input?: string) => {
   const result = spawnSync("vp", args, {
     cwd: REPO_ROOT,
@@ -73,7 +74,7 @@ it("rechecks imported workspace types after a cached success", () => {
     },
     "foundation/money/src",
   );
-}, 30_000);
+}, 65_000);
 
 it("separates exported and local arrow functions and types without separating related constants", () => {
   withSource(
@@ -378,7 +379,8 @@ it.only("must not hide other tests", () => { expect(1).toBe(1); });
       expect(codes).not.toContain("vitest(valid-expect)");
       expect(codes).not.toContain("vitest(require-awaited-expect-poll)");
 
-      const tests = run(["test", "--run", path]);
+      // The fixture is meant to fail, so only its parent suite should report to CI.
+      const tests = run(["test", "--run", "--reporter=default", path]);
 
       expect(tests.status).not.toBe(0);
       expect(tests.stdout + tests.stderr).toMatch(/Unexpected \.only modifier/i);
@@ -663,6 +665,7 @@ it("reports cross-package execution and untested server code alongside the core 
       "--no-cache",
       "@merit/applications#test",
       "--coverage.allowExternal",
+      "--coverage.reporter=json-summary",
       `--coverage.reportsDirectory=${reports}`,
     ]);
 
@@ -701,7 +704,7 @@ it("reports cross-package execution and untested server code alongside the core 
     vi.unstubAllEnvs();
     rmSync(reports, { recursive: true, force: true });
   }
-}, 30_000);
+}, 65_000);
 
 it("adds CSS rule and media spacing and catches invalid CSS without rejecting CSS Modules", async () => {
   const configFile = join(REPO_ROOT, "stylelint.config.mjs");

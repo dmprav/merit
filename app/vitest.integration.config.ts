@@ -25,6 +25,7 @@ if (workflowCoverageDir) {
 export default defineConfig({
   test: {
     allowOnly: false,
+    maxWorkers: process.env.CI ? 2 : undefined,
     testTimeout: 10000,
     hookTimeout: 15000,
     ...(process.env.MERIT_COVERAGE === "1"
