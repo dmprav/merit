@@ -16,8 +16,7 @@ const PreviewDetails = ({
   preview,
   result,
   ready,
-  isDemo,
-}: Pick<Action, "preview" | "result"> & { ready: boolean; isDemo: boolean }) => {
+}: Pick<Action, "preview" | "result"> & { ready: boolean }) => {
   const { t } = useTranslation("meritAi");
   return (
     <>
@@ -39,9 +38,7 @@ const PreviewDetails = ({
         {preview.effects.map((effect, index) => (
           <p key={index}>{effect}</p>
         ))}
-        {isDemo && preview.effects.some((effect) => /email|mail|invitation/i.test(effect)) && (
-          <p>{t("proposal.demoNotice")}</p>
-        )}
+        {preview.deliveryMode === "simulated" && <p>{t("proposal.demoNotice")}</p>}
       </details>
       {result && (
         <details>
@@ -73,11 +70,9 @@ const useOutcomeFocus = (ready: boolean) => {
 export const Proposal = ({
   group,
   chat,
-  isDemo,
 }: {
   group: Conversation["groups"][number];
   chat: MeritAiChat;
-  isDemo: boolean;
 }) => {
   const { t } = useTranslation("meritAi");
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -101,7 +96,7 @@ export const Proposal = ({
               {readableName(preview.name)}
             </Text>
             <div id={`${prefix}-${id}`}>{t(`proposal.${status}`)}</div>
-            <PreviewDetails preview={preview} result={result} ready={ready} isDemo={isDemo} />
+            <PreviewDetails preview={preview} result={result} ready={ready} />
             {ready && status === "waiting" && waiting.length > 1 && (
               <label>
                 <input

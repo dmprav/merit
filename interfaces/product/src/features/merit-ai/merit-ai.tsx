@@ -180,7 +180,6 @@ export const MeritAi = ({
         chat={chat}
         checking={checking}
         recentChats={recentChats}
-        isDemo={isDemo}
         attached={panel.applicationAttached}
         onAsk={(question) => void ask(question)}
       />

@@ -160,7 +160,7 @@ const Messages = ({
   );
 };
 
-const ConversationWork = ({ chat, isDemo }: { chat: MeritAiChat; isDemo: boolean }) => {
+const ConversationWork = ({ chat }: { chat: MeritAiChat }) => {
   const { t } = useTranslation("meritAi");
   const { snapshot } = chat;
   const working = snapshot?.status === "running";
@@ -179,7 +179,7 @@ const ConversationWork = ({ chat, isDemo }: { chat: MeritAiChat; isDemo: boolean
         </details>
       )}
       {snapshot?.groups.map((group) => (
-        <Proposal key={group.id} group={group} chat={chat} isDemo={isDemo} />
+        <Proposal key={group.id} group={group} chat={chat} />
       ))}
       {snapshot?.status === "awaiting_approval" && (
         <Button
@@ -298,14 +298,12 @@ const useEvidenceFocus = ({ evidence, cite, clearEvidence }: MeritAiChat) => {
 
 export const MeritAiConversation = ({
   chat,
-  isDemo,
   attached,
   onAsk,
   checking,
   recentChats,
 }: {
   chat: MeritAiChat;
-  isDemo: boolean;
   attached: boolean;
   onAsk: (text: string) => void;
   checking: boolean;
@@ -362,7 +360,7 @@ export const MeritAiConversation = ({
           {!snapshot?.messages.length && !chat.error && (
             <Suggestions attached={attached} onAsk={onAsk} disabled={disabled} />
           )}
-          <ConversationWork chat={chat} isDemo={isDemo} />
+          <ConversationWork chat={chat} />
           <StatusMessage
             message={chat.announcement?.text ?? null}
             eventId={chat.announcement?.id ?? ""}
