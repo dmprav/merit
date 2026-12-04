@@ -268,6 +268,7 @@ test("create, prepare, reconcile and delete an empty funding round", async ({
 
     await competing.getByRole("button", { name: "Edit purpose", exact: true }).click();
     await competing.getByRole("textbox", { name: "Purpose" }).fill("A competing purpose draft.");
+    await page.bringToFront();
     await page.getByRole("button", { name: "Edit purpose", exact: true }).click();
     await page
       .getByRole("textbox", { name: "Purpose" })
@@ -282,6 +283,7 @@ test("create, prepare, reconcile and delete an empty funding round", async ({
 
     await expect(page.getByRole("dialog")).not.toBeVisible();
 
+    await competing.bringToFront();
     await competing.getByRole("button", { name: "Save changes", exact: true }).click();
 
     await expect(
@@ -302,6 +304,7 @@ test("create, prepare, reconcile and delete an empty funding round", async ({
   } finally {
     await competingContext.close();
   }
+  await page.bringToFront();
   await page.reload();
 
   await expect(page.getByRole("main")).toBeFocused();

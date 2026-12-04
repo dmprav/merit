@@ -73,6 +73,7 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
         application.criteria_version,
       ],
     );
+    await page.bringToFront();
     await page.goto(`/app/alder/applications/${application.id}?tab=reviews`);
     await expect(page.getByRole("main")).toBeFocused();
     await page.getByRole("button", { name: "Manage reviews", exact: true }).click();
@@ -88,6 +89,7 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
         [application.id],
       )
     ).rows[0]!.id;
+    await reviewer.bringToFront();
     await reviewer.goto(`/app/alder/work/${assignmentId}`);
     await expect(reviewer).toHaveURL(new RegExp(`/app/alder/work/${assignmentId}$`));
     await expect(reviewer.getByRole("main")).toBeFocused();
@@ -158,6 +160,7 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
     await expect(guide).toHaveURL(/\/docs$/);
     await expect(guide).toHaveTitle("Docs · Merit");
     await guide.close();
+    await reviewer.bringToFront();
     await closeNavigation(reviewer);
     await expect(reviewer.getByRole("textbox", { name: "Overall reasoning" })).toHaveValue(
       "Independent assessment grounded in the application evidence.",
@@ -229,6 +232,7 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
     await expect(
       reviewer.getByText("Amended independent judgment.", { exact: true }),
     ).toBeVisible();
+    await page.bringToFront();
     await page.reload();
     await expect(page.getByRole("main")).toBeFocused();
     await page.getByRole("button", { name: "Manage reviews", exact: true }).click();
@@ -242,6 +246,7 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
       .getByRole("button", { name: "End access", exact: true })
       .click();
     await expect(panel.getByText("Access ended", { exact: true })).toBeVisible();
+    await reviewer.bringToFront();
     await reviewer.reload();
     await expect(reviewer.getByRole("main")).toBeFocused();
     await expect(reviewer.getByText("Access ended", { exact: true })).toBeVisible();
@@ -268,6 +273,7 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
     await expect(
       reviewer.getByRole("heading", { name: "Application material", exact: true }),
     ).toHaveCount(0);
+    await page.bringToFront();
     await page.goto("/app/alder/settings/members");
     await expect(page.getByRole("main")).toBeFocused();
     await page
@@ -283,6 +289,7 @@ test("an invited reviewer independently accepts, saves, submits and amends @cros
     await expect(page.getByRole("row").filter({ hasText: "recipient@example.test" })).toHaveCount(
       0,
     );
+    await reviewer.bringToFront();
     await reviewer.goto("/app/alder/work");
     await expect(
       reviewer.getByRole("heading", { name: "Workspace not available", exact: true }),

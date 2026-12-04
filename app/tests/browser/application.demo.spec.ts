@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 import { Client } from "pg";
 
 import { test, expect, checkPage } from "@merit/test-support/browser";
@@ -77,6 +77,20 @@ test(
   "local draft recovery survives a closed tab and synchronizes two open recommendation editors",
   { tag: "@cross-browser" },
   async ({ page }) => {
+    const context = page.context();
+    const pending = new Set<Request>();
+    context.on("request", (request) => {
+      if (new URL(request.url()).pathname.startsWith("/_serverFn/")) {
+        pending.add(request);
+      }
+    });
+    context.on("requestfinished", (request) => pending.delete(request));
+    context.on("requestfailed", (request) => pending.delete(request));
+
+    // Closing a tab can abort background reads after the draft UI has settled.
+    const waitForServerFunctions = () =>
+      expect.poll(() => pending.size, { message: "Pending server functions" }).toBe(0);
+
     await openDemoApplication(page, "Workshop Saturdays", true);
     const url = page.url();
     const editName = /^(Edit|Resume editing) recommendation for Workshop Saturdays$/;
@@ -87,7 +101,7 @@ test(
     await page.getByRole("textbox", { name: "Reasoning", exact: true }).fill(writing);
     await expect.poll(() => localRecovery(page)).toContain(writing);
 
-    const context = page.context();
+    await waitForServerFunctions();
     await page.close();
     const reopened = await context.newPage();
     await reopened.goto(url);
@@ -129,7 +143,9 @@ test(
       .poll(() => localRecovery(concurrent))
       .not.toContain("Updated from the second tab.");
     await checkPage(concurrent);
+    await waitForServerFunctions();
     await concurrent.close();
+    await waitForServerFunctions();
     await reopened.close();
   },
 );

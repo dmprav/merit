@@ -292,6 +292,7 @@ test(
     await competing
       .getByRole("textbox", { name: /Reasoning/ })
       .fill("A competing draft must survive.");
+    await page.bringToFront();
     await page.getByRole("button", { name: "Save recommendation", exact: true }).click();
 
     await expect(page.getByRole("form")).toHaveCount(0);
@@ -305,6 +306,7 @@ test(
     await expect(page.getByRole("main")).toBeFocused();
     await expect(page.getByText(savedReasoning, { exact: true })).toBeVisible();
 
+    await competing.bringToFront();
     await competing.getByRole("button", { name: "Save recommendation", exact: true }).click();
 
     await expect(
@@ -325,6 +327,7 @@ test(
 
     await competingContext.close();
 
+    await page.bringToFront();
     await page.goto("/app/birch/rounds");
 
     await expect(page.getByRole("heading", { name: "Workspace not available" })).toBeVisible();

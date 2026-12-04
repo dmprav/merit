@@ -828,6 +828,7 @@ describe("conversation focus", () => {
 
     const { user } = await show({ open: true, client: { ...assistantFixture(), list } });
     const recent = screen.getByRole("button", { name: "Recent chats" });
+    await waitFor(() => expect(recent).toBeEnabled());
     recent.focus();
     await user.keyboard("{Enter}");
     expect(recent).toBeDisabled();
