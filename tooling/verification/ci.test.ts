@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 
 import { loadConfigFromFile } from "vite-plus";
 import { assert, expect, test } from "vite-plus/test";
+import { parse } from "yaml";
+import { z } from "zod";
 
 import { REPO_ROOT } from "../paths.ts";
 
@@ -55,296 +57,358 @@ test("main protection requires verification and agent policy from GitHub Actions
   expect(requiredChecks).toContainEqual({ context: "agent-policy", integration_id: 15368 });
 });
 
+// Inspect only the Actions fields these tests rely on. GitHub validates the full workflow syntax.
+const stringMap = z.record(z.string(), z.string());
+const scalarMap = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
+const actionInputs = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean()]).transform(String),
+);
+const stepSchema = z.object({
+  id: z.string().optional(),
+  uses: z.string().optional(),
+  run: z.string().optional(),
+  if: z.string().optional(),
+  with: actionInputs.default({}),
+  env: scalarMap.default({}),
+  "continue-on-error": z.union([z.boolean(), z.string()]).optional(),
+});
+const imageSchema = z.object({ image: z.string() });
+const jobSchema = z.object({
+  uses: z.string().optional(),
+  needs: z.union([z.string(), z.array(z.string())]).default([]),
+  if: z.string().optional(),
+  permissions: z.unknown().optional(),
+  steps: z.array(stepSchema).default([]),
+  container: z.union([z.string(), imageSchema]).optional(),
+  services: z.record(z.string(), imageSchema).default({}),
+  env: scalarMap.default({}),
+  outputs: stringMap.default({}),
+  strategy: z.object({ matrix: z.unknown().optional() }).optional(),
+});
+const workflowSchema = z.object({
+  on: z.union([
+    z.string(),
+    z.array(z.string()),
+    z.object({ pull_request: z.object({ types: z.array(z.string()).optional() }).nullish() }),
+  ]),
+  permissions: z.unknown().optional(),
+  jobs: z.record(z.string(), jobSchema),
+});
+const actionSchema = z.object({
+  inputs: z.record(z.string(), z.unknown()).default({}),
+  runs: z.object({ steps: z.array(stepSchema).default([]), image: z.string().optional() }),
+});
+
+type Job = z.infer<typeof jobSchema>;
+
+type Step = z.infer<typeof stepSchema>;
+
+type Jobs = Record<string, Job>;
+
+const readYaml = async (path: string): Promise<unknown> =>
+  parse(await readFile(`${REPO_ROOT}/.github/${path}`, "utf8"), { version: "1.2" });
+
+const readWorkflow = async (file = "verify.yml") =>
+  workflowSchema.parse(await readYaml(`workflows/${file}`));
+
+const actionFile = (name: string) => {
+  const path = `actions/${name}/action.yml`;
+  return existsSync(`${REPO_ROOT}/.github/${path}`) ? path : `actions/${name}/action.yaml`;
+};
+
+const readAction = async (name: string) => actionSchema.parse(await readYaml(actionFile(name)));
+
+const jobIn = (jobs: Jobs, id: string) => {
+  const job = jobs[id];
+  assert(job, `Missing job ${id}`);
+  return job;
+};
+
+const usesAction = (step: Step, action: string) => step.uses?.split("@")[0] === action;
+
+const actionStep = (job: Job, action: string) => {
+  const step = job.steps.find((step) => usesAction(step, action));
+  assert(step, `Missing step using ${action}`);
+  return step;
+};
+
+const commandStep = (job: Job, command: string) => {
+  const step = job.steps.find((step) =>
+    step.run
+      ?.split(/\r?\n/)
+      .some((line) => !line.trimStart().startsWith("#") && line.includes(command)),
+  );
+  assert(step, `Missing step running ${command}`);
+  return step;
+};
+
+const needsOf = (job: Job) => new Set(typeof job.needs === "string" ? [job.needs] : job.needs);
+
+const containerImage = (job: Job) =>
+  typeof job.container === "string" ? job.container : job.container?.image;
+
+const SETUP_WORKSPACE = "./.github/actions/setup-workspace";
+const UPLOAD_EVIDENCE = "./.github/actions/upload-failure-evidence";
+
+const uploadsIn = (job: Job) =>
+  job.steps.filter(
+    (step) => usesAction(step, "actions/upload-artifact") || usesAction(step, UPLOAD_EVIDENCE),
+  );
+
+const uploadPaths = (step: Step) => {
+  const path = step.with.path;
+  assert(path, `Missing path on ${step.uses}`);
+  return path
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+};
+
 test("CI verify workflow covers every ready stage and sharded browser suite", async () => {
   const tasks = await loadTasks();
   const ready = tasks.ready;
   assert(ready && typeof ready === "object" && !Array.isArray(ready) && ready.dependsOn);
-  const workflow = await readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
-
-  expect(workflow).not.toContain("ready:ci");
-  expect(workflow).not.toContain("MERIT_BROWSER_RETRIES");
-
-  // Every stage listed in `ready.dependsOn` must map explicitly to verify.yml jobs.
-  const stages = ready.dependsOn.filter((stage): stage is string => typeof stage === "string");
-  expect(stages).toHaveLength(ready.dependsOn.length);
-
-  const stageWorkflowChecks: Record<string, string[]> = {
+  const { jobs } = await readWorkflow();
+  const packageTests = jobIn(jobs, "package-tests");
+  const workspaceRunner =
+    'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"';
+  const stageCommands = {
     "ready:static": [
-      "vp run --no-cache ready:build",
-      "vp run --no-cache --ignore-depends-on ready:static",
+      ["build", "vp run --no-cache ready:build"],
+      ["static-checks", "vp run --no-cache --ignore-depends-on ready:static"],
     ],
     "ready:tests": [
-      "PACKAGE_FILTERS: ${{ needs.preflight.outputs.package_filters }}",
-      '"${filters[@]}" test',
-      "vp run --no-cache @merit/storybook#test",
+      ["package-tests", '"${filters[@]}" test'],
+      ["storybook-vitest", "vp run --no-cache @merit/storybook#test"],
     ],
     "ready:runtime": [
-      "vp run --no-cache @merit/app#test:integration",
-      "vp run --no-cache test:browser:tooling:all",
-      "vp run --no-cache test:browser:stories:all --shard=${{ matrix.shard }}",
-      "vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }}",
-      'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"',
+      ["integration", "vp run --no-cache @merit/app#test:integration"],
+      ["browser-tooling", "vp run --no-cache test:browser:tooling:all"],
+      [
+        "browser-storybook",
+        "vp run --no-cache test:browser:stories:all --shard=${{ matrix.shard }}",
+      ],
+      ["browser-demo", "vp run --no-cache test:browser:app:all --shard=${{ matrix.shard }}"],
+      ["browser-workspace", workspaceRunner],
     ],
-    "ready:tooling": ["vp run --no-cache ready:tooling"],
-    "check:security": ["vp run --no-cache check:secrets", "vp run --no-cache check:dependencies"],
-  };
+    "ready:tooling": [["tooling-self-tests", "vp run --no-cache ready:tooling"]],
+    "check:security": [
+      ["security-checks", "vp run --no-cache check:secrets"],
+      ["security-checks", "vp run --no-cache check:dependencies"],
+    ],
+  } as const;
 
-  expect(new Set(Object.keys(stageWorkflowChecks))).toEqual(new Set(stages));
-  for (const stage of stages) {
-    for (const expectedCommand of stageWorkflowChecks[stage] ?? []) {
-      expect(workflow).toContain(expectedCommand);
+  expect(new Set(Object.keys(stageCommands))).toEqual(new Set(ready.dependsOn));
+  for (const commands of Object.values(stageCommands)) {
+    for (const [job, command] of commands) {
+      commandStep(jobIn(jobs, job), command);
     }
   }
-  expect(workflow).toContain("vp run --no-cache test:checks");
+  for (const job of Object.values(jobs)) {
+    expect(job.env).not.toHaveProperty("MERIT_BROWSER_RETRIES");
+    for (const step of job.steps) {
+      expect(step.env).not.toHaveProperty("MERIT_BROWSER_RETRIES");
+      expect(step.run ?? "").not.toContain("ready:ci");
+    }
+  }
+  expect(commandStep(packageTests, '"${filters[@]}" test').env.PACKAGE_FILTERS).toBe(
+    "${{ needs.preflight.outputs.package_filters }}",
+  );
+  commandStep(jobIn(jobs, "tooling-self-tests"), "vp run --no-cache test:checks");
   // Advisories block only changes to dependency files; elsewhere they are reported.
-  expect(workflow).toContain(
-    "continue-on-error: ${{ needs.preflight.outputs.dependencies_changed != 'true' }}",
+  const audit = commandStep(jobIn(jobs, "security-checks"), "vp run --no-cache check:dependencies");
+  expect(audit["continue-on-error"]).toBe(
+    "${{ needs.preflight.outputs.dependencies_changed != 'true' }}",
   );
-
-  // External actions and container images must remain pinned by digest/SHA,
-  // across every workflow and local composite action.
-  const workflowFiles = readdirSync(`${REPO_ROOT}/.github/workflows`)
-    .filter((name) => name.endsWith(".yml") || name.endsWith(".yaml"))
-    .sort();
-  expect(workflowFiles).toContain("verify.yml");
-  expect(workflowFiles).toContain("prune-verifications.yml");
-  expect(workflowFiles).toContain("review-packet.yml");
-  const workflowContents = await Promise.all(
-    workflowFiles.map((name) => readFile(`${REPO_ROOT}/.github/workflows/${name}`, "utf8")),
-  );
-  const reviewPacketWorkflow = await readFile(
-    `${REPO_ROOT}/.github/workflows/review-packet.yml`,
-    "utf8",
-  );
-  expect(
-    reviewPacketWorkflow
-      .split(/\r?\n/)
-      .map((line) => line.replace(/#.*$/, "").trimEnd())
-      .filter((line) => line.startsWith("permissions:")),
-  ).toEqual(["permissions: {}"]);
-  expect(reviewPacketWorkflow).toContain(
-    "github.event.pull_request.head.repo.full_name == github.repository",
-  );
-  expect(reviewPacketWorkflow).toContain("persist-credentials: false");
-  expect(reviewPacketWorkflow).toContain("fetch-depth: 0");
-  // The screenshot job runs git inside the Playwright container, where the checkout belongs to
-  // the runner's user rather than root, so it must trust the workspace before any git call.
-  const trustWorkspace = 'git config --global --add safe.directory "$GITHUB_WORKSPACE"';
-  const screenshotsJob = reviewPacketWorkflow.slice(
-    reviewPacketWorkflow.indexOf("\n  ui-screenshots:"),
-    reviewPacketWorkflow.indexOf("\n  cleanup-screenshots:"),
-  );
-  expect(screenshotsJob).toContain("container: mcr.microsoft.com/playwright:");
-  expect(screenshotsJob).toContain(trustWorkspace);
-  expect(screenshotsJob.indexOf(trustWorkspace)).toBeLessThan(
-    screenshotsJob.indexOf("Set up workspace"),
-  );
-  // The packet posts through `gh`, which the Playwright image lacks: the job installs a pinned,
-  // checksum-verified release before the posting step.
-  expect(screenshotsJob).toContain("GH_CLI_SHA256");
-  expect(screenshotsJob).toContain("sha256sum -c");
-  expect(screenshotsJob.indexOf("sha256sum -c")).toBeLessThan(
-    screenshotsJob.indexOf("pr-review-packet.ts --post"),
-  );
-  const publishStep = screenshotsJob.indexOf("name: Publish screenshots and update Review Packet");
-  expect(publishStep).toBeGreaterThan(-1);
-  const captureSteps = screenshotsJob.slice(0, publishStep);
-  const publication = screenshotsJob.slice(publishStep);
-  expect(captureSteps).toContain("pr-screenshot-capture.ts --out");
-  expect(captureSteps).not.toContain("GH_TOKEN");
-  expect(publication).toContain("if: steps.capture.outputs.captured == 'true'");
-  expect(publication).toContain("GH_TOKEN:");
-  expect(publication).toContain("pr-screenshots.ts publish --capture-dir");
-  const pruneWorkflow = await readFile(
-    `${REPO_ROOT}/.github/workflows/prune-verifications.yml`,
-    "utf8",
-  );
-  const pruneLines = pruneWorkflow.split(/\r?\n/).map((line) => line.replace(/#.*$/, "").trimEnd());
-  // Top-level permissions must be explicitly empty (`permissions: {}` at column 0).
-  const topLevelPermissions = pruneLines.filter((line) => line.startsWith("permissions:"));
-  expect(topLevelPermissions).toEqual(["permissions: {}"]);
-  // Locate the checkout step under `jobs.prune.steps` and validate its `with:` keys directly.
-  const checkoutIdx = pruneLines.findIndex((line) =>
-    /^\s+(?:-\s+)?uses:\s+actions\/checkout@[0-9a-f]{40}$/.test(line),
-  );
-  expect(checkoutIdx).toBeGreaterThan(-1);
-  const checkoutIndent = pruneLines[checkoutIdx]?.search(/\S/) ?? 0;
-  const checkoutWith = new Map<string, string>();
-  let inWithBlock = false;
-  let withIndent = -1;
-  for (const line of pruneLines.slice(checkoutIdx + 1)) {
-    if (!line.trim()) {
-      continue;
-    }
-    const indent = line.search(/\S/);
-    if (indent < checkoutIndent || (indent <= checkoutIndent && /^\s*-\s+/.test(line))) {
-      break;
-    }
-    if (!inWithBlock) {
-      if (indent === checkoutIndent && /^\s*with:\s*$/.test(line)) {
-        inWithBlock = true;
-        withIndent = indent;
-      }
-      continue;
-    }
-    if (indent <= withIndent) {
-      break;
-    }
-    const kv = /^\s*([a-z0-9-]+):\s*(\S.*)$/.exec(line);
-    if (kv?.[1] && kv[2]) {
-      checkoutWith.set(kv[1], kv[2].trim());
-    }
-  }
-  expect(checkoutWith.get("persist-credentials")).toBe("false");
-  expect(checkoutWith.get("fetch-depth")).toBe("0");
-  expect(pruneWorkflow).toMatch(/prune:\n    if: github.ref == 'refs\/heads\/main'/);
-  expect(pruneWorkflow).toContain("run-install: false");
-  expect(pruneWorkflow).toContain("run: node tooling/agents/publish-pruned-verifications.ts");
-  const actionsRoot = `${REPO_ROOT}/.github/actions`;
-  const compositeActions = new Map(
-    await Promise.all(
-      readdirSync(actionsRoot, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map(
-          async ({ name }) =>
-            [name, await readFile(`${actionsRoot}/${name}/action.yml`, "utf8")] as const,
-        ),
-    ),
-  );
-  const actionFiles = [...workflowContents, ...compositeActions.values()];
-  for (const contents of actionFiles) {
-    for (const [, ref] of contents.matchAll(/^[ \t]+(?:-\s+)?uses:[ \t]+["']?([^"'\s#]+)["']?/gm)) {
-      assert(ref);
-      if (ref.startsWith("./.github/actions/")) {
-        expect(existsSync(`${REPO_ROOT}/${ref.slice(2)}/action.yml`)).toBe(true);
-      } else if (ref.startsWith("docker://")) {
-        expect(ref).toMatch(/@sha256:[0-9a-f]{64}$/);
-      } else {
-        expect(ref).toMatch(/@[0-9a-f]{40}$/);
-      }
-    }
-    for (const [, image] of contents.matchAll(
-      /^[ \t]+(?:container|image):[ \t]+["']?([^"'\s#]+)["']?/gm,
-    )) {
-      assert(image);
-      expect(image).toMatch(/@sha256:[0-9a-f]{64}$/);
-    }
-  }
-  const setupWorkspaceAction = compositeActions.get("setup-workspace");
-  expect(setupWorkspaceAction).toContain("download-build:");
-  // A consumer can only reuse the policy check from its own successful build.
-  expect(workflow).toMatch(
-    /name: build-outputs\n[\s\S]*?path: \|\n\s+\.git\/pnpm-cache\/lockfile-verified\.jsonl\n/,
-  );
-  expect(setupWorkspaceAction).not.toContain("actions/cache/restore");
-  expect(reviewPacketWorkflow).not.toContain("download-build:");
-  const storybookImage = /browser-storybook:[\s\S]*?^\s+container:\s+(\S+)/m.exec(workflow)?.[1];
-  assert(storybookImage);
-  const visualContainerScript = await readFile(
-    `${REPO_ROOT}/tooling/storybook/run-visual-container.ts`,
-    "utf8",
-  );
-  const workspaceImageRecipe = await readFile(
-    `${REPO_ROOT}/tooling/verification/workspace-browser/Dockerfile`,
-    "utf8",
-  );
-  expect(workspaceImageRecipe.split("\n")[0]).toBe(`FROM ${storybookImage}`);
-  expect(visualContainerScript).toContain(storybookImage);
-  expect(reviewPacketWorkflow).toContain(storybookImage);
-  expect(reviewPacketWorkflow).toContain("cleanup-screenshots:");
-
-  // Extract top-level job IDs under `jobs:` and ensure the `verify` aggregator awaits all others.
-  const jobsBlock = workflow.split(/^jobs:\r?\n/m)[1] ?? "";
-  const jobIds = [...jobsBlock.matchAll(/^  ([a-z0-9-]+):\r?$/gm)].map(([, id]) => id);
-  expect(jobIds).toContain("verify");
-
-  const verifyBlock = jobsBlock.split(/^  verify:\r?$/m)[1] ?? "";
-  const neededJobs = [...verifyBlock.matchAll(/^\s+-\s+([a-z0-9-]+)\r?$/gm)].map(([, id]) => id);
-  expect(neededJobs).toEqual(jobIds.filter((id) => id !== "verify"));
-  expect(verifyBlock).toContain("if: always()");
-  expect(verifyBlock).toContain("uses: actions/checkout@");
-  expect(verifyBlock).toContain("persist-credentials: false");
-  expect(verifyBlock).toContain("node-version-file: .node-version");
-  expect(verifyBlock).toContain("run-install: false");
-  expect(verifyBlock).toContain("NEEDS_JSON: ${{ toJSON(needs) }}");
-  expect(verifyBlock).toContain("run: node tooling/verification/ci-verify-gate.ts");
 });
 
-const UPLOAD_PATHS = /^\s+path:\s*(?:\|\r?\n((?:\s{12}.*\r?\n)+)|(.+))/gm;
-
-const readWorkflow = () => readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
-
-const uploadPathsIn = (text: string) =>
-  [...text.matchAll(UPLOAD_PATHS)]
-    .flatMap(([, block, single]) => (block ?? single ?? "").split(/\r?\n/))
-    .map((path) => path.trim().replace(/^"|"$/g, ""))
-    .filter(Boolean);
-
-/** The lines of one top-level job, up to the next job key. */
-const jobBlock = (workflow: string, job: string) =>
-  workflow.split(new RegExp(`^  ${job}:\\r?$`, "m"))[1]?.split(/^  [a-z0-9-]+:\r?$/m)[0] ?? "";
-
-const jobIdsOf = (workflow: string) =>
-  [...(workflow.split(/^jobs:\r?\n/m)[1] ?? "").matchAll(/^  ([a-z0-9-]+):\r?$/gm)].flatMap(
-    ([, id]) => (id ? [id] : []),
+test("external Actions and job container images are pinned", async () => {
+  const files = readdirSync(`${REPO_ROOT}/.github/workflows`).filter((name) =>
+    /\.ya?ml$/.test(name),
   );
+  const workflows = await Promise.all(files.map(readWorkflow));
+  const actions = readdirSync(`${REPO_ROOT}/.github/actions`, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+  const metadata = await Promise.all(actions.map(readAction));
+  const jobs = workflows.flatMap(({ jobs }) => Object.values(jobs));
+  const uses = [
+    ...jobs,
+    ...jobs.flatMap((job) => job.steps),
+    ...metadata.flatMap((action) => action.runs.steps),
+  ].flatMap(({ uses }) => uses ?? []);
+  for (const ref of uses) {
+    if (ref.startsWith("./.github/actions/")) {
+      expect(actions).toContain(ref.slice("./.github/actions/".length));
+    } else if (ref.startsWith("./.github/workflows/")) {
+      expect(files).toContain(ref.slice("./.github/workflows/".length));
+    } else if (ref.startsWith("docker://")) {
+      expect(ref).toMatch(/@sha256:[0-9a-f]{64}$/);
+    } else {
+      expect(ref).toMatch(/@[0-9a-f]{40}$/);
+    }
+  }
+  for (const job of jobs) {
+    const images = [containerImage(job), ...Object.values(job.services).map(({ image }) => image)];
+    for (const image of images) {
+      if (image !== undefined) {
+        expect(image).toMatch(/@sha256:[0-9a-f]{64}$/);
+      }
+    }
+  }
+  for (const { runs } of metadata) {
+    if (runs.image?.startsWith("docker://")) {
+      expect(runs.image).toMatch(/@sha256:[0-9a-f]{64}$/);
+    }
+  }
+});
 
-const needsOf = (workflow: string, job: string) =>
-  (jobBlock(workflow, job).match(/^ {4}needs: (.+)$/m)?.[1] ?? "")
-    .replace(/^\[|\]$/g, "")
-    .split(",")
-    .map((id) => id.trim())
-    .filter(Boolean);
+test("the pruning workflow runs only on main using repository history and no install", async () => {
+  const workflow = await readWorkflow("prune-verifications.yml");
+  const job = jobIn(workflow.jobs, "prune");
+  expect(workflow.permissions).toEqual({});
+  expect(job.if).toBe("github.ref == 'refs/heads/main'");
+  expect(actionStep(job, "actions/checkout").with).toMatchObject({
+    "persist-credentials": "false",
+    "fetch-depth": "0",
+  });
+  expect(actionStep(job, "voidzero-dev/setup-vp").with["run-install"]).toBe("false");
+  commandStep(job, "node tooling/agents/publish-pruned-verifications.ts");
+});
 
-/** A job's own `if:`, not a step's. */
-const jobConditionOf = (workflow: string, job: string) =>
-  jobBlock(workflow, job).match(/^ {4}if: (.+)$/m)?.[1] ?? "";
+test("review screenshots capture without the publishing token and post only captured results", async () => {
+  const workflow = await readWorkflow("review-packet.yml");
+  const job = jobIn(workflow.jobs, "ui-screenshots");
+  expect(workflow.permissions).toEqual({});
+  for (const id of ["review-packet", "ui-screenshots", "cleanup-screenshots"]) {
+    expect(jobIn(workflow.jobs, id).if).toContain(
+      "github.event.pull_request.head.repo.full_name == github.repository",
+    );
+  }
+  expect(actionStep(job, "actions/checkout").with).toMatchObject({
+    "persist-credentials": "false",
+    "fetch-depth": "0",
+  });
 
-test.each(["browser-demo", "browser-devtools"])(
-  "%s has its own PostgreSQL service",
-  async (job) => {
-    const block = jobBlock(await readWorkflow(), job);
-    expect(block).toMatch(/^ {4}container: mcr\.microsoft\.com\/playwright:/m);
-    expect(block).toMatch(/^ {4}services:\r?\n {6}postgres:\r?$/m);
-    const url = block.match(/^ {4}env:\r?\n {6}TEST_DATABASE_URL: (.+)$/m)?.[1];
-    assert(url);
-    expect(new URL(url).host).toBe("postgres:5432");
-  },
-);
+  // Git runs as root in the Playwright container and must trust the runner-owned checkout.
+  const trust = commandStep(job, 'git config --global --add safe.directory "$GITHUB_WORKSPACE"');
+  expect(job.steps.indexOf(trust)).toBeLessThan(
+    job.steps.indexOf(actionStep(job, SETUP_WORKSPACE)),
+  );
+  const install = commandStep(job, "sha256sum -c");
+  expect(install.env.GH_CLI_SHA256).toMatch(/^[a-f0-9]{64}$/);
+  const capture = commandStep(job, "pr-screenshot-capture.ts --out");
+  const publish = commandStep(job, "pr-screenshots.ts publish --capture-dir");
+  const publishIndex = job.steps.indexOf(publish);
+  expect(job.steps.indexOf(install)).toBeLessThan(publishIndex);
+  expect(job.steps.indexOf(capture)).toBeLessThan(publishIndex);
+  expect(job.env).not.toHaveProperty("GH_TOKEN");
+  for (const step of job.steps.slice(0, publishIndex)) {
+    expect(step.env).not.toHaveProperty("GH_TOKEN");
+  }
+  expect(capture.id).toBe("capture");
+  expect(publish.if).toBe("steps.capture.outputs.captured == 'true'");
+  expect(publish.env.GH_TOKEN).toBe("${{ github.token }}");
+  expect(publish.run).toContain("pr-review-packet.ts --post");
+});
+
+test("the lockfile verdict comes from the current successful build", async () => {
+  const [{ jobs }, review, setup] = await Promise.all([
+    readWorkflow(),
+    readWorkflow("review-packet.yml"),
+    readAction("setup-workspace"),
+  ]);
+  const buildOutputs = uploadsIn(jobIn(jobs, "build")).find(
+    (step) => step.with.name === "build-outputs",
+  );
+  assert(buildOutputs, "Missing build-outputs artifact");
+  expect(uploadPaths(buildOutputs)).toContain(".git/pnpm-cache/lockfile-verified.jsonl");
+  expect(setup.inputs).toHaveProperty("download-build");
+  expect(setup.runs.steps.some((step) => usesAction(step, "actions/cache/restore"))).toBe(false);
+  for (const job of Object.values(review.jobs)) {
+    for (const step of job.steps.filter((step) => usesAction(step, SETUP_WORKSPACE))) {
+      expect(step.with).not.toHaveProperty("download-build");
+    }
+  }
+});
+
+test("the browser checks and review screenshots use the same Playwright image", async () => {
+  const [{ jobs }, review, visualScript, dockerfile] = await Promise.all([
+    readWorkflow(),
+    readWorkflow("review-packet.yml"),
+    readFile(`${REPO_ROOT}/tooling/storybook/run-visual-container.ts`, "utf8"),
+    readFile(`${REPO_ROOT}/tooling/verification/workspace-browser/Dockerfile`, "utf8"),
+  ]);
+  const image = containerImage(jobIn(jobs, "browser-storybook"));
+  assert(image);
+  expect(image).toMatch(/^mcr\.microsoft\.com\/playwright:/);
+  expect(dockerfile.split("\n")[0]).toBe(`FROM ${image}`);
+  expect(visualScript).toContain(image);
+  expect(containerImage(jobIn(review.jobs, "ui-screenshots"))).toBe(image);
+});
+
+test("the required verify job checks every other job's result without installing dependencies", async () => {
+  const { jobs } = await readWorkflow();
+  const verify = jobIn(jobs, "verify");
+  expect(needsOf(verify)).toEqual(new Set(Object.keys(jobs).filter((id) => id !== "verify")));
+  expect(verify.if).toBe("always()");
+  expect(actionStep(verify, "actions/checkout").with["persist-credentials"]).toBe("false");
+  expect(actionStep(verify, "voidzero-dev/setup-vp").with).toMatchObject({
+    "node-version-file": ".node-version",
+    "run-install": "false",
+  });
+  expect(commandStep(verify, "node tooling/verification/ci-verify-gate.ts").env.NEEDS_JSON).toBe(
+    "${{ toJSON(needs) }}",
+  );
+});
+
+test.each(["browser-demo", "browser-devtools"])("%s has its own PostgreSQL service", async (id) => {
+  const { jobs } = await readWorkflow();
+  const job = jobIn(jobs, id);
+  expect(containerImage(job)).toMatch(/^mcr\.microsoft\.com\/playwright:/);
+  expect(job.services).toHaveProperty("postgres");
+  const url = job.env.TEST_DATABASE_URL;
+  assert(typeof url === "string");
+  expect(new URL(url).host).toBe("postgres:5432");
+});
 
 test("source integration shards start before build and built-app integration uses its outputs", async () => {
-  const workflow = await readWorkflow();
-  const integration = jobBlock(workflow, "integration");
-  expect(needsOf(workflow, "integration")).toEqual(["preflight"]);
-  expect(integration).not.toContain("download-build");
-  expect(integration).toContain("shard: [1/3, 2/3, 3/3]");
-  expect(integration).toContain("--project=source --shard=${{ matrix.shard }}");
-  expect(integration).toContain("name: verification-failure-integration-${{ strategy.job-index }}");
-
-  const builtApp = jobBlock(workflow, "built-app-integration");
-  expect(needsOf(workflow, "built-app-integration")).toEqual(["preflight", "build"]);
-  expect(jobConditionOf(workflow, "built-app-integration")).toBe(
-    jobConditionOf(workflow, "integration"),
+  const { jobs } = await readWorkflow();
+  const integration = jobIn(jobs, "integration");
+  expect(needsOf(integration)).toEqual(new Set(["preflight"]));
+  expect(actionStep(integration, SETUP_WORKSPACE).with).not.toHaveProperty("download-build");
+  expect(integration.strategy?.matrix).toMatchObject({ shard: ["1/3", "2/3", "3/3"] });
+  commandStep(integration, "--project=source --shard=${{ matrix.shard }}");
+  expect(uploadsIn(integration).map((step) => step.with.name)).toContain(
+    "verification-failure-integration-${{ strategy.job-index }}",
   );
-  expect(builtApp).toContain('download-build: "true"');
-  expect(builtApp).toContain("vp run --no-cache @merit/app#test:integration --project=built-app");
+
+  const builtApp = jobIn(jobs, "built-app-integration");
+  expect(needsOf(builtApp)).toEqual(new Set(["preflight", "build"]));
+  expect(builtApp.if).toBe(integration.if);
+  expect(actionStep(builtApp, SETUP_WORKSPACE).with["download-build"]).toBe("true");
+  commandStep(builtApp, "vp run --no-cache @merit/app#test:integration --project=built-app");
 });
 
 test("one source integration shard runs credential-free scripted cases through the eval CLI", async () => {
-  const workflow = await readWorkflow();
-  const integration = jobBlock(workflow, "integration");
-  const steps = integration.split("      - name: ");
-  const services = steps.findIndex((step) => step.startsWith("Start Compose services"));
-  const smoke = steps.findIndex((step) => step.startsWith("Run scripted eval smoke"));
-  const failureUpload = steps.find((step) => step.startsWith("Upload failure evidence"));
-  expect(services).toBeGreaterThan(0);
-  expect(smoke).toBeGreaterThan(services);
-  expect(steps[smoke]).toContain("if: matrix.shard == '1/3'");
-  expect(steps[smoke]).not.toMatch(/secrets\.|continue-on-error/);
-  expect(failureUpload).toContain("if: failure()");
-  expect(failureUpload).toContain("include-hidden-files: true");
-  expect(failureUpload).toContain(".tmp/evals/*/scripted-*/report.json");
-  expect(workflow.match(/^\s+vp run eval .+$/gm)?.map((line) => line.trim())).toEqual([
+  const { jobs } = await readWorkflow();
+  const integration = jobIn(jobs, "integration");
+  const services = commandStep(integration, "docker compose up");
+  const smoke = commandStep(integration, "vp run eval ");
+  expect(integration.steps.indexOf(smoke)).toBeGreaterThan(integration.steps.indexOf(services));
+  expect(smoke.if).toBe("matrix.shard == '1/3'");
+  expect(smoke["continue-on-error"]).toBeUndefined();
+  expect(JSON.stringify(smoke)).not.toContain("secrets.");
+  const failureUpload = actionStep(integration, UPLOAD_EVIDENCE);
+  expect(failureUpload.if).toBe("failure()");
+  expect(failureUpload.with["include-hidden-files"]).toBe("true");
+  expect(uploadPaths(failureUpload)).toContain(".tmp/evals/*/scripted-*/report.json");
+  const commands = Object.values(jobs)
+    .flatMap((job) => job.steps)
+    .flatMap((step) => step.run?.split(/\r?\n/).map((line) => line.trim()) ?? [])
+    .filter((line) => line.startsWith("vp run eval "));
+  expect(commands).toEqual([
     "vp run eval mcp --case compose-invite",
     "vp run eval ai-review --case clear-fit",
     "vp run eval assistant --case changed-recipient",
@@ -352,57 +416,52 @@ test("one source integration shard runs credential-free scripted cases through t
 });
 
 test("CI uses one Storybook selection for the build and both test jobs", async () => {
-  const workflow = await readWorkflow();
-  const storybookOutput = "needs.preflight.outputs.run_storybook";
-  expect(jobBlock(workflow, "build")).toContain(`BUILD_STORYBOOK: \${{ ${storybookOutput} }}`);
-  expect(jobConditionOf(workflow, "storybook-vitest")).toContain(`${storybookOutput} == 'true'`);
-  expect(jobConditionOf(workflow, "browser-storybook")).toContain(`${storybookOutput} == 'true'`);
+  const { jobs } = await readWorkflow();
+  const output = "needs.preflight.outputs.run_storybook";
+  expect(
+    commandStep(jobIn(jobs, "build"), "vp run --no-cache ready:build").env.BUILD_STORYBOOK,
+  ).toBe(`\${{ ${output} }}`);
+  for (const id of ["storybook-vitest", "browser-storybook"]) {
+    expect(jobIn(jobs, id).if).toContain(`${output} == 'true'`);
+  }
 });
 
 test("CI builds and checks release images selected by the preflight", async () => {
-  const workflow = await readWorkflow();
-  expect(jobConditionOf(workflow, "release-image")).toBe(
-    "needs.preflight.outputs.run_release_image == 'true'",
-  );
-  const release = jobBlock(workflow, "release-image");
-  expect(release).toContain("docker build -t merit:local .");
-  expect(release).toContain("python3 -B tooling/deploy/test_release_origin.py");
+  const { jobs } = await readWorkflow();
+  const release = jobIn(jobs, "release-image");
+  expect(release.if).toBe("needs.preflight.outputs.run_release_image == 'true'");
+  commandStep(release, "docker build -t merit:local .");
+  commandStep(release, "python3 -B tooling/deploy/test_release_origin.py");
+});
+
+test("CI artifact uploads avoid globs that scan the entire workspace", async () => {
+  const { jobs } = await readWorkflow();
+  const paths = Object.values(jobs).flatMap(uploadsIn).flatMap(uploadPaths);
+  // upload-artifact walks node_modules for a workspace-wide glob and hangs.
+  expect(paths.filter((path) => path.startsWith("**"))).toEqual([]);
 });
 
 test("CI publishes staged package reports even after package tests fail", async () => {
-  const workflow = await readWorkflow();
-  // upload-artifact reads the whole tree for a `**` pattern, including node_modules, and hangs.
-  expect(uploadPathsIn(workflow).filter((path) => path.startsWith("**"))).toEqual([]);
-
-  const steps = jobBlock(workflow, "package-tests").split("      - name: ");
-  const run = steps.findIndex((step) => step.startsWith("Run package unit and component tests"));
-  const stage = steps.findIndex((step) => step.startsWith("Stage package test reports"));
-  const summary = steps.findIndex((step) => step.startsWith("Publish test summary"));
-  const upload = steps.findIndex((step) => step.startsWith("Upload failure evidence"));
-
-  expect(run).toBeGreaterThan(0);
-  expect(stage).toBeGreaterThan(run);
-  expect(summary).toBeGreaterThan(stage);
-  expect(upload).toBeGreaterThan(summary);
-  expect(steps[run]).toContain("--outputFile.json=.vitest-report.json");
-  expect(steps[stage]).toContain("if: always()");
-  expect(steps[stage]).toContain('export MERIT_CI_REPORT_DIR="$RUNNER_TEMP/ci-reports"');
-  expect(steps[stage]).toContain(
-    'echo "MERIT_CI_REPORT_DIR=$MERIT_CI_REPORT_DIR" >> "$GITHUB_ENV"',
-  );
-  expect(steps[stage]).toContain("node tooling/verification/ci-stage-package-reports.ts");
-  expect(steps[summary]).toContain("if: always()");
-  expect(steps[summary]).toContain('ci:summary "Package tests"');
-  const uploadStep = steps[upload];
-  assert(uploadStep);
-  expect(uploadStep).toContain("if: failure()");
-  expect(uploadPathsIn(uploadStep)).toEqual(["${{ env.MERIT_CI_REPORT_DIR }}"]);
+  const { jobs } = await readWorkflow();
+  const job = jobIn(jobs, "package-tests");
+  const run = commandStep(job, "--outputFile.json=.vitest-report.json");
+  const stage = commandStep(job, "node tooling/verification/ci-stage-package-reports.ts");
+  const summary = commandStep(job, 'ci:summary "Package tests"');
+  const upload = actionStep(job, UPLOAD_EVIDENCE);
+  expect(job.steps.indexOf(run)).toBeLessThan(job.steps.indexOf(stage));
+  expect(job.steps.indexOf(stage)).toBeLessThan(job.steps.indexOf(summary));
+  expect(job.steps.indexOf(summary)).toBeLessThan(job.steps.indexOf(upload));
+  expect(stage.if).toBe("always()");
+  expect(stage.run).toContain('export MERIT_CI_REPORT_DIR="$RUNNER_TEMP/ci-reports"');
+  expect(stage.run).toContain('echo "MERIT_CI_REPORT_DIR=$MERIT_CI_REPORT_DIR" >> "$GITHUB_ENV"');
+  expect(summary.if).toBe("always()");
+  expect(upload.if).toBe("failure()");
+  expect(uploadPaths(upload)).toEqual(["${{ env.MERIT_CI_REPORT_DIR }}"]);
 });
 
 test("CI uploads every Playwright suite's output directory from the job that runs it", async () => {
-  const workflow = await readWorkflow();
-  // Browser jobs set TMPDIR to the runner's temporary directory, so each suite's traces and
-  // screenshots land in `${{ runner.temp }}/<directory>`. A suffixed directory needs a glob.
+  const { jobs } = await readWorkflow();
+  // TMPDIR points to runner.temp. A suite that adds a suffix needs a glob.
   const outputSources = {
     "browser-tooling": "tooling/testing/browser/config.ts",
     "browser-storybook": "tooling/storybook/playwright.config.ts",
@@ -410,11 +469,9 @@ test("CI uploads every Playwright suite's output directory from the job that run
     "browser-demo": "app/tests/demo-browser.ts",
     "browser-devtools": "app/tests/demo-browser.ts",
   };
-
-  for (const [job, source] of Object.entries(outputSources)) {
-    const block = jobBlock(workflow, job);
-    expect(block, `verify.yml has a ${job} job`).not.toBe("");
-    const uploadedDirectories = uploadPathsIn(block)
+  for (const [id, source] of Object.entries(outputSources)) {
+    const uploadedDirectories = uploadsIn(jobIn(jobs, id))
+      .flatMap(uploadPaths)
       .filter((path) => path.startsWith("${{ runner.temp }}/"))
       .map((path) => path.slice("${{ runner.temp }}/".length));
     const text = await readFile(`${REPO_ROOT}/${source}`, "utf8");
@@ -426,155 +483,153 @@ test("CI uploads every Playwright suite's output directory from the job that run
         ? prefix.startsWith(directory.slice(0, -1))
         : !suffixed && directory === prefix,
     );
-    expect(covered, `${job} uploads ${source} output (${prefix}${suffixed ? "…" : ""})`).toBe(true);
+    expect(covered, `${id} uploads ${source} output (${prefix}${suffixed ? "…" : ""})`).toBe(true);
   }
 });
 
 test("docs-only pull requests still check mechanism doc, anchor, and decision references", async () => {
-  // Docs-only changes skip the build, but renaming a decision doc can break mechanisms.config.ts.
-  expect(jobBlock(await readWorkflow(), "docs-verify")).toContain(
+  const { jobs } = await readWorkflow();
+  commandStep(
+    jobIn(jobs, "docs-verify"),
     "vpx tooling/verification/architecture/mechanisms.ts --check",
   );
 });
 
+const ancestorsOf = (jobs: Jobs, id: string, visited = new Set<string>()) => {
+  for (const dependency of needsOf(jobIn(jobs, id))) {
+    if (!visited.has(dependency)) {
+      visited.add(dependency);
+      ancestorsOf(jobs, dependency, visited);
+    }
+  }
+  return visited;
+};
+
 test("pull request checks start only once the verification record passes", async () => {
-  const workflow = await readWorkflow();
-  const jobIds = jobIdsOf(workflow);
-
-  const preflight = jobBlock(workflow, "preflight");
-  const steps = preflight.split("      - name: ");
-  const record = steps.findIndex((step) => step.startsWith("Check verification record"));
-  const classify = steps.findIndex((step) => step.startsWith("Classify changes"));
-
-  expect(record).toBeGreaterThan(0);
-  expect(classify).toBeGreaterThan(record);
-  expect(steps[record]).toContain("if: github.event_name == 'pull_request'");
-  expect(steps[classify]).not.toContain("if:");
-
-  const waitsForPreflight = (job: string): boolean =>
-    needsOf(workflow, job).some((need) => need === "preflight" || waitsForPreflight(need));
-
-  expect(
-    jobIds.filter((id) => id !== "preflight" && id !== "verify" && !waitsForPreflight(id)),
-  ).toEqual([]);
+  const { jobs } = await readWorkflow();
+  const preflight = jobIn(jobs, "preflight");
+  const record = commandStep(preflight, "node tooling/verification/verification-record.ts");
+  const classify = commandStep(preflight, "node tooling/verification/ci-changes.ts");
+  expect(preflight.steps.indexOf(record)).toBeLessThan(preflight.steps.indexOf(classify));
+  expect(record.if).toBe("github.event_name == 'pull_request'");
+  expect(classify.if).toBeUndefined();
+  const downstream = Object.keys(jobs).filter((id) => id !== "preflight" && id !== "verify");
+  expect(downstream.filter((id) => !ancestorsOf(jobs, id).has("preflight"))).toEqual([]);
 });
 
 test("no job is skipped by event ahead of checks that gate on implicit success", async () => {
-  const workflow = await readWorkflow();
-  const jobIds = jobIdsOf(workflow);
-  // Without a status function, GitHub prefixes a job's `if:` with `success()`, which is false
-  // when any transitive ancestor was skipped. A job skipped on pushes for its event would skip
-  // every such check below it on `main`, and `verify` would fail with "no verification path ran".
-  const STATUS_FUNCTION = /\b(?:success|failure|always|cancelled)\(\)/;
-  const skippedByEvent = jobIds.filter((id) =>
-    jobConditionOf(workflow, id).includes("github.event_name"),
+  const { jobs } = await readWorkflow();
+  // GitHub adds success() when there is no status function. A skipped ancestor then skips its dependents.
+  const statusFunction = /\b(?:success|failure|always|cancelled)\(\)/;
+  const skippedByEvent = Object.keys(jobs).filter((id) =>
+    jobIn(jobs, id).if?.includes("github.event_name"),
   );
-
-  const ancestorsOf = (job: string): string[] =>
-    needsOf(workflow, job).flatMap((need) => [need, ...ancestorsOf(need)]);
-
-  const blocked = jobIds.flatMap((id) =>
-    STATUS_FUNCTION.test(jobConditionOf(workflow, id))
+  const blocked = Object.entries(jobs).flatMap(([id, job]) =>
+    statusFunction.test(job.if ?? "")
       ? []
-      : [...new Set(ancestorsOf(id))]
-          .filter((ancestor) => skippedByEvent.includes(ancestor))
+      : skippedByEvent
+          .filter((ancestor) => ancestorsOf(jobs, id).has(ancestor))
           .map((ancestor) => `${id} is skipped whenever ${ancestor} is`),
   );
-
   expect(blocked).toEqual([]);
 });
 
 test("a review label change reruns only the agent policy, loaded from the base revision", async () => {
-  const workflow = await readFile(`${REPO_ROOT}/.github/workflows/agent-policy.yml`, "utf8");
-  const verify = await readFile(`${REPO_ROOT}/.github/workflows/verify.yml`, "utf8");
-  const lines = workflow.split(/\r?\n/).map((line) => line.replace(/#.*$/, "").trimEnd());
+  const [workflow, verify] = await Promise.all([readWorkflow("agent-policy.yml"), readWorkflow()]);
 
-  expect(workflow).toContain(
-    "on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited, labeled, unlabeled]\n\n",
+  const pullRequestTypes = (trigger: typeof workflow.on) =>
+    typeof trigger === "object" && !Array.isArray(trigger)
+      ? (trigger.pull_request?.types ?? [])
+      : [];
+
+  expect(new Set(pullRequestTypes(workflow.on))).toEqual(
+    new Set(["opened", "synchronize", "reopened", "edited", "labeled", "unlabeled"]),
   );
-  expect(verify).not.toMatch(/\b(?:un)?labeled\b/);
-  expect(verify).not.toContain("tooling/verification/agent-policy.ts");
+  expect(pullRequestTypes(verify.on)).not.toContain("labeled");
+  expect(pullRequestTypes(verify.on)).not.toContain("unlabeled");
+  for (const job of Object.values(verify.jobs)) {
+    for (const step of job.steps) {
+      expect(step.run ?? "").not.toContain("tooling/verification/agent-policy.ts");
+    }
+  }
 
-  // Only the agent-policy job, with read-only access under an empty top-level grant.
-  expect(lines.filter((line) => line.startsWith("permissions:"))).toEqual(["permissions: {}"]);
-  const jobs = lines.slice(lines.indexOf("jobs:") + 1);
-  expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(["  agent-policy:"]);
-  const permissions = lines.slice(lines.indexOf("    permissions:") + 1);
-  expect(permissions.slice(0, 4)).toEqual([
-    "      contents: read",
-    "      issues: read",
-    "      pull-requests: read",
-    "    steps:",
-  ]);
-  expect(workflow).toContain("persist-credentials: false");
-
-  const policy = jobBlock(workflow, "agent-policy");
-  expect(policy).toContain("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}");
+  expect(workflow.permissions).toEqual({});
+  expect(Object.keys(workflow.jobs)).toEqual(["agent-policy"]);
+  const policy = jobIn(workflow.jobs, "agent-policy");
+  expect(policy.permissions).toEqual({ contents: "read", issues: "read", "pull-requests": "read" });
+  expect(actionStep(policy, "actions/checkout").with["persist-credentials"]).toBe("false");
+  const run = commandStep(policy, 'node "$trusted_dir/agent-policy.ts"');
+  expect(run.env.PR_BASE_SHA).toBe("${{ github.event.pull_request.base.sha }}");
   for (const file of ["agent-policy.ts", "verification-record.ts"]) {
-    expect(policy).toContain(
+    expect(run.run).toContain(
       `git show "\${PR_BASE_SHA}:tooling/verification/${file}" > "$trusted_dir/${file}"`,
     );
   }
-  expect(policy).toContain('node "$trusted_dir/agent-policy.ts"');
 });
 
 test("browser jobs pass the classified coverage and shards to their runners", async () => {
-  const workflow = await readWorkflow();
-  const preflight = jobBlock(workflow, "preflight");
-  expect(preflight).toContain("run_cross_browser: ${{ steps.filter.outputs.run_cross_browser }}");
-  expect(preflight).toContain("storybook_shards: ${{ steps.filter.outputs.storybook_shards }}");
-  expect(preflight).toContain("demo_shards: ${{ steps.filter.outputs.demo_shards }}");
-  expect(preflight).toContain("workspace_shards: ${{ steps.filter.outputs.workspace_shards }}");
-
-  const classifyStep = preflight.split("      - name: Classify changes")[1] ?? "";
-  expect(classifyStep).toContain(
-    "PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}",
+  const { jobs } = await readWorkflow();
+  const preflight = jobIn(jobs, "preflight");
+  for (const output of [
+    "run_cross_browser",
+    "storybook_shards",
+    "demo_shards",
+    "workspace_shards",
+  ]) {
+    expect(preflight.outputs[output]).toBe(`\${{ steps.filter.outputs.${output} }}`);
+  }
+  const classify = commandStep(preflight, "node tooling/verification/ci-changes.ts");
+  expect(classify.id).toBe("filter");
+  expect(classify.env.PR_LABELS_JSON).toBe(
+    "${{ toJSON(github.event.pull_request.labels.*.name) }}",
   );
 
-  const toolingJob = jobBlock(workflow, "browser-tooling");
-  const crossBrowserEnv =
-    "MERIT_CI_CROSS_BROWSER: ${{ needs.preflight.outputs.run_cross_browser }}";
-  expect(toolingJob).toContain(crossBrowserEnv);
-
-  for (const [job, shardsOutput] of [
-    ["browser-storybook", "storybook_shards"],
-    ["browser-demo", "demo_shards"],
-    ["browser-workspace", "workspace_shards"],
+  const crossBrowserEnv = "${{ needs.preflight.outputs.run_cross_browser }}";
+  for (const [id, command, shardsOutput] of [
+    ["browser-tooling", "test:browser:tooling:all", null],
+    ["browser-storybook", "test:browser:stories:all", "storybook_shards"],
+    ["browser-demo", "test:browser:app:all", "demo_shards"],
+    ["browser-workspace", "run-ci-shard.sh", "workspace_shards"],
+    ["browser-devtools", "test:browser:app:all", null],
   ] as const) {
-    const block = jobBlock(workflow, job);
-    expect(block).toContain(`shard: \${{ fromJson(needs.preflight.outputs.${shardsOutput}) }}`);
-    expect(block).toContain(crossBrowserEnv);
+    const job = jobIn(jobs, id);
+    expect(commandStep(job, command).env.MERIT_CI_CROSS_BROWSER).toBe(crossBrowserEnv);
+    if (shardsOutput) {
+      expect(job.strategy?.matrix).toMatchObject({
+        shard: `\${{ fromJson(needs.preflight.outputs.${shardsOutput}) }}`,
+      });
+    }
   }
-
-  expect(jobBlock(workflow, "browser-devtools")).toContain(crossBrowserEnv);
 });
 
 test("the DevTools check runs once from source with the same app selection as demo preview", async () => {
-  const workflow = await readWorkflow();
-  const demo = jobBlock(workflow, "browser-demo");
-  const devtools = jobBlock(workflow, "browser-devtools");
-  expect(needsOf(workflow, "browser-devtools")).toEqual(["preflight"]);
-  expect(jobConditionOf(workflow, "browser-devtools")).toBe(
-    jobConditionOf(workflow, "browser-demo"),
+  const { jobs } = await readWorkflow();
+  const demo = jobIn(jobs, "browser-demo");
+  const devtools = jobIn(jobs, "browser-devtools");
+  expect(needsOf(devtools)).toEqual(new Set(["preflight"]));
+  expect(devtools.if).toBe(demo.if);
+  expect(commandStep(demo, "test:browser:app:all").env.MERIT_DEMO_PREBUILT).toBe("1");
+  expect(demo.steps.some((step) => step.run?.includes("devtools.demo.spec.ts"))).toBe(false);
+  expect(devtools.strategy).toBeUndefined();
+  expect(actionStep(devtools, SETUP_WORKSPACE).with).not.toHaveProperty("download-build");
+  expect(JSON.stringify(devtools.steps)).not.toContain("matrix.");
+  const run = commandStep(devtools, "vp run --no-cache test:browser:app:all devtools.demo.spec.ts");
+  expect(run.env.MERIT_DEMO_PREBUILT).toBe("0");
+  expect(uploadsIn(devtools).map((step) => step.with.name)).toContain(
+    "verification-failure-devtools",
   );
-  expect(demo).toContain('MERIT_DEMO_PREBUILT: "1"');
-  expect(demo).not.toContain("devtools.demo.spec.ts");
-  expect(devtools).not.toMatch(/strategy:|matrix\.|download-build:/);
-  expect(devtools).toContain('MERIT_DEMO_PREBUILT: "0"');
-  expect(devtools).toContain("vp run --no-cache test:browser:app:all devtools.demo.spec.ts");
-  expect(devtools).toContain("name: verification-failure-devtools");
 });
 
 test("the workspace browser runner forwards coverage and shard to the checked-out image", async () => {
-  const workflow = await readWorkflow();
-  const workspaceJob = jobBlock(workflow, "browser-workspace");
+  const { jobs } = await readWorkflow();
   const runner = await readFile(
     `${REPO_ROOT}/tooling/verification/workspace-browser/run-ci-shard.sh`,
     "utf8",
   );
-  expect(workspaceJob).toContain("WORKSPACE_BROWSER_SHARD: ${{ matrix.shard }}");
-  expect(workspaceJob).toContain(
-    'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"',
+  const command =
+    'bash tooling/verification/workspace-browser/run-ci-shard.sh "$WORKSPACE_BROWSER_SHARD"';
+  expect(commandStep(jobIn(jobs, "browser-workspace"), command).env.WORKSPACE_BROWSER_SHARD).toBe(
+    "${{ matrix.shard }}",
   );
   expect(runner).toContain(
     "docker build -t merit-workspace-browser tooling/verification/workspace-browser",
