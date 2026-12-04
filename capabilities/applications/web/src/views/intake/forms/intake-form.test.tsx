@@ -8,11 +8,11 @@ import { makeApplication } from "@merit/applications/testing/fixtures";
 import { createQueryClient } from "@merit/query";
 import { Toasts } from "@merit/ui/toast";
 
-import type { IntakeData } from "../../contracts/intake";
-import type { IntakeSection } from "../../controllers/intake/intake-state";
-import { useApplicationIntake } from "../../controllers/intake/use-application-intake";
-import { GrantmakingMessagesProvider } from "../../testing/providers";
-import { GrantmakingDrafts } from "../../testing/providers";
+import type { IntakeData } from "../../../contracts/intake";
+import type { IntakeSection } from "../../../controllers/intake/intake-state";
+import { useApplicationIntake } from "../../../controllers/intake/use-application-intake";
+import { GrantmakingMessagesProvider } from "../../../testing/providers";
+import { GrantmakingDrafts } from "../../../testing/providers";
 import { IntakeForm } from "./intake-form";
 
 vi.mock("@merit/contacts-web/contacts", () => ({

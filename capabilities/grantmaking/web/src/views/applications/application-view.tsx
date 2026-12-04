@@ -1,71 +1,36 @@
-import { useState, type ReactNode, type ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { IntakeState } from "@merit/applications-web/contracts";
 import { pdfReferenceItems, SubmittedPdfReferences } from "@merit/applications-web/intake";
-import { ApplicationIntake, type IntakeSession } from "@merit/applications-web/work";
+import { ApplicationIntake } from "@merit/applications-web/work";
 import { isWithdrawn } from "@merit/applications/domain";
-import { ApplicationDecisionSummary } from "@merit/decisions-web/decisions";
-import type { DecisionVersion } from "@merit/decisions/domain";
-import type {
-  ApplicationRoundContext,
-  ApplicationView as Application,
-} from "@merit/grantmaking/api";
 import { RemotePagedContent } from "@merit/query/pages";
-import { ApplicationRecommendationSummary } from "@merit/recommendations-web/work";
 import {
   AiReviewContent,
   AiReviewFeedback,
-  AiReviewOverview,
   useAiReviewWork,
   type AiReviewWork,
 } from "@merit/reviews-web/ai-review";
-import type { ReviewData } from "@merit/reviews-web/contracts";
-import type { AiReviewData } from "@merit/reviews-web/contracts/ai-review";
-import { ReviewWork, ReviewOverview, type ReviewWorkspace } from "@merit/reviews-web/work";
+import { ReviewWork, type ReviewWorkspace } from "@merit/reviews-web/work";
 import { ActionMenu } from "@merit/ui/action-menu";
 import { Badge } from "@merit/ui/badge";
 import { Button } from "@merit/ui/button";
 import { Icon } from "@merit/ui/icon";
 import { PageHeader } from "@merit/ui/page-header";
 import { PagedContent } from "@merit/ui/paged-content";
-import { PanelSections } from "@merit/ui/panel-section";
 import {
   ReferencePane,
   ReferenceSwitcher,
   ReferenceWorkspace,
-  WorkPane,
 } from "@merit/ui/reference-workspace";
 import { SectionHeader } from "@merit/ui/section-header";
 
-import styles from "./application-view.module.css";
+import type { ApplicationViewProps, ApplicationLayoutProps } from "./application-view-props";
+import { ApplicationWorkPane } from "./application-work-pane";
 import { ApplicationAuditHistory } from "./history/application-audit-history";
 import { ApplicationHistory } from "./history/application-history";
 import { useApplicationNavigation, type ApplicationReference } from "./use-application-navigation";
-
-type ApplicationViewProps = {
-  readOnly?: boolean;
-  application: Application;
-  round: ApplicationRoundContext;
-  navigation?: ReactNode;
-  editor?: ReactNode;
-  editorCloseAction?: ReactNode;
-  intake?: IntakeSession;
-  reviewData?: ReviewData | null;
-  aiReviewData?: AiReviewData | null;
-  intakeState?: IntakeState;
-  recommendationAction?: ReactNode;
-  /** The committee's decision versions, newest first, shown above the recommendation. */
-  decisionVersions?: readonly DecisionVersion[];
-  decisionAction?: ReactNode;
-  recoveryActions?: { recommendation?: ReactNode; decision?: ReactNode };
-  /** Names the open editor in the work pane; the recommendation unless another is open. */
-  editorTitle?: string;
-  /** Labels the jump to the open editor; the recommendation's unless another is open. */
-  editorJumpLabel?: string;
-  tab?: "evidence" | "reviews";
-  onTabChange?: (tab: "evidence" | "reviews") => void;
-};
 
 export const ApplicationView = (props: ApplicationViewProps) => {
   const {
@@ -154,15 +119,6 @@ const ApplicationWorkspace = (
       {(content) => <ApplicationLayout {...props} content={content} state={state} />}
     </ApplicationIntake>
   );
-};
-
-type ApplicationLayoutProps = ApplicationViewProps & {
-  locked: boolean;
-  content: Parameters<ComponentProps<typeof ApplicationIntake>["children"]>[0];
-  state: ReturnType<typeof useApplicationNavigation>;
-  history: NonNullable<IntakeState["history"]>;
-  review: ReviewWorkspace;
-  aiReview: AiReviewWork | null;
 };
 
 const ApplicationLayout = (props: ApplicationLayoutProps) => {
@@ -330,195 +286,6 @@ const ApplicationReferencePane = ({
         />
       )}
     </ReferencePane>
-  );
-};
-
-const workTitle = (
-  active: boolean,
-  editing: boolean,
-  editorTitle: string,
-  review: ReviewWorkspace,
-) => active && (editing ? editorTitle : review.editorTitle);
-
-const overviewActions = ({
-  locked,
-  recoveryActions,
-  decisionAction,
-  recommendationAction,
-}: ApplicationLayoutProps) => {
-  if (locked) {
-    return {
-      recommendationAction: recoveryActions?.recommendation,
-      decisionAction: recoveryActions?.decision,
-    };
-  }
-  return { decisionAction, recommendationAction };
-};
-
-const ApplicationWorkPane = (props: ApplicationLayoutProps) => {
-  const {
-    editor,
-    editorCloseAction,
-    application,
-    round,
-    content,
-    locked,
-    decisionVersions,
-    editorTitle,
-    review,
-    aiReview,
-    state,
-  } = props;
-  const { t } = useTranslation(["fundingRounds", "reviews"]);
-  const { changeReference } = state;
-  const active = Boolean(editor) || review.active;
-  const title = workTitle(
-    active,
-    Boolean(editor),
-    editorTitle ?? t("applications.recommendation"),
-    review,
-  );
-  return (
-    <WorkPane
-      label={t("workspace.title")}
-      fill={Boolean(editor) || review.fill}
-      title={title}
-      titleActions={editor ? editorCloseAction : review.editorCloseAction}
-    >
-      <ApplicationTaskContent editor={editor} review={review} />
-      {!active && (
-        <ApplicationWorkOverview
-          application={application}
-          manager={round.manager}
-          onInspectVersion={state.inspectHistory}
-          overview={content.overview}
-          readOnly={locked}
-          {...overviewActions(props)}
-          decisionVersions={decisionVersions}
-          actions={review.actions}
-          aiReview={aiReview}
-          onShowAll={() => {
-            aiReview?.reading.close();
-            review.reading.showAll();
-            changeReference("reviews");
-          }}
-          onSelect={(id) => {
-            aiReview?.reading.close();
-            changeReference("reviews", false);
-            review.reading.openReview(id);
-          }}
-          onSelectAiReview={(id) => {
-            changeReference("reviews", false);
-            aiReview?.reading.open(id);
-          }}
-          triggerRef={review.reading.registerTrigger}
-        />
-      )}
-    </WorkPane>
-  );
-};
-
-const ApplicationTaskContent = ({
-  editor,
-  review,
-}: {
-  editor?: ReactNode;
-  review: ReviewWorkspace;
-}) => (
-  <>
-    {editor && <div className={styles.recommendation}>{editor}</div>}
-    <div
-      hidden={Boolean(editor) || !review.active}
-      className={review.fill ? styles.recommendation : undefined}
-    >
-      {review.editor}
-    </div>
-  </>
-);
-
-type WorkOverviewProps = Omit<ComponentProps<typeof ReviewOverview>, "application"> & {
-  application: Application;
-  aiReview: AiReviewWork | null;
-  onSelectAiReview: (id: string) => void;
-  manager: ApplicationRoundContext["manager"];
-  overview: ReactNode;
-  readOnly: boolean;
-  recommendationAction?: ReactNode;
-  decisionVersions?: readonly DecisionVersion[];
-  decisionAction?: ReactNode;
-  onInspectVersion: (version: number) => void;
-};
-
-/** The committee decision and the manager's recommendation, each with its action while work is accepted. */
-const ApplicationJudgments = ({
-  application,
-  manager,
-  recommendationAction,
-  decisionVersions,
-  decisionAction,
-  onInspectVersion,
-  preparing,
-}: Pick<
-  WorkOverviewProps,
-  | "application"
-  | "manager"
-  | "recommendationAction"
-  | "decisionVersions"
-  | "decisionAction"
-  | "onInspectVersion"
-> & { preparing: boolean }) => (
-  <>
-    {decisionVersions && (
-      <ApplicationDecisionSummary versions={decisionVersions} action={decisionAction} />
-    )}
-    {!preparing && (
-      <ApplicationRecommendationSummary
-        application={application}
-        manager={manager}
-        action={recommendationAction}
-        onInspectVersion={onInspectVersion}
-      />
-    )}
-  </>
-);
-
-const ApplicationWorkOverview = ({
-  application,
-  overview,
-  readOnly,
-  recommendationAction,
-  onShowAll,
-  onSelect,
-  triggerRef,
-  actions,
-  aiReview,
-  onSelectAiReview,
-  ...judgments
-}: WorkOverviewProps) => {
-  // Until a recommendation exists, an application in preparation offers to start one last.
-  const preparing =
-    application.intakeStatus === "in_preparation" && !application.managerRecommendation;
-  return (
-    <PanelSections>
-      {overview}
-      <ApplicationJudgments
-        {...judgments}
-        application={application}
-        recommendationAction={recommendationAction}
-        preparing={preparing}
-      />
-      <ReviewOverview
-        application={application}
-        onShowAll={onShowAll}
-        onSelect={onSelect}
-        triggerRef={triggerRef}
-        actions={actions}
-      />
-      {aiReview && (
-        <AiReviewOverview work={aiReview} onSelect={onSelectAiReview} readOnly={readOnly} />
-      )}
-      {preparing && recommendationAction}
-    </PanelSections>
   );
 };
 

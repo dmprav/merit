@@ -15,8 +15,8 @@ import { SectionHeader } from "@merit/ui/section-header";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 
 import styles from "./application-audit-history.module.css";
-import { HistoricalApplication, SnapshotComparison } from "./application-history";
 import type { HistorySnapshot } from "./application-history-model";
+import { HistoricalApplication, SnapshotComparison } from "./application-snapshots";
 
 /** Complete recorded intake activity, including changes within a submission version. */
 export const ApplicationAuditHistory = ({

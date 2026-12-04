@@ -1,26 +1,20 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { RetainedDraftNotice } from "@merit/forms";
 import { useLocaleSettings } from "@merit/i18n";
 import { decodeMoney } from "@merit/money";
 import type { ReviewerPage } from "@merit/reviews/api";
-import type { ReviewerSubmissionProblem } from "@merit/reviews/domain";
 import { Attribution } from "@merit/ui/attribution";
 import { Button } from "@merit/ui/button";
 import { DescriptionList, DescriptionListItem } from "@merit/ui/description-list";
 import { Disclosure } from "@merit/ui/disclosure";
 import { Icon } from "@merit/ui/icon";
-import { Inline, Reading, Stack } from "@merit/ui/layout";
+import { Reading, Stack } from "@merit/ui/layout";
 import { Link } from "@merit/ui/link";
 import { MetaItem } from "@merit/ui/meta-item";
-import { MoneyField } from "@merit/ui/money-field";
 import { Notice } from "@merit/ui/notice";
 import { WorkPane } from "@merit/ui/reference-workspace";
-import { SectionHeader } from "@merit/ui/section-header";
-import { Select } from "@merit/ui/select";
 import { Text } from "@merit/ui/text";
-import { TextField } from "@merit/ui/text-field";
 import { Timeline, TimelineEntry } from "@merit/ui/timeline";
 import { CalendarDate } from "@merit/ui/timestamp";
 import { useEventToast } from "@merit/ui/toast";
@@ -28,16 +22,10 @@ import { Toggletip } from "@merit/ui/toggletip";
 import { Tooltip } from "@merit/ui/tooltip";
 import { VisuallyHidden } from "@merit/ui/visually-hidden";
 
-import { reconcileObservations } from "../../controllers/reviews/observations";
 import { AssessmentOutcome } from "../reviews/reading/assessment-outcome";
+import { ReviewerDraftForm, RetainedDraft } from "./reviewer-draft-form";
 import { ReviewerFeedback, type ReviewerWork } from "./reviewer-feedback";
-import styles from "./reviewer.module.css";
-
-type Draft = NonNullable<ReviewerWork["draft"]>;
-
-type Criteria = NonNullable<ReviewerPage["criteria"]>;
-
-const fundingPositions = new Set(["Fund", "Fund with a condition"]);
+import { ReviewerSubmitActions } from "./reviewer-submit-actions";
 
 /** The reviewer's own work: writing, amending, and reading what they submitted. */
 export const ReviewerAssessment = ({
@@ -168,161 +156,6 @@ const AmendmentTrigger = ({ work }: { work: ReviewerWork }) => {
   );
 };
 
-const usePositions = () => {
-  const { t } = useTranslation("reviewer");
-  return [
-    { id: "Fund", label: t("fund") },
-    { id: "Fund with a condition", label: t("conditional") },
-    { id: "Defer", label: t("defer") },
-    { id: "Decline", label: t("declineFunding") },
-  ] as const;
-};
-
-const problemMessage = {
-  position: "positionRequired",
-  amount: "amountRequired",
-  reasoning: "reasoningRequired",
-  note: "noteRequired",
-  content: "contentInvalid",
-} as const satisfies Record<ReviewerSubmissionProblem, string>;
-
-const ReviewerDraftForm = ({ work }: { work: ReviewerWork }) => {
-  const { t } = useTranslation("reviewer");
-  const { page, draft } = work;
-  if (!draft) {
-    return null;
-  }
-
-  const error = (problem: ReviewerSubmissionProblem) =>
-    work.problems.includes(problem) ? t(problemMessage[problem]) : undefined;
-
-  const update = (change: Partial<Draft>) => work.update({ ...draft, ...change });
-
-  return (
-    <>
-      <FundingJudgment work={work} draft={draft} />
-      <TextField
-        label={t("reasoning")}
-        description={draft.position === "Fund with a condition" ? t("conditionsHint") : undefined}
-        isRequired
-        isReadOnly={work.submissionPending}
-        isInvalid={Boolean(error("reasoning"))}
-        errorMessage={error("reasoning")}
-        multiline
-        rows={10}
-        maxLength={20000}
-        value={draft.reasoning}
-        onChange={(reasoning) => update({ reasoning })}
-      />
-      <CriterionNotes work={work} draft={draft} criteria={page.criteria ?? []} />
-      {page.assessment && (
-        <TextField
-          label={t("changeNote")}
-          isReadOnly={work.submissionPending}
-          isRequired
-          isInvalid={Boolean(error("note"))}
-          errorMessage={error("note")}
-          multiline
-          rows={3}
-          maxLength={2000}
-          value={draft.note}
-          onChange={(note) => update({ note })}
-        />
-      )}
-    </>
-  );
-};
-
-/** Position and amount belong together: funding positions need an amount above zero. */
-const FundingJudgment = ({ work, draft }: { work: ReviewerWork; draft: Draft }) => {
-  const { t } = useTranslation("reviewer");
-  const positions = usePositions();
-  const positionError = work.problems.includes("position") ? t("positionRequired") : undefined;
-  const amountError = work.problems.includes("amount") ? t("amountRequired") : undefined;
-  return (
-    <div className={styles.judgment}>
-      <Select
-        label={t("position")}
-        isRequired
-        isDisabled={work.submissionPending}
-        isInvalid={Boolean(positionError)}
-        errorMessage={positionError}
-        selectedKey={draft.position}
-        items={positions}
-        onSelectionChange={(position) => {
-          work.update({
-            ...draft,
-            position,
-            amount: fundingPositions.has(position) ? draft.amount : null,
-          });
-        }}
-      />
-      {draft.position && fundingPositions.has(draft.position) && (
-        <MoneyField
-          label={t("amount")}
-          isRequired
-          isReadOnly={work.submissionPending}
-          isInvalid={Boolean(amountError)}
-          errorMessage={amountError}
-          precisionMessage={t("amountFormat")}
-          prefix={{ text: "€", label: t("euros") }}
-          value={draft.amount ?? ""}
-          onChange={(amount) => work.update({ ...draft, amount: amount || null })}
-        />
-      )}
-    </div>
-  );
-};
-
-/** Optional notes, each beside the criterion it addresses. */
-const CriterionNotes = ({
-  work,
-  draft,
-  criteria,
-}: {
-  work: ReviewerWork;
-  draft: Draft;
-  criteria: Criteria;
-}) => {
-  const { t } = useTranslation("reviewer");
-  const headingId = useId();
-  const observations = reconcileObservations(draft.observations, criteria);
-  if (!observations.length) {
-    return null;
-  }
-
-  const description = (note: (typeof observations)[number]) =>
-    criteria.find((criterion) => criterion.title === note.criterion)?.description;
-
-  return (
-    <section className={styles.notes} aria-labelledby={headingId}>
-      <Stack gap={4}>
-        <SectionHeader level={3} id={headingId} title={t("observations")} />
-        {observations.map((observation, index) => (
-          <TextField
-            key={observation.criterionId ?? `${observation.criterion}-${index}`}
-            label={observation.criterion}
-            description={description(observation)}
-            isReadOnly={work.submissionPending}
-            multiline
-            rows={3}
-            maxLength={5000}
-            value={observation.text}
-            onChange={(text) =>
-              work.update({
-                ...draft,
-                observations: observations.map((note, position) =>
-                  position === index ? { ...note, text } : note,
-                ),
-              })
-            }
-          />
-        ))}
-      </Stack>
-    </section>
-  );
-};
-
 /** A judgment as the manager will read it: outcome, reasoning, then criterion notes. */
 const JudgmentSummary = ({
   content,
@@ -355,37 +188,6 @@ const JudgmentSummary = ({
     </Stack>
   );
 };
-
-/** Recovery shows the exact writing, including values that cannot be submitted yet. */
-const useDraftFields = (draft: Draft | undefined) => {
-  const { t } = useTranslation("reviewer");
-  const positions = usePositions();
-  return draft
-    ? [
-        {
-          label: t("position"),
-          value: positions.find((position) => position.id === draft.position)?.label ?? "",
-        },
-        { label: t("amount"), value: draft.amount ?? "" },
-        { label: t("reasoning"), value: draft.reasoning },
-        ...draft.observations.map((observation) => ({
-          label: observation.criterion,
-          value: observation.text,
-        })),
-        ...(draft.note ? [{ label: t("amendmentNote"), value: draft.note }] : []),
-      ]
-    : [];
-};
-
-const DraftFields = ({ fields }: { fields: ReturnType<typeof useDraftFields> }) => (
-  <DescriptionList>
-    {fields.map((field, index) => (
-      <DescriptionListItem key={index} label={field.label}>
-        <Reading as="p">{field.value}</Reading>
-      </DescriptionListItem>
-    ))}
-  </DescriptionList>
-);
 
 const useRecordedAt = () => {
   const { formatLocale } = useLocaleSettings();
@@ -444,157 +246,5 @@ const EarlierVersions = ({ page }: { page: ReviewerPage }) => {
         ))}
       </Timeline>
     </Disclosure>
-  );
-};
-
-/** Retained after access ends so the reviewer can copy writing that never reached the server. */
-export const RetainedDraft = ({ work }: { work: ReviewerWork }) => {
-  const { t } = useTranslation("reviewer");
-  const fields = useDraftFields(work.draft);
-  if (work.canWrite || !work.dirty || !work.draft) {
-    return null;
-  }
-
-  return (
-    <RetainedDraftNotice
-      title={t("unsavedAssessment")}
-      message={t("retainedDraft")}
-      copyFailedLabel={t("copyFailed")}
-      textToCopy={[
-        work.page.assignment.applicationTitle,
-        ...fields.map((field) => `${field.label}\n${field.value}`),
-      ].join("\n\n")}
-      isDisabled={work.busy}
-      onDiscard={work.discardRetainedDraft}
-    >
-      <DraftFields fields={fields} />
-    </RetainedDraftNotice>
-  );
-};
-
-const DraftSaveStatus = ({
-  busy,
-  dirty,
-  amending,
-  paused,
-}: {
-  paused: boolean;
-  busy: boolean;
-  dirty: boolean;
-  amending: boolean;
-}) => {
-  const { t } = useTranslation("reviewer");
-  return (
-    <div role="status">
-      <Text as="p" variant="supporting">
-        {/* An amendment is read with the earlier versions, so only a first draft is private. */}
-        {t(
-          busy
-            ? "saving"
-            : paused
-              ? "autosavePaused"
-              : dirty
-                ? "unsaved"
-                : amending
-                  ? "saved"
-                  : "savedPrivate",
-        )}
-      </Text>
-    </div>
-  );
-};
-
-const ReviewerSubmitActions = ({
-  work,
-  onInvalid,
-}: {
-  work: ReviewerWork;
-  onInvalid: () => void;
-}) => {
-  const { t } = useTranslation("reviewer");
-  const amending = Boolean(work.page.assessment);
-  const canRetry =
-    work.error === "unavailable" &&
-    work.dirty &&
-    !work.autosavePaused &&
-    !work.submissionPending &&
-    !work.needsAssignmentRead;
-  return (
-    <>
-      <div className={styles.footerFeedback}>
-        {work.problems.includes("content") && (
-          <Notice appearance="inline" role="alert" tone="danger">
-            {t("contentInvalid")}
-          </Notice>
-        )}
-        <ReviewerFeedback work={work} offerRefresh={!canRetry} />
-        {/* Who reads an amendment stays beside the command that sends it. */}
-        {amending && (
-          <Text as="p" variant="supporting">
-            {t("amendmentHelp")}
-          </Text>
-        )}
-      </div>
-      {/* One row: whether the draft is saved, then the commands that act on it. */}
-      <DraftSaveStatus
-        busy={work.busy}
-        dirty={work.dirty}
-        amending={amending}
-        paused={work.autosavePaused}
-      />
-      <Inline align="center">
-        {work.conflict?.draft && (
-          <>
-            <Button
-              variant="secondary"
-              isDisabled={work.busy || work.needsAssignmentRead}
-              onPress={() => void work.saveMyDraft()}
-            >
-              {t("saveMyDraft")}
-            </Button>
-            <Button
-              variant="quiet"
-              isDisabled={work.busy || work.needsAssignmentRead}
-              onPress={() => void work.restoreSavedDraft()}
-            >
-              {t("useSavedDraft")}
-            </Button>
-          </>
-        )}
-        {amending && (
-          <Button
-            variant="quiet"
-            isDisabled={work.busy || work.submissionPending || work.autosavePaused}
-            onPress={work.discardAmendment}
-          >
-            {t("discardAmendment")}
-          </Button>
-        )}
-        {canRetry && (
-          <Button variant="secondary" isDisabled={work.busy} onPress={() => void work.save()}>
-            {t("retry")}
-          </Button>
-        )}
-        {amending && (
-          <Button
-            variant="secondary"
-            isDisabled={work.submissionPending}
-            onPress={work.closeAmendment}
-          >
-            {t("close")}
-          </Button>
-        )}
-        <Button
-          isDisabled={work.busy || work.autosavePaused || work.needsAssignmentRead}
-          onPress={async () => {
-            if ((await work.submit()) === "invalid") {
-              onInvalid();
-            }
-          }}
-        >
-          {t(amending ? "amend" : "submit")}
-        </Button>
-      </Inline>
-    </>
   );
 };

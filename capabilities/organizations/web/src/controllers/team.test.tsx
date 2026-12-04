@@ -71,6 +71,27 @@ it("acknowledges access that was already applied without claiming another change
   expect(committed).toHaveBeenCalledWith(en.memberUnchanged, undefined);
 });
 
+it("blocks another team change after a conflict when the refresh fails", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const member = teamFixture.members[1]!;
+  const data = teamData({
+    removeMember: vi.fn().mockResolvedValue({ status: "conflict" }),
+    refresh: vi.fn().mockRejectedValue(new Error("Offline")),
+  });
+  const { result } = showTeam(data);
+
+  await act(async () => {
+    expect(await result.current.remove(member)).toBe(en.errors.conflict);
+  });
+  await waitForWithTimers(() => expect(result.current.refreshError).toBe("read"));
+  expect(result.current.stale).toBe(true);
+
+  await act(async () => {
+    expect(await result.current.remove(member)).toBe(en.errors.unavailable);
+  });
+  expect(data.removeMember).toHaveBeenCalledOnce();
+});
+
 type Rejection = Exclude<MutationResult, { status: "ok" }>["status"];
 
 it.each([

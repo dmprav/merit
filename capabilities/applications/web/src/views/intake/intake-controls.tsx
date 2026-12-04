@@ -1,0 +1,286 @@
+import { type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { intakeContent } from "@merit/applications/domain";
+import { useFormat } from "@merit/i18n/format";
+import { parseMoney } from "@merit/money";
+import { Attribution } from "@merit/ui/attribution";
+import { Badge } from "@merit/ui/badge";
+import { Button } from "@merit/ui/button";
+import { DialogContent, DialogSection, ModalDialog } from "@merit/ui/dialog";
+import { Divider } from "@merit/ui/divider";
+import { Inline, Reading, Stack } from "@merit/ui/layout";
+import { Notice } from "@merit/ui/notice";
+import { SectionHeader } from "@merit/ui/section-header";
+import { Text } from "@merit/ui/text";
+
+import type { ApplicationIntakeController } from "../../controllers/intake/use-application-intake";
+import styles from "./application-intake.module.css";
+import { intakeError } from "./messages";
+import { SnapshotPdfList } from "./submitted-pdf/submitted-pdf-reference";
+
+type IntakeControlsProps = {
+  intake: Pick<
+    ApplicationIntakeController,
+    | "application"
+    | "withdrawn"
+    | "preparing"
+    | "section"
+    | "ready"
+    | "unsavedContent"
+    | "workingRevision"
+    | "missingFields"
+    | "pending"
+    | "markReady"
+    | "publishRevision"
+    | "setConfirmation"
+    | "confirmation"
+    | "error"
+  >;
+  headingActions?: ReactNode;
+};
+
+export const IntakeControls = ({ intake, headingActions }: IntakeControlsProps) => {
+  const { t } = useTranslation("applicationIntake");
+  const { application, preparing, section, unsavedContent } = intake;
+  if (intake.withdrawn) {
+    return (
+      <div>
+        <SectionHeader title={t("workspace.submission")} aside={headingActions} />
+        <Stack gap={3}>
+          <ReinstateStatus intake={intake} />
+          <IntakeTaskFeedback intake={intake} />
+        </Stack>
+      </div>
+    );
+  }
+  const working = intake.workingRevision;
+  const editingContent = section !== null && section !== "details";
+  const missing = intake.missingFields;
+  const fields = {
+    title: "intake.projectTitle",
+    applicant: "intake.applicant",
+    requested: "intake.requested",
+    answers: "intake.material",
+  } as const;
+
+  return (
+    <section aria-label={t("intake.preparation")}>
+      <SectionHeader
+        title={t("workspace.submission")}
+        aside={
+          <div className={styles.heading}>
+            <IntakeStatus
+              preparing={preparing}
+              workingRevision={working}
+              unsavedContent={unsavedContent}
+            />
+            <div className={styles.actions}>
+              {headingActions}
+              {!editingContent &&
+                (preparing ? (
+                  <Button
+                    variant="secondary"
+                    isDisabled={
+                      !intake.ready || intake.pending || missing.length > 0 || unsavedContent
+                    }
+                    onPress={() => void intake.markReady()}
+                  >
+                    {t("intake.markReady")}
+                  </Button>
+                ) : (
+                  working && (
+                    <Button
+                      variant="secondary"
+                      isDisabled={!intake.ready || intake.pending || unsavedContent}
+                      onPress={() => void intake.publishRevision()}
+                    >
+                      {t("intake.recordRevision")}
+                    </Button>
+                  )
+                ))}
+            </div>
+          </div>
+        }
+      />
+      <Stack gap={3}>
+        <IntakeTaskFeedback intake={intake} />
+        {preparing && !editingContent && missing.length > 0 && (
+          <Text as="p" variant="caption">
+            {t("intake.missing", { fields: missing.map((field) => t(fields[field])).join(", ") })}
+          </Text>
+        )}
+        {working && (
+          <RevisionPreview
+            application={application}
+            working={working}
+            editingContent={editingContent}
+          />
+        )}
+        {unsavedContent && !editingContent && (
+          <Text as="p" variant="caption">
+            {t("intake.unsavedContent")}
+          </Text>
+        )}
+      </Stack>
+    </section>
+  );
+};
+
+const ReinstateStatus = ({
+  intake,
+}: {
+  intake: Pick<ApplicationIntakeController, "application" | "pending" | "setConfirmation">;
+}) => {
+  const { t } = useTranslation("applicationIntake");
+
+  return (
+    <WithdrawalStatus
+      application={intake.application}
+      action={
+        <Button
+          variant="secondary"
+          isDisabled={intake.pending}
+          onPress={() => intake.setConfirmation("reinstate")}
+        >
+          {t("intake.reinstate")}
+        </Button>
+      }
+    />
+  );
+};
+
+/** The retained facts of a withdrawal, with the one action allowed while withdrawn. */
+export const WithdrawalStatus = ({
+  application,
+  action,
+}: {
+  application: ApplicationIntakeController["application"];
+  action?: ReactNode;
+}) => {
+  const { t } = useTranslation("applicationIntake");
+  const { calendarDate } = useFormat();
+  const withdrawal = application.withdrawal;
+  if (!withdrawal) {
+    return null;
+  }
+
+  return (
+    <Stack as="section" gap={4} aria-label={t("intake.withdrawn")}>
+      <Divider spacing={4} />
+      <div>
+        <SectionHeader
+          level={3}
+          title={t("intake.withdrawnOn", { date: calendarDate(withdrawal.withdrawnOn) })}
+          aside={action}
+        />
+        <Stack gap={3}>
+          <Attribution actor={withdrawal.recorder.name} />
+          <Reading as="p">{withdrawal.reason}</Reading>
+        </Stack>
+      </div>
+      <Divider spacing={4} />
+    </Stack>
+  );
+};
+
+type StatusState = Partial<
+  Pick<ApplicationIntakeController, "preparing" | "workingRevision" | "unsavedContent">
+>;
+
+const IntakeStatus = ({ preparing, workingRevision, unsavedContent }: StatusState) => {
+  const { t } = useTranslation("applicationIntake");
+  const status = workingRevision
+    ? workingRevision.kind === "correction"
+      ? "intake.workingCorrection"
+      : "intake.workingRevision"
+    : preparing
+      ? "intake.preparing"
+      : "intake.ready";
+
+  return (
+    <div className={styles.status}>
+      <Badge appearance="plain">{t(status)}</Badge>
+      {unsavedContent && <Badge>{t("intake.unsaved")}</Badge>}
+    </div>
+  );
+};
+
+const RevisionPreview = ({
+  application,
+  working,
+  editingContent,
+}: {
+  application: ApplicationIntakeController["application"];
+  working: NonNullable<ApplicationIntakeController["workingRevision"]>;
+  editingContent: boolean;
+}) => {
+  const { t } = useTranslation("applicationIntake");
+  const { money } = useFormat();
+  const preview = editingContent ? intakeContent(application) : working.content;
+  const previewAmount = preview.requested ? parseMoney(preview.requested) : null;
+
+  return (
+    <Inline gap={3} justify="between">
+      <Text as="p" variant="caption">
+        {t("intake.currentVersionUnchanged", { version: application.version })}
+      </Text>
+      <ModalDialog
+        title={t(editingContent ? "intake.currentSubmission" : "intake.previewRevision")}
+        trigger={
+          <Button variant="quiet">
+            {t(editingContent ? "intake.viewCurrentSubmission" : "intake.previewRevision")}
+          </Button>
+        }
+      >
+        <DialogContent reading>
+          <Reading prose={false}>
+            <DialogSection title={preview.title}>
+              <p>{preview.applicant}</p>
+              <p>
+                {previewAmount?.ok
+                  ? t("applications.requestAmount", { amount: money(previewAmount.value) })
+                  : t("intake.unknownAmount")}
+              </p>
+              {preview.projectPeriod && (
+                <p>
+                  {t("evidence.projectPeriod")}: {preview.projectPeriod}
+                </p>
+              )}
+            </DialogSection>
+            {preview.answers.map((answer, index) => (
+              <DialogSection key={index} title={answer.question}>
+                <p>{answer.response}</p>
+              </DialogSection>
+            ))}
+            {Boolean(preview.pdfs?.length) && (
+              <DialogSection title={t("pdfs.title")}>
+                <SnapshotPdfList pdfs={preview.pdfs ?? []} />
+              </DialogSection>
+            )}
+            {!editingContent && (
+              <DialogSection title={t("intake.reason")}>
+                <p>{working.reason || t("intake.reasonHint")}</p>
+              </DialogSection>
+            )}
+          </Reading>
+        </DialogContent>
+      </ModalDialog>
+    </Inline>
+  );
+};
+
+const IntakeTaskFeedback = ({
+  intake,
+}: {
+  intake: Pick<ApplicationIntakeController, "confirmation" | "error">;
+}) => {
+  const { t } = useTranslation("applicationIntake");
+  const error = !intake.confirmation && intakeError(t, intake.error);
+
+  return error ? (
+    <Notice appearance="inline" tone="danger" role="alert">
+      {error}
+    </Notice>
+  ) : null;
+};

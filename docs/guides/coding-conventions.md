@@ -82,11 +82,14 @@ its state setters; retain the complexity check and behavior tests.
 
 ### Check function complexity
 
-Run `vp run check:complexity` to check production TypeScript and JavaScript,
-including React components. Fallow limits cognitive complexity to 15 and
-cyclomatic complexity to 20. Cognitive complexity highlights branching and
-nesting that make a function harder to follow; cyclomatic complexity counts
-independent control-flow paths. These are review triggers, not design goals:
+Run `vp run check:complexity` to check production source files. Fallow limits
+each file to 400 physical lines, including comments and blank lines. Split a
+file along responsibility boundaries so readers can find and change the
+relevant code in one place. For TypeScript and JavaScript functions, Fallow
+limits cognitive complexity to 15 and cyclomatic complexity to 20. Cognitive
+complexity highlights branching and nesting that make a function harder to
+follow; cyclomatic complexity counts independent control-flow paths. These
+are review triggers, not design goals:
 extract a meaningful responsibility, simplify repeated decisions, or flatten
 control flow while preserving the behavior and its verification.
 
@@ -94,7 +97,7 @@ The [Fallow configuration](../../.fallowrc.jsonc) owns these limits, and
 repository tooling (`tooling/`) is checked like product code. Generated code,
 tests, stories, fixtures, and mocks are excluded from this production check; their
 existing lint and test requirements still apply.
-Function length, file length, parameter count, and coverage-derived risk scores
+Function length, parameter count, and coverage-derived risk scores
 do not determine whether this check passes.
 
 When a cohesive function is clearer with its decisions together, use an exact

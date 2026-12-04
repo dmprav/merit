@@ -934,6 +934,56 @@ it.each(["field delta", "token retry"] as const)(
   },
 );
 
+it("clears a reviewed unreadable copy when a synchronized editor discards it", async () => {
+  const key: [string, string, string] = ["account", "scout-access", "member"];
+  await storage.restoreDrafts("account", "scout-access", fieldSyncFormat);
+  await database.drafts.put({
+    scope: "account",
+    kind: "scout-access",
+    key: "member",
+    version: 1,
+    value: { role: "member" },
+    token: "former",
+  });
+  const editor = mountFieldSync();
+  await waitFor(() => expect(editor.result.current.status).toBe("unavailable"));
+
+  act(() => editor.result.current.update(() => ({ member: memberSeed }), true));
+  act(() => editor.result.current.update(() => ({ member: memberEdit })));
+  act(() => editor.result.current.update(() => ({ member: undefined })));
+
+  await waitFor(() => expect(editor.result.current.status).not.toBe("saving"));
+  expect(await database.drafts.get(key)).toMatchObject({ value: undefined });
+  expect(editor.result.current.status).toBe("saved");
+  const leaving = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(leaving);
+  expect(leaving.defaultPrevented).toBe(false);
+
+  act(() => editor.result.current.update(() => ({ member: memberEdit })));
+  await waitFor(() => expect(editor.result.current.status).toBe("saved"));
+  expect(await readDraftStorage("account", "scout-access")).toEqual({ member: memberEdit });
+});
+
+it.each([
+  { removal: "a stale discard", token: "member:former", cleanClose: false },
+  { removal: "a clean close", token: "member:current", cleanClose: true },
+])("preserves unreadable writing after $removal", async ({ token, cleanClose }) => {
+  const { epoch } = await storage.restoreDrafts("account", "team", fieldSyncFormat);
+  const unreadable = {
+    scope: "account",
+    kind: "team",
+    key: "member",
+    version: 2,
+    value: memberEdit,
+    token: "member:current",
+  };
+  await database.drafts.put(unreadable);
+  await storage.writeDrafts("account", "team", epoch, fieldSyncFormat, [
+    { key: "member", token, previous: memberSeed, value: undefined, cleanClose },
+  ]);
+  expect(await database.drafts.get(["account", "team", "member"])).toEqual(unreadable);
+});
+
 it("retains each edited field until an incompatible peer record becomes writable again", async () => {
   const local = { value: { role: "member", administration: "none" }, baseline: 1 };
   const editor = renderHook(() => useDrafts("account", "team", fieldSyncFormat));

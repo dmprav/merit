@@ -27,11 +27,11 @@ beforeEach(() => {
   }));
 });
 
-const show = (onChangeMember = vi.fn()) =>
+const show = ({ onChangeMember = vi.fn(), team = teamFixture } = {}) =>
   renderHook(
     ({ scope }) =>
       useTeamEditors({
-        team: teamFixture,
+        team,
         draftScope: scope,
         onInvite: vi.fn(),
         onChangeMember,
@@ -56,6 +56,37 @@ it("initializes a requested invitation only after recovery finishes, including f
   });
   expect(result.current.storageError).toBe(true);
 });
+
+it.each([
+  { subject: teamFixture.subject, canAppoint: true },
+  { subject: teamFixture.members[1]!, canAppoint: false },
+])(
+  "shows the administrator invitation option for $subject.administration as $canAppoint",
+  ({ subject, canAppoint }) => {
+    vi.mocked(useDrafts).mockImplementation((_scope, kind) => ({
+      drafts:
+        kind === "team-invitations"
+          ? {
+              alder: {
+                requestId: "10000000-0000-4000-8000-000000000001",
+                email: "",
+                administration: "none",
+                role: "member",
+              },
+            }
+          : {},
+      ready: true,
+      status: "saved",
+      storageUnavailable: false,
+      conflicts: new Set(),
+      update,
+      resolveConflict: vi.fn(),
+    }));
+    const { result } = show({ team: { ...teamFixture, subject } });
+
+    expect(result.current.invitation?.canAppoint).toBe(canAppoint);
+  },
+);
 
 it("cancels a pending invitation without clearing unseen drafts", () => {
   const { result, rerender } = show();
@@ -99,7 +130,7 @@ it("checks the current invitation set only when explicitly confirming a conflict
   }));
 
   const onChangeMember = vi.fn().mockResolvedValue(null);
-  const { result, rerender } = show(onChangeMember);
+  const { result, rerender } = show({ onChangeMember });
   expect(result.current.memberEditor(member).conflict).toBe(false);
 
   drafts = {

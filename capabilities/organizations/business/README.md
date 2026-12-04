@@ -58,10 +58,21 @@ continue while the inviter's access changes; `recordDelivery` never overwrites `
 invitation stays `pending` during about fifteen minutes of automatic retries, then becomes `failed`.
 Requests wait about five seconds, polling Postgres, for the first outcome. The raw token is the only
 sensitive workflow input, protected by the payload codec. The issuance transaction stores the
-verification hash and a token encrypted for this invitation ID. The worker can recover a lost
-handoff on startup or on the next reconciliation pass. An acknowledged handoff clears the
-encrypted token, and reconciliation discards obsolete handoffs. Retrying the same creation request preserves its invitation and does not
-send it again. `/server/testing` supplies an inline stand-in for the workflow in business tests.
+verification hash and a copy of the token encrypted with AES-GCM using `INVITATION_TOKEN_KEY`.
+The envelope is bound to the invitation ID and, for key lists, to its key ID. The worker can recover a lost handoff on
+startup or on the next reconciliation pass. It clears the encrypted token when the send activity
+starts or reconciliation confirms the workflow. After starting the workflow, the request only
+reads delivery status. Reconciliation discards obsolete handoffs. Delivery, acceptance and
+revocation also clear the token in their transactions. Resending issues a new invitation with
+its own workflow. Retrying the same creation request keeps the existing invitation and workflow.
+`/server/testing` supplies an inline stand-in for the workflow in business tests.
+
+The worker reports each failed attempt with a fixed operation name for its failure category,
+such as rendering, configuration, network, or provider rejection. It includes the provider and
+HTTP status when available. Only fixed failure messages and types cross the activity boundary.
+If recording the final failure exhausts its retries, the workflow fails and delivery remains
+unconfirmed. The worker checks sender configuration when sending so unrelated requests can run
+without email credentials.
 
 [Invitation issuance](src/server/commands/issue-invitation.ts) checks delivery limits,
 constructs a complete invitation, and stores it in the caller's transaction.

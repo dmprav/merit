@@ -82,6 +82,7 @@ export default defineConfig({
           "vp run architecture",
           "vp run code-health",
           "vp run check:complexity",
+          "vp run check:duplication",
           "vp run @merit/db#db:check",
         ],
         dependsOn: ["ready:build"],
@@ -156,7 +157,7 @@ export default defineConfig({
       },
       "test:ci": {
         command:
-          "vp test tooling/verification/ci tooling/verification/verification-record.test.ts tooling/verification/agent-policy.test.ts tooling/verification/pr-review-packet.test.ts tooling/verification/schema-delta.test.ts tooling/verification/pr-screenshots.test.ts tooling/evals/cli.test.ts tooling/storybook/pr-screenshot-capture.test.ts",
+          "vp test tooling/verification/ci tooling/verification/verification-record.test.ts tooling/verification/agent-policy.test.ts tooling/verification/pr-review-packet.test.ts tooling/verification/pr-review/ tooling/verification/schema-delta.test.ts tooling/verification/pr-screenshots.test.ts tooling/verification/pr-screenshot/ tooling/evals/cli.test.ts tooling/storybook/pr-screenshot-capture.test.ts",
         cache: false,
       },
       "ci:review-packet": {
@@ -196,6 +197,10 @@ export default defineConfig({
       "code-health": { command: "fallow dead-code --no-cache", cache: { output: [] } },
       "check:complexity": {
         command: "fallow health --complexity --production --no-cache",
+        cache: { output: [] },
+      },
+      "check:duplication": {
+        command: "fallow dupes --production --min-lines 15 --fail-on-issues --no-cache",
         cache: { output: [] },
       },
       "test:fallow": { command: "vp test tooling/verification/fallow.test.ts", cache: false },

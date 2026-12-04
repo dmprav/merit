@@ -278,17 +278,18 @@ describe("ci-changes", () => {
     },
   );
 
-  test("imports only Node built-ins and the changed-files reader, because the changes job runs before dependencies install", () => {
-    const source = readFileSync(new URL("./ci-changes.ts", import.meta.url), "utf8");
-    const specifiers = [...source.matchAll(/^import [^;]*? from "([^"]+)";$/gms)].map(
-      ([, specifier]) => specifier,
-    );
+  test.each([
+    { file: "./ci-changes.ts", local: ["./verification-record.ts", "./workspace-graph.ts"] },
+    { file: "./verification-record.ts", local: [] },
+    { file: "./workspace-graph.ts", local: [] },
+  ])("$file loads without installed dependencies", ({ file, local }) => {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    const specifiers = [
+      ...source.matchAll(/^(?:import|export) (?:[^;]*? from )?"([^"]+)";$/gms),
+    ].map(([, specifier]) => specifier);
     expect(specifiers.length).toBeGreaterThan(0);
-    expect(
-      specifiers.filter(
-        (specifier) => !specifier?.startsWith("node:") && specifier !== "./verification-record.ts",
-      ),
-    ).toEqual([]);
+    const localImports = new Set(specifiers.filter((specifier) => !specifier?.startsWith("node:")));
+    expect(localImports).toEqual(new Set(local));
   });
 
   test("routes package configs, agent, hook, and review-config changes to the tooling job", () => {
