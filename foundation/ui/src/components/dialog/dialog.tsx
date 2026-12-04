@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Dialog, DialogTrigger } from "react-aria-components/Dialog";
 import { Popover, type PopoverProps } from "react-aria-components/Popover";
 
@@ -8,6 +8,7 @@ import {
   popoverOffset,
   popoverSurface,
 } from "../../foundations/popover";
+import { useMediaQuery } from "../../foundations/viewport";
 import { DialogContent, DialogFrameContext } from "./dialog-content";
 import styles from "./dialog.module.css";
 import { FrameHeader, frameRoot } from "./frame";
@@ -42,14 +43,6 @@ export const SidePanel = (props: FramedDialogProps) => <FramedDialog {...props} 
 
 const compactQuery = "(max-width: 600px)";
 
-const subscribeViewport = (onChange: () => void) => {
-  const media = window.matchMedia(compactQuery);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-};
-
-const isCompactViewport = () => window.matchMedia(compactQuery).matches;
-
 const pixelAlignedTriggerRect = (target: Element) => {
   const rect = target.getBoundingClientRect();
   // Positioning rounds to CSS pixels; matching bounds prevents a fractional
@@ -82,7 +75,7 @@ const FloatingDialog = ({
   appearance: "reference" | "picker";
   children: ReactNode | ((props: { close: () => void }) => ReactNode);
 }) => {
-  const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
+  const compact = useMediaQuery(compactQuery);
   const picker = appearance === "picker";
 
   return (

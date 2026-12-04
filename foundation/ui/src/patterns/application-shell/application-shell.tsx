@@ -5,7 +5,6 @@ import {
   useEffectEvent,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
   type MouseEvent,
   type Ref,
@@ -25,19 +24,12 @@ import {
   popoverScroller,
   popoverSurface,
 } from "../../foundations/popover";
+import { useMediaQuery } from "../../foundations/viewport";
 import { PersonIdentity } from "../person-identity/person-identity";
 import styles from "./application-shell.module.css";
 import { CompanionPanel, type ApplicationCompanion } from "./companion-panel";
 
 const compactQuery = "(max-width: 600px)";
-
-const subscribeViewport = (onChange: () => void) => {
-  const media = window.matchMedia(compactQuery);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-};
-
-const isCompactViewport = () => window.matchMedia(compactQuery).matches;
 
 /** Whether a click inside the drawer is a plain click on a real link, which navigates away. */
 const navigatesAway = (event: MouseEvent) => {
@@ -251,7 +243,7 @@ export const ApplicationShell = ({
   locationKey?: string;
   children: ReactNode;
 }) => {
-  const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
+  const compact = useMediaQuery(compactQuery);
   const navigationContent = (
     <>
       <div>
@@ -339,7 +331,7 @@ export const ApplicationContext = ({
   children?: ReactNode;
 }) => {
   const [open, setOpen] = useState(false);
-  const compact = useSyncExternalStore(subscribeViewport, isCompactViewport, () => false);
+  const compact = useMediaQuery(compactQuery);
   const locationKey = useContext(LocationKeyContext);
   useCloseOnLocationChange(locationKey, open, setOpen);
 

@@ -5,7 +5,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -14,6 +13,7 @@ import {
 import { FrameBody, FrameFooter, FrameHeader, frameRoot } from "../../components/dialog/frame";
 import framedStyles from "../../components/dialog/framed-dialog.module.css";
 import { ModalFrame } from "../../components/dialog/modal-frame";
+import { useMediaQuery } from "../../foundations/viewport";
 import styles from "./companion-panel.module.css";
 
 const pushQuery = "(min-width: 1400px)";
@@ -23,14 +23,6 @@ const companionWidthLimits = { min: 400, max: 560, default: 448 } as const;
 const keyboardStep = 16;
 /** A press that moves less than this many pixels is a click, not a drag. */
 const clickSlop = 3;
-
-const subscribeViewport = (onChange: () => void) => {
-  const media = window.matchMedia(pushQuery);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-};
-
-const isPushViewport = () => window.matchMedia(pushQuery).matches;
 
 const clampWidth = (width: number) =>
   Math.min(companionWidthLimits.max, Math.max(companionWidthLimits.min, Math.round(width)));
@@ -335,7 +327,7 @@ export const CompanionPanel = ({
   onWidthChange,
   ...content
 }: ApplicationCompanion) => {
-  const push = useSyncExternalStore(subscribeViewport, isPushViewport, () => false);
+  const push = useMediaQuery(pushQuery);
   const [width, setWidth] = useState(() => clampWidth(startingWidth));
   const panel = useRef<HTMLElement>(null);
   const panelId = useId();
