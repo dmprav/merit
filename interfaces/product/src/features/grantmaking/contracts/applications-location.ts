@@ -1,4 +1,4 @@
-import { publicIdSchema } from "@merit/db/identifiers";
+import { publicIdSchema } from "@merit/public-id";
 
 export type ApplicationsSearch = {
   round?: string;

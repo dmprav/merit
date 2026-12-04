@@ -34,6 +34,7 @@
     "@merit/db": "workspace:*",
     "@merit/money": "workspace:*",
     "@merit/organizations": "workspace:*",
+    "@merit/public-id": "workspace:*",
     "@merit/rounds": "workspace:*",
     "@merit/telemetry": "workspace:*",
     "@merit/workflows": "workspace:*",

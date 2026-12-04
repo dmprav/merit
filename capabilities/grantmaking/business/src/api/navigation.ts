@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { Actor } from "@merit/auth";
-import { publicIdSchema } from "@merit/db/identifiers";
+import { publicIdSchema } from "@merit/public-id";
 
 import type { NavigationPin } from "../domain/navigation";
 

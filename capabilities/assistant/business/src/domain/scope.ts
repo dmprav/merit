@@ -1,4 +1,4 @@
-import { publicIdFromRef } from "@merit/db/identifiers";
+import { publicIdFromRef } from "@merit/public-id";
 
 import type { AssistantPreview } from "./tools";
 

@@ -1,7 +1,18 @@
 import { expect, test } from "vite-plus/test";
 
 import { organizations } from "@merit/organizations/schema";
+import { publicIdSchema } from "@merit/public-id";
 import { databaseTest as it } from "@merit/test-support/database";
+
+it("generates public IDs accepted by the shared contract", async ({ database }) => {
+  const { rows } = await database.client.query<{ id: string }>(
+    "SELECT merit_public_id() AS id FROM generate_series(1, 32)",
+  );
+  expect(rows).toHaveLength(32);
+  for (const { id } of rows) {
+    expect(publicIdSchema.parse(id)).toBe(id);
+  }
+});
 
 it("defines a primary key on every public table and avoids mutable email primary keys", async ({
   database,

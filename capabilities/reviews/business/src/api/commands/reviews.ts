@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import { materialVersionSchema } from "@merit/applications/domain";
-import { publicIdSchema } from "@merit/db/identifiers";
 import { workspaceSlugSchema } from "@merit/organizations/api";
+import { publicIdSchema } from "@merit/public-id";
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import { reviewChangeSchema, type ReviewChangeError } from "../../domain/reviews";

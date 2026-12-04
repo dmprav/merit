@@ -23,6 +23,7 @@
     "@merit/auth": "workspace:*",
     "@merit/db": "workspace:*",
     "@merit/organizations": "workspace:*",
+    "@merit/public-id": "workspace:*",
     "@merit/reviews": "workspace:*",
     "@merit/telemetry": "workspace:*",
     "@temporalio/workflow": "catalog:",

@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import { applicationPdfSchema, intakeLimits } from "@merit/applications/domain";
 import type { Identity } from "@merit/auth";
-import { publicIdSchema } from "@merit/db/identifiers";
 import { workspaceSlugSchema } from "@merit/organizations/api";
+import { publicIdSchema } from "@merit/public-id";
 import type { FileReference } from "@merit/storage";
 
 import { readBoundedBody } from "../http/bounded-body.server";

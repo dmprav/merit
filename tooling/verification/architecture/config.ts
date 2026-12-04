@@ -59,10 +59,9 @@ export default defineConfig({
             "capabilities/*/business/src/{api,examples}/**",
             "**/src/**/contracts{.ts,/**}",
             "foundation/http/src/**",
-            "foundation/{money,dates}/src/**",
+            "foundation/{money,dates,public-id}/src/**",
             "foundation/auth/src/{cookies,index,local-personas}.ts",
             "foundation/crypto/src/**",
-            "foundation/db/src/identifiers.ts",
             "foundation/telemetry/src/{errors,route-label}.ts",
             // Shared translation setup is safe for emails; the browser entry adds UI integration.
             "foundation/i18n/src/{core.ts,en.ts,server.tsx}",

@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { publicIdSchema } from "@merit/db/identifiers";
 import { decisionOutcomes } from "@merit/decisions/domain";
 import { moneyDataSchema } from "@merit/money";
+import { publicIdSchema } from "@merit/public-id";
 import { recommendationSchema } from "@merit/recommendations/domain";
 
 import { applicationRecordSchema } from "../../domain/model";

@@ -534,6 +534,7 @@ const measuredFoundations = new Set([
   "foundation/dates",
   "foundation/http",
   "foundation/money",
+  "foundation/public-id",
   "foundation/storage",
   "foundation/telemetry",
   "foundation/workflows",

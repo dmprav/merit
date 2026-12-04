@@ -10,9 +10,9 @@
   "dependencies": {
     "@merit/ai": "workspace:*",
     "@merit/auth": "workspace:*",
-    "@merit/db": "workspace:*",
     "@merit/decisions": "workspace:*",
     "@merit/money": "workspace:*",
+    "@merit/public-id": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

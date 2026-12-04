@@ -49,8 +49,8 @@ const subjectSources = [
   ":(glob)capabilities/*/business/src/**",
   "foundation/ai/src",
   "foundation/db/database",
-  "foundation/db/src/identifiers.ts",
   "foundation/http/src",
+  "foundation/public-id/src",
   "pnpm-lock.yaml",
 ];
 

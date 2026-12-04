@@ -1,4 +1,4 @@
-export { publicIdFromRef } from "@merit/db/identifiers";
+export { publicIdFromRef } from "@merit/public-id";
 
 export const resourceRef = (title: string, publicId: string) => {
   const slug =

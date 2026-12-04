@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { publicIdSchema } from "@merit/db/identifiers";
 import { decodeMoney, encodeMoney, moneyDataSchema } from "@merit/money";
+import { publicIdSchema } from "@merit/public-id";
 import { fundingRoundSchema } from "@merit/rounds/domain";
 
 const summaryFields = {

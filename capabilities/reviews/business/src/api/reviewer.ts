@@ -4,8 +4,8 @@ import type { encodeApplicationMaterial } from "@merit/applications/api";
 import { auditPageInput } from "@merit/audit/api";
 import type { Actor } from "@merit/auth";
 import { calendarDateSchema } from "@merit/dates";
-import { publicIdSchema } from "@merit/db/identifiers";
 import { moneyInputTextSchema } from "@merit/money/input";
+import { publicIdSchema } from "@merit/public-id";
 
 import type { ReviewBasisComparison } from "../domain/basis";
 import {

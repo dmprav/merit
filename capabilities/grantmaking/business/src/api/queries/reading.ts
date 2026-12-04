@@ -2,10 +2,10 @@ import { z } from "zod";
 
 import { materialVersionSchema } from "@merit/applications/domain";
 import { auditPageInput } from "@merit/audit/api";
-import { publicIdSchema } from "@merit/db/identifiers";
 import { decisionVersionDataSchema } from "@merit/decisions/api";
 import { moneyDataSchema } from "@merit/money";
 import { workspaceSlugSchema } from "@merit/organizations/api";
+import { publicIdSchema } from "@merit/public-id";
 import { reviewIdSchema, reviewRevisionSchema } from "@merit/reviews/domain";
 import { reviewBasisComparisonSchema } from "@merit/reviews/domain";
 import { reviewerStatuses } from "@merit/reviews/domain";
