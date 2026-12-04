@@ -1,0 +1,17 @@
+name: Pull Verify Compose images
+description: Pull the pinned Compose service images with bounded backoff.
+
+runs:
+  using: composite
+  steps:
+    - name: Pull Compose service images
+      shell: bash
+      run: |
+        for delay in 5 15; do
+          if docker compose pull --policy missing; then
+            exit 0
+          fi
+          echo "Compose image pull failed. Retrying in ${delay}s."
+          sleep "$delay"
+        done
+        docker compose pull --policy missing
