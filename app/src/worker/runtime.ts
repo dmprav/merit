@@ -1,5 +1,4 @@
 import { createServerAnalytics } from "@merit/analytics/server";
-import { createDatabasePool } from "@merit/db";
 import { createWorkflowClient, readTemporalConfig, type TemporalConfig } from "@merit/workflows";
 
 import {
@@ -13,6 +12,7 @@ import {
   readWorkSettings,
 } from "../server/background-work-config.server";
 import { createBackgroundWork } from "../server/background-work.server";
+import { createRuntimeDatabasePool } from "../server/database-pool.server";
 import { createEmailSender } from "../server/email/email-delivery.server";
 import {
   readAiProviderConfig,
@@ -46,7 +46,7 @@ export const createWorkerRuntime = (
   const preview = env.MERIT_LOCAL_PREVIEW === "1";
   const config: TemporalConfig = readTemporalConfig(env, { local });
   const invitationOrigin = readAppOrigin(env, { local: local || preview, preview });
-  const pool = createDatabasePool(readWorkerDatabaseUrl(env, local));
+  const pool = createRuntimeDatabasePool(readWorkerDatabaseUrl(env, local));
   const database = pool.run;
   const client = createWorkflowClient(config);
   const sendEmail = workerEmailSender(env, local);

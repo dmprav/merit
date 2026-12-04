@@ -305,7 +305,9 @@ it("keeps withDatabase creating and closing one client per standalone call", asy
 });
 
 it("returns a pooled client for reuse after its operation succeeds", async () => {
-  const database = createDatabasePool("postgres://merit:merit@localhost/pool");
+  const database = createDatabasePool("postgres://merit:merit@localhost/pool", (_client, done) =>
+    done(),
+  );
 
   expect(await database.run(async () => "done")).toBe("done");
   expect(pooledClients[0]!.release).toHaveBeenCalledExactlyOnceWith(false);
@@ -317,7 +319,9 @@ it.each([
   ["T", true],
   [null, true],
 ] as const)("releases a client in state %s after its operation throws", async (status, destroy) => {
-  const database = createDatabasePool("postgres://merit:merit@localhost/pool");
+  const database = createDatabasePool("postgres://merit:merit@localhost/pool", (_client, done) =>
+    done(),
+  );
   await expect(
     database.run(async () => {
       pooledClients[0]!.getTransactionStatus.mockReturnValue(status);
