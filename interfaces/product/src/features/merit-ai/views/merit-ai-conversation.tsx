@@ -11,6 +11,7 @@ import { Text } from "@merit/ui/text";
 
 import { unfinished } from "../contracts";
 import type { MeritAiChat } from "../controllers/use-merit-ai-chat";
+import { ChatHistory } from "./chat-history";
 import styles from "./merit-ai.module.css";
 import { Proposal } from "./proposal";
 import { RecordValue, readableName } from "./record-fields";
@@ -238,7 +239,15 @@ const Suggestions = ({
   );
 };
 
-export const ChatNavigation = ({ chat, checking }: { chat: MeritAiChat; checking: boolean }) => {
+export const ChatNavigation = ({
+  chat,
+  checking,
+  recentChats,
+}: {
+  chat: MeritAiChat;
+  checking: boolean;
+  recentChats: RefObject<HTMLButtonElement | null>;
+}) => {
   const { t } = useTranslation("meritAi");
   const disabled = chat.busy || checking;
   return (
@@ -246,7 +255,12 @@ export const ChatNavigation = ({ chat, checking }: { chat: MeritAiChat; checking
       <Button variant="quiet" isDisabled={disabled} onPress={chat.fresh}>
         {t("fresh")}
       </Button>
-      <Button variant="quiet" isDisabled={disabled} onPress={() => void chat.showHistory()}>
+      <Button
+        ref={recentChats}
+        variant="quiet"
+        isDisabled={disabled}
+        onPress={() => void chat.showHistory()}
+      >
         {t("recent")}
       </Button>
     </Inline>
@@ -287,39 +301,41 @@ export const MeritAiConversation = ({
   attached,
   onAsk,
   checking,
+  recentChats,
 }: {
   chat: MeritAiChat;
   attached: boolean;
   onAsk: (text: string) => void;
   checking: boolean;
+  recentChats: RefObject<HTMLButtonElement | null>;
 }) => {
   const { t } = useTranslation("meritAi");
   const { snapshot, history, evidence } = chat;
   const { prefix, back, openEvidence, returnToCitation } = useEvidenceFocus(chat);
   const disabled = chat.busy || checking;
+  const firstHistoryAction = useRef<HTMLButtonElement>(null);
+  const openedHistory = useRef<typeof history>(null);
+  useLayoutEffect(() => {
+    // The list can render before its buttons are enabled.
+    if (disabled || history === openedHistory.current) {
+      return;
+    }
+    openedHistory.current = history;
+    const active = document.activeElement;
+    if (history && (active === document.body || active === recentChats.current)) {
+      firstHistoryAction.current?.focus();
+    }
+  }, [disabled, history, recentChats]);
   return (
     <div className={styles.thread} data-empty={!snapshot?.messages.length || undefined}>
       <ErrorNotice chat={chat} />
       {history ? (
-        <Stack gap={2}>
-          <Text as="strong" variant="emphasis">
-            {t("recent")}
-          </Text>
-          {history.length === 0 && <p>{t("noHistory")}</p>}
-          {history.map((item) => (
-            <Button
-              key={item.id}
-              variant="quiet"
-              isDisabled={disabled}
-              onPress={() => void chat.select(item.id)}
-            >
-              {item.title || t("untitled")}
-            </Button>
-          ))}
-          <Button variant="secondary" onPress={chat.closeHistory}>
-            {t("back")}
-          </Button>
-        </Stack>
+        <ChatHistory
+          chat={chat}
+          history={history}
+          disabled={disabled}
+          firstHistoryAction={firstHistoryAction}
+        />
       ) : evidence ? (
         <Stack gap={2}>
           <Text as="strong" variant="emphasis">

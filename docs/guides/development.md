@@ -126,31 +126,12 @@ with a developer's worker, such as the workspace browser tests, sets `MERIT_TASK
 `MERIT_WORKER_APP_ORIGIN` for the origin the worker puts in email links (`scripts/with-worker.ts`
 passes it to the worker as `APP_ORIGIN`, leaving the web server's origin alone).
 
-Each worker start ensures one Temporal Schedule, `merit-reconcile`, which runs the `reconcile`
-workflow hourly by default. Set `MERIT_RECONCILE_INTERVAL_SECONDS` on the worker to change the
-interval. Its activities list committed unfinished work in Postgres, such as organization invitations
-awaiting handoff, reviewer messages still `pending`, and conversations still `running`, and start or wake the
-workflow of anything that has none. This is how
-work recovers when Temporal was unreachable at commit, or the process stopped between commit and
-start. Starting a workflow that is already running is a no-op, and a start that lets a closed run of
-the same ID run again (`closed: "restart"`, which reviewer messages and conversations use) starts a
-new run that rereads Postgres and does nothing for work already done. The Schedule shows in the
-Temporal UI; pausing it pauses recovery only. A new kind of work joins reconciliation by adding a reconciler to the
-[reconcile workflow](../../app/src/worker/reconcile.workflow.ts).
-
-Both processes read `app/.env.local`. The defaults need no configuration:
-
-| Setting                | Local default             | Purpose                                                                                        |
-| ---------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
-| `TEMPORAL_ADDRESS`     | `127.0.0.1:7233`          | Temporal frontend (`host:port`).                                                               |
-| `TEMPORAL_NAMESPACE`   | `default`                 | Namespace for workflows and task queues.                                                       |
-| `TEMPORAL_API_KEY`     | Unset                     | Hosted-service credential. Sent only over TLS.                                                 |
-| `TEMPORAL_PAYLOAD_KEY` | Published development key | Base64 AES-256 keyring for every payload. A bare key is id `1`. Not secret locally.            |
-| `INVITATION_TOKEN_KEY` | Published development key | Base64 AES-256 keyring for invitation handoffs. A different published key. Not secret locally. |
-
-The Temporal UI shows ciphertext for payloads because the worker and client encrypt them.
-A non-loopback address uses TLS. See the [workflows package](../../foundation/workflows/README.md)
-for the codec, certificates, the plaintext opt-in, workflow conventions, and test helpers.
+Both processes read `app/.env.local`. Compose and the published development keys let
+them run against the local Temporal server without additional configuration. See the
+[workflows package](../../foundation/workflows/README.md#configure-the-connection) for
+connection settings, the payload codec, and test helpers, and its
+[reconciliation guide](../../foundation/workflows/README.md#reconcile-committed-work) for
+checking recovery in the Temporal UI and adding a reconciler.
 
 ### Work locally without Clerk
 

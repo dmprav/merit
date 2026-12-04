@@ -183,7 +183,8 @@ Dependencies flow from application to interfaces to capabilities to foundation.
 Capabilities stay independent of interfaces and application assembly, including
 in tests, type imports, and TypeScript project inputs. Interfaces share interactions
 through capability web packages. The app supplies the public access-request
-transport through router context. The architecture guide lists the
+transport and Product’s workspace-home resolver through router context. The
+architecture guide lists the
 [enforced dependency directions](../guides/architecture-checks.md#what-the-checks-protect).
 
 [Assistant](../../capabilities/assistant/business/README.md) owns private conversations,

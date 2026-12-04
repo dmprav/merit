@@ -119,6 +119,11 @@ const writeReviewedToken = (
   return { value: change.value, token };
 };
 
+const clearUnreadableCopy = (current: StoredDraft, change: DraftWrite) =>
+  change.value === undefined && !change.cleanClose
+    ? writeReviewedToken(current, change)
+    : "incompatible";
+
 const mergeStoredFields = <T>(
   current: StoredDraft,
   stored: T,
@@ -157,7 +162,7 @@ const prepareWrite = <T>(
     try {
       stored = decodeDraft(current, format);
     } catch {
-      return "incompatible";
+      return clearUnreadableCopy(current, change);
     }
   }
   if (!("previous" in change)) {
