@@ -1,3 +1,4 @@
+export { reconcileAssistantConversations } from "./commands/reconcile-conversations";
 export {
   createAssistantTurns,
   AssistantRateLimited,

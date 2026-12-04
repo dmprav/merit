@@ -1,4 +1,4 @@
-import type { AssistantWork } from "@merit/assistant/workflow";
+import { reconcileAssistantConversations } from "@merit/assistant/server";
 import type { Database, DatabaseRunner } from "@merit/db";
 import {
   createInvitationActivities,
@@ -40,52 +40,7 @@ export type WorkerActivityDependencies = {
     Parameters<typeof reconcileOrganizationInvitations>[0],
     "invitationKey" | "start"
   >;
-  assistant: {
-    /** False when no model is configured: nothing is started. */
-    configured: boolean;
-    /**
-     * The privileged read of conversations a worker still has to drive, across workspaces, in pages
-     * by conversation ID, including outstanding receipts after a turn has ended.
-     */
-    needingWork: (
-      limit: number,
-      after?: string,
-    ) => Promise<Array<{ userId: string; workspaceSlug: string; id: string }>>;
-    /** Wakes a conversation's workflow, starting it when it has none; false when that failed. */
-    wake: (work: AssistantWork) => Promise<boolean>;
-  };
-};
-
-const reconcilePage = 100;
-
-/**
- * Wake each conversation with active work or an outstanding receipt.
- * Signal an existing workflow or start one after a crash or outage. It returns counts only; the workflow reads the rest from
- * Postgres under the owner's current access.
- */
-const reconcileConversations = async ({
-  assistant,
-}: Pick<WorkerActivityDependencies, "assistant">) => {
-  if (!assistant.configured) {
-    return { listed: 0, started: 0 };
-  }
-  let after: string | undefined;
-  let listed = 0;
-  let started = 0;
-  for (;;) {
-    const page = await assistant.needingWork(reconcilePage, after);
-    for (const { userId, workspaceSlug, id } of page) {
-      listed += 1;
-      if (await assistant.wake({ userId, workspaceSlug, conversationId: id })) {
-        started += 1;
-      }
-    }
-    const last = page.at(-1);
-    if (!last || page.length < reconcilePage) {
-      return { listed, started };
-    }
-    after = last.id;
-  }
+  assistant: Parameters<typeof reconcileAssistantConversations>[0];
 };
 
 export const createActivities = (dependencies: WorkerActivityDependencies) => {
@@ -130,7 +85,7 @@ export const createActivities = (dependencies: WorkerActivityDependencies) => {
       }),
     ),
     reconcileConversations: reported("reconcile.conversations", () =>
-      reconcileConversations(dependencies),
+      reconcileAssistantConversations(dependencies.assistant),
     ),
   };
   return { activities, executeReviewRun };

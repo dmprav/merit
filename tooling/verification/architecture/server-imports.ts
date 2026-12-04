@@ -146,6 +146,12 @@ export const serverImports: DependenciesPolicy[] = [
     "@merit/assistant/server",
     business("assistant", "assembly"),
   ),
+  // The reconciliation activity hands off pending conversations through Assistant's assembly.
+  permitServer(
+    { file: { path: "app/src/worker/activities.ts" } },
+    "@merit/assistant/server",
+    business("assistant", "assembly"),
+  ),
   permitServer(
     { file: { path: "app/src/worker/assistant-activities.ts" } },
     "@merit/assistant/server",
