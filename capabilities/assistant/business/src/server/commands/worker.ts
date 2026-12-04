@@ -149,19 +149,25 @@ const holdModelSlot = async (
   return change(state, "running");
 };
 
-const releaseAdmission = (access: Access, admissionId: string | undefined) =>
-  admissionId
-    ? access.locked(
-        "latest",
-        "conversation",
-        async (_state, _catalog, _prepare, _current, scope) => {
-          if (scope) {
-            await access.admission.finish(scope.tx, admissionId);
-          }
-          return null;
-        },
-      )
-    : undefined;
+/** Even a failed dispatch transaction may have sent a request. Let its accounting finish, then free the slot. */
+const endModelRequest = async (
+  access: Access,
+  id: string,
+  held: { admissionId?: string; attempt?: ProviderAttempt },
+  reply: Promise<unknown> | undefined,
+) => {
+  if (reply) {
+    await reply.catch(() => undefined);
+  } else {
+    await held.attempt?.finish("not_sent");
+    await settleAttempt(access, id, "conversation", (current) => {
+      delete current.modelAttempt;
+      current.steps--;
+      return change(current, "running");
+    });
+  }
+  await access.finishAdmission(held.admissionId);
+};
 
 const runModel = async (
   access: Access,
@@ -231,18 +237,7 @@ const runModel = async (
       return false;
     }
   } finally {
-    // Even a failed dispatch transaction may have sent a request. Let its accounting finish.
-    if (reply) {
-      await reply.catch(() => undefined);
-    } else {
-      await held.attempt?.finish("not_sent");
-      await settleAttempt(access, id, "conversation", (current) => {
-        delete current.modelAttempt;
-        current.steps--;
-        return change(current, "running");
-      });
-    }
-    await releaseAdmission(access, held.admissionId);
+    await endModelRequest(access, id, held, reply);
     request?.close();
   }
 };

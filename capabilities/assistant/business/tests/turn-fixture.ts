@@ -42,6 +42,7 @@ export const fixture = async (prepareAttempt?: TurnDependencies["prepareAttempt"
     hasCurrentModelAttempt: async (_actor, _slug, _id, attemptId) =>
       row?.status === "running" && row.state.modelAttempt?.id === attemptId,
     getConsent: vi.fn(async () => true),
+    inWorkspace: async (_actor, _slug, operation) => operation(tx),
     create: async (_, workspaceSlug, initial) => {
       row = {
         id: "chat",

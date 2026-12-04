@@ -50,6 +50,9 @@ export const createAssistantStore = (database: DatabaseRunner) => {
       scoped(readWorkspace, actor, slug, (tx, owner) =>
         hasCurrentModelAttempt(tx, owner, id, attemptId),
       ),
+    /** Run work in the workspace's own transaction, without reading or locking any conversation. */
+    inWorkspace: <T>(actor: Actor, slug: string, operation: (tx: Transaction) => Promise<T>) =>
+      scoped(writeWorkspace, actor, slug, (tx) => operation(tx)),
     setConsent: (actor: Actor, slug: string, enabled: boolean) =>
       setWorkspaceAiConsent(database, actor, slug, enabled),
     create: (
