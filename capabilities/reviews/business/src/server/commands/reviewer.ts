@@ -6,6 +6,7 @@ import { manageReviewerSchema, type ReviewerService } from "../../api/reviewer";
 import { decideManagerAction } from "../../domain/reviewer";
 import {
   lockManagedReviewerAssignment,
+  reviewerAcceptanceWasCleared,
   reviewerReceipt,
   recordReviewerEvent,
   recordReviewerReceipt,
@@ -79,7 +80,17 @@ const applyManagerAction = async (
   name: string,
   request: Parameters<ReviewerService["manage"]>[1],
 ) => {
-  const decision = decideManagerAction(participation(assignment), request.action, request.note);
+  const current = participation(assignment);
+  if (
+    request.action === "reinstate" &&
+    current.status === "cancelled" &&
+    current.accepted &&
+    !current.conflict
+  ) {
+    // Older conflict clearances left the acceptance timestamp on the assignment.
+    current.accepted = !(await reviewerAcceptanceWasCleared(tx, assignment.id));
+  }
+  const decision = decideManagerAction(current, request.action, request.note);
   if (!decision.ok) {
     return { status: "invalid", error: decision.error } as const;
   }

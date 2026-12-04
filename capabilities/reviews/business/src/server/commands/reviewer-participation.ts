@@ -30,11 +30,17 @@ import {
 } from "../persistence/reviewer-records";
 import { expires } from "./reviewer-invitations";
 
-export const respondToReview = async (
-  db: Database,
-  actor: Actor,
-  input: Parameters<ReviewerService["respond"]>[1],
-) => {
+type ReviewerResponse = Parameters<ReviewerService["respond"]>[1];
+
+const responseAcceptanceUpdate = (action: ReviewerResponse["action"], status: ReviewerStatus) => {
+  if (action === "accept") {
+    return { acceptedAt: new Date() };
+  }
+  // Older conflict clearances could leave an acceptance timestamp on an invitation.
+  return action === "decline" && status === "invited" ? { acceptedAt: null } : {};
+};
+
+export const respondToReview = async (db: Database, actor: Actor, input: ReviewerResponse) => {
   const parsed = reviewerActionSchema.safeParse(input);
   if (!parsed.success) {
     return { status: "invalid", error: "invalid_input" } as const;
@@ -80,7 +86,7 @@ export const respondToReview = async (
       status,
       revision,
       reviewerUserId: user.id,
-      ...(request.action === "accept" ? { acceptedAt: new Date() } : {}),
+      ...responseAcceptanceUpdate(request.action, assignment.status),
       ...(request.action === "report_conflict" ? { conflict: request.note } : {}),
     });
     const name = user.name ?? record.reviewer;
@@ -161,8 +167,8 @@ export const changeReviewerParticipation = async (
     status,
     revision,
     ...(action === "reinstate" ? { membershipId } : {}),
-    ...(action === "clear_conflict" ? { conflict: "", expiresAt: expires() } : {}),
-    ...(status === "invited" ? { expiresAt: expires() } : {}),
+    ...(action === "clear_conflict" ? { conflict: "" } : {}),
+    ...(status === "invited" ? { acceptedAt: null, expiresAt: expires() } : {}),
   });
   if (!assignment.assessmentId) {
     await updateParticipatingRequest(

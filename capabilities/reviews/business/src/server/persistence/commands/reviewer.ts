@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { lockCaseRow, type LockedApplicationCase } from "@merit/applications/locks";
 import { actorProvenance, encodeProvenanceColumns, type Actor } from "@merit/auth";
@@ -140,6 +140,21 @@ export const reviewerReceipt = async (tx: Transaction, assignmentId: string, com
         ),
       )
   )[0];
+
+export const reviewerAcceptanceWasCleared = async (tx: Transaction, assignmentId: string) => {
+  const [last] = await tx
+    .select({ action: reviewerCommandReceipts.action })
+    .from(reviewerCommandReceipts)
+    .where(
+      and(
+        eq(reviewerCommandReceipts.assignmentId, assignmentId),
+        inArray(reviewerCommandReceipts.action, ["accept", "clear_conflict"]),
+      ),
+    )
+    .orderBy(desc(reviewerCommandReceipts.resultRevision))
+    .limit(1);
+  return last?.action === "clear_conflict";
+};
 
 const reviewerActions = {
   invite: reviewAuditActions.reviewerInvited,
