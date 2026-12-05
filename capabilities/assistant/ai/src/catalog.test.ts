@@ -1098,8 +1098,6 @@ it("finds the review an approved AI review run already saved without running it 
   expect(recovered?.citations).toContainEqual(aiReviewCitation);
   expect(ops.reviews.startAiReviewRun).not.toHaveBeenCalled();
   expect(ops.reviews.cancelAiReviewRun).not.toHaveBeenCalled();
-  vi.mocked(ops.reviews.getAiReviewRun).mockResolvedValueOnce({ status: "not_found" });
-  expect(await catalog.readReviewOutcome(preview)).toBeUndefined();
   expect(await catalog.readReviewOutcome({ ...preview, name: "request_review" })).toBeUndefined();
   expect(await catalog.readReviewOutcome({ ...preview, input: { applicationId } })).toBeUndefined();
 });
@@ -1123,10 +1121,32 @@ it("cancels the exact approved AI review run and returns its outcome", async () 
     runId: preview.input.runId,
   });
   expect(ops.reviews.getAiReviewRun).not.toHaveBeenCalled();
-
-  vi.mocked(ops.reviews.cancelAiReviewRun).mockResolvedValueOnce({ status: "not_found" });
-  expect(await catalog.cancelReviewOutcome(preview)).toBeUndefined();
 });
+
+it.for([
+  ["readReviewOutcome", "getAiReviewRun"],
+  ["cancelReviewOutcome", "cancelAiReviewRun"],
+] as const)(
+  "reports a missing review as stopped in %s only while grants access remains",
+  async ([outcome, operation]) => {
+    const { ops, catalog } = aiReviewSetup();
+    const { preview } = await catalog.preview("run_ai_review", { applicationId });
+    assert(preview);
+    const lookup = vi.mocked(ops.reviews[operation]);
+    lookup.mockResolvedValueOnce({ status: "not_found" });
+
+    expect(await catalog[outcome](preview)).toMatchObject({
+      kind: "stopped",
+      result: { status: "cancelled" },
+    });
+
+    lookup.mockImplementationOnce(async () => {
+      ops.readWorkspace.mockResolvedValue({ ...workspace, canWorkOnGrants: false });
+      return { status: "not_found" };
+    });
+    expect(await catalog[outcome](preview)).toBeUndefined();
+  },
+);
 
 it("refuses an AI review run when the provider is not configured", async () => {
   const { ops, catalog } = aiReviewSetup();

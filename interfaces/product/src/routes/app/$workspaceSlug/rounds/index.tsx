@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { webTranslator } from "../../../../app/messages";
 import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
@@ -9,6 +9,7 @@ import { useWorkspaceRoundsData } from "../../../../features/grantmaking/data/wo
 import { FundingRoundsScreen } from "../../../../features/grantmaking/funding-round-screens";
 import { workspaceOptions } from "../../../../features/workspace/data/queries";
 import { RoutedLink } from "../../../../shared/routed-link";
+import { redirectWithoutGrantAccess } from "../../../../shared/workspace-location";
 
 const Workspace = () => {
   const { workspaceSlug } = Route.useParams();
@@ -66,9 +67,7 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/rounds/")({
       context.queryClient.fetchQuery(workspaceOptions(params.workspaceSlug)),
       context.queryClient.fetchQuery(roundsOptions(params.workspaceSlug)),
     ]);
-    if (result.status === "ok" && !result.workspace.canWorkOnGrants) {
-      throw redirect({ to: "/app/$workspaceSlug/settings/members", params, replace: true });
-    }
+    redirectWithoutGrantAccess(result.status === "ok" ? result.workspace : undefined);
   },
   staleTime: 0,
   gcTime: 0,

@@ -3,6 +3,7 @@ import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import { noRawAppRouteLiterals } from "./lint-app-routes.ts";
 import { noBooleanFlagParams } from "./lint-boolean-flag-params.ts";
+import { maxContractMembers } from "./lint-contract-members.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
 import { noServerModuleLet } from "./lint-server-state.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
@@ -89,6 +90,7 @@ const noCoverageIgnore = defineRule({
 export default definePlugin({
   meta: { name: "merit" },
   rules: {
+    "max-contract-members": maxContractMembers,
     "require-suppression-reason": requireSuppressionReason,
     "no-always-skipped-test": noAlwaysSkippedTest,
     "no-boolean-flag-params": noBooleanFlagParams,

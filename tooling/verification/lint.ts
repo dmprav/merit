@@ -109,6 +109,19 @@ export const lint = defineConfig({
       },
       {
         files: [
+          "app/src/**/*.{ts,tsx,mts,cts}",
+          "{capabilities,foundation,interfaces}/**/*.{ts,tsx,mts,cts}",
+        ],
+        excludeFiles: [
+          "**/*.{test,spec,integration,eval,story,stories,story-fixtures,fixture,fixtures,mock,mocks}.{ts,tsx,mts,cts}",
+          "**/*.{test,spec,integration,eval,fixture,fixtures,mock,mocks}.server.ts",
+          "**/{fixture,fixtures,mock,mocks,testing}.{ts,tsx,mts,cts}",
+          "**/{tests,__tests__,testing,stories,fixtures,__fixtures__,mocks,__mocks__}/**",
+        ],
+        rules: { "merit/max-contract-members": "error" },
+      },
+      {
+        files: [
           "**/app/src/server/**/*.ts",
           "**/capabilities/*/business/src/server/**/*.ts",
           "**/foundation/{ai,auth,db,storage,workflows}/src/**/*.ts",

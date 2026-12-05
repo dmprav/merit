@@ -1,5 +1,4 @@
 .button {
-  /* stylelint-disable-next-line property-no-unknown -- CSS Modules shares button styles with native links. */
   composes: button from "../button/button.module.css";
 }
 
