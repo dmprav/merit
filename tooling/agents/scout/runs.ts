@@ -25,7 +25,7 @@ export const SCOUT_RUN_POLICY = {
   mechanism: { minCommits: 5 },
   /** `verifications/<n>.md` files newer than the `records` cursor's pull request. */
   records: { minRecords: 8 },
-  /** How one scheduled check starts sessions. */
+  /** How scheduled scout sessions claim runs with `scout.ts next`. */
   check: {
     /** The most runs in flight at once: `due` lists up to this many minus those already started. */
     maxRunsInFlight: 3,

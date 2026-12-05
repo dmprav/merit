@@ -23,10 +23,6 @@ import {
 } from "./queue/fixtures/repository.ts";
 import type { DeskReport } from "./queue/update-desk.ts";
 
-const noScoutPorts = (): never => {
-  throw new Error("unexpected scout ports");
-};
-
 describe("runQueueCommand", () => {
   const deps = (client: GitHubRestClient, changedFiles: ChangedFile[] = []) => ({
     client,
@@ -39,7 +35,6 @@ describe("runQueueCommand", () => {
       return changedFiles;
     },
     warn: () => {},
-    scoutPorts: noScoutPorts,
   });
 
   test("prints ready issues as indented JSON, or why it is idle", () => {
@@ -268,7 +263,6 @@ describe("runQueueCommand", () => {
           readFile: () => "",
           changedFiles: () => [],
           warn: () => {},
-          scoutPorts: noScoutPorts,
         }),
       ) as { notes: string[] };
       return {
@@ -468,7 +462,6 @@ describe("updateDesk", () => {
         readFile: () => "",
         changedFiles: () => [],
         warn: () => {},
-        scoutPorts: noScoutPorts,
       }),
     ) as DeskReport;
     return { ...repository, report };

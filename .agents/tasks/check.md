@@ -1,9 +1,10 @@
 # Autonomous Maintenance Check
 
-The single scheduled entry point of the loop in
+The scheduled entry point for work sessions in the loop in
 [decision 0017](../../docs/decisions/0017-autonomous-maintenance-loop.md); only
 Claude Code cloud sessions run it, every two hours. It does no engineering itself: one
-command settles stale state and names the sessions to start, and you start them. Start
+command settles stale state and names the sessions to start, and you start them. Scout
+runs are not part of it: each [scout session](scout.md#start-a-run) claims its own. Start
 with [AGENTS.md](../../AGENTS.md).
 
 ## Protocol
@@ -26,8 +27,8 @@ If the command itself fails, print its error and exit; the next check repeats it
 [queue.ts](../../tooling/agents/queue.ts) `check` (see
 [check.ts](../../tooling/agents/queue/check.ts)) runs these in order, carrying on past a
 failed step and reporting it in `notes`. Without `--apply` it reads the same things,
-writes nothing, and prints the sessions it would start with `<claim>` for a scout run's
-claim; use it to look, never to start work.
+writes nothing, and prints the sessions it would start; use it to look, never to start
+work.
 
 1. **Sweep** (`sweep --apply`): releases an issue whose session never opened a pull
    request, and closes an issue whose pull request was closed without merging, as not
@@ -64,19 +65,9 @@ claim; use it to look, never to start work.
    labeled or not. `take` reserves each issue with a dispatch marker and keeps it only
    when its marker is the first since the issue was last released, so of two checks
    taking the same issue one takes it and the other reports it as `skipped`.
-4. **Scout runs** (`scout.ts due`, then `scout.ts start --run <id> ...`, see
-   [Scout check](#scout-check)): a session for each run `start` claims, with the prompt
-   `Follow .agents/tasks/scout.md run protocol for run <id> with claim <claim>`,
-   `outcome_branch` `claude/scout-<run id>-<claim first 8 chars>` with each `:` and `/` of
-   the run id replaced by `-` (run `area:tooling/agents` with claim `3f9c2a1e-...` gets
-   `claude/scout-area-tooling-agents-3f9c2a1e`), tag `scout`. `due` and `start` fetch
-   `origin main` first, so a stale clone never decides what is due.
-   While `check.holdAtOpen.ready` `agent:ready` or `check.holdAtOpen.proposed`
-   `agent:proposed` issues are open, the check starts no run and names the hold in `notes`:
-   a new run would only add to findings nobody has built or triaged yet.
-5. **Desk** (`desk --apply`): rewrites the [agent desk](#agent-desk). A newly created desk
+4. **Desk** (`desk --apply`): rewrites the [agent desk](#agent-desk). A newly created desk
    and duplicate desks are named in `notes`.
-6. **Auto-merge**: only while the desk issue carries `agent:auto-merge` and the desk's Tier 1
+5. **Auto-merge**: only while the desk issue carries `agent:auto-merge` and the desk's Tier 1
    gate passed, turns on squash auto-merge for each open `agent:pr` pull request that is
    `agent:skim` (not `agent:read` or `agent:needs-human`), not a draft, changes no protected
    path, has `verify`, `agent-policy`, and `CodeRabbit` completed with success on its head
@@ -184,87 +175,3 @@ listed by `stale` like any other once its conditions hold. A session finished be
 48-hour window stays in the list; the maintainer archives it. Leave alone every session
 without the tags, including the maintainer's own. If the session tools are unavailable or
 a call fails, carry on and say so in the final summary; the next check repeats this step.
-
-## Scout check
-
-The scout audits Merit when enough has changed; see the
-[run protocol](scout.md#run-protocol) a started session follows. This check only
-decides which runs to start.
-
-`scout.ts due` reads the fetched `origin/main` and the state in the comments on issue
-#219, so the checkout need not be at the scan tip, and lists the due runs; `scout.ts start
---run <id> ...` records each as in flight in those comments, so the next check does not
-start it again while its session works, and gives each a claim id. It prints the runs it
-started as `{id, claim}` and, as `alreadyStarted`, any it found already in flight. A run
-whose session could not be created stays in flight until `check.startedRunTimeoutHours`
-pass, then is due again.
-
-`check.maxRunsInFlight` limits how many runs are in flight at once: `due` lists
-the due runs that fit under it, counting runs already started, and `start` refuses
-to exceed it. When more are due, `deferred` counts the rest; they wait for a later
-check. A run is in flight while its cursor holds `startedAt` within
-`check.startedRunTimeoutHours`, whatever `lastRunAt` says; `due` does not list it
-until its session runs `advance` or the timeout passes, which retries a crashed
-session. Both live in `SCOUT_RUN_POLICY`.
-
-The state is a chain of comments on the pinned state issue, #219. Each comment ends with
-the agent footer, is posted by a trusted author (`OWNER`, `MEMBER`, or `COLLABORATOR`), and
-carries one marker,
-`<!-- merit-scout-state-v2: {"seq": <n>, "parent": <id>, "state": { "<run id>": cursor }} -->`:
-the whole state after the write, the id of the comment it was computed from (`null` for the
-first), and a count. Only [scout.ts](../../tooling/agents/scout.ts) writes it, through issue
-comments, because Claude Code cloud sessions cannot write through the Git Data API (their proxy
-refuses it); a session never posts, edits, or deletes a state comment by hand.
-
-The current state is the head of the winning chain. The chain starts at the earliest trusted
-comment with `parent: null`, and each next link is the earliest trusted comment whose `parent`
-is the current link. A comment from an untrusted author, without the agent footer, that does not
-parse, or that lost a race (below) is on no chain and is ignored.
-
-Every change is a compare-and-swap, first writer wins, as `take` reserves an issue. `start` and
-`advance` read all the comments, find the head, compute the new state from that state alone, post
-a comment with `seq` one past the head's and `parent` the head's id, then read the comments
-again. The write won if its comment is on the winning chain, found by walking from the first link.
-Otherwise another writer computed from the same head and posted first: the command edits its own
-comment to say it was superseded (best effort, since readers ignore a loser anyway), waits a short
-random pause, and computes again from the new head, up to `MAX_STATE_WRITE_ATTEMPTS` times before
-it fails without writing. A post that fails without an answer counts if its comment is there when
-the comments are read back. So:
-
-- `start` re-checks which runs are in flight, and the `check.maxRunsInFlight` limit, on
-  every attempt, and returns exactly the claims its winning state holds. A write that fails
-  leaves no run claimed.
-- `advance` re-checks its claim on every attempt and, when the claim changed, fails as
-  superseded without writing. A restart replaces a cursor only from the state it read in the
-  same compare-and-swap, so it cannot overwrite a baseline an `advance` just wrote.
-- A trusted, agent-footed comment that carries the `merit-scout-state-v2:` prefix but whose marker
-  does not parse, or a winning comment whose state is unreadable, fails every command until a maintainer edits it
-  to valid cursors or deletes it, which makes the previous link the head.
-
-Overlapping checks are safe: they may start at the same time, and the in-flight limit holds
-across them. You do not need to run one check at a time. `due` only reads. State comments
-accumulate with every write. Nothing compacts them yet, so each check lists all of #219's
-comments; rolling over to a new state issue seeded from the head is a follow-up.
-
-While no state comment exists, the state comes from the legacy marker in the body of `#219`
-(`<!-- merit-scout-state: ... -->`), including seeding `records` from the old
-`verification-flakes` cursor; the first `start` or `advance` posts that state as the
-first state comment, and the marker is never read again. A corrupt legacy marker is
-reported and read as no cursors, and `start` and `advance` refuse to write until it is
-repaired or deleted.
-
-`due` lists the runs in descending `metric / threshold`. Each kind has one
-threshold, tuned in `SCOUT_RUN_POLICY` in
-[runs.ts](../../tooling/agents/scout/runs.ts); this table does not restate the values.
-
-| Run kind       | Id                         | Due when                                                                     |
-| -------------- | -------------------------- | ---------------------------------------------------------------------------- |
-| `change-batch` | `change-batch`             | `changeBatch.minCommits` commits merged since its cursor                     |
-| `area`         | `area:<area>`              | `area.minChangedLines` changed lines in the area since its cursor            |
-| `mechanism`    | `mechanism:<mechanism id>` | `mechanism.minCommits` commits since its cursor touched its contract/adapter |
-| `records`      | `records`                  | `records.minRecords` `verifications/<n>.md` files newer than `lastPrNumber`  |
-
-An area is a path's first two segments under `capabilities/`, `foundation/`,
-`interfaces/`, and `tooling/`, else its first segment. Lockfiles, snapshots, images,
-migration metadata, and `verifications/**` do not count as churn. A run never
-audited measures from seven days ago.
