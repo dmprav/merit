@@ -350,15 +350,19 @@ it("focuses main when widening removes a drawer-owned workspace switcher", async
 it.each([false, true])(
   "focuses main without opening the drawer when narrowing removes a sidebar link (blur before removal: %s)",
   async (blurBeforeRemoval) => {
-    compact = false;
+    changeViewport({ compact: false });
     render(shell);
     const link = screen.getByRole("link", { name: "Funding rounds" });
     link.focus();
 
     if (blurBeforeRemoval) {
       // A browser can hide and blur the link before it notifies the shell of the media change.
-      compact = true;
+      const matchMedia = window.matchMedia;
+      const media = vi
+        .spyOn(window, "matchMedia")
+        .mockImplementationOnce((query) => Object.assign(matchMedia(query), { matches: true }));
       link.blur();
+      media.mockRestore();
     }
     changeViewport({ compact: true });
 
