@@ -14,15 +14,18 @@ import {
 
 const MAX_LIST_ITEMS = 12;
 
-const SUPPRESSION_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
-  { label: "oxlint-disable", regex: /\boxlint-disable\b/u },
-  { label: "eslint-disable", regex: /\beslint-disable\b/u },
-  { label: "@ts-ignore", regex: /@ts-ignore\b/u },
-  { label: "@ts-expect-error", regex: /@ts-expect-error\b/u },
-  { label: "as any", regex: /\bas\s+any\b/u },
-  { label: "fallow-ignore", regex: /\bfallow-ignore\b/u },
-  { label: "thresholdOverrides", regex: /"thresholdOverrides"/u },
-];
+const SUPPRESSION_PATTERNS = {
+  code: [
+    { label: "oxlint-disable", regex: /\boxlint-disable\b/u },
+    { label: "eslint-disable", regex: /\beslint-disable\b/u },
+    { label: "@ts-ignore", regex: /@ts-ignore\b/u },
+    { label: "@ts-expect-error", regex: /@ts-expect-error\b/u },
+    { label: "as any", regex: /\bas\s+any\b/u },
+    { label: "fallow-ignore", regex: /\bfallow-ignore\b/u },
+    { label: "thresholdOverrides", regex: /"thresholdOverrides"/u },
+  ],
+  css: [{ label: "stylelint-disable", regex: /\bstylelint-disable\b/u }],
+};
 
 // A diff line can contain a quoted example of a directive, including in a lint regression fixture.
 const QUOTED_STRING = /(["'`])(?:\\.|(?!\1)[^\\])*\1/gu;
@@ -236,6 +239,13 @@ const formatRecordSectionLines = (heading: string, body: string): string[] => {
 
 const isCodePath = (path: string) => /\.[cm]?[jt]sx?$/u.test(path);
 
+const suppressionPatternsForPath = (path: string) => {
+  if (path.endsWith(".css")) {
+    return SUPPRESSION_PATTERNS.css;
+  }
+  return isCodePath(path) || path === ".fallowrc.jsonc" ? SUPPRESSION_PATTERNS.code : [];
+};
+
 /** Finds added suppressions in code and skipped or focused tests in test files. */
 const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
   const suppressions: string[] = [];
@@ -257,11 +267,11 @@ const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
       if (TEST_WEAKENING_PATTERN.test(code)) {
         testWeakenings.push(location);
       }
-    } else if (isCodePath(entry.path) || entry.path === ".fallowrc.jsonc") {
+    } else {
       suppressions.push(
-        ...SUPPRESSION_PATTERNS.filter(({ regex }) => regex.test(entry.text)).map(
-          ({ label }) => `${label} at ${location}`,
-        ),
+        ...suppressionPatternsForPath(entry.path)
+          .filter(({ regex }) => regex.test(entry.text))
+          .map(({ label }) => `${label} at ${location}`),
       );
     }
   }

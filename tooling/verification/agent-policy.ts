@@ -74,13 +74,24 @@ export const PROTECTED_DIR_PREFIXES = [
   ".github/",
   ".agents/hooks/",
   ".claude/",
+  ".vite-hooks/",
   "tooling/agents/",
+  "tooling/stylelint/",
   "tooling/verification/",
+  "foundation/auth/src/",
   "foundation/db/database/migrations/",
+  "foundation/db/src/",
   "capabilities/access/src/",
 ] as const;
 
-export const PROTECTED_EXACT_FILES = new Set([".fallowrc.jsonc", "vite.config.ts"]);
+export const PROTECTED_EXACT_FILES = new Set([
+  ".fallowrc.jsonc",
+  ".remarkrc.mjs",
+  "commitlint.config.mjs",
+  "stylelint.config.mjs",
+  "tsconfig.base.json",
+  "vite.config.ts",
+]);
 
 const MIGRATION_DIR_PREFIX = "foundation/db/database/migrations/";
 // GitHub also links an issue written with a colon after the keyword, as in `Closes: #130`.

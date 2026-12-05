@@ -29,6 +29,14 @@ const protectedFiles = [
   { status: "modified" as const, path: "tooling/agents/proposal.ts" },
   { status: "modified" as const, path: ".fallowrc.jsonc" },
   { status: "modified" as const, path: "capabilities/access/src/domain/policies.ts" },
+  { status: "modified" as const, path: "tooling/stylelint/overlay-animation-names.mjs" },
+  { status: "modified" as const, path: ".vite-hooks/commit-msg" },
+  { status: "modified" as const, path: "foundation/auth/src/session.ts" },
+  { status: "modified" as const, path: "foundation/db/src/connection.ts" },
+  { status: "modified" as const, path: "stylelint.config.mjs" },
+  { status: "modified" as const, path: ".remarkrc.mjs" },
+  { status: "modified" as const, path: "commitlint.config.mjs" },
+  { status: "modified" as const, path: "tsconfig.base.json" },
 ];
 
 describe("agent footer", () => {
@@ -154,7 +162,9 @@ printf '%s' '{"labels":[{"name":"agent:read"}]}'
         expect(result.errors).toEqual([
           expect.stringContaining(`require the "${AGENT_LABELS.read}" label`),
         ]);
-        expect(result.errors[0]).toContain(".github/workflows/verify.yml");
+        for (const { path } of protectedFiles) {
+          expect(result.errors[0]).toContain(path);
+        }
       }
     }
   });

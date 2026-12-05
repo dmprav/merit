@@ -6,7 +6,7 @@ export type VerificationFileEntry = {
 };
 
 const NON_PRODUCTION_PATH_PATTERN =
-  /(?:^|\/)(?:testing|__tests__|fixtures)\/|\.(?:test|spec|integration|stories|story-fixtures)\.tsx?$|(?:^|\/)vite\.config\.ts$/;
+  /(?:^|\/)(?:testing|__tests__|fixtures)\/|\.(?:test|spec|integration|stories|story-fixtures)\.(?:tsx?|(?:module\.)?css)$|(?:^|\/)vite\.config\.ts$/;
 
 export const isProductionSourcePath = (filePath: string): boolean =>
   !NON_PRODUCTION_PATH_PATTERN.test(normalizeRepoPath(filePath));

@@ -35,6 +35,13 @@ commit, so both files import only Node built-ins and keep local Git and REST
 `gh api` calls. A label change reruns the required
 [`agent-policy`](../../.github/workflows/agent-policy.yml) check independently of
 the Verify workflow.
+
+Autonomous pull requests that touch protected paths require a full read with
+`agent:read`. The [protected paths](../../tooling/verification/agent-policy.ts)
+include `tooling/stylelint/`, `.vite-hooks/`, `foundation/auth/src/`, and
+`foundation/db/src/`, along with the root `stylelint.config.mjs`,
+`.remarkrc.mjs`, `commitlint.config.mjs`, and `tsconfig.base.json` files.
+
 Parse a CLI's arguments with `parseCliArgs` from `cli.ts`, a strict `util.parseArgs` wrapper:
 declare every option, and unknown flags, missing values, and unexpected positionals
 fail with the command's usage before any side effect. Read issue numbers, counts,
@@ -76,7 +83,11 @@ stages into jobs. The app integration suites use at most two Vitest workers per 
 so PostgreSQL and Temporal have CPU available on the same runner. `test:ci` reads
 workflow and composite action YAML to check job dependencies, permissions, pinned
 references, and how the jobs cover `ready`.
-Script behavior is tested through the owning scripts. `ci:summary` ([`ci-summary.ts`](../../tooling/verification/ci-summary.ts))
+Each `run:` block may contain up to 12 non-blank, non-comment lines, and steps
+cannot use `actions/github-script`. Put longer scripts and GitHub API logic in
+tested scripts under `tooling/`.
+
+`ci:summary` ([`ci-summary.ts`](../../tooling/verification/ci-summary.ts))
 publishes structured Playwright and Vitest step summaries on CI, marking each failed
 browser test as failed or flaky. Each reporting job sets `MERIT_CI_REPORT_DIR` to
 `$RUNNER_TEMP/ci-reports` once for the reporter, summary, and failure artifact.
@@ -129,8 +140,9 @@ job conclusions.
 Run `vp run test:docs` when changing the [Remark configuration](../../.remarkrc.mjs)
 or upgrading its dependencies. Its [CLI regression tests](../../tooling/verification/docs.test.ts)
 check Markdown and MDX parsing, links between documents, missing files and anchors,
-and ignored generated files. `vp run check:docs` checks the actual documentation;
-the [documentation guide](documentation.md) describes its scope.
+and ignored generated files. `vp run check:docs` checks the actual documentation,
+including `vp run` tasks and local `vpx` scripts in the root README, practical
+guides, `AGENTS.md`, and Markdown under `.agents/skills/` and `.agents/tasks/`.
 
 ## Check verification records
 
