@@ -22,9 +22,6 @@ beforeEach(() => {
   document.documentElement.removeAttribute("style");
 });
 
-const changeViewport = (changes: { compact?: boolean; wide?: boolean }) =>
-  act(() => updateViewport({ [compactQuery]: changes.compact, [pushQuery]: changes.wide }));
-
 const shell = (
   <ApplicationShell
     brand={<a href="/">merit</a>}
@@ -301,6 +298,9 @@ it("keeps demo and local identities static without offering a false sign-out act
   expect(screen.getByText("Dana Reed")).toBeVisible();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
+
+const changeViewport = (changes: { compact?: boolean; wide?: boolean }) =>
+  act(() => updateViewport({ [compactQuery]: changes.compact, [pushQuery]: changes.wide }));
 
 const Companion = ({
   onWidthChange,

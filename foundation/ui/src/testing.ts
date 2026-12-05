@@ -1,1 +1,1 @@
-export { compactQuery } from "./foundations/viewport";
+export { compactQuery, pushQuery } from "./foundations/viewport";
