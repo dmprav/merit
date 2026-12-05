@@ -11,7 +11,9 @@ import { runPdfInspector } from "./inspector-process.server";
 type PdfVerdict = "valid" | "invalid" | "unavailable";
 
 const pageReportBytes = 2 * 1024 * 1024;
-const structureReportBytes = 8 * 1024 * 1024;
+// The 40,000-element tagged fixture needs about 8.25 MiB. At 12 MiB each, the two
+// upload slots together admit 24 MiB of qpdf stdout plus decoding and parsing overhead.
+const structureReportBytes = 12 * 1024 * 1024;
 const inspectorDeadlineMs = 10_000;
 
 const hasPdfEnvelope = (bytes: Uint8Array) => {

@@ -102,7 +102,7 @@ page dimensions throughout. JavaScript, including a 3D instantiation script,
 automatic actions, launches, form submissions, rich media, embedded files, file
 attachments, and XFA are rejected. A manager can
 attach them during creation or while editing a submission. If the page report
-exceeds 2 MiB, or the structure report exceeds 8 MiB, export a simpler copy and
+exceeds 2 MiB, or the structure report exceeds 12 MiB, export a simpler copy and
 attach it again. The public demo offers a sample proposal, budget, and revised budget.
 Enter the applicant, amount, and answers manually. A PDF is optional and does
 not satisfy the answer requirement for readiness.
