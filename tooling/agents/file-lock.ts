@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   linkSync,
   unlinkSync,
@@ -11,6 +11,8 @@ import {
   mkdirSync,
 } from "node:fs";
 import { dirname } from "node:path";
+
+import { sha256HexSync } from "@merit/crypto/node";
 
 import {
   type LockOwner,
@@ -135,10 +137,7 @@ const tryReclaimStaleLock = (
     return holderPid === undefined ? HELD : { kind: "held", holderPid };
   }
 
-  const identity = createHash("sha256")
-    .update(`${inspected.dev}:${inspected.ino}:${raw}`)
-    .digest("hex")
-    .slice(0, 32);
+  const identity = sha256HexSync(`${inspected.dev}:${inspected.ino}:${raw}`).slice(0, 32);
   const markerPath = `${lockPath}.reclaim-${identity}`;
   context.onStaleLock?.({ lockPath, markerPath });
 

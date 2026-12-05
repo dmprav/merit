@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
+import { subscribeMediaQuery } from "../../foundations/viewport";
 import styles from "./page-header.module.css";
 
 /**
@@ -78,14 +79,13 @@ const useStickyHeaderOffset = () => {
 
     // The header sticks only on tall, wide screens, so crossing that threshold changes the offset
     // even when the header itself keeps its size.
-    const sticky = window.matchMedia("(min-width: 901px) and (min-height: 600px)");
     publish();
     const observer = new ResizeObserver(publish);
     observer.observe(element);
-    sticky.addEventListener("change", publish);
+    const unsubscribe = subscribeMediaQuery("(min-width: 901px) and (min-height: 600px)", publish);
     return () => {
       observer.disconnect();
-      sticky.removeEventListener("change", publish);
+      unsubscribe();
       container.style.removeProperty("--page-header-height");
     };
   }, []);

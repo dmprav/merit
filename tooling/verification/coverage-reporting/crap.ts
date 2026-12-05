@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 
 import { z } from "zod";
+
+import { sha256HexSync } from "@merit/crypto/node";
 
 import { runGit } from "../../git.ts";
 import { REPO_ROOT } from "../../paths.ts";
@@ -36,10 +37,7 @@ const functionId = (finding: z.infer<typeof healthReport>["findings"][number]) =
 const sourceFingerprint = (source: string, line: number, col: number, count: number) => {
   const lines = source.split("\n").slice(line - 1, line - 1 + count);
   const first = lines.shift()?.slice(col - 1) ?? "";
-  return createHash("sha256")
-    .update([first, ...lines.map((text) => text.trimStart())].join("\n"))
-    .digest("hex")
-    .slice(0, 12);
+  return sha256HexSync([first, ...lines.map((text) => text.trimStart())].join("\n")).slice(0, 12);
 };
 
 export const collectRisk = (

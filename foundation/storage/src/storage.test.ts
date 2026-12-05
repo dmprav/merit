@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { expect, it, vi } from "vite-plus/test";
 
 import { createFileStorage, orphanedFileKeys } from "./storage.server";
@@ -31,7 +29,7 @@ it("returns the key, length and digest of the original bytes", async () => {
   bytes.fill(42);
   const reference = await writing;
   const original = Uint8Array.of(0, 255);
-  const sha256 = createHash("sha256").update(original).digest("hex");
+  const sha256 = "06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8";
   expect(reference.objectKey).toMatch(/^files\//u);
   expect(reference).toEqual({
     objectKey: reference.objectKey,

@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-
+import { sha256HexSync } from "@merit/crypto/node";
 import { setSpanAttributes, SpanStatusCode } from "@merit/telemetry";
 import { startGeneration } from "@merit/telemetry/server";
 
@@ -11,10 +10,7 @@ const modelId = (value?: string) =>
 export const observeAiGeneration = (start: AiProviderStart) => {
   // Durable run and conversation IDs belong to one workspace. Only derived IDs leave this process.
   const opaqueId = (kind: string, ...parts: (string | number | undefined)[]) =>
-    createHash("sha256")
-      .update(JSON.stringify([kind, start.workspaceKey, ...parts]))
-      .digest("hex")
-      .slice(0, 32);
+    sha256HexSync(JSON.stringify([kind, start.workspaceKey, ...parts])).slice(0, 32);
 
   const sessionId = start.conversationId
     ? opaqueId("conversation", start.conversationId)

@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { afterEach, assert, expect, it, vi } from "vite-plus/test";
 
 import { createServerAnalytics, type GrantOutcome } from "./server";
@@ -42,9 +40,7 @@ it("links invited grant work across surfaces and leaves demo and MCP calls unlin
     const payload: unknown = JSON.parse(init.body);
     return payload;
   });
-  const workspaceKey = createHash("sha256")
-    .update("merit.workspace:internal-workspace-id")
-    .digest("hex");
+  const workspaceKey = "9799d51f22e8c86485403206a22d33f2e94a88987db558ad246ad114478da1b8";
   const privacy = { $process_person_profile: false, $geoip_disable: true };
   const distinctId: unknown = expect.any(String);
   const otherWorkspaceKey: unknown = expect.not.stringMatching(workspaceKey);
@@ -124,9 +120,7 @@ it("counts repeated runs per application with hashed keys and a fixed set of pri
     assert(payload && typeof payload === "object" && "properties" in payload);
     return payload.properties as Record<string, unknown>;
   });
-  const applicationKey = createHash("sha256")
-    .update("merit.application:internal-workspace-id:internal-application-id")
-    .digest("hex");
+  const applicationKey = "b852d33ef3ba0d2f834ce4c2991946d39dc36403ff8a3451b61c7004877ef9d5";
   expect(properties[0]).toMatchObject({ application_key: applicationKey, prior: "outdated" });
   expect(properties[1]?.application_key).not.toBe(applicationKey);
   expect(properties[2]?.application_key).not.toBe(applicationKey);

@@ -1,4 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+
+import { sha256HexSync } from "@merit/crypto/node";
 
 import { defaultPostHogHost } from "./posthog-host";
 import type { GrantOutcomeEvent, serverEventCounts } from "./server-events";
@@ -69,17 +71,11 @@ export const createServerAnalytics = (config: {
     captureGrantOutcome({ event, surface, workspaceKind, workspaceId, applicationId, prior }) {
       const properties: Record<string, string> = { surface, workspace_kind: workspaceKind };
       if (workspaceKind === "standard") {
-        properties.workspace_key = createHash("sha256")
-          .update("merit.workspace:")
-          .update(workspaceId)
-          .digest("hex");
+        properties.workspace_key = sha256HexSync(`merit.workspace:${workspaceId}`);
         if (applicationId) {
-          properties.application_key = createHash("sha256")
-            .update("merit.application:")
-            .update(workspaceId)
-            .update(":")
-            .update(applicationId)
-            .digest("hex");
+          properties.application_key = sha256HexSync(
+            `merit.application:${workspaceId}:${applicationId}`,
+          );
         }
       }
       if (prior !== undefined && priorStates.includes(prior)) {

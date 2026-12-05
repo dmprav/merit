@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { z } from "zod";
+
+import { sha256HexSync } from "@merit/crypto/node";
 
 import { VISUAL_TARGETS } from "../visual-targets.ts";
 
@@ -234,7 +235,7 @@ export const buildUniqueTargetStems = (names: readonly string[]): string[] => {
       used.add(base);
       return base;
     }
-    const hash = createHash("sha256").update(name).digest("hex").slice(0, STEM_HASH_LENGTH);
+    const hash = sha256HexSync(name).slice(0, STEM_HASH_LENGTH);
     let candidate = `${base}-${hash}`;
     let suffix = 2;
     while (used.has(candidate)) {

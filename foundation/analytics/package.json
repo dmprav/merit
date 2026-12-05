@@ -10,6 +10,7 @@
     "./server": "./src/server.ts"
   },
   "dependencies": {
+    "@merit/crypto": "workspace:*",
     "@merit/telemetry": "workspace:*",
     "posthog-js": "catalog:"
   },

@@ -8,6 +8,8 @@ import {
   type RefObject,
 } from "react";
 
+import { matchesMedia } from "../../foundations/viewport";
+
 /** Matches the stylesheet breakpoint where the panes stack and the document scrolls. */
 export const stackedPanesQuery = "(max-width: 900px), (max-height: 599px)";
 
@@ -38,7 +40,7 @@ export const useReferenceViewport = <Key extends string>(initial: Key) => {
       if (focusViewport) {
         referenceViewport.current?.focus({ preventScroll: true });
       }
-      if (window.matchMedia(stackedPanesQuery).matches) {
+      if (matchesMedia(stackedPanesQuery)) {
         referenceViewport.current?.scrollIntoView({ block: "start" });
       }
     });
@@ -155,7 +157,7 @@ export const useReadingNavigation = <Destination>(initial: Destination | null = 
 };
 
 const readingScrollOwner = (anchor: HTMLElement | null, viewport: HTMLElement | null) => {
-  const stacked = window.matchMedia(stackedPanesQuery).matches;
+  const stacked = matchesMedia(stackedPanesQuery);
   for (let element = anchor?.parentElement; element; element = element.parentElement) {
     if (element === viewport) {
       return stacked ? null : viewport;
