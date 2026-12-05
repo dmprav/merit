@@ -35,13 +35,15 @@ const dataFixture = (): PreparationData => ({
   refreshCurrent: vi.fn().mockResolvedValue(undefined),
 });
 
-const show = () => {
+const show = (managers: PreparationData["state"]["managers"] = []) => {
   const data = dataFixture();
+  data.state.managers = managers;
   const client = createQueryClient();
   const setEdit =
     vi.fn<(key: string, value: SetStateAction<PreparationDraft | undefined>) => void>();
 
   let stored: Record<string, PreparationDraft | undefined> = {};
+  let current = round;
 
   const page = (ready: boolean) => (
     <QueryClientProvider client={client}>
@@ -53,7 +55,7 @@ const show = () => {
             setDraft: setEdit,
           }}
         >
-          <RoundPreparation round={round} session={{ data, onDeleted: vi.fn() }}>
+          <RoundPreparation round={current} session={{ data, onDeleted: vi.fn() }}>
             {(content) => (
               <>
                 <h1>{content.title}</h1>
@@ -82,10 +84,123 @@ const show = () => {
   return {
     data,
     setEdit,
-    recover: (draft: PreparationDraft = recovered) => publish({ "round/purpose": draft }),
+    recover: (draft: PreparationDraft = recovered) =>
+      publish({ [`round/${draft.section}`]: draft }),
     clear: () => publish({}),
+    endRound: () => {
+      current = { ...current, endedAt: "2027-02-01T10:00:00.000Z" };
+      publish(stored);
+    },
   };
 };
+
+it("keeps an open draft visible and discardable when another manager ends the round", async () => {
+  const user = userEvent.setup();
+  const { endRound, recover } = show();
+  const copy = vi.spyOn(navigator.clipboard, "writeText");
+  recover();
+  await user.click(screen.getByRole("button", { name: "Continue editing purpose" }));
+  expect(screen.getByRole("textbox", { name: "Purpose" })).toHaveValue("Unfinished purpose");
+
+  endRound();
+
+  const retained = within(screen.getByRole("region", { name: "Unsaved round changes" }));
+  expect(retained.getByText("Unfinished purpose")).toBeVisible();
+  expect(screen.getByText("Saved purpose")).toBeVisible();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Edit criteria" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
+  await user.click(retained.getByRole("button", { name: "Copy draft" }));
+  expect(copy).toHaveBeenCalledWith("Unfinished purpose");
+  await user.click(retained.getByRole("button", { name: "Discard draft" }));
+  expect(screen.queryByText("Unfinished purpose")).not.toBeInTheDocument();
+  expect(screen.getByText("Saved round")).toHaveFocus();
+  endRound();
+  expect(screen.queryByRole("region", { name: "Unsaved round changes" })).not.toBeInTheDocument();
+});
+
+it.each<{ draft: PreparationDraft; text: string }>([
+  {
+    draft: {
+      ...preparationDraft("criteria", round, 1),
+      value: {
+        criteria: [
+          {
+            key: "criterion-participation",
+            id: "00000000-0000-4000-8000-000000000001",
+            title: "Local participation",
+            description: "Include residents in planning",
+          },
+          {
+            key: "criterion-delivery",
+            id: "00000000-0000-4000-8000-000000000002",
+            title: "Feasible delivery",
+            description: "",
+          },
+        ],
+      },
+    },
+    text: "Local participation\nInclude residents in planning\n\nFeasible delivery",
+  },
+  {
+    draft: {
+      ...preparationDraft("budget", round, 1),
+      value: { amount: "3500", reason: "Allow for travel costs" },
+    },
+    text: "3500\n\nAllow for travel costs",
+  },
+  {
+    draft: { ...preparationDraft("meetingDate", round, 1), value: { meetingDate: "2027-03-02" } },
+    text: "2027-03-02",
+  },
+  {
+    draft: { ...preparationDraft("manager", round, 1), value: { userId: "dana" } },
+    text: "dana@example.test",
+  },
+])("copies the retained $draft.section draft after the round ends", async ({ draft, text }) => {
+  const user = userEvent.setup();
+  const { endRound, recover } = show([{ userId: "dana", name: null, email: "dana@example.test" }]);
+  const copy = vi.spyOn(navigator.clipboard, "writeText");
+  recover(draft);
+  endRound();
+
+  const retained = within(screen.getByRole("region", { name: "Unsaved round changes" }));
+  await user.click(retained.getByRole("button", { name: "Copy draft" }));
+  expect(copy).toHaveBeenCalledWith(text);
+});
+
+it("shows the ended-round refusal beside the retained writing before the page refreshes", async () => {
+  const user = userEvent.setup();
+  const { data, recover } = show();
+  vi.mocked(data.save).mockResolvedValue({ status: "invalid", error: "round_ended" });
+  recover();
+  await user.click(screen.getByRole("button", { name: "Continue editing purpose" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+  const retained = within(await screen.findByRole("region", { name: "Unsaved round changes" }));
+  expect(retained.getByText("This funding round has ended.")).toBeVisible();
+  expect(retained.getByText("Unfinished purpose")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Edit criteria" })).not.toBeInTheDocument();
+  expect(data.save).toHaveBeenCalledOnce();
+});
+
+it("keeps a quick rename that could not be saved because the round ended", async () => {
+  const user = userEvent.setup();
+  const { data, clear } = show();
+  vi.mocked(data.save).mockResolvedValue({ status: "invalid", error: "round_ended" });
+  clear();
+  await user.click(screen.getByRole("button", { name: "Saved round" }));
+  const title = screen.getByRole("textbox", { name: "Edit round name" });
+  await user.clear(title);
+  await user.type(title, "Unfinished title{Enter}");
+
+  const retained = within(await screen.findByRole("region", { name: "Unsaved round changes" }));
+  expect(retained.getByText("Unfinished title")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Saved round" })).toBeVisible();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+});
 
 it("keeps saved round content readable and restores an early-open purpose editor with its original revision", async () => {
   const user = userEvent.setup();

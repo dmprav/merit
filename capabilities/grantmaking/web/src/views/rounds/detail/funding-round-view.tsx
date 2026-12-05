@@ -56,18 +56,14 @@ export const FundingRoundView = ({
   const columns = useApplicationColumns({ renderApplicationLink, renderReviewLink });
 
   return (
-    <RoundPreparation
-      round={round}
-      session={preparation}
-      readOnly={Boolean(round.endedAt) || readOnly}
-    >
+    <RoundPreparation round={round} session={preparation} readOnly={readOnly}>
       {(content) => (
         <>
           <PageHeader
             title={content.title}
             actions={
               <Inline>
-                {closure && !round.endedAt && !readOnly && (
+                {closure && !content.roundEnded && !readOnly && (
                   <RoundClosure
                     title={round.title}
                     data={closure}
@@ -122,7 +118,7 @@ export const FundingRoundView = ({
                       columns={columns}
                       emptyScope="round"
                       stickyHeader
-                      action={!round.endedAt && applicationAction}
+                      action={!content.roundEnded && applicationAction}
                     />
                   ),
                 },

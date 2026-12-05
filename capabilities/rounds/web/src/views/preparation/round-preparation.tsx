@@ -150,15 +150,21 @@ export const RoundEditor = ({
 
 export const BudgetHistory = ({
   preparation,
+  headingLevel = 3,
 }: {
   preparation: Pick<PreparationEditing, "budgetHistory" | "historySource">;
+  headingLevel?: 2 | 3;
 }) => {
   const { t } = useTranslation("roundPreparation");
   const { money } = useFormat();
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <Disclosure title={t("preparation.budgetHistory")} onExpandedChange={setExpanded}>
+    <Disclosure
+      title={t("preparation.budgetHistory")}
+      headingLevel={headingLevel}
+      onExpandedChange={setExpanded}
+    >
       <RemotePagedContent
         source={preparation.historySource}
         entries={preparation.budgetHistory}
@@ -171,7 +177,7 @@ export const BudgetHistory = ({
                 {entries.map((entry) => (
                   <TimelineEntry
                     key={entry.revision}
-                    headingLevel={4}
+                    headingLevel={headingLevel === 2 ? 3 : 4}
                     title={t("preparation.budgetTransition", {
                       before:
                         entry.before === null
