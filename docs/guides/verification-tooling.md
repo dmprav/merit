@@ -309,6 +309,13 @@ and added `pure`, `excludeFiles`, or `ignorePatterns` entries from
 [the architecture config](../../tooling/verification/architecture/config.ts) under
 Verification Integrity. `vp run test:ci` covers this signal.
 
+`merit/no-boolean-flag-params` runs on production TypeScript in app server,
+capability business and AI, access, and non-UI foundation source. It rejects
+unions with a `false` member, optional and defaulted positional booleans, and
+signatures with multiple positional booleans. A single required boolean can
+represent a domain value. Boolean settings can be named properties of an options
+object. Tests, fixtures, and mocks are outside the rule's scope.
+
 | Rule                                                                            | Enforcer                                                                                                                                 |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Capability, role, and browser/server seams                                      | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |
@@ -319,6 +326,7 @@ Verification Integrity. `vp run test:ci` covers this signal.
 | Production browser media query access belongs in the shared viewport helper     | `vp run architecture` ([global rules](../../tooling/verification/architecture/config.ts))                                                |
 | Dead code, unused exports, package cycles                                       | `vp run code-health` & `vp run architecture` ([Fallow config](../../.fallowrc.jsonc))                                                    |
 | Function length, parameter count, complexity, unsafe `any`                      | `vp run check:code` & `vp run check:complexity` ([lint rules](../../tooling/verification/lint.ts))                                       |
+| Production non-UI operation arguments are explicit                              | `vp run check:code` ([operation argument rule](../../tooling/verification/lint-boolean-flag-params.ts))                                  |
 | Production server modules disallow top-level `let`                              | `vp run check:code` ([server state rule](../../tooling/verification/lint-server-state.ts))                                               |
 | Production code duplication                                                     | `vp run check:duplication` ([Fallow config](../../.fallowrc.jsonc))                                                                      |
 | At most 15 direct files per source directory                                    | `vp run check:code` ([directory check](../../tooling/verification/source-directories.ts))                                                |

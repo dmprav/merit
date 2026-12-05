@@ -88,7 +88,7 @@ it.each([undefined, { positions: [210], total: 211, turns: 5 }])(
       },
     );
 
-    expect(recordAnswer(state, "Nothing was asked of the committee yet.", false, sent)).toBe(true);
+    expect(recordAnswer(state, "Nothing was asked of the committee yet.", { sent })).toBe(true);
     expect(state.messages.map((entry) => entry.role)).toEqual(["user", "tool", "assistant"]);
 
     // Without the dispatch point, the later receipt is demanded of an answer that could not cite it.
@@ -115,12 +115,12 @@ it.each([undefined, { positions: [210], total: 211, turns: 5 }])(
       {},
       { dependencies: [], result: { status: "ok" }, citations: [submission("A", "1")] },
     );
-    expect(recordAnswer(seen, "There is one application.", false, seen.messages.length)).toBe(
+    expect(recordAnswer(seen, "There is one application.", { sent: seen.messages.length })).toBe(
       false,
     );
-    expect(recordAnswer(seen, "There is one application [E1].", false, seen.messages.length)).toBe(
-      true,
-    );
+    expect(
+      recordAnswer(seen, "There is one application [E1].", { sent: seen.messages.length }),
+    ).toBe(true);
   },
 );
 

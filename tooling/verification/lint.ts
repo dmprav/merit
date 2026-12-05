@@ -85,6 +85,21 @@ export const lint = defineConfig({
     },
     overrides: [
       {
+        files: [
+          "**/app/src/server/**/*.ts",
+          "**/capabilities/*/{business,ai}/src/**/*.ts",
+          "**/capabilities/access/src/**/*.ts",
+          "**/foundation/{ai,analytics,auth,crypto,dates,db,http,identity,money,public-id,storage,telemetry,workflows}/src/**/*.ts",
+        ],
+        excludeFiles: [
+          "**/*.{test,spec,integration,eval,fixture,fixtures,mock,mocks}.ts",
+          "**/*.{test,spec,integration,eval,fixture,fixtures,mock,mocks}.server.ts",
+          "**/{fixture,fixtures,mock,mocks,testing}.{ts,server.ts}",
+          "**/{test,tests,__tests__,testing,fixture,fixtures,__fixtures__,mock,mocks,__mocks__}/**",
+        ],
+        rules: { "merit/no-boolean-flag-params": "error" },
+      },
+      {
         files: ["**/capabilities/*/ai/src/**/*.ts"],
         excludeFiles: [
           "**/*.{test,spec,integration,eval}.ts",

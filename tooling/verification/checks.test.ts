@@ -292,6 +292,102 @@ export const advance = () => {
   );
 }, 65_000);
 
+it("rejects false sentinels and ambiguous positional booleans", () => {
+  withSource(
+    "operations.ts",
+    `export const select = (value: string | false) => value;
+
+export type Options = { value: (false) | string };
+
+export const optional = (flag?: boolean) => flag;
+
+export const defaultFalse = (flag = false) => flag;
+
+export const defaultTrue = (flag = true) => flag;
+
+export const multiple = (first: boolean, value: string, last: (boolean)) => first && last && value;
+
+export type Operation = (flag?: boolean) => void;
+
+export class Job {
+  constructor(readonly first: boolean, readonly last: boolean) {}
+}
+`,
+    (path) => {
+      const { status, stdout, stderr } = run(["lint", "--format", "json", path]);
+      expect(status, stdout + stderr).toBe(1);
+      const { diagnostics } = lintResult.parse(JSON.parse(stdout));
+      expect(
+        diagnostics.filter(({ code }) => code === "merit(no-boolean-flag-params)"),
+        stdout,
+      ).toHaveLength(8);
+    },
+    "app/src/server",
+  );
+}, 30_000);
+
+it.each([
+  ["operations.ts", "capabilities/reviews/business/src"],
+  ["operations.ts", "capabilities/reviews/ai/src"],
+  ["operations.ts", "capabilities/access/src"],
+  ["operations.ts", "foundation/telemetry/src"],
+])(
+  "enforces explicit operation arguments in %s under %s",
+  (name, area) => {
+    withSource(
+      name,
+      "export const operation = (flag = false) => flag;\n",
+      (path) => {
+        const { status, stdout, stderr } = run(["lint", "--format", "json", path]);
+        expect(status, stdout + stderr).toBe(1);
+        expect(stdout).toContain("merit(no-boolean-flag-params)");
+      },
+      area,
+    );
+  },
+  30_000,
+);
+
+it("allows named options, discriminated unions and one required boolean domain value", () => {
+  withSource(
+    "operations.ts",
+    `export const setConsent = (actor: string, workspace: string, enabled: boolean) =>
+  ({ actor, workspace, enabled });
+
+export const list = ({ hidden = false, archived = true }: { hidden?: boolean; archived?: boolean } = {}) =>
+  ({ hidden, archived });
+
+export type Selection = { enabled: false } | { enabled: true; value: string };
+`,
+    (path) => {
+      const { status, stdout, stderr } = run(["lint", "--format", "json", path]);
+      expect(status, stdout + stderr).toBe(0);
+    },
+    "app/src/server",
+  );
+}, 30_000);
+
+it.each([
+  ["operations.ts", "capabilities/reviews/web/src"],
+  ["operations.test.ts", "app/src/server"],
+  ["operations.mock.ts", "app/src/server"],
+  ["operations.ts", "app/src/server/application-pdfs/fixtures"],
+])(
+  "exempts %s under %s from the operation argument rule",
+  (name, area) => {
+    withSource(
+      name,
+      "export const operation = (flag = false) => flag;\n",
+      (path) => {
+        const { status, stdout, stderr } = run(["lint", "--format", "json", path]);
+        expect(status, stdout + stderr).toBe(0);
+      },
+      area,
+    );
+  },
+  30_000,
+);
+
 it.each([
   ["length.test.ts", "interfaces/product/src"],
   ["length.stories.tsx", "interfaces/product/src"],

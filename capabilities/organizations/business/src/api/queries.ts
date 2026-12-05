@@ -15,7 +15,7 @@ export const administratorInvitationState = (
     expiresAt: Date | string;
   } | null,
   now: Date,
-  hasOwner = false,
+  hasOwner: boolean,
 ) => {
   if (hasOwner) {
     return "joined";

@@ -115,7 +115,7 @@ export const withRoundManager = (
 export const budgetChangeRequirements = (
   current: Money | null,
   next: Money | null,
-  previouslySet = false,
+  previouslySet: boolean,
 ) => {
   const changed = current === null ? next !== null : next === null || compare(current, next) !== 0;
 
@@ -158,7 +158,7 @@ const prepareBudgetChange = (
 export const prepareRoundChange = (
   round: FundingRound,
   change: RoundChange,
-  budgetPreviouslySet = false,
+  { budgetPreviouslySet = false }: { budgetPreviouslySet?: boolean } = {},
 ) => {
   switch (change.section) {
     case "details": {
