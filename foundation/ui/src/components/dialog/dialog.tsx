@@ -11,11 +11,11 @@ import {
 import { compactQuery, useMediaQuery } from "../../foundations/viewport";
 import { DialogContent, DialogFrameContext } from "./dialog-content";
 import styles from "./dialog.module.css";
-import { FrameHeader, frameRoot } from "./frame";
+import { FrameHeader, FrameRootOutline, frameRoot } from "./frame";
 import { FramedDialog, type FramedDialogProps } from "./framed-dialog";
 import { RetainedDialogContent } from "./modal-frame";
 
-export { DialogContent, DialogSection } from "./dialog-content";
+export { DialogContent } from "./dialog-content";
 export { FrameFooter } from "./frame";
 
 /**
@@ -128,18 +128,20 @@ const FloatingDialog = ({
 
                 return (
                   <DialogFrameContext value={{ framed: !picker, title }}>
-                    {picker ? (
-                      content
-                    ) : (
-                      <>
-                        <FrameHeader
-                          title={title}
-                          isDismissDisabled={isDismissDisabled}
-                          close={close}
-                        />
-                        <DialogContent footer={footer}>{content}</DialogContent>
-                      </>
-                    )}
+                    <FrameRootOutline placement="popover">
+                      {picker ? (
+                        content
+                      ) : (
+                        <>
+                          <FrameHeader
+                            title={title}
+                            isDismissDisabled={isDismissDisabled}
+                            close={close}
+                          />
+                          <DialogContent footer={footer}>{content}</DialogContent>
+                        </>
+                      )}
+                    </FrameRootOutline>
                   </DialogFrameContext>
                 );
               }}

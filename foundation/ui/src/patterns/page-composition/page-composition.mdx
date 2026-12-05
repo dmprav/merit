@@ -25,14 +25,14 @@ Keep a layout decision with the behavior that would make it change.
 | Need                                                    | Owner                                       |
 | ------------------------------------------------------- | ------------------------------------------- |
 | Workspace navigation, page width, and outer padding     | `ApplicationShell` and `ApplicationPage`    |
-| Title, status, section count, and related actions       | `PageHeader` and `SectionHeader`            |
+| Title, status, and the page's main action               | `PageHeader`                                |
+| Sibling sections, their headings, and their boundaries  | `Sections` and `Section`                    |
 | Vertical rhythm or a wrapping row within a component    | `Stack` and `Inline`                        |
 | A readable line length inside a wider page or panel     | `Reading`                                   |
 | Read-only facts with labels above their values          | `DescriptionList` and `DescriptionListItem` |
 | Fields, validation feedback, and editing actions        | The shared `Form` and editing components    |
 | Sustained work beside reference material                | `ReferenceWorkspace`                        |
 | A record's work beside a panel of its properties        | `PropertiesLayout`                          |
-| Sections of a supporting side panel                     | `PanelSections` and `PanelSection`          |
 | Rules between entries and bordered groups               | `Stack` `divided`, `Divider`, and `Panel`   |
 | Recorded events beside a rail                           | `Timeline`                                  |
 | Comparison columns and other feature-specific scrolling | The feature's CSS Module                    |
@@ -69,9 +69,13 @@ Preserve the selected view when someone opens a record and returns to the list.
 
 ## Organize sections
 
-Use `SectionHeader` for sections beneath the page heading. Connect the section's
-`aria-labelledby` to the header's `id`. Use `count` for a simple count that belongs
-with the heading; put qualified summaries and actions in `aside`.
+Mark the sections beneath the page heading with
+[Sections](?path=/docs/patterns-sections--docs). Each `Section` is a region named by
+its heading; the page gives top-level sections `h2` headings and each nested section
+the next level, and `Sections` spaces siblings apart. Use `count` for a simple count
+that belongs with the heading, `meta` for a qualified summary, and `actions` for the
+section's quiet or secondary action. Use `SectionHeader` directly only for a heading
+that does not head a section, such as a summary panel beside the main content.
 
 A page header carries one labelled action, the page's main next step. Put further
 commands in an icon-only **More actions** menu beside it; story tests reject a second

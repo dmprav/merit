@@ -1,8 +1,8 @@
-import { stripVTControlCharacters } from "node:util";
-
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { test, expect } from "@merit/test-support/browser";
+
+import { headerActions } from "./story-sweep";
 
 /** The horizontal extent of the text inside an element, ignoring padding, fills and borders. */
 const textEdges = (target: Locator) =>
@@ -257,8 +257,8 @@ test("data table messages start where the cell text starts", async ({ page }) =>
   expect(error.start).toBeCloseTo(cell.start, 0);
 });
 
-test("trailing actions in panel sections end on the content's edge", async ({ page }) => {
-  await open(page, "patterns-panel-section--side-panel");
+test("trailing actions in pane sections end on the content's edge", async ({ page }) => {
+  await open(page, "patterns-sections--work-pane");
   const end = (await edges(page.getByRole("region", { name: "Application details" }))).right;
 
   const pencil = page.getByRole("button", { name: "Edit application details" });
@@ -305,66 +305,6 @@ test("message box chips start where the input text starts", async ({ page }) => 
   expect(chip.left).toBeCloseTo(start, 0);
 });
 
-/**
- * Every action in a section header or panel section: one line tall, and the trailing quiet one
- * ending on the row's edge.
- */
-const headerActions = (page: Page) =>
-  page.evaluate(() => {
-    const textEnd = (node: Element) => {
-      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-      let end = Number.NEGATIVE_INFINITY;
-      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-        if (text.textContent?.trim()) {
-          const range = document.createRange();
-          range.selectNodeContents(text);
-          end = Math.max(end, ...[...range.getClientRects()].map((rect) => rect.right));
-        }
-      }
-
-      return end;
-    };
-
-    // One line of text between the button's own padding and border, or its minimum height.
-    const singleLine = (button: HTMLElement) => {
-      const style = getComputedStyle(button);
-      const lines =
-        Number.parseFloat(style.lineHeight) +
-        Number.parseFloat(style.paddingTop) +
-        Number.parseFloat(style.paddingBottom) +
-        Number.parseFloat(style.borderTopWidth) +
-        Number.parseFloat(style.borderBottomWidth);
-      return Math.max(Number.parseFloat(style.minHeight), lines);
-    };
-
-    const asides = [...document.querySelectorAll("[data-header-actions]")];
-    return asides.flatMap((aside) => {
-      const buttons = [...aside.querySelectorAll<HTMLElement>("button, a")].filter(
-        (button) => button.getClientRects().length > 0,
-      );
-      const edge = aside.parentElement!.getBoundingClientRect().right;
-      return buttons.map((button) => {
-        const box = button.getBoundingClientRect();
-        const trailing = button === buttons[buttons.length - 1];
-        const quiet = button.dataset.variant === "quiet";
-        const glyph = button.dataset.iconOnly ? button.querySelector("svg") : null;
-        return {
-          name: button.textContent?.trim() || button.getAttribute("aria-label") || "",
-          height: box.height,
-          single: singleLine(button),
-          // Only a trailing quiet action is outdented to the edge.
-          end:
-            trailing && quiet
-              ? glyph
-                ? glyph.getBoundingClientRect().right
-                : textEnd(button)
-              : null,
-          edge,
-        };
-      });
-    });
-  });
-
 for (const story of [
   "features-applications-application-detail--evidence",
   "features-applications-manage-reviews--changed-application",
@@ -384,106 +324,6 @@ for (const story of [
     }
   });
 }
-
-/**
- * Stories whose play functions assume a desktop viewport and throw at 390px (a Testing Library
- * assertion or a missing element). They fail the same way on the base commit, before the edge
- * alignment change, and test:stories owns them at their intended viewport.
- */
-const KNOWN_MOBILE_PLAY_FAILURES = new Map([
-  // Each fragment is what that story's failing assertion prints about the element it cannot see.
-  ["features-workspace-search--results", 'data-key="round:k7m2p9x4n6rt"'],
-  ["features-workspace-search--no-matches", "is not visible:\n  <p"],
-  ["features-workspace-search--loading-keeps-results", 'data-key="application:b8q3w5j7c2df"'],
-  ["features-workspace-search--failure", "is not visible:\n  <p"],
-  ["features-workspace-request-access--submitting", 'aria-label="Request an invitation"'],
-  ["features-team-manage-team--invite-reviewer", 'aria-haspopup="listbox"'],
-  ["features-team-manage-team--resume-access", 'data-key="edit"'],
-  [
-    "features-merit-ai-conversation--closed",
-    'Unable to find role="button" and name "Ask Merit AI"',
-  ],
-  ["features-contacts-edit-contact--saving", 'aria-label="Edit contact details"'],
-  ["features-contacts-directory--no-search-results", 'aria-label="Clear search"'],
-  [
-    "features-applications-manage-reviewer-invitations--undelivered-invitation",
-    'data-key="resend"',
-  ],
-  ["features-applications-manage-intake--ready-for-review", 'data-key="start_revision"'],
-]);
-
-/**
- * The sweep runs as a fixed number of parallel chunks, each taking its share of the feature and
- * pattern stories from the served Storybook's index at run time. No build has to exist when the
- * tests are collected, and every story is covered however many there are.
- */
-const SWEEP_CHUNKS = 18;
-
-const sweptStories = async (request: APIRequestContext) => {
-  const response = await request.get("/index.json");
-  expect(response.ok(), "the served Storybook has an index").toBe(true);
-  const index = (await response.json()) as {
-    entries: Record<string, { id: string; type: string }>;
-  };
-
-  return Object.values(index.entries)
-    .filter((entry) => entry.type === "story" && /^(features|patterns)-/.test(entry.id))
-    .map((entry) => entry.id)
-    .toSorted();
-};
-
-test.describe("no header or panel action wraps in any feature or pattern story", () => {
-  test.describe.configure({ mode: "parallel" });
-
-  for (let chunk = 0; chunk < SWEEP_CHUNKS; chunk += 1) {
-    test(
-      `chunk ${chunk + 1} of ${SWEEP_CHUNKS}`,
-      { tag: "@shard-sweep" },
-      async ({ page, request, browserErrors }) => {
-        const all = await sweptStories(request);
-        const size = Math.ceil(all.length / SWEEP_CHUNKS);
-        const stories = all.slice(chunk * size, chunk * size + size);
-        test.setTimeout(120_000);
-        const width = page.viewportSize()!.width;
-        const wrapped: string[] = [];
-        for (const story of stories) {
-          await page.goto(`/iframe.html?id=${story}&viewMode=story`);
-          // "error" marks a finding the story's own checks report, such as an accessibility rule;
-          // the story is rendered and measurable either way.
-          await expect(page.locator("#storybook-root"), story).toHaveAttribute(
-            "data-story-ready",
-            /^(true|error)$/,
-          );
-          for (const action of await headerActions(page)) {
-            if (action.height > action.single + 1) {
-              wrapped.push(`${story} @${width}: ${action.name} is ${action.height}px`);
-            }
-          }
-        }
-
-        // At 390px only the known play-function failures are allowed; every other error fails.
-        if (width < 500) {
-          const known = (error: { message: string; url: string }) => {
-            const id = new URL(error.url).searchParams.get("id") ?? "";
-            const fragment = KNOWN_MOBILE_PLAY_FAILURES.get(id);
-
-            return (
-              fragment !== undefined && stripVTControlCharacters(error.message).includes(fragment)
-            );
-          };
-
-          browserErrors.splice(
-            0,
-            browserErrors.length,
-            ...browserErrors.filter((error) => !known(error)),
-          );
-        }
-
-        expect(wrapped).toEqual([]);
-      },
-    );
-  }
-});
 
 test("a table's trailing row action ends its glyph on the content edge", async ({ page }) => {
   await open(page, "features-team-manage-team--owner");

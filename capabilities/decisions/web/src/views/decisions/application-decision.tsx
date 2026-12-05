@@ -2,7 +2,7 @@ import { type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { DecisionVersion } from "@merit/decisions/domain";
-import { PanelSection } from "@merit/ui/panel-section";
+import { Section } from "@merit/ui/sections";
 import { useEventToast } from "@merit/ui/toast";
 
 import type { DecisionData } from "../../contracts/decisions";
@@ -62,8 +62,8 @@ export const ApplicationDecisionSummary = ({
 }) => {
   const { t } = useTranslation("committeeDecisions");
   return (
-    <PanelSection title={t("section.title")} actions={action}>
+    <Section title={t("section.title")} actions={action}>
       <DecisionSummary versions={versions} />
-    </PanelSection>
+    </Section>
   );
 };

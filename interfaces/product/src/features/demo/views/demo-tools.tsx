@@ -4,9 +4,10 @@ import { formatCalendarDate } from "@merit/dates";
 import { useLocaleSettings } from "@merit/i18n";
 import { Button } from "@merit/ui/button";
 import { ConfirmationDialog } from "@merit/ui/confirmation-dialog";
-import { DialogSection, PopoverDialog } from "@merit/ui/dialog";
+import { PopoverDialog } from "@merit/ui/dialog";
 import { Icon } from "@merit/ui/icon";
 import { Inline, Stack } from "@merit/ui/layout";
+import { Section, Sections } from "@merit/ui/sections";
 import { Text } from "@merit/ui/text";
 
 import { RoutedLink } from "../../../shared/routed-link";
@@ -116,67 +117,71 @@ const DemoGuide = ({
           </Text>
         </div>
       )}
-      <p>{t("demoWorkspace.introduction.role")}</p>
-      <DialogSection title={t("fundingRounds:journey.title")}>
-        <p>{t("demoWorkspace.introduction.scenario")}</p>
-        <div className={styles.tasks}>
-          <Stack gap={1}>
-            {loading ? (
-              <p role="status">{t("demoWorkspace.loadingTasks")}</p>
-            ) : destinations ? (
-              <>
-                {destinations.applicationRef && (
-                  <RoutedLink
-                    variant="standalone"
-                    to="/app/$workspaceSlug/applications/$applicationRef"
-                    params={{
-                      workspaceSlug: workspace.slug,
-                      applicationRef: destinations.applicationRef,
-                    }}
-                    search={{ tab: "reviews" }}
-                    onClick={close}
-                  >
-                    {t("fundingRounds:journey.application")}
-                  </RoutedLink>
-                )}
-                {destinations.roundRef && (
-                  <RoutedLink
-                    variant="standalone"
-                    to="/app/$workspaceSlug/rounds/$roundRef"
-                    params={{ workspaceSlug: workspace.slug, roundRef: destinations.roundRef }}
-                    search={{ section: "applications" }}
-                    onClick={close}
-                  >
-                    {t("fundingRounds:journey.budget")}
-                  </RoutedLink>
-                )}
-                {(!destinations.applicationRef || !destinations.roundRef) && (
+      <Stack gap={7}>
+        <p>{t("demoWorkspace.introduction.role")}</p>
+        <Sections>
+          <Section title={t("fundingRounds:journey.title")}>
+            <p>{t("demoWorkspace.introduction.scenario")}</p>
+            <div className={styles.tasks}>
+              <Stack gap={1}>
+                {loading ? (
+                  <p role="status">{t("demoWorkspace.loadingTasks")}</p>
+                ) : destinations ? (
                   <>
-                    <p>{t("demoWorkspace.missingTasks")}</p>
-                    <RoutedLink
-                      variant="standalone"
-                      to="/app/$workspaceSlug/rounds"
-                      params={{ workspaceSlug: workspace.slug }}
-                      onClick={close}
-                    >
-                      {t("demoWorkspace.exploreRounds")}
-                    </RoutedLink>
+                    {destinations.applicationRef && (
+                      <RoutedLink
+                        variant="standalone"
+                        to="/app/$workspaceSlug/applications/$applicationRef"
+                        params={{
+                          workspaceSlug: workspace.slug,
+                          applicationRef: destinations.applicationRef,
+                        }}
+                        search={{ tab: "reviews" }}
+                        onClick={close}
+                      >
+                        {t("fundingRounds:journey.application")}
+                      </RoutedLink>
+                    )}
+                    {destinations.roundRef && (
+                      <RoutedLink
+                        variant="standalone"
+                        to="/app/$workspaceSlug/rounds/$roundRef"
+                        params={{ workspaceSlug: workspace.slug, roundRef: destinations.roundRef }}
+                        search={{ section: "applications" }}
+                        onClick={close}
+                      >
+                        {t("fundingRounds:journey.budget")}
+                      </RoutedLink>
+                    )}
+                    {(!destinations.applicationRef || !destinations.roundRef) && (
+                      <>
+                        <p>{t("demoWorkspace.missingTasks")}</p>
+                        <RoutedLink
+                          variant="standalone"
+                          to="/app/$workspaceSlug/rounds"
+                          params={{ workspaceSlug: workspace.slug }}
+                          onClick={close}
+                        >
+                          {t("demoWorkspace.exploreRounds")}
+                        </RoutedLink>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p role="status">{t("demoWorkspace.tasksError")}</p>
+                    <Inline>
+                      <Button variant="secondary" onPress={retry}>
+                        {t("common:tryAgain")}
+                      </Button>
+                    </Inline>
                   </>
                 )}
-              </>
-            ) : (
-              <>
-                <p role="status">{t("demoWorkspace.tasksError")}</p>
-                <Inline>
-                  <Button variant="secondary" onPress={retry}>
-                    {t("common:tryAgain")}
-                  </Button>
-                </Inline>
-              </>
-            )}
-          </Stack>
-        </div>
-      </DialogSection>
+              </Stack>
+            </div>
+          </Section>
+        </Sections>
+      </Stack>
     </div>
   );
 };

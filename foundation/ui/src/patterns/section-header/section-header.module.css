@@ -36,13 +36,17 @@
 }
 
 /*
- * Inside a work pane, dialog or side panel, subsections never outrank the frame's title;
- * DialogSection does the same. A reference pane keeps the scale of the material it shows.
+ * Inside a compact frame body, such as a work pane, side panel or dialog, subsections never
+ * outrank the frame's title. The frame outline sets data-capped. A reference pane keeps the scale
+ * of the material it shows, and a reading body is excluded: its headings stay no smaller than the
+ * reading text under them, with weight and space carrying the step.
  */
-:where([data-frame-body]:not([data-reference-body]))
-  :is(.header[data-level="3"], .header[data-level="4"], .header[data-level="5"])
-  .title {
+.header:where([data-capped]):is([data-level="3"], [data-level="4"], [data-level="5"]) .title {
   font-size: var(--text-body);
+}
+
+.header:where([data-reading]):is([data-level="4"], [data-level="5"]) .title {
+  font-size: var(--text-reading);
 }
 
 /* A pane's summary headings read as headings, apart from the muted labels beneath them. */

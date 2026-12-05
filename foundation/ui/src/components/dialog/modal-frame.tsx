@@ -3,7 +3,7 @@ import { Dialog, DialogTrigger } from "react-aria-components/Dialog";
 import { Modal, ModalOverlay, type ModalOverlayProps } from "react-aria-components/Modal";
 
 import motion from "../../foundations/motion.module.css";
-import { frameRoot, type FramePlacement } from "./frame";
+import { FrameRootOutline, frameRoot, type FramePlacement } from "./frame";
 import styles from "./modal-frame.module.css";
 
 export type ModalFrameProps = Omit<ModalOverlayProps, "children" | "className" | "style"> & {
@@ -96,7 +96,10 @@ export const ModalFrame = ({
               aria-label={ariaLabel}
               aria-describedby={descriptionId}
             >
-              {({ close }) => children(close)}
+              {({ close }) => (
+                // Untitled frames, such as search, start their outline as a centered dialog does.
+                <FrameRootOutline placement={frame ?? "center"}>{children(close)}</FrameRootOutline>
+              )}
             </Dialog>
           </Modal>
         </RetainedDialogContent>

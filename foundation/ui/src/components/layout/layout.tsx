@@ -21,12 +21,7 @@ type LayoutProps = FlowProps & {
   gap?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 };
 
-type StackProps = Omit<LayoutProps, "gap"> & {
-  /**
-   * A step in the shared spacing scale, or "section" for the space between consecutive sections
-   * of a page or pane.
-   */
-  gap?: LayoutProps["gap"] | "section";
+type StackProps = LayoutProps & {
   /**
    * Rule off direct children, such as entries in a record list: between puts a subtle rule
    * centered in each gap.
@@ -44,8 +39,8 @@ type InlineProps = LayoutProps & {
  * a component. Stack arranges direct children vertically with a default gap of 4. Set
  * divided="between" to rule off entries with a subtle rule centered in each gap. Use gap 0 when
  * entries carry their own padding, such as whole-row links. `gap` is a step of the spacing scale, 0
- * to 8; Stack also takes gap="section" for consecutive sections of a page or pane. Choose the
- * element with `as` (section, article, ul, ol, dl and so on) and supply li children for lists. The
+ * to 8; consecutive sections of a page, pane or dialog go in Sections, which owns their boundary.
+ * Choose the element with `as` (section, article, ul, ol, dl and so on) and supply li children for lists. The
  * caller owns landmarks, headings, and list items; the primitives add none, so keep DOM order
  * meaningful. They accept semantics (`as`, `id`, `role`, `aria-label`, `aria-labelledby`, `hidden`)
  * but no className or style; put columns, borders and breakpoints on the feature's own element. Use

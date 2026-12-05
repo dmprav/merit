@@ -58,21 +58,25 @@
                   ),
                 },
                 h(
-                  M.DialogSection,
-                  { title: "Inspect the evidence" },
+                  M.Sections,
+                  null,
                   h(
-                    "p",
-                    null,
-                    "Compare the application with its supporting evidence. Keep applicant statements separate from reviewer judgments, and record questions that need clarification.",
+                    M.Section,
+                    { title: "Inspect the evidence" },
+                    h(
+                      "p",
+                      null,
+                      "Compare the application with its supporting evidence. Keep applicant statements separate from reviewer judgments, and record questions that need clarification.",
+                    ),
                   ),
-                ),
-                h(
-                  M.DialogSection,
-                  { title: "Record open questions" },
                   h(
-                    "p",
-                    null,
-                    "Write down missing information and questions deliberately left for discussion.",
+                    M.Section,
+                    { title: "Record open questions" },
+                    h(
+                      "p",
+                      null,
+                      "Write down missing information and questions deliberately left for discussion.",
+                    ),
                   ),
                 ),
               );

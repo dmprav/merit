@@ -1,0 +1,36 @@
+/*
+ * Space frames (a page, a reference pane, a reading body) separate sections by the section
+ * spacing alone; their headings outrank the text under them. Compact frames, whose quiet headings
+ * share the size of the entries inside a section, add a subtle rule with equal space on both sides,
+ * so the boundary between sections is clearly larger than the space between entries.
+ */
+.sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-section);
+  min-width: 0;
+}
+
+.sections[data-boundary="rule"] {
+  gap: var(--space-6);
+}
+
+.sections[data-boundary="rule"] > .section ~ .section {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.section,
+.footer {
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}

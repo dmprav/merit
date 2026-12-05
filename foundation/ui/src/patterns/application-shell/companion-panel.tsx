@@ -8,7 +8,13 @@ import {
   type ReactNode,
 } from "react";
 
-import { FrameBody, FrameFooter, FrameHeader, frameRoot } from "../../components/dialog/frame";
+import {
+  FrameBody,
+  FrameFooter,
+  FrameHeader,
+  FrameRootOutline,
+  frameRoot,
+} from "../../components/dialog/frame";
 import framedStyles from "../../components/dialog/framed-dialog.module.css";
 import { ModalFrame } from "../../components/dialog/modal-frame";
 import { pushQuery, useMediaQuery } from "../../foundations/viewport";
@@ -239,14 +245,16 @@ export const CompanionPanel = ({
         onResize={setWidth}
         onCommit={(committed) => onWidthChange?.(committed)}
       />
-      <FrameHeader
-        title={label}
-        titleId={titleId}
-        closeLabel={closeLabel}
-        close={onClose}
-        actions={content.headerActions}
-      />
-      <PanelBody label={label} {...content} />
+      <FrameRootOutline placement="companion">
+        <FrameHeader
+          title={label}
+          titleId={titleId}
+          closeLabel={closeLabel}
+          close={onClose}
+          actions={content.headerActions}
+        />
+        <PanelBody label={label} {...content} />
+      </FrameRootOutline>
     </aside>
   ) : (
     <CompanionSheet
