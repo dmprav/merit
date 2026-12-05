@@ -20,7 +20,7 @@ const completed: Conversation = { ...snapshot, status: "completed" };
 
 type Store = Parameters<typeof createAssistantOperations>[0]["store"];
 
-const setup = () => {
+const setup = (configured = true) => {
   const setConsent = vi.fn<Store["setConsent"]>();
   const wake = vi.fn(async () => false);
   const notifyStopped = vi.fn<(id: string) => Promise<void>>(async () => {});
@@ -42,7 +42,7 @@ const setup = () => {
     settings: {
       provider: "OpenAI",
       model: "gpt-4.1-mini",
-      configured: true,
+      configured,
       reviewConfigured: true,
     },
     wake,
@@ -105,10 +105,22 @@ it("attempts one workflow wake for running work in each watch stream", async () 
   expect(wake).toHaveBeenCalledTimes(2);
 });
 
+it("does not wake a running conversation when the provider is unconfigured", async () => {
+  const { operations, wake } = setup(false);
+  await operations.watchRead(actor, workspace, id).open();
+  expect(wake).not.toHaveBeenCalled();
+});
+
 it("wakes the conversation after a decline leaves work running", async () => {
   const { operations, decline, wake } = setup();
   const command = { action: "decline", id, previewId: "preview" } as const;
-  decline.mockResolvedValueOnce(completed).mockResolvedValueOnce(snapshot);
+  decline
+    .mockResolvedValueOnce(completed)
+    .mockResolvedValueOnce({ ...snapshot, status: "awaiting_approval" })
+    .mockResolvedValueOnce(snapshot);
+
+  await operations.decline(actor, workspace, command);
+  expect(wake).not.toHaveBeenCalled();
 
   await operations.decline(actor, workspace, command);
   expect(wake).not.toHaveBeenCalled();
@@ -120,8 +132,8 @@ it("notifies the workflow when a conversation is deleted", async () => {
   const { operations, remove, notifyStopped } = setup();
   remove.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
 
-  await operations.remove(actor, workspace, "missing");
+  await expect(operations.remove(actor, workspace, "missing")).resolves.toBe(false);
   expect(notifyStopped).not.toHaveBeenCalled();
-  await operations.remove(actor, workspace, id);
+  await expect(operations.remove(actor, workspace, id)).resolves.toBe(true);
   expect(notifyStopped).toHaveBeenCalledExactlyOnceWith(id);
 });
