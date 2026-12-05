@@ -407,6 +407,7 @@ test("flags an optional prop supplied only by a story in production mode", () =>
     import { Notice } from "./src/notice";
     export function Screen() { return <Notice ${props} />; }
   `;
+
   const files = {
     "package.json": JSON.stringify({ private: true, dependencies: { react: "^19.0.0" } }),
     "index.tsx": screen('title="Production"'),
@@ -453,10 +454,10 @@ test("runs production component-prop checks as part of static code health", asyn
   const tasks = loaded?.config.run?.tasks;
 
   expect(tasks?.["code-health"]).toMatchObject({
-    command: expect.arrayContaining([
+    command: [
       "fallow dead-code --no-cache",
       `fallow dead-code ${productionComponentPropArgs.join(" ")} --no-cache`,
-    ]),
+    ],
     cache: { output: [] },
   });
   expect(tasks?.["ready:static"]).toHaveProperty(
