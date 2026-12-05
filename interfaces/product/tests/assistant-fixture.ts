@@ -32,24 +32,32 @@ export const answeredConversation = (): Conversation => ({
   progress: [{ name: "read_application", status: "ok", citations: [applicationCitation] }],
 });
 
+type OfferedAction = Conversation["groups"][number]["actions"][number];
+
 export const offeredConversation = (
-  delivery: Pick<
-    Conversation["groups"][number]["actions"][number]["preview"],
-    "effects" | "deliveryMode"
-  > = {
+  delivery: Pick<OfferedAction["preview"], "effects" | "deliveryMode"> = {
     effects: ["Send a reviewer invitation by email."],
   },
+  {
+    status = "awaiting_approval",
+    actionStatus = "waiting",
+    canRetry = false,
+  }: {
+    status?: Conversation["status"];
+    actionStatus?: OfferedAction["status"];
+    canRetry?: boolean;
+  } = {},
 ): Conversation => ({
   ...answeredConversation(),
-  status: "awaiting_approval",
+  status,
   groups: [
     {
       id: "offer",
       actions: [
         {
           id: "invitation",
-          status: "waiting",
-          canRetry: false,
+          status: actionStatus,
+          canRetry,
           preview: {
             name: "invite_reviewer",
             input: { recipient: "Maya Thompson" },

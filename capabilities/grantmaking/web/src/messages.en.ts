@@ -30,29 +30,9 @@ export const en = {
     budget: "Check the round budget",
   },
   demo: {
-    readGuide: "Read guide (opens in a new tab)",
     guide: "Demo guide",
-    identity: "You’re exploring as {{name}}, a fictional program manager at {{foundation}}.",
-    options: "Demo options",
     exit: "Exit demo",
-    exploreTitle: "Try a funding decision",
-    exploreHint: "Read an application, compare reviewer assessments, and make a recommendation.",
-    scenarioHint:
-      "Workshop Saturdays has revised its request. Compare it with the earlier review, update your recommendation, and check the round budget.",
-    exploreApplications: "Explore applications",
-    loaded: "Your saved recommendations are loaded.",
-    loadError: "We couldn’t load saved changes in this browser. Reset the demo to start fresh.",
-    saveError: "We couldn’t save in this browser. Your changes are still in this form. Try again.",
-    resetSuccess: "Demo reset",
-    resetError: "We couldn’t clear this browser’s saved changes. Try again.",
-    loading: "Loading this browser’s demo…",
-    journeyDescription:
-      "Workshop Saturdays journey. Guided and free exploration share this fictional workspace for seven days.",
-    description:
-      "Explore the demo. Try editing a recommendation and see the allocation change. Your fictional workspace lasts seven days.",
     reset: "Reset demo",
-    resetDescription:
-      "This restores the original recommendations for this copy of the round. Other demos and workspaces stay unchanged.",
     keepChanges: "Keep my changes",
     resetTitle: "Reset the demo?",
     resetting: "Resetting demo…",

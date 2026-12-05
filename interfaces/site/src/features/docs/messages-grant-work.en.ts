@@ -356,7 +356,7 @@ export const grantWorkDocsPages = {
       balances:
         "Proposed allocation totals saved recommendations. Committed totals the current funded decisions, including the full amount of each conditional award. Available is the round budget less Committed. In the round’s Applications tab, the Decision column shows which outcome each application received.",
       example:
-        "In the demo, open Neighbour Table in Local Connections 2027. Its €24,000 award leaves €36,000 available from the €60,000 budget. A further €28,000 conditional award would leave €8,000 available as soon as it is recorded.",
+        "In the demo, open Neighbour Table in the Local Connections round. Its €24,000 award leaves €36,000 available from the €60,000 budget. A further €28,000 conditional award would leave €8,000 available as soon as it is recorded.",
     },
     amend: {
       title: "Amend a recorded decision",

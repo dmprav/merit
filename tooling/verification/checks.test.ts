@@ -373,6 +373,102 @@ export const combinedCheck = check("team_role", sql\`\${role} IN (\${sqlStringLi
   );
 }, 30_000);
 
+it("rejects false sentinels and ambiguous positional booleans", () => {
+  withSource(
+    "operations.ts",
+    `export const select = (value: string | false) => value;
+
+export type Options = { value: (false) | string };
+
+export const optional = (flag?: boolean) => flag;
+
+export const defaultFalse = (flag = false) => flag;
+
+export const defaultTrue = (flag = true) => flag;
+
+export const multiple = (first: boolean, value: string, last: (boolean)) => first && last && value;
+
+export type Operation = (flag?: boolean) => void;
+
+export class Job {
+  constructor(readonly first: boolean, readonly last: boolean) {}
+}
+`,
+    (path) => {
+      const { status, stdout, stderr } = run(["lint", "--format", "json", path]);
+      expect(status, stdout + stderr).toBe(1);
+      const { diagnostics } = lintResult.parse(JSON.parse(stdout));
+      expect(
+        diagnostics.filter(({ code }) => code === "merit(no-boolean-flag-params)"),
+        stdout,
+      ).toHaveLength(8);
+    },
+    "app/src/server",
+  );
+}, 30_000);
+
+it.each([
+  ["operations.ts", "capabilities/reviews/business/src"],
+  ["operations.ts", "capabilities/reviews/ai/src"],
+  ["operations.ts", "capabilities/access/src"],
+  ["operations.ts", "foundation/telemetry/src"],
+])(
+  "enforces explicit operation arguments in %s under %s",
+  (name, area) => {
+    withSource(
+      name,
+      "export const operation = (flag = false) => flag;\n",
+      (path) => {
+        const { status, stdout, stderr } = run(["lint", "--format", "json", path]);
+        expect(status, stdout + stderr).toBe(1);
+        expect(stdout).toContain("merit(no-boolean-flag-params)");
+      },
+      area,
+    );
+  },
+  30_000,
+);
+
+it("allows named options, discriminated unions and one required boolean domain value", () => {
+  withSource(
+    "operations.ts",
+    `export const setConsent = (actor: string, workspace: string, enabled: boolean) =>
+  ({ actor, workspace, enabled });
+
+export const list = ({ hidden = false, archived = true }: { hidden?: boolean; archived?: boolean } = {}) =>
+  ({ hidden, archived });
+
+export type Selection = { enabled: false } | { enabled: true; value: string };
+`,
+    (path) => {
+      const { status, stdout, stderr } = run(["lint", "--format", "json", path]);
+      expect(status, stdout + stderr).toBe(0);
+    },
+    "app/src/server",
+  );
+}, 30_000);
+
+it.each([
+  ["operations.ts", "capabilities/reviews/web/src"],
+  ["operations.test.ts", "app/src/server"],
+  ["operations.mock.ts", "app/src/server"],
+  ["operations.ts", "app/src/server/application-pdfs/fixtures"],
+])(
+  "exempts %s under %s from the operation argument rule",
+  (name, area) => {
+    withSource(
+      name,
+      "export const operation = (flag = false) => flag;\n",
+      (path) => {
+        const { status, stdout, stderr } = run(["lint", "--format", "json", path]);
+        expect(status, stdout + stderr).toBe(0);
+      },
+      area,
+    );
+  },
+  30_000,
+);
+
 it.each([
   ["length.test.ts", "interfaces/product/src"],
   ["length.stories.tsx", "interfaces/product/src"],
@@ -472,6 +568,96 @@ it("rejects raw product route literals in AI source", () => {
     "capabilities/recommendations/ai/src",
   );
 }, 65_000);
+
+it("rejects hardcoded membership-role comparisons and SQL predicates", () => {
+  withSource(
+    "authorization.ts",
+    `import { eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+
+import { memberships } from "@merit/organizations/schema";
+
+declare const member: { role: string } | undefined;
+export const reviewer = member?.role === "reviewer";
+export const manager = "program_manager" !== member?.["role"];
+export const assessors = inArray(memberships.role, ["reviewer", "program_manager"]);
+export const notReviewer = ne(memberships.role, "reviewer");
+export const owner = eq(memberships.administration, "owner");
+export const notAdmin = notInArray(memberships.administration, ["administrator"]);
+export const rawList = sql\`role IN ('reviewer', 'program_manager')\`;
+export const rawReviewer = sql\`memberships."role" = 'reviewer'\`;
+export const rawManager = sql\`role = 'program_manager'\`;
+export const boundReviewer = sql\`\${memberships.role} = \${"reviewer"}\`;
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+
+      expect(result.status, result.stdout + result.stderr).toBe(1);
+      expect(
+        lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code),
+      ).toEqual(Array<string>(10).fill("merit(no-hardcoded-membership-role-check)"));
+    },
+    "capabilities/assistant/business/src/server",
+  );
+}, 30_000);
+
+it("allows message roles, policy bindings, and assistant dependency kinds", () => {
+  withSource(
+    "authorization.ts",
+    `import { sql } from "drizzle-orm";
+
+import { memberships } from "@merit/organizations/schema";
+
+declare const message: { role: string };
+export const isAssistant = message.role === "assistant";
+export const attributes = { "subject.role": memberships.role };
+export const reviewer = sql\`kind = 'reviewer'\`;
+export const otherIdentifier = sql\`roleIn('reviewer')\`;
+
+export const dependencyAllowed = (dependency: { kind: string }, workspace: { canAssessGrants: boolean }) => {
+  switch (dependency.kind) {
+    case "reviewer":
+      return workspace.canAssessGrants;
+    default:
+      return false;
+  }
+};
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+    },
+    "capabilities/assistant/business/src/server",
+  );
+}, 30_000);
+
+it.each([
+  ["capabilities/recommendations/ai/src", "authorization.ts", true],
+  ["app/src/server", "authorization.ts", true],
+  ["interfaces/mcp/src", "authorization.ts", true],
+  ["capabilities/access/src", "authorization.ts", false],
+  ["capabilities/organizations/business/src/server", "authorization.ts", false],
+  ["capabilities/recommendations/ai/src", "authorization.test.ts", false],
+  ["app/src/server", "authorization.fixture.server.ts", false],
+])(
+  "scopes the membership-role rule to production in %s (%s)",
+  (area, filename, enforced) => {
+    withSource(
+      filename,
+      'declare const member: { role: string };\nexport const reviewer = member.role === "reviewer";\n',
+      (path) => {
+        const result = run(["lint", "--format", "json", path]);
+
+        expect(result.status, result.stdout + result.stderr).toBe(enforced ? 1 : 0);
+        expect(
+          lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code),
+        ).toEqual(enforced ? ["merit(no-hardcoded-membership-role-check)"] : []);
+      },
+      area,
+    );
+  },
+  30_000,
+);
 
 it("checks disabled and commented tests in integration and eval suites", () => {
   withSource(

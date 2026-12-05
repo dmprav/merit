@@ -54,9 +54,12 @@ export type TraceDestination = "collector" | "posthog" | "generation";
 export const postHogSampler = (collector: Sampler | undefined): Sampler => {
   const admit = minuteBudget();
 
-  const result = (destinations: string, marked = false) => ({
+  const result = (destinations: string, { checkly = false }: { checkly?: boolean } = {}) => ({
     decision: destinations ? SamplingDecision.RECORD_AND_SAMPLED : SamplingDecision.NOT_RECORD,
-    traceState: createTraceState(marked ? "checkly=true" : "").set("merit", destinations || "drop"),
+    traceState: createTraceState(checkly ? "checkly=true" : "").set(
+      "merit",
+      destinations || "drop",
+    ),
   });
 
   return {
@@ -76,7 +79,7 @@ export const postHogSampler = (collector: Sampler | undefined): Sampler => {
       const toPostHog = (kind === SpanKind.SERVER || name.startsWith("activity.")) && admit();
       return result(
         [toCollector && "collector", toPostHog && "posthog"].filter(Boolean).join("-"),
-        parent?.traceState?.get("checkly") === "true",
+        { checkly: parent?.traceState?.get("checkly") === "true" },
       );
     },
     toString: () => "PostHogRoutingSampler",

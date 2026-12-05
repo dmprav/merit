@@ -197,7 +197,7 @@ describe("round preparation", () => {
             amount: next === null ? "" : (Number(next) / 100).toFixed(2),
             reason: "",
           },
-          previouslySet,
+          { budgetPreviouslySet: previouslySet },
         ),
       ).toMatchObject(
         reasonRequired

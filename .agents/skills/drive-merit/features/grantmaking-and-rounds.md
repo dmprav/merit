@@ -19,7 +19,7 @@ Reference workflow: [Prepare a round](../../../../docs/workflows/prepare-round.m
 - **Demo workspace (`demo` mode):** open `/demo`, click **Browse the workspace**, which
   lands on `/app/demo-<id>/rounds`.
 - **Open a round:** click a round link in the `Funding rounds` table (e.g.
-  `Local Connections 2027`) to reach `/app/$workspaceSlug/rounds/$roundRef`.
+  `Local Connections <year>`; seeded copies name the funded year) to reach `/app/$workspaceSlug/rounds/$roundRef`.
 - **Workspace activity:** open main navigation and click **Activity**
   (`/app/$workspaceSlug/activity`).
 
@@ -30,7 +30,7 @@ Reference workflow: [Prepare a round](../../../../docs/workflows/prepare-round.m
   - Primary action: `button[name="Create funding round"]` -> opens
     `dialog[name="Create funding round"]` with `textbox[name="Round name"]` and submit
     `button[name="Create funding round"]` (or `Close` / `Discard draft`)
-  - Round row link: `link[name="Local Connections 2027"]`
+  - Round row link: `link[name=/^Local Connections \d{4}$/]`
 - **Round detail (`/app/$workspaceSlug/rounds/$roundRef`):**
   - Inline title edit: click `button[name="<Round title>"]` -> `textbox[name="Edit round name"]`
     (press `Enter` to save; `button[name="Undo"]` appears in status feedback)

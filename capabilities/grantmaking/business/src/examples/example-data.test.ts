@@ -4,6 +4,7 @@ import { encodeMoney, sum, parseMoney } from "@merit/money";
 import { aiReviewInput, verifyAiReviewOutput } from "@merit/reviews/domain";
 
 import { exampleAiReviewProvider, exampleAiReviews } from "./example-ai-reviews";
+import { exampleProjectsStart } from "./example-data";
 import { getExampleRound } from "./get-example-round";
 
 it("keeps each fictional itemized budget equal to the requested amount", () => {
@@ -102,5 +103,52 @@ it("prepares one AI review per example application, each consistent with its mat
     expect(verifyAiReviewOutput(input, prepared)).toMatchObject({ ok: true });
     expect(prepared.position).toBe(application.managerRecommendation?.position);
     expect(encodeMoney(application.managerRecommendation!.allocation)).toEqual(prepared.amount);
+  }
+});
+
+it("dates a seeded copy before its seed day with the committee meeting ahead", () => {
+  const authored = getExampleRound();
+  const seeded = getExampleRound(new Date("2026-12-05T08:30:00Z"));
+
+  expect(seeded.snapshotDate).toBe("2026-12-04");
+  // The committee meets after the seven-day copy expires.
+  expect(seeded.meetingDate).toBe("2026-12-12");
+  expect(seeded.applications.map((application) => application.submission?.submittedOn)).toEqual([
+    "2026-11-24",
+    "2026-11-25",
+    "2026-12-03",
+  ]);
+  expect(encodeMoney(seeded.totals.committed)).toEqual(encodeMoney(authored.totals.committed));
+  expect(seeded.title).toBe(authored.title);
+});
+
+it("names the funded year in a seeded copy so its projects start after the committee meets", () => {
+  const seeded = getExampleRound(new Date("2027-02-25T08:30:00Z"));
+
+  expect(seeded.meetingDate).toBe("2027-03-04");
+  expect(seeded.title).toBe("Local Connections 2028");
+  expect(seeded.applications.map((application) => application.submission?.projectPeriod)).toEqual([
+    "March–August 2028",
+    "April–November 2028",
+    "April–September 2028",
+  ]);
+});
+
+it("starts every authored project in the round's year, no earlier than the projects' start", () => {
+  const round = getExampleRound();
+  const months = Array.from({ length: 12 }, (_, index) =>
+    new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" }).format(
+      Date.UTC(2027, index, 1),
+    ),
+  );
+  const startMonth = Number(exampleProjectsStart.slice(5, 7));
+
+  expect(round.title.endsWith(exampleProjectsStart.slice(0, 4))).toBe(true);
+  expect(round.meetingDate < exampleProjectsStart).toBe(true);
+  for (const application of round.applications) {
+    const period = application.submission!.projectPeriod!;
+
+    expect(period.endsWith(exampleProjectsStart.slice(0, 4))).toBe(true);
+    expect(months.indexOf(period.split("–")[0]!) + 1).toBeGreaterThanOrEqual(startMonth);
   }
 });

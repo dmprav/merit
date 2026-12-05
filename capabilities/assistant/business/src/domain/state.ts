@@ -181,8 +181,10 @@ const recordIdentity = (item: z.infer<typeof source>) => JSON.stringify([item.ki
 export const recordAnswer = (
   state: ConversationState,
   text: string,
-  clarification = false,
-  sent = messagePosition(state.messages.length, state.historyWindow),
+  {
+    clarification = false,
+    sent = messagePosition(state.messages.length, state.historyWindow),
+  }: { clarification?: boolean; sent?: number } = {},
 ) => {
   const keys = new Set(Array.from(text.matchAll(/\[(E\d+)\]/g), (match) => match[1]));
   const citations = state.sources.filter((item) => keys.has(item.key));

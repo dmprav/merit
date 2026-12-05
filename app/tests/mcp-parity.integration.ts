@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { assert, expect, vi } from "vite-plus/test";
 
 import { decisionOf } from "@merit/decisions/testing";
+import { getExampleRound } from "@merit/grantmaking/examples";
 import { getFundingApplicationPage } from "@merit/grantmaking/server";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
 import type { ReviewerPage, ReviewerSummary } from "@merit/reviews/api";
@@ -265,7 +266,10 @@ it("starts an isolated fictional demo and resumes it for the same account", asyn
     workspaceSlug: demo.workspaceSlug,
     roundId: demo.roundRef,
   });
-  expect(round.round).toMatchObject({ roundId: demo.roundRef, title: "Local Connections 2027" });
+  expect(round.round).toMatchObject({
+    roundId: demo.roundRef,
+    title: getExampleRound(new Date()).title,
+  });
   expect(await p.saved("sam", "start_demo")).toEqual(first);
   expect(
     await p.invoke("other", "list_funding_rounds", { workspaceSlug: demo.workspaceSlug }),

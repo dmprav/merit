@@ -1494,6 +1494,9 @@ importers:
       '@merit/crypto':
         specifier: workspace:*
         version: link:../../../foundation/crypto
+      '@merit/dates':
+        specifier: workspace:*
+        version: link:../../../foundation/dates
       '@merit/db':
         specifier: workspace:*
         version: link:../../../foundation/db
