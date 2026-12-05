@@ -301,6 +301,14 @@ types -> lint or CI -> tests -> documentation**) and prove a new static or test
 check fails on the past mistake. Rules still marked prose/review below are the
 next candidates for tooling.
 
+`vp run architecture` enforces the [application server seams](architecture-checks.md#application-server-seams)
+for database libraries, demo composition, and transport-free operations.
+The PR Review Packet lists added `permitServer(...)` lines from
+[the server allowlist](../../tooling/verification/architecture/server-imports.ts)
+and added `pure`, `excludeFiles`, or `ignorePatterns` entries from
+[the architecture config](../../tooling/verification/architecture/config.ts) under
+Verification Integrity. `vp run test:ci` covers this signal.
+
 | Rule                                                                            | Enforcer                                                                                                                                 |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Capability, role, and browser/server seams                                      | `vp run architecture` ([architecture config](../../tooling/verification/architecture/config.ts))                                         |

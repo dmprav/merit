@@ -59,6 +59,12 @@ const businessOutsidePersistence = {
   },
 };
 
+const transportFreeOperations = {
+  file: {
+    path: "app/src/server/{assistant/operations,application-pdfs/upload}.server.ts",
+  },
+};
+
 // Policies are ordered: later matching permissions or restrictions win.
 export const policies = [
   { allow: { to: { module: { origin: ["external", "core"] } } } },
@@ -255,6 +261,38 @@ export const policies = [
     { file: { path: ["app/src/server.ts", "app/src/server/**"] } },
     { file: { path: "app/src/worker/**" } },
     "Application server code uses shared workflow contracts and settings instead of worker implementation.",
+  ),
+  forbid(
+    { file: { path: "app/src/{server,worker}/**" } },
+    { module: { origin: "external" } },
+    "Application server and worker code use owned database interfaces.",
+    { source: "{drizzle-orm,pg}{,/**}" },
+  ),
+  forbid(
+    {
+      file: {
+        path: "app/src/!(server/demo/**|server/web-runtime.server.ts|server/mcp.server.ts)",
+      },
+    },
+    { file: { path: "app/src/server/demo/**" } },
+    "Demo implementation is private to demo modules and their runtime entry points.",
+  ),
+  forbid(
+    { file: { path: "app/src/server/!(demo/**)" } },
+    { module: { origin: ["local", "external"] } },
+    "Application server code accesses capability demo entries through app demo modules.",
+    { source: "@merit/*/server/demo" },
+  ),
+  forbid(
+    transportFreeOperations,
+    { file: { path: ["**/http.server.ts", "app/src/server/http/**"] } },
+    "Transport-free operations cannot depend on HTTP adapters or React Start.",
+  ),
+  forbid(
+    transportFreeOperations,
+    { module: { origin: "external" } },
+    "Transport-free operations cannot depend on HTTP adapters or React Start.",
+    { source: "@tanstack/react-start{,/**}" },
   ),
   // Workflow code replays deterministically in a sandbox: no Node.js, database, or server entries.
   forbid(

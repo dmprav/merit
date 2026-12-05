@@ -125,6 +125,70 @@ None.
     expect(markdown).not.toContain(`${path}:45`);
   });
 
+  test("flags added architecture permissions and file exceptions in Verification Integrity", () => {
+    const config = "tooling/verification/architecture/config.ts";
+    const imports = "tooling/verification/architecture/server-imports.ts";
+    const configLines = [
+      "const roles = {",
+      "  pure: [",
+      '    "foundation/{identity,money}/src/**",',
+      '    "foundation/telemetry/src/{errors,route-label}.ts",',
+      "  ],",
+      '  server: ["app/src/server/**"],',
+      '  excludeFiles: ["app/src/worker/main.ts"],',
+      '  ignorePatterns: ["app/src/example.gen.ts"],',
+      "};",
+    ];
+    const importLines = [
+      'import { permitServer } from "./policy-selectors.ts";',
+      "const imports = [",
+      '  permitServer(from, "@merit/rounds/locks", to),',
+      "  permitServer(",
+      '    { file: { path: "app/src/server/another-consumer.ts" } },',
+      '    "@merit/rounds/server",',
+      "    to,",
+      "  ),",
+      "  // permitServer(from, specifier, to),",
+      "];",
+    ];
+    const packet = buildReviewPacket({
+      changedFiles: [config, imports].map((path) => ({ path, status: "modified" })),
+      numstat: [],
+      addedLines: [
+        ...[3, 4, 6, 7, 8].map((line) => ({
+          path: config,
+          line,
+          text: configLines[line - 1] ?? "",
+        })),
+        ...[1, 3, 5, 6, 9].map((line) => ({
+          path: imports,
+          line,
+          text: importLines[line - 1] ?? "",
+        })),
+      ],
+      architectureAllowlistSources: {
+        [config]: configLines.join("\n"),
+        [imports]: importLines.join("\n"),
+      },
+      baseMigrationSql: "",
+      headMigrationSql: "",
+    });
+
+    expect(packet.hasFindings).toBe(true);
+    const integrity = packet.markdown.split("### Verification Integrity\n")[1]?.split("\n\n")[0];
+    expect(integrity).toContain("- **Added architecture allowlist entries:**");
+    expect(integrity).toContain(`pure at ${config}:3`);
+    expect(integrity).toContain(`pure at ${config}:4`);
+    expect(integrity).toContain(`excludeFiles at ${config}:7`);
+    expect(integrity).toContain(`ignorePatterns at ${config}:8`);
+    expect(integrity).toContain(`permitServer at ${imports}:3`);
+    expect(integrity).toContain(`permitServer at ${imports}:5`);
+    expect(packet.markdown).not.toContain(`${config}:6`);
+    for (const line of [1, 6, 9]) {
+      expect(packet.markdown).not.toContain(`${imports}:${line}`);
+    }
+  });
+
   test("flags chained skipped and focused Vitest tests", () => {
     const spec = "capabilities/reviews/business/src/domain/policy.test.ts";
     const markdown = renderReviewPacket({
