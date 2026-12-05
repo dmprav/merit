@@ -237,7 +237,9 @@ export const applyDecision = async (
   delete state.modelAttempt;
   delete state.error;
   if (decision.kind !== "calls") {
-    if (recordAnswer(state, decision.text, decision.kind === "clarification", sent)) {
+    if (
+      recordAnswer(state, decision.text, { clarification: decision.kind === "clarification", sent })
+    ) {
       return change(state, "completed");
     }
     state.error =

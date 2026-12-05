@@ -563,6 +563,76 @@ describe("live conversation", () => {
     expect(await screen.findByText(action === "approve" ? "Completed" : "Declined")).toBeVisible();
   });
 
+  it("retries a failed action by its own ID within the proposal", async () => {
+    const conversation = offeredConversation(undefined, {
+      status: "failed",
+      actionStatus: "failed",
+      canRetry: true,
+    });
+    const client = assistantFixture(conversation);
+    const change = vi.spyOn(client, "change");
+    const { user } = await show({ open: true, client });
+
+    const proposal = within(await screen.findByRole("region", { name: "Invite reviewer" }));
+    await user.click(proposal.getByRole("button", { name: "Retry action" }));
+
+    expect(change).toHaveBeenCalledExactlyOnceWith(conversation.id, {
+      action: "retry",
+      previewId: "offer",
+      actionId: "invitation",
+    });
+  });
+
+  it.each([
+    ["stopped", "waiting"],
+    ["failed", "waiting"],
+    ["awaiting_approval", "failed"],
+  ] as const)(
+    "hides approval controls for a %s chat with a %s action",
+    async (status, actionStatus) => {
+      const client = assistantFixture(offeredConversation(undefined, { status, actionStatus }));
+      await show({ open: true, client });
+      const proposal = within(await screen.findByRole("region", { name: "Invite reviewer" }));
+
+      expect(proposal.queryByRole("button", { name: "Approve selected" })).not.toBeInTheDocument();
+      expect(proposal.queryByRole("button", { name: "Decline all" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("stops a conversation while a proposal awaits approval", async () => {
+    const conversation = offeredConversation();
+    const client = assistantFixture(conversation);
+    const change = vi.spyOn(client, "change");
+    const { user } = await show({ open: true, client });
+
+    await user.click(await within(await panel()).findByRole("button", { name: "Stop" }));
+
+    expect(change).toHaveBeenCalledExactlyOnceWith(conversation.id, { action: "stop" });
+  });
+
+  it.each(["awaiting_approval", "running"] as const)(
+    "keeps a composer draft unsent while the conversation is %s",
+    async (status) => {
+      const conversation =
+        status === "running" ? { ...answeredConversation(), status } : offeredConversation();
+      const client = assistantFixture(conversation);
+      const change = vi.spyOn(client, "change");
+      const { user } = await show({ open: true, client });
+      await screen.findByText(assistantAnswer);
+      const input = await messageBox();
+
+      await user.type(input, "Follow-up question{Enter}");
+
+      if (status === "awaiting_approval") {
+        expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+      } else {
+        expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
+      }
+      expect(input).toHaveValue("Follow-up question");
+      expect(change).not.toHaveBeenCalled();
+    },
+  );
+
   it("explains simulated delivery when the proposal marks it", async () => {
     const client = assistantFixture(
       offeredConversation({ deliveryMode: "simulated", effects: ["Contact Maya Thompson."] }),

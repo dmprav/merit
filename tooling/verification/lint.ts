@@ -85,6 +85,21 @@ export const lint = defineConfig({
     },
     overrides: [
       {
+        files: [
+          "**/app/src/server/**/*.ts",
+          "**/capabilities/*/{business,ai}/src/**/*.ts",
+          "**/capabilities/access/src/**/*.ts",
+          "**/foundation/{ai,analytics,auth,crypto,dates,db,http,identity,money,public-id,storage,telemetry,workflows}/src/**/*.ts",
+        ],
+        excludeFiles: [
+          "**/*.{test,spec,integration,eval,fixture,fixtures,mock,mocks}.ts",
+          "**/*.{test,spec,integration,eval,fixture,fixtures,mock,mocks}.server.ts",
+          "**/{fixture,fixtures,mock,mocks,testing}.{ts,server.ts}",
+          "**/{test,tests,__tests__,testing,fixture,fixtures,__fixtures__,mock,mocks,__mocks__}/**",
+        ],
+        rules: { "merit/no-boolean-flag-params": "error" },
+      },
+      {
         files: ["**/capabilities/*/ai/src/**/*.ts"],
         excludeFiles: [
           "**/*.{test,spec,integration,eval}.ts",
@@ -119,6 +134,21 @@ export const lint = defineConfig({
           "**/{tests,testing,fixtures,__fixtures__,mocks,__mocks__}/**",
         ],
         rules: { "merit/no-server-module-let": "error" },
+      },
+      {
+        files: [
+          "**/capabilities/*/business/src/server/**/*.ts",
+          "**/capabilities/*/ai/src/**/*.ts",
+          "**/app/src/server/**/*.ts",
+          "**/interfaces/mcp/src/**/*.ts",
+        ],
+        excludeFiles: [
+          "**/capabilities/{access,organizations}/**",
+          "**/*.{test,spec,integration,eval,fixture,fixtures,mock,mocks}.{ts,server.ts}",
+          "**/{fixture,fixtures,mock,mocks,testing}.{ts,server.ts}",
+          "**/{tests,__tests__,testing,fixtures,__fixtures__,mocks,__mocks__}/**",
+        ],
+        rules: { "merit/no-hardcoded-membership-role-check": "error" },
       },
       {
         files: ["**/*.spec.ts"],

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import { deleteLocalTestFile } from "../local-file-storage.ts";
-import { openDemoRound } from "./demo-navigation.ts";
+import { exampleRoundTitle, openDemoRound } from "./demo-navigation.ts";
 import { test, expect } from "./workspace-test.ts";
 
 test("attaches a PDF during creation and opens the saved bytes beside the intake editor @cross-browser", async ({
@@ -10,7 +10,7 @@ test("attaches a PDF during creation and opens the saved bytes beside the intake
 }) => {
   await page.goto("/app/alder/rounds");
   await expect(page.getByRole("main")).toBeFocused();
-  await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
+  await page.getByRole("link", { name: exampleRoundTitle, exact: true }).click();
   await page.getByRole("tab", { name: /Applications/ }).click();
   await page.getByRole("button", { name: "Add application", exact: true }).click();
   const create = page.getByRole("dialog", { name: "Add application" });

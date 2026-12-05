@@ -1,5 +1,6 @@
 import { calendarDay } from "@merit/test-support/browser/calendar";
 
+import { exampleRoundTitle } from "./demo-navigation.ts";
 import { test, expect } from "./workspace-test.ts";
 
 test("record, complete, recommend, and revise an application without a budget", async ({
@@ -414,7 +415,7 @@ test("creates an application and continues preparing its saved material", async 
 }, testInfo) => {
   await page.goto("/app/alder/rounds");
   await expect(page.getByRole("main")).toBeFocused();
-  await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
+  await page.getByRole("link", { name: exampleRoundTitle, exact: true }).click();
   await expect(page.getByRole("main")).toBeFocused();
   await page.getByRole("tab", { name: /Applications/ }).click();
   await page.getByRole("button", { name: "Add application", exact: true }).click();

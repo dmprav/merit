@@ -22,6 +22,7 @@
     "@merit/auth": "workspace:*",
     "@merit/contacts": "workspace:*",
     "@merit/crypto": "workspace:*",
+    "@merit/dates": "workspace:*",
     "@merit/db": "workspace:*",
     "@merit/decisions": "workspace:*",
     "@merit/http": "workspace:*",

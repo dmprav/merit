@@ -85,7 +85,10 @@ const hasReadablePages = (output: string) => {
 const isJsonRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const hasActiveContent = (value: unknown, namesAreResources = false): boolean => {
+const hasActiveContent = (
+  value: unknown,
+  { namesAreResources = false }: { namesAreResources?: boolean } = {},
+): boolean => {
   if (typeof value === "string") {
     return activePdfNames.has(value);
   }
@@ -99,7 +102,9 @@ const hasActiveContent = (value: unknown, namesAreResources = false): boolean =>
     if (!namesAreResources && activePdfNames.has(key)) {
       return true;
     }
-    return hasActiveContent(child, !namesAreResources && resourceNameMaps.has(key));
+    return hasActiveContent(child, {
+      namesAreResources: !namesAreResources && resourceNameMaps.has(key),
+    });
   });
 };
 

@@ -6,7 +6,7 @@ manager's [recommendation](recommend-funding.md) and the round's budget accounts
 the funding already committed. Recording a decision does not notify the applicant,
 publish anything, or create an award agreement or payment. The isolated demo supports
 the same recording task. Neighbour Table starts with a €24,000 commitment in the
-€60,000 Local Connections 2027 round.
+€60,000 Local Connections round.
 
 ## What a decision records
 

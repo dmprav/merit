@@ -209,7 +209,13 @@ export default defineConfig({
         ],
         cache: { output: [] },
       },
-      "code-health": { command: "fallow dead-code --no-cache", cache: { output: [] } },
+      "code-health": {
+        command: [
+          "fallow dead-code --no-cache",
+          "fallow dead-code --production --absent-component-props --unused-component-props --fail-on-issues --no-cache",
+        ],
+        cache: { output: [] },
+      },
       "check:complexity": {
         command: "fallow health --complexity --production --no-cache",
         cache: { output: [] },
