@@ -24,7 +24,8 @@ disabled in an existing Vite+ installation, run `vp env on` to enable it.
 
 To update Node.js, run `vp env pin node@<version> --target node-version` with a
 version satisfying `engines.node` in `package.json`. Review the resulting exact
-pin and run `vp run ready` before committing the update.
+pin. The [PR workflow](repository-maintenance.md#pull-request-verification) runs
+full verification for changes to `.node-version`.
 
 Local PDF uploads and the application PDF tests require Poppler and qpdf. Install them with
 `brew install poppler qpdf` on macOS or `sudo apt-get install poppler-utils qpdf util-linux`
