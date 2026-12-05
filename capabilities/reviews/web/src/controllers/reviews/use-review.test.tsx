@@ -249,50 +249,74 @@ const makeRecordDraft = (
   ...overrides,
 });
 
-it("flags a conflict for a null-requestId draft when a matching request is created", () => {
-  const round = makeRound();
-  const baseApp = makeApplication({
-    version: 2,
-    reviews: { revision: 1, requests: [], assessments: [] },
-  });
-  const { result, rerender } = renderHook(
-    (app: ReviewProps["application"]) =>
-      useReview({
-        application: app,
-        round,
-        data: { draftKey: "application", workspaceSlug: "alder", save: vi.fn(), refresh: vi.fn() },
+it.each(["request", "assessment"])(
+  "flags only a picked contact's new %s as a conflict",
+  (change) => {
+    const round = makeRound();
+    const baseApp = makeApplication({
+      version: 2,
+      reviews: { revision: 1, requests: [], assessments: [] },
+    });
+    const { result, rerender } = renderHook(
+      (app: ReviewProps["application"]) =>
+        useReview({
+          application: app,
+          round,
+          data: {
+            draftKey: "application",
+            workspaceSlug: "alder",
+            save: vi.fn(),
+            refresh: vi.fn(),
+          },
+        }),
+      {
+        initialProps: baseApp,
+        wrapper: statefulWrapper(createQueryClient(), {}),
+      },
+    );
+
+    act(() => result.current.start("record"));
+    act(() => result.current.updateValues(makeRecordDraft(round).values));
+
+    const unrelated = makeAssessment({ id: crypto.randomUUID(), contactId: "alex" });
+    rerender(
+      makeApplication({
+        version: 2,
+        reviews: { revision: 2, requests: [], assessments: [unrelated] },
       }),
-    {
-      initialProps: baseApp,
-      wrapper: statefulWrapper(createQueryClient(), { application: makeRecordDraft(round) }),
-    },
-  );
+    );
+    expect(result.current.conflict).toBe(false);
 
-  expect(result.current.conflict).toBe(false);
-
-  const withRequest = makeApplication({
-    version: 2,
-    reviews: {
-      revision: 2,
-      requests: [
-        {
-          id: crypto.randomUUID(),
-          contactId: "sam",
-          reviewer: "Sam",
-          applicationVersion: materialVersionSchema.parse(2),
-          criteriaVersion: round.criteriaVersion,
-          criteria: round.criteria,
-          status: "outstanding",
-          recorder: null,
-          closedBy: null,
-        },
-      ],
-      assessments: [],
-    },
-  });
-  rerender(withRequest);
-  expect(result.current.conflict).toBe(true);
-});
+    const withConflict = makeApplication({
+      version: 2,
+      reviews: {
+        revision: 3,
+        requests:
+          change === "request"
+            ? [
+                {
+                  id: crypto.randomUUID(),
+                  contactId: "sam",
+                  reviewer: "Sam",
+                  applicationVersion: materialVersionSchema.parse(2),
+                  criteriaVersion: round.criteriaVersion,
+                  criteria: round.criteria,
+                  status: "outstanding",
+                  recorder: null,
+                  closedBy: null,
+                },
+              ]
+            : [],
+        assessments:
+          change === "assessment"
+            ? [unrelated, makeAssessment({ id: crypto.randomUUID(), contactId: "sam" })]
+            : [unrelated],
+      },
+    });
+    rerender(withConflict);
+    expect(result.current.conflict).toBe(true);
+  },
+);
 
 it("retains an edit draft for copying when its target was authored directly by a reviewer", () => {
   const round = makeRound();

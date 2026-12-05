@@ -445,6 +445,44 @@ it("keeps the editor mounted with a conflict notice when the target assessment i
   });
 });
 
+it("reports a refused save when the assessment did not change and retries on the current revision", async () => {
+  const { user, data, props, rerender } = renderReview();
+  const revision = reviewRevisionSchema.parse(application.reviews.revision + 1);
+  const current = {
+    ...application,
+    reviews: {
+      ...application.reviews,
+      revision,
+      assessments: [
+        assessment,
+        makeAssessment({ id: crypto.randomUUID(), contactId: "another-reviewer" }),
+      ],
+    },
+  };
+  vi.mocked(data.save).mockResolvedValueOnce({ status: "conflict" });
+  vi.mocked(data.refresh).mockImplementationOnce(async () => {
+    rerender(<ReviewWork {...props} application={current} />);
+  });
+  const form = await openCorrection(user);
+  const reasoning = form.getByRole("textbox", { name: "Assessment text" });
+  await user.clear(reasoning);
+  await user.type(reasoning, "My correction.");
+  await user.click(form.getByRole("button", { name: "Save assessment" }));
+
+  expect(
+    await screen.findByRole("alertdialog", {
+      name: "The assessment wasn’t saved. Your draft is still here.",
+    }),
+  ).toBeVisible();
+  expect(reasoning).toHaveValue("My correction.");
+  expect(data.save).toHaveBeenCalledOnce();
+  await user.click(form.getByRole("button", { name: "Save assessment" }));
+
+  expect(data.save).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(data.save).mock.lastCall?.[1]).toMatchObject({ revision });
+  expect(await screen.findByRole("alertdialog", { name: "Saved" })).toBeVisible();
+});
+
 it("preserves incomplete assessment dates and commits calendar selection with the assessment", async () => {
   const { user, data } = renderReview();
   let form = await openCorrection(user);

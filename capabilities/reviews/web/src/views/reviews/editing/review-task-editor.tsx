@@ -90,11 +90,13 @@ const ReviewEditor = ({
     updateValues,
     saveDraft,
   } = work;
+  const targetChanged = conflict && !missingTarget && !work.awaitingCurrent;
+  const warning = work.refusedSave
+    ? t(targetChanged ? "assessmentNotSavedReviewChanged" : "assessmentNotSaved")
+    : t("conflict");
   useToastWhile(
-    conflict && !missingTarget && !work.awaitingCurrent
-      ? { tone: "warning", message: t("conflict") }
-      : null,
-    work.conflictIdentity,
+    work.refusedSave > 0 || targetChanged ? { tone: "warning", message: warning } : null,
+    `${work.conflictIdentity}:${work.refusedSave}:${warning}`,
   );
   if (!work.ready || !draft) {
     return (
