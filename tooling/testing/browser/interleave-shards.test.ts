@@ -1,8 +1,11 @@
 import { execFile } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 const listTests = async (directory: string, ...args: string[]) => {
   const { stdout } = await promisify(execFile)(
@@ -14,7 +17,11 @@ const listTests = async (directory: string, ...args: string[]) => {
       "--list",
       ...args,
     ],
-    { cwd: fileURLToPath(new URL(directory, import.meta.url)) },
+    {
+      cwd: fileURLToPath(new URL(directory, import.meta.url)),
+      // Parallel shard discovery must leave the job's report files alone.
+      env: { ...process.env, MERIT_CI_REPORT_DIR: "" },
+    },
   );
   return stdout
     .split("\n")
@@ -43,7 +50,17 @@ test("interleaved shards each cover several browsers and together run every test
   }
 }, 30_000);
 
-test("Storybook gives each Chromium shard an even share of the wrap sweep at both widths", async () => {
+test("Storybook gives each Chromium shard an even share of the wrap sweep at both widths", async ({
+  onTestFinished,
+}) => {
+  const reportDir = mkdtempSync(join(tmpdir(), "merit-shard-discovery-"));
+  vi.stubEnv("CI", "1");
+  vi.stubEnv("MERIT_CI_REPORT_DIR", reportDir);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    rmSync(reportDir, { recursive: true, force: true });
+  });
+
   const list = (...shard: string[]) =>
     listTests("../../storybook/", "--project=desktop", "--project=mobile", ...shard);
 
@@ -54,6 +71,7 @@ test("Storybook gives each Chromium shard an even share of the wrap sweep at bot
     list("--shard=3/4"),
     list("--shard=4/4"),
   ]);
+  expect(readdirSync(reportDir)).toEqual([]);
   expect(shards.flat().sort()).toEqual(all.sort());
 
   const sweep = (tests: string[]) =>
