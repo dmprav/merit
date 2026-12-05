@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { assert, vi } from "vite-plus/test";
 
-import { materialVersionSchema } from "@merit/applications/domain";
+import { materialVersionSchema, type IntakeContent } from "@merit/applications/domain";
 import { createFundingApplication, editFundingApplication } from "@merit/applications/server";
 import { noApplicationWork } from "@merit/applications/testing";
 import { withDatabase, type DatabaseRunner } from "@merit/db";
@@ -226,6 +226,18 @@ export const aiReviewTest = reviewerTest.extend(
           noApplicationWork,
         );
 
-      return { round, address, runtime, run, rows, edit, applicationState };
+      const revise = async (
+        content: Partial<IntakeContent> = { title: "Workshop Sundays" },
+        reason = "Fix the title",
+      ) => {
+        assert((await edit({ action: "start_revision", kind: "correction" })).status === "ok");
+        assert(
+          (await edit({ action: "save_revision", draft: { kind: "correction", reason, content } }))
+            .status === "ok",
+        );
+        assert((await edit({ action: "publish_revision" })).status === "ok");
+      };
+
+      return { round, address, runtime, run, rows, edit, revise, applicationState };
     },
 );

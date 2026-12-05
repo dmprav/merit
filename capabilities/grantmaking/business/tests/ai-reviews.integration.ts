@@ -44,27 +44,14 @@ it("shows a run saved against an earlier version as outdated on the page", async
   db,
   aiReviewSetup,
 }) => {
-  const { address, run, edit, applicationState } = await aiReviewSetup();
+  const { address, run, edit, revise, applicationState } = await aiReviewSetup();
 
   const page = () => getFundingApplicationPage(db, actor, address);
 
   assert((await edit({ action: "mark_ready" })).status === "ok");
   const revised = await run(
     stub(async (request) => {
-      assert((await edit({ action: "start_revision", kind: "correction" })).status === "ok");
-      assert(
-        (
-          await edit({
-            action: "save_revision",
-            draft: {
-              kind: "correction",
-              reason: "Fix the title",
-              content: { title: "Workshop Sundays" },
-            },
-          })
-        ).status === "ok",
-      );
-      assert((await edit({ action: "publish_revision" })).status === "ok");
+      await revise();
       return validReply(request);
     }).reviewer,
   );
@@ -87,7 +74,7 @@ it("labels each citation with the question as worded in the version the review r
   db,
   aiReviewSetup,
 }) => {
-  const { run, edit, address } = await aiReviewSetup();
+  const { run, edit, revise, address } = await aiReviewSetup();
 
   const page = () => getFundingApplicationPage(db, actor, address);
 
@@ -96,28 +83,18 @@ it("labels each citation with the question as worded in the version the review r
   assert(saved.status === "ok");
   expect(saved.review.criteria[0]?.claims[0]?.citations[0]).toMatchObject({ label: "Plan" });
 
-  assert((await edit({ action: "start_revision", kind: "correction" })).status === "ok");
-  assert(
-    (
-      await edit({
-        action: "save_revision",
-        draft: {
-          kind: "correction",
-          reason: "Reword the question",
-          content: {
-            answers: [
-              {
-                questionId,
-                question: "Project plan, reworded",
-                response: "Repair workshops with a free venue.",
-              },
-            ],
-          },
+  await revise(
+    {
+      answers: [
+        {
+          questionId,
+          question: "Project plan, reworded",
+          response: "Repair workshops with a free venue.",
         },
-      })
-    ).status === "ok",
+      ],
+    },
+    "Reword the question",
   );
-  assert((await edit({ action: "publish_revision" })).status === "ok");
 
   const after = (await page())?.aiReviews[0];
   expect(after).toMatchObject({ freshness: "outdated" });

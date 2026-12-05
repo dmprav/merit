@@ -303,7 +303,7 @@ it("waits outside any transaction, saves simultaneous runs, and keeps the basis 
   aiReviewSetup,
   database,
 }) => {
-  const { run, rows, edit, applicationState, address } = await aiReviewSetup();
+  const { run, rows, edit, revise, applicationState, address } = await aiReviewSetup();
   let arrived = 0;
 
   let release: () => void = () => {};
@@ -353,20 +353,7 @@ it("waits outside any transaction, saves simultaneous runs, and keeps the basis 
   assert((await edit({ action: "mark_ready" })).status === "ok");
   const revised = await run(
     stub(async (request) => {
-      assert((await edit({ action: "start_revision", kind: "correction" })).status === "ok");
-      assert(
-        (
-          await edit({
-            action: "save_revision",
-            draft: {
-              kind: "correction",
-              reason: "Fix the title",
-              content: { title: "Workshop Sundays" },
-            },
-          })
-        ).status === "ok",
-      );
-      assert((await edit({ action: "publish_revision" })).status === "ok");
+      await revise();
       return validReply(request);
     }).reviewer,
   );
@@ -381,7 +368,7 @@ it("waits outside any transaction, saves simultaneous runs, and keeps the basis 
 it("judges a new run by the freshness of the latest earlier run, however many came before", async ({
   aiReviewSetup,
 }) => {
-  const { run, edit } = await aiReviewSetup();
+  const { run, edit, revise } = await aiReviewSetup();
   const onSaved = vi.fn();
 
   const prior = () => onSaved.mock.calls.map(([saved]) => (saved as { prior: string }).prior);
@@ -392,20 +379,7 @@ it("judges a new run by the freshness of the latest earlier run, however many ca
   expect(prior()).toEqual(["none", "current", "current"]);
 
   assert((await edit({ action: "mark_ready" })).status === "ok");
-  assert((await edit({ action: "start_revision", kind: "correction" })).status === "ok");
-  assert(
-    (
-      await edit({
-        action: "save_revision",
-        draft: {
-          kind: "correction",
-          reason: "Fix the title",
-          content: { title: "Workshop Sundays" },
-        },
-      })
-    ).status === "ok",
-  );
-  assert((await edit({ action: "publish_revision" })).status === "ok");
+  await revise();
 
   // The earlier runs read version 1; the application is now at version 2.
   assert((await run(stub().reviewer, { onSaved })).status === "ok");
@@ -931,22 +905,9 @@ it("runs when the versions the caller showed are the current ones, and for a cal
 it("refuses a run whose application changed after it was shown, once the application has a newer version", async ({
   aiReviewSetup,
 }) => {
-  const { run, rows, edit, applicationState } = await aiReviewSetup();
+  const { run, rows, edit, revise, applicationState } = await aiReviewSetup();
   assert((await edit({ action: "mark_ready" })).status === "ok");
-  assert((await edit({ action: "start_revision", kind: "correction" })).status === "ok");
-  assert(
-    (
-      await edit({
-        action: "save_revision",
-        draft: {
-          kind: "correction",
-          reason: "Fix the title",
-          content: { title: "Workshop Sundays" },
-        },
-      })
-    ).status === "ok",
-  );
-  assert((await edit({ action: "publish_revision" })).status === "ok");
+  await revise();
   expect((await applicationState()).version).toBe(2);
   const { reviewer } = stub();
 
@@ -1475,27 +1436,14 @@ it.for([{ provider: "A different provider" }, { model: "a-replacement-model" }])
 it("loads the pinned version when the application changes before dispatch", async ({
   aiReviewSetup,
 }) => {
-  const { address, runtime, edit } = await aiReviewSetup();
+  const { address, runtime, edit, revise } = await aiReviewSetup();
   const { reviewer, calls } = stub();
   const service = createReviewService({ database: runtime, reviewer });
   const work = { organizationId: "alder", runId: randomUUID() };
   const request = { ...address, runId: work.runId };
   await service.startAiReviewRun(actor, request);
   assert((await edit({ action: "mark_ready" })).status === "ok");
-  assert((await edit({ action: "start_revision", kind: "correction" })).status === "ok");
-  assert(
-    (
-      await edit({
-        action: "save_revision",
-        draft: {
-          kind: "correction",
-          reason: "Correct title",
-          content: { title: "Sunday workshops" },
-        },
-      })
-    ).status === "ok",
-  );
-  assert((await edit({ action: "publish_revision" })).status === "ok");
+  await revise({ title: "Sunday workshops" }, "Correct title");
   await executeAiReviewRun(runtime, work, { reviewer });
   expect(calls[0]?.input.application.title).toBe("Workshop Saturdays");
   expect(await service.getAiReviewRun(actor, request)).toMatchObject({
