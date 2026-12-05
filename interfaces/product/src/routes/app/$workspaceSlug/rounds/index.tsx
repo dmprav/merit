@@ -63,9 +63,11 @@ const WorkspaceRounds = ({
 
 export const Route = createFileRoute("/_product/app/$workspaceSlug/rounds/")({
   loader: async ({ params, context }) => {
-    const workspace = await context.queryClient.fetchQuery(workspaceOptions(params.workspaceSlug));
-    redirectWithoutGrantAccess(workspace.status === "ok" ? workspace.workspace : undefined);
-    await context.queryClient.fetchQuery(roundsOptions(params.workspaceSlug));
+    const [result] = await Promise.all([
+      context.queryClient.fetchQuery(workspaceOptions(params.workspaceSlug)),
+      context.queryClient.fetchQuery(roundsOptions(params.workspaceSlug)),
+    ]);
+    redirectWithoutGrantAccess(result.status === "ok" ? result.workspace : undefined);
   },
   staleTime: 0,
   gcTime: 0,

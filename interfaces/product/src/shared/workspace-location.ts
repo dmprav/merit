@@ -17,6 +17,10 @@ export const redirectWithoutGrantAccess = (
   workspace: Parameters<typeof workspaceHomeLocation>[0] | undefined,
 ) => {
   if (workspace && !workspace.canWorkOnGrants) {
-    throw redirect({ ...workspaceHomeLocation(workspace), replace: true });
+    throw redirect({
+      ...workspaceHomeLocation(workspace),
+      replace: true,
+      headers: { "Cache-Control": "private, no-store" },
+    });
   }
 };

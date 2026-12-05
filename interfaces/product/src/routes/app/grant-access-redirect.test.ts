@@ -36,9 +36,7 @@ beforeEach(() => {
     status: "ok",
     workspace: reviewerWorkspace,
   });
-  vi.mocked(readFundingRounds)
-    .mockReset()
-    .mockResolvedValue({ status: "forbidden" } as never);
+  vi.mocked(readFundingRounds).mockReset().mockResolvedValue({ status: "not_found" });
 });
 
 const loaderRedirect = async (loader: unknown) => {
@@ -51,7 +49,7 @@ const loaderRedirect = async (loader: unknown) => {
     });
   } catch (error) {
     if (isRedirect(error)) {
-      return error.options;
+      return error;
     }
     throw error;
   }
@@ -68,11 +66,12 @@ describe("grant listing redirects", () => {
   it.each(grantListings)("sends a reviewer opening %s to My work", async (_, route) => {
     const redirect = await loaderRedirect(route.options.loader);
 
-    expect(redirect).toMatchObject({
+    expect(redirect?.options).toMatchObject({
       to: "/app/$workspaceSlug/work",
       params: { workspaceSlug: "alder" },
       replace: true,
     });
+    expect(redirect?.headers.get("Cache-Control")).toBe("private, no-store");
   });
 
   it.each(grantListings)(
@@ -91,7 +90,7 @@ describe("grant listing redirects", () => {
 
       const redirect = await loaderRedirect(route.options.loader);
 
-      expect(redirect).toMatchObject({
+      expect(redirect?.options).toMatchObject({
         to: "/app/$workspaceSlug/settings/members",
         params: { workspaceSlug: "alder" },
         replace: true,
