@@ -2,16 +2,8 @@ import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-q
 import { useNavigate } from "@tanstack/react-router";
 import { useContext, useMemo } from "react";
 
-import type {
-  ApplicationData,
-  RoundData,
-  RoundsData,
-} from "@merit/grantmaking-web/contracts/pages";
-import {
-  decodeApplicationDetail,
-  decodeRoundSummary,
-  decodeRoundPage,
-} from "@merit/grantmaking/api";
+import type { ApplicationData, RoundData } from "@merit/grantmaking-web/contracts/pages";
+import { decodeApplicationDetail, decodeRoundPage } from "@merit/grantmaking/api";
 
 import { grantWorkQueryKey } from "../../../shared/grant-work-query-key";
 import { WorkspaceNavigationContext } from "../../workspace/workspace-navigation";
@@ -19,7 +11,7 @@ import { workspaceCreationData } from "./creation/workspace-data";
 import { workspaceDecisionData } from "./decisions/workspace-data";
 import { workspaceIntakeData } from "./intake/workspace-data";
 import { workspacePreparationData } from "./preparation/workspace-data";
-import { applicationOptions, roundOptions, roundsOptions } from "./queries";
+import { applicationOptions, roundOptions } from "./queries";
 import { workspaceRecommendationData } from "./recommendations/workspace-data";
 import { workspaceAiReviewData } from "./reviews/ai-review-data";
 import { workspaceReviewData } from "./reviews/workspace-data";
@@ -139,28 +131,4 @@ export const useWorkspaceApplicationData = (workspaceSlug: string, publicId: str
       demoConsentWorkspace: kind === "demo" ? workspaceSlug : undefined,
     };
   }, [current, client, workspaceSlug, publicId, save, saveDecision, inviteReviewers, kind]);
-};
-
-export const useWorkspaceRoundsData = (workspaceSlug: string, workspaceName: string) => {
-  const client = useQueryClient();
-  const navigate = useNavigate();
-  const { data: result } = useSuspenseQuery(roundsOptions(workspaceSlug));
-  if (result.status !== "ok") {
-    return result;
-  }
-
-  const data: RoundsData = {
-    rounds: result.rounds.map(decodeRoundSummary),
-    createRound: workspaceCreationData(
-      client,
-      {
-        kind: "round",
-        workspaceSlug,
-        workspaceName,
-      },
-      navigate,
-    ),
-  };
-
-  return { status: "ok" as const, data };
 };
