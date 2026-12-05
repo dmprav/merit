@@ -17,6 +17,7 @@ export const ApplicationCollection = ({
   columns,
   round,
   emptyScope,
+  summaryTotal,
   stickyHeader = true,
   action,
 }: {
@@ -24,6 +25,8 @@ export const ApplicationCollection = ({
   columns: TableColumn<ApplicationOverview>[];
   round?: ComponentProps<typeof ApplicationFilters>["round"];
   emptyScope: "round" | "workspace";
+  /** The count shown in the summary when it uses a different scope than the page query. */
+  summaryTotal?: number;
   stickyHeader?: boolean;
   /** Adds to the collection, at the end of its toolbar. */
   action?: ReactNode;
@@ -45,7 +48,7 @@ export const ApplicationCollection = ({
           list.onQueryChange(query);
           list.onFilterChange(filter);
         }}
-        summary={<OverviewSummary pagination={pagination} />}
+        summary={<OverviewSummary pagination={pagination} total={summaryTotal} />}
         action={action}
       />
       <div
@@ -134,12 +137,15 @@ const overviewTableState = (pagination: Pagination) => {
   return undefined;
 };
 
-const OverviewSummary = ({ pagination }: { pagination: Pagination }) => {
+const OverviewSummary = ({ pagination, total }: { pagination: Pagination; total?: number }) => {
   const { t } = useTranslation("fundingRounds");
   if (pagination.loading && pagination.total === 0) {
     return t("overview.loading");
   }
-  return t("applications.filtered", { count: pagination.matching, total: pagination.total });
+  return t("applications.filtered", {
+    count: pagination.matching,
+    total: total ?? pagination.total,
+  });
 };
 
 const ownsPageFocus = (previous: Element | null) => {

@@ -108,13 +108,8 @@ export const FundingRoundView = ({
                   count: round.applicationCount,
                   content: (
                     <ApplicationCollection
-                      list={{
-                        ...applicationList,
-                        pagination: {
-                          ...applicationList.pagination,
-                          total: round.applicationCount,
-                        },
-                      }}
+                      list={applicationList}
+                      summaryTotal={round.applicationCount}
                       columns={columns}
                       emptyScope="round"
                       stickyHeader
