@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { GrantmakingDrafts } from "@merit/grantmaking-web/drafts";
 import { createQueryClient } from "@merit/query";
+import { mockViewport } from "@merit/test-support/ui/viewport";
+import { compactQuery } from "@merit/ui/testing";
 import { Toasts } from "@merit/ui/toast";
 
 import { renderWithRouter } from "../../tests/render-with-router";
@@ -291,23 +293,8 @@ describe("navigation", () => {
 });
 
 describe("in the mobile drawer", () => {
-  const compact = (matches: boolean) =>
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      value: (query: string) => ({
-        matches: matches && query === "(max-width: 600px)",
-        media: query,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    });
-
-  afterEach(() => compact(false));
-
   it("closes the drawer when Search opens, and leaves none behind when a result opens", async () => {
-    compact(true);
+    mockViewport(compactQuery);
     const { user, router } = await show();
     await user.click(screen.getByRole("button", { name: "Open navigation" }));
     expect(screen.getByRole("dialog", { name: "Main navigation" })).toBeVisible();
@@ -400,52 +387,45 @@ it.each([
 ])(
   "recovers from failed navigation after search creation (mobile: $mobile, dismiss: $dismiss)",
   async ({ mobile, dismiss }) => {
-    const matchMedia = window.matchMedia;
-    const media = vi
-      .spyOn(window, "matchMedia")
-      .mockImplementation((query) =>
-        Object.assign(matchMedia(query), { matches: mobile && query === "(max-width: 600px)" }),
-      );
-    try {
-      const { user, router } = await show();
-      if (mobile) {
-        await user.click(screen.getByRole("button", { name: "Open navigation" }));
-      }
-      const opener = screen.getByRole("button", { name: "Search" });
-      await user.click(opener);
-      await user.click(await screen.findByRole("option", { name: /Create funding round/ }));
-      await user.type(await screen.findByRole("textbox", { name: "Round name" }), "New fund");
-      vi.spyOn(router, "navigate").mockRejectedValueOnce(new Error("Offline"));
-      await user.click(screen.getByRole("button", { name: "Create funding round" }));
-      const toast = await screen.findByRole("alertdialog", {
-        name: "Created “New fund”, but it could not be opened.",
-      });
-      if (dismiss) {
-        // The notification region returns focus when its last message leaves.
-        await waitFor(
-          () =>
-            expect(
-              screen.queryByRole("alertdialog", { name: "Created “New fund”." }),
-            ).not.toBeInTheDocument(),
-          { timeout: 6000 },
-        );
-        await user.click(within(toast).getByRole("button", { name: "Close" }));
-        await waitFor(() =>
-          expect(
-            mobile ? screen.getByRole("button", { name: "Open navigation" }) : opener,
-          ).toHaveFocus(),
-        );
-      } else {
-        await user.click(within(toast).getByRole("button", { name: "Open round" }));
-        await waitFor(() =>
-          expect(router.state.location.pathname).toBe("/app/alder/rounds/new-fund-k7m2p9x4n6rt"),
-        );
-      }
-      expect(toast).not.toBeInTheDocument();
-      expect(createRound).toHaveBeenCalledOnce();
-    } finally {
-      media.mockRestore();
+    if (mobile) {
+      mockViewport(compactQuery);
     }
+    const { user, router } = await show();
+    if (mobile) {
+      await user.click(screen.getByRole("button", { name: "Open navigation" }));
+    }
+    const opener = screen.getByRole("button", { name: "Search" });
+    await user.click(opener);
+    await user.click(await screen.findByRole("option", { name: /Create funding round/ }));
+    await user.type(await screen.findByRole("textbox", { name: "Round name" }), "New fund");
+    vi.spyOn(router, "navigate").mockRejectedValueOnce(new Error("Offline"));
+    await user.click(screen.getByRole("button", { name: "Create funding round" }));
+    const toast = await screen.findByRole("alertdialog", {
+      name: "Created “New fund”, but it could not be opened.",
+    });
+    if (dismiss) {
+      // The notification region returns focus when its last message leaves.
+      await waitFor(
+        () =>
+          expect(
+            screen.queryByRole("alertdialog", { name: "Created “New fund”." }),
+          ).not.toBeInTheDocument(),
+        { timeout: 6000 },
+      );
+      await user.click(within(toast).getByRole("button", { name: "Close" }));
+      await waitFor(() =>
+        expect(
+          mobile ? screen.getByRole("button", { name: "Open navigation" }) : opener,
+        ).toHaveFocus(),
+      );
+    } else {
+      await user.click(within(toast).getByRole("button", { name: "Open round" }));
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/app/alder/rounds/new-fund-k7m2p9x4n6rt"),
+      );
+    }
+    expect(toast).not.toBeInTheDocument();
+    expect(createRound).toHaveBeenCalledOnce();
   },
 );
 

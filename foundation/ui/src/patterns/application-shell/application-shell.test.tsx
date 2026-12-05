@@ -3,8 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, useState, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
+import { mockViewport } from "@merit/test-support/ui/viewport";
+
 import { ActionMenu } from "../../components/action-menu/action-menu";
 import { Button } from "../../components/button/button";
+import { compactQuery, pushQuery } from "../../foundations/viewport";
 import {
   ApplicationAccount,
   ApplicationContext,
@@ -13,31 +16,12 @@ import {
   useCloseNavigation,
 } from "./application-shell";
 
-let compact = true;
-let wide = false;
-let listeners: (() => void)[] = [];
+let updateViewport: ReturnType<typeof mockViewport>;
 beforeEach(() => {
-  compact = true;
-  wide = false;
-  listeners = [];
+  updateViewport = mockViewport(compactQuery);
   document.documentElement.removeAttribute("style");
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: (query: string) => ({
-      matches:
-        (query === "(max-width: 600px)" && compact) || (query === "(min-width: 1400px)" && wide),
-      media: query,
-      addEventListener: (_: string, listener: () => void) => {
-        listeners.push(listener);
-      },
-      removeEventListener: (_: string, listener: () => void) => {
-        listeners = listeners.filter((value) => value !== listener);
-      },
-      addListener: () => {},
-      removeListener: () => {},
-    }),
-  });
 });
+
 const shell = (
   <ApplicationShell
     brand={<a href="/">merit</a>}
@@ -54,6 +38,7 @@ const shell = (
     openNavigationLabel="Open navigation"
     closeNavigationLabel="Close navigation"
     footer={<p>Dana Reed</p>}
+    utility={<Button>Demo guide</Button>}
   >
     <main id="main" tabIndex={-1}>
       <h1>Grant work</h1>
@@ -78,6 +63,19 @@ it("opens mobile navigation, dismisses with Escape and restores focus", async ()
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it("puts the compact utility in the header without adding a copy to the drawer", async () => {
+  const user = userEvent.setup();
+  render(shell);
+
+  const utility = within(screen.getByRole("banner")).getByRole("button", { name: "Demo guide" });
+  expect(utility).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Open navigation" }));
+
+  expect(screen.getByRole("dialog", { name: "Main navigation" })).toBeVisible();
+  expect(screen.getAllByText("Demo guide", { selector: "button" })).toEqual([utility]);
 });
 
 it("closes after navigation and places focus in the work", async () => {
@@ -114,13 +112,29 @@ const shellAt = (locationKey: string) => (
   </ApplicationShell>
 );
 
+it("hides drawer navigation from assistive technology while the workspace switcher is open", async () => {
+  const user = userEvent.setup();
+  render(shellAt("/a"));
+  await user.click(screen.getByRole("button", { name: "Open navigation" }));
+  const drawer = screen.getByRole("dialog", { name: "Main navigation" });
+  const navigation = within(drawer).getByRole("navigation", { name: "Main navigation" });
+
+  await user.click(
+    within(drawer).getByRole("button", { name: "Alder Foundation: Switch workspace" }),
+  );
+
+  expect(screen.getByRole("dialog", { name: "Switch workspace" })).toBeVisible();
+  expect(navigation).toBeInTheDocument();
+  expect(screen.queryByRole("navigation", { name: "Main navigation" })).not.toBeInTheDocument();
+});
+
 it.each([
   ["the navigation drawer", true, "Open navigation", "Main navigation"],
   ["the workspace switcher", false, "Alder Foundation: Switch workspace", "Switch workspace"],
 ])(
   "closes %s when the location changes without a link click",
   async (_, isCompact, opener, name) => {
-    compact = isCompact;
+    changeViewport({ compact: isCompact });
     const user = userEvent.setup();
     const { rerender } = render(shellAt("/a"));
     await user.click(screen.getByRole("button", { name: opener }));
@@ -176,17 +190,14 @@ it("releases the modal when resizing to desktop", async () => {
   const user = userEvent.setup();
   render(shell);
   await user.click(screen.getByRole("button", { name: "Open navigation" }));
-  act(() => {
-    compact = false;
-    listeners.forEach((listener) => listener());
-  });
+  changeViewport({ compact: false });
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(within(screen.getByRole("complementary")).getByRole("navigation")).toBeVisible();
 });
 
 it("switches with keyboard links and restores the trigger on Escape", async () => {
-  compact = false;
+  changeViewport({ compact: false });
   const user = userEvent.setup();
   render(
     <ApplicationContext name="Alder Foundation" label="Switch workspace">
@@ -224,7 +235,7 @@ it("switches with keyboard links and restores the trigger on Escape", async () =
 });
 
 it("keeps the switcher open when a workspace opens in another tab", async () => {
-  compact = false;
+  changeViewport({ compact: false });
   const user = userEvent.setup();
   render(
     <ApplicationContext name="Alder Foundation" label="Switch workspace">
@@ -294,11 +305,7 @@ it("keeps demo and local identities static without offering a false sign-out act
 });
 
 const changeViewport = (changes: { compact?: boolean; wide?: boolean }) =>
-  act(() => {
-    compact = changes.compact ?? compact;
-    wide = changes.wide ?? wide;
-    listeners.forEach((listener) => listener());
-  });
+  act(() => updateViewport({ [compactQuery]: changes.compact, [pushQuery]: changes.wide }));
 
 it("focuses the matching sidebar link when widening removes the open drawer", async () => {
   const user = userEvent.setup();
@@ -460,8 +467,7 @@ const Companion = ({
 };
 
 it("renders no companion region without a companion panel or while it is closed", () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   render(<Companion />);
 
   expect(screen.queryByRole("complementary", { name: "Assistant" })).not.toBeInTheDocument();
@@ -470,8 +476,7 @@ it("renders no companion region without a companion panel or while it is closed"
 });
 
 it("pushes the page aside with a labelled region on wide screens", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const user = userEvent.setup();
   render(<Companion />);
   await user.click(screen.getByRole("button", { name: "Open assistant" }));
@@ -493,8 +498,7 @@ it.each([
   ["a labelled region on wide screens", true],
   ["a modal sheet on compact screens", false],
 ])("keeps the footer outside the scrolling body in %s", async (_, isWide) => {
-  compact = !isWide;
-  wide = isWide;
+  changeViewport({ compact: !isWide, wide: isWide });
   const user = userEvent.setup();
   render(<Companion panelFooter={<button type="button">Pinned</button>} />);
   await user.click(screen.getByRole("button", { name: "Open assistant" }));
@@ -507,8 +511,7 @@ it.each([
 });
 
 it("moves focus into the panel, then back to its opener", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const user = userEvent.setup();
   render(<Companion />);
   const opener = screen.getByRole("button", { name: "Open assistant" });
@@ -524,8 +527,7 @@ it("moves focus into the panel, then back to its opener", async () => {
 });
 
 it("makes the pushed panel's content reachable by keyboard so it can scroll", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const user = userEvent.setup();
   render(<Companion />);
   await user.click(screen.getByRole("button", { name: "Open assistant" }));
@@ -539,8 +541,7 @@ it("makes the pushed panel's content reachable by keyboard so it can scroll", as
 });
 
 it("keeps the pushed panel open when Escape cancels an IME composition", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const onClose = vi.fn();
   const user = userEvent.setup();
   render(<Companion onClose={onClose} />);
@@ -557,8 +558,7 @@ it("keeps the pushed panel open when Escape cancels an IME composition", async (
 });
 
 it("focuses the element the caller marks instead of the panel", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const user = userEvent.setup();
   render(
     <Companion
@@ -574,8 +574,7 @@ it("focuses the element the caller marks instead of the panel", async () => {
 });
 
 it("closes on Escape inside the panel and returns focus to the opener", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const user = userEvent.setup();
   render(<Companion />);
   const opener = screen.getByRole("button", { name: "Open assistant" });
@@ -588,8 +587,7 @@ it("closes on Escape inside the panel and returns focus to the opener", async ()
 });
 
 it("returns focus to the main content when the opener is gone", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const user = userEvent.setup();
   render(<Companion openerGone />);
   await user.click(screen.getByRole("button", { name: "Open assistant" }));
@@ -599,8 +597,7 @@ it("returns focus to the main content when the opener is gone", async () => {
 });
 
 it("leaves focus in a page field when the caller closes the panel", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const user = userEvent.setup();
   render(<Companion />);
   await user.click(screen.getByRole("button", { name: "Open assistant" }));
@@ -616,8 +613,7 @@ it("leaves focus in a page field when the caller closes the panel", async () => 
 });
 
 it("lets an open menu in the panel use Escape before the panel does", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const onClose = vi.fn();
   const user = userEvent.setup();
   render(
@@ -649,8 +645,7 @@ it("lets an open menu in the panel use Escape before the panel does", async () =
 });
 
 it("resizes from the separator with the keyboard between 400 and 560 pixels", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const onWidthChange = vi.fn();
   const user = userEvent.setup();
   render(<Companion onWidthChange={onWidthChange} />);
@@ -691,8 +686,7 @@ it("resizes from the separator with the keyboard between 400 and 560 pixels", as
 });
 
 it("starts at the width the caller gives, kept within the limits", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const user = userEvent.setup();
   render(<Companion width={900} />);
   await user.click(screen.getByRole("button", { name: "Open assistant" }));
@@ -701,8 +695,7 @@ it("starts at the width the caller gives, kept within the limits", async () => {
 });
 
 it("resizes by dragging the separator and reports the width when the pointer is released", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const onWidthChange = vi.fn();
   const user = userEvent.setup();
   render(<Companion onWidthChange={onWidthChange} />);
@@ -727,8 +720,7 @@ it("resizes by dragging the separator and reports the width when the pointer is 
 });
 
 it("commits the width a key set during a drag when the pointer is released", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const onWidthChange = vi.fn();
   const user = userEvent.setup();
   render(<Companion onWidthChange={onWidthChange} />);
@@ -749,8 +741,7 @@ it("commits the width a key set during a drag when the pointer is released", asy
 });
 
 it("toggles between the default and widest width when the separator is pressed without dragging", async () => {
-  compact = false;
-  wide = true;
+  changeViewport({ compact: false, wide: true });
   const onWidthChange = vi.fn();
   const user = userEvent.setup();
   render(<Companion onWidthChange={onWidthChange} />);
@@ -770,7 +761,7 @@ it("toggles between the default and widest width when the separator is pressed w
 });
 
 it("opens as a modal sheet on narrower screens, without resizing", async () => {
-  compact = false;
+  changeViewport({ compact: false });
   const user = userEvent.setup();
   render(<Companion />);
   const opener = screen.getByRole("button", { name: "Open assistant" });
@@ -789,7 +780,7 @@ it("opens as a modal sheet on narrower screens, without resizing", async () => {
 });
 
 it("closes the modal sheet from its Close button and by clicking outside it", async () => {
-  compact = false;
+  changeViewport({ compact: false });
   const user = userEvent.setup();
   render(<Companion />);
   const opener = screen.getByRole("button", { name: "Open assistant" });
@@ -806,7 +797,7 @@ it("closes the modal sheet from its Close button and by clicking outside it", as
 });
 
 it("keeps focus inside the modal sheet", async () => {
-  compact = false;
+  changeViewport({ compact: false });
   const user = userEvent.setup();
   render(<Companion />);
   await user.click(screen.getByRole("button", { name: "Open assistant" }));
@@ -820,7 +811,7 @@ it("keeps focus inside the modal sheet", async () => {
 });
 
 it("keeps the panel open and changes its presentation when crossing 1400 pixels", async () => {
-  compact = false;
+  changeViewport({ compact: false });
   const user = userEvent.setup();
   render(<Companion />);
   const opener = screen.getByRole("button", { name: "Open assistant" });
