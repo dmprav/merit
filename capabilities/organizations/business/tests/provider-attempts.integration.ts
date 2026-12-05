@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { assert, expect } from "vite-plus/test";
 
 import { removeDemoAudit } from "@merit/audit/server/demo";
-import { withDatabase, type DatabaseRunner } from "@merit/db";
+import { withDatabase, type Database, type DatabaseRunner } from "@merit/db";
 
 import type { ProviderAttemptIdentity } from "../src/domain/provider-attempt";
 import { setWorkspaceAiConsent } from "../src/server/ai-consent";
@@ -54,6 +54,19 @@ const prepare = (runtime: DatabaseRunner, identity: ProviderAttemptIdentity) =>
   runtime((db) =>
     writeWorkspace(db, admin.userId, "birch", (tx) => prepareProviderAttempt(tx, identity)),
   );
+
+const reserveSpend = async (db: Database, identity: ProviderAttemptIdentity, amount: number) => {
+  const reservation = await db.execute<{ allowed: boolean; retry_at: string | Date | null }>(
+    sql`SELECT * FROM merit_reserve_ai_spend(${identity.organizationId}, ${identity.attemptId}, ${amount})`,
+  );
+  return reservation.rows[0];
+};
+
+const makeDemo = (db: Database, organizationId: string) =>
+  db
+    .update(organizations)
+    .set({ kind: "demo", demoSeedVersion: 1, demoExpiresAt: new Date(0) })
+    .where(eq(organizations.id, organizationId));
 
 const result = {
   outcome: "invalid_output",
@@ -229,6 +242,76 @@ it("serializes the last shared budget across two independently connected workers
   expect(both.find((r) => !r.rows[0]?.allowed)?.rows[0]?.retry_at).toBeTruthy();
 });
 
+it("refuses a single request above its cap when no spend is recorded", async ({
+  db,
+  runtime,
+  identity,
+}) => {
+  await prepare(runtime, identity);
+  expect(await runtime((conn) => reserveSpend(conn, identity, 6000001))).toEqual({
+    allowed: false,
+    retry_at: null,
+  });
+
+  await makeDemo(db, identity.organizationId);
+  expect(await runtime((conn) => reserveSpend(conn, identity, 2000001))).toEqual({
+    allowed: false,
+    retry_at: null,
+  });
+  expect(await db.select().from(aiProviderSpend)).toEqual([]);
+});
+
+it("counts older spend toward the UTC month but not the rolling day", async ({
+  db,
+  runtime,
+  identity,
+  database,
+}) => {
+  const next = { ...identity, attemptId: crypto.randomUUID() };
+  await prepare(runtime, identity);
+  await prepare(runtime, next);
+
+  // On the first UTC day, same-month spend cannot be more than 24 hours old.
+  // Freeze the migrated function's clock and roll back the temporary schema and settings.
+  await database.client.query("BEGIN");
+  try {
+    await database.client.query(`
+      CREATE SCHEMA spend_test_clock;
+      CREATE FUNCTION spend_test_clock.clock_timestamp() RETURNS timestamptz
+        LANGUAGE sql STABLE RETURN TIMESTAMPTZ '2026-02-14 12:00:00+00';
+      ALTER FUNCTION public.merit_reserve_ai_spend(text, uuid, bigint)
+        SET search_path TO spend_test_clock, pg_catalog, pg_temp;
+      INSERT INTO ai_provider_spend VALUES
+        (gen_random_uuid(), NULL, spend_test_clock.clock_timestamp() - interval '25 hours', 89000000),
+        (gen_random_uuid(), NULL, spend_test_clock.clock_timestamp(), 100000);
+    `);
+    expect(await reserveSpend(db, identity, 100000)).toEqual({ allowed: true, retry_at: null });
+    const refused = await reserveSpend(db, next, 1000000);
+    expect(refused?.allowed).toBe(false);
+    assert(refused?.retry_at);
+    expect(new Date(refused.retry_at).toISOString()).toBe("2026-03-01T00:00:00.000Z");
+  } finally {
+    await database.client.query("ROLLBACK");
+  }
+});
+
+it("admits a demo request when other workspaces have spent more than its demo allowance", async ({
+  db,
+  runtime,
+  identity,
+}) => {
+  await prepare(runtime, identity);
+  await makeDemo(db, identity.organizationId);
+  await db.execute(
+    sql`INSERT INTO ai_provider_spend VALUES (gen_random_uuid(), NULL, clock_timestamp(), 3000000)`,
+  );
+
+  expect(await runtime((conn) => reserveSpend(conn, identity, 1000000))).toEqual({
+    allowed: true,
+    retry_at: null,
+  });
+});
+
 it("keeps unknown charges across demo deletion and releases only confirmed savings", async ({
   db,
   runtime,
@@ -242,29 +325,20 @@ it("keeps unknown charges across demo deletion and releases only confirmed savin
   for (const attempt of attempts) {
     await prepare(runtime, attempt);
   }
-  await db
-    .update(organizations)
-    .set({ kind: "demo", demoSeedVersion: 1, demoExpiresAt: new Date(0) })
-    .where(eq(organizations.id, identity.organizationId));
+  await makeDemo(db, identity.organizationId);
 
-  const reserve = async (id: string, amount: number) =>
-    (
-      await runtime((conn) =>
-        conn.execute<{ allowed: boolean; retry_at: string | null }>(
-          sql`SELECT * FROM merit_reserve_ai_spend('birch', ${id}, ${amount})`,
-        ),
-      )
-    ).rows[0];
+  const reserve = (attempt: ProviderAttemptIdentity, amount: number) =>
+    runtime((conn) => reserveSpend(conn, attempt, amount));
 
   const [a, b, c] = attempts;
   assert(a && b && c);
-  expect(await reserve(a.attemptId, 1200000)).toMatchObject({ allowed: true });
-  expect(await reserve(b.attemptId, 1200000)).toMatchObject({ allowed: false });
+  expect(await reserve(a, 1200000)).toMatchObject({ allowed: true });
+  expect(await reserve(b, 1200000)).toMatchObject({ allowed: false });
   await settleProviderAttempt(runtime, a, { outcome: "not_sent", elapsedMs: 1 });
-  expect(await reserve(b.attemptId, 1200000)).toMatchObject({ allowed: true });
+  expect(await reserve(b, 1200000)).toMatchObject({ allowed: true });
   await settleProviderAttempt(runtime, b, { outcome: "timeout", elapsedMs: 90_000 });
   await settleProviderAttempt(runtime, b, { outcome: "not_sent", elapsedMs: 1 });
-  expect(await reserve(c.attemptId, 900000)).toMatchObject({ allowed: false });
+  expect(await reserve(c, 900000)).toMatchObject({ allowed: false });
   await removeExpiredDemos(db, async (tx, id) => {
     await removeDemoAudit(tx, id);
   });
