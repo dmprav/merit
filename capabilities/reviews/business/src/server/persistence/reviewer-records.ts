@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
 
 import { applicationCases, materialVersions } from "@merit/applications/schema";
 import { caseWithdrawn } from "@merit/applications/scope";
@@ -195,7 +195,7 @@ const permittedAssignments = (db: Database, userId: string, assignmentId?: strin
 export const permittedReviewerWork = async (db: Database, assignmentId: string, userId: string) =>
   (await permittedAssignments(db, userId, assignmentId)).length > 0;
 
-export const reviewerMembership = async (db: Database, organizationId: string, userId: string) =>
+const findReviewerMembership = async (db: Database, organizationId: string, match: SQL) =>
   (
     await db
       .select({ id: memberships.id })
@@ -204,30 +204,17 @@ export const reviewerMembership = async (db: Database, organizationId: string, u
       .where(
         and(
           eq(memberships.organizationId, organizationId),
-          eq(memberships.userId, userId),
+          match,
           membershipScope("assess_grants", organizationId),
         ),
       )
   )[0]?.id ?? null;
 
-export const reviewerMembershipByEmail = async (
-  db: Database,
-  organizationId: string,
-  email: string,
-) =>
-  (
-    await db
-      .select({ id: memberships.id })
-      .from(memberships)
-      .innerJoin(appUsers, eq(appUsers.id, memberships.userId))
-      .where(
-        and(
-          eq(memberships.organizationId, organizationId),
-          eq(memberships.email, email),
-          membershipScope("assess_grants", organizationId),
-        ),
-      )
-  )[0]?.id ?? null;
+export const reviewerMembership = (db: Database, organizationId: string, userId: string) =>
+  findReviewerMembership(db, organizationId, eq(memberships.userId, userId));
+
+export const reviewerMembershipByEmail = (db: Database, organizationId: string, email: string) =>
+  findReviewerMembership(db, organizationId, eq(memberships.email, email));
 
 /** The member's invitation email, verified when they accepted it; demo memberships have none. */
 export const memberEmail = async (db: Database, organizationId: string, userId: string) =>

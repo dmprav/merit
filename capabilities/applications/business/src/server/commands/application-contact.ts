@@ -9,7 +9,7 @@ import {
 } from "../../api/commands/application-contact";
 import { withIntakeContact } from "../../domain/intake-recording";
 import { findLockedIntakeApplication, recordIntakeChange } from "../persistence/commands/intake";
-import { lockApplicationCase } from "../persistence/commands/locks";
+import { lockOpenApplicationCase } from "../persistence/commands/locks";
 
 export const selectApplicationContact = async (
   db: Database,
@@ -19,14 +19,11 @@ export const selectApplicationContact = async (
   const request = selectContactRequestSchema.parse(input);
 
   return writeWorkspace(db, actor.userId, request.workspaceSlug, async (tx) => {
-    const access = await lockApplicationCase(tx, actor.userId, request);
-    if (!access) {
-      return { status: "not_found" } as const;
+    const locked = await lockOpenApplicationCase(tx, actor.userId, request);
+    if (locked.status !== "ok") {
+      return locked;
     }
-
-    if (access.roundEnded) {
-      return { status: "invalid", error: "round_ended" } as const;
-    }
+    const access = locked.identity;
     if (access.withdrawn) {
       return { status: "invalid", error: "application_withdrawn" } as const;
     }

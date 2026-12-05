@@ -207,7 +207,7 @@ share the file length, complexity, and duplication limits.
 
 Run `vp run check:duplication` to check production code across the repository,
 including copies in the same file or directory. It reports clone groups of
-12 lines or more and fails when a group remains after exclusions. Generated
+10 lines or more and fails when a group remains after exclusions. Generated
 TypeScript is excluded. Reuse an existing implementation when the copies share
 meaning and failure behavior. If both copies belong to separate contracts,
 record the reason beside the group's fingerprint and instance count in

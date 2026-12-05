@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { WorkspaceActivity } from "@merit/grantmaking-web/activity";
@@ -14,6 +14,7 @@ import {
   noActivityFilters,
   useWorkspaceActivity,
 } from "../../../features/grantmaking/data/workspace-activity";
+import { loadWorkspaceGrantList } from "../../../features/grantmaking/page-routing";
 import { workspaceOptions } from "../../../features/workspace/data/queries";
 
 const WorkspaceActivityPage = () => {
@@ -57,18 +58,12 @@ const WorkspaceActivityPage = () => {
 };
 
 export const Route = createFileRoute("/_product/app/$workspaceSlug/activity")({
-  loader: async ({ params, context }) => {
-    const workspace = await context.queryClient.fetchQuery(workspaceOptions(params.workspaceSlug));
-    if (workspace.status === "ok" && !workspace.workspace.canWorkOnGrants) {
-      throw redirect({ to: "/app/$workspaceSlug/settings/members", params, replace: true });
-    }
-    await Promise.all([
+  loader: ({ params, context }) =>
+    loadWorkspaceGrantList(context.queryClient, params.workspaceSlug, () =>
       context.queryClient.fetchInfiniteQuery(
         activityOptions(params.workspaceSlug, noActivityFilters),
       ),
-      context.queryClient.fetchQuery(roundsOptions(params.workspaceSlug)),
-    ]);
-  },
+    ),
   staleTime: 0,
   gcTime: 0,
   headers: () => ({ "Cache-Control": "private, no-store" }),

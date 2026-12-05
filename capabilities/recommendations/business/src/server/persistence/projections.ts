@@ -64,25 +64,23 @@ export const readRecommendationChange = async (db: Database, caseId: string, rev
 
 export const readCurrentRecommendationsMap = async (db: Database, caseIds: string[]) => {
   const uniqueIds = [...new Set(caseIds)];
-  const result = new Map<
-    string,
-    { revision: number; recommendation: ReturnType<typeof assembleRecommendationRecord> }
-  >();
-  if (uniqueIds.length === 0) {
-    return result;
-  }
-  const rows = await db
-    .selectDistinctOn([recommendationVersions.caseId])
-    .from(recommendationVersions)
-    .where(inArray(recommendationVersions.caseId, uniqueIds))
-    .orderBy(recommendationVersions.caseId, desc(recommendationVersions.revision));
-  for (const row of rows) {
-    result.set(row.caseId, {
-      revision: row.revision,
-      recommendation: assembleRecommendationRecord(row),
-    });
-  }
-  return result;
+  const rows =
+    uniqueIds.length === 0
+      ? []
+      : await db
+          .selectDistinctOn([recommendationVersions.caseId])
+          .from(recommendationVersions)
+          .where(inArray(recommendationVersions.caseId, uniqueIds))
+          .orderBy(recommendationVersions.caseId, desc(recommendationVersions.revision));
+  return new Map(
+    rows.map((row) => [
+      row.caseId,
+      {
+        revision: row.revision,
+        recommendation: assembleRecommendationRecord(row),
+      },
+    ]),
+  );
 };
 
 /** Current allocations of the round's active cases, plus `includedCaseId` when it is withdrawn. */
