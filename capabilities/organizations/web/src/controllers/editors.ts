@@ -183,14 +183,21 @@ const hasMemberAccessConflict = (
 
 type AccessStore = ReturnType<typeof useDrafts<AccessDraft>>;
 
-const updateMemberDraft = (
-  updateAccess: AccessStore["update"],
-  draftScopeKey: string,
-  member: Member,
-  team: Team,
-  saved: AccessDraft | undefined,
-  value: Access,
-) => {
+const updateMemberDraft = ({
+  updateAccess,
+  draftScopeKey,
+  member,
+  team,
+  saved,
+  value,
+}: {
+  updateAccess: AccessStore["update"];
+  draftScopeKey: string;
+  member: Member;
+  team: Team;
+  saved: AccessDraft | undefined;
+  value: Access;
+}) => {
   const before = saved?.value ?? memberAccessValues(member);
   const initial = { ...memberBaseline(team, member), value: before };
   if (!saved) {
@@ -262,7 +269,7 @@ const buildMemberEditor = ({
     draft: saved && serverConflict ? rebasedAccess(saved.value, member) : saved?.value,
     conflict: serverConflict,
     onChange: (value: Access) => {
-      updateMemberDraft(updateAccess, draftScopeKey, member, team, saved, value);
+      updateMemberDraft({ updateAccess, draftScopeKey, member, team, saved, value });
     },
     onSave: async (values: Access) => {
       const problem = await onChangeMember({

@@ -70,33 +70,34 @@ it("shows an owner's membership and grant access before acceptance", async () =>
 });
 
 it.each([
-  [
-    "none",
-    "reviewer",
-    "Organization member",
-    "No membership-management responsibilities.",
-    "Reviewer",
-    "Assess only applications assigned to you. Your own drafts remain private until you submit.",
-  ],
-  [
-    "administrator",
-    "member",
-    "Organization administrator",
-    "Manage membership and grant access.",
-    "No grant-work access",
-    "This invitation does not grant access to grant work.",
-  ],
-  [
-    "none",
-    "program_manager",
-    "Organization member",
-    "No membership-management responsibilities.",
-    "Program manager",
-    "Access to the organization’s grant work.",
-  ],
+  {
+    administration: "none",
+    role: "reviewer",
+    responsibility: "Organization member",
+    description: "No membership-management responsibilities.",
+    access: "Reviewer",
+    accessDescription:
+      "Assess only applications assigned to you. Your own drafts remain private until you submit.",
+  },
+  {
+    administration: "administrator",
+    role: "member",
+    responsibility: "Organization administrator",
+    description: "Manage membership and grant access.",
+    access: "No grant-work access",
+    accessDescription: "This invitation does not grant access to grant work.",
+  },
+  {
+    administration: "none",
+    role: "program_manager",
+    responsibility: "Organization member",
+    description: "No membership-management responsibilities.",
+    access: "Program manager",
+    accessDescription: "Access to the organization’s grant work.",
+  },
 ] as const)(
-  "explains %s administration with %s grant access",
-  async (administration, role, responsibility, description, access, accessDescription) => {
+  "explains $administration administration with $role grant access",
+  async ({ administration, role, responsibility, description, access, accessDescription }) => {
     await view({
       result: { status: "ok", value: { ...invitation.value, administration, role } },
     });

@@ -70,14 +70,14 @@ export const EditableReviewWork = ({
   );
   const headerActions = !children && actions;
 
-  const itemActions = reviewItemActions(
+  const itemActions = reviewItemActions({
     work,
     participation,
     start,
-    taskDisabled,
-    data.workspaceSlug,
+    disabled: taskDisabled,
+    workspaceSlug: data.workspaceSlug,
     readOnly,
-  );
+  });
 
   const content = (inspectVersion = onInspectVersion) => (
     <ReviewContent

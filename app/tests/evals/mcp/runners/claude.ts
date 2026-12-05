@@ -42,14 +42,12 @@ export const runClaude = (input: TrialInput & { meritUserId: string }) =>
       flags.push("--bare");
     } else {
       const hint = "Sign in to Claude Code with your Claude plan for subscription evals";
-      const status = await runCli(
-        "claude",
-        [...flags, "auth", "status", "--json"],
+      const status = await runCli("claude", [...flags, "auth", "status", "--json"], {
         cwd,
         env,
-        10_000,
-        hint,
-      );
+        timeout: 10_000,
+        failure: hint,
+      });
       if (!loginSchema.safeParse(parseOutput(status.stdout)).success) {
         throw new Error(hint);
       }
@@ -107,10 +105,7 @@ export const runClaude = (input: TrialInput & { meritUserId: string }) =>
         "--",
         input.prompt,
       ],
-      cwd,
-      env,
-      180_000,
-      "Claude could not complete the eval",
+      { cwd, env, timeout: 180_000, failure: "Claude could not complete the eval" },
     );
     const result = resultSchema.safeParse(parseOutput(response.stdout));
     if (!result.success) {

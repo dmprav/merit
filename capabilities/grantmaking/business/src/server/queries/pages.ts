@@ -62,12 +62,9 @@ export const getFundingRoundPage = async (
   actor: Actor,
   input: PublicRoundRequest,
 ) => {
-  return grantReadOr(
-    db,
-    actor,
-    input,
-    publicRoundRequestSchema,
-    async (tx, request) => {
+  return grantReadOr(db, actor, input, {
+    schema: publicRoundRequestSchema,
+    run: async (tx, request) => {
       const row = await readPublicRound(tx, actor.userId, request);
       if (!row) {
         return null;
@@ -104,8 +101,8 @@ export const getFundingRoundPage = async (
         } satisfies PreparationState,
       };
     },
-    () => null,
-  );
+    onInvalid: () => null,
+  });
 };
 
 /** Program managers read AI reviews with the page; the provider's identity is a server fact. */
@@ -115,12 +112,9 @@ export const getFundingApplicationPage = async (
   input: ApplicationRequest,
   aiReviewProvider: Pick<AiReviewer, "provider" | "model"> | null = null,
 ) => {
-  return grantReadOr(
-    db,
-    actor,
-    input,
-    applicationRequestSchema,
-    async (tx, request) => {
+  return grantReadOr(db, actor, input, {
+    schema: applicationRequestSchema,
+    run: async (tx, request) => {
       const row = await readApplicationDetail(tx, actor.userId, request);
       if (!row) {
         return null;
@@ -183,6 +177,6 @@ export const getFundingApplicationPage = async (
         decision: row.decision,
       };
     },
-    () => null,
-  );
+    onInvalid: () => null,
+  });
 };

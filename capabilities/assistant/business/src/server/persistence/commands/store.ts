@@ -12,7 +12,7 @@ import { readWorkspace, writeWorkspace } from "@merit/organizations/transactions
 
 import type {
   AssistantCheckpoint,
-  CheckpointIntent,
+  CheckpointSave,
   CheckpointView,
 } from "../../../domain/checkpoint";
 import { initialState } from "../../../domain/state";
@@ -23,7 +23,12 @@ import {
   type CheckpointOperation,
 } from "../assistant-conversations";
 import { listConversations, resumeConversationId } from "../conversation-summaries";
-import { createConversation, deleteConversation, updateConversation } from "./assistant";
+import {
+  createConversation,
+  deleteConversation,
+  updateConversation,
+  type ConversationUpdate,
+} from "./assistant";
 import { readSavedEvidence } from "./evidence";
 
 export { AssistantStoreError } from "@merit/organizations/server/ai-consent";
@@ -77,29 +82,26 @@ export const createAssistantStore = (database: DatabaseRunner) => {
       actor: Actor,
       slug: string,
       id: string,
-      revision: number,
-      change: AssistantCheckpoint,
-      view?: CheckpointView,
+      { revision, checkpoint, view }: CheckpointSave,
     ) =>
       scoped(writeWorkspace, actor, slug, (tx, owner) =>
-        updateConversation(tx, owner, id, revision, change, undefined, view),
+        updateConversation(tx, owner, id, { revision, update: checkpoint, view }),
       ),
     runLocked: (
       actor: Actor,
       slug: string,
       id: string,
-      revision: number | "latest",
-      change: CheckpointOperation,
-      intent?: CheckpointIntent,
-      view?: CheckpointView,
+      change: ConversationUpdate<CheckpointOperation>,
     ) =>
-      scoped(writeWorkspace, actor, slug, (tx, owner) =>
-        updateConversation(tx, owner, id, revision, change, intent, view),
-      ),
+      scoped(writeWorkspace, actor, slug, (tx, owner) => updateConversation(tx, owner, id, change)),
     remove: (actor: Actor, slug: string, id: string, guard?: number | CheckpointOperation) =>
       scoped(writeWorkspace, actor, slug, async (tx, owner) => {
         if (typeof guard === "function") {
-          await updateConversation(tx, owner, id, "latest", guard, "stop");
+          await updateConversation(tx, owner, id, {
+            revision: "latest",
+            update: guard,
+            intent: "stop",
+          });
           return deleteConversation(tx, owner, id);
         }
         return deleteConversation(tx, owner, id, guard);

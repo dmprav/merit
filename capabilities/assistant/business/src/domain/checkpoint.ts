@@ -25,5 +25,11 @@ export type StoredConversation = AssistantCheckpoint & {
 
 export type CheckpointView = "full" | "public" | "worker";
 
+export type CheckpointSave = {
+  revision: number;
+  checkpoint: AssistantCheckpoint;
+  view?: CheckpointView;
+};
+
 /** Workspace effects and new evidence dependencies must serialize with grant edits and revocation. */
 export type CheckpointIntent = "conversation" | "workspace" | "stop";

@@ -27,7 +27,7 @@ import {
   type IntakeDraft,
   type IntakeSection,
 } from "./intake-state";
-import { useIntakeConfirmation, type PendingConfirmation } from "./use-intake-confirmation";
+import { useIntakeConfirmation } from "./use-intake-confirmation";
 import { useIntakeSave } from "./use-intake-save";
 
 type UseApplicationIntakeOptions = {
@@ -47,7 +47,7 @@ export const useApplicationIntake = ({
   const { confirmation, setConfirmation, openings } = dialog;
   const saving = useIntakeSave(data, onDeleted, () => setConfirmation(null));
   const editing = useIntakeEditing(application, data, saving.busy);
-  const actions = intakeActions(application, data, editing, saving, confirmation, setConfirmation);
+  const actions = intakeActions({ application, data, editing, saving, dialog });
   const intake = data.state;
   const changed = confirmation && confirmation.revision !== intake.revision;
   const decisions = intake.decisions ?? { hasDecision: false, hasCommitment: false };
@@ -240,15 +240,17 @@ const useIntakeEditing = (
   };
 };
 
-const intakeActions = (
-  application: IntakeApplication,
-  data: IntakeData,
-  editing: ReturnType<typeof useIntakeEditing>,
-  saving: ReturnType<typeof useIntakeSave>,
-  confirmation: PendingConfirmation | null,
-  setConfirmation: (confirmation: null) => void,
-) => {
+type IntakeActionsOptions = {
+  application: IntakeApplication;
+  data: IntakeData;
+  editing: ReturnType<typeof useIntakeEditing>;
+  saving: ReturnType<typeof useIntakeSave>;
+  dialog: Pick<ReturnType<typeof useIntakeConfirmation>, "confirmation" | "setConfirmation">;
+};
+
+const intakeActions = ({ application, data, editing, saving, dialog }: IntakeActionsOptions) => {
   const intake = data.state;
+  const { confirmation, setConfirmation } = dialog;
   const { reasonDraft, setApplicationEdit, key, setSection } = editing;
   const { save, setError } = saving;
 

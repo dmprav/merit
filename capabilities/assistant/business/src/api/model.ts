@@ -14,14 +14,14 @@ export type AssistantDecision =
       calls: Array<{ name: string; input: Record<string, unknown>; dependsOn?: number[] }>;
     };
 
-export type AssistantModel = (
-  messages: Message[],
-  tools: ModelTool[],
-  guidance?: string,
-  signal?: AbortSignal,
-  attempt?: ProviderAttempt,
-  historyWindow?: HistoryWindow,
-) => Promise<AssistantDecision>;
+export type AssistantModel = (input: {
+  messages: Message[];
+  tools: ModelTool[];
+  guidance?: string;
+  signal?: AbortSignal;
+  attempt?: ProviderAttempt;
+  historyWindow?: HistoryWindow;
+}) => Promise<AssistantDecision>;
 
 const toolInput = z.object({
   input: z.record(z.string(), z.unknown()),

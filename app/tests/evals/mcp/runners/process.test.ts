@@ -9,14 +9,12 @@ import { runCli, withTrialDirectory } from "./process";
 const runChild = (script: string, timeout: number) =>
   withTrialDirectory(async (cwd) => {
     await symlink(process.execPath, join(cwd, "codex"));
-    const reply = await runCli(
-      "codex",
-      ["-e", script],
+    const reply = await runCli("codex", ["-e", script], {
       cwd,
-      { PATH: cwd },
+      env: { PATH: cwd },
       timeout,
-      "Trial failed",
-    );
+      failure: "Trial failed",
+    });
     return reply.stdout.trim();
   });
 

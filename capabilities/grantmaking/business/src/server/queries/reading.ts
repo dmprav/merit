@@ -159,12 +159,9 @@ export const getFundingRoundContent = async (
   actor: Actor,
   input: z.input<typeof roundContentInput>,
 ) => {
-  return grantReadOr(
-    db,
-    actor,
-    input,
-    roundContentInput,
-    async (tx, request) => {
+  return grantReadOr(db, actor, input, {
+    schema: roundContentInput,
+    run: async (tx, request) => {
       if (request.criteriaVersion !== undefined && request.section !== "criteria") {
         return { status: "invalid_range" } as const;
       }
@@ -173,8 +170,8 @@ export const getFundingRoundContent = async (
       }
       return contentResult(await reads.readRoundContent(tx, actor.userId, request), request);
     },
-    invalidRangeOrNotFound(roundRangeFields),
-  );
+    onInvalid: invalidRangeOrNotFound(roundRangeFields),
+  });
 };
 
 export const getFundingApplicationContent = async (
@@ -182,12 +179,9 @@ export const getFundingApplicationContent = async (
   actor: Actor,
   input: z.input<typeof applicationContentInput>,
 ) => {
-  return grantReadOr(
-    db,
-    actor,
-    input,
-    applicationContentInput,
-    async (tx, request) => {
+  return grantReadOr(db, actor, input, {
+    schema: applicationContentInput,
+    run: async (tx, request) => {
       if (
         (request.section === "material" || request.section === "pdfs") &&
         request.materialVersion === undefined
@@ -210,8 +204,8 @@ export const getFundingApplicationContent = async (
       }
       return contentResult(await reads.readApplicationContent(tx, actor.userId, request), request);
     },
-    invalidRangeOrNotFound(applicationRangeFields),
-  );
+    onInvalid: invalidRangeOrNotFound(applicationRangeFields),
+  });
 };
 
 export const listFundingRoundHistory = async (

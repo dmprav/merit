@@ -110,14 +110,14 @@ export const createOpenAiProvider = (config: AiProviderConfig) => {
     readMetadata,
   });
 
-  const assistant: AssistantModel = async (
+  const assistant: AssistantModel = async ({
     messages,
     tools,
     guidance,
     signal,
     attempt,
     historyWindow,
-  ) =>
+  }) =>
     readAssistantDecision(
       await request(
         {

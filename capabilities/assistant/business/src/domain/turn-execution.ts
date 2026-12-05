@@ -1,7 +1,12 @@
 import type { ProviderAdmissionRefusal } from "@merit/organizations/domain";
 import type { ProviderAttempt } from "@merit/organizations/domain/provider-attempt";
 
-import type { AssistantCheckpoint, StoredConversation } from "./checkpoint";
+import type {
+  AssistantCheckpoint,
+  CheckpointIntent,
+  CheckpointView,
+  StoredConversation,
+} from "./checkpoint";
 import type { readObservation } from "./observation";
 import type { AssistantCatalog, DeliveryTicket } from "./tools";
 
@@ -33,3 +38,10 @@ export type LockedTurnOperation = (
   current: StoredConversation,
   turn: LockedTurn,
 ) => Promise<AssistantCheckpoint | null> | AssistantCheckpoint | null;
+
+export type LockedTurnUpdate = {
+  revision: number | "latest";
+  update: LockedTurnOperation;
+  intent: CheckpointIntent;
+  view: CheckpointView;
+};

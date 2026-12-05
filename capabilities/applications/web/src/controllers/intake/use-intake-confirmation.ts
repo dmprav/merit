@@ -9,7 +9,7 @@ import {
 import type { CurrentIntake, IntakeActivity } from "../../contracts/intake";
 import type { IntakeConfirmation } from "./intake-state";
 
-export type PendingConfirmation = {
+type PendingConfirmation = {
   action: IntakeConfirmation;
   revision: number;
   target: string | number;

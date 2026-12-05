@@ -57,14 +57,11 @@ it.each(["stop", "remove"] as const)(
       if (row && races < 6) {
         races++;
         const [actor, workspace, id, projection] = args;
-        await ctx.store.save(
-          actor,
-          workspace,
-          id,
-          row.revision,
-          { status: row.status, state: row.state },
-          projection,
-        );
+        await ctx.store.save(actor, workspace, id, {
+          revision: row.revision,
+          checkpoint: { status: row.status, state: row.state },
+          view: projection,
+        });
       }
       return row;
     });
@@ -91,9 +88,12 @@ it.each(["changed", "deleted", "unavailable", "revoked", "consent withdrawn"] as
       if (race === "deleted") {
         await ctx.store.remove(...address, async () => null);
       } else {
-        await ctx.store.save(...address, row.revision, {
-          state: row.state,
-          status: race === "unavailable" ? "unavailable" : row.status,
+        await ctx.store.save(...address, {
+          revision: row.revision,
+          checkpoint: {
+            state: row.state,
+            status: race === "unavailable" ? "unavailable" : row.status,
+          },
         });
         if (race === "revoked") {
           ctx.catalog.permits.mockResolvedValue(false);
@@ -127,8 +127,8 @@ it("follows evidence across reads, repairs invalid citations and retains the ver
     });
   ctx.model
     .mockResolvedValueOnce(calls("find", "round"))
-    .mockImplementationOnce(async (history) => {
-      expect(history.at(-1)).toMatchObject({ role: "tool", result: { applicationId: "A" } });
+    .mockImplementationOnce(async ({ messages }) => {
+      expect(messages.at(-1)).toMatchObject({ role: "tool", result: { applicationId: "A" } });
       return calls("inspect", "A");
     })
     .mockResolvedValueOnce(answer("The report needs attention [E9]."))
@@ -292,7 +292,10 @@ it("applies a model reply after an unrelated save advanced the revision", async 
     const held = await ctx.store.read(...address);
     assert.isNotNull(held);
     assert.isNotNull(
-      await ctx.store.save(...address, held.revision, { status: held.status, state: held.state }),
+      await ctx.store.save(...address, {
+        revision: held.revision,
+        checkpoint: { status: held.status, state: held.state },
+      }),
     );
   } finally {
     finish(answer("Late reply."));
@@ -328,7 +331,10 @@ it("accepts a citation-free reply sent before a stopped review's receipt was rec
       },
     );
     assert.isNotNull(
-      await ctx.store.save(...address, held.revision, { status: held.status, state }),
+      await ctx.store.save(...address, {
+        revision: held.revision,
+        checkpoint: { status: held.status, state },
+      }),
     );
   } finally {
     finish(answer("Nothing needs attention."));
@@ -396,9 +402,9 @@ it("discards a model response arriving after Stop, and aborts the request when t
   await started;
   await ctx.turns.stop(...address);
   // Activity cancellation also reaches the request before its next durable claim check.
-  expect(ctx.model.mock.calls[0]?.[3]?.aborted).toBe(false);
+  expect(ctx.model.mock.calls[0]?.[0].signal?.aborted).toBe(false);
   cancellation.abort();
-  expect(ctx.model.mock.calls[0]?.[3]?.aborted).toBe(true);
+  expect(ctx.model.mock.calls[0]?.[0].signal?.aborted).toBe(true);
   finish(calls("invite", "recipient"));
   await running;
   expect(await ctx.open()).toMatchObject({ status: "stopped", groups: [] });
@@ -426,16 +432,16 @@ it("defers dependent calls and halts them when the prerequisite fails", async ()
     "failed",
     "succeeded",
   ]);
-  const final = ctx.model.mock.calls.at(-1);
+  const final = ctx.model.mock.calls.at(-1)?.[0];
   assert.isDefined(final);
-  expect(final[0]).toContainEqual(
+  expect(final.messages).toContainEqual(
     expect.objectContaining({
       name: "invite",
       input: { to: "one" },
       result: { status: "failed", phase: "execution" },
     }),
   );
-  expect(final[1].map((tool) => tool.name)).toEqual(["read_observation"]);
+  expect(final.tools.map((tool) => tool.name)).toEqual(["read_observation"]);
   expect(ctx.catalog.preview).toHaveBeenCalledTimes(2);
 });
 
@@ -893,7 +899,7 @@ it("runs a new turn without waiting for a retried delivery in a stopped chat", a
 
   expect(await ctx.turns.advance(...address)).toBe("progressed");
   expect(ctx.model).toHaveBeenCalledTimes(modelCalls + 1);
-  const tools = ctx.model.mock.calls.at(-1)?.[1].map((tool) => tool.name);
+  const tools = ctx.model.mock.calls.at(-1)?.[0].tools.map((tool) => tool.name);
   expect(tools).toContain("invite");
   const chat = await ctx.open();
   expect(chat?.status).toBe("completed");
@@ -908,9 +914,9 @@ it("records a retried delivery that fails after a new turn started without takin
 
   // The failure is recorded, and the same step still runs the new turn with its tools.
   expect(await ctx.turns.advance(...address)).toBe("progressed");
-  const tools = ctx.model.mock.calls.at(-1)?.[1].map((tool) => tool.name);
+  const tools = ctx.model.mock.calls.at(-1)?.[0].tools.map((tool) => tool.name);
   expect(tools).toContain("invite");
-  expect(ctx.model.mock.calls.at(-1)?.[2]).toBeUndefined();
+  expect(ctx.model.mock.calls.at(-1)?.[0].guidance).toBeUndefined();
   const stored = await ctx.store.read(...address);
   expect(stored?.state).toMatchObject({ partialFailure: false });
   const chat = await ctx.open();
@@ -1065,7 +1071,10 @@ it("settles a stopped review before opening its saved evidence", async () => {
   const ctx = await acceptedReview();
   const running = await ctx.store.read(...address);
   assert(running);
-  await ctx.store.save(...address, running.revision, { state: running.state, status: "stopped" });
+  await ctx.store.save(...address, {
+    revision: running.revision,
+    checkpoint: { state: running.state, status: "stopped" },
+  });
   ctx.catalog.readReviewOutcome.mockResolvedValueOnce({
     ...ok,
     kind: "completed",

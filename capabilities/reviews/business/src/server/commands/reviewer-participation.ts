@@ -92,7 +92,7 @@ export const respondToReview = async (db: Database, actor: Actor, input: Reviewe
     const name = user.name ?? record.reviewer;
     if (status === "declined") {
       const { caseId, requestId } = assignment;
-      await updateParticipatingRequest(tx, caseId, requestId, "cancelled", actor, name);
+      await updateParticipatingRequest(tx, { caseId, requestId, status: "cancelled", actor, name });
     }
     await recordReviewerReceipt(tx, { ...request, revision });
     await recordReviewerEvent(tx, {
@@ -140,11 +140,19 @@ const resumption = async (
 
 export const changeReviewerParticipation = async (
   tx: Transaction,
-  assignment: ReviewerRecord["assignment"],
-  actor: Actor,
-  name: string,
-  action: ParticipationAction,
-  status: ReviewerStatus,
+  {
+    assignment,
+    actor,
+    name,
+    action,
+    status,
+  }: {
+    assignment: ReviewerRecord["assignment"];
+    actor: Actor;
+    name: string;
+    action: ParticipationAction;
+    status: ReviewerStatus;
+  },
 ) => {
   const problem = await resumption(tx, assignment, status);
   if (problem === "conflict") {
@@ -171,14 +179,13 @@ export const changeReviewerParticipation = async (
     ...(status === "invited" ? { acceptedAt: null, expiresAt: expires() } : {}),
   });
   if (!assignment.assessmentId) {
-    await updateParticipatingRequest(
-      tx,
-      assignment.caseId,
-      assignment.requestId,
-      status === "cancelled" ? "cancelled" : "outstanding",
+    await updateParticipatingRequest(tx, {
+      caseId: assignment.caseId,
+      requestId: assignment.requestId,
+      status: status === "cancelled" ? "cancelled" : "outstanding",
       actor,
       name,
-    );
+    });
   }
   return { status: "ok", revision } as const;
 };

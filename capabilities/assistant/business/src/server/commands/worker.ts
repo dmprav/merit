@@ -188,17 +188,18 @@ const runModel = async (
       cancellation?.throwIfAborted();
       request = watchModelRequest(() => access.hasCurrentModelAttempt(id), cancellation);
       const { signal, authority } = request;
-      const response = model(
-        state.messages,
-        [...tools, observationTool],
-        state.error ??
+      const response = model({
+        messages: state.messages,
+        tools: [...tools, observationTool],
+        guidance:
+          state.error ??
           (state.partialFailure
             ? "Summarize the saved outcomes and independent results."
             : undefined),
         signal,
-        held.attempt,
-        state.historyWindow,
-      );
+        attempt: held.attempt,
+        historyWindow: state.historyWindow,
+      });
       reply = accountForReply(response, held.attempt, authority, cancellation);
       const settled = reply.catch(() => undefined);
       if (held.attempt?.dispatched) {

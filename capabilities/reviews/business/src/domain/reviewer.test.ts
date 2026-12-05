@@ -80,7 +80,17 @@ it("requires a change note before an amendment can be submitted", () => {
   expect(reviewerSubmission({ ...funded, note: "Corrected amount" }, basis, true)).not.toBeNull();
 });
 
-it.each([
+const participationCases: Array<
+  [
+    ReviewerStatus,
+    ParticipationAction,
+    boolean,
+    boolean,
+    string,
+    string,
+    ReviewerStatus | ReviewerProblem,
+  ]
+> = [
   ["invited", "accept", false, false, "", "", "accepted"],
   ["invited", "accept", false, true, "", "", "submitted"],
   ["accepted", "accept", true, false, "", "", "action_unavailable"],
@@ -106,17 +116,21 @@ it.each([
   ["cancelled", "reinstate", true, false, "", "", "accepted"],
   ["cancelled", "reinstate", true, true, "", "", "submitted"],
   ["accepted", "reinstate", true, false, "", "", "action_unavailable"],
-] as [
-  ReviewerStatus,
-  ParticipationAction,
-  boolean,
-  boolean,
-  string,
-  string,
-  ReviewerStatus | ReviewerProblem,
-][])(
-  "%s / %s preserves consent, conflict and completion",
-  (status, action, accepted, submitted, conflict, note, expected) => {
+];
+
+it.each(
+  participationCases.map(([status, action, accepted, submitted, conflict, note, expected]) => ({
+    status,
+    action,
+    accepted,
+    submitted,
+    conflict,
+    note,
+    expected,
+  })),
+)(
+  "$status / $action preserves consent, conflict and completion",
+  ({ status, action, accepted, submitted, conflict, note, expected }) => {
     const decision = decideParticipation({ status, accepted, submitted, conflict }, action, note);
     expect(decision.ok ? decision.status : decision.error).toBe(expected);
   },

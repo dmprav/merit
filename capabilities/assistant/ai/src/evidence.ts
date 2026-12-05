@@ -248,15 +248,23 @@ type Address = {
   workspaceSlug: string;
 };
 
-export const describeSuccess = async <Name extends WorkspaceToolName>(
-  name: Name,
-  access: Exclude<AssistantDependency["kind"], "assignment">,
-  input: ToolInput<Name>,
-  success: ToolSuccess<Name>,
-  workspaceSlug: string,
-  project: ProjectEvidence<Name>,
-  sourceInput: Record<string, unknown> = input,
-): Promise<AssistantReceipt> => {
+export const describeSuccess = async <Name extends WorkspaceToolName>({
+  name,
+  access,
+  input,
+  success,
+  workspaceSlug,
+  project,
+  sourceInput = input,
+}: {
+  name: Name;
+  access: Exclude<AssistantDependency["kind"], "assignment">;
+  input: ToolInput<Name>;
+  success: ToolSuccess<Name>;
+  workspaceSlug: string;
+  project: ProjectEvidence<Name>;
+  sourceInput?: Record<string, unknown>;
+}): Promise<AssistantReceipt> => {
   const {
     citations,
     dependencies = [],

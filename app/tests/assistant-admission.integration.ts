@@ -171,7 +171,7 @@ it("starts and completes a conversation while a grant command holds the workspac
     expect(started.status).toBe(202);
     expect(await turns.advance(...address)).toBe("progressed");
     expect(await turns.advance(...address)).toBe("progressed");
-    const receipt = model.mock.calls[1]?.[0].find(
+    const receipt = model.mock.calls[1]?.[0].messages.find(
       (message) => message.role === "tool" && message.name === "read_observation",
     );
     expect(receipt).toMatchObject({ role: "tool", result: { status: "ok" } });

@@ -52,7 +52,7 @@ export const endRound = async (
       });
     }
     const endedAt = new Date();
-    await recordRoundClosure(access, round, summary, actor, access.actor.name, endedAt);
+    await recordRoundClosure(access, { round, summary, actor, name: access.actor.name, endedAt });
     return { status: "ok" } as const;
   });
 };

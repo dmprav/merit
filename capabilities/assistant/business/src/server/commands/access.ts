@@ -5,11 +5,16 @@ import type { AssistantModel } from "../../api/model";
 import type {
   AssistantCheckpoint,
   CheckpointIntent,
+  CheckpointSave,
   CheckpointView,
   StoredConversation as Stored,
 } from "../../domain/checkpoint";
 import { publicState, recordReceipt, type ConversationState } from "../../domain/state";
-import type { AssistantRuntimeCatalog, LockedTurnOperation } from "../../domain/turn-execution";
+import type {
+  AssistantRuntimeCatalog,
+  LockedTurnOperation,
+  LockedTurnUpdate,
+} from "../../domain/turn-execution";
 
 export type { StoredConversation as Stored } from "../../domain/checkpoint";
 export type { AssistantRuntimeCatalog } from "../../domain/turn-execution";
@@ -38,9 +43,7 @@ type TurnStore = {
     actor: Actor,
     workspace: string,
     id: string,
-    revision: number,
-    checkpoint: AssistantCheckpoint,
-    view?: CheckpointView,
+    change: CheckpointSave,
   ) => Promise<Stored | null>;
   getConsent: (actor: Actor, workspace: string) => Promise<boolean>;
   hasCurrentModelAttempt: (
@@ -53,10 +56,7 @@ type TurnStore = {
     actor: Actor,
     workspace: string,
     id: string,
-    revision: number | "latest",
-    update: LockedTurnOperation,
-    intent: CheckpointIntent,
-    view: CheckpointView,
+    change: LockedTurnUpdate,
   ) => Promise<Stored | null>;
   remove: (
     actor: Actor,
@@ -170,7 +170,11 @@ export const conversationAccess = (
     if (await catalog().permits(state.dependencies)) {
       return row;
     }
-    await store.save(actor, workspace, id, row.revision, change(state, "unavailable"), projection);
+    await store.save(actor, workspace, id, {
+      revision: row.revision,
+      checkpoint: change(state, "unavailable"),
+      view: projection,
+    });
     return null;
   };
 
@@ -180,15 +184,12 @@ export const conversationAccess = (
     update: LockedTurnOperation,
   ) => {
     const revision = row === "latest" ? row : row.revision;
-    const result = await store.runLocked(
-      actor,
-      workspace,
-      id,
+    const result = await store.runLocked(actor, workspace, id, {
       revision,
-      authorizedUpdate(update),
+      update: authorizedUpdate(update),
       intent,
-      projection,
-    );
+      view: projection,
+    });
     return result?.status === "unavailable" ? null : result;
   };
 

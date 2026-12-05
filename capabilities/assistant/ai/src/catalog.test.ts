@@ -737,14 +737,14 @@ it("loses an active invitation dependency when the business read still returns a
 it("gives changed aggregate facts a new evidence reference while preserving the round revision", async () => {
   const cite = async (round: ToolSuccess<"get_funding_round">["round"]) =>
     (
-      await describeSuccess(
-        "get_funding_round",
-        "grants",
-        { workspaceSlug, roundId: applicationId },
-        { status: "ok", round, url: "https://merit.test/round" },
+      await describeSuccess({
+        name: "get_funding_round",
+        access: "grants",
+        input: { workspaceSlug, roundId: applicationId },
+        success: { status: "ok", round, url: "https://merit.test/round" },
         workspaceSlug,
-        roundRecord,
-      )
+        project: roundRecord,
+      })
     ).citations;
 
   const money = (minorUnits: string) => ({ minorUnits, currency: "EUR" as const });
