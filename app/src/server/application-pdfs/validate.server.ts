@@ -166,7 +166,10 @@ const structureVerdict = (
 export const inspectSubmittedPdf = async (
   bytes: Uint8Array,
   signal: AbortSignal,
-  deadlineMs = inspectorDeadlineMs,
+  {
+    inspectorPath,
+    deadlineMs = inspectorDeadlineMs,
+  }: { inspectorPath: string | undefined; deadlineMs?: number },
 ): Promise<PdfVerdict> => {
   if (!hasPdfEnvelope(bytes)) {
     return "invalid";
@@ -175,7 +178,7 @@ export const inspectSubmittedPdf = async (
     ["pdfinfo", "-box", "-f", "1", "-l", "2147483647", "-"],
     bytes,
     signal,
-    { maxBuffer: pageReportBytes, deadlineMs },
+    { maxBuffer: pageReportBytes, deadlineMs, inspectorPath },
   );
   const readable = pageVerdict(pages.error, pages.stdout, pages.stderr);
   if (readable === "unavailable") {
@@ -184,14 +187,14 @@ export const inspectSubmittedPdf = async (
   if (readable !== "valid") {
     return readable;
   }
-  return inspectStructure(bytes, signal, deadlineMs);
+  return inspectStructure(bytes, signal, { deadlineMs, inspectorPath });
 };
 
 // qpdf seeks to the cross-reference table, so the PDF has to be a file rather than a pipe.
 const inspectStructure = async (
   bytes: Uint8Array,
   signal: AbortSignal,
-  deadlineMs: number,
+  { deadlineMs, inspectorPath }: { deadlineMs: number; inspectorPath: string | undefined },
 ): Promise<PdfVerdict> => {
   const dir = await mkdtemp(join(tmpdir(), "merit-pdf-"));
   try {
@@ -201,7 +204,7 @@ const inspectStructure = async (
       ["qpdf", "--json", "--json-stream-data=none", "--", path],
       new Uint8Array(),
       signal,
-      { maxBuffer: structureReportBytes, deadlineMs },
+      { maxBuffer: structureReportBytes, deadlineMs, inspectorPath },
     );
     const verdict = structureVerdict(structure.error, structure.stdout, signal.aborted);
     if (verdict === "unavailable") {
