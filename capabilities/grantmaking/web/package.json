@@ -13,6 +13,7 @@
     "./contracts/creation": "./src/contracts/creation.ts",
     "./applications": "./src/views/applications/application-view.tsx",
     "./rounds": "./src/rounds.ts",
+    "./rounds/list": "./src/views/rounds/funding-rounds-view.tsx",
     "./contracts/pages": "./src/contracts/pages.ts",
     "./data/creation": "./src/data/creation/workspace-data.ts",
     "./activity": "./src/views/activity/workspace-activity.tsx",

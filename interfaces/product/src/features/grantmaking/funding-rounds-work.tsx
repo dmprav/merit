@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { RoundsData } from "@merit/grantmaking-web/contracts/pages";
 import { CreateAction } from "@merit/grantmaking-web/creation";
-import { FundingRoundsView } from "@merit/grantmaking-web/rounds";
+import { FundingRoundsView } from "@merit/grantmaking-web/rounds/list";
 
 import { AppPage } from "../../app/app-shell";
 
