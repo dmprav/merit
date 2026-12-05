@@ -195,6 +195,7 @@ export const intakeDraftConflict = (
     [draft, reasonDraft].some(
       (part) =>
         part &&
+        (part.section !== "reason" || intakeDraftChanged(part)) &&
         part.revision !== revision &&
         (part.revision > revision ||
           targetStart === undefined ||

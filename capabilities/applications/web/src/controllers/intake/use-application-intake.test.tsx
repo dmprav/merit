@@ -9,6 +9,7 @@ import { createQueryClient } from "@merit/query";
 import type { IntakeData } from "../../contracts/intake";
 import { GrantmakingMessagesProvider } from "../../testing/providers";
 import { GrantmakingDrafts } from "../../testing/providers";
+import { useIntakeDrafts } from "./drafts";
 import { intakeSnapshot, newIntakeDraft } from "./intake-state";
 import { useApplicationIntake } from "./use-application-intake";
 
@@ -254,13 +255,15 @@ const renderReadyIntake = () => {
   };
   const client = createQueryClient();
   return renderHook(
-    ({ state }) =>
-      useApplicationIntake({
+    ({ state }) => ({
+      ...useApplicationIntake({
         activity: { hasReviews: false, hasRecommendation: false, outstandingReviews: 0 },
         application: readyApplication,
         data: { ...data, state },
         onDeleted: vi.fn(),
       }),
+      storedDrafts: useIntakeDrafts(),
+    }),
     {
       initialProps: { state: data.state },
       wrapper: ({ children }) => (
@@ -273,6 +276,73 @@ const renderReadyIntake = () => {
     },
   );
 };
+
+it.each(["metadata", "content", "title"] as const)(
+  "resumes a reason-only draft from the %s editor",
+  (section) => {
+    const { result } = renderReadyIntake();
+    const explanation = "The applicant revised the budget.";
+
+    act(() => result.current.open(section));
+    act(() => result.current.editor.changeReason(explanation));
+    act(() => result.current.close());
+
+    expect(result.current.unsavedContent).toBe(true);
+    expect((["metadata", "content", "title"] as const).filter(result.current.changed)).toEqual([
+      section,
+    ]);
+
+    act(() => result.current.open(section));
+    expect(result.current.editor.reason).toBe(explanation);
+    if (section === "title") {
+      expect(result.current.menuActions).toContain("title");
+    }
+
+    act(() => result.current.editor.changeReason(retainedWorking.reason));
+    act(() => result.current.close());
+
+    expect(result.current.unsavedContent).toBe(false);
+    expect(Object.values(result.current.storedDrafts.drafts).filter(Boolean)).toEqual([]);
+  },
+);
+
+it("keeps revision explanation drafts independent when switching and discarding sections", () => {
+  const { result } = renderReadyIntake();
+  act(() => result.current.open("metadata"));
+  act(() => result.current.editor.changeReason("The budget changed."));
+  act(() => result.current.close());
+
+  act(() => result.current.open("content"));
+  expect(result.current.editor.reason).toBe(retainedWorking.reason);
+  act(() => result.current.editor.changeReason("The project scope changed."));
+  act(() => result.current.editor.discard());
+
+  expect(result.current.changed("content")).toBe(false);
+  expect(result.current.changed("metadata")).toBe(true);
+  act(() => result.current.open("metadata"));
+  expect(result.current.editor.reason).toBe("The budget changed.");
+});
+
+it("recovers a revision explanation saved before reason drafts had an editor", () => {
+  const { result } = renderReadyIntake();
+  const baseline = intakeSnapshot(readyApplication, retainedWorking);
+  act(() =>
+    result.current.storedDrafts.setDraft("application:reason", {
+      ...newIntakeDraft("reason", baseline, 1),
+      value: { reason: "An earlier explanation." },
+    }),
+  );
+  expect(result.current.changed("metadata")).toBe(true);
+  act(() => result.current.open("content"));
+  expect(result.current.editor.reason).toBe("An earlier explanation.");
+  act(() => result.current.editor.changeReason("Continuing the earlier explanation."));
+  act(() => result.current.close());
+
+  expect(result.current.changed("metadata")).toBe(false);
+  expect(result.current.changed("content")).toBe(true);
+  act(() => result.current.open("content"));
+  expect(result.current.editor.reason).toBe("Continuing the earlier explanation.");
+});
 
 it("keeps a closed revision draft reachable after the revision is recorded elsewhere", () => {
   const { result, rerender } = renderReadyIntake();
