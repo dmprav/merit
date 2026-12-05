@@ -537,6 +537,96 @@ it("rejects raw product route literals in AI source", () => {
   );
 }, 65_000);
 
+it("rejects hardcoded membership-role comparisons and SQL predicates", () => {
+  withSource(
+    "authorization.ts",
+    `import { eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+
+import { memberships } from "@merit/organizations/schema";
+
+declare const member: { role: string } | undefined;
+export const reviewer = member?.role === "reviewer";
+export const manager = "program_manager" !== member?.["role"];
+export const assessors = inArray(memberships.role, ["reviewer", "program_manager"]);
+export const notReviewer = ne(memberships.role, "reviewer");
+export const owner = eq(memberships.administration, "owner");
+export const notAdmin = notInArray(memberships.administration, ["administrator"]);
+export const rawList = sql\`role IN ('reviewer', 'program_manager')\`;
+export const rawReviewer = sql\`memberships."role" = 'reviewer'\`;
+export const rawManager = sql\`role = 'program_manager'\`;
+export const boundReviewer = sql\`\${memberships.role} = \${"reviewer"}\`;
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+
+      expect(result.status, result.stdout + result.stderr).toBe(1);
+      expect(
+        lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code),
+      ).toEqual(Array<string>(10).fill("merit(no-hardcoded-membership-role-check)"));
+    },
+    "capabilities/assistant/business/src/server",
+  );
+}, 30_000);
+
+it("allows message roles, policy bindings, and assistant dependency kinds", () => {
+  withSource(
+    "authorization.ts",
+    `import { sql } from "drizzle-orm";
+
+import { memberships } from "@merit/organizations/schema";
+
+declare const message: { role: string };
+export const isAssistant = message.role === "assistant";
+export const attributes = { "subject.role": memberships.role };
+export const reviewer = sql\`kind = 'reviewer'\`;
+export const otherIdentifier = sql\`roleIn('reviewer')\`;
+
+export const dependencyAllowed = (dependency: { kind: string }, workspace: { canAssessGrants: boolean }) => {
+  switch (dependency.kind) {
+    case "reviewer":
+      return workspace.canAssessGrants;
+    default:
+      return false;
+  }
+};
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+    },
+    "capabilities/assistant/business/src/server",
+  );
+}, 30_000);
+
+it.each([
+  ["capabilities/recommendations/ai/src", "authorization.ts", true],
+  ["app/src/server", "authorization.ts", true],
+  ["interfaces/mcp/src", "authorization.ts", true],
+  ["capabilities/access/src", "authorization.ts", false],
+  ["capabilities/organizations/business/src/server", "authorization.ts", false],
+  ["capabilities/recommendations/ai/src", "authorization.test.ts", false],
+  ["app/src/server", "authorization.fixture.server.ts", false],
+])(
+  "scopes the membership-role rule to production in %s (%s)",
+  (area, filename, enforced) => {
+    withSource(
+      filename,
+      'declare const member: { role: string };\nexport const reviewer = member.role === "reviewer";\n',
+      (path) => {
+        const result = run(["lint", "--format", "json", path]);
+
+        expect(result.status, result.stdout + result.stderr).toBe(enforced ? 1 : 0);
+        expect(
+          lintResult.parse(JSON.parse(result.stdout)).diagnostics.map(({ code }) => code),
+        ).toEqual(enforced ? ["merit(no-hardcoded-membership-role-check)"] : []);
+      },
+      area,
+    );
+  },
+  30_000,
+);
+
 it("checks disabled and commented tests in integration and eval suites", () => {
   withSource(
     "fixture.integration.ts",

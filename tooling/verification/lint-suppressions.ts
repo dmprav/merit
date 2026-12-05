@@ -4,6 +4,7 @@ import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import { noRawAppRouteLiterals } from "./lint-app-routes.ts";
 import { noBooleanFlagParams } from "./lint-boolean-flag-params.ts";
 import { maxContractMembers } from "./lint-contract-members.ts";
+import { noHardcodedMembershipRoleCheck } from "./lint-membership-roles.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
 import { noServerModuleLet } from "./lint-server-state.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
@@ -96,6 +97,7 @@ export default definePlugin({
     "no-boolean-flag-params": noBooleanFlagParams,
     "no-coverage-ignore": noCoverageIgnore,
     "no-fixture-test-modifiers": noFixtureTestModifiers,
+    "no-hardcoded-membership-role-check": noHardcodedMembershipRoleCheck,
     "no-raw-app-route-literals": noRawAppRouteLiterals,
     "no-server-module-let": noServerModuleLet,
     "prefer-shared-fake-timer-wait": preferSharedFakeTimerWait,
