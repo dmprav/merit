@@ -52,6 +52,13 @@ const failed = ({ conclusion }: Job) => conclusion === "failure" || conclusion =
 
 const jobLevelFinding: TestFinding = { kind: "failed", test: "(job failure)" };
 
+const countableFindings = (tests: TestFinding[], countFailedTests: boolean) => {
+  if (!countFailedTests) {
+    return tests.filter((finding) => finding.kind === "flaky");
+  }
+  return tests.some((finding) => finding.kind === "failed") ? tests : [...tests, jobLevelFinding];
+};
+
 const latestSuccesses = (jobs: readonly Job[]) => {
   const attempts = new Map<string, number>();
   for (const job of jobs) {
@@ -77,11 +84,8 @@ const collectObservations = (
     const name = job.name.replace(/ \((?:\d+\/\d+|workflows)\)$/, "");
     const log = readLog(job.id);
     const tests = log ? readTestFindings(log) : [];
-    const findings = tests.length ? tests : [jobLevelFinding];
     const countFailedTests = jobFailed && (kind === "main" || laterSuccess);
-    return findings
-      .filter((finding) => finding.kind === "flaky" || countFailedTests)
-      .map((finding) => ({ ...finding, job: name }));
+    return countableFindings(tests, countFailedTests).map((finding) => ({ ...finding, job: name }));
   });
 };
 

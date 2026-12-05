@@ -118,9 +118,9 @@ share a row when they report the same test.
   when the source branch is named `main`.
 
 The command reads [`ci:summary`](../../tooling/verification/ci-summary.ts)
-findings and Playwright list output from job logs. Setup failures and jobs
-without retained test findings appear as `(job failure)` when the job conclusion
-provides evidence. The command retries transient download errors. When logs
+findings and Playwright list output from job logs. Failed jobs without a named
+failed test appear as `(job failure)` when the job conclusion provides evidence.
+The command retries transient download errors. When logs
 remain unavailable or GitHub has removed them, it warns and uses the available
 job conclusions.
 

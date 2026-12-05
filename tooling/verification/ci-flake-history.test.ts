@@ -135,6 +135,39 @@ test("counts an in-job retry in a green run once across browser projects and sha
   ]);
 });
 
+test("keeps a failed job's evidence when the log only identifies flaky tests", () => {
+  const browserJob = { ...job, name: "browser-storybook (1/2)" };
+  const log = `#### Failed and flaky tests
+
+- **FLAKY** navigation.spec.ts › focus [webkit-mobile] (\`navigation.spec.ts:215\`): Error
+`;
+  const totals = new Map<string, FlakeRow>();
+  recordFlakeHistory(
+    totals,
+    run,
+    [browserJob, { ...browserJob, id: 2, run_attempt: 2, conclusion: "success" }],
+    (id) => (id === browserJob.id ? log : undefined),
+  );
+  recordFlakeHistory(totals, { ...run, databaseId: 11, event: "push" }, [browserJob], () => log);
+
+  expect([...totals.values()]).toEqual([
+    {
+      job: "browser-storybook",
+      test: "navigation.spec.ts › focus",
+      prFlakes: 1,
+      mainFailures: 1,
+      browsers: new Set(["webkit-mobile"]),
+    },
+    {
+      job: "browser-storybook",
+      test: "(job failure)",
+      prFlakes: 1,
+      mainFailures: 1,
+      browsers: new Set(),
+    },
+  ]);
+});
+
 test("reads an optional whole-number run count", () => {
   expect(parseHistoryArgs([])).toBe(100);
   expect(parseHistoryArgs(["--", "30"])).toBe(30);
