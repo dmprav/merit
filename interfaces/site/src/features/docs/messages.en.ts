@@ -33,7 +33,7 @@ export const docs = {
         "Follow a changed application from its evidence to a funding recommendation. No account required.",
       open: {
         title: "Open Workshop Saturdays",
-        body: "The guided demo opens a fictional application in Alder Foundation’s Local Connections 2027 round. Use the Demo guide for prompts as you explore. Each application includes a prepared AI review to compare with the reviewers’ assessments.",
+        body: "The guided demo opens a fictional application in Alder Foundation’s Local Connections round. Use the Demo guide for prompts as you explore. Each application includes a prepared AI review to compare with the reviewers’ assessments.",
       },
       evidence: {
         title: "Find what changed",

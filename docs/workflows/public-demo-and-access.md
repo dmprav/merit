@@ -73,8 +73,9 @@ contacts, attach sample PDFs, withdraw or reinstate an application, record asses
 received elsewhere, edit recommendations,
 and record or amend a committee decision. Neighbour Table starts with €24,000 committed
 by the committee chair under delegated authority. Prepared dates move with each copy:
-the prepared work happened in the days before it was created, and the committee meeting
-is two days ahead.
+the prepared work happened in the days before it was created, and the committee meets
+on the day the copy expires. The round title and project periods name the year the funded
+work starts, after that meeting.
 Search finds records and Activity shows changes made in this copy. Applications include
 [prepared AI reviews](review-applications.md#ask-merit-ai-for-another-perspective);
 live runs and [chat](../guides/merit-ai.md) require a configured provider and workspace consent. Guidance describes the authored

@@ -401,7 +401,10 @@ test("prepared history has happened by the seed day and the committee meeting is
     .slice(0, 10);
 
   expect([before, after]).toContain(seedDay);
-  expect(round.round.meetingDate! > seedDay).toBe(true);
+  // The meeting is still ahead on the copy's last day.
+  expect(
+    round.round.meetingDate! >= seeded.workspace.demoExpiresAt!.toISOString().slice(0, 10),
+  ).toBe(true);
 
   for (const publicId of Object.values(ids.applications)) {
     const page = await getFundingApplicationPage(

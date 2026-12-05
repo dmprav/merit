@@ -15,7 +15,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
   manager: "Dana Reed",
   currency: "EUR",
   budget: fromMinorUnits(6000000n),
-  meetingDate: "2027-01-21",
+  meetingDate: "2027-01-26",
   snapshotDate: "2027-01-18",
   decisionStatus: "Decisions pending",
   criteria: criteria,
@@ -310,6 +310,9 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
     },
   ],
 });
+
+/** The month the earliest example project starts, after the committee meets. */
+export const exampleProjectsStart = "2027-03-01";
 
 /**
  * Decisions recorded before the committee meets, by application. The chair funded Neighbour Table

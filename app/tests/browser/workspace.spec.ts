@@ -1,6 +1,6 @@
 import { openNavigation, closeNavigation } from "@merit/test-support/browser/navigation";
 
-import { openDemo, openDemoApplication } from "./demo-navigation.ts";
+import { exampleRoundTitle, openDemo, openDemoApplication } from "./demo-navigation.ts";
 import { workspaceOrigin } from "./ports.ts";
 import { test, expect } from "./workspace-test.ts";
 
@@ -23,7 +23,7 @@ test(
   async ({ page, context, browserErrors }) => {
     await page.goto("/app/alder/rounds");
     await expect(page.getByRole("main")).toBeFocused();
-    await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
+    await page.getByRole("link", { name: exampleRoundTitle, exact: true }).click();
     await expect(page.getByRole("main")).toBeFocused();
     await page.getByRole("tab", { name: /Applications/ }).click();
     await expect(page.getByRole("tab", { name: /Applications/, selected: true })).toBeVisible();
@@ -39,7 +39,7 @@ test(
     try {
       await page
         .getByRole("navigation", { name: "Breadcrumb" })
-        .getByRole("link", { name: "Local Connections 2027", exact: true })
+        .getByRole("link", { name: exampleRoundTitle, exact: true })
         .click();
       await expect(page.getByRole("heading", { name: "Round could not be loaded" })).toBeVisible();
       // Engines report the deliberately failed request and React's handled route error differently.
@@ -56,9 +56,7 @@ test(
     }
 
     await page.getByRole("button", { name: "Try again", exact: true }).click();
-    await expect(
-      page.getByRole("heading", { name: "Local Connections 2027", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: exampleRoundTitle, exact: true })).toBeVisible();
     await expect(page.locator("body")).toHaveAttribute("data-recovery-document", "retained");
     await page.getByRole("tab", { name: /Applications/ }).click();
     await page.getByRole("link", { name: "Workshop Saturdays", exact: true }).click();
@@ -110,7 +108,7 @@ test("demo and workspace show the expected assessment and inspectable review bas
 
   await expect(page.getByRole("main")).toBeFocused();
 
-  await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
+  await page.getByRole("link", { name: exampleRoundTitle, exact: true }).click();
 
   await expect(page).toHaveURL(/\/app\/alder\/rounds\//);
   await expect(page.getByRole("main")).toBeFocused();
@@ -201,7 +199,7 @@ test(
     const rounds = page.getByRole("table", { name: "Funding rounds", exact: true });
     const summary = await rounds
       .getByRole("row")
-      .filter({ hasText: "Local Connections 2027" })
+      .filter({ hasText: exampleRoundTitle })
       .innerText();
     await page.screenshot({ path: testInfo.outputPath("workspace-rounds.png") });
     await openDemo(page);
@@ -210,7 +208,7 @@ test(
       page
         .getByRole("table", { name: "Funding rounds", exact: true })
         .getByRole("row")
-        .filter({ hasText: "Local Connections 2027" }),
+        .filter({ hasText: exampleRoundTitle }),
     ).toHaveText(summary, { useInnerText: true });
 
     await page.screenshot({ path: testInfo.outputPath("demo-rounds.png") });
@@ -220,16 +218,14 @@ test(
 
     await expect(page.getByRole("main")).toBeFocused();
 
-    await page.getByRole("link", { name: "Local Connections 2027", exact: true }).click();
+    await page.getByRole("link", { name: exampleRoundTitle, exact: true }).click();
 
     await expect(page).toHaveURL(/\/app\/alder\/rounds\//);
 
     const roundUrl = page.url();
 
     await expect(page.getByRole("main")).toBeFocused();
-    await expect(
-      page.getByRole("heading", { name: "Local Connections 2027", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: exampleRoundTitle, exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Overview", selected: true })).toBeVisible();
 
     await page.getByRole("tab", { name: /Applications/ }).click();
@@ -344,9 +340,7 @@ test(
     await expect(page.getByRole("main")).toBeFocused();
     await page.getByRole("link", { name: "Alder Foundation", exact: true }).click();
 
-    await expect(
-      page.getByRole("link", { name: "Local Connections 2027", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("link", { name: exampleRoundTitle, exact: true })).toBeVisible();
     await expect(page.getByRole("main")).toBeFocused();
 
     expect(clerkRequests).toEqual([]);

@@ -15,6 +15,21 @@ export const shiftCalendarDate = (value: string, days: number) =>
 export const shiftInstant = (value: Date, days: number) =>
   new Date(value.getTime() + days * 86_400_000);
 
+/**
+ * Whole years to add to year-bearing text, such as a round title or project period, so funded work
+ * still starts after the committee meets. Months stay as written, so answers that name them agree.
+ */
+export const exampleYearOffset = (projectsStart: string, meetingDate: string) => {
+  const start = parseCalendarDate(projectsStart);
+  const meeting = parseCalendarDate(meetingDate);
+  return (
+    meeting.year - start.year + (start.set({ year: meeting.year }).compare(meeting) > 0 ? 0 : 1)
+  );
+};
+
+export const shiftYears = (text: string, years: number) =>
+  text.replace(/\b\d{4}\b/g, (year) => String(Number(year) + years));
+
 const isPlainObject = (value: object): value is Record<string, unknown> => {
   const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;

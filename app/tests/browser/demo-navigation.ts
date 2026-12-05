@@ -1,5 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 
+import { getExampleRound } from "@merit/grantmaking/examples";
+
+// Seeded copies name the round for its funded year, so tests read the title the seed uses.
+export const exampleRoundTitle = getExampleRound(new Date()).title;
+
 export const continueDemoEntry = async (page: Page) => {
   const guided = new URL(page.url()).pathname === "/demo/workshop-saturdays";
   const start = page.getByRole("button", {
@@ -30,11 +35,11 @@ export const openDemo = async (page: Page) => {
 
 export const openDemoRound = async (page: Page, applications = false) => {
   await openDemo(page);
-  const link = page.getByRole("link", { name: "Local Connections 2027", exact: true });
+  const link = page.getByRole("link", { name: exampleRoundTitle, exact: true });
   await expect(link).toBeVisible();
   const href = (await link.getAttribute("href"))!;
   await page.goto(`${href}${applications ? "?section=applications" : ""}`);
-  await expect(page).toHaveTitle("Local Connections 2027 · Merit");
+  await expect(page).toHaveTitle(`${exampleRoundTitle} · Merit`);
   await expect(page.getByRole("button", { name: "Demo guide", exact: true })).toBeEnabled();
 };
 

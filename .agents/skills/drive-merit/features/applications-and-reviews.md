@@ -30,7 +30,7 @@ Reference workflows: [Record applications](../../../../docs/workflows/record-app
 - **Applications list (`/app/$workspaceSlug/applications`):**
   - Heading: `heading[name="Applications"]`, status count: `status` (e.g. `3 of 3 applications`)
   - Filtering/sorting: `button[name="Filter"]` -> `button[name="Round All rounds"]` ->
-    `option[name="Local Connections 2027"]`; desktop column sort `button[name="Application"]`
+    `option[name=/^Local Connections \d{4}$/]`; desktop column sort `button[name="Application"]`
     (mobile `button[name=/Sort applications/]`)
   - `button[name="Add application"]` is disabled until filtered to a specific round, or use
     `Add application` on a round's **Applications** tab (`dialog[name="Add application"]`:
