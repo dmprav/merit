@@ -18,10 +18,10 @@ The owning business operation checks permissions and revision preconditions.
 Use the capability factory directly in a first-party feature. For example,
 `createReviewerTools(actor, reviewer)` from `@merit/reviews-ai` exposes the
 reviewer's participation tools. Manager review tools have a separate factory.
-The [tool runtime](../../foundation/ai/src/tool.ts) validates raw arguments in
-`execute`. MCP passes the SDK’s validated arguments to `executeParsed`. Both
-entry points project results through the published schema and return safe
-diagnostics when an operation fails.
+The MCP SDK and Assistant validate arguments before calling `executeParsed` in
+the [tool runtime](../../foundation/ai/src/tool.ts). The runtime projects results
+through the published schema and returns safe diagnostics for unexpected
+operation failures and invalid results.
 
 For a workspace tool shared with Assistant, include its capability factory in the
 [workspace catalog](../../capabilities/grantmaking/ai/src/workspace.ts) and register
