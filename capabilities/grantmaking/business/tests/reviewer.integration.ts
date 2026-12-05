@@ -5,11 +5,12 @@ import { assert, expect } from "vite-plus/test";
 import { materialVersionSchema } from "@merit/applications/domain";
 import { editFundingApplication } from "@merit/applications/server";
 import { recordedEvents } from "@merit/audit/testing";
+import { withDatabase } from "@merit/db";
 import { recordCommitteeDecision } from "@merit/decisions/server";
 import { decisionOf } from "@merit/decisions/testing";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
 import { actor } from "@merit/organizations/testing/workspace";
-import { saveApplicationReview } from "@merit/reviews/server";
+import { createReviewerService, saveApplicationReview } from "@merit/reviews/server";
 import {
   closeReviewsForRoundClosure,
   revokeMembershipReviews,
@@ -469,9 +470,37 @@ membershipTest(
   },
 );
 
-membershipTest(
+const roundMembershipTest = membershipTest.extend(
+  "endReviewRound",
+  ({ db, rounds }) =>
+    async () => {
+      const { workspaceSlug, publicId } = rounds.pageInput;
+      const preview = await readRoundClosure(db, actor, { workspaceSlug, publicId });
+      assert(preview.status === "ok");
+      expect(
+        await endRound(
+          db,
+          actor,
+          { workspaceSlug, publicId, expectedToken: preview.summary.token },
+          {
+            readFacts: readLockedRoundClosureFacts,
+            closeReviews: closeReviewsForRoundClosure,
+          },
+        ),
+      ).toEqual({ status: "ok" });
+    },
+);
+
+roundMembershipTest(
   "revokes a reviewer's access to an ended round without changing its submitted work when the role is later restored",
-  async ({ db, rounds, database, reviewerScenario: s, teamAccess: { changeRole } }) => {
+  async ({
+    db,
+    rounds,
+    database,
+    reviewerScenario: s,
+    teamAccess: { changeRole },
+    endReviewRound,
+  }) => {
     expect(await s.respond("accept")).toMatchObject({ status: "ok" });
     expect(await s.save("Independent assessment")).toMatchObject({ status: "ok" });
     expect(await s.submit()).toMatchObject({ status: "ok" });
@@ -495,20 +524,8 @@ membershipTest(
       "assessment.submitted",
     );
 
-    const { workspaceSlug, publicId } = rounds.pageInput;
-    const preview = await readRoundClosure(db, actor, { workspaceSlug, publicId });
-    assert(preview.status === "ok");
-    expect(
-      await endRound(
-        db,
-        actor,
-        { workspaceSlug, publicId, expectedToken: preview.summary.token },
-        {
-          readFacts: readLockedRoundClosureFacts,
-          closeReviews: closeReviewsForRoundClosure,
-        },
-      ),
-    ).toEqual({ status: "ok" });
+    await endReviewRound();
+    const { workspaceSlug } = rounds.pageInput;
 
     expect(await changeRole("member")).toMatchObject({ status: "ok" });
     expect(await s.service.read(sam, { assignmentId: s.assignmentId })).toEqual({
@@ -536,5 +553,41 @@ membershipTest(
         )
       ).rows,
     ).toEqual([{ count: 0 }]);
+  },
+);
+
+roundMembershipTest(
+  "keeps an ended round's revoked reviewer assignment with a saved draft hidden after role restoration",
+  async ({ db, endReviewRound, runtimeUrl, reviewerScenario: s, teamAccess: { changeRole } }) => {
+    expect(await s.respond("accept")).toMatchObject({ status: "ok" });
+    expect(await s.save("Private draft")).toMatchObject({ status: "ok" });
+    expect(
+      await recordCommitteeDecision(db, actor, {
+        ...s.address,
+        expectedRevision: 0,
+        decision: decisionOf({ outcome: "Decline", amount: { currency: "EUR", minorUnits: "0" } }),
+      }),
+    ).toMatchObject({ status: "ok" });
+    await endReviewRound();
+
+    const restricted = createReviewerService({
+      database: (operation) => withDatabase(runtimeUrl, operation),
+      start: async () => false,
+    });
+    const address = { assignmentId: s.assignmentId };
+    for (const service of [restricted, s.service]) {
+      expect(await service.list(sam)).toMatchObject({
+        status: "ok",
+        value: [{ id: s.assignmentId }],
+      });
+      expect(await service.read(sam, address)).toMatchObject({ status: "ok" });
+    }
+
+    expect(await changeRole("member")).toMatchObject({ status: "ok" });
+    expect(await changeRole("reviewer")).toMatchObject({ status: "ok" });
+    for (const service of [restricted, s.service]) {
+      expect(await service.list(sam)).toEqual({ status: "ok", value: [] });
+      expect(await service.read(sam, address)).toEqual({ status: "not_found" });
+    }
   },
 );
