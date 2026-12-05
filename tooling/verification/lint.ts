@@ -150,6 +150,10 @@ export const lint = defineConfig({
         },
       },
       {
+        files: ["**/*.test.tsx", "tooling/testing/ui/**/*.{ts,tsx}"],
+        rules: { "merit/prefer-shared-fake-timer-wait": "error" },
+      },
+      {
         files: ["**/*.test.{ts,tsx}", "**/*.integration.ts", "**/*.eval.ts"],
         plugins: ["unicorn", "typescript", "oxc", "vitest"],
         rules: {

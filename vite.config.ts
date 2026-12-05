@@ -175,8 +175,12 @@ export default defineConfig({
         command: "vpx tooling/verification/pr-review-packet.ts",
         cache: false,
       },
+      "ci:flake-history": {
+        command: "vpx tooling/verification/ci-flake-history.ts",
+        cache: false,
+      },
       "ci:browser-history": {
-        command: "vpx tooling/verification/ci-browser-history.ts",
+        command: "vpx tooling/verification/ci-flake-history.ts",
         cache: false,
       },
       "ci:summary": { command: "vpx tooling/verification/ci-summary.ts", cache: false },

@@ -948,3 +948,85 @@ it.each(workspacePackages.filter(({ dir }) => /^capabilities\/[^/]+\/web$/.test(
     });
   },
 );
+
+it("requires distinct overlay keyframe names across shorthand and longhand declarations", async () => {
+  const code = `
+@media (prefers-reduced-motion: no-preference) {
+  .dialog {
+    &[data-entering]:not([data-exiting]) {
+      animation: fade-in var(--motion-medium, var(--motion-fast)) ease-out, highlight var(--motion-fast);
+    }
+
+    &[data-exiting] {
+      animation-name: fade-in, none;
+    }
+  }
+}
+
+.unrelated:has([data-entering]) {
+  animation-name: fade-out;
+}
+`;
+
+  const lintCss = async (source: string) =>
+    (
+      await stylelint.lint({
+        code: source,
+        codeFilename: "overlay.module.css",
+        configFile: join(REPO_ROOT, "stylelint.config.mjs"),
+      })
+    ).results.flatMap(({ warnings }) => warnings.map(({ rule }) => rule));
+
+  expect(await lintCss(code)).toEqual(["merit/overlay-animation-names"]);
+  expect(
+    await lintCss(code.replace("animation-name: fade-in", "animation-name: fade-out")),
+  ).toEqual([]);
+});
+
+it("requires the shared wait for component tests that poll with fake timers", () => {
+  withSource(
+    "timer-poll.test.tsx",
+    `import { beforeEach, describe, expect, it, vi as clock } from "vite-plus/test";
+import { waitForWithTimers } from "@merit/test-support/ui/timers";
+
+describe("fake clocks in setup", () => {
+  beforeEach(() => {
+    clock.useFakeTimers();
+  });
+
+  it("uses the shared wait", async () => {
+    await waitForWithTimers(() => expect(clock.isFakeTimers()).toBe(true));
+  });
+
+  it("rejects Vitest polling with fake timers", async () => {
+    await clock.waitFor(() => expect(clock.isFakeTimers()).toBe(true));
+  });
+
+  it("allows Vitest polling after restoring real timers", async () => {
+    clock.useRealTimers();
+    await clock.waitFor(() => expect(clock.isFakeTimers()).toBe(false));
+  });
+});
+
+it("rejects fake-timer polling in an ad-hoc helper", async () => {
+  await clock.waitFor(async () => {
+    await clock.advanceTimersToNextTimerAsync();
+    expect(clock.getTimerCount()).toBe(0);
+  });
+});
+
+it("allows a real-timer wait before switching to fake timers", async () => {
+  await clock.waitFor(() => expect(clock.isFakeTimers()).toBe(false));
+  clock.useFakeTimers();
+});
+`,
+    (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      const { diagnostics } = lintResult.parse(JSON.parse(result.stdout));
+      expect(diagnostics.map(({ code }) => code)).toEqual([
+        "merit(prefer-shared-fake-timer-wait)",
+        "merit(prefer-shared-fake-timer-wait)",
+      ]);
+    },
+  );
+});

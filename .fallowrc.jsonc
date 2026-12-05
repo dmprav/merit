@@ -77,8 +77,8 @@
     "tooling/testing/database/**/*.integration.ts",
     // The worker bundles its workflow entry from a file path, not an import.
     "app/src/worker/workflows.workflow.ts",
-    // Stylelint loads this plugin from a path in stylelint.config.mjs.
-    "tooling/stylelint/icon-size.mjs",
+    // Stylelint loads these plugins from paths in stylelint.config.mjs.
+    "tooling/stylelint/{icon-size,overlay-animation-names}.mjs",
     // Agent runbooks and the pruning workflow run these CLIs by path.
     "tooling/agents/{scout,proposal,queue,prune-verifications}.ts",
     // Checkly discovers config and synthetic checks by file pattern.

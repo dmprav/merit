@@ -63,7 +63,7 @@ const layerValue = /^(?:var\(--z-[a-z-]+\)|var\(--[a-z-]+, var\(--z-[a-z-]+\)\)|
 
 /** @type {import("stylelint").Config} */
 export default {
-  plugins: ["./tooling/stylelint/icon-size.mjs"],
+  plugins: ["./tooling/stylelint/icon-size.mjs", "./tooling/stylelint/overlay-animation-names.mjs"],
   reportDescriptionlessDisables: true,
   reportNeedlessDisables: true,
   ignoreFiles: [
@@ -74,6 +74,7 @@ export default {
     "**/coverage/**",
   ],
   rules: {
+    "merit/overlay-animation-names": true,
     "at-rule-no-unknown": true,
     "block-no-empty": true,
     "color-no-invalid-hex": true,

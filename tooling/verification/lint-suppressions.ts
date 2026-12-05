@@ -3,6 +3,7 @@ import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
 import { noFixtureTestModifiers } from "./lint-vitest-fixtures.ts";
+import { preferSharedFakeTimerWait } from "./lint-vitest-timers.ts";
 
 const SUPPRESSION_COMMENT = /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s+|$)(.*)$/s;
 
@@ -89,5 +90,6 @@ export default definePlugin({
     "no-always-skipped-test": noAlwaysSkippedTest,
     "no-coverage-ignore": noCoverageIgnore,
     "no-fixture-test-modifiers": noFixtureTestModifiers,
+    "prefer-shared-fake-timer-wait": preferSharedFakeTimerWait,
   },
 });
