@@ -118,21 +118,21 @@ const dispatchCases: DispatchCase[] = [
   {
     name: "end_funding_round",
     args: { workspaceSlug: "alder", roundId, expectedToken: "a".repeat(64) },
-    fn: (o) => o.grantmaking.endRound,
+    fn: (o) => o.roundClosure.endRound,
     input: { workspaceSlug: "alder", publicId: roundId, expectedToken: "a".repeat(64) },
     result: { status: "conflict" },
   },
   {
     name: "get_funding_round_closure",
     args: { workspaceSlug: "alder", roundId },
-    fn: (o) => o.grantmaking.readRoundClosure,
+    fn: (o) => o.roundClosure.readRoundClosure,
     input: { workspaceSlug: "alder", publicId: roundId },
     result: { status: "not_found" },
   },
   {
     name: "confirm_decision_conditions",
     args: { ...address, expectedDecisionRevision: 4 },
-    fn: (o) => o.grantmaking.confirmDecisionConditions,
+    fn: (o) => o.roundClosure.confirmDecisionConditions,
     input: { workspaceSlug: "alder", publicId: applicationId, expectedRevision: 4 },
     result: { status: "conflict" },
   },
@@ -153,7 +153,7 @@ const dispatchCases: DispatchCase[] = [
   {
     name: "list_application_reviewers",
     args: address,
-    fn: (o) => o.reviewer.forApplicationPage,
+    fn: (o) => o.managerAssignments.forApplicationPage,
     input: { workspaceSlug: "alder", publicId: applicationId, limit: 20 },
     result: { status: "ok", value: { assignments: [], nextCursor: null } },
     response: { status: "ok", assignments: [], nextPage: null },
@@ -161,7 +161,7 @@ const dispatchCases: DispatchCase[] = [
   {
     name: "invite_reviewer",
     args: { ...address, commandId, requestId: assignmentId, dueDate: null },
-    fn: (o) => o.reviewer.invite,
+    fn: (o) => o.managerAssignments.invite,
     input: {
       workspaceSlug: "alder",
       publicId: applicationId,
@@ -182,7 +182,7 @@ const dispatchCases: DispatchCase[] = [
       action: "clear_conflict",
       note: "Reviewed",
     },
-    fn: (o) => o.reviewer.manage,
+    fn: (o) => o.managerAssignments.manage,
     input: {
       workspaceSlug: "alder",
       publicId: applicationId,
@@ -371,7 +371,7 @@ const dispatchCases: DispatchCase[] = [
   {
     name: "list_reviewer_history",
     args: { ...address, assignmentId },
-    fn: (o) => o.reviewer.history,
+    fn: (o) => o.managerAssignments.history,
     input: { workspaceSlug: "alder", publicId: applicationId, assignmentId, limit: 20 },
     result: {
       status: "ok",

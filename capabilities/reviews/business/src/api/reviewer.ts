@@ -148,37 +148,19 @@ export const reviewerHistoryInput = reviewerApplicationSchema.extend({
   assignmentId: z.uuid(),
 });
 
-export interface ReviewerService {
-  assignmentAuthority: (
-    actor: Actor,
-    slug: string,
-    ids: string[],
-  ) => Promise<Pick<ReviewerDisclosure, "id" | "status" | "evidenceAvailable">[]>;
-
+export interface ManagerAssignmentService {
   history: (
     actor: Actor,
     input: z.input<typeof reviewerHistoryInput>,
   ) => Promise<ReviewerResult<{ entries: ReviewerEvent[]; nextCursor: string | null }>>;
-  list: (
-    actor: Actor,
-    input?: { workspaceSlug: string },
-  ) => Promise<ReviewerResult<ReviewerDisclosure[]>>;
-  listPage: (
-    actor: Actor,
-    input: z.input<typeof reviewerAssignmentsPageInput>,
-  ) => Promise<ReviewerResult<{ assignments: ReviewerDisclosure[]; nextCursor: string | null }>>;
-  forApplicationPage: (
-    actor: Actor,
-    input: z.input<typeof applicationReviewersPageInput>,
-  ) => Promise<ReviewerResult<{ assignments: ReviewerSummary[]; nextCursor: string | null }>>;
-  read: (
-    actor: Actor,
-    input: z.infer<typeof reviewerAddressSchema>,
-  ) => Promise<ReviewerResult<ReviewerPage & { assignment: ReviewerDisclosure }>>;
   forApplication: (
     actor: Actor,
     input: z.infer<typeof reviewerApplicationSchema>,
   ) => Promise<ReviewerResult<ReviewerSummary[]>>;
+  forApplicationPage: (
+    actor: Actor,
+    input: z.input<typeof applicationReviewersPageInput>,
+  ) => Promise<ReviewerResult<{ assignments: ReviewerSummary[]; nextCursor: string | null }>>;
   invite: (
     actor: Actor,
     input: z.infer<typeof inviteReviewerSchema>,
@@ -187,6 +169,26 @@ export interface ReviewerService {
     actor: Actor,
     input: z.infer<typeof manageReviewerSchema>,
   ) => Promise<ReviewerWriteResult<ReviewerSummary>>;
+}
+
+export interface ReviewerParticipationService {
+  assignmentAuthority: (
+    actor: Actor,
+    slug: string,
+    ids: string[],
+  ) => Promise<Pick<ReviewerDisclosure, "id" | "status" | "evidenceAvailable">[]>;
+  list: (
+    actor: Actor,
+    input?: { workspaceSlug: string },
+  ) => Promise<ReviewerResult<ReviewerDisclosure[]>>;
+  listPage: (
+    actor: Actor,
+    input: z.input<typeof reviewerAssignmentsPageInput>,
+  ) => Promise<ReviewerResult<{ assignments: ReviewerDisclosure[]; nextCursor: string | null }>>;
+  read: (
+    actor: Actor,
+    input: z.infer<typeof reviewerAddressSchema>,
+  ) => Promise<ReviewerResult<ReviewerPage & { assignment: ReviewerDisclosure }>>;
   respond: (
     actor: Actor,
     input: z.infer<typeof reviewerActionSchema>,

@@ -6,7 +6,6 @@ import { assert, expect } from "vite-plus/test";
 import { createFundingApplication, selectApplicationContact } from "@merit/applications/server";
 import { changeWorkspaceContact } from "@merit/contacts/server";
 import type { Database } from "@merit/db";
-import type { GrantmakingQueries } from "@merit/grantmaking/api";
 import { createGrantmakingService, getFundingRoundOverview } from "@merit/grantmaking/server";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { createFundingRound } from "@merit/rounds/server";
@@ -16,7 +15,7 @@ import { contactWork } from "./contact-work";
 type Records = { roundId: string; applicationId: string; contactId: string };
 
 type Query = (
-  service: Omit<GrantmakingQueries, "endRound" | "confirmDecisionConditions">,
+  service: ReturnType<typeof createGrantmakingService>,
   records: Records,
 ) => Promise<unknown>;
 
@@ -36,71 +35,92 @@ const forbidden = { status: "forbidden" };
 
 // Each read with the result it returns to a workspace member without grant access.
 const queries: [string, Query, unknown][] = [
-  ["round list", (service) => service.listRounds(actor, workspaceSlug), forbidden],
+  ["round list", (service) => service.grantmakingPages.listRounds(actor, workspaceSlug), forbidden],
   [
     "workspace applications",
-    (service) => service.listWorkspaceApplications(actor, { workspaceSlug }),
+    (service) => service.grantmakingPages.listWorkspaceApplications(actor, { workspaceSlug }),
     forbidden,
   ],
   [
     "workspace search",
-    (service) => service.searchWorkspace(actor, { workspaceSlug, query: "community" }),
+    (service) => service.grantmaking.searchWorkspace(actor, { workspaceSlug, query: "community" }),
     forbidden,
   ],
   [
     "round page",
     (service, { roundId }) =>
-      service.readRoundPage(actor, { workspaceSlug, publicId: roundId, kind: "round" }),
+      service.grantmakingPages.readRoundPage(actor, {
+        workspaceSlug,
+        publicId: roundId,
+        kind: "round",
+      }),
     null,
   ],
   [
     "application page",
     (service, { applicationId }) =>
-      service.readApplicationPage(actor, { workspaceSlug, publicId: applicationId }),
+      service.grantmakingPages.readApplicationPage(actor, {
+        workspaceSlug,
+        publicId: applicationId,
+      }),
     null,
   ],
   [
     "working revision",
-    (service, ids) => service.readWorkingRevision(actor, application(ids)),
+    (service, ids) => service.applicationRecords.readWorkingRevision(actor, application(ids)),
     notFound,
   ],
   [
     "withdrawal reviews",
-    (service, ids) => service.readWithdrawalReviews(actor, application(ids)),
+    (service, ids) => service.applicationRecords.readWithdrawalReviews(actor, application(ids)),
     notFound,
   ],
-  ["round summaries", (service) => service.listRoundSummaries(actor, { workspaceSlug }), forbidden],
-  ["round overview", (service, ids) => service.readRound(actor, round(ids)), notFound],
-  ["applications", (service, ids) => service.listApplications(actor, round(ids)), notFound],
+  [
+    "round summaries",
+    (service) => service.grantmaking.listRoundSummaries(actor, { workspaceSlug }),
+    forbidden,
+  ],
+  ["round overview", (service, ids) => service.grantmaking.readRound(actor, round(ids)), notFound],
+  [
+    "applications",
+    (service, ids) => service.grantmaking.listApplications(actor, round(ids)),
+    notFound,
+  ],
   [
     "application context",
-    (service, ids) => service.readApplication(actor, application(ids)),
+    (service, ids) => service.grantmaking.readApplication(actor, application(ids)),
     notFound,
   ],
   [
     "round content",
-    (service, ids) => service.roundContent(actor, { ...round(ids), section: "details" }),
+    (service, ids) =>
+      service.grantmaking.roundContent(actor, { ...round(ids), section: "details" }),
     notFound,
   ],
   [
     "application content",
     (service, ids) =>
-      service.applicationContent(actor, { ...application(ids), section: "details" }),
+      service.grantmaking.applicationContent(actor, { ...application(ids), section: "details" }),
     notFound,
   ],
-  ["round history", (service, ids) => service.roundHistory(actor, round(ids)), notFound],
+  [
+    "round history",
+    (service, ids) => service.grantmaking.roundHistory(actor, round(ids)),
+    notFound,
+  ],
   [
     "application history",
-    (service, ids) => service.applicationHistory(actor, { ...application(ids), history: "intake" }),
+    (service, ids) =>
+      service.grantmaking.applicationHistory(actor, { ...application(ids), history: "intake" }),
     notFound,
   ],
   [
     "contact applications",
     (service, { contactId }) =>
-      service.listContactApplications(actor, { workspaceSlug, contactId }),
+      service.grantmaking.listContactApplications(actor, { workspaceSlug, contactId }),
     notFound,
   ],
-  ["reviews", (service, ids) => service.listReviews(actor, application(ids)), notFound],
+  ["reviews", (service, ids) => service.grantmaking.listReviews(actor, application(ids)), notFound],
 ];
 
 for (const [name, query] of queries) {

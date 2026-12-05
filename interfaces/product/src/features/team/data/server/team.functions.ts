@@ -12,34 +12,30 @@ import {
 export const readTeam = createServerFn({ method: "GET" })
   .validator(teamInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.team(actor, data)),
+    withActor(context.currentIdentity, (actor) => context.team.team(actor, data)),
   );
 export const inviteMember = createServerFn({ method: "POST" })
   .validator(inviteMemberInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.inviteMember(actor, data)),
+    withActor(context.currentIdentity, (actor) => context.team.inviteMember(actor, data)),
   );
 export const resendMemberInvitation = createServerFn({ method: "POST" })
   .validator(teamInvitationInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) =>
-      context.organizations.resendMemberInvitation(actor, data),
-    ),
+    withActor(context.currentIdentity, (actor) => context.team.resendMemberInvitation(actor, data)),
   );
 export const revokeMemberInvitation = createServerFn({ method: "POST" })
   .validator(teamInvitationInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) =>
-      context.organizations.revokeMemberInvitation(actor, data),
-    ),
+    withActor(context.currentIdentity, (actor) => context.team.revokeMemberInvitation(actor, data)),
   );
 export const changeMember = createServerFn({ method: "POST" })
   .validator(changeMemberInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.changeMember(actor, data)),
+    withActor(context.currentIdentity, (actor) => context.team.changeMember(actor, data)),
   );
 export const removeMember = createServerFn({ method: "POST" })
   .validator(memberInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.organizations.removeMember(actor, data)),
+    withActor(context.currentIdentity, (actor) => context.team.removeMember(actor, data)),
   );

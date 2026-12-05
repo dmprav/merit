@@ -425,7 +425,7 @@ const invitationSetup = () => {
       application: { applicationId, title: "Community garden", intakeRevision: 2 },
     }),
   );
-  vi.mocked(ops.grantmaking.readReviewRequest).mockResolvedValue({
+  vi.mocked(ops.applicationRecords.readReviewRequest).mockResolvedValue({
     status: "ok",
     value: {
       id: requestId,
@@ -460,7 +460,7 @@ it("simulates an approved demo invitation without invoking delivery", async () =
     kind: "completed",
     result: { delivery: "simulated" },
   });
-  expect(ops.reviewer.invite).not.toHaveBeenCalled();
+  expect(ops.managerAssignments.invite).not.toHaveBeenCalled();
 });
 
 it("preserves the original delivery ticket when replaying an invitation whose email failed", async () => {
@@ -468,7 +468,7 @@ it("preserves the original delivery ticket when replaying an invitation whose em
   const { preview } = await catalog.preview("invite_reviewer", input);
   assert(preview);
   const ticket = { assignmentId: commandId, messageId: requestId, kind: "invitation" } as const;
-  vi.mocked(ops.reviewer.invite).mockResolvedValue({
+  vi.mocked(ops.managerAssignments.invite).mockResolvedValue({
     status: "ok",
     reviewerDelivery: ticket,
     value: {
@@ -477,11 +477,11 @@ it("preserves the original delivery ticket when replaying an invitation whose em
       delivery: "failed",
     },
   });
-  vi.mocked(ops.reviewer.forApplication).mockResolvedValue({ status: "ok", value: [] });
+  vi.mocked(ops.managerAssignments.forApplication).mockResolvedValue({ status: "ok", value: [] });
   const result = await catalog.execute(preview);
   expect(result).toMatchObject({ kind: "delivering", delivery: ticket });
   expect(result.result).not.toHaveProperty("reviewerDelivery");
-  expect(ops.reviewer.forApplication).not.toHaveBeenCalled();
+  expect(ops.managerAssignments.forApplication).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -509,17 +509,23 @@ it.each([
   async ({ name, retry, fields, input }) => {
     const { ops, catalog } = invitationSetup();
     const assignment = { ...reviewerAssignment(commandId, "invited", false), ...fields };
-    vi.mocked(ops.reviewer.forApplication).mockResolvedValue({ status: "ok", value: [assignment] });
+    vi.mocked(ops.managerAssignments.forApplication).mockResolvedValue({
+      status: "ok",
+      value: [assignment],
+    });
     // The committed assignment moves past the approved revision; the retry must target it.
     const saved = { ...assignment, revision: assignment.revision + 1 };
 
     const commit = async () => {
-      vi.mocked(ops.reviewer.forApplication).mockResolvedValue({ status: "ok", value: [saved] });
+      vi.mocked(ops.managerAssignments.forApplication).mockResolvedValue({
+        status: "ok",
+        value: [saved],
+      });
       return { status: "ok", value: saved } as const;
     };
 
-    vi.mocked(ops.reviewer.invite).mockImplementation(commit);
-    vi.mocked(ops.reviewer.manage).mockImplementation(commit);
+    vi.mocked(ops.managerAssignments.invite).mockImplementation(commit);
+    vi.mocked(ops.managerAssignments.manage).mockImplementation(commit);
     const { preview } = await catalog.preview(name, input);
     assert(preview);
     const result = await catalog.execute(preview);
@@ -534,7 +540,7 @@ it.each([
 
 it("completes an invitation whose email was sent without offering a retry", async () => {
   const { ops, catalog, input } = invitationSetup();
-  vi.mocked(ops.reviewer.invite).mockResolvedValue({
+  vi.mocked(ops.managerAssignments.invite).mockResolvedValue({
     status: "ok",
     value: reviewerAssignment(commandId, "invited", false),
   });
@@ -578,10 +584,10 @@ it("binds an invitation to its exact recipient and refuses a changed contact", a
     contact: { ...contact, email: "different@example.test", contactRevision: 4 },
   });
   expect((await catalog.execute(preview)).result.status).toBe("stale");
-  expect(ops.reviewer.invite).not.toHaveBeenCalled();
+  expect(ops.managerAssignments.invite).not.toHaveBeenCalled();
   const updated = await catalog.preview("invite_reviewer", input);
   assert(updated.preview);
-  vi.mocked(ops.reviewer.invite).mockResolvedValue({ status: "limited" });
+  vi.mocked(ops.managerAssignments.invite).mockResolvedValue({ status: "limited" });
   // PostgreSQL may reorder object keys, but the list of approved targets stays ordered.
   const approved = {
     ...updated.preview,
@@ -592,7 +598,7 @@ it("binds an invitation to its exact recipient and refuses a changed contact", a
   ).toBe("stale");
   const outcome = await catalog.execute(approved);
   expect(outcome.result.status).toBe("limited");
-  expect(ops.reviewer.invite).toHaveBeenCalledExactlyOnceWith(actor, {
+  expect(ops.managerAssignments.invite).toHaveBeenCalledExactlyOnceWith(actor, {
     publicId: applicationId,
     workspaceSlug,
     requestId,
@@ -684,7 +690,7 @@ it("shows the review requests and assignments that an application withdrawal wil
     requests: [{ id: requestId, reviewer: "Jo", revision: 2 }],
     assignments: [{ id: commandId, reviewer: "Jo", revision: 4 }],
   };
-  vi.mocked(ops.grantmaking.readWithdrawalReviews).mockResolvedValue({
+  vi.mocked(ops.applicationRecords.readWithdrawalReviews).mockResolvedValue({
     status: "ok",
     value: affected,
   });
@@ -705,7 +711,7 @@ it("shows the review requests and assignments that an application withdrawal wil
   );
   // The application intake revision stays at five while a second request is created.
   const addedRequest = { id: contactId, reviewer: "Sam", revision: 3 };
-  vi.mocked(ops.grantmaking.readWithdrawalReviews).mockResolvedValue({
+  vi.mocked(ops.applicationRecords.readWithdrawalReviews).mockResolvedValue({
     status: "ok",
     value: { ...affected, requests: [...affected.requests, addedRequest] },
   });

@@ -33,7 +33,6 @@ import type { Actor } from "@merit/identity";
 
 import { presentRoundHistoryEntry, roundHistoryToolEntrySchema } from "./history";
 import type { GrantmakingOperations } from "./operations";
-import { createRoundClosureTools } from "./round-closure";
 
 const historyResult = z.object({
   status: z.literal("ok"),
@@ -301,7 +300,6 @@ const createSearchTool = (actor: Actor, grantmaking: GrantmakingOperations) =>
   );
 
 export const createGrantmakingTools = (actor: Actor, grantmaking: GrantmakingOperations) => [
-  ...createRoundClosureTools(actor, grantmaking),
   ...createRoundReadingTools(actor, grantmaking),
   ...createApplicationReadingTools(actor, grantmaking),
   createActivityTool(actor, grantmaking),

@@ -9,7 +9,7 @@ import { createWebServices } from "../../src/server/services.server";
 const databaseUrl = process.env.DATABASE_URL;
 assert(databaseUrl);
 const pool = createRuntimeDatabasePool(databaseUrl);
-const { organizations } = createWebServices({
+const { operatorOrganizations, invitationAcceptance } = createWebServices({
   database: pool.run,
   invitationKey: () => readInvitationKey(process.env, false),
   identity: {
@@ -23,7 +23,7 @@ const { organizations } = createWebServices({
 });
 
 if (process.argv[2] === "issue") {
-  await organizations.create(
+  await operatorOrganizations.create(
     { userId: "operator" },
     {
       requestId: randomUUID(),
@@ -35,7 +35,7 @@ if (process.argv[2] === "issue") {
   throw new Error("The invitation command never reached the workflow start.");
 } else {
   assert.equal(process.argv[2], "accept");
-  const accepted = await organizations.accept(
+  const accepted = await invitationAcceptance.accept(
     { userId: "recipient" },
     { token: await text(process.stdin) },
   );

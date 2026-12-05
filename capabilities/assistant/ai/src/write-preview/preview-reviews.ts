@@ -17,7 +17,11 @@ const reviewRequest = async (
   requestId: string,
 ) =>
   recordValue(
-    await ops.grantmaking.readReviewRequest(actor, { workspaceSlug, applicationId, requestId }),
+    await ops.applicationRecords.readReviewRequest(actor, {
+      workspaceSlug,
+      applicationId,
+      requestId,
+    }),
   );
 
 export const managerAssignmentPreview = async (
@@ -27,7 +31,7 @@ export const managerAssignmentPreview = async (
 ) => {
   const { applicationId, assignmentId } = input;
   const { ops, actor, workspaceSlug } = ctx;
-  const found = await ops.reviewer.forApplication(actor, {
+  const found = await ops.managerAssignments.forApplication(actor, {
     workspaceSlug,
     publicId: applicationId,
   });
@@ -198,7 +202,7 @@ export const withdrawalPreview = async (
   { applicationId }: ToolInput<"withdraw_application">,
 ) => {
   const { requests, assignments } = recordValue(
-    await ops.grantmaking.readWithdrawalReviews(actor, {
+    await ops.applicationRecords.readWithdrawalReviews(actor, {
       workspaceSlug,
       applicationId,
     }),
@@ -231,7 +235,7 @@ const assessmentTarget = async (
   assessmentId: string,
 ) => {
   const { reviewer, version } = recordValue(
-    await ops.grantmaking.readAssessmentVersion(actor, {
+    await ops.applicationRecords.readAssessmentVersion(actor, {
       workspaceSlug,
       applicationId,
       assessmentId,
@@ -247,7 +251,7 @@ const cancelledAssignment = async (
   applicationId: string,
   requestId: string,
 ) => {
-  const assigned = await ctx.ops.reviewer.forApplication(ctx.actor, {
+  const assigned = await ctx.ops.managerAssignments.forApplication(ctx.actor, {
     workspaceSlug: ctx.workspaceSlug,
     publicId: applicationId,
   });

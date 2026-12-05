@@ -73,7 +73,7 @@ vi.mock("../src/server/services.server", async (original) => ({
   }) => ({
     navigation: {},
     reviewer: {},
-    organizations: {
+    workspaceDiscovery: {
       readWorkspace: (_actor: unknown, _slug?: string) => database(async (db) => db),
     },
     grantmaking: {},
@@ -107,13 +107,13 @@ it("checks out and releases a pooled client per database call without holding co
   const seenDbs: unknown[] = [];
 
   handlerFetch.mockImplementation(async (_request, { context: ctx }) => {
-    seenDbs.push(await ctx.organizations.readWorkspace({ userId: "u1" }, "alder"));
+    seenDbs.push(await ctx.workspaceDiscovery.readWorkspace({ userId: "u1" }, "alder"));
     // The checkout is released immediately when the operation finishes, before external HTTP calls.
     expect(clients).toHaveLength(1);
     expect(clients[0]!.release).toHaveBeenCalledOnce();
 
     const [birchDb, demoRead] = await Promise.all([
-      ctx.organizations.readWorkspace({ userId: "u1" }, "birch"),
+      ctx.workspaceDiscovery.readWorkspace({ userId: "u1" }, "birch"),
       ctx.demo.read() as unknown as Promise<{ db: unknown }>,
     ]);
     seenDbs.push(birchDb, demoRead.db);
@@ -138,7 +138,7 @@ it("waits for in-flight database calls and releases their pooled clients before 
     releaseConnection = resolve;
   });
   handlerFetch.mockImplementation(async (_request, { context: ctx }) => {
-    void ctx.organizations.readWorkspace({ userId: "u1" }, "alder");
+    void ctx.workspaceDiscovery.readWorkspace({ userId: "u1" }, "alder");
     throw new Error("handler boom");
   });
   let settled = false;
@@ -229,10 +229,13 @@ it("isolates pg.Client instances across concurrent HTTP requests and does not ho
 
   handlerFetch.mockImplementation(async (request, { context: ctx }) => {
     const slug = new URL(request.url).pathname.slice(1);
-    requestDbs[slug] = await ctx.organizations.readWorkspace({ userId: "u1" }, slug);
+    requestDbs[slug] = await ctx.workspaceDiscovery.readWorkspace({ userId: "u1" }, slug);
     if (slug === "first") {
       await firstHold;
-      requestDbs.firstAfterPause = await ctx.organizations.readWorkspace({ userId: "u1" }, slug);
+      requestDbs.firstAfterPause = await ctx.workspaceDiscovery.readWorkspace(
+        { userId: "u1" },
+        slug,
+      );
     }
     return new Response(slug, { status: 200 });
   });

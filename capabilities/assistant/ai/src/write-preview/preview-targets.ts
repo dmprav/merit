@@ -122,7 +122,7 @@ export const workingRevision: ApplicationChanges<ApplicationInput> = async (
   title,
 ) => {
   const { draft, fingerprint } = recordValue(
-    await ops.grantmaking.readWorkingRevision(actor, { workspaceSlug, applicationId }),
+    await ops.applicationRecords.readWorkingRevision(actor, { workspaceSlug, applicationId }),
   );
   if (!draft) {
     throw new PreviewProblem("conflict");
@@ -166,7 +166,7 @@ export const roundClosure = async (
   _dependencies: AssistantDependency[],
   { roundId: publicId, expectedToken }: ToolInput<"end_funding_round">,
 ) => {
-  const result = await ctx.ops.grantmaking.readRoundClosure(ctx.actor, {
+  const result = await ctx.ops.roundClosure.readRoundClosure(ctx.actor, {
     workspaceSlug: ctx.workspaceSlug,
     publicId,
   });

@@ -4,6 +4,7 @@ import { vi } from "vite-plus/test";
 import { resolveAccountUser } from "@merit/auth/server";
 import { currentAccount } from "@merit/auth/session";
 import type { Database } from "@merit/db";
+import { createGrantmakingService } from "@merit/grantmaking/server";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
 import { handleWorkspaceMcp, mcpScopes } from "@merit/mcp";
 import { inlineReviewerDelivery } from "@merit/reviews/testing";
@@ -44,6 +45,7 @@ export const createTransport = (
     { linkBase: endpoint.href },
   );
   const services = {
+    ...createGrantmakingService({ database, aiReviewProvider }).grantmakingPages,
     ...operations.grantmaking,
     readWorkspace: operations.organizations.readWorkspace,
     currentIdentity: async () => {

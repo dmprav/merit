@@ -69,16 +69,18 @@ const useOutcomeFocus = (ready: boolean) => {
 
 export const Proposal = ({
   group,
-  chat,
-}: {
+  busy,
+  change,
+  awaitingApproval,
+}: Pick<MeritAiChat, "busy" | "change"> & {
   group: Conversation["groups"][number];
-  chat: MeritAiChat;
+  awaitingApproval: boolean;
 }) => {
   const { t } = useTranslation("meritAi");
   const [excluded, setExcluded] = useState<string[]>([]);
   const waiting = group.actions.filter((action) => action.status === "waiting");
   const selected = waiting.map((action) => action.id).filter((id) => !excluded.includes(id));
-  const ready = waiting.length > 0 && chat.snapshot?.status === "awaiting_approval";
+  const ready = waiting.length > 0 && awaitingApproval;
   const prefix = useId();
   const { statusRef, focusOutcome } = useOutcomeFocus(ready);
   return (
@@ -102,7 +104,7 @@ export const Proposal = ({
                 <input
                   type="checkbox"
                   checked={selected.includes(id)}
-                  disabled={chat.busy}
+                  disabled={busy}
                   onChange={(event) =>
                     setExcluded(
                       event.target.checked
@@ -118,10 +120,8 @@ export const Proposal = ({
             {canRetry && (
               <Button
                 variant="secondary"
-                isDisabled={chat.busy}
-                onPress={() =>
-                  void chat.change({ action: "retry", previewId: group.id, actionId: id })
-                }
+                isDisabled={busy}
+                onPress={() => void change({ action: "retry", previewId: group.id, actionId: id })}
               >
                 {t("proposal.retry")}
               </Button>
@@ -132,23 +132,23 @@ export const Proposal = ({
           <Inline gap={2} justify="end">
             <Button
               variant="secondary"
-              aria-disabled={chat.busy}
+              aria-disabled={busy}
               onPress={() => {
                 focusOutcome();
-                void chat.change({ action: "decline", previewId: group.id });
+                void change({ action: "decline", previewId: group.id });
               }}
             >
               {t("proposal.decline")}
             </Button>
             <Button
               variant="primary"
-              aria-disabled={chat.busy || !selected.length}
+              aria-disabled={busy || !selected.length}
               onPress={() => {
                 if (!selected.length) {
                   return;
                 }
                 focusOutcome();
-                void chat.change({ action: "approve", previewId: group.id, actionIds: selected });
+                void change({ action: "approve", previewId: group.id, actionIds: selected });
               }}
             >
               {t("proposal.approve")}

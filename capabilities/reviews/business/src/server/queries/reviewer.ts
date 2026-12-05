@@ -7,7 +7,12 @@ import { assignmentScope, readScoped, readWorkspace } from "@merit/organizations
 import { criteriaVersionSchema } from "@merit/rounds/domain";
 
 import { reviewerHistoryInput } from "../../api/reviewer";
-import type { ReviewerDisclosure, ReviewerResult, ReviewerService } from "../../api/reviewer";
+import type {
+  ReviewerDisclosure,
+  ReviewerResult,
+  ManagerAssignmentService,
+  ReviewerParticipationService,
+} from "../../api/reviewer";
 import { compareReviewBasis, decideReviewerWork, reviewCriteriaSchema } from "../../domain";
 import { readAssignmentPermissions } from "../persistence/reviewer-authority";
 import {
@@ -106,7 +111,7 @@ export const listReviewerAssignments = (
   db: Database,
   actor: Actor,
   workspaceSlug?: string,
-): ReturnType<ReviewerService["list"]> =>
+): ReturnType<ReviewerParticipationService["list"]> =>
   withReviewerList(db, actor, workspaceSlug, async (tx) =>
     (await listReviewerRecords(tx, actor.userId, workspaceSlug)).map(reviewerSummary),
   );
@@ -171,7 +176,7 @@ export const readReviewerAssignment = (
   actor: Actor,
   id: string,
   workspaceSlug?: string,
-): ReturnType<ReviewerService["read"]> =>
+): ReturnType<ReviewerParticipationService["read"]> =>
   readScoped(db, assignmentScope(actor.userId, id, workspaceSlug), async (tx) => {
     const record = await authorizedReviewerRecord(tx, actor, id, workspaceSlug);
     if (!record) {
@@ -214,8 +219,8 @@ export const readReviewerAssignment = (
 export const managerReviewerAssignments = (
   db: Database,
   actor: Actor,
-  input: Parameters<ReviewerService["forApplication"]>[1],
-): ReturnType<ReviewerService["forApplication"]> =>
+  input: Parameters<ManagerAssignmentService["forApplication"]>[1],
+): ReturnType<ManagerAssignmentService["forApplication"]> =>
   readWorkspace(db, actor.userId, input.workspaceSlug, async (tx) => ({
     status: "ok",
     value: (await listManagerReviewerRecords(tx, actor.userId, input)).map(reviewerSummary),
@@ -224,8 +229,8 @@ export const managerReviewerAssignments = (
 export const managerReviewerHistory = (
   db: Database,
   actor: Actor,
-  input: Parameters<ReviewerService["history"]>[1],
-): ReturnType<ReviewerService["history"]> =>
+  input: Parameters<ManagerAssignmentService["history"]>[1],
+): ReturnType<ManagerAssignmentService["history"]> =>
   readWorkspace(db, actor.userId, input.workspaceSlug, async (tx) => {
     const parsed = reviewerHistoryInput.safeParse(input);
     if (!parsed.success) {

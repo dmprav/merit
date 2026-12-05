@@ -26,17 +26,19 @@ export const readReviewerAssignment = createServerFn({ method: "GET" })
 export const applicationReviewers = createServerFn({ method: "GET" })
   .validator(reviewerApplicationSchema)
   .handler(({ data, context }) =>
-    withActor(context.currentIdentity, (actor) => context.reviewer.forApplication(actor, data)),
+    withActor(context.currentIdentity, (actor) =>
+      context.managerAssignments.forApplication(actor, data),
+    ),
   );
 export const inviteReviewer = createServerFn({ method: "POST" })
   .validator(inviteReviewerSchema)
   .handler(({ data, context }) =>
-    withActor(context.currentIdentity, (actor) => context.reviewer.invite(actor, data)),
+    withActor(context.currentIdentity, (actor) => context.managerAssignments.invite(actor, data)),
   );
 export const manageReviewer = createServerFn({ method: "POST" })
   .validator(manageReviewerSchema)
   .handler(({ data, context }) =>
-    withActor(context.currentIdentity, (actor) => context.reviewer.manage(actor, data)),
+    withActor(context.currentIdentity, (actor) => context.managerAssignments.manage(actor, data)),
   );
 export const respondToReview = createServerFn({ method: "POST" })
   .validator(reviewerActionSchema)
@@ -57,5 +59,5 @@ export const submitReviewerAssessment = createServerFn({ method: "POST" })
 export const readReviewerHistory = createServerFn({ method: "GET" })
   .validator(reviewerHistoryInput)
   .handler(({ context, data }) =>
-    withActor(context.currentIdentity, (actor) => context.reviewer.history(actor, data)),
+    withActor(context.currentIdentity, (actor) => context.managerAssignments.history(actor, data)),
   );

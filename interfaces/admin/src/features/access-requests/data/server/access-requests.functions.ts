@@ -7,7 +7,7 @@ export const readAccessRequests = createServerFn({ method: "GET" })
   .validator(accessRequestPageInput)
   .handler(({ context, data }) =>
     withActor(context.currentIdentity, (actor) =>
-      context.organizations.accessRequests(actor, data),
+      context.operatorAccessRequests.accessRequests(actor, data),
     ),
   );
 
@@ -15,6 +15,6 @@ export const reviewAccessRequest = createServerFn({ method: "POST" })
   .validator(accessRequestInput)
   .handler(({ context, data }) =>
     withActor(context.currentIdentity, (actor) =>
-      context.organizations.reviewAccessRequest(actor, data),
+      context.operatorAccessRequests.reviewAccessRequest(actor, data),
     ),
   );

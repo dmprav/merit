@@ -11,7 +11,7 @@ import {
 import {
   saveReviewerDraftSchema,
   submitReviewerSchema,
-  type ReviewerService,
+  type ReviewerParticipationService,
 } from "../../api/reviewer";
 import { reviewAuditActions } from "../../domain/audit-actions";
 import { decideReviewerWork, reviewerSubmission } from "../../domain/reviewer";
@@ -47,8 +47,8 @@ const currentReviewerWork = async (locked: LockedReviewerAssignment, userId: str
 export const saveReviewerDraft = async (
   db: Database,
   actor: Actor,
-  input: Parameters<ReviewerService["saveDraft"]>[1],
-): ReturnType<ReviewerService["saveDraft"]> => {
+  input: Parameters<ReviewerParticipationService["saveDraft"]>[1],
+): ReturnType<ReviewerParticipationService["saveDraft"]> => {
   const parsed = saveReviewerDraftSchema.safeParse(input);
   if (!parsed.success) {
     return { status: "invalid", error: "invalid_input" };
@@ -100,9 +100,9 @@ const submissionRecorder = (actor: Actor, name: string) => ({
 export const submitReviewerAssessment = async (
   db: Database,
   actor: Actor,
-  input: Parameters<ReviewerService["submit"]>[1],
+  input: Parameters<ReviewerParticipationService["submit"]>[1],
   onCommitted?: WorkspaceChangeObserver,
-): ReturnType<ReviewerService["submit"]> => {
+): ReturnType<ReviewerParticipationService["submit"]> => {
   const parsed = submitReviewerSchema.safeParse(input);
   if (!parsed.success) {
     return { status: "invalid", error: "invalid_input" };
@@ -263,7 +263,7 @@ const completeReviewerSubmission = async (
     content: NonNullable<ReturnType<typeof reviewerSubmission>>;
     commandId: string;
   },
-): ReturnType<ReviewerService["submit"]> => {
+): ReturnType<ReviewerParticipationService["submit"]> => {
   const revision = draft.revision + 1;
   const { tx } = locked;
   await writeReviewerDraft(locked, {

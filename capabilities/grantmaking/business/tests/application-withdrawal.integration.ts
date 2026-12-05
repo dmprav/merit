@@ -266,18 +266,23 @@ it("closes outstanding review requests and ends reviewer access without touching
 
   const reads = createGrantmakingService({ database: (use) => use(db) });
   const address = { workspaceSlug: s.address.workspaceSlug, applicationId: s.address.publicId };
-  const request = await reads.applicationContent(actor, {
+  const request = await reads.grantmaking.applicationContent(actor, {
     ...address,
     section: "review_request",
     entryId: s.requestId,
   });
-  const draft = await reads.applicationContent(actor, { ...address, section: "working_revision" });
+  const draft = await reads.grantmaking.applicationContent(actor, {
+    ...address,
+    section: "working_revision",
+  });
   assert(request.status === "ok" && draft.status === "ok");
-  expect(await reads.readWorkingRevision(actor, address)).toEqual({
+  expect(await reads.applicationRecords.readWorkingRevision(actor, address)).toEqual({
     status: "ok",
     value: { draft: before.intake.workingRevision, fingerprint: draft.fingerprint },
   });
-  expect(await reads.readReviewRequest(actor, { ...address, requestId: s.requestId })).toEqual({
+  expect(
+    await reads.applicationRecords.readReviewRequest(actor, { ...address, requestId: s.requestId }),
+  ).toEqual({
     status: "ok",
     value: {
       id: s.requestId,
@@ -288,17 +293,28 @@ it("closes outstanding review requests and ends reviewer access without touching
     },
   });
   expect(
-    await reads.readAssessmentVersion(actor, { ...address, assessmentId: s.assessmentId }),
+    await reads.applicationRecords.readAssessmentVersion(actor, {
+      ...address,
+      assessmentId: s.assessmentId,
+    }),
   ).toEqual({
     status: "ok",
     value: { reviewer: "Rae Received", version: 1 },
   });
   const member = { userId: "birch-manager" };
-  expect(await reads.readReviewRequest(member, { ...address, requestId: s.requestId })).toEqual({
+  expect(
+    await reads.applicationRecords.readReviewRequest(member, {
+      ...address,
+      requestId: s.requestId,
+    }),
+  ).toEqual({
     status: "not_found",
   });
   expect(
-    await reads.readAssessmentVersion(member, { ...address, assessmentId: s.assessmentId }),
+    await reads.applicationRecords.readAssessmentVersion(member, {
+      ...address,
+      assessmentId: s.assessmentId,
+    }),
   ).toEqual({ status: "not_found" });
 
   const draftContent = async () =>
@@ -427,7 +443,7 @@ it("closes every outstanding request, including those without a reviewer invitat
 
   const reads = createGrantmakingService({ database: (use) => use(db) });
   const address = { workspaceSlug: s.address.workspaceSlug, applicationId: s.address.publicId };
-  const affected = await reads.readWithdrawalReviews(actor, address);
+  const affected = await reads.applicationRecords.readWithdrawalReviews(actor, address);
   assert(affected.status === "ok");
   expect(affected.value.requests.map(({ id }) => id)).toEqual([s.requestId, requestId].sort());
   expect(affected.value.assignments).toEqual([
@@ -440,7 +456,7 @@ it("closes every outstanding request, including those without a reviewer invitat
 
   expect(await s.edit(withdrawal())).toMatchObject({ status: "ok" });
 
-  expect(await reads.readWithdrawalReviews(actor, address)).toEqual({
+  expect(await reads.applicationRecords.readWithdrawalReviews(actor, address)).toEqual({
     status: "ok",
     value: { requests: [], assignments: [] },
   });

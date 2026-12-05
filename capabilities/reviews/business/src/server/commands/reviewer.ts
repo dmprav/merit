@@ -2,7 +2,7 @@ import type { Database, Transaction } from "@merit/db";
 import { type Actor } from "@merit/identity";
 import { writeWorkspace } from "@merit/organizations/transactions";
 
-import { manageReviewerSchema, type ReviewerService } from "../../api/reviewer";
+import { manageReviewerSchema, type ManagerAssignmentService } from "../../api/reviewer";
 import { decideManagerAction } from "../../domain/reviewer";
 import {
   lockManagedReviewerAssignment,
@@ -25,7 +25,7 @@ export { saveReviewerDraft, submitReviewerAssessment } from "./reviewer-submissi
 export const manageReviewer = async (
   db: Database,
   actor: Actor,
-  input: Parameters<ReviewerService["manage"]>[1],
+  input: Parameters<ManagerAssignmentService["manage"]>[1],
 ) => {
   const parsed = manageReviewerSchema.safeParse(input);
   if (!parsed.success) {
@@ -78,7 +78,7 @@ const applyManagerAction = async (
   assignment: ReviewerRecord["assignment"],
   actor: Actor,
   name: string,
-  request: Parameters<ReviewerService["manage"]>[1],
+  request: Parameters<ManagerAssignmentService["manage"]>[1],
 ) => {
   const current = participation(assignment);
   if (

@@ -1,7 +1,7 @@
 import { Trans, useTranslation } from "react-i18next";
 
 import { Form, FormActions, FormDialog, FormTextField } from "@merit/forms";
-import type { OrganizationService } from "@merit/organizations/api";
+import type { AccessRequestService } from "@merit/organizations/api";
 import { Button } from "@merit/ui/button";
 import { Link } from "@merit/ui/link";
 import { Text } from "@merit/ui/text";
@@ -14,7 +14,7 @@ export const AccessRequestDialog = ({
   request,
   hydrated,
 }: {
-  request: OrganizationService["requestAccess"];
+  request: AccessRequestService["requestAccess"];
   hydrated: boolean;
 }) => {
   const { t } = useTranslation("accessRequest");

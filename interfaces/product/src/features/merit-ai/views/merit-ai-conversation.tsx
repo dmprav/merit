@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { Conversation as ChatSnapshot } from "@merit/assistant/conversation";
 import { assistantMessageSchema } from "@merit/assistant/wire";
 import { Button } from "@merit/ui/button";
 import { Conversation, ConversationMessage } from "@merit/ui/conversation";
@@ -18,20 +19,25 @@ import { Proposal } from "./proposal";
 import { RecordValue, readableName } from "./record-fields";
 
 export const MeritAiComposer = ({
-  chat,
+  historyOpen,
+  draft,
+  setDraft,
+  status,
+  busy,
   chip,
   onSend,
+  onStop,
   boxRef,
-  checking,
-}: {
-  chat: MeritAiChat;
+}: Pick<MeritAiChat, "draft" | "setDraft" | "busy"> & {
+  historyOpen: boolean;
+  status: ChatSnapshot["status"] | undefined;
   chip: { title: string; onRemove: () => void } | undefined;
   onSend: (text: string) => void;
   boxRef: RefObject<HTMLDivElement | null>;
-  checking: boolean;
+  onStop: () => void;
 }) => {
   const { t } = useTranslation("meritAi");
-  if (chat.history) {
+  if (historyOpen) {
     return null;
   }
   return (
@@ -40,20 +46,19 @@ export const MeritAiComposer = ({
         label={t("message.label")}
         isLabelHidden
         description={t("message.description")}
-        value={chat.draft}
-        onChange={chat.setDraft}
+        value={draft}
+        onChange={setDraft}
         sendLabel={t("message.send")}
         onSend={onSend}
-        isBusy={chat.snapshot?.status === "running"}
+        isBusy={status === "running"}
         isSendDisabled={
-          chat.busy ||
-          checking ||
-          Boolean(chat.snapshot && unfinished(chat.snapshot.status)) ||
-          !assistantMessageSchema.safeParse(chat.draft).success
+          busy ||
+          Boolean(status && unfinished(status)) ||
+          !assistantMessageSchema.safeParse(draft).success
         }
         placeholder={t("message.placeholder")}
         stopLabel={t("message.stop")}
-        onStop={() => void chat.change({ action: "stop" })}
+        onStop={onStop}
         chips={
           chip && [
             {
@@ -70,9 +75,8 @@ export const MeritAiComposer = ({
   );
 };
 
-const ErrorNotice = ({ chat }: { chat: MeritAiChat }) => {
+const ErrorNotice = ({ error, busy, recover }: Pick<MeritAiChat, "error" | "busy" | "recover">) => {
   const { t } = useTranslation("meritAi");
-  const { error } = chat;
   if (!error) {
     return null;
   }
@@ -102,7 +106,7 @@ const ErrorNotice = ({ chat }: { chat: MeritAiChat }) => {
       appearance="inline"
       role="alert"
       actions={
-        <Button variant="quiet" isDisabled={chat.busy} onPress={chat.recover}>
+        <Button variant="quiet" isDisabled={busy} onPress={recover}>
           {t("reopen")}
         </Button>
       }
@@ -113,28 +117,23 @@ const ErrorNotice = ({ chat }: { chat: MeritAiChat }) => {
 };
 
 const Messages = ({
-  chat,
+  messages,
   disabled,
   prefix,
   onCitation,
 }: {
-  chat: MeritAiChat;
+  messages: ChatSnapshot["messages"] | undefined;
   disabled: boolean;
   prefix: string;
   onCitation: (key: string, id: string) => void;
 }) => {
   const { t } = useTranslation("meritAi");
-  const { snapshot } = chat;
   return (
     <Conversation
       label={t("conversation")}
-      followKey={
-        (snapshot &&
-          String(snapshot.messages.findLastIndex((message) => message.role === "user"))) ||
-        undefined
-      }
+      followKey={messages && String(messages.findLastIndex((message) => message.role === "user"))}
     >
-      {snapshot?.messages.map((message, index) => (
+      {messages?.map((message, index) => (
         <ConversationMessage
           key={index}
           author={message.role === "user" ? "person" : "assistant"}
@@ -161,10 +160,14 @@ const Messages = ({
   );
 };
 
-const ConversationWork = ({ chat }: { chat: MeritAiChat }) => {
+const ConversationWork = ({
+  snapshot,
+  busy,
+  change,
+}: Pick<MeritAiChat, "snapshot" | "busy" | "change">) => {
   const { t } = useTranslation("meritAi");
-  const { snapshot } = chat;
   const working = snapshot?.status === "running";
+  const awaitingApproval = snapshot?.status === "awaiting_approval";
   const failed = snapshot?.status === "failed";
   return (
     <>
@@ -180,14 +183,16 @@ const ConversationWork = ({ chat }: { chat: MeritAiChat }) => {
         </details>
       )}
       {snapshot?.groups.map((group) => (
-        <Proposal key={group.id} group={group} chat={chat} />
+        <Proposal
+          key={group.id}
+          group={group}
+          busy={busy}
+          change={change}
+          awaitingApproval={awaitingApproval}
+        />
       ))}
-      {snapshot?.status === "awaiting_approval" && (
-        <Button
-          variant="quiet"
-          isDisabled={chat.busy}
-          onPress={() => void chat.change({ action: "stop" })}
-        >
+      {awaitingApproval && (
+        <Button variant="quiet" isDisabled={busy} onPress={() => void change({ action: "stop" })}>
           {t("message.stop")}
         </Button>
       )}
@@ -241,26 +246,25 @@ const Suggestions = ({
 };
 
 export const ChatNavigation = ({
-  chat,
-  checking,
+  disabled,
+  fresh,
+  showHistory,
   recentChats,
-}: {
-  chat: MeritAiChat;
-  checking: boolean;
+}: Pick<MeritAiChat, "fresh" | "showHistory"> & {
+  disabled: boolean;
   recentChats: RefObject<HTMLButtonElement | null>;
 }) => {
   const { t } = useTranslation("meritAi");
-  const disabled = chat.busy || checking;
   return (
     <Inline gap={2}>
-      <Button variant="quiet" isDisabled={disabled} onPress={chat.fresh}>
+      <Button variant="quiet" isDisabled={disabled} onPress={fresh}>
         {t("fresh")}
       </Button>
       <Button
         ref={recentChats}
         variant="quiet"
         isDisabled={disabled}
-        onPress={() => void chat.showHistory()}
+        onPress={() => void showHistory()}
       >
         {t("recent")}
       </Button>
@@ -268,7 +272,11 @@ export const ChatNavigation = ({
   );
 };
 
-const useEvidenceFocus = ({ evidence, cite, clearEvidence }: MeritAiChat) => {
+const useEvidenceFocus = ({
+  evidence,
+  cite,
+  clearEvidence,
+}: Pick<MeritAiChat, "evidence" | "cite" | "clearEvidence">) => {
   const prefix = useId();
   const back = useRef<HTMLButtonElement>(null);
   const citation = useRef<string | null>(null);
@@ -312,7 +320,11 @@ export const MeritAiConversation = ({
 }) => {
   const { t } = useTranslation("meritAi");
   const { snapshot, history, evidence } = chat;
-  const { prefix, back, openEvidence, returnToCitation } = useEvidenceFocus(chat);
+  const { prefix, back, openEvidence, returnToCitation } = useEvidenceFocus({
+    evidence,
+    cite: chat.cite,
+    clearEvidence: chat.clearEvidence,
+  });
   const disabled = chat.busy || checking;
   const firstHistoryAction = useRef<HTMLButtonElement>(null);
   const openedHistory = useRef<typeof history>(null);
@@ -329,10 +341,11 @@ export const MeritAiConversation = ({
   }, [disabled, history, recentChats]);
   return (
     <div className={styles.thread} data-empty={!snapshot?.messages.length || undefined}>
-      <ErrorNotice chat={chat} />
+      <ErrorNotice error={chat.error} busy={chat.busy} recover={chat.recover} />
       {history ? (
         <ChatHistory
-          chat={chat}
+          select={chat.select}
+          closeHistory={chat.closeHistory}
           history={history}
           disabled={disabled}
           firstHistoryAction={firstHistoryAction}
@@ -357,11 +370,16 @@ export const MeritAiConversation = ({
         </Stack>
       ) : (
         <>
-          <Messages chat={chat} disabled={disabled} prefix={prefix} onCitation={openEvidence} />
+          <Messages
+            messages={snapshot?.messages}
+            disabled={disabled}
+            prefix={prefix}
+            onCitation={openEvidence}
+          />
           {!snapshot?.messages.length && !chat.error && (
             <Suggestions attached={attached} onAsk={onAsk} disabled={disabled} />
           )}
-          <ConversationWork chat={chat} />
+          <ConversationWork snapshot={snapshot} busy={chat.busy} change={chat.change} />
           <StatusMessage
             message={chat.announcement?.text ?? null}
             eventId={chat.announcement?.id ?? ""}

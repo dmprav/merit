@@ -2,7 +2,7 @@ import type { z } from "zod";
 
 import type {
   OrganizationDetails,
-  OrganizationService,
+  OperatorOrganizationService,
   Result,
   createOrganizationInput,
 } from "@merit/organizations/api";
@@ -13,7 +13,7 @@ type RequestFailure = { status: "signed_out" | "unavailable" };
 
 export type ReadResult = Result<Organization> | RequestFailure;
 
-export type ListResult = Awaited<ReturnType<OrganizationService["list"]>> | RequestFailure;
+export type ListResult = Awaited<ReturnType<OperatorOrganizationService["list"]>> | RequestFailure;
 
 export type OrganizationFailure = Exclude<Result<null> | RequestFailure, { status: "ok" }>;
 

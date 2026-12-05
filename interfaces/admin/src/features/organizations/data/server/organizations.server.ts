@@ -1,34 +1,35 @@
 import { withActor } from "@merit/auth/request";
-import type { OrganizationService } from "@merit/organizations/api";
+import type { OperatorOrganizationService } from "@merit/organizations/api";
 import { reportError } from "@merit/telemetry/errors";
 
 import type { AdminRequestContext } from "../../../../app/context";
 
-type Services<K extends keyof OrganizationService> = Pick<
+type Services<K extends keyof OperatorOrganizationService> = Pick<
   AdminRequestContext,
   "currentIdentity"
 > & {
-  organizations: Pick<OrganizationService, K>;
+  operatorOrganizations: Pick<OperatorOrganizationService, K>;
 };
 
 export const loadOrganizations = (context: Services<"list">) =>
-  withActor(context.currentIdentity, (actor) => context.organizations.list(actor));
+  withActor(context.currentIdentity, (actor) => context.operatorOrganizations.list(actor));
 
 export const loadOrganization = (
-  context: Services<"read" | "workspaces">,
-  data: Parameters<OrganizationService["read"]>[1],
+  context: Services<"read"> & Pick<AdminRequestContext, "workspaceDiscovery">,
+  data: Parameters<OperatorOrganizationService["read"]>[1],
 ) =>
   withActor(context.currentIdentity, async (actor) => {
-    const organizations = context.organizations;
-    const result = await organizations.read(actor, data);
+    const result = await context.operatorOrganizations.read(actor, data);
     if (result.status !== "ok") {
       return result;
     }
 
-    const workspaces = await organizations.workspaces(actor).catch((error: unknown) => {
-      reportError(error, { surface: "admin", operation: "organization.discoverWorkspaces" });
-      return null;
-    });
+    const workspaces = await context.workspaceDiscovery
+      .workspaces(actor)
+      .catch((error: unknown) => {
+        reportError(error, { surface: "admin", operation: "organization.discoverWorkspaces" });
+        return null;
+      });
 
     return {
       status: "ok" as const,

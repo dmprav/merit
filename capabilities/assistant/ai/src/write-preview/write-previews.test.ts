@@ -44,7 +44,7 @@ const setup = (withoutDraft = false) => {
     status: "ok",
     round: { roundId, title: "Round", preparationRevision: 1 },
   });
-  vi.mocked(ops.grantmaking.readRoundClosure).mockResolvedValue({
+  vi.mocked(ops.roundClosure.readRoundClosure).mockResolvedValue({
     status: "ok",
     summary: {
       token: "a".repeat(64),
@@ -77,15 +77,15 @@ const setup = (withoutDraft = false) => {
       criteriaVersion: 9,
     },
   });
-  vi.mocked(ops.grantmaking.readWorkingRevision, partial).mockResolvedValue({
+  vi.mocked(ops.applicationRecords.readWorkingRevision, partial).mockResolvedValue({
     status: "ok",
     value: { draft: withoutDraft ? null : { ...draft, kind: "revision" }, fingerprint },
   });
-  vi.mocked(ops.grantmaking.readReviewRequest).mockResolvedValue({
+  vi.mocked(ops.applicationRecords.readReviewRequest).mockResolvedValue({
     status: "ok",
     value: { id: requestId, contactId, status: "outstanding", reviewer: details.name, fingerprint },
   });
-  vi.mocked(ops.grantmaking.readAssessmentVersion).mockResolvedValue({
+  vi.mocked(ops.applicationRecords.readAssessmentVersion).mockResolvedValue({
     status: "ok",
     value: { reviewer: details.name, version: 1 },
   });
@@ -102,11 +102,11 @@ const setup = (withoutDraft = false) => {
     reviewer: details.name,
     applicationTitle: title,
   } as const;
-  vi.mocked(ops.reviewer.forApplication, partial).mockResolvedValue({
+  vi.mocked(ops.managerAssignments.forApplication, partial).mockResolvedValue({
     status: "ok",
     value: [assignment],
   });
-  vi.mocked(ops.grantmaking.readWithdrawalReviews).mockResolvedValue({
+  vi.mocked(ops.applicationRecords.readWithdrawalReviews).mockResolvedValue({
     status: "ok",
     value: { requests: [], assignments: [] },
   });

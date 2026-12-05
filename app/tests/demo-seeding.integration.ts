@@ -362,7 +362,7 @@ databaseTest(
     await seedExampleRounds(db);
     const operator = { userId: "operator" };
     await db.insert(appUsers).values({ id: operator.userId, name: "Operator" });
-    const { organizations } = createWebServices({
+    const { operatorOrganizations } = createWebServices({
       invitationKey: () => readInvitationKey({}, true),
       database: async (operation) => operation(db),
       identity: {
@@ -374,12 +374,15 @@ databaseTest(
       startOrganizationInvitation: async () => false,
     });
 
-    expect(await organizations.read(operator, { organizationId: "alder" })).toMatchObject({
+    expect(await operatorOrganizations.read(operator, { organizationId: "alder" })).toMatchObject({
       status: "ok",
       value: { hasOwner: true, owner: { name: "Dana Reed" }, invitation: null },
     });
     expect(
-      await organizations.invite(operator, { organizationId: "alder", email: "next@example.test" }),
+      await operatorOrganizations.invite(operator, {
+        organizationId: "alder",
+        email: "next@example.test",
+      }),
     ).toEqual({
       status: "already_joined",
     });

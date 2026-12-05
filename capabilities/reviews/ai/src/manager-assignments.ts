@@ -2,7 +2,7 @@ import { defineActorTool } from "@merit/ai";
 import { cursorPage } from "@merit/ai/contracts";
 import type { Actor } from "@merit/identity";
 import {
-  type ReviewerService,
+  type ManagerAssignmentService,
   applicationReviewersPageInput,
   reviewerHistoryInput,
   reviewerApplicationSchema,
@@ -16,7 +16,7 @@ import { reviewerHistorySchema } from "./responses";
 import { defineReviewerTool } from "./reviewer-tool";
 
 export type ManagerAssignmentOperations = Pick<
-  ReviewerService,
+  ManagerAssignmentService,
   "forApplicationPage" | "history" | "invite" | "manage"
 >;
 

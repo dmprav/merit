@@ -39,7 +39,6 @@ import type { RoundPage } from "./queries/round-page";
 import type { RoundSummary } from "./queries/round-summary";
 import type { ApplicationView, ApplicationRoundContext } from "./queries/round-view";
 import type { workspaceSearchInput, WorkspaceSearch } from "./queries/workspace-search";
-import type { RoundClosureService } from "./round-closure";
 
 type NotFound = { status: "not_found" };
 
@@ -74,8 +73,8 @@ type RecordRead<Input, Value> = (
   input: Input,
 ) => Promise<{ status: "ok"; value: Value } | NotFound>;
 
-/** Authorized business operations shared by transports; each call supplies its current actor. */
-export interface GrantmakingQueries extends RoundClosureService {
+/** Record facts used to preview a proposed application change. */
+export interface ApplicationRecordQueries {
   readWorkingRevision: RecordRead<
     ApplicationAddress,
     {
@@ -103,6 +102,10 @@ export interface GrantmakingQueries extends RoundClosureService {
       assignments: { id: string; reviewer: string; revision: number }[];
     }
   >;
+}
+
+/** Aggregates for product pages. A missing page is translated by its route adapter. */
+export interface GrantmakingPageQueries {
   applicationAuditHistory: (
     actor: Actor,
     input: z.input<typeof applicationAuditInput>,
@@ -154,6 +157,10 @@ export interface GrantmakingQueries extends RoundClosureService {
     actor: Actor,
     input: WorkspaceApplicationsInput,
   ) => Promise<({ status: "ok" } & WorkspaceApplicationsPage) | NotFound | { status: "forbidden" }>;
+}
+
+/** Bounded grant-work reads. Each call supplies its current actor. */
+export interface GrantmakingQueries {
   searchWorkspace: (
     actor: Actor,
     input: z.input<typeof workspaceSearchInput>,

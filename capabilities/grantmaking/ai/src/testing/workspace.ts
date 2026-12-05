@@ -26,14 +26,17 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
   },
   reviewer: {
     listPage: vi.fn<WorkspaceToolOperations["reviewer"]["listPage"]>(),
-    forApplicationPage: vi.fn<WorkspaceToolOperations["reviewer"]["forApplicationPage"]>(),
     read: vi.fn<WorkspaceToolOperations["reviewer"]["read"]>(),
-    history: vi.fn<WorkspaceToolOperations["reviewer"]["history"]>(),
-    invite: vi.fn<WorkspaceToolOperations["reviewer"]["invite"]>(),
-    manage: vi.fn<WorkspaceToolOperations["reviewer"]["manage"]>(),
     respond: vi.fn<WorkspaceToolOperations["reviewer"]["respond"]>(),
     saveDraft: vi.fn<WorkspaceToolOperations["reviewer"]["saveDraft"]>(),
     submit: vi.fn<WorkspaceToolOperations["reviewer"]["submit"]>(),
+  },
+  managerAssignments: {
+    forApplicationPage:
+      vi.fn<WorkspaceToolOperations["managerAssignments"]["forApplicationPage"]>(),
+    history: vi.fn<WorkspaceToolOperations["managerAssignments"]["history"]>(),
+    invite: vi.fn<WorkspaceToolOperations["managerAssignments"]["invite"]>(),
+    manage: vi.fn<WorkspaceToolOperations["managerAssignments"]["manage"]>(),
   },
   recommendations: {
     saveRecommendation: vi.fn<WorkspaceToolOperations["recommendations"]["saveRecommendation"]>(),
@@ -41,12 +44,13 @@ export const testWorkspaceOperations = (): WorkspaceToolOperations & {
   decisions: {
     recordDecision: vi.fn<WorkspaceToolOperations["decisions"]["recordDecision"]>(),
   },
-  grantmaking: {
-    readRoundClosure: vi.fn<WorkspaceToolOperations["grantmaking"]["readRoundClosure"]>(),
-    endRound: vi.fn<WorkspaceToolOperations["grantmaking"]["endRound"]>(),
+  roundClosure: {
+    readRoundClosure: vi.fn<WorkspaceToolOperations["roundClosure"]["readRoundClosure"]>(),
+    endRound: vi.fn<WorkspaceToolOperations["roundClosure"]["endRound"]>(),
     confirmDecisionConditions:
-      vi.fn<WorkspaceToolOperations["grantmaking"]["confirmDecisionConditions"]>(),
-
+      vi.fn<WorkspaceToolOperations["roundClosure"]["confirmDecisionConditions"]>(),
+  },
+  grantmaking: {
     listRoundSummaries: vi.fn<WorkspaceToolOperations["grantmaking"]["listRoundSummaries"]>(),
     readRound: vi.fn<WorkspaceToolOperations["grantmaking"]["readRound"]>(),
     listApplications: vi.fn<WorkspaceToolOperations["grantmaking"]["listApplications"]>(),

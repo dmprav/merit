@@ -1,7 +1,8 @@
-import type { OrganizationService, Workspace } from "@merit/organizations/api";
+import type { TeamService, Workspace, WorkspaceDiscoveryService } from "@merit/organizations/api";
 
-export type WorkspaceOperations = Pick<OrganizationService, "workspacesPage" | "membersPage"> & {
-  workspaceHomeUrl: (
-    workspace: Pick<Workspace, "slug" | "canWorkOnGrants" | "canViewTeam">,
-  ) => string;
-};
+export type WorkspaceOperations = Pick<WorkspaceDiscoveryService, "workspacesPage"> &
+  Pick<TeamService, "membersPage"> & {
+    workspaceHomeUrl: (
+      workspace: Pick<Workspace, "slug" | "canWorkOnGrants" | "canViewTeam">,
+    ) => string;
+  };

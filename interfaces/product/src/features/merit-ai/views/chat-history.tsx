@@ -8,12 +8,12 @@ import { Text } from "@merit/ui/text";
 import type { MeritAiChat } from "../controllers/use-merit-ai-chat";
 
 export const ChatHistory = ({
-  chat,
+  select,
+  closeHistory,
   history,
   disabled,
   firstHistoryAction,
-}: {
-  chat: MeritAiChat;
+}: Pick<MeritAiChat, "select" | "closeHistory"> & {
   history: NonNullable<MeritAiChat["history"]>;
   disabled: boolean;
   firstHistoryAction: RefObject<HTMLButtonElement | null>;
@@ -31,7 +31,7 @@ export const ChatHistory = ({
           ref={index === 0 ? firstHistoryAction : undefined}
           variant="quiet"
           isDisabled={disabled}
-          onPress={() => void chat.select(item.id)}
+          onPress={() => void select(item.id)}
         >
           {item.title || t("untitled")}
         </Button>
@@ -39,7 +39,7 @@ export const ChatHistory = ({
       <Button
         ref={history.length === 0 ? firstHistoryAction : undefined}
         variant="secondary"
-        onPress={chat.closeHistory}
+        onPress={closeHistory}
       >
         {t("back")}
       </Button>
