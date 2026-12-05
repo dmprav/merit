@@ -24,6 +24,12 @@ Flag especially:
 - SQL migrations that edit already-applied migrations or omit surrogate/public
   IDs, covering FK indexes, or enum `CHECK` constraints.
 
+Until Merit's first production deployment, skip rollback, mixed-version, and
+database-upgrade advisories that assume an existing production version or
+database. Keep checking migration safety and the documented
+[release rehearsal](../docs/guides/deployment.md#rehearse-a-release-locally).
+Remove this exception at the first production deployment.
+
 Do not comment on formatting, imports, unused code, React Compiler rules, or
 anything enforced by `oxlint`, `oxfmt`, `stylelint`, `remark`, `fallow`,
 `check:react-compiler`, or `vp run architecture`.

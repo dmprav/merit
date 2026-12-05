@@ -47,6 +47,7 @@ reviews:
         - Keep domain terminology consistent with `docs/domain/concepts.md` and the owning workflow in `docs/workflows/`.
         - Verify persistence commands validate/decode stored JSON projections explicitly and commit audit events inside the owning transaction.
         - Flag abstractions with a single use and no stated requirement, or helpers/fixtures that duplicate existing repository utilities.
+        - Until Merit's first production deployment, skip rollback, mixed-version, and database-upgrade advisories that assume an existing production version or database. Keep checking migration safety and the documented [release rehearsal](docs/guides/deployment.md#rehearse-a-release-locally). Remove this exception at the first production deployment.
 
     - path: "capabilities/access/**"
       instructions: |
@@ -73,6 +74,7 @@ reviews:
       instructions: |
         - Check that migrations preserve Merit's database invariants (surrogate/public IDs, covering FK indexes, enum `CHECK` constraints, deferred foreign keys, audit immutability/authorship triggers, and EUR minor units for money).
         - Flag edits to already-applied migrations or unsafe locking/backfill patterns.
+        - Until Merit's first production deployment, skip rollback, mixed-version, and database-upgrade advisories that assume an existing production version or database. Keep checking migration safety and the documented [release rehearsal](docs/guides/deployment.md#rehearse-a-release-locally). Remove this exception at the first production deployment.
 
     - path: "**/*.{test,integration,spec}.{ts,tsx}"
       instructions: |
