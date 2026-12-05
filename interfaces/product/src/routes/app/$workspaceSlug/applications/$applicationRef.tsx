@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
-import { webTranslator } from "../../../../app/messages";
+import { grantWorkPageHead } from "../../../../app/messages";
 import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import {
   applicationsSearch,
@@ -80,18 +80,8 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/applications/
   staleTime: 0,
   gcTime: 0,
   headers: () => ({ "Cache-Control": "private, no-store" }),
-  head: ({ loaderData, match: { context } }) => {
-    const t = webTranslator(context.locale);
-    return {
-      meta: [
-        {
-          title: loaderData?.title
-            ? t("common:pageTitle", { title: loaderData.title })
-            : t("page.workspace"),
-        },
-      ],
-    };
-  },
+  head: ({ loaderData, match: { context } }) =>
+    grantWorkPageHead(context.locale, { title: loaderData?.title, fallback: "page.workspace" }),
   component: ApplicationPage,
   pendingComponent: () => <WorkspaceStatusPage resource="application" status="loading" />,
   errorComponent: () => <WorkspaceStatusPage resource="application" status="unavailable" />,

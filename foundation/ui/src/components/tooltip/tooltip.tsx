@@ -8,9 +8,8 @@ import {
   type TooltipProps as AriaTooltipProps,
 } from "react-aria-components/Tooltip";
 
-import { popoverOffset, popoverSurface } from "../../foundations/popover";
+import { popoverOffset, popoverHint } from "../../foundations/popover";
 import { isInExternalOverlay, TOOLTIP_CLOSE_DELAY, TOOLTIP_OPEN_DELAY } from "./tooltip-base";
-import styles from "./tooltip.module.css";
 
 type TooltipProps = {
   /** A focusable React Aria control with its own accessible name. */
@@ -102,11 +101,7 @@ export const Tooltip = ({
   >
     {customTrigger ? <Focusable>{children}</Focusable> : children}
     <TooltipOverlayGuard />
-    <AriaTooltip
-      className={`${popoverSurface} ${styles.tooltip}`}
-      placement={placement}
-      offset={popoverOffset}
-    >
+    <AriaTooltip className={popoverHint} placement={placement} offset={popoverOffset}>
       {content}
     </AriaTooltip>
   </TooltipTrigger>

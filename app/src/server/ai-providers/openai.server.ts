@@ -7,12 +7,11 @@ import {
   type AssistantDecision,
   type AssistantModel,
 } from "@merit/assistant/model";
-import type { AiReviewer } from "@merit/reviews/domain";
 
 import { openAiHistory } from "../assistant/context.server";
 import type { AiProviderConfig } from "../runtime-config.server";
 import { createProviderTransport, providerIdentifier, tokenCount } from "./provider-request.server";
-import { readReviewJson, reviewOutputTokens, reviewPrompt } from "./review-payload.server";
+import { createProviderReview } from "./review-payload.server";
 
 const openAiMetadata = z.object({
   model: z.string().regex(providerIdentifier).optional().catch(undefined),
@@ -132,23 +131,17 @@ export const createOpenAiProvider = (config: AiProviderConfig) => {
       ),
     );
 
-  const review: AiReviewer["review"] = async (input) => {
-    const { outputSchema, signal, attempt } = input;
-    const { system, user } = reviewPrompt(input);
-    const reply = await request(
-      {
-        messages: [{ role: "system", content: system }, user],
-        response_format: {
-          type: "json_schema",
-          json_schema: { name: "ai_review", strict: true, schema: outputSchema },
-        },
+  const review = createProviderReview(
+    request,
+    ({ system, user }, outputSchema) => ({
+      messages: [{ role: "system", content: system }, user],
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "ai_review", strict: true, schema: outputSchema },
       },
-      signal,
-      attempt,
-      reviewOutputTokens,
-    );
-    return readReviewJson(attempt, () => reviewReply.parse(reply).choices[0].message.content);
-  };
+    }),
+    (reply) => reviewReply.parse(reply).choices[0].message.content,
+  );
 
   return { assistant, review };
 };

@@ -1,6 +1,7 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 
 import { applicationCases } from "@merit/applications/schema";
+import { applicationFundingRoundJoin } from "@merit/applications/scope";
 import { auditEvents } from "@merit/audit/schema";
 import type { Database } from "@merit/db";
 import { decisionAuditAction } from "@merit/decisions/domain";
@@ -9,6 +10,8 @@ import { authorizedWorkspaces } from "@merit/organizations/scope";
 import { recommendationVersions } from "@merit/recommendations/schema";
 import { readReviewSummaryPage, reviewRevision } from "@merit/reviews/scope";
 import { fundingRounds } from "@merit/rounds/schema";
+
+import { authorizedApplicationCaseScope } from "./application-case";
 
 type HistorySummaryInput = {
   workspaceSlug: string;
@@ -108,7 +111,11 @@ export const readReviewSummaries = async (
   actor: string,
   input: { workspaceSlug: string; applicationId: string; after?: string; limit: number },
 ) => {
-  const workspace = authorizedWorkspaces(db, actor, "work_on_grants", input.workspaceSlug);
+  const { workspace, workspaceJoin, applicationMatch } = authorizedApplicationCaseScope(
+    db,
+    actor,
+    input,
+  );
   const [selected] = await db
     .select({
       caseId: applicationCases.id,
@@ -118,14 +125,8 @@ export const readReviewSummaries = async (
       criteriaVersion: fundingRounds.criteriaVersion,
     })
     .from(applicationCases)
-    .innerJoin(
-      fundingRounds,
-      and(
-        eq(fundingRounds.organizationId, applicationCases.organizationId),
-        eq(fundingRounds.id, applicationCases.roundId),
-      ),
-    )
-    .innerJoin(workspace, eq(workspace.id, applicationCases.organizationId))
-    .where(eq(applicationCases.id, input.applicationId));
+    .innerJoin(fundingRounds, applicationFundingRoundJoin)
+    .innerJoin(workspace, workspaceJoin)
+    .where(applicationMatch);
   return selected ? readReviewSummaryPage(db, selected, input) : undefined;
 };

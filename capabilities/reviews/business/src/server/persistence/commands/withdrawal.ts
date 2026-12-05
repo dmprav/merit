@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
 import { applicationCases, materialVersions } from "@merit/applications/schema";
+import { currentApplicationMaterialJoin } from "@merit/applications/scope";
 import type { ApplicationReviewWork } from "@merit/applications/server/grant-work";
 import type { Transaction } from "@merit/db";
 import type { Actor } from "@merit/identity";
@@ -46,13 +47,7 @@ const closeOutstandingCaseReviews = async (
   const [owner] = await tx
     .select({ title: materialVersions.title })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
     .where(
       and(
         eq(applicationCases.id, caseId),

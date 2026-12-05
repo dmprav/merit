@@ -12,6 +12,7 @@ import {
   timestamp,
   unique,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 import { appUsers } from "@merit/auth/schema";
@@ -137,6 +138,14 @@ export const materialVersions = pgTable(
     ]),
   ],
 );
+
+/** Keep a reference to the exact material version a record was based on. */
+export const applicationMaterialForeignKey = (caseId: AnyPgColumn, version: AnyPgColumn) =>
+  foreignKey({
+    columns: [caseId, version],
+    foreignColumns: [materialVersions.caseId, materialVersions.version],
+  });
+
 export const materialVersionAnswers = pgTable(
   "material_version_answers",
   {

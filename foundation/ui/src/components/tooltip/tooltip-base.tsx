@@ -1,8 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Tooltip as AriaTooltip, TooltipTrigger } from "react-aria-components/Tooltip";
 
-import { popoverOffset, popoverSurface } from "../../foundations/popover";
-import styles from "./tooltip.module.css";
+import { popoverOffset, popoverHint } from "../../foundations/popover";
 
 /** The timing every hint shares, so hovering a cut-off label waits like any other. */
 export const TOOLTIP_OPEN_DELAY = 350;
@@ -114,7 +113,7 @@ export const AnchoredTooltipBase = ({
   return (
     <TooltipTrigger isOpen={isOpen}>
       <AriaTooltip
-        className={`${popoverSurface} ${styles.tooltip}`}
+        className={popoverHint}
         triggerRef={anchorRef}
         placement={placement}
         offset={popoverOffset}

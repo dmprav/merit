@@ -6,7 +6,7 @@ import { WorkspaceActivity } from "@merit/grantmaking-web/activity";
 import { PageHeader } from "@merit/ui/page-header";
 
 import { AppPage } from "../../../app/app-shell";
-import { webTranslator } from "../../../app/messages";
+import { grantWorkPageHead } from "../../../app/messages";
 import { WorkspaceStatusPage } from "../../../app/workspace-status-page";
 import { resourceRef } from "../../../features/grantmaking/contracts/resource-url";
 import { activityOptions, roundsOptions } from "../../../features/grantmaking/data/queries";
@@ -72,15 +72,8 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/activity")({
   staleTime: 0,
   gcTime: 0,
   headers: () => ({ "Cache-Control": "private, no-store" }),
-  head: ({ match: { context } }) => ({
-    meta: [
-      {
-        title: webTranslator(context.locale)("common:pageTitle", {
-          title: webTranslator(context.locale)("navigation.activity"),
-        }),
-      },
-    ],
-  }),
+  head: ({ match: { context } }) =>
+    grantWorkPageHead(context.locale, { navigation: "navigation.activity" }),
   component: WorkspaceActivityPage,
   pendingComponent: () => <WorkspaceStatusPage resource="activity" status="loading" />,
   errorComponent: () => <WorkspaceStatusPage resource="activity" status="unavailable" />,

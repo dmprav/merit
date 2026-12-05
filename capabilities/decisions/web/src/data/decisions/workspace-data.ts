@@ -3,6 +3,7 @@ import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-q
 import type { DecisionStateData } from "@merit/decisions/api";
 import { decodeDecision, type DecisionVersion } from "@merit/decisions/domain";
 import { encodeMoney } from "@merit/money";
+import { updateQueryAfterSave } from "@merit/query";
 
 import type {
   DecisionData,
@@ -57,15 +58,12 @@ export const createDecisionData = <TApplication, TKey extends QueryKey>(
             : { changeExplanation: decision.changeExplanation }),
         },
       });
-      if (response.status === "ok") {
-        await client.cancelQueries({ queryKey: application.queryKey });
-        client.setQueryData<TApplication>(application.queryKey, (cached) =>
-          cached === undefined ? cached : applySaved(cached, response),
-        );
-        await client.invalidateQueries({ queryKey: roundScope, refetchType: "none" });
-      }
-
-      return response;
+      return updateQueryAfterSave(
+        client,
+        { queryKey: application.queryKey, relatedScope: roundScope },
+        response,
+        applySaved,
+      );
     },
   };
 };

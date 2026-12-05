@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 
-import { webTranslator } from "../../../../app/messages";
+import { grantWorkPageHead } from "../../../../app/messages";
 import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import { publicIdFromRef } from "../../../../features/grantmaking/contracts/resource-url";
 import { useWorkspaceRoundData } from "../../../../features/grantmaking/data/workspace-data";
@@ -71,18 +71,8 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/rounds/$round
   staleTime: 0,
   gcTime: 0,
   headers: () => ({ "Cache-Control": "private, no-store" }),
-  head: ({ loaderData, match: { context } }) => {
-    const t = webTranslator(context.locale);
-    return {
-      meta: [
-        {
-          title: loaderData?.title
-            ? t("common:pageTitle", { title: loaderData.title })
-            : t("page.round"),
-        },
-      ],
-    };
-  },
+  head: ({ loaderData, match: { context } }) =>
+    grantWorkPageHead(context.locale, { title: loaderData?.title, fallback: "page.round" }),
   component: RoundPage,
   pendingComponent: () => <WorkspaceStatusPage resource="round" status="loading" />,
   errorComponent: () => <WorkspaceStatusPage resource="round" status="unavailable" />,

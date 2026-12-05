@@ -9,7 +9,7 @@ import {
 } from "react";
 import { Popover } from "react-aria-components/Popover";
 
-import { popoverContainerPadding, popoverOffset, popoverSurface } from "../../foundations/popover";
+import { popoverContainerPadding, popoverOffset, popoverHint } from "../../foundations/popover";
 import { ButtonBase } from "../button/button-base";
 import { IconBase, toneIcons } from "../icon/icon-base";
 import { isInExternalOverlay, useDelayed } from "../tooltip/tooltip-base";
@@ -214,7 +214,7 @@ export const Toggletip = ({
         placement="bottom start"
         offset={popoverOffset}
         containerPadding={popoverContainerPadding}
-        className={`${popoverSurface} ${styles.content}`}
+        className={popoverHint}
         onPointerEnter={() => setIsOverContent(true)}
         onPointerLeave={() => setIsOverContent(false)}
       >
