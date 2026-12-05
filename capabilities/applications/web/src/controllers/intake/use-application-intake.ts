@@ -11,7 +11,7 @@ import {
 } from "@merit/applications/domain";
 
 import type { CurrentIntake, IntakeActivity, IntakeData } from "../../contracts/intake";
-import { useIntakeDrafts } from "./drafts";
+import { intakeEditorDrafts, revisionSections, useIntakeDrafts } from "./drafts";
 import {
   intakeSnapshot,
   intakeDraftCommand,
@@ -154,55 +154,45 @@ const useIntakeEditing = (
   busy: ReturnType<typeof useRef<boolean>>,
 ) => {
   const intake = data.state;
-  const { drafts: applicationEdits, setDraft: setApplicationEdit, ready } = useIntakeDrafts();
+  const store = useIntakeDrafts();
+  const { setDraft, ready } = store;
   const [section, setSection] = useState<IntakeSection | null>(null);
   const latest = intakeSnapshot(application, intake.workingRevision);
-
-  const key = (target: IntakeDraft["section"]) => `${data.draftKey}:${target}`;
-
-  const draftFor = (target: IntakeDraft["section"]) => applicationEdits[key(target)];
-
-  const changed = (target: IntakeDraft["section"]) => intakeDraftChanged(draftFor(target));
-
-  const draft = section ? draftFor(section) : undefined;
+  const drafts = intakeEditorDrafts(store, data.draftKey);
+  const draft = section ? drafts.draftFor(section) : undefined;
+  const reasonDraft = section ? drafts.reasonFor(section) : undefined;
   useLayoutEffect(() => {
     if (ready && section && !draft) {
-      setApplicationEdit(
+      setDraft(
         `${data.draftKey}:${section}`,
         buildIntakeDraft(section, latest, intake.revision),
         true,
       );
     }
-  }, [ready, section, draft, setApplicationEdit, data.draftKey, latest, intake.revision]);
-  const reasonDraft = draftFor("reason");
+  }, [ready, section, draft, setDraft, data.draftKey, latest, intake.revision]);
 
-  const updateDraft = (next: IntakeDraft) => setApplicationEdit(key(next.section), next);
-
-  const close = () => {
-    if (draft && !intakeDraftChanged(draft)) {
-      setApplicationEdit(key(draft.section), undefined);
+  const finish = (discard: boolean) => {
+    if (section) {
+      if (discard || (draft && !intakeDraftChanged(draft))) {
+        drafts.clearDraft(section);
+      }
+      if (discard || (reasonDraft && !intakeDraftChanged(reasonDraft))) {
+        drafts.clearReason(section);
+      }
     }
     setSection(null);
   };
 
-  const changeReason = (value: string) =>
-    updateDraft({
+  const changeReason = (value: string) => {
+    if (!section) {
+      return;
+    }
+    drafts.setReason(section, {
       ...(reasonDraft?.section === "reason"
         ? reasonDraft
         : newIntakeDraft("reason", latest, intake.revision)),
       value: { reason: value },
     });
-
-  const discard = () => {
-    if (!section) {
-      return;
-    }
-
-    setApplicationEdit(key(section), undefined);
-    if (section !== "details") {
-      setApplicationEdit(key("reason"), undefined);
-    }
-    setSection(null);
   };
 
   return {
@@ -217,26 +207,25 @@ const useIntakeEditing = (
     latest,
     reasonDraft,
     reason: reasonDraft?.section === "reason" ? reasonDraft.value.reason : latest.reason,
-    discard,
-    updateDraft,
+    discard: () => finish(true),
+    updateDraft: drafts.updateDraft,
     changeReason,
     canOpen: (target: IntakeSection) =>
       !isWithdrawn(application) &&
       section !== target &&
       (target === "details" ||
-        changed(target) ||
+        drafts.changed(target) ||
         canEditIntakeContent(application, intake.workingRevision)),
     preparing: application.intakeStatus === "in_preparation",
-    unsavedContent: (["title", "metadata", "content", "reason"] as const).some(changed),
-    changed,
+    unsavedContent: revisionSections.some(drafts.changed),
+    changed: drafts.changed,
     open: (next: IntakeSection) => {
       if (!busy.current) {
         setSection(next);
       }
     },
-    close,
-    key,
-    setApplicationEdit,
+    close: () => finish(false),
+    drafts,
   };
 };
 
@@ -251,7 +240,7 @@ type IntakeActionsOptions = {
 const intakeActions = ({ application, data, editing, saving, dialog }: IntakeActionsOptions) => {
   const intake = data.state;
   const { confirmation, setConfirmation } = dialog;
-  const { reasonDraft, setApplicationEdit, key, setSection } = editing;
+  const { reasonDraft, drafts, setSection } = editing;
   const { save, setError } = saving;
 
   const saveDraft = async (next: IntakeDraft, replaceRevision?: number) => {
@@ -267,9 +256,9 @@ const intakeActions = ({ application, data, editing, saving, dialog }: IntakeAct
       command.change,
       command.revision,
       () => {
-        setApplicationEdit(key(next.section), undefined);
-        if (next.section !== "details") {
-          setApplicationEdit(key("reason"), undefined);
+        drafts.clearDraft(next.section);
+        if (next.section !== "reason") {
+          drafts.clearReason(next.section);
         }
         setSection(null);
       },
@@ -315,9 +304,7 @@ const intakeActions = ({ application, data, editing, saving, dialog }: IntakeAct
         // Unsaved edits stay available; they reconcile against the latest case after reinstatement.
         return;
       }
-      for (const target of ["title", "metadata", "content", "reason"] as const) {
-        setApplicationEdit(key(target), undefined);
-      }
+      drafts.clearRevisionDrafts();
     });
     setError(failure);
   };

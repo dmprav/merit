@@ -237,11 +237,35 @@ it("rebases within the same working revision, including the newest explanation",
   });
 });
 
-it("rejects a submission save when its shared explanation has a stale baseline", () => {
+it("ignores an unchanged explanation from a previous working revision", () => {
+  const application = makeApplication({ intakeStatus: "ready" });
+  const working = {
+    kind: "revision" as const,
+    reason: "New explanation",
+    content: baseline.content,
+  };
+  const current = intakeSnapshot(application, working);
+  const content = newIntakeDraft("metadata", current, 5);
+  content.value.applicant = "Neighbourhood Kitchen CIC";
+  const earlier = newIntakeDraft("reason", baseline, 2);
+
+  expect(intakeDraftCommand(content, target(application, working, 5, 5), earlier)).toMatchObject({
+    status: "ok",
+    revision: 5,
+    change: { draft: { reason: working.reason } },
+  });
+  earlier.value.reason = "Changed explanation";
+  expect(intakeDraftCommand(content, target(application, working, 5, 5), earlier)).toEqual({
+    status: "conflict",
+  });
+});
+
+it("rejects a submission save when its edited explanation has an older revision and the start is unknown", () => {
   const application = makeApplication({ intakeStatus: "ready" });
   const working = { kind: "revision" as const, reason: "Saved reason", content: baseline.content };
   const content = newIntakeDraft("content", baseline, 4);
   const reason = newIntakeDraft("reason", baseline, 3);
+  reason.value.reason = "Changed reason";
 
   expect(intakeDraftCommand(content, target(application, working, 4), reason)).toEqual({
     status: "conflict",
