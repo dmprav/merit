@@ -3,13 +3,13 @@ import { z } from "zod";
 
 import { editFundingApplication } from "@merit/applications/server";
 import { noApplicationWork } from "@merit/applications/testing";
+import type { AssistantCommand } from "@merit/assistant/wire";
 import { withDatabase, type Database } from "@merit/db";
 import { roundTest } from "@merit/grantmaking/testing/rounds";
 import { actor, workspaceSlug } from "@merit/organizations/testing/workspace";
 import { applicationReviewWork } from "@merit/reviews/server/integrations";
 
 import { createAssistantHost, createAssistantRuntime } from "../src/server/assistant/host.server";
-import type { AssistantCommand } from "../src/server/assistant/http.server";
 
 const it = roundTest.extend("runtime", { scope: "file" }, async ({ database }) =>
   database.createRuntimeConnection(),
@@ -32,13 +32,18 @@ const calls = (name: string, input: Record<string, unknown>) =>
 
 const snapshot = z.object({
   status: z.string(),
-  groups: z.array(z.object({ id: z.string(), actions: z.array(z.object({ status: z.string() })) })),
+  groups: z.array(
+    z.object({
+      id: z.string(),
+      actions: z.array(z.object({ id: z.string(), status: z.string() })),
+    }),
+  ),
 });
 
-it(
-  "settles an approved AI review action once its application is deleted",
+it.for(["advance", "stop"] as const)(
+  "settles an approved AI review after application deletion on %s",
   { timeout: 30_000 },
-  async ({ db, database, runtime, rounds }) => {
+  async (operation, { db, database, runtime, rounds }) => {
     const address = await rounds.createApplication("Community gardens");
 
     const runner = <T>(operation: (db: Database) => Promise<T>) => withDatabase(runtime, operation);
@@ -47,18 +52,17 @@ it(
     const dependencies = {
       database: runner,
       invitationOrigin: "https://merit.test",
-      aiReviewProvider: { provider: "OpenAI", model: "scripted", review: vi.fn() },
+      aiReviewProvider: { provider: "OpenAI", model: "scripted" },
       startReviewWork: async () => true,
       stopReviewWork: async () => {},
       startReviewerMessage: async () => true,
-      startOrganizationInvitation: async () => true,
     };
-    const model = { apiKey: "test", model: "scripted" };
+    const model = { provider: "openai", apiKey: "test", model: "gpt-4.1-mini" } as const;
     const driver = createAssistantRuntime(dependencies, model);
     const host = createAssistantHost(
       {
         ...dependencies,
-        cancelConversation: async () => {},
+        notifyConversationStopped: async () => {},
         wakeConversation: async () => true,
       },
       model,
@@ -77,7 +81,9 @@ it(
     await database.client.query(
       "insert into memberships (organization_id, user_id, role, administration) values ('alder','birch-manager','member','administrator')",
     );
-    await command({ action: "set_consent", enabled: true }, { userId: "birch-manager" });
+    expect(
+      (await command({ action: "set_consent", enabled: true }, { userId: "birch-manager" })).status,
+    ).toBe(200);
     const { id } = z
       .object({ id: z.string() })
       .parse(await (await command({ action: "create" })).json());
@@ -91,11 +97,20 @@ it(
     await advance();
     const [group] = (await read()).groups;
     assert(group);
-    expect((await command({ action: "approve", id, previewId: group.id })).status).toBe(202);
+    expect(
+      (
+        await command({
+          action: "approve",
+          id,
+          previewId: group.id,
+          actionIds: group.actions.map((action) => action.id),
+        })
+      ).status,
+    ).toBe(202);
     await advance();
     expect((await read()).groups[0]?.actions[0]?.status).toBe("reviewing");
 
-    // Another manager deletes the in-preparation application; its queued run cascades away.
+    // Deleting the in-preparation application also removes its queued review run.
     const { rows } = await database.client.query<{ revision: number }>(
       "select revision from application_cases where id = $1",
       [address.publicId],
@@ -109,10 +124,13 @@ it(
       ),
     ).toMatchObject({ status: "ok" });
 
-    // No review can ever be saved, so the turn must not wait on it forever, and Stop must work.
-    expect(await advance()).not.toBe("waiting");
-    const stopped = await command({ action: "stop", id });
-    expect(stopped.status).toBe(200);
-    expect((await read()).groups[0]?.actions[0]?.status).not.toBe("reviewing");
+    if (operation === "advance") {
+      expect(await advance()).toBe("progressed");
+    } else {
+      expect((await command({ action: "stop", id })).status).toBe(200);
+    }
+    const settled = await read();
+    expect(settled.status).toBe(operation === "advance" ? "running" : "stopped");
+    expect(settled.groups[0]?.actions[0]?.status).toBe("stopped");
   },
 );
