@@ -239,6 +239,13 @@ const formatRecordSectionLines = (heading: string, body: string): string[] => {
 
 const isCodePath = (path: string) => /\.[cm]?[jt]sx?$/u.test(path);
 
+const suppressionPatternsForPath = (path: string) => {
+  if (path.endsWith(".css")) {
+    return SUPPRESSION_PATTERNS.css;
+  }
+  return isCodePath(path) || path === ".fallowrc.jsonc" ? SUPPRESSION_PATTERNS.code : [];
+};
+
 /** Finds added suppressions in code and skipped or focused tests in test files. */
 const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
   const suppressions: string[] = [];
@@ -246,7 +253,6 @@ const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
   for (const entry of addedLines) {
     const location = `${entry.path}:${entry.line}`;
     const code = entry.text.replaceAll(QUOTED_STRING, '""');
-    const stylesheet = entry.path.endsWith(".css");
     if (
       isCodePath(entry.path) &&
       (coverageRangeHint.test(entry.text) ||
@@ -261,10 +267,9 @@ const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
       if (TEST_WEAKENING_PATTERN.test(code)) {
         testWeakenings.push(location);
       }
-    } else if (isCodePath(entry.path) || stylesheet || entry.path === ".fallowrc.jsonc") {
-      const patterns = stylesheet ? SUPPRESSION_PATTERNS.css : SUPPRESSION_PATTERNS.code;
+    } else {
       suppressions.push(
-        ...patterns
+        ...suppressionPatternsForPath(entry.path)
           .filter(({ regex }) => regex.test(entry.text))
           .map(({ label }) => `${label} at ${location}`),
       );
