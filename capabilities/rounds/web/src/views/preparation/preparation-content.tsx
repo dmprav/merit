@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useFormat } from "@merit/i18n/format";
@@ -13,7 +13,13 @@ import { CalendarDate } from "@merit/ui/timestamp";
 import { showToast } from "@merit/ui/toast";
 
 import type { PreparationData, PreparationRound } from "../../contracts/preparation";
+import { isPreparationEnded } from "../../controllers/preparation/drafts";
+import {
+  hasPreparationDraft,
+  type PreparationSection,
+} from "../../controllers/preparation/preparation-state";
 import styles from "./preparation-content.module.css";
+import { RetainedPreparationDraft } from "./retained-preparation-draft";
 import {
   BudgetHistory,
   RoundTitle,
@@ -31,6 +37,7 @@ import { usePreparationEditing, type PreparationEditing } from "./use-preparatio
 export type PreparationSession = { data: PreparationData; onDeleted: () => Promise<void> };
 
 type Content = {
+  roundEnded: boolean;
   title: ReactNode;
   actions: ReactNode;
   feedback: ReactNode;
@@ -45,6 +52,8 @@ type Props = {
   children: (content: Content) => ReactNode;
 };
 
+type RetainedDraft = (section: PreparationSection) => ReactNode;
+
 /** Owns round editing and its reading views without exposing editor state to screens. */
 export const RoundPreparation = (props: Props) =>
   props.session && !props.readOnly ? (
@@ -55,6 +64,7 @@ export const RoundPreparation = (props: Props) =>
 
 const EditablePreparation = (props: Props & { session: PreparationSession }) => {
   const { t } = useTranslation("roundPreparation");
+  const titleRef = useRef<HTMLSpanElement>(null);
   const preparation = usePreparationEditing({
     round: props.round,
     data: props.session.data,
@@ -63,7 +73,41 @@ const EditablePreparation = (props: Props & { session: PreparationSession }) => 
       return props.session.onDeleted();
     },
   });
+  if (props.round.endedAt || isPreparationEnded(preparation.error)) {
+    const retainedDraft: RetainedDraft = (section) => {
+      const draft = preparation.draftFor(section);
+      return draft && hasPreparationDraft(draft) ? (
+        <RetainedPreparationDraft
+          draft={draft}
+          preparation={preparation}
+          onDiscard={() => {
+            preparation.discard(section);
+            titleRef.current?.focus();
+          }}
+        />
+      ) : null;
+    };
+
+    return (
+      <PreparationPresentation
+        {...props}
+        roundEnded
+        readOnlyTitle={
+          <span ref={titleRef} tabIndex={-1}>
+            {props.round.title}
+          </span>
+        }
+        retainedDraft={retainedDraft}
+      />
+    );
+  }
   return <PreparationPresentation {...props} preparation={preparation} />;
+};
+
+type SectionPresentation = {
+  round: PreparationRound;
+  preparation?: PreparationEditing;
+  retainedDraft?: RetainedDraft;
 };
 
 const PreparationPresentation = ({
@@ -71,9 +115,18 @@ const PreparationPresentation = ({
   children,
   session,
   preparation,
-}: Props & { preparation?: PreparationEditing }) =>
-  children({
-    title: preparation ? <RoundTitle preparation={preparation} /> : round.title,
+  roundEnded: endedBySave,
+  readOnlyTitle,
+  retainedDraft,
+}: Props &
+  Omit<SectionPresentation, "round"> & {
+    roundEnded?: boolean;
+    readOnlyTitle?: ReactNode;
+  }) => {
+  const roundEnded = Boolean(round.endedAt) || Boolean(endedBySave);
+  return children({
+    roundEnded,
+    title: preparation ? <RoundTitle preparation={preparation} /> : (readOnlyTitle ?? round.title),
     actions: preparation && (
       <RoundActions
         hasApplications={Boolean(preparation.round.applicationCount)}
@@ -82,18 +135,28 @@ const PreparationPresentation = ({
         triggerRef={preparation.registerMenuTrigger}
       />
     ),
-    feedback: preparation && (
+    feedback: preparation ? (
       <>
         <RoundFeedback preparation={preparation} />
         <RoundDeleteConfirmation preparation={preparation} />
       </>
+    ) : (
+      retainedDraft?.("title")
     ),
-    overview: <RoundOverview round={round} preparation={preparation} />,
+    overview: (
+      <RoundOverview round={round} preparation={preparation} retainedDraft={retainedDraft} />
+    ),
     properties: (
       <>
-        <RoundProperties round={round} preparation={preparation} />
-        {round.endedAt && session && session.data.state.budgetHistory.length > 0 && (
+        <RoundProperties
+          round={round}
+          preparation={preparation}
+          retainedDraft={retainedDraft}
+          roundEnded={roundEnded}
+        />
+        {roundEnded && session && session.data.state.budgetHistory.length > 0 && (
           <BudgetHistory
+            headingLevel={2}
             preparation={{
               budgetHistory: session.data.state.budgetHistory,
               historySource: session.data.historySource,
@@ -103,14 +166,9 @@ const PreparationPresentation = ({
       </>
     ),
   });
+};
 
-const RoundOverview = ({
-  round,
-  preparation,
-}: {
-  round: PreparationRound;
-  preparation?: PreparationEditing;
-}) => {
+const RoundOverview = ({ round, preparation, retainedDraft }: SectionPresentation) => {
   const { t } = useTranslation("roundPreparation");
 
   return (
@@ -127,6 +185,7 @@ const RoundOverview = ({
         ) : (
           <Reading as="p">{round.purpose || t("preparation.purposeUnset")}</Reading>
         )}
+        {retainedDraft?.("purpose")}
       </section>
       <section className={styles.detailSection}>
         <SectionHeader
@@ -154,6 +213,7 @@ const RoundOverview = ({
             {t("round.noCriteria")}
           </Text>
         )}
+        {retainedDraft?.("criteria")}
       </section>
     </div>
   );
@@ -162,10 +222,9 @@ const RoundOverview = ({
 const RoundProperties = ({
   round,
   preparation,
-}: {
-  round: PreparationRound;
-  preparation?: PreparationEditing;
-}) => {
+  retainedDraft,
+  roundEnded,
+}: SectionPresentation & { roundEnded: boolean }) => {
   const { t } = useTranslation("roundPreparation");
   const { money } = useFormat();
 
@@ -173,7 +232,7 @@ const RoundProperties = ({
     <div className={styles.properties}>
       <DescriptionList layout="rows">
         <DescriptionListItem label={t("round.status")}>
-          <Badge>{round.endedAt ? t("round.ended") : round.decisionStatus}</Badge>
+          <Badge>{roundEnded ? t("round.ended") : round.decisionStatus}</Badge>
         </DescriptionListItem>
         <DescriptionListItem label={t("budget.total")}>
           {preparation ? (
@@ -183,6 +242,7 @@ const RoundProperties = ({
           ) : (
             money(round.budget)
           )}
+          {retainedDraft?.("budget")}
         </DescriptionListItem>
         <DescriptionListItem label={t("round.committeeDate")}>
           {preparation ? (
@@ -192,9 +252,11 @@ const RoundProperties = ({
           ) : (
             <CalendarDate value={round.meetingDate} />
           )}
+          {retainedDraft?.("meetingDate")}
         </DescriptionListItem>
         <DescriptionListItem label={t("preparation.responsibleManager")}>
           <ResponsibleManager round={round} preparation={preparation} />
+          {retainedDraft?.("manager")}
         </DescriptionListItem>
       </DescriptionList>
     </div>

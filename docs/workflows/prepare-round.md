@@ -34,6 +34,10 @@ toast appears and the draft stays open. **Save my changes over latest** commits
 that section against the current revision. A further change requires another explicit save. Saving
 unchanged values creates neither a new revision nor a history entry.
 
+If another manager ends the round, the saved details become read-only. Unsaved
+writing remains in its section, where the manager can choose **Copy draft** or
+**Discard draft**. A refused save explains that the round has ended.
+
 ## Set the budget and criteria
 
 New rounds have status **Preparing**. Purpose, criteria, committee date, and budget

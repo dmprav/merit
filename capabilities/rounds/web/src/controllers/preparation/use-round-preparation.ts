@@ -5,7 +5,12 @@ import { sameDraftValue } from "@merit/drafts";
 import { useWorkflowRefresh } from "@merit/query/refresh";
 
 import type { PreparationData, PreparationRound } from "../../contracts/preparation";
-import { usePreparationDrafts } from "./drafts";
+import {
+  clearPreparationDrafts,
+  keepFailedPreparationDraft,
+  usePreparationDrafts,
+  type PreparationSaveMode,
+} from "./drafts";
 import {
   buildPreparationDraft,
   draftChange,
@@ -203,11 +208,7 @@ export const useRoundPreparation = ({
       ),
   });
 
-  const recordSaved = (
-    draft: PreparationDraft,
-    mode: "form" | "quick" | "undo",
-    revision: number,
-  ) => {
+  const recordSaved = (draft: PreparationDraft, mode: PreparationSaveMode, revision: number) => {
     const undoable = mode === "quick" && revision !== draft.revision;
     setUndo(
       undoable
@@ -239,7 +240,7 @@ export const useRoundPreparation = ({
 
   const commitPreparationDraft = async (
     current: PreparationDraft,
-    mode: "form" | "quick" | "undo",
+    mode: PreparationSaveMode,
     replaceRevision: number | undefined,
   ): Promise<PreparationProblem | null> => {
     const revision = replaceRevision ?? current.revision;
@@ -273,7 +274,7 @@ export const useRoundPreparation = ({
 
   const save = async (
     draft: PreparationDraft,
-    mode: "form" | "quick" | "undo" = "form",
+    mode: PreparationSaveMode = "form",
     replaceRevision?: number,
   ): Promise<PreparationProblem | null> => {
     if (busyRef.current || !ready) {
@@ -304,10 +305,11 @@ export const useRoundPreparation = ({
     busyRef.current = true;
     setPending(true);
     setError(null);
+    const beforeSave = draftFor(current.section);
     const saveError = await commitPreparationDraft(current, mode, replaceRevision);
-    if (saveError && mode === "form") {
-      setEdit(key(current.section), (latest) => latest ?? current);
-    }
+    keepFailedPreparationDraft({ problem: saveError, mode, current, beforeSave }, (update) =>
+      setEdit(key(current.section), update),
+    );
     setSubmitted(undefined);
     busyRef.current = false;
     setPending(false);
@@ -381,20 +383,4 @@ export const useRoundPreparation = ({
         ? save({ ...undo.draft, revision: undo.revision }, "undo")
         : Promise.resolve(null),
   };
-};
-
-const clearPreparationDrafts = (
-  setEdit: ReturnType<typeof usePreparationDrafts>["setDraft"],
-  key: (section: PreparationSection) => string,
-) => {
-  for (const section of [
-    "title",
-    "purpose",
-    "meetingDate",
-    "criteria",
-    "budget",
-    "manager",
-  ] as const) {
-    setEdit(key(section), undefined);
-  }
 };

@@ -224,6 +224,25 @@ export const ResumePurpose: Story = {
     );
   },
 };
+export const RetainedPurposeAfterRoundEnds: Story = {
+  beforeEach: () => {
+    mocked(editRound).mockResolvedValue({ status: "invalid", error: "round_ended" });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit purpose" }));
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "Purpose" }),
+      " Include transport support.",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Save changes" }));
+    const retained = within(await canvas.findByRole("region", { name: "Unsaved round changes" }));
+    await expect(retained.getByText("This funding round has ended.")).toBeVisible();
+    await expect(retained.getByText(/Include transport support\./)).toBeVisible();
+    await expect(retained.getByRole("button", { name: "Copy draft" })).toBeEnabled();
+    await expect(retained.getByRole("button", { name: "Discard draft" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Edit purpose" })).not.toBeInTheDocument();
+  },
+};
 export const BudgetHistory: Story = {
   beforeEach: () => {
     mocked(readBudgetHistory)

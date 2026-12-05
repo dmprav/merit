@@ -91,6 +91,7 @@ export const preparationMessages = {
     deleteDescription:
       "Delete “{{title}}” and its preparation details? This round has no applications. This cannot be undone.",
     roundEnded: "This funding round has ended.",
+    retainedTitle: "Unsaved round changes",
     notEmpty: "This round now contains applications and cannot be deleted.",
     budgetBelowCommitments:
       "{{committed}} is already committed by committee decisions. The budget cannot be lower than that or removed.",

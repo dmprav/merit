@@ -63,6 +63,19 @@ it("keeps End round as the labelled action beside the empty round’s overflow m
   expect(screen.getByRole("button", { name: "More actions" })).toHaveAttribute("data-icon-only");
 });
 
+it("removes closure actions when a save reveals the round already ended", async () => {
+  const { data, user } = setup({
+    closure: { read: vi.fn(), end: vi.fn(), confirmConditions: vi.fn(), refresh: vi.fn() },
+  });
+  vi.mocked(data.save).mockResolvedValue({ status: "invalid", error: "round_ended" });
+  expect(screen.getByRole("button", { name: "End round" })).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Edit purpose" }));
+  await user.type(await screen.findByRole("textbox", { name: "Purpose" }), "New purpose");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("This funding round has ended.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "End round" })).not.toBeInTheDocument();
+});
+
 const confirmDeletion = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole("button", { name: "More actions" }));
   await user.click(screen.getByRole("menuitem", { name: "Delete round" }));
