@@ -58,19 +58,43 @@ const loaderRedirect = async (loader: unknown) => {
   return undefined;
 };
 
-describe("grant pages opened by a reviewer", () => {
-  it.each([
-    ["activity", activityRoute],
-    ["applications", applicationsRoute],
-    ["rounds", roundsRoute],
-  ])(
-    "sends %s to the reviewer's workspace home, not the team page they cannot read",
+const grantListings = [
+  ["activity", activityRoute],
+  ["applications", applicationsRoute],
+  ["rounds", roundsRoute],
+] as const;
+
+describe("grant listing redirects", () => {
+  it.each(grantListings)("sends a reviewer opening %s to My work", async (_, route) => {
+    const redirect = await loaderRedirect(route.options.loader);
+
+    expect(redirect).toMatchObject({
+      to: "/app/$workspaceSlug/work",
+      params: { workspaceSlug: "alder" },
+      replace: true,
+    });
+  });
+
+  it.each(grantListings)(
+    "sends a team administrator opening %s to Members & access",
     async (_, route) => {
+      vi.mocked(readWorkspace).mockResolvedValue({
+        status: "ok",
+        workspace: {
+          ...reviewerWorkspace,
+          role: "member",
+          administration: "administrator",
+          canViewTeam: true,
+          canAssessGrants: false,
+        },
+      });
+
       const redirect = await loaderRedirect(route.options.loader);
 
       expect(redirect).toMatchObject({
-        to: "/app/$workspaceSlug/work",
+        to: "/app/$workspaceSlug/settings/members",
         params: { workspaceSlug: "alder" },
+        replace: true,
       });
     },
   );
