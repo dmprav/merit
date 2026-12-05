@@ -5,6 +5,9 @@ import { fundingRoundOverviewSchema } from "../domain/model";
 import { criteria } from "./example-criteria";
 import { exampleWorkshopSaturdays } from "./example-workshop-saturdays";
 
+/** The committee meeting the authored example leads up to. */
+export const exampleMeetingDate = "2027-01-26";
+
 // Hand-authored fictional submissions and evidence shared by the demo, MCP, and local seed.
 export const exampleRound = fundingRoundOverviewSchema.parse({
   id: "local-connections-2027",
@@ -15,7 +18,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
   manager: "Dana Reed",
   currency: "EUR",
   budget: fromMinorUnits(6000000n),
-  meetingDate: "2027-01-21",
+  meetingDate: exampleMeetingDate,
   snapshotDate: "2027-01-18",
   decisionStatus: "Decisions pending",
   criteria: criteria,
@@ -311,19 +314,24 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
   ],
 });
 
+/** The month the earliest example project starts, after the committee meets. */
+export const exampleProjectsStart = "2027-03-01";
+
 /**
- * The committee's decisions for the example round, by application. Neighbour Table is funded
- * in full from ready material, which commits €24,000 of the €60,000 budget. The decision date
- * and recording time are the seed time, so the seeded decision is one the form accepts.
+ * Decisions recorded before the committee meets, by application. The chair funded Neighbour Table
+ * in full from ready material under delegated authority, which commits €24,000 of the €60,000
+ * budget. A seeded copy moves the decision date with the rest of the example and records it that
+ * afternoon, so the seeded decision is one the form accepts.
  */
-export const exampleDecisions: Record<string, Omit<Decision, "decisionDate" | "recordedAt">> = {
+export const exampleDecisions: Record<string, Omit<Decision, "recordedAt">> = {
   A1: {
     outcome: "Fund",
     amount: fromMinorUnits(2400000n),
     conditions: "",
     reason:
-      "The committee funded the full request and asked for simple reporting on repeat attendance.",
-    decidedBy: "Funding committee",
+      "The chair approved the full request before the meeting so Neighbour Table could keep its hall booking, and asked for simple reporting on repeat attendance.",
+    decidedBy: "Committee chair, under delegated authority",
+    decisionDate: "2027-01-16",
     recorder: { name: "Dana Reed" },
     applicationVersion: 1,
   },

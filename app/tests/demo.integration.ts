@@ -107,8 +107,7 @@ test("creates independent complete examples and resumes concurrent starts", asyn
   expect(decided?.decision.versions).toHaveLength(1);
   expect(decided?.decision.versions[0]?.decision).toMatchObject({
     outcome: "Fund",
-    decidedBy: "Funding committee",
-    decisionDate: new Date().toISOString().slice(0, 10),
+    decidedBy: "Committee chair, under delegated authority",
   });
   const seeded = decided!.decision.versions[0]!.decision;
   expect(
@@ -330,6 +329,106 @@ test("a missing address denies both demo entry points before provisioning", asyn
   expect(await mcp.start({ userId: "alice" }, { fresh: false })).toEqual({ status: "unavailable" });
   expect(await db.select().from(organizations)).toHaveLength(0);
   expect(await db.select().from(guestSessions)).toHaveLength(0);
+});
+
+test("a signed-out visitor works under their own fictional name, not a prepared author's", async ({
+  db,
+}) => {
+  const web = createDemoServices(
+    (operation) => operation(db),
+    async () => ({ status: "signed_out" }),
+    undefined,
+    async () => false,
+    { enabled: true, networkAddress: "192.0.2.9" },
+  );
+
+  const { state, cookie } = await web.start({ fresh: false });
+
+  assert(state.status === "ready");
+  assert.isDefined(cookie);
+  const [guest] = await db.select({ userId: guestSessions.userId }).from(guestSessions);
+  assert.isDefined(guest);
+  const people = new Map(
+    (await db.select({ id: appUsers.id, name: appUsers.name }).from(appUsers)).map((user) => [
+      user.id,
+      user.name,
+    ]),
+  );
+
+  expect(people.get(guest.userId)).toBe("Demo visitor");
+  expect(people.get(fundingExampleAuthor.id)).toBe("Dana Reed");
+});
+
+// Calendar dates and timestamps anywhere in a read model, except the ones that look ahead.
+const datesIn = (value: unknown, key = ""): string[] => {
+  if (value instanceof Date) {
+    return [value.toISOString().slice(0, 10)];
+  }
+  if (typeof value === "string") {
+    return /^\d{4}-\d{2}-\d{2}/.test(value) ? [value.slice(0, 10)] : [];
+  }
+  if (["meetingDate", "demoExpiresAt", "expiresAt"].includes(key)) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => datesIn(item));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).flatMap(([name, item]) => datesIn(item, name));
+  }
+  return [];
+};
+
+test("prepared history has happened by the seed day and the committee meeting is still ahead", async ({
+  db,
+}) => {
+  await users(db);
+  // Expiry is checked against the database clock, so the seed uses the real one.
+  const before = new Date().toISOString().slice(0, 10);
+  const seeded = await start(db, "alice");
+  const after = new Date().toISOString().slice(0, 10);
+  assert(seeded.status === "ready");
+  const ids = await fundingExampleIds(seeded.workspace.id);
+  const round = await getFundingRoundPage(
+    db,
+    { userId: "alice" },
+    { workspaceSlug: seeded.workspace.slug, publicId: ids.roundId, kind: "round" },
+  );
+  assert(round !== null);
+  // The example is written as of the day before seeding.
+  const seedDay = new Date(Date.parse(`${round.round.snapshotDate}T00:00:00Z`) + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  expect([before, after]).toContain(seedDay);
+  // The meeting is still ahead on the copy's last day.
+  expect(
+    round.round.meetingDate! >= seeded.workspace.demoExpiresAt!.toISOString().slice(0, 10),
+  ).toBe(true);
+
+  for (const publicId of Object.values(ids.applications)) {
+    const page = await getFundingApplicationPage(
+      db,
+      { userId: "alice" },
+      { workspaceSlug: seeded.workspace.slug, publicId },
+    );
+    assert(page !== null);
+    const { application, decision, intake, aiReviews: reviews } = page;
+    const prepared = datesIn({ application, decision, history: intake.history, reviews });
+
+    expect(prepared.length).toBeGreaterThan(0);
+    expect(prepared.filter((date) => date >= seedDay)).toEqual([]);
+  }
+
+  const decided = await getFundingApplicationPage(
+    db,
+    { userId: "alice" },
+    { workspaceSlug: seeded.workspace.slug, publicId: ids.applications.A1! },
+  );
+  const decisionDate = decided!.decision.versions[0]!.decision.decisionDate;
+
+  expect(decisionDate >= decided!.application.submission!.submittedOn!).toBe(true);
+  expect(decisionDate < round.round.meetingDate!).toBe(true);
 });
 
 test("a signed-out reset expires without provisioning a guest or setting a cookie", async ({

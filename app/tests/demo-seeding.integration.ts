@@ -27,8 +27,9 @@ import { readInvitationKey } from "../src/server/runtime-config.server";
 import { createWebServices } from "../src/server/services.server";
 import { createTransport } from "./fixtures/transport-test";
 
+const seededAt = new Date();
 const it = databaseTest.extend("seeded", async ({ db }) => {
-  await seedExampleRounds(db);
+  await seedExampleRounds(db, undefined, seededAt);
   const listed = await listFundingRounds(db, actor, "alder");
   assert(listed.status === "ok");
   const [round] = listed.rounds;
@@ -112,7 +113,7 @@ it("creates independent applications with exact amounts and permanent public IDs
   database,
   seeded: pageInput,
 }) => {
-  const original = encodeRoundOverview(getExampleRound());
+  const original = encodeRoundOverview(getExampleRound(seededAt));
   const rounds = (
     await database.client.query<{ public_id: string; title: string; budget_minor_units: string }>(
       "SELECT id AS public_id, title, budget_minor_units FROM funding_rounds ORDER BY organization_id",

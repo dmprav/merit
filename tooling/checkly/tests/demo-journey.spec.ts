@@ -10,7 +10,5 @@ test("opens the demo workspace and renders the prepared funding round", async ({
   await page.goto(`${baseUrl}/demo`);
   await page.getByRole("button", { name: "Browse the workspace", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/demo-[^/]+\/rounds$/);
-  await expect(
-    page.getByRole("link", { name: "Local Connections 2027", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Local Connections \d{4}$/ })).toBeVisible();
 });
