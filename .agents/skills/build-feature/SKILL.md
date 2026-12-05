@@ -124,11 +124,14 @@ checkable bullets>
 
 **Out of scope:** <what was discussed and deliberately excluded>
 
-**Precedents:** <file paths; for each, what to copy and why it beat the alternative>
+**Precedents:** <file paths; for each, what to reuse and why it beat the alternative>
 
 - UI: <screen, story, and its stylesheet>
 - Behavior: <controller, data adapter, business operation>
 - Tests: <test files, fixtures, and helpers to mirror>
+
+**Mechanisms & invariants:** <applicable mechanisms, guide and decision links,
+and active invariants from the Step 1.5 `mechanisms.ts --paths` output; "None" if none apply>
 
 **Ownership & contracts:** <owning capability/layer, public interfaces, and
 concrete TypeScript type/registry sketches for new seams; "Precedent-defined" when

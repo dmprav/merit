@@ -23,7 +23,7 @@ const nodeText = (node: Node) =>
     .map((child) => ("value" in child ? child.value : ""))
     .join("");
 
-const missingIndexLinks = (tree: Document, path: string) => {
+const linkedTargets = (tree: Document, path: string) => {
   const links = new Set<string>();
   const references = new Set<string>();
   const definitions = new Map<string, string>();
@@ -44,13 +44,32 @@ const missingIndexLinks = (tree: Document, path: string) => {
       links.add(url);
     }
   }
-  const targets = new Set(
+  return new Set(
     Array.from(links, (href) => URL.parse(href, pathToFileURL(path))?.href.split(/[?#]/)[0]),
   );
+};
+
+const missingIndexLinks = (tree: Document, path: string) => {
+  const targets = linkedTargets(tree, path);
   return readdirSync(dirname(path), { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md") && entry.name !== "README.md")
     .map((entry) => entry.name)
     .filter((name) => !targets.has(pathToFileURL(join(dirname(path), name)).href));
+};
+
+const checkFoundationIndex = (tree: Document, file: DocumentFile) => {
+  const targets = linkedTargets(tree, file.path);
+  const foundation = join(file.cwd, "foundation");
+  for (const entry of readdirSync(foundation, { withFileTypes: true })) {
+    const manifest = pathToFileURL(join(foundation, entry.name, "package.json")).href;
+    if (entry.isDirectory() && !targets.has(manifest)) {
+      file.message(
+        `Link foundation package foundation/${entry.name} from this guide using its package.json`,
+        tree,
+        "merit:foundation-index",
+      );
+    }
+  }
 };
 
 const decisionDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
@@ -183,6 +202,9 @@ export const contributorDocs: Plugin<[], Document> = () => async (tree, file) =>
   }
   if (/^docs\/decisions\/\d+-[^/]+\.md$/.test(path)) {
     checkDecision(tree, file);
+  }
+  if (path === "docs/guides/shared-primitives.md") {
+    checkFoundationIndex(tree, file);
   }
   if (path === "README.md" || /^docs\/guides\/[^/]+\.md$/.test(path)) {
     await checkGuideCommands(tree, file);
