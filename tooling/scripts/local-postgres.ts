@@ -248,10 +248,11 @@ export const ensureLocalDatabase = async (
   );
 };
 
-export const dropLocalDatabase = async (
+const removeLocalDatabase = async (
   databaseName: string,
-  adminUrl = defaultAdminUrl(),
-  repoRoot?: string,
+  adminUrl: string,
+  repoRoot: string | undefined,
+  mode: "drop" | "recreate",
 ): Promise<void> => {
   assertSafeManagedDatabaseName(databaseName);
   await withAdminClient(
@@ -259,24 +260,22 @@ export const dropLocalDatabase = async (
     ADMIN_TIMEOUT_MS,
     async (client) => {
       await client.query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+      if (mode === "recreate") {
+        await client.query(`CREATE DATABASE "${databaseName}"`);
+      }
     },
     repoRoot,
   );
 };
 
-export const recreateLocalDatabase = async (
+export const dropLocalDatabase = (
   databaseName: string,
   adminUrl = defaultAdminUrl(),
   repoRoot?: string,
-): Promise<void> => {
-  assertSafeManagedDatabaseName(databaseName);
-  await withAdminClient(
-    adminUrl,
-    ADMIN_TIMEOUT_MS,
-    async (client) => {
-      await client.query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
-      await client.query(`CREATE DATABASE "${databaseName}"`);
-    },
-    repoRoot,
-  );
-};
+): Promise<void> => removeLocalDatabase(databaseName, adminUrl, repoRoot, "drop");
+
+export const recreateLocalDatabase = (
+  databaseName: string,
+  adminUrl = defaultAdminUrl(),
+  repoRoot?: string,
+): Promise<void> => removeLocalDatabase(databaseName, adminUrl, repoRoot, "recreate");

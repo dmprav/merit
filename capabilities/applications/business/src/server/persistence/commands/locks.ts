@@ -68,21 +68,32 @@ export const lockApplicationCase = async (
   return access ? { ...access, organizationKind: access.organization.kind } : null;
 };
 
-/** Lock the case for funding changes, which also serialize against changes to the round. */
-export const lockApplicationForFunding = async (
+/** Lock a case and reject work that requires its round to still be open. */
+export const lockOpenApplicationCase = async (
   tx: Transaction,
   userId: string,
   input: { workspaceSlug: string; publicId: string },
+  roundMode: "share" | "update" = "share",
 ) => {
-  const identity = await lockApplicationCase(tx, userId, input, "update");
+  const identity = await lockApplicationCase(tx, userId, input, roundMode);
   if (!identity) {
     return { status: "not_found" } as const;
   }
   if (identity.roundEnded) {
     return { status: "invalid", error: "round_ended" } as const;
   }
-  if (identity.withdrawn) {
+  return { status: "ok", identity } as const;
+};
+
+/** Lock the case for funding changes, which also serialize against changes to the round. */
+export const lockApplicationForFunding = async (
+  tx: Transaction,
+  userId: string,
+  input: { workspaceSlug: string; publicId: string },
+) => {
+  const locked = await lockOpenApplicationCase(tx, userId, input, "update");
+  if (locked.status === "ok" && locked.identity.withdrawn) {
     return { status: "invalid", error: "application_withdrawn" } as const;
   }
-  return { status: "ok", identity } as const;
+  return locked;
 };

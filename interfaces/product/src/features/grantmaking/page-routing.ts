@@ -3,8 +3,15 @@ import { redirect } from "@tanstack/react-router";
 
 import { workspaceSlugSchema } from "@merit/organizations/api";
 
+import { redirectWithoutGrantAccess } from "../../shared/workspace-location";
+import { workspaceOptions } from "../workspace/data/queries";
 import { publicIdFromRef, resourceRef } from "./contracts/resource-url";
-import { roundOptions, applicationOptions, applicationsOptions } from "./data/queries";
+import {
+  roundOptions,
+  applicationOptions,
+  applicationsOptions,
+  roundsOptions,
+} from "./data/queries";
 
 export const workspaceRoundsLocation = (workspaceSlug: string) => ({
   to: "/app/$workspaceSlug/rounds" as const,
@@ -29,6 +36,16 @@ export const applicationLocation = (
   to: "/app/$workspaceSlug/applications/$applicationRef" as const,
   params: { workspaceSlug, applicationRef: resourceRef(application.title, application.id) },
 });
+
+export const loadWorkspaceGrantList = async (
+  queryClient: QueryClient,
+  workspaceSlug: string,
+  loadList: () => Promise<unknown>,
+) => {
+  const workspace = await queryClient.fetchQuery(workspaceOptions(workspaceSlug));
+  redirectWithoutGrantAccess(workspace.status === "ok" ? workspace.workspace : undefined);
+  await Promise.all([loadList(), queryClient.fetchQuery(roundsOptions(workspaceSlug))]);
+};
 
 /**
  * Resolve a title-and-ID or ID-only reference within a workspace. After access is
