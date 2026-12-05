@@ -3,9 +3,7 @@
  * divider above the results and the shared focus bar along that divider.
  */
 .search {
-  /* stylelint-disable-next-line property-no-unknown -- CSS Modules shares the popover divider rule. */
   composes: divided from "./popover.module.css";
-  /* stylelint-disable-next-line property-no-unknown -- CSS Modules shares the popover focus bar. */
   composes: focusBar from "./popover.module.css";
   display: flex;
   align-items: center;
