@@ -7,7 +7,7 @@ import { setErrorReporter } from "@merit/telemetry/errors";
 import { address, answer, calls, fixture, ok, proposal } from "../../../tests/turn-fixture";
 import type { AssistantDecision } from "../../api/model";
 import { conversationState, initialState, recordReceipt } from "../../domain/state";
-import { disposition, prepareDeferred } from "./dispatch";
+import { prepareDeferred } from "./dispatch";
 import { AssistantTurnConflict } from "./turns";
 
 const approve = async (ctx: Awaited<ReturnType<typeof fixture>>, previewId: string) => {
@@ -227,13 +227,14 @@ it("rejects an unknown action in a waiting preview without changing the conversa
   expect(ctx.catalog.execute).not.toHaveBeenCalled();
 });
 
-it("requires a fresh approval after a revision changes", async () => {
+it("requires a fresh approval after a revision changes and keeps the turn's tools", async () => {
   const ctx = await fixture();
   ctx.model.mockResolvedValueOnce({
     kind: "calls",
     calls: [
       { name: "invite", input: { to: "reviewer" } },
       { name: "invite", input: { to: "follow-on" }, dependsOn: [0] },
+      { name: "invite", input: { to: "independent" } },
     ],
   });
   await ctx.run();
@@ -253,11 +254,11 @@ it("requires a fresh approval after a revision changes", async () => {
   expect(waiting).toMatchObject({
     status: "awaiting_approval",
     groups: [
-      { actions: [{ status: "stale" }] },
+      { actions: [{ status: "stale" }, { status: "succeeded" }] },
       { actions: [{ status: "waiting", preview: { targets: [{ version: "r2" }] } }] },
     ],
   });
-  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(2);
   await expect(approve(ctx, group.id)).rejects.toThrow(AssistantTurnConflict);
 
   const replacement = waiting?.groups[1];
@@ -270,6 +271,7 @@ it("requires a fresh approval after a revision changes", async () => {
   expect(followOn.actions).toMatchObject([
     { status: "waiting", preview: { input: { to: "follow-on" } } },
   ]);
+  ctx.model.mockResolvedValueOnce(calls("inspect", "next"));
   await approve(ctx, followOn.id);
   await ctx.run();
 
@@ -278,8 +280,31 @@ it("requires a fresh approval after a revision changes", async () => {
   expect(finished?.progress).not.toContainEqual(expect.objectContaining({ status: "blocked" }));
   expect(ctx.catalog.execute.mock.calls.map(([item]) => item.input.to)).toEqual([
     "reviewer",
+    "independent",
     "reviewer",
     "follow-on",
+  ]);
+  expect(ctx.catalog.read).toHaveBeenCalledExactlyOnceWith("inspect", { to: "next" });
+});
+
+it("restricts the turn to summarizing when a stale preview has no replacement", async () => {
+  const ctx = await fixture();
+  ctx.model.mockResolvedValueOnce(calls("invite", "reviewer"));
+  await ctx.run();
+  const group = (await ctx.open())?.groups[0];
+  assert.isDefined(group);
+  ctx.catalog.execute.mockResolvedValueOnce({ ...ok, kind: "stale", result: { status: "stale" } });
+  ctx.catalog.preview.mockResolvedValueOnce({ ...ok, result: { status: "unavailable" } });
+
+  await approve(ctx, group.id);
+  await ctx.run();
+
+  expect(await ctx.open()).toMatchObject({
+    status: "completed",
+    groups: [{ actions: [{ status: "stale" }] }],
+  });
+  expect(ctx.model.mock.calls.at(-1)?.[0].tools.map(({ name }) => name)).toEqual([
+    "read_observation",
   ]);
 });
 
@@ -1445,15 +1470,6 @@ it("records the outcomes of deferred calls that depend on settled actions", asyn
       result: { status: "blocked", prerequisites: ["outdated"] },
     },
   ]);
-});
-
-it("marks a group with a settled stale action as a partial failure", () => {
-  const group = {
-    id: "batch",
-    actions: [],
-    settled: [{ id: "outdated", status: "stale" as const, position: 0 }],
-  };
-  expect(disposition(initialState(), group).state.partialFailure).toBe(true);
 });
 
 it("publishes the budget retry time on a failed turn and clears it on a new question", async () => {
