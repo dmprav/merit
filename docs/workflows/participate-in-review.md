@@ -81,11 +81,14 @@ on the reviewer's behalf. The author can submit an amendment with an explanation
 earlier submitted versions and attribution remain available. Completed work and its
 evidence remain readable until access is explicitly ended.
 
-Merit emails the requesting manager about submissions and amendments. It queues
+Merit emails the requesting manager about submissions and amendments while they
+have permission to work on grants in the workspace. Merit checks that permission
+when queuing a notice and before each delivery attempt, including retries.
+It skips the email if the requesting manager has lost access. Merit queues
 at most one submission email per assignment per minute and at most 100 per hour
 and 500 per day across the workspace. Invitations have a separate allowance.
-When a limit is reached, Merit skips that email entirely. The manager can read
-every submitted version in the application. A manager can retry a failed notice from
+When a limit is reached, Merit skips that email entirely. Managers with access can
+read every submitted version in the application. A manager can retry a failed notice from
 the assignment once automatic attempts have finished.
 A resend or manual notification retry runs under the program manager who requested it.
 Each delivery attempt checks that manager’s current workspace authority.

@@ -182,11 +182,12 @@ it.for(["resend", "retry_notification"] as const)(
       await s.save();
       s.setDeliveryFailure(true);
       await s.submit();
+    } else {
+      await database.client.query(
+        "DELETE FROM memberships WHERE organization_id = 'alder' AND user_id = $1",
+        [actor.userId],
+      );
     }
-    await database.client.query(
-      "DELETE FROM memberships WHERE organization_id = 'alder' AND user_id = $1",
-      [actor.userId],
-    );
     const { revision } = (await s.read()).assignment;
     const result = await restricted.manage(
       { userId: "other" },
@@ -206,6 +207,9 @@ it.for(["resend", "retry_notification"] as const)(
     const kind = submission ? "submission" : "invitation";
     const message = s.messages.at(-1)!;
     expect(message.kind).toBe(kind);
+    if (submission) {
+      expect(message.to).toBe(s.messages.find(({ kind }) => kind === "invitation")?.managerEmail);
+    }
     await database.client.query("UPDATE reviewer_messages SET status = 'pending' WHERE id = $1", [
       message.id,
     ]);
@@ -972,6 +976,86 @@ it("preserves successful submission when delivery fails and retries only the not
   expect(retried.rows[0]?.id).toBe(failed.rows[0]?.id);
   expect(retried.rows[0]?.delivery_token).not.toBe(failed.rows[0]?.delivery_token);
 });
+
+it("records a submission without queuing a notice for a departed requester", async ({
+  database,
+  restricted,
+  reviewerScenario: s,
+}) => {
+  await s.respond("accept");
+  await s.save();
+  await database.client.query(
+    "INSERT INTO memberships (organization_id, user_id, role) VALUES ('alder', 'other', 'program_manager')",
+  );
+  await database.client.query(
+    "DELETE FROM memberships WHERE organization_id = 'alder' AND user_id = $1",
+    [actor.userId],
+  );
+
+  expect(await s.submit(restricted)).toMatchObject({ status: "ok" });
+  expect((await s.read()).assignment.notification).toBeNull();
+  expect(s.messages.filter(({ kind }) => kind === "submission")).toEqual([]);
+  expect(await restricted.forApplication({ userId: "other" }, s.address)).toMatchObject({
+    status: "ok",
+    value: [{ id: s.assignmentId, status: "submitted" }],
+  });
+  expect((await s.read()).assessment?.versions).toHaveLength(1);
+});
+
+it.for(["pending", "retried"] as const)(
+  "skips a %s notice after the requesting manager loses grant-work permission",
+  async (state, { database, db, runtimeUrl, reviewerScenario: s }) => {
+    const paused = createReviewerService({
+      database: (operation) => withDatabase(runtimeUrl, operation),
+      start: async () => false,
+    });
+    await s.respond("accept");
+    await s.save();
+    s.setDeliveryFailure(true);
+    expect(await s.submit(state === "pending" ? paused : s.service)).toMatchObject({
+      status: "ok",
+    });
+    expect((await s.read()).assignment.notification).toBe(
+      state === "pending" ? "pending" : "failed",
+    );
+    await database.client.query(
+      "UPDATE memberships SET role = 'member' WHERE organization_id = 'alder' AND user_id = $1",
+      [actor.userId],
+    );
+    if (state === "retried") {
+      await database.client.query(
+        "INSERT INTO memberships (organization_id, user_id, role) VALUES ('alder', 'other', 'program_manager')",
+      );
+      expect(
+        await paused.manage(
+          { userId: "other" },
+          {
+            ...s.address,
+            assignmentId: s.assignmentId,
+            commandId: randomUUID(),
+            expectedRevision: (await s.read()).assignment.revision,
+            action: "retry_notification",
+            note: "",
+          },
+        ),
+      ).toMatchObject({ status: "ok", value: { notification: "pending" } });
+    }
+
+    const [work] = await listPendingReviewerMessages(db, 100);
+    assert(work?.kind === "submission");
+    const activities = createReviewerMessageActivities({
+      database: (operation) => withDatabase(runtimeUrl, operation),
+      send: async (message) => {
+        s.messages.push(message);
+      },
+      reviewerUrl: () => "https://merit.test/review",
+      managerUrl: () => "https://merit.test/manage",
+    });
+    expect(await activities.sendReviewerMessage(work)).toBe("stopped");
+    expect(s.messages.filter(({ kind }) => kind === "submission")).toEqual([]);
+    expect((await s.read()).assignment.notification).toBe("failed");
+  },
+);
 
 it("resets a failed message only in the workspace scope of its own workspace", async ({
   runtimeUrl,

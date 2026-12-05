@@ -6,7 +6,11 @@ import { appUsers } from "@merit/auth/schema";
 import type { Database } from "@merit/db";
 import { pageOf } from "@merit/db/paging";
 import { memberships, organizations } from "@merit/organizations/schema";
-import { authorizedWorkspaces, membershipScope } from "@merit/organizations/scope";
+import {
+  authorizedWorkspaces,
+  membershipScope,
+  organizationScope,
+} from "@merit/organizations/scope";
 import { fundingRounds } from "@merit/rounds/schema";
 import {
   criteriaVersionKey,
@@ -233,6 +237,22 @@ export const memberEmail = async (db: Database, organizationId: string, userId: 
       .from(memberships)
       .where(and(eq(memberships.organizationId, organizationId), eq(memberships.userId, userId)))
   )[0]?.email ?? null;
+
+/** Submission notices keep the requesting manager as recipient, including on a retry. */
+export const canReceiveSubmissionNotice = async (
+  db: Database,
+  {
+    managerUserId,
+    organizationId,
+  }: Pick<typeof reviewAssignments.$inferSelect, "managerUserId" | "organizationId">,
+) => {
+  const [recipient] = await db
+    .select({ id: memberships.id })
+    .from(memberships)
+    .innerJoin(appUsers, eq(appUsers.id, memberships.userId))
+    .where(organizationScope(managerUserId, "work_on_grants", organizationId));
+  return recipient !== undefined;
+};
 
 export const reviewerWorkspace = async (db: Database, userId: string, slug: string) => {
   const workspace = authorizedWorkspaces(db, userId, "read_workspace", slug);
