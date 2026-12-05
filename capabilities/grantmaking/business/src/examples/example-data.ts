@@ -5,6 +5,9 @@ import { fundingRoundOverviewSchema } from "../domain/model";
 import { criteria } from "./example-criteria";
 import { exampleWorkshopSaturdays } from "./example-workshop-saturdays";
 
+/** The committee meeting the authored example leads up to. */
+export const exampleMeetingDate = "2027-01-26";
+
 // Hand-authored fictional submissions and evidence shared by the demo, MCP, and local seed.
 export const exampleRound = fundingRoundOverviewSchema.parse({
   id: "local-connections-2027",
@@ -15,7 +18,7 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
   manager: "Dana Reed",
   currency: "EUR",
   budget: fromMinorUnits(6000000n),
-  meetingDate: "2027-01-26",
+  meetingDate: exampleMeetingDate,
   snapshotDate: "2027-01-18",
   decisionStatus: "Decisions pending",
   criteria: criteria,

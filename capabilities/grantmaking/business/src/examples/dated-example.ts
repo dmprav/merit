@@ -30,6 +30,22 @@ export const exampleYearOffset = (projectsStart: string, meetingDate: string) =>
 export const shiftYears = (text: string, years: number) =>
   text.replace(/\b\d{4}\b/g, (year) => String(Number(year) + years));
 
+/** An application's project period moved by whole years; one without a period is unchanged. */
+export const shiftProjectPeriod = <
+  Application extends { submission?: { projectPeriod?: string | undefined } | undefined },
+>(
+  application: Application,
+  years: number,
+) => {
+  const period = application.submission?.projectPeriod;
+  return period === undefined
+    ? application
+    : {
+        ...application,
+        submission: { ...application.submission, projectPeriod: shiftYears(period, years) },
+      };
+};
+
 const isPlainObject = (value: object): value is Record<string, unknown> => {
   const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;

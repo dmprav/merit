@@ -6,31 +6,30 @@ import { fundingRoundOverviewSchema } from "../domain/model";
 import {
   exampleDayOffset,
   exampleYearOffset,
+  shiftCalendarDate,
   shiftCalendarDates,
+  shiftProjectPeriod,
   shiftYears,
 } from "./dated-example";
-import { exampleDecisions, exampleProjectsStart, exampleRound } from "./example-data";
+import {
+  exampleDecisions,
+  exampleMeetingDate,
+  exampleProjectsStart,
+  exampleRound,
+} from "./example-data";
 
 /** The example dated relative to `seededAt`, with its title and project periods in the funded year. */
 const seededExampleRound = (seededAt: Date) => {
-  const dated = fundingRoundOverviewSchema.parse(
-    shiftCalendarDates(exampleRound, exampleDayOffset(exampleRound.snapshotDate, seededAt)),
+  const days = exampleDayOffset(exampleRound.snapshotDate, seededAt);
+  const years = exampleYearOffset(
+    exampleProjectsStart,
+    shiftCalendarDate(exampleMeetingDate, days),
   );
-  const years = dated.meetingDate ? exampleYearOffset(exampleProjectsStart, dated.meetingDate) : 0;
+  const dated = fundingRoundOverviewSchema.parse(shiftCalendarDates(exampleRound, days));
   return {
     ...dated,
     title: shiftYears(dated.title, years),
-    applications: dated.applications.map((application) =>
-      application.submission?.projectPeriod === undefined
-        ? application
-        : {
-            ...application,
-            submission: {
-              ...application.submission,
-              projectPeriod: shiftYears(application.submission.projectPeriod, years),
-            },
-          },
-    ),
+    applications: dated.applications.map((application) => shiftProjectPeriod(application, years)),
   };
 };
 
