@@ -2,6 +2,7 @@ import { definePlugin, defineRule } from "vite-plus/lint/plugins";
 
 import { coverageNodeHint, coverageRangeHint } from "./coverage.ts";
 import { noRawAppRouteLiterals } from "./lint-app-routes.ts";
+import { noBooleanFlagParams } from "./lint-boolean-flag-params.ts";
 import { maxContractMembers } from "./lint-contract-members.ts";
 import { noAlwaysSkippedTest } from "./lint-playwright.ts";
 import { noServerModuleLet } from "./lint-server-state.ts";
@@ -92,6 +93,7 @@ export default definePlugin({
     "max-contract-members": maxContractMembers,
     "require-suppression-reason": requireSuppressionReason,
     "no-always-skipped-test": noAlwaysSkippedTest,
+    "no-boolean-flag-params": noBooleanFlagParams,
     "no-coverage-ignore": noCoverageIgnore,
     "no-fixture-test-modifiers": noFixtureTestModifiers,
     "no-raw-app-route-literals": noRawAppRouteLiterals,

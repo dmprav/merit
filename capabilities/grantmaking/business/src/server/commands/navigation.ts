@@ -30,7 +30,7 @@ export const changeNavigationPin = (
     const change = changeNavigationPinSchema.parse(input);
     // Serialize personal ordering without taking an exclusive account lock ahead of grant work.
     await lockNavigationPins(tx, actor.userId);
-    if (!(await pinOwner(tx, actor.userId, true))) {
+    if (!(await pinOwner(tx, actor.userId, { lock: "share" }))) {
       return { status: "not_found" };
     }
     if (change.action === "unpin") {

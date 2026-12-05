@@ -14,12 +14,12 @@ import {
 } from "../../domain/navigation";
 import { navigationPins } from "./navigation-schema";
 
-export const pinOwner = async (db: Database, userId: string, lock = false) => {
+export const pinOwner = async (db: Database, userId: string, { lock }: { lock?: "share" } = {}) => {
   const query = db
     .select({ id: appUsers.id })
     .from(appUsers)
     .where(and(eq(appUsers.id, userId), eq(appUsers.active, true)));
-  return (await (lock ? query.for("share") : query))[0];
+  return (await (lock ? query.for(lock) : query))[0];
 };
 
 export const storedPins = (db: Database, userId: string) =>
