@@ -187,6 +187,7 @@ const it = roundTest
       assignmentId: string,
       action: "cancel" | "resend" | "retry_notification",
       using = service,
+      commandId = randomUUID(),
     ) => {
       const list = await using.forApplication(actor, address);
       assert(list.status === "ok");
@@ -195,7 +196,7 @@ const it = roundTest
       return using.manage(actor, {
         ...address,
         assignmentId,
-        commandId: randomUUID(),
+        commandId,
         expectedRevision: found.revision,
         action,
         note: "",
@@ -209,10 +210,10 @@ const it = roundTest
         [assignmentId],
       );
 
-    /** A submitted assessment whose notice failed, so the manager has a notification to retry. */
-    const failedNotice = async () => {
+    const savedDraft = async () => {
       const invited = await service.invite(actor, invitation);
       assert(invited.status === "ok");
+      expect(await closed(invitation.commandId)).toBe("sent");
       const assignmentId = invited.value.id;
 
       const read = async () => {
@@ -247,6 +248,12 @@ const it = roundTest
         }),
       ).toMatchObject({ status: "ok" });
 
+      return { assignmentId, read };
+    };
+
+    /** A submitted assessment whose notice failed, so the manager has a notification to retry. */
+    const failedNotice = async () => {
+      const { assignmentId, read } = await savedDraft();
       behavior.fail = true;
       mail.length = 0;
       const submitted = await service.submit(sam, {
@@ -273,6 +280,7 @@ const it = roundTest
       mail,
       manage,
       run,
+      savedDraft,
       service,
       serviceWith,
       status,
@@ -596,10 +604,11 @@ const settle = async (
   s: { run: Parameters<typeof deliverCommittedReviewerMessage>[0]["database"] },
   ticket: ReviewerDelivery,
   start: Parameters<typeof deliverCommittedReviewerMessage>[0]["start"],
+  userId = actor.userId,
 ) => {
   const dependencies = { database: s.run, start };
   return expect
-    .poll(() => deliverCommittedReviewerMessage(dependencies, actor.userId, ticket), {
+    .poll(() => deliverCommittedReviewerMessage(dependencies, userId, ticket), {
       timeout: 10_000,
       interval: 100,
     })
@@ -632,6 +641,85 @@ it("delivers the assistant's committed invitation through the same workflow", as
 
   expect(await closed(ticket.messageId)).toBe("sent");
   expect(s.mail).toHaveLength(1);
+});
+
+it("delivers the assistant's committed submission notice once", async ({ scenario: s }) => {
+  const { assignmentId, read } = await s.savedDraft();
+  const { draft } = await read();
+  assert(draft);
+  s.mail.length = 0;
+  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
+  const commandId = randomUUID();
+  const submitted = await assistant.submit(sam, {
+    assignmentId,
+    commandId,
+    expectedDraftRevision: draft.revision,
+  });
+
+  assert(submitted.status === "ok");
+  const ticket = submitted.reviewerDelivery;
+  expect(ticket).toEqual({ assignmentId, kind: "submission", messageId: commandId });
+  assert(ticket);
+  expect(s.mail).toHaveLength(0);
+
+  await settle(s, ticket, s.background.startReviewerMessage, sam.userId);
+  expect(await closed(ticket.messageId)).toBe("sent");
+  expect(s.mail).toMatchObject([{ id: commandId, kind: "submission" }]);
+});
+
+it("delivers the assistant's committed invitation resend once", async ({ scenario: s }) => {
+  const invited = await s.service.invite(actor, s.invitation);
+  assert(invited.status === "ok");
+  expect(await closed(s.invitation.commandId)).toBe("sent");
+  const assignmentId = invited.value.id;
+  await s.backdateMessages(assignmentId);
+  s.mail.length = 0;
+  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
+  const commandId = randomUUID();
+  const resent = await s.manage(assignmentId, "resend", assistant, commandId);
+
+  assert(resent.status === "ok");
+  const ticket = resent.reviewerDelivery;
+  expect(ticket).toEqual({ assignmentId, kind: "invitation", messageId: commandId });
+  assert(ticket);
+  expect(s.mail).toHaveLength(0);
+
+  await settle(s, ticket, s.background.startReviewerMessage);
+  expect(await closed(ticket.messageId)).toBe("sent");
+  expect(s.mail).toMatchObject([{ id: commandId, kind: "invitation" }]);
+});
+
+it("delivers the assistant's committed submission notice retry once", async ({ scenario: s }) => {
+  const { assignmentId, noticeId } = await s.failedNotice();
+  expect(await closed(noticeId)).toBe("failed");
+  s.behavior.fail = false;
+  s.mail.length = 0;
+  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
+  const retried = await s.manage(assignmentId, "retry_notification", assistant);
+
+  assert(retried.status === "ok");
+  const ticket = retried.reviewerDelivery;
+  expect(ticket).toEqual({ assignmentId, kind: "submission", messageId: noticeId });
+  assert(ticket);
+  expect(s.mail).toHaveLength(0);
+
+  await settle(s, ticket, s.background.startReviewerMessage);
+  expect(await closed(ticket.messageId)).toBe("sent");
+  expect(s.mail).toMatchObject([{ id: noticeId, kind: "submission" }]);
+}, 30_000);
+
+it("returns no delivery ticket when the assistant cancels an assignment", async ({
+  scenario: s,
+}) => {
+  const assistant = s.serviceWith(s.background.startReviewerMessage, true);
+  const invited = await assistant.invite(actor, s.invitation);
+  assert(invited.status === "ok");
+
+  const cancelled = await s.manage(invited.value.id, "cancel", assistant);
+
+  assert(cancelled.status === "ok");
+  expect(cancelled.reviewerDelivery).toBeUndefined();
+  expect(s.mail).toHaveLength(0);
 });
 
 it("records a failed assistant delivery once and never sends it again, and a newer message is unavailable", async ({
