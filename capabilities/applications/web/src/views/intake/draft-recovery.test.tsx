@@ -202,6 +202,39 @@ it("reaches the retained-draft notice from the pencil after the working revision
   );
 });
 
+it("focuses the applicant submission heading when discarding its retained draft removes the pencil", async () => {
+  const user = userEvent.setup();
+  const ready = makeApplication({ intakeStatus: "ready" });
+  const draft = newIntakeDraft("content", intakeSnapshot(ready, null), 1);
+  const { recover } = show(
+    2,
+    {
+      ...draft,
+      value: {
+        ...draft.value,
+        answers: [
+          {
+            questionId: "10000000-0000-4000-8000-000000000001",
+            question: "Project",
+            response: "Unfinished submission",
+          },
+        ],
+      },
+    },
+    ready,
+  );
+  recover();
+
+  const pencil = screen.getByRole("button", { name: "Continue editing applicant submission" });
+  await user.click(pencil);
+  await user.click(screen.getByRole("button", { name: "Discard draft" }));
+
+  expect(pencil).not.toBeInTheDocument();
+  const heading = screen.getByRole("heading", { name: "Applicant submission" });
+  await waitFor(() => expect(heading).toHaveFocus());
+  expect(heading).toHaveAttribute("tabindex", "-1");
+});
+
 it("reaches a closed title draft from the menu after the working revision is gone", async () => {
   const user = userEvent.setup();
   const ready = makeApplication({ title: "Saved application", intakeStatus: "ready" });
