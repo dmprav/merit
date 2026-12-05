@@ -63,8 +63,10 @@ Headings use `--weight-heading` and step down with the level:
 Inside a work pane, dialog or side panel, levels 3 to 5 render at `--text-body` so they never outrank the frame's title; a reference pane keeps the scale of the material it shows.
 
 Set the level through `SectionHeader`'s `level` and keep the DOM levels sequential, rather than
-skipping one for its look. Separate consecutive sections with `--space-section` (28px), through
-`Stack gap="section"` or `PanelSections`; the space under a section heading stays `--space-3`.
+skipping one for its look. Separate consecutive sections with `--space-section` (28px) through
+`Stack gap="section"`. In a side panel, whose compact headings share the size of the text under
+them, `PanelSections` also centres a subtle rule in a wider gap. The space under a section heading
+stays `--space-3`.
 
 ## Typeface
 
