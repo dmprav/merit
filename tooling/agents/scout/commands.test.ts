@@ -1457,6 +1457,20 @@ describe("starting the next run", () => {
     expect(calls).not.toContain("comments.post");
   });
 
+  test("is idle when a rival session fills the in-flight limit before the claim", () => {
+    const { maxRunsInFlight } = SCOUT_RUN_POLICY.check;
+    expect(maxRunsInFlight).toBe(3);
+    const { ports, repo, state } = createFakePorts({
+      state: startedState(["records", "change-batch"]),
+    });
+    repo.interleave = () => {
+      start(createFakePorts({ repo }).ports, [UI_AREA], sequentialClaims("rival"));
+    };
+    expect(startNextRun(ports)).toEqual({ status: "idle", scanTipSha: "tip1234567" });
+    expect(state()).toMatchObject({ [UI_AREA]: { claim: "rival-0001" } });
+    expect(state()[AREA]).toBeUndefined();
+  });
+
   test("claims the next due run when another session claimed the first one meanwhile", () => {
     const { ports, repo, state } = createFakePorts();
     ports.git.churnSince = () => [

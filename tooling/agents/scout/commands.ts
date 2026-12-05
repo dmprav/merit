@@ -215,6 +215,11 @@ export const advanceRun = (
 
 export type StartedRun = { id: string; claim: string };
 
+/** `start` refused because the runs would exceed `check.maxRunsInFlight`; nothing was written. */
+export class RunLimitError extends Error {
+  override name = "RunLimitError";
+}
+
 /**
  * Records that sessions were started for `runIds` in their cursors in the state comments, so
  * the next check does not list them again until they advance or time out. Each started run gets a
@@ -249,7 +254,7 @@ export const startRuns = (
       const runs = unique.filter((runId) => !alreadyStarted.includes(runId));
       const inFlight = countInFlight(state, startedAt);
       if (runs.length > 0 && inFlight + runs.length > maxRunsInFlight) {
-        throw new Error(
+        throw new RunLimitError(
           `Refusing to start ${runs.length} run(s): ${inFlight} already in flight, and at most ${maxRunsInFlight} may be.`,
         );
       }
@@ -283,7 +288,7 @@ export type NextReport =
  * so a scheduled scout session starts its own work instead of waiting for a dispatcher to start it.
  * Starts nothing while the open `agent:ready` or `agent:proposed` backlog reaches its hold. When a
  * concurrent session claimed a listed run first, tries the next one, and reports `idle` when none
- * is left.
+ * is left or concurrent claims filled the in-flight limit.
  */
 export const startNextRun = (
   ports: ScoutPorts,
@@ -300,11 +305,20 @@ export const startNextRun = (
   if (due.status === "idle") {
     return due;
   }
+  const idle = { status: "idle", scanTipSha: due.scanTipSha } as const;
   for (const run of due.runs) {
-    const started = startRuns(ports, { runIds: [run.id], newClaim }).runs[0];
+    let started: StartedRun | undefined;
+    try {
+      started = startRuns(ports, { runIds: [run.id], newClaim }).runs[0];
+    } catch (error) {
+      if (error instanceof RunLimitError) {
+        return idle;
+      }
+      throw error;
+    }
     if (started) {
       return { status: "started", run, claim: started.claim };
     }
   }
-  return { status: "idle", scanTipSha: due.scanTipSha };
+  return idle;
 };

@@ -26,7 +26,8 @@ create other sessions, so each scout session finds and audits its work itself.
    - `{"status": "held", "reason": ...}`: `check.holdAtOpen.ready` `agent:ready` or
      `check.holdAtOpen.proposed` `agent:proposed` issues are open, so a new run would only
      add findings nobody has built or triaged yet. Print the reason and exit.
-   - `{"status": "idle", ...}`: no run is due, or every due run is in flight. Exit.
+   - `{"status": "idle", ...}`: no run is due, every due run is in flight, or other sessions
+     filled `check.maxRunsInFlight` first. Exit.
    - `{"status": "started", "run": {...}, "claim": "<claim>"}`: the run is yours. Follow the
      [run protocol](#run-protocol) with `run.id` and `claim`.
 3. Audit one run per session, then finish with a few lines: the run, the issues filed, the
