@@ -107,8 +107,7 @@ test("creates independent complete examples and resumes concurrent starts", asyn
   expect(decided?.decision.versions).toHaveLength(1);
   expect(decided?.decision.versions[0]?.decision).toMatchObject({
     outcome: "Fund",
-    decidedBy: "Funding committee",
-    decisionDate: new Date().toISOString().slice(0, 10),
+    decidedBy: "Committee chair, under delegated authority",
   });
   const seeded = decided!.decision.versions[0]!.decision;
   expect(
@@ -330,6 +329,103 @@ test("a missing address denies both demo entry points before provisioning", asyn
   expect(await mcp.start({ userId: "alice" }, { fresh: false })).toEqual({ status: "unavailable" });
   expect(await db.select().from(organizations)).toHaveLength(0);
   expect(await db.select().from(guestSessions)).toHaveLength(0);
+});
+
+test("a signed-out visitor works under their own fictional name, not a prepared author's", async ({
+  db,
+}) => {
+  const web = createDemoServices(
+    (operation) => operation(db),
+    async () => ({ status: "signed_out" }),
+    undefined,
+    async () => false,
+    { enabled: true, networkAddress: "192.0.2.9" },
+  );
+
+  const { state, cookie } = await web.start({ fresh: false });
+
+  assert(state.status === "ready");
+  assert.isDefined(cookie);
+  const [guest] = await db.select({ userId: guestSessions.userId }).from(guestSessions);
+  assert.isDefined(guest);
+  const people = new Map(
+    (await db.select({ id: appUsers.id, name: appUsers.name }).from(appUsers)).map((user) => [
+      user.id,
+      user.name,
+    ]),
+  );
+
+  expect(people.get(guest.userId)).toBe("Demo visitor");
+  expect(people.get(fundingExampleAuthor.id)).toBe("Dana Reed");
+});
+
+// Calendar dates and timestamps anywhere in a read model, except the ones that look ahead.
+const datesIn = (value: unknown, key = ""): string[] => {
+  if (value instanceof Date) {
+    return [value.toISOString().slice(0, 10)];
+  }
+  if (typeof value === "string") {
+    return /^\d{4}-\d{2}-\d{2}/.test(value) ? [value.slice(0, 10)] : [];
+  }
+  if (["meetingDate", "demoExpiresAt", "expiresAt"].includes(key)) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => datesIn(item));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).flatMap(([name, item]) => datesIn(item, name));
+  }
+  return [];
+};
+
+test("prepared history has happened by the seed day and the committee meeting is still ahead", async ({
+  db,
+}) => {
+  await users(db);
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-05T08:30:00Z") });
+  try {
+    const seeded = await start(db, "alice");
+    assert(seeded.status === "ready");
+    const ids = await fundingExampleIds(seeded.workspace.id);
+    const round = await getFundingRoundPage(
+      db,
+      { userId: "alice" },
+      { workspaceSlug: seeded.workspace.slug, publicId: ids.roundId, kind: "round" },
+    );
+    assert.isDefined(round);
+    assert(round !== null);
+
+    // The authored example is written as of the day before its committee papers go out.
+    expect(round.round.snapshotDate).toBe("2026-12-04");
+    expect(round.round.meetingDate).toBe("2026-12-07");
+
+    for (const publicId of Object.values(ids.applications)) {
+      const page = await getFundingApplicationPage(
+        db,
+        { userId: "alice" },
+        { workspaceSlug: seeded.workspace.slug, publicId },
+      );
+      assert(page !== null);
+      const { application, decision, intake, aiReviews: reviews } = page;
+      const prepared = datesIn({ application, decision, history: intake.history, reviews });
+
+      expect(prepared.length).toBeGreaterThan(0);
+      expect(prepared.filter((date) => date > "2026-12-05")).toEqual([]);
+    }
+
+    const decided = await getFundingApplicationPage(
+      db,
+      { userId: "alice" },
+      { workspaceSlug: seeded.workspace.slug, publicId: ids.applications.A1! },
+    );
+    const decisionDate = decided!.decision.versions[0]!.decision.decisionDate;
+
+    expect(decided!.application.submission!.submittedOn).toBe("2026-11-24");
+    expect(decisionDate).toBe("2026-12-02");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a signed-out reset expires without provisioning a guest or setting a cookie", async ({

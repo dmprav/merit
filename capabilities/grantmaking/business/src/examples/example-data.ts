@@ -312,18 +312,20 @@ export const exampleRound = fundingRoundOverviewSchema.parse({
 });
 
 /**
- * The committee's decisions for the example round, by application. Neighbour Table is funded
- * in full from ready material, which commits €24,000 of the €60,000 budget. The decision date
- * and recording time are the seed time, so the seeded decision is one the form accepts.
+ * Decisions recorded before the committee meets, by application. The chair funded Neighbour Table
+ * in full from ready material under delegated authority, which commits €24,000 of the €60,000
+ * budget. A seeded copy moves the decision date with the rest of the example and records it that
+ * afternoon, so the seeded decision is one the form accepts.
  */
-export const exampleDecisions: Record<string, Omit<Decision, "decisionDate" | "recordedAt">> = {
+export const exampleDecisions: Record<string, Omit<Decision, "recordedAt">> = {
   A1: {
     outcome: "Fund",
     amount: fromMinorUnits(2400000n),
     conditions: "",
     reason:
-      "The committee funded the full request and asked for simple reporting on repeat attendance.",
-    decidedBy: "Funding committee",
+      "The chair approved the full request before the meeting so the hall could hold all 24 dates, and asked for simple reporting on repeat attendance.",
+    decidedBy: "Committee chair, under delegated authority",
+    decisionDate: "2027-01-16",
     recorder: { name: "Dana Reed" },
     applicationVersion: 1,
   },

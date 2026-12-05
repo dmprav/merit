@@ -8,7 +8,11 @@ import { fundingRounds } from "@merit/rounds/schema";
 
 import { fundingExampleAuthor, fundingExampleIds, seedFundingExample } from "../src/server/demo";
 
-export const seedExampleRounds = async (db: Database, clerkUserId = "seed_alder") => {
+export const seedExampleRounds = async (
+  db: Database,
+  clerkUserId = "seed_alder",
+  seededAt = new Date(),
+) => {
   await db.transaction(async (tx) => {
     await seedWorkspaceAccess(tx, clerkUserId);
 
@@ -35,6 +39,7 @@ export const seedExampleRounds = async (db: Database, clerkUserId = "seed_alder"
         organizationId,
         organizationId === "alder" ? "dana" : "birch-manager",
         authorUserId,
+        seededAt,
       );
       if (organizationId === "birch") {
         await tx

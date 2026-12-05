@@ -986,7 +986,15 @@ test("round overview keeps context visible and links to the right application se
     page.getByRole("heading", { name: "Assessment criteria", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("€60,000", { exact: true })).toBeVisible();
-  await expect(page.getByText("21 January 2027", { exact: true })).toBeVisible();
+  // The prepared example moves with its seed day, so the committee always meets in two days.
+  const meeting = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(Date.now() + 2 * 86_400_000);
+
+  await expect(page.getByText(meeting, { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Community connection", exact: true }),
   ).toBeVisible();

@@ -62,7 +62,8 @@ and Merit gives the next time a live request can run.
 Each account or anonymous browser gets one isolated demo workspace. Guided journeys
 and free exploration open the same workspace; public demo links never grant access
 to another visitor's copy. Signed-in people act as themselves and can return from
-another browser. Anonymous visitors use a temporary fictional identity. Signing in
+another browser. Anonymous visitors work as **Demo visitor**, a temporary fictional
+identity separate from the authors of prepared work. Signing in
 opens the account's separate demo and retires that browser's anonymous session.
 Anonymous progress is not transferred, and signing out leaves a signed-out visitor.
 
@@ -70,7 +71,10 @@ Demo work uses the application's ordinary operations, database records, permissi
 and draft recovery. Visitors can prepare rounds, add and revise applications, maintain
 contacts, attach sample PDFs, withdraw or reinstate an application, record assessments
 received elsewhere, edit recommendations,
-and record or amend a committee decision. Neighbour Table starts with €24,000 committed.
+and record or amend a committee decision. Neighbour Table starts with €24,000 committed
+by the committee chair under delegated authority. Prepared dates move with each copy:
+the prepared work happened in the days before it was created, and the committee meeting
+is two days ahead.
 Search finds records and Activity shows changes made in this copy. Applications include
 [prepared AI reviews](review-applications.md#ask-merit-ai-for-another-perspective);
 live runs and [chat](../guides/merit-ai.md) require a configured provider and workspace consent. Guidance describes the authored

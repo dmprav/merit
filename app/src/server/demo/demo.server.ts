@@ -1,6 +1,6 @@
 import { createGuestSession, renewGuestSession } from "@merit/auth/server";
 import type { DatabaseRunner } from "@merit/db";
-import { fundingExampleAuthor } from "@merit/grantmaking/server/demo";
+import { demoVisitor } from "@merit/grantmaking/server/demo";
 import { readCookie } from "@merit/http";
 import type { Actor, Identity } from "@merit/identity";
 import { readDemoWorkspace } from "@merit/organizations/server/demo";
@@ -112,7 +112,7 @@ const provisionDemo = (
       if (current.status === "authenticated") {
         actor = current.actor;
       } else {
-        const session = await createGuestSession(tx, fundingExampleAuthor.name);
+        const session = await createGuestSession(tx, demoVisitor.name);
         cookie = session;
         actor = { userId: session.userId };
       }

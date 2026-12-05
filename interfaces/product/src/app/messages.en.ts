@@ -33,7 +33,7 @@ export const en = {
   demoWorkspace: {
     introduction: {
       title: "Step into a program manager’s workspace",
-      role: "You’re preparing funding recommendations for a fictional foundation. Explore applications, compare reviewers’ assessments, and see how proposed funding fits the round’s budget.",
+      role: "You’re preparing funding recommendations for a fictional foundation. Explore applications, compare reviewers’ assessments, and see how proposed funding fits the round’s budget. Fictional colleagues prepared the earlier work; your changes appear under your name.",
       scenarioTitle: "A place to start",
       scenario:
         "Workshop Saturdays has lost its free venue. The application now requests more funding, while an earlier review still assumes the venue is free. Explore what that means for your recommendation.",

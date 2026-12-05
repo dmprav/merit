@@ -33,7 +33,7 @@ export const docs = {
         "Follow a changed application from its evidence to a funding recommendation. No account required.",
       open: {
         title: "Open Workshop Saturdays",
-        body: "The guided demo opens a fictional application in Alder Foundation’s Local Connections 2027 round. Use the Demo guide for prompts as you explore. To try the recorded conversation, choose Ask Merit AI, then select the suggested question about what changed in version 2.",
+        body: "The guided demo opens a fictional application in Alder Foundation’s Local Connections 2027 round. Use the Demo guide for prompts as you explore. Each application includes a prepared AI review to compare with the reviewers’ assessments.",
       },
       evidence: {
         title: "Find what changed",
@@ -70,7 +70,7 @@ export const docs = {
         body: "Funding rounds opens all rounds in your workspace. Applications opens applications across those rounds. In Activity, choose Filter to narrow recent changes by Round or Person. Search, at the top of navigation or with Ctrl+K (⌘K on Apple devices) from anywhere in the workspace, finds a funding round or application by name or applicant, opens workspace pages, and starts the funding-round creation form. Choose a result to continue; opening creation resumes any unfinished draft. My work opens your own review assignments in the current workspace. Your responsibilities determine which destinations are available.",
         pins: "Open a round, application, or review assignment and select the pin beside its breadcrumb name. A filled pin means it is saved. The Pinned section in the sidebar lists every saved shortcut, grouped by type. Select its heading to collapse or expand the list. Drag a shortcut to reorder it, or open its context menu with right-click, Control+Enter on macOS, Shift+F10 on Windows/Linux, or a long-press on touch screens, then choose Move up or Move down. Choose the X beside any shortcut to unpin it. The sidebar reveals X on hover or keyboard focus and keeps it visible on touch screens. Pins are personal and follow your account across devices.",
         demoAssistant:
-          "In a demo workspace, Ask Merit AI opens a panel beside the page (⌘J on Mac, Ctrl+J elsewhere). Its suggested questions play a recorded Workshop Saturdays walkthrough.",
+          "In a demo workspace, Ask Merit AI opens a panel beside the page (⌘J on Mac, Ctrl+J elsewhere). Your first question asks you to allow Merit to send the demo’s fictional records to an AI provider. Answers depend on a configured provider, and shared daily limits apply; when one is reached, the panel shows when you can try again.",
         settings:
           "Contacts is a secondary workspace directory for program managers. Owners and administrators use Workspace settings → Members & access to manage membership. Reviewers use the same workspace navigation with access to their own assignments.",
       },
