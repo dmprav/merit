@@ -1,15 +1,17 @@
 import { sql } from "drizzle-orm";
 import { expect } from "vite-plus/test";
 
-import { withDatabase } from "@merit/db";
+import { withDatabase, type Database } from "@merit/db";
 
 import { memberships } from "../src/server/persistence/membership-schema";
 import {
   admitProviderCall,
+  assistantConversationBusy,
   countRunningAssistantConversations,
   finishProviderCall,
   providerAdmissionLimits,
   providerAdmissionRefusal,
+  type ProviderCallKind,
 } from "../src/server/persistence/provider-admission";
 import { writeWorkspace } from "../src/server/persistence/tenant";
 import { actor, workspaceTest } from "./workspace-test";
@@ -101,6 +103,34 @@ it("refuses a third call in flight and releases the slot when the call finishes 
   ).toBeNull();
 });
 
+it("admits only one of two concurrent calls for the last workspace slot", async ({
+  database,
+  db,
+  locks,
+}) => {
+  await db.insert(memberships).values({
+    organizationId: "alder",
+    userId: "birch-manager",
+    role: "reviewer",
+    email: "birch-manager@example.test",
+  });
+  await fill(database, providerAdmissionLimits.inFlight - 1, "0 seconds", false);
+
+  const request = (connection: Database, userId: string, kind: ProviderCallKind) =>
+    writeWorkspace(connection, userId, "alder", (tx) =>
+      admitProviderCall(tx, { organizationId: "alder", userId, kind }),
+    );
+
+  const competing = await locks.race(
+    async (connection) => {
+      const first = await request(connection, actor.userId, "assistant_step");
+      return { status: first.ok ? "ok" : first.reason };
+    },
+    (connection) => request(connection, "birch-manager", "ai_review"),
+  );
+  expect(competing).toEqual({ ok: false, reason: "in_flight" });
+});
+
 it("refuses the next call once the hourly cap is reached", async ({ database, runtimeUrl }) => {
   await fill(database, providerAdmissionLimits.hourly, "0 seconds", true);
   expect(await admit(runtimeUrl, actor.userId, "alder")).toEqual({ ok: false, reason: "hourly" });
@@ -172,4 +202,32 @@ it("counts a person's running assistant conversations in every workspace", async
       await writeWorkspace(db, "birch-manager", "alder", countRunningAssistantConversations),
     ).toBe(0);
   });
+});
+
+it("starts only one of a person's concurrent conversations across workspaces", async ({
+  db,
+  locks,
+}) => {
+  await db.insert(memberships).values({
+    organizationId: "birch",
+    userId: actor.userId,
+    role: "reviewer",
+    email: "dana@example.test",
+  });
+
+  const start = (slug: string) => (connection: Database) =>
+    writeWorkspace(connection, actor.userId, slug, async (tx) => {
+      if (await assistantConversationBusy(tx, actor.userId)) {
+        return { status: "busy" };
+      }
+      const inserted = await tx.execute(sql`
+        insert into assistant_conversations (organization_id, user_id, membership_id, status, state)
+        select organization_id, user_id, id, 'running', '{}' from memberships
+        where organization_id = ${slug} and user_id = ${actor.userId}
+      `);
+      expect(inserted.rowCount).toBe(1);
+      return { status: "ok" };
+    });
+
+  expect(await locks.race(start("alder"), start("birch"))).toEqual({ status: "busy" });
 });
