@@ -1433,40 +1433,25 @@ it("ends staff review access when their membership is removed and requires expli
 
 // Disabled accounts cannot access assignments, so reinstating one would report the request
 // outstanding while nobody can ever work on it.
-it("refuses to reinstate an accepted assignment for a reviewer whose account is disabled", async ({
-  database,
-  reviewerScenario: s,
-}) => {
-  await s.respond("accept");
-  await s.manage("cancel");
-  await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
+it.for(["accepted", "unbound"] as const)(
+  "refuses to reinstate an %s assignment for a reviewer whose account is disabled",
+  async (state, { database, reviewerScenario: s }) => {
+    if (state === "accepted") {
+      await s.respond("accept");
+    }
+    await s.manage("cancel");
+    await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
 
-  expect(await s.manage("reinstate")).toEqual({
-    status: "invalid",
-    error: "workspace_membership_required",
-  });
-  expect(await s.service.forApplication(actor, s.address)).toMatchObject({
-    status: "ok",
-    value: [{ id: s.assignmentId, status: "cancelled" }],
-  });
-});
-
-it("refuses to reinstate an unbound assignment for an invited reviewer whose account is disabled", async ({
-  database,
-  reviewerScenario: s,
-}) => {
-  await s.manage("cancel");
-  await database.client.query("UPDATE app_users SET active = false WHERE id = 'sam'");
-
-  expect(await s.manage("reinstate")).toEqual({
-    status: "invalid",
-    error: "workspace_membership_required",
-  });
-  expect(await s.service.forApplication(actor, s.address)).toMatchObject({
-    status: "ok",
-    value: [{ id: s.assignmentId, status: "cancelled" }],
-  });
-});
+    expect(await s.manage("reinstate")).toEqual({
+      status: "invalid",
+      error: "workspace_membership_required",
+    });
+    expect(await s.service.forApplication(actor, s.address)).toMatchObject({
+      status: "ok",
+      value: [{ id: s.assignmentId, status: "cancelled" }],
+    });
+  },
+);
 
 it("rejects changing a submitted assessment's author", async ({
   database,
@@ -1775,10 +1760,20 @@ it("lists a pending submission notice for the manager once the reviewer cannot a
     [s.assignmentId],
   );
 
+  const work = await listPendingReviewerMessages(db, 100);
+
+  expect(work).toEqual([
+    expect.objectContaining({
+      assignmentId: s.assignmentId,
+      kind: "submission",
+      userId: sam.userId,
+    }),
+  ]);
+  const page = await listPendingReviewerMessages(db, 100, work[0]?.messageId);
+  expect(page).toEqual([]);
+
   const actors = async () =>
     (await listPendingReviewerMessages(db, 100)).map(({ userId }) => userId);
-
-  expect(await actors()).toEqual([sam.userId]);
 
   // The notice goes to the requesting manager, who can deliver it without the reviewer.
   await database.client.query("UPDATE app_users SET active = false WHERE id = $1", [sam.userId]);
@@ -1798,32 +1793,6 @@ it("lists a pending submission notice for the manager once the reviewer cannot a
     actor.userId,
   ]);
   expect(await actors()).toEqual([]);
-});
-
-it("lists a pending submission notice under the submitting reviewer", async ({
-  db,
-  database,
-  reviewerScenario: s,
-}) => {
-  await s.respond("accept");
-  await s.save();
-  expect(await s.submit()).toMatchObject({ status: "ok" });
-  await database.client.query(
-    "UPDATE reviewer_messages SET status = 'pending' WHERE assignment_id = $1 AND kind = 'submission'",
-    [s.assignmentId],
-  );
-
-  const work = await listPendingReviewerMessages(db, 100);
-
-  expect(work).toEqual([
-    expect.objectContaining({
-      assignmentId: s.assignmentId,
-      kind: "submission",
-      userId: sam.userId,
-    }),
-  ]);
-  const page = await listPendingReviewerMessages(db, 100, work[0]?.messageId);
-  expect(page).toEqual([]);
 });
 
 it("answers a committed reviewer message when only the reads that wait for its outcome fail", async ({
