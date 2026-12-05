@@ -1,6 +1,7 @@
 import type { AssistantPreview, AssistantReviewOutcome } from "@merit/assistant/tools";
 import type { AiReviewOperationResult } from "@merit/reviews/api";
 
+import { permitsAll } from "./authority";
 import { savedReviewReceipt } from "./evidence";
 import type { AssistantContext } from "./operations";
 import { receipt } from "./receipt";
@@ -8,38 +9,46 @@ import type { ToolInput } from "./tool-types";
 
 /** Observe the exact accepted run, including when its save races with Stop. */
 export const readReviewOutcome = async (
-  { actor, workspaceSlug, ops }: AssistantContext,
+  context: AssistantContext,
   { applicationId, runId }: ToolInput<"run_ai_review">,
   approved: AssistantPreview,
 ): Promise<AssistantReviewOutcome | undefined> => {
+  const { actor, workspaceSlug, ops } = context;
   const found = await ops.reviews.getAiReviewRun(actor, {
     workspaceSlug,
     publicId: applicationId,
     runId,
   });
-  return reviewRunReceipt(applicationId, approved, found);
+  return reviewRunReceipt(context, applicationId, approved, found);
 };
 
 export const cancelReviewOutcome = async (
-  { actor, workspaceSlug, ops }: AssistantContext,
+  context: AssistantContext,
   { applicationId, runId }: ToolInput<"run_ai_review">,
   approved: AssistantPreview,
 ): Promise<AssistantReviewOutcome | undefined> => {
+  const { actor, workspaceSlug, ops } = context;
   const found = await ops.reviews.cancelAiReviewRun(actor, {
     workspaceSlug,
     publicId: applicationId,
     runId,
   });
-  return reviewRunReceipt(applicationId, approved, found);
+  return reviewRunReceipt(context, applicationId, approved, found);
 };
 
-const reviewRunReceipt = (
+const reviewRunReceipt = async (
+  context: AssistantContext,
   applicationId: string,
   approved: AssistantPreview,
   found: AiReviewOperationResult,
-): AssistantReviewOutcome | undefined => {
+): Promise<AssistantReviewOutcome | undefined> => {
+  if (found.status === "not_found") {
+    // The lookup also returns not_found when the actor loses access during the step.
+    return (await permitsAll(context, [{ kind: "grants" }]))
+      ? { ...receipt("cancelled"), kind: "stopped" }
+      : undefined;
+  }
   if (found.status !== "ok") {
-    // Losing access leaves the durable outcome unknown. A later observation can still settle it.
     return undefined;
   }
   switch (found.run.state) {

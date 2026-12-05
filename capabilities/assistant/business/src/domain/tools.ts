@@ -114,7 +114,8 @@ export type AssistantCatalog = {
   execute(preview: AssistantPreview): Promise<AssistantExecution>;
   /**
    * Observe the exact review requested by this approval.
-   * Only an observed run state is a receipt. An inaccessible run leaves the outcome unknown.
+   * A missing run settles as stopped when the actor still has grants access.
+   * Losing access leaves the outcome unknown so a later observation can settle it.
    */
   readReviewOutcome(approved: AssistantPreview): Promise<AssistantReviewOutcome | undefined>;
   /** Cancel the approved run and return its outcome, including a save that won the race. */
