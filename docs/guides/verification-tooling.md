@@ -1,9 +1,9 @@
 # Maintain verification tooling
 
 Use this guide when changing repository checks, task orchestration, or their
-regression tests. [Verification](verification.md) owns check selection and full
-workspace verification milestones; [testing](testing.md) covers test design,
-fixtures, and coverage policy. Run commands from the repository root.
+regression tests. [Verification](verification.md) explains which checks apply
+and when the full suite runs. [Testing](testing.md) covers test design, fixtures,
+and coverage policy. Run commands from the repository root.
 
 ## Ownership
 
