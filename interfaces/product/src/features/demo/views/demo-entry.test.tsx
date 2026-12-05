@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
+import { readyDemo } from "../../../../tests/demo-guide";
 import { WebMessagesProvider } from "../../../app/messages";
 import { DemoEntryView } from "./demo-entry";
 
@@ -53,14 +54,7 @@ it("offers retry on a rate-limited response", async () => {
 
 it("shows the opening state without actions while resuming an existing demo", async () => {
   const start = vi.fn(async () => {});
-  await show(
-    <DemoEntryView
-      state={{ status: "ready", workspaceSlug: "existing-demo", expiresAt: "2027-01-25T12:00:00Z" }}
-      pending
-      hydrated
-      start={start}
-    />,
-  );
+  await show(<DemoEntryView state={readyDemo("existing-demo")} pending hydrated start={start} />);
 
   expect(screen.getByRole("heading", { name: "Opening your demo…" })).toBeVisible();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();

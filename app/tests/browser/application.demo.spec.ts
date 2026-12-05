@@ -346,7 +346,9 @@ test(
     const guide = page.getByRole("dialog", { name: "Demo guide", exact: true });
     await expect(guide).toBeVisible();
     await expect(guide.getByText(/You’re preparing funding recommendations/)).toBeVisible();
-    await expect(guide.getByText(/Workshop Saturdays has lost its free venue/)).toBeVisible();
+    await expect(
+      guide.getByText(/Dana Reed prepared this round and is now on leave/),
+    ).toBeVisible();
     await checkPage(page);
     await page.screenshot({ path: testInfo.outputPath("demo-introduction-guide.png") });
     const workspacePath = new URL(page.url()).pathname.split("/applications/")[0]!;
@@ -1136,7 +1138,22 @@ test(
     const launcher = page.getByRole("button", { name: "Demo guide", exact: true });
 
     await expect(guide).toBeVisible();
-    await expect(guide.getByRole("link", { name: "Review Workshop Saturdays" })).toBeVisible();
+    // Guided entry opens the first chapter: Workshop Saturdays' reviews.
+    await expect(page).toHaveURL(/\/applications\/[^/?]+\?tab=reviews&guide=workshop$/);
+    await expect(
+      page.getByRole("region", { name: "Reviewer assessments", exact: true }),
+    ).toBeVisible();
+    await expect(guide.getByRole("heading", { name: "Before the committee meets" })).toBeVisible();
+    const chapters = guide.getByRole("list").getByRole("link");
+    await expect(chapters).toHaveText([
+      "What changed",
+      "A cited AI reading",
+      "Commit within budget",
+    ]);
+    await expect(guide.getByRole("link", { name: "What changed" })).toHaveAttribute(
+      "href",
+      /\/applications\/[^/?]+\?tab=reviews$/,
+    );
     await expect(guide.getByRole("link", { name: "Exit demo" })).toBeVisible();
     await expect(guide.getByRole("button", { name: "Reset demo", exact: true })).toBeVisible();
     await expect(page.getByText("Demo with fictional data", { exact: true })).toHaveCount(0);
@@ -1211,8 +1228,8 @@ test("demo guidance returns to its named scenario from another application", asy
   await page.getByRole("button", { name: "Demo guide", exact: true }).click();
   const guide = page.getByRole("dialog", { name: "Demo guide", exact: true });
 
-  await expect(guide).toContainText("Workshop Saturdays has lost its free venue.");
-  await guide.getByRole("link", { name: "Review Workshop Saturdays" }).click();
+  await expect(guide).toContainText("Dana Reed prepared this round and is now on leave");
+  await guide.getByRole("link", { name: "What changed" }).click();
 
   await expect(page).toHaveTitle("Workshop Saturdays · Merit");
   expect(new URL(page.url()).pathname.split("/applications/")[0]).toBe(workspacePath);
@@ -1222,13 +1239,13 @@ test("demo guidance returns to its named scenario from another application", asy
   await expect(guide).toHaveCount(0);
 
   await page.getByRole("button", { name: "Demo guide", exact: true }).click();
-  await guide.getByRole("link", { name: "Review Workshop Saturdays" }).click();
+  await guide.getByRole("link", { name: "What changed" }).click();
 
   await expect(guide).toHaveCount(0);
   await expect(page).toHaveURL(/\/applications\/workshop-saturdays-[^/?]+\?tab=reviews$/);
 
   await page.getByRole("button", { name: "Demo guide", exact: true }).click();
-  await guide.getByRole("link", { name: "Check the round budget" }).click();
+  await guide.getByRole("link", { name: "Commit within budget" }).click();
 
   await expect(page).toHaveTitle(`${exampleRoundTitle} · Merit`);
   await expect(page.getByRole("region", { name: "Round summary", exact: true })).toBeVisible();

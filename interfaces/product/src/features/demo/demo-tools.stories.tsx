@@ -3,6 +3,7 @@ import { expect, mocked, waitFor, within } from "storybook/test";
 
 import { PageHeader } from "@merit/ui/page-header";
 
+import { demoGuide, readyDemo } from "../../../tests/demo-guide";
 import { StoryEnvironment } from "../../../tests/storybook";
 import { AppPage, AppShell } from "../../app/app-shell";
 import { WorkspaceNavigationContext } from "../workspace/workspace-navigation";
@@ -19,13 +20,7 @@ const workspace = {
   canViewTeam: true,
 };
 
-const ready = {
-  status: "ready" as const,
-  workspaceSlug: workspace.slug,
-  expiresAt: workspace.demoExpiresAt,
-  applicationRef: "workshop-example",
-  roundRef: "local-connections-example",
-};
+const ready = readyDemo(workspace.slug);
 
 const Preview = () => (
   <StoryEnvironment path="/app/demo-example/rounds" routePath="/app/$workspaceSlug/rounds">
@@ -67,22 +62,29 @@ export const Open: StoryObj<typeof meta> = {
       expect(within(dialog).getByText(/You’re preparing funding recommendations/)).toBeVisible(),
     );
     await expect(
-      within(dialog).getByText(/Workshop Saturdays has lost its free venue/),
+      within(dialog).getByRole("heading", { name: "Before the committee meets" }),
     ).toBeVisible();
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("heading", { name: "Review a revised request" }),
-      ).toBeVisible(),
+    await expect(
+      await within(dialog).findByText(
+        "Dana Reed prepared this round and is now on leave, so you’re taking it to the committee on 26 January 2027.",
+      ),
+    ).toBeVisible();
+    await expect(await within(dialog).findByRole("link", { name: "What changed" })).toHaveAttribute(
+      "href",
+      "/app/demo-example/applications/workshop-example?tab=reviews",
+    );
+    await expect(within(dialog).getByText(/rose from €18,000 to €22,000/)).toBeVisible();
+    await expect(within(dialog).getByRole("link", { name: "A cited AI reading" })).toHaveAttribute(
+      "href",
+      "/app/demo-example/applications/ride-example?tab=reviews",
     );
     await expect(
-      await within(dialog).findByRole("link", { name: "Review Workshop Saturdays" }),
-    ).toHaveAttribute("href", "/app/demo-example/applications/workshop-example?tab=reviews");
-    await expect(
-      within(dialog).getByRole("link", { name: "Check the round budget" }),
+      within(dialog).getByRole("link", { name: "Commit within budget" }),
     ).toHaveAttribute(
       "href",
       "/app/demo-example/rounds/local-connections-example?section=applications",
     );
+    await expect(within(dialog).getByText(/already commits €24,000/)).toBeVisible();
     await expect(within(dialog).getByText("Demo expires 25 January 2027")).toBeVisible();
   },
 };
@@ -108,11 +110,9 @@ export const TasksUnavailable: StoryObj<typeof meta> = {
 
 export const MissingExample: StoryObj<typeof meta> = {
   beforeEach: () => {
-    mocked(readDemo).mockResolvedValue({
-      status: "ready",
-      workspaceSlug: workspace.slug,
-      expiresAt: workspace.demoExpiresAt,
-    });
+    mocked(readDemo).mockResolvedValue(
+      readyDemo(workspace.slug, demoGuide({ missing: ["citedAiReading"] })),
+    );
   },
   play: async ({ canvasElement, userEvent }) => {
     const body = within(canvasElement.ownerDocument.body);
@@ -124,9 +124,11 @@ export const MissingExample: StoryObj<typeof meta> = {
     await expect(
       await within(dialog).findByRole("link", { name: "Explore funding rounds" }),
     ).toHaveAttribute("href", "/app/demo-example/rounds");
-    await expect(
-      within(dialog).queryByRole("link", { name: "Review Workshop Saturdays" }),
-    ).toBeNull();
+    await expect(within(dialog).queryByRole("link", { name: "A cited AI reading" })).toBeNull();
+    await waitFor(() => expect(within(dialog).getByText("A cited AI reading")).toBeVisible());
+    await expect(within(dialog).getByText(/The prepared AI review quotes/)).toBeVisible();
+    await expect(within(dialog).getByRole("link", { name: "What changed" })).toBeVisible();
+    await expect(within(dialog).getByRole("link", { name: "Commit within budget" })).toBeVisible();
   },
 };
 

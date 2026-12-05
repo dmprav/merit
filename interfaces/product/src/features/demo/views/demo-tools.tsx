@@ -1,7 +1,14 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { formatCalendarDate } from "@merit/dates";
+import {
+  demoGuideChapterIds,
+  type DemoGuide as DemoGuideData,
+  type DemoGuideChapterId,
+} from "@merit/grantmaking/api";
 import { useLocaleSettings } from "@merit/i18n";
+import { decodeMoney, formatMoney, type MoneyData } from "@merit/money";
 import { Button } from "@merit/ui/button";
 import { ConfirmationDialog } from "@merit/ui/confirmation-dialog";
 import { DialogSection, PopoverDialog } from "@merit/ui/dialog";
@@ -11,6 +18,7 @@ import { Text } from "@merit/ui/text";
 
 import { RoutedLink } from "../../../shared/routed-link";
 import type { useDemoReset } from "../controllers/use-demo-reset";
+import { demoGuideLocation } from "../demo-guide-location";
 import styles from "./demo-tools.module.css";
 
 type DemoToolsViewProps = {
@@ -18,7 +26,7 @@ type DemoToolsViewProps = {
   hydrated: boolean;
   open: boolean;
   setOpen: (open: boolean) => void;
-  destinations?: { applicationRef?: string; roundRef?: string };
+  guide?: DemoGuideData;
   loading: boolean;
   retry: () => void;
   reset: ReturnType<typeof useDemoReset>;
@@ -29,7 +37,7 @@ export const DemoToolsView = ({
   hydrated,
   open,
   setOpen,
-  destinations,
+  guide,
   loading,
   retry,
   reset,
@@ -70,7 +78,7 @@ export const DemoToolsView = ({
         {({ close }) => (
           <DemoGuide
             workspace={workspace}
-            destinations={destinations}
+            guide={guide}
             loading={loading}
             retry={retry}
             close={close}
@@ -94,17 +102,86 @@ export const DemoToolsView = ({
   );
 };
 
+type FormattedFacts<K extends DemoGuideChapterId> = {
+  [Key in keyof DemoGuideData["chapters"][K]["facts"]]: string;
+};
+
+type ChapterCopy<K extends DemoGuideChapterId> = (
+  t: TFunction<"fundingRounds">,
+  facts: FormattedFacts<K>,
+) => { link: string; sentence: string };
+
+/** Each chapter's copy; a new chapter fails to typecheck until its link and sentence exist. */
+const chapterCopy: { [K in DemoGuideChapterId]: ChapterCopy<K> } = {
+  whatChanged: (t, facts) => ({
+    link: t("demoGuide.chapters.whatChanged.link"),
+    sentence: t("demoGuide.chapters.whatChanged.sentence", facts),
+  }),
+  citedAiReading: (t) => ({
+    link: t("demoGuide.chapters.citedAiReading.link"),
+    sentence: t("demoGuide.chapters.citedAiReading.sentence"),
+  }),
+  commitWithinBudget: (t, facts) => ({
+    link: t("demoGuide.chapters.commitWithinBudget.link"),
+    sentence: t("demoGuide.chapters.commitWithinBudget.sentence", facts),
+  }),
+};
+
+/** Each amount a chapter's sentence names, formatted for the locale. */
+const formatFacts = <Facts extends Record<string, MoneyData>>(facts: Facts, locale: string) =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.fromEntries widens keys to string; every key comes from the chapter's own facts.
+  Object.fromEntries(
+    Object.entries(facts).map(([key, value]) => [key, formatMoney(decodeMoney(value), locale)]),
+  ) as { [Key in keyof Facts]: string };
+
+const DemoGuideChapter = <K extends DemoGuideChapterId>({
+  id,
+  workspaceSlug,
+  chapter,
+  close,
+}: {
+  id: K;
+  workspaceSlug: string;
+  chapter: DemoGuideData["chapters"][K];
+  close: () => void;
+}) => {
+  const { t } = useTranslation("fundingRounds");
+  const { formatLocale } = useLocaleSettings();
+  const copy = chapterCopy[id](t, formatFacts(chapter.facts, formatLocale));
+  return (
+    <li>
+      {chapter.destination ? (
+        <RoutedLink
+          variant="standalone"
+          {...demoGuideLocation(workspaceSlug, chapter.destination)}
+          onClick={close}
+        >
+          {copy.link}
+        </RoutedLink>
+      ) : (
+        // A missing record keeps the chapter's label as text, so its sentence still has a title.
+        <p className={styles.unavailableChapter}>
+          <Text variant="missing">{copy.link}</Text>
+        </p>
+      )}
+      <p>{copy.sentence}</p>
+    </li>
+  );
+};
+
 const DemoGuide = ({
   workspace,
-  destinations,
+  guide,
   loading,
   retry,
   close,
-}: Pick<DemoToolsViewProps, "workspace" | "destinations" | "loading" | "retry"> & {
+}: Pick<DemoToolsViewProps, "workspace" | "guide" | "loading" | "retry"> & {
   close: () => void;
 }) => {
   const { t } = useTranslation(["web", "fundingRounds", "common"]);
   const { formatLocale } = useLocaleSettings();
+  const missing =
+    guide && demoGuideChapterIds.some((id) => guide.chapters[id].destination === null);
   return (
     <div>
       {workspace.demoExpiresAt && (
@@ -117,64 +194,54 @@ const DemoGuide = ({
         </div>
       )}
       <p>{t("demoWorkspace.introduction.role")}</p>
-      <DialogSection title={t("fundingRounds:journey.title")}>
-        <p>{t("demoWorkspace.introduction.scenario")}</p>
+      <DialogSection title={t("fundingRounds:demoGuide.title")}>
+        <p>
+          {guide?.meetingDate
+            ? t("fundingRounds:demoGuide.opening", {
+                meetingDate: formatCalendarDate(guide.meetingDate, formatLocale),
+              })
+            : t("fundingRounds:demoGuide.openingUndated")}
+        </p>
         <div className={styles.tasks}>
-          <Stack gap={1}>
-            {loading ? (
-              <p role="status">{t("demoWorkspace.loadingTasks")}</p>
-            ) : destinations ? (
-              <>
-                {destinations.applicationRef && (
+          {loading ? (
+            <p role="status">{t("demoWorkspace.loadingTasks")}</p>
+          ) : guide ? (
+            <Stack gap={2}>
+              <Stack as="ul" gap={2}>
+                {demoGuideChapterIds.map((id) => (
+                  <DemoGuideChapter
+                    key={id}
+                    id={id}
+                    workspaceSlug={workspace.slug}
+                    chapter={guide.chapters[id]}
+                    close={close}
+                  />
+                ))}
+              </Stack>
+              {missing && (
+                <Stack gap={1}>
+                  <p>{t("demoWorkspace.missingTasks")}</p>
                   <RoutedLink
                     variant="standalone"
-                    to="/app/$workspaceSlug/applications/$applicationRef"
-                    params={{
-                      workspaceSlug: workspace.slug,
-                      applicationRef: destinations.applicationRef,
-                    }}
-                    search={{ tab: "reviews" }}
+                    to="/app/$workspaceSlug/rounds"
+                    params={{ workspaceSlug: workspace.slug }}
                     onClick={close}
                   >
-                    {t("fundingRounds:journey.application")}
+                    {t("demoWorkspace.exploreRounds")}
                   </RoutedLink>
-                )}
-                {destinations.roundRef && (
-                  <RoutedLink
-                    variant="standalone"
-                    to="/app/$workspaceSlug/rounds/$roundRef"
-                    params={{ workspaceSlug: workspace.slug, roundRef: destinations.roundRef }}
-                    search={{ section: "applications" }}
-                    onClick={close}
-                  >
-                    {t("fundingRounds:journey.budget")}
-                  </RoutedLink>
-                )}
-                {(!destinations.applicationRef || !destinations.roundRef) && (
-                  <>
-                    <p>{t("demoWorkspace.missingTasks")}</p>
-                    <RoutedLink
-                      variant="standalone"
-                      to="/app/$workspaceSlug/rounds"
-                      params={{ workspaceSlug: workspace.slug }}
-                      onClick={close}
-                    >
-                      {t("demoWorkspace.exploreRounds")}
-                    </RoutedLink>
-                  </>
-                )}
-              </>
-            ) : (
-              <>
-                <p role="status">{t("demoWorkspace.tasksError")}</p>
-                <Inline>
-                  <Button variant="secondary" onPress={retry}>
-                    {t("common:tryAgain")}
-                  </Button>
-                </Inline>
-              </>
-            )}
-          </Stack>
+                </Stack>
+              )}
+            </Stack>
+          ) : (
+            <Stack gap={1}>
+              <p role="status">{t("demoWorkspace.tasksError")}</p>
+              <Inline>
+                <Button variant="secondary" onPress={retry}>
+                  {t("common:tryAgain")}
+                </Button>
+              </Inline>
+            </Stack>
+          )}
         </div>
       </DialogSection>
     </div>

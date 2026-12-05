@@ -1,10 +1,10 @@
 import { ensureInactiveUser } from "@merit/auth/server";
 import type { Database, DatabaseRunner } from "@merit/db";
-import { getFundingRoundPage, getFundingApplicationContext } from "@merit/grantmaking/server";
+import { readDemoGuide } from "@merit/grantmaking/server";
 import {
+  demoGuideCandidates,
   exampleSeedVersion,
   fundingExampleAuthor,
-  fundingExampleIds,
   seedFundingExample,
 } from "@merit/grantmaking/server/demo";
 import type { Actor } from "@merit/identity";
@@ -27,32 +27,19 @@ export const demoDestination = async (
   workspace: { id: string; slug: string; demoExpiresAt: Date | null },
   actor: Actor,
 ) => {
-  const { roundId, workshopApplicationId: applicationId } = await fundingExampleIds(workspace.id);
-  const round = await database((db) =>
-    getFundingRoundPage(db, actor, {
-      workspaceSlug: workspace.slug,
-      publicId: roundId,
-      kind: "round",
-    }),
-  );
-  const application = applicationId
-    ? await database((db) =>
-        getFundingApplicationContext(db, actor, {
-          workspaceSlug: workspace.slug,
-          applicationId,
-        }),
-      )
-    : null;
   if (!workspace.demoExpiresAt) {
     throw new Error("Demo workspace is missing demoExpiresAt.");
   }
+  const candidates = await demoGuideCandidates(workspace.id);
+  const guide = await database((db) =>
+    readDemoGuide(db, actor, { workspaceSlug: workspace.slug, candidates }),
+  );
   return {
     status: "ready" as const,
     workspaceId: workspace.id,
     workspaceSlug: workspace.slug,
     expiresAt: workspace.demoExpiresAt.toISOString(),
-    ...(application?.status === "ok" && applicationId ? { applicationRef: applicationId } : {}),
-    ...(round ? { roundRef: round.round.id } : {}),
+    guide,
   };
 };
 
@@ -80,6 +67,17 @@ export const createAccountDemoServices = (
       return problem;
     }
     const result = await database((db) => seedDemoWorkspace(db, actor, input));
-    return result.status === "ready" ? demoDestination(database, result.workspace, actor) : result;
+    if (result.status !== "ready") {
+      return result;
+    }
+    // MCP keeps its own result: the records of the "What changed" and "Commit within budget" chapters.
+    const { guide, ...ready } = await demoDestination(database, result.workspace, actor);
+    const application = guide.chapters.whatChanged.destination;
+    const round = guide.chapters.commitWithinBudget.destination;
+    return {
+      ...ready,
+      ...(application ? { applicationRef: application.applicationRef } : {}),
+      ...(round ? { roundRef: round.roundRef } : {}),
+    };
   },
 });

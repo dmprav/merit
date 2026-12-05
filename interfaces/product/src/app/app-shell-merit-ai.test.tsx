@@ -21,6 +21,7 @@ import {
   assistantQuestion,
   offeredConversation,
 } from "../../tests/assistant-fixture";
+import { readyDemo } from "../../tests/demo-guide";
 import { readDemo } from "../features/demo/data/server/demo.functions";
 import type { ConversationClient } from "../features/merit-ai/contracts";
 import { MeritAiSetup } from "../features/merit-ai/merit-ai";
@@ -141,13 +142,7 @@ beforeEach(() => {
     ),
   );
 
-  vi.mocked(readDemo).mockResolvedValue({
-    status: "ready",
-    workspaceSlug: "alder",
-    expiresAt: "2027-01-25T12:00:00.000Z",
-    applicationRef: workshopId,
-    roundRef: "local-connections-example",
-  });
+  vi.mocked(readDemo).mockResolvedValue(readyDemo("alder"));
 });
 afterEach(() => {
   wide(false);
