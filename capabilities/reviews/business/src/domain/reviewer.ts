@@ -6,10 +6,10 @@ import {
   assessmentPositionSchema,
 } from "./review-state";
 
+export const reviewerStatusesRequiringIdentity = ["accepted", "submitted"] as const;
 export const reviewerStatuses = [
   "invited",
-  "accepted",
-  "submitted",
+  ...reviewerStatusesRequiringIdentity,
   "conflict",
   "cancelled",
   "declined",

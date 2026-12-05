@@ -15,6 +15,11 @@ export type AssistantCheckpoint = {
   status: (typeof assistantStatuses)[number];
 };
 
+export const assistantStopStatuses = [
+  "stopped",
+  "unavailable",
+] as const satisfies readonly AssistantCheckpoint["status"][];
+
 export type StoredConversation = AssistantCheckpoint & {
   id: string;
   workspaceSlug: string;

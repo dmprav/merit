@@ -23,18 +23,17 @@ export const positiveCheck = (name: string, column: AnyColumn) => check(name, sq
 export const nonBlankCheck = (name: string, column: AnyColumn) =>
   check(name, sql`length(btrim(${column})) > 0`);
 
+export const sqlStringList = (values: readonly [string, ...string[]], separator = sql`, `) =>
+  sql.join(
+    values.map((value) => sql.raw(`'${value.replaceAll("'", "''")}'`)),
+    separator,
+  );
+
 export const enumCheck = (
   name: string,
   column: AnyColumn,
   values: readonly [string, ...string[]],
-) =>
-  check(
-    name,
-    sql`${column} IN (${sql.join(
-      values.map((value) => sql.raw(`'${value.replaceAll("'", "''")}'`)),
-      sql`, `,
-    )})`,
-  );
+) => check(name, sql`${column} IN (${sqlStringList(values)})`);
 
 /**
  * JavaScript's `\s` set as PostgreSQL regex escapes. PostgreSQL's own `\s` follows the database

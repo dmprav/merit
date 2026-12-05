@@ -35,10 +35,15 @@ so storage rejects invalid writes regardless of caller.**
   values (such as `status`, `kind`, `role`, `administration`, `purpose`,
   `delivery`, `intake_status`, or `change_kind`) must carry an explicit SQL
   `CHECK` constraint via `enumCheck(...)`, not only a TypeScript Drizzle enum.
+  Use `sqlStringList(...)` with named domain values for `IN` or `NOT IN` lists
+  inside a compound `CHECK`.
 - **Provenance pairs:** An (`interface`, `client_id`) column pair must carry
   `provenanceCheck(...)`, passing `user` where the table has a recorder user
   column, and be encoded and decoded with `encodeProvenanceColumns` and
   `decodeProvenanceColumns` from `@merit/auth/persistence`.
+  The catalog test verifies every matching column pair. Web and assistant
+  provenance require a null client ID, MCP requires a non-blank client ID, and
+  `IS TRUE` makes an unknown result fail the constraint.
 - **Bounds and non-blank labels:** Version numbers must check `> 0`, optimistic
   revisions and list positions must check `>= 0`, and free-form status labels
   such as `decision_status` must check `length(btrim(...)) > 0`.
