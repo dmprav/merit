@@ -276,6 +276,27 @@ const check = async (files: Record<string, string>, message?: string, viaVp = fa
 };
 
 describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
+  describe.each(["server", "shell"])("app/src/%s environment boundary", (area) => {
+    test.each([
+      ["process.env", "export const value = process.env.PATH;", "eslint(no-restricted-properties)"],
+      ["node:process", 'export { env } from "node:process";', "eslint(no-restricted-imports)"],
+    ])("rejects %s", async (_name, code, rule) => {
+      const report = await check(
+        { [`app/src/${area}/probe.ts`]: code },
+        "Read server environment in host wiring and pass configuration explicitly.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain(rule);
+    });
+  });
+
+  test("allows environment reads in app composition roots and test setup", async () => {
+    await check({
+      "app/src/server.ts": 'export { env } from "node:process";',
+      "app/src/worker/main.ts": "export const value = process.env.PATH;",
+      "app/src/server/probe.test.ts": "export const value = process.env.PATH;",
+    });
+  });
+
   test("applies the boundaries configuration through vp lint", async () => {
     await check(
       { [source]: 'export { server } from "@merit/contacts/server";' },

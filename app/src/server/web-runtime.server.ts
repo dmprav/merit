@@ -211,13 +211,16 @@ const createRuntimeFetch =
   };
 
 const createWebRequestAdapter = (
-  { clerk, development, fileStorageEnv, origin }: WebRuntimeConfig,
+  { clerk, development, fileStorageEnv, origin, pdfInspectorPath }: WebRuntimeConfig,
   transport: WebTransport,
   assistant: WebRequestAdapter["assistant"],
 ): WebRequestAdapter => ({
   ...transport,
   clerkIdentity: createClerkWebIdentity({ clerk, operatorUserIds: clerk.operatorUserIds }),
-  applicationPdfs: createApplicationPdfHttp(createFileStorage(createFileObjects(fileStorageEnv))),
+  applicationPdfs: createApplicationPdfHttp(
+    createFileStorage(createFileObjects(fileStorageEnv)),
+    pdfInspectorPath,
+  ),
   assistant,
   publicHttps: new URL(origin.canonical).protocol === "https:",
   development,

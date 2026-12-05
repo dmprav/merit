@@ -12,7 +12,11 @@ export const runPdfInspector = (
   args: readonly ["pdfinfo" | "qpdf", ...string[]],
   bytes: Uint8Array,
   signal: AbortSignal,
-  { maxBuffer, deadlineMs }: { maxBuffer: number; deadlineMs: number },
+  {
+    maxBuffer,
+    deadlineMs,
+    inspectorPath,
+  }: { maxBuffer: number; deadlineMs: number; inspectorPath: string | undefined },
 ) =>
   new Promise<InspectorResult>((resolve) => {
     const mac = process.platform === "darwin";
@@ -22,7 +26,7 @@ export const runPdfInspector = (
       command,
       [...limits, ...args],
       {
-        env: { PATH: process.env.PATH, LC_ALL: "C" },
+        env: { PATH: inspectorPath, LC_ALL: "C" },
         timeout: deadlineMs,
         killSignal: "SIGKILL",
         maxBuffer,

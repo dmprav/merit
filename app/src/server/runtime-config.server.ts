@@ -151,5 +151,6 @@ export const readWebRuntimeConfig = (environment: Environment, build: WebBuildSe
     reviewProvider: readAiProviderConfig(env, "ai_review"),
     tracing: readTracingConfig(env),
     fileStorageEnv: env,
+    pdfInspectorPath: env.PATH,
   };
 };

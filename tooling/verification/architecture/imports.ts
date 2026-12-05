@@ -60,6 +60,7 @@ export const imports = {
     },
     {
       files: [
+        "**/app/src/**",
         "**/interfaces/*/src/**",
         "**/capabilities/*/ai/src/**",
         "**/capabilities/*/business/src/**",
@@ -73,11 +74,22 @@ export const imports = {
           {
             object: "process",
             property: "env",
-            message: "Read server environment in host wiring and pass configuration explicitly.",
+            message: processImports.message,
           },
         ],
         ...importRules(),
       },
+    },
+    {
+      files: ["**/app/src/server.ts", "**/app/src/worker/main.ts"],
+      rules: {
+        "no-restricted-properties": "off",
+        ...importRules(allowImports(processImports)),
+      },
+    },
+    {
+      files: ["**/app/src/**/*.test.*"],
+      rules: { "no-restricted-properties": "off" },
     },
     {
       files: ["**/foundation/forms/src/**"],

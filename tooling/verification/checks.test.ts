@@ -255,6 +255,43 @@ it("rejects functions with more than five parameters in check:code", () => {
   );
 }, 30_000);
 
+it("rejects module let and allows local let and module const in server files", () => {
+  withSource(
+    "state.ts",
+    `let internal = 0;
+export let published = 0;
+
+export const advance = () => {
+  internal++;
+  published += internal;
+};
+`,
+    (path) => {
+      const task = ["run", "--no-cache", "check:code", path];
+      const rejected = run(task);
+      const output = rejected.stdout + rejected.stderr;
+
+      expect(rejected.status, output).toBe(1);
+      expect(output.match(/merit\(no-server-module-let\)/g), output).toHaveLength(2);
+
+      writeFileSync(
+        path,
+        `const start = 0;
+
+export const advance = () => {
+  let value = start;
+  value++;
+  return value;
+};
+`,
+      );
+      const accepted = run(task);
+      expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
+    },
+    "app/src/server",
+  );
+}, 65_000);
+
 it.each([
   ["length.test.ts", "interfaces/product/src"],
   ["length.stories.tsx", "interfaces/product/src"],
