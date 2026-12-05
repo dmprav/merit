@@ -149,7 +149,7 @@ const collaborationFiles = {
   "capabilities/access/package.json": JSON.stringify({
     name: "@merit/access",
     type: "module",
-    exports: { "./scope": "./src/persistence/scope.ts" },
+    exports: { ".": "./src/domain/index.ts", "./scope": "./src/persistence/scope.ts" },
   }),
   ...Object.fromEntries(
     [
@@ -162,6 +162,7 @@ const collaborationFiles = {
       `${organizationsRoot}/src/server/persistence/commands/assistant.ts`,
       `${organizationsRoot}/src/server/persistence/commands/provider-attempts.ts`,
       `${organizationsRoot}/src/server/persistence/provider-admission.ts`,
+      "capabilities/access/src/domain/index.ts",
       "capabilities/access/src/persistence/scope.ts",
     ].map((path) => [path, "export const value = 1; export type Value = number;"]),
   ),
@@ -301,6 +302,19 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     ).toHaveLength(3);
   });
 
+  test("rejects unclassified business server files even without imports", async () => {
+    const report = await check(
+      {
+        ...newFiles,
+        [`${newRoot}/src/server/helper.ts`]: "export const value = 1;",
+        [`${newRoot}/src/server/helpers/nested.ts`]: "export const value = 1;",
+        [`${newRoot}/src/server/helpers/nested.test.ts`]: "export const value = 1;",
+      },
+      "Business server files must belong to a registered role",
+    );
+    expect(report.diagnostics).toHaveLength(2);
+  });
+
   test.each([
     ["demo.ts", "./persistence/schema"],
     ["commands/value.ts", "../persistence/schema"],
@@ -392,7 +406,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   test.each([
     ["interfaces/product/src/app/probe.ts", "Browser code cannot import server implementation"],
     [
-      "capabilities/reviews/business/src/server/probe.ts",
+      "capabilities/reviews/business/src/server/commands/probe.ts",
       "Business capabilities cannot depend on AI tools",
     ],
     ["app/src/server/probe.ts", undefined],
@@ -571,6 +585,38 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     );
   });
 
+  test("the Access root entry cannot re-export its persistence implementation", async () => {
+    await check(
+      {
+        ...collaborationFiles,
+        "capabilities/access/src/domain/index.ts": 'export { value } from "../persistence/scope";',
+      },
+      "Business domain cannot depend on this source role",
+    );
+  });
+
+  test("Access domain and persistence cannot import another business capability's pure API", async () => {
+    const report = await check(
+      {
+        ...collaborationFiles,
+        "capabilities/access/src/domain/index.ts":
+          'export { value } from "@merit/contacts/domain";',
+        "capabilities/access/src/persistence/scope.ts":
+          'export type { Value } from "@merit/contacts/domain";',
+      },
+      "Capability server imports require an approved consumer and public entry",
+    );
+    expect(report.diagnostics).toHaveLength(2);
+  });
+
+  test("Access persistence and browser consumers can use the pure Access domain", async () => {
+    await check({
+      ...collaborationFiles,
+      "capabilities/access/src/persistence/scope.ts": 'export { value } from "../domain/index";',
+      [source]: 'export { value } from "@merit/access";',
+    });
+  });
+
   test("a colocated test can import private production code", async () => {
     await check({
       [source]: "export const value = 1;",
@@ -610,7 +656,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   test("business code cannot import a public web entry", async () => {
     await check(
       {
-        "capabilities/contacts/business/src/server/probe.ts":
+        "capabilities/contacts/business/src/server/commands/probe.ts":
           'export { value } from "@merit/grantmaking-web";',
         "capabilities/grantmaking/web/package.json": JSON.stringify({
           name: "@merit/grantmaking-web",
@@ -811,7 +857,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
   });
 
   test.each([
-    ["capabilities/contacts/business/src/server/probe.ts", "Production code"],
+    ["capabilities/contacts/business/src/server/commands/probe.ts", "Production code"],
     ["capabilities/contacts/business/tests/probe.integration.ts", undefined],
   ])("restricts repository test harnesses to tests: %s", async (path, message) => {
     await check(
@@ -847,6 +893,23 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       "Browser code",
     );
   });
+
+  test.each(["client.ts", "contracts.ts", "contracts/value.ts"])(
+    "browser code cannot import storage implementation from %s",
+    async (path) => {
+      await check(
+        {
+          "foundation/storage/package.json": JSON.stringify({
+            name: "@merit/storage",
+            exports: `./src/${path}`,
+          }),
+          [`foundation/storage/src/${path}`]: "export const value = 1;",
+          [source]: 'export { value } from "@merit/storage";',
+        },
+        "Browser code cannot import server implementation",
+      );
+    },
+  );
 
   test("server functions can use injected API interfaces for browser callers", async () => {
     await check({
@@ -900,22 +963,35 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     'window.sessionStorage.getItem("draft")',
     'globalThis.localStorage.getItem("draft")',
     'globalThis.sessionStorage.getItem("draft")',
-  ])("keeps direct I/O out of views and controllers: %s", async (call) => {
+  ])("keeps direct I/O out of views, controllers, routes, and feature shells: %s", async (call) => {
     const report = await check(
       {
         [source]: `export const bypass = () => ${call};`,
         "capabilities/grantmaking/web/src/controllers/probe.ts": `export const bypass = () => ${call};`,
         "interfaces/product/src/features/example/controllers/probe.ts": `export const bypass = () => ${call};`,
         "interfaces/product/src/features/example/views/probe.ts": `export const bypass = () => ${call};`,
+        "interfaces/product/src/routes/example/probe.tsx": `export const bypass = () => ${call};`,
+        "interfaces/admin/src/features/example/probe.tsx": `export const bypass = () => ${call};`,
+        "interfaces/site/src/features/example/sections/probe.tsx": `export const bypass = () => ${call};`,
       },
       "Unexpected use",
     );
-    expect(report.diagnostics).toHaveLength(4);
+    expect(report.diagnostics).toHaveLength(7);
   });
 
-  test("data adapters and tests can access fetch and browser storage", async () => {
+  test("data adapters, transport, and tests can access fetch and browser storage", async () => {
     await check({
       "capabilities/grantmaking/web/src/data/probe.ts": 'export const load = () => fetch("/api");',
+      "interfaces/product/src/features/example/data/probe.ts":
+        'export const read = () => localStorage.getItem("draft");',
+      "interfaces/product/src/features/example/transport/probe.ts":
+        'export const load = () => fetch("/api");',
+      "interfaces/product/src/features/example/probe.functions.ts":
+        'export const load = () => fetch("/api");',
+      "interfaces/product/src/routes/example/probe.server.ts":
+        'export const load = () => fetch("/api");',
+      "interfaces/product/src/routes/example/probe.test.ts":
+        'export const read = () => sessionStorage.getItem("draft");',
       "interfaces/product/src/features/example/views/probe.test.ts":
         'export const read = () => window.localStorage.getItem("draft");',
     });
@@ -1491,8 +1567,8 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     [`${grantmakingRoot}/src/server/integrations.ts`, "@merit/contacts/server/demo"],
     ["app/src/server/services.server.ts", "@merit/grantmaking/server/integrations"],
     [`${grantmakingRoot}/src/server/persistence/queries/probe.test.ts`, "@merit/contacts/server"],
-    ["capabilities/new-capability/business/src/server/probe.ts", "@merit/contacts/server"],
-    [`${newRoot}/src/server/probe.ts`, "@merit/organizations/schema", schemaImportMessage],
+    [`${newRoot}/src/server/commands/probe.ts`, "@merit/contacts/server"],
+    [`${newRoot}/src/server/queries/probe.ts`, "@merit/organizations/schema", schemaImportMessage],
     ["app/src/server.ts", "@merit/contacts/server"],
     ["app/src/server/mcp.server.ts", "@merit/contacts/server"],
     ["interfaces/mcp/src/feature.ts", "@merit/contacts/server"],
@@ -1567,7 +1643,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     expect(report.diagnostics).toHaveLength(2);
   });
 
-  test.each(["./src/server/future.ts", "./src/server/index.ts"])(
+  test.each(["./src/server/commands/future.ts", "./src/server/index.ts"])(
     "cross-capability policy requires approval for new public entries targeting %s",
     async (target) => {
       await check(
@@ -1578,7 +1654,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
             type: "module",
             exports: { "./future": target },
           }),
-          [`${contactsRoot}/src/server/future.ts`]: "export const value = 1;",
+          [`${contactsRoot}/src/server/commands/future.ts`]: "export const value = 1;",
           "app/src/server/services.server.ts": 'export { value } from "@merit/contacts/future";',
         },
         crossCapabilityMessage,

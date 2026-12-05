@@ -26,11 +26,11 @@ tests may compose their capability’s layers wherever they are placed.
 | Public package APIs               | Cross-package production imports use `@merit/` exports. Private subpaths, relative paths, and aliases cannot bypass those exports. Tests use public APIs across packages, with access to repository test harnesses.                                                                                                                                                                                                                                              |
 | Pure business rules and contracts | Domain and contract files cannot import server implementation or browser UI, including through types or re-export barrels.                                                                                                                                                                                                                                                                                                                                       |
 | Cross-capability server imports   | Server entries require an approved consumer role or assembly location, public specifier, and resolved provider role. Unapproved consumer roles, public entries, and upstream/sibling dependencies are denied by default.                                                                                                                                                                                                                                         |
-| Structured business roles         | Domain, API, handlers, persistence, assembly, and examples follow explicit dependency directions. Public and private barrels cannot bypass them.                                                                                                                                                                                                                                                                                                                 |
+| Structured business roles         | Domain, API, handlers, persistence, assembly, and examples follow explicit dependency directions. Every production file under `capabilities/*/business/src/server/` needs a registered role, even if it has no imports.                                                                                                                                                                                                                                          |
 | Browser/server separation         | Browser source cannot import server implementation. Interface server functions and server modules can adapt business operations. Request contexts use browser-safe API types; server types have no exception.                                                                                                                                                                                                                                                    |
 | Production independence           | Runtime code cannot depend on tests, stories, mocks, scripts, or build configuration.                                                                                                                                                                                                                                                                                                                                                                            |
 | Email presentation                | Email code can consume pure business contracts, but stays independent of business operations and browser UI.                                                                                                                                                                                                                                                                                                                                                     |
-| Explicit I/O ownership            | Views and controllers cannot access `fetch`, `localStorage`, or `sessionStorage`, including through `window` or `globalThis`. Data adapters and tests can.                                                                                                                                                                                                                                                                                                       |
+| Explicit I/O ownership            | Views, controllers, interface routes, and feature shells cannot access `fetch`, `localStorage`, or `sessionStorage`, including through `window` or `globalThis`. Data adapters, interface transport, and tests can.                                                                                                                                                                                                                                              |
 | Web workflow ownership            | Views and controllers cannot import concrete data adapters or interface transport, including through types and re-exports. Views cannot import TanStack Query; controllers cannot import views; data adapters cannot import either.                                                                                                                                                                                                                              |
 | Deterministic workflow code       | Files named `*.workflow.ts` can import only `@temporalio/workflow`, other workflow modules, local type-only imports (an `import type` from `@temporalio/client` is still rejected), and pure code. Node.js APIs, npm packages, the database, and capability server entries are rejected. `@temporalio/client`, `worker`, and `proto` belong to `foundation/workflows`, and `@temporalio/testing` is rejected everywhere because it downloads an unpinned server. |
 | Acyclic dependencies              | Fallow detects file and package cycles. The capability check groups production imports by capability, including type-only imports and re-exports.                                                                                                                                                                                                                                                                                                                |
@@ -39,9 +39,9 @@ The [configuration](../../tooling/verification/architecture/config.ts) classifie
 location and files by runtime role. Business source is server-side by default;
 `domain/`, `contracts/`, `api/`, and `examples/` identify pure code. The common
 roles apply to new business packages automatically; `server/` remains server-only.
+All of `foundation/storage/src/` is server-only, regardless of filename.
 Interface `.functions.ts` files are server-function adapters whose exported functions can
-be called from browser code; `.server.ts` files remain server-only. Unclassified
-source files fail the check instead of silently escaping it.
+be called from browser code; `.server.ts` files remain server-only.
 
 The [resolver](../../tooling/verification/architecture/resolver.mjs) reads the importing file's
 TypeScript configuration, including inherited aliases. For `@merit/` imports it
@@ -55,24 +55,25 @@ defines the exact paths and allowed dependencies in `businessRoles`. The table
 explains where to put new code. The rules cover values, types, re-exports, and
 dynamic imports with a statically known source.
 
-| Source role                              | Responsibility                                                                                                              |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Domain and API                           | Keep business rules in the domain. Define public service and request contracts in the API using domain types.               |
-| Grant-work contract                      | Declare the downstream checks or changes a caller needs under its own transaction and locks.                                |
-| Command and query handlers               | Compose domain rules, API types, and the reads or writes for that kind of operation.                                        |
-| Command and query persistence            | Keep queries for deciding a write with command persistence. Keep consumer reads with query persistence.                     |
-| Shared persistence                       | Share schema, locks, and projections across the two persistence groups.                                                     |
-| Server assembly                          | Bind operations and their collaborators into the service described by the API.                                              |
-| Integration and reading entries          | Expose narrow server operations to approved callers with the required authorization and transaction context.                |
-| AI consent and reviewer delivery entries | Expose the organization’s consent check and Reviews’ post-commit delivery operations to their approved callers.             |
-| Demo lifecycle and examples              | Keep fictional examples independent of persistence. Use the demo entry for authorized composition of seed and cleanup work. |
+| Source role                              | Responsibility                                                                                                                                                        |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain and API                           | Keep business rules in the domain. Define public service and request contracts in the API using domain types.                                                         |
+| Grant-work contract                      | Declare the downstream checks or changes a caller needs under its own transaction and locks.                                                                          |
+| Command and query handlers               | Compose domain rules, API types, and the reads or writes for that kind of operation.                                                                                  |
+| Command and query persistence            | Keep queries for deciding a write with command persistence. Keep consumer reads with query persistence.                                                               |
+| Shared persistence                       | Share schema, locks, and projections across the two persistence groups.                                                                                               |
+| Server assembly                          | Bind operations and their collaborators into the service described by the API.                                                                                        |
+| Workflow                                 | Keep deterministic Temporal entry points in `server/*.workflow.ts`. Within their package they can use domain and API definitions, other workflows, and command types. |
+| Integration and reading entries          | Expose narrow server operations to approved callers with the required authorization and transaction context.                                                          |
+| AI consent and reviewer delivery entries | Expose the organization’s consent check and Reviews’ post-commit delivery operations to their approved callers.                                                       |
+| Demo lifecycle and examples              | Keep fictional examples independent of persistence. Use the demo entry for authorized composition of seed and cleanup work.                                           |
 
 Shared schema, encoding, locks, and SQL projections cannot depend on either persistence group, so placing a helper there
 cannot conceal a dependency from a command onto a query or vice versa.
 
-Business production code can import `drizzle-orm` and persistence schemas only
-from `server/persistence/`. Demo entries delegate database writes to command
-persistence.
+In `capabilities/*/business`, production code can import `drizzle-orm` and
+persistence schemas only from `server/persistence/`. Demo entries delegate
+database writes to command persistence.
 
 API files may share types and definitions across commands, queries, and service
 assembly. Keep their public meaning clear through review and contract tests;
@@ -86,6 +87,10 @@ checks, and capability direction rules govern which packages may depend on one
 another. Pure business code cannot use arbitrary external libraries, Node
 builtins, database code, or browser UI. New capabilities inherit these rules
 automatically without capability registration.
+
+Access exposes its pure domain through the `@merit/access` root entry.
+Its domain cannot import `src/persistence/`, which adapts the policy to SQL and
+backs `@merit/access/scope`. Access persistence may use its own domain.
 
 Tests and fixtures may compose local layers regardless of their directory.
 Colocation helps readers find focused behavior checks; it does not restrict which
@@ -129,14 +134,13 @@ packages. Test and Storybook fixtures may compose the combined views.
 application assembly by consumer role, public entry pattern, and resolved provider
 role (`business-assembly`, `business-demo`, `business-shared-persistence`,
 `business-command-persistence`, `business-query-persistence`, `business-grant-work`,
-`business-integrations`, `business-reading`, `business-ai-consent`, and `business-delivery`). All three must match, a leaf rule keeps `audit` isolated
-from all foreign business packages (current and newly added), and
-`capabilityGroups` lists capabilities in dependency order. Outside composition
-tests (`tests/` and `testing/`), a capability can import from earlier groups.
-Imports between peers or into a later group are forbidden. The
-policy also covers types, re-exports, and dynamic imports with known sources, and
-applies to unclassified server entries and newly added capabilities as well as the
-structured packages. Browser-safe dependencies retain their existing rules.
+`business-integrations`, `business-reading`, `business-ai-consent`, and `business-delivery`).
+All three must match. Outside composition tests (`tests/` and `testing/`),
+Access and Audit cannot import any other business package, including newly added
+ones. `capabilityGroups` lists the other capabilities in dependency order. A
+capability can import from earlier groups when the entry and consumer match.
+Imports between peers or into a later group are forbidden outside composition
+tests. The policy covers types, re-exports, and dynamic imports with known sources.
 
 The table lists common production consumers; the commented `serverImports` in
 [the architecture config](../../tooling/verification/architecture/config.ts) is the
@@ -231,9 +235,8 @@ them for verification. The rules cover resolved files, so a view cannot bypass a
 data directory's ownership by importing its barrel or a type from it.
 
 Feature privacy within one interface package, the meaning of an operation's
-interface, and abstraction level inside functions remain review decisions. Moving
-implementation into an unclassified feature entry does not establish appropriate
-ownership. Use the [coding conventions](coding-conventions.md#keep-functions-at-a-coherent-level-of-abstraction)
+interface, and abstraction level inside functions remain review decisions. Use the
+[coding conventions](coding-conventions.md#keep-functions-at-a-coherent-level-of-abstraction)
 to review what callers must understand and where future changes belong.
 External-library ownership lives beside the graph policy in
 [architecture import rules](../../tooling/verification/architecture/imports.ts).

@@ -23,7 +23,10 @@ export const serverImports: DependenciesPolicy[] = [
     anyBusiness("shared-persistence"),
   ),
   permitServer(anyBusiness("shared-persistence"), "@merit/access/scope", {
-    file: { path: "capabilities/access/src/persistence/scope.ts" },
+    file: {
+      path: "capabilities/access/src/persistence/scope.ts",
+      categories: { anyOf: ["access-persistence"] },
+    },
   }),
   permitServer(
     anyBusiness("{commands,queries}"),

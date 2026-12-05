@@ -178,6 +178,7 @@ them. Read the job summary for the full packet if the comment is truncated.
 explain what `vp run test:architecture` covers and when to run it after changing
 the [configuration](../../tooling/verification/architecture/config.ts),
 [import rules](../../tooling/verification/architecture/imports.ts), resolver,
+[business server role check](../../tooling/verification/architecture/business-server-role.ts),
 [capability dependency check](../../tooling/verification/architecture/capabilities.ts), or
 [mechanisms checker](../../tooling/verification/architecture/mechanisms.ts).
 
