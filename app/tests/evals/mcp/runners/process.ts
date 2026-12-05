@@ -27,11 +27,19 @@ export const withTrialDirectory = async (run: (cwd: string) => Promise<string>) 
 export const runCli = async (
   binary: "codex" | "claude",
   args: string[],
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-  timeout: number,
-  failure: string,
-  describeFailure?: (stderr: string) => string | undefined,
+  {
+    cwd,
+    env,
+    timeout,
+    failure,
+    describeFailure,
+  }: {
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    timeout: number;
+    failure: string;
+    describeFailure?: (stderr: string) => string | undefined;
+  },
 ) => {
   try {
     const execution = exec(binary, args, {

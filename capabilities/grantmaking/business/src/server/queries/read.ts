@@ -22,9 +22,15 @@ export const grantReadOr = <Schema extends z.ZodType, Result, Invalid>(
   db: Database,
   actor: Actor,
   input: Input<Schema>,
-  schema: Schema,
-  run: Run<Schema, Result>,
-  onInvalid: (error: z.ZodError) => Invalid,
+  {
+    schema,
+    run,
+    onInvalid,
+  }: {
+    schema: Schema;
+    run: Run<Schema, Result>;
+    onInvalid: (error: z.ZodError) => Invalid;
+  },
 ) =>
   readWorkspace(db, actor.userId, input?.workspaceSlug, async (tx) => {
     const parsed = schema.safeParse(input);
@@ -41,4 +47,4 @@ export const grantRead = <Schema extends z.ZodType, Result>(
   input: Input<Schema>,
   schema: Schema,
   run: Run<Schema, Result>,
-) => grantReadOr(db, actor, input, schema, run, notFound);
+) => grantReadOr(db, actor, input, { schema, run, onInvalid: notFound });

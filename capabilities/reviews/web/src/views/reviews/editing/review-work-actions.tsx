@@ -13,14 +13,21 @@ import { type useReview } from "../../../controllers/reviews/use-review";
 import styles from "../review-work.module.css";
 import { RequestPicker } from "./request-picker";
 
-export const reviewItemActions = (
-  work: ReturnType<typeof useReview>,
-  participation: ReturnType<typeof useManagerReviewers>,
-  start: ReturnType<typeof useReview>["start"],
-  disabled: boolean,
-  workspaceSlug: string,
-  readOnly: boolean,
-) => {
+export const reviewItemActions = ({
+  work,
+  participation,
+  start,
+  disabled,
+  workspaceSlug,
+  readOnly,
+}: {
+  work: ReturnType<typeof useReview>;
+  participation: ReturnType<typeof useManagerReviewers>;
+  start: ReturnType<typeof useReview>["start"];
+  disabled: boolean;
+  workspaceSlug: string;
+  readOnly: boolean;
+}) => {
   if (readOnly) {
     return {};
   }

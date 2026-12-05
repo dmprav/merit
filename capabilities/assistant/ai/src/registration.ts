@@ -136,15 +136,15 @@ const observe = async <Name extends WorkspaceToolName>(
     };
     return { result, observation };
   }
-  const observation = await describeSuccess(
-    tool.name,
+  const observation = await describeSuccess({
+    name: tool.name,
     access,
-    parsed,
-    result,
-    ctx.workspaceSlug,
-    policy.project,
-    bound,
-  );
+    input: parsed,
+    success: result,
+    workspaceSlug: ctx.workspaceSlug,
+    project: policy.project,
+    sourceInput: bound,
+  });
   return { result, observation };
 };
 
@@ -162,15 +162,15 @@ const prepare = async <Name extends WorkspaceToolName>(
   if (resolved.error) {
     return { observation: receipt(resolved.error) };
   }
-  const observation = await prepareWrite(
-    ctx,
-    tool.name,
-    policy.access,
-    policy.preview,
-    resolved.bound,
-    resolved.parsed,
-    source !== "model",
-  );
+  const observation = await prepareWrite({
+    context: ctx,
+    name: tool.name,
+    access: policy.access,
+    steps: policy.preview,
+    input: resolved.bound,
+    parsed: resolved.parsed,
+    refresh: source !== "model",
+  });
   return { resolved, observation };
 };
 

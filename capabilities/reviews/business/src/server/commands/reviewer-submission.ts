@@ -150,15 +150,14 @@ export const submitReviewerAssessment = async (
       return { status: "not_found" };
     }
     const recorder = submissionRecorder(actor, user.name ?? record.reviewer);
-    const recorded = await recordOwnAssessment(
-      access.locked,
+    const recorded = await recordOwnAssessment(access.locked, {
       record,
       reviews,
-      linkedRequest,
+      request: linkedRequest,
       content,
       recorder,
-      draft.content.note,
-    );
+      note: draft.content.note,
+    });
     if (recorded.status !== "ok") {
       return recorded;
     }
@@ -174,19 +173,18 @@ export const submitReviewerAssessment = async (
   });
 };
 
+type OwnAssessment = {
+  record: ReviewerRecord;
+  reviews: ReviewState;
+  request: ReviewState["requests"][number];
+  content: NonNullable<ReturnType<typeof reviewerSubmission>>;
+  recorder: ReturnType<typeof submissionRecorder>;
+  note: string;
+};
+
 const recordOwnAssessment = async (
   locked: LockedReviewerAssignment,
-  record: ReviewerRecord,
-  reviews: ReviewState,
-  request: ReviewState["requests"][number],
-  content: NonNullable<ReturnType<typeof reviewerSubmission>>,
-  recorder: {
-    userId: string;
-    name: string;
-    recordedAt: string;
-    provenance: ReturnType<typeof actorProvenance>;
-  },
-  note: string,
+  { record, reviews, request, content, recorder, note }: OwnAssessment,
 ) => {
   const { tx } = locked;
   const assignment = record.assignment;

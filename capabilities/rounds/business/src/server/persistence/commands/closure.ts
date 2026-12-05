@@ -26,11 +26,19 @@ export const readRoundForClosure = async ({
 
 export const recordRoundClosure = async (
   { tx, organizationId, roundId }: LockedFundingRound<"update">,
-  round: { title: string; revision: number },
-  summary: RoundClosureSummary,
-  actor: Actor,
-  name: string | null,
-  endedAt: Date,
+  {
+    round,
+    summary,
+    actor,
+    name,
+    endedAt,
+  }: {
+    round: { title: string; revision: number };
+    summary: RoundClosureSummary;
+    actor: Actor;
+    name: string | null;
+    endedAt: Date;
+  },
 ) => {
   await tx
     .update(fundingRounds)

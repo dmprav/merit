@@ -22,7 +22,12 @@ export const runCodex = (input: TrialInput) =>
         input.auth === "subscription"
           ? "Sign in to Codex with ChatGPT for subscription evals"
           : "Set OPENAI_API_KEY or use codex login --with-api-key for API-key evals";
-      const login = await runCli("codex", ["login", "status"], cwd, env, 10_000, loginHint);
+      const login = await runCli("codex", ["login", "status"], {
+        cwd,
+        env,
+        timeout: 10_000,
+        failure: loginHint,
+      });
       const method =
         input.auth === "subscription" ? /Logged in using ChatGPT/i : /Logged in using an API key/i;
       if (!method.test(login.stdout + login.stderr)) {
@@ -80,21 +85,23 @@ export const runCodex = (input: TrialInput) =>
         "--",
         input.prompt,
       ],
-      cwd,
-      env,
-      180_000,
-      "Codex could not complete the eval",
-      (stderr) => {
-        if (stderr.includes("model is not supported when using Codex with a ChatGPT account")) {
-          return `${input.model} is unavailable with ChatGPT login. Choose a model supported by your subscription.`;
-        }
-        if (stderr.includes("model_not_found")) {
-          return `The provider could not find or grant access to ${input.model} with the selected login.`;
-        }
-        if (stderr.includes("required MCP servers failed to initialize: merit")) {
-          return "Codex could not initialize the Merit MCP server.";
-        }
-        return undefined;
+      {
+        cwd,
+        env,
+        timeout: 180_000,
+        failure: "Codex could not complete the eval",
+        describeFailure: (stderr) => {
+          if (stderr.includes("model is not supported when using Codex with a ChatGPT account")) {
+            return `${input.model} is unavailable with ChatGPT login. Choose a model supported by your subscription.`;
+          }
+          if (stderr.includes("model_not_found")) {
+            return `The provider could not find or grant access to ${input.model} with the selected login.`;
+          }
+          if (stderr.includes("required MCP servers failed to initialize: merit")) {
+            return "Codex could not initialize the Merit MCP server.";
+          }
+          return undefined;
+        },
       },
     );
     const reply = (await readFile(output, "utf8")).trim();

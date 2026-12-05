@@ -111,14 +111,14 @@ export const createAnthropicProvider = (config: AiProviderConfig) => {
   // Merit reconstructs tool history from durable receipts and cannot replay signed thinking blocks.
   const disableThinking = providerModelFamily(config.model) === "claude-haiku-5-5";
 
-  const assistant: AssistantModel = async (
+  const assistant: AssistantModel = async ({
     messages,
     tools,
     guidance,
     signal,
     attempt,
     historyWindow,
-  ) =>
+  }) =>
     readAssistantDecision(
       await request(
         {

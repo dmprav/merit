@@ -91,8 +91,8 @@ it.for(["codex", "claude"] as const)(
     expect(command).toHaveBeenCalledTimes(2);
     const invocation = command.mock.calls.at(-1);
     expect(invocation?.[1]).toContain(trial.prompt);
-    expect(invocation?.[3]).not.toHaveProperty("CODEX_API_KEY");
-    expect(invocation?.[3]).not.toHaveProperty("ANTHROPIC_API_KEY");
+    expect(invocation?.[2].env).not.toHaveProperty("CODEX_API_KEY");
+    expect(invocation?.[2].env).not.toHaveProperty("ANTHROPIC_API_KEY");
   },
 );
 
@@ -108,10 +108,10 @@ it.for(["codex", "claude"] as const)(
     const invocation = command.mock.calls[0];
     expect(invocation?.[1].join(" ")).not.toMatch(/fixture-(openai|anthropic|bearer)/u);
     if (client === "codex") {
-      expect(invocation?.[3].CODEX_API_KEY).toBe("fixture-openai");
-      expect(invocation?.[3].CODEX_HOME).toContain(invocation?.[2]);
+      expect(invocation?.[2].env.CODEX_API_KEY).toBe("fixture-openai");
+      expect(invocation?.[2].env.CODEX_HOME).toContain(invocation?.[2].cwd);
     } else {
-      expect(invocation?.[3].ANTHROPIC_API_KEY).toBe("fixture-anthropic");
+      expect(invocation?.[2].env.ANTHROPIC_API_KEY).toBe("fixture-anthropic");
       expect(invocation?.[1]).toContain("--bare");
       expect(invocation?.[1]).not.toContain("--append-system-prompt");
     }
@@ -122,7 +122,7 @@ it("keeps the Claude login separate from the authenticated Merit trial user", as
   vi.stubEnv("USER", "subscription-user");
   stubCli();
   await runClaude(trial);
-  expect(command.mock.calls.map(([, , , env]) => env.USER)).toEqual([
+  expect(command.mock.calls.map(([, , { env }]) => env.USER)).toEqual([
     "subscription-user",
     "subscription-user",
   ]);

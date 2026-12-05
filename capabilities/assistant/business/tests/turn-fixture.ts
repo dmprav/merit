@@ -105,18 +105,23 @@ export const fixture = async (prepareAttempt?: PrepareAttempt) => {
       if (!row) {
         return false;
       }
-      await store.runLocked(user, slug, id, "latest", beforeDelete, "stop", "full");
+      await store.runLocked(user, slug, id, {
+        revision: "latest",
+        update: beforeDelete,
+        intent: "stop",
+        view: "full",
+      });
       row = null;
       return true;
     },
-    save: async (_actor, _slug, _id, revision, checkpoint) => {
+    save: async (_actor, _slug, _id, { revision, checkpoint }) => {
       if (!row || row.revision !== revision) {
         return null;
       }
       row = { ...row, ...structuredClone(checkpoint), revision: revision + 1 };
       return structuredClone(row);
     },
-    runLocked: async (user, slug, id, revision, operation, intent) => {
+    runLocked: async (user, slug, id, { revision, update, intent }) => {
       const previous = previousLock;
 
       let release = () => {};
@@ -137,13 +142,13 @@ export const fixture = async (prepareAttempt?: PrepareAttempt) => {
         }
         const current = structuredClone(row);
         const turns = turnCount(current.state);
-        const checkpoint = await operation(current, {
+        const checkpoint = await update(current, {
           catalog,
           admission,
           prepareAttempt: async (attemptId) => prepareAttempt?.("workspace", attemptId, id, turns),
         });
         return checkpoint
-          ? await store.save(user, slug, id, current.revision, checkpoint)
+          ? await store.save(user, slug, id, { revision: current.revision, checkpoint })
           : current;
       } finally {
         locks.open--;

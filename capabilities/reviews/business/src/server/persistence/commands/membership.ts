@@ -51,14 +51,13 @@ export const revokeMembershipReviews = async (
       revision: assignment.revision + 1,
     });
     if (!assignment.assessmentId) {
-      await updateParticipatingRequest(
-        tx,
-        assignment.caseId,
-        assignment.requestId,
-        "cancelled",
-        input.actor,
-        input.name,
-      );
+      await updateParticipatingRequest(tx, {
+        caseId: assignment.caseId,
+        requestId: assignment.requestId,
+        status: "cancelled",
+        actor: input.actor,
+        name: input.name,
+      });
     }
     await recordReviewerEvent(tx, {
       assignmentId: assignment.id,

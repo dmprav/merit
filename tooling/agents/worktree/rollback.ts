@@ -84,14 +84,21 @@ const describeRemovalError = (removalError: unknown): string =>
  * Returns the error a failed create reports, naming any checkout or database rollback had to
  * leave behind.
  */
-export const rollbackError = (
-  error: unknown,
-  slug: string,
-  checkoutPath: string,
-  checkout: CheckoutRollback,
-  databaseProblem?: string,
-  createdBranch?: string,
-): unknown => {
+export const rollbackError = ({
+  error,
+  slug,
+  checkoutPath,
+  checkout,
+  databaseProblem,
+  createdBranch,
+}: {
+  error: unknown;
+  slug: string;
+  checkoutPath: string;
+  checkout: CheckoutRollback;
+  databaseProblem?: string;
+  createdBranch?: string;
+}): unknown => {
   const problems = [
     checkoutRollbackProblem(slug, checkoutPath, checkout),
     createdBranch && `inspect branch "${createdBranch}" before retrying with that name`,
@@ -347,12 +354,14 @@ export const rollBackCreate = async (
   const databasePending = checkout.movedTo ? progress.databaseCreated : database === "deferred";
   const registry = decideRegistryRollback(progress, checkout, databasePending);
   await settleRegistryRecord(attempt, registry);
-  return rollbackError(
+  return rollbackError({
     error,
-    attempt.slug,
-    progress.checkoutPath,
+    slug: attempt.slug,
+    checkoutPath: progress.checkoutPath,
     checkout,
-    checkout.movedTo ? undefined : databaseRollbackProblem(database, attempt.databaseName),
-    progress.branchCreated ? attempt.branch : undefined,
-  );
+    databaseProblem: checkout.movedTo
+      ? undefined
+      : databaseRollbackProblem(database, attempt.databaseName),
+    createdBranch: progress.branchCreated ? attempt.branch : undefined,
+  });
 };

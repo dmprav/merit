@@ -57,10 +57,16 @@ it("permanently invalidates only conversations which used a removed role", async
   });
   expect(await store.read(admin, "birch", empty.id)).toMatchObject({ status: "idle" });
   expect(
-    await store.save(admin, "birch", used.id, 0, { status: "running", state: initialState() }),
+    await store.save(admin, "birch", used.id, {
+      revision: 0,
+      checkpoint: { status: "running", state: initialState() },
+    }),
   ).toBeNull();
   expect(
-    await store.save(admin, "birch", used.id, 1, { status: "running", state: initialState() }),
+    await store.save(admin, "birch", used.id, {
+      revision: 1,
+      checkpoint: { status: "running", state: initialState() },
+    }),
   ).toBeNull();
 });
 
@@ -69,10 +75,16 @@ it("refuses to mark a second conversation running for the same person", async ({
   const first = await store.create(admin, "birch");
   const second = await store.create(admin, "birch");
   expect(
-    await store.save(admin, "birch", first.id, 0, { status: "running", state: initialState() }),
+    await store.save(admin, "birch", first.id, {
+      revision: 0,
+      checkpoint: { status: "running", state: initialState() },
+    }),
   ).toMatchObject({ status: "running" });
   await expect(
-    store.save(admin, "birch", second.id, 0, { status: "running", state: initialState() }),
+    store.save(admin, "birch", second.id, {
+      revision: 0,
+      checkpoint: { status: "running", state: initialState() },
+    }),
   ).rejects.toBeInstanceOf(AssistantConversationBusy);
   expect(await store.read(admin, "birch", second.id)).toMatchObject({ status: "idle" });
 });
@@ -474,9 +486,12 @@ it("records withdrawn consent as a stop and does not resume that turn", async ({
   // remains observable while a later turn runs and after it completes.
   const snapshot = await store.read(actor, "birch", delivering.id);
   assert(snapshot);
-  const resumed = await store.save(actor, "birch", delivering.id, snapshot.revision, {
-    status: "completed",
-    state: snapshot.state,
+  const resumed = await store.save(actor, "birch", delivering.id, {
+    revision: snapshot.revision,
+    checkpoint: {
+      status: "completed",
+      state: snapshot.state,
+    },
   });
   assert(resumed);
   expect(await store.read(actor, "birch", delivering.id)).toEqual(resumed);
@@ -538,12 +553,15 @@ it("settles the latest locked conversation once across concurrent workers", asyn
   let settlements = 0;
 
   const settle = () =>
-    store.runLocked(admin, "birch", chat.id, "latest", async (_tx, current) => {
-      if (current.status !== "running") {
-        return null;
-      }
-      settlements++;
-      return { status: "completed", state: initialState() };
+    store.runLocked(admin, "birch", chat.id, {
+      revision: "latest",
+      update: async (_tx, current) => {
+        if (current.status !== "running") {
+          return null;
+        }
+        settlements++;
+        return { status: "completed", state: initialState() };
+      },
     });
 
   const results = await Promise.all([settle(), settle()]);
@@ -573,12 +591,15 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
   const chat = await store.create(admin, "birch", { status: "running", state: initialState() });
   const attempts = await Promise.all(
     [1, 2].map((n) =>
-      store.runLocked(admin, "birch", chat.id, 0, async (tx) => {
-        await tx
-          .update(organizations)
-          .set({ name: `Committed ${n}` })
-          .where(eq(organizations.id, "birch"));
-        return { status: "running", state: { ...initialState(), steps: n } };
+      store.runLocked(admin, "birch", chat.id, {
+        revision: 0,
+        update: async (tx) => {
+          await tx
+            .update(organizations)
+            .set({ name: `Committed ${n}` })
+            .where(eq(organizations.id, "birch"));
+          return { status: "running", state: { ...initialState(), steps: n } };
+        },
       }),
     ),
   );
@@ -586,12 +607,15 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
   const saved = await store.read(admin, "birch", chat.id);
   expect(saved).toMatchObject({ status: "running", revision: 1 });
   await expect(
-    store.runLocked(admin, "birch", chat.id, 1, async (tx) => {
-      await tx
-        .update(organizations)
-        .set({ name: "Rolled back" })
-        .where(eq(organizations.id, "birch"));
-      throw new Error("abort");
+    store.runLocked(admin, "birch", chat.id, {
+      revision: 1,
+      update: async (tx) => {
+        await tx
+          .update(organizations)
+          .set({ name: "Rolled back" })
+          .where(eq(organizations.id, "birch"));
+        throw new Error("abort");
+      },
     }),
   ).rejects.toThrow("abort");
   const [organization] = await db
@@ -609,16 +633,25 @@ it("commits one competing worker, rolls back failed commands, and fences stale o
     revision: 2,
   });
   expect(
-    await store.runLocked(admin, "birch", chat.id, 2, async () => {
-      throw Error("unexpected work");
+    await store.runLocked(admin, "birch", chat.id, {
+      revision: 2,
+      update: async () => {
+        throw Error("unexpected work");
+      },
     }),
   ).toBeNull();
   expect(
-    await store.save(admin, "birch", chat.id, 2, { status: "stopped", state: initialState() }),
+    await store.save(admin, "birch", chat.id, {
+      revision: 2,
+      checkpoint: { status: "stopped", state: initialState() },
+    }),
   ).toMatchObject({ status: "stopped", revision: 3 });
   expect(await store.remove(admin, "birch", chat.id)).toBe(true);
   expect(
-    await store.save(admin, "birch", chat.id, 2, { status: "stopped", state: initialState() }),
+    await store.save(admin, "birch", chat.id, {
+      revision: 2,
+      checkpoint: { status: "stopped", state: initialState() },
+    }),
   ).toBeNull();
 });
 
@@ -721,9 +754,12 @@ it("rejects fractional model lease deadlines before persisting a claim", async (
   await store.setConsent(admin, "birch", true);
   const chat = await store.create(admin, "birch");
   await expect(
-    store.save(admin, "birch", chat.id, chat.revision, {
-      status: "running",
-      state: { ...initialState(), modelAttempt: { id: "lease", until: 1000.5 } },
+    store.save(admin, "birch", chat.id, {
+      revision: chat.revision,
+      checkpoint: {
+        status: "running",
+        state: { ...initialState(), modelAttempt: { id: "lease", until: 1000.5 } },
+      },
     }),
   ).rejects.toMatchObject({ name: "ZodError", issues: [{ path: ["modelAttempt", "until"] }] });
   expect(await store.read(admin, "birch", chat.id)).toEqual(chat);
@@ -748,9 +784,12 @@ it("returns the persisted action result on create and save", async ({ store }) =
   expect(await store.read(admin, "birch", created.id)).toStrictEqual(created);
 
   const second = new Date("2026-01-02T10:00:00Z");
-  const saved = await store.save(admin, "birch", created.id, created.revision, {
-    status: "completed",
-    state: stateWithResult(second),
+  const saved = await store.save(admin, "birch", created.id, {
+    revision: created.revision,
+    checkpoint: {
+      status: "completed",
+      state: stateWithResult(second),
+    },
   });
   expect(saved?.state.groups[0]?.actions[0]?.result).toEqual({ checkedAt: second.toISOString() });
   expect(await store.read(admin, "birch", created.id)).toStrictEqual(saved);
@@ -770,9 +809,9 @@ it("publishes the new access dependencies and action receipts with their convers
   await withDatabase(runtimeUrl, (db) =>
     writeWorkspace(db, admin.userId, "birch", async (tx) => {
       const writer = createAssistantStore((use) => use(tx));
-      const saved = await writer.save(admin, "birch", initial.id, 0, {
-        status: "running",
-        state: next,
+      const saved = await writer.save(admin, "birch", initial.id, {
+        revision: 0,
+        checkpoint: { status: "running", state: next },
       });
       expect(saved).toMatchObject({ revision: 1 });
       expect(saved?.state).toEqual(next);
@@ -813,12 +852,9 @@ it("appends evidence without rewriting earlier observations or growing the paren
 
   const initialRows = (await firstRows()).rows;
   expect(initialRows).toHaveLength(3);
-  const saved = await store.runLocked(
-    admin,
-    "birch",
-    chat.id,
-    chat.revision,
-    async (_tx, current) => {
+  const saved = await store.runLocked(admin, "birch", chat.id, {
+    revision: chat.revision,
+    update: async (_tx, current) => {
       recordReceipt(
         current.state,
         "reinspect",
@@ -831,7 +867,7 @@ it("appends evidence without rewriting earlier observations or growing the paren
       );
       return { status: "completed", state: current.state };
     },
-  );
+  });
   assert(saved);
   expect(await store.read(admin, "birch", chat.id)).toStrictEqual(saved);
   expect(saved.state.messages[2]).toMatchObject({
@@ -851,9 +887,12 @@ it("appends evidence without rewriting earlier observations or growing the paren
   expect(header.rows[0]?.state).not.toHaveProperty("messages");
   expect(header.rows[0]?.state).not.toHaveProperty("sources");
   await expect(
-    store.save(admin, "birch", chat.id, saved.revision, {
-      status: saved.status,
-      state: { ...saved.state, messages: saved.state.messages.slice(1) },
+    store.save(admin, "birch", chat.id, {
+      revision: saved.revision,
+      checkpoint: {
+        status: saved.status,
+        state: { ...saved.state, messages: saved.state.messages.slice(1) },
+      },
     }),
   ).rejects.toThrow("append");
   expect(await store.read(admin, "birch", chat.id)).toStrictEqual(saved);
@@ -1021,12 +1060,9 @@ it("reads bounded worker history, projects public progress, and reopens original
   });
   expect(overview?.state.messages[1]).not.toHaveProperty("result.description");
 
-  const saved = await store.runLocked(
-    admin,
-    "birch",
-    chat.id,
-    chat.revision,
-    async (tx, current) => {
+  const saved = await store.runLocked(admin, "birch", chat.id, {
+    revision: chat.revision,
+    update: async (tx, current) => {
       const working = current.state;
       const window = working.historyWindow;
       assert(window);
@@ -1091,9 +1127,8 @@ it("reads bounded worker history, projects public progress, and reopens original
       }
       return { status: "completed", state: working };
     },
-    undefined,
-    "worker",
-  );
+    view: "worker",
+  });
   expect(saved?.state.historyWindow).toMatchObject({ total: 291, turns: 2 });
   const resumed = await store.read(admin, "birch", chat.id, "worker");
   expect(resumed?.state.historyWindow?.positions).toEqual([
@@ -1135,12 +1170,9 @@ it("keeps historical action bodies out of worker reads and intact through a neig
 
   const before = await originalVersion();
   expect(before).toBeTypeOf("string");
-  const saved = await store.runLocked(
-    admin,
-    "birch",
-    chat.id,
-    chat.revision,
-    async (_tx, current) => {
+  const saved = await store.runLocked(admin, "birch", chat.id, {
+    revision: chat.revision,
+    update: async (_tx, current) => {
       const group = current.state.groups[0];
       assert(group);
       expect(JSON.stringify(group)).not.toContain("Original submission text.");
@@ -1154,9 +1186,8 @@ it("keeps historical action bodies out of worker reads and intact through a neig
       action.result = { status: "ok", confirmed: true };
       return { status: "completed", state: current.state };
     },
-    undefined,
-    "worker",
-  );
+    view: "worker",
+  });
   expect(saved?.status).toBe("completed");
   expect(await originalVersion()).toBe(before);
   for (const view of ["full", "public"] as const) {

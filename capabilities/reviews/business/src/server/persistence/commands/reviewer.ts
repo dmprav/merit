@@ -283,12 +283,21 @@ export const writeReviewerDraft = async (
 
 export const updateParticipatingRequest = async (
   tx: Transaction,
-  caseId: string,
-  requestId: string,
-  status: "outstanding" | "cancelled",
-  actor: Actor,
-  name: string,
-  cause?: "application_withdrawn" | "round_ended",
+  {
+    caseId,
+    requestId,
+    status,
+    actor,
+    name,
+    cause,
+  }: {
+    caseId: string;
+    requestId: string;
+    status: "outstanding" | "cancelled";
+    actor: Actor;
+    name: string;
+    cause?: "application_withdrawn" | "round_ended";
+  },
 ) => {
   const closed = status !== "outstanding";
   const provenance = closed ? encodeProvenanceColumns(actorProvenance(actor)) : null;

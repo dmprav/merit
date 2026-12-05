@@ -241,6 +241,20 @@ it("enforces the code-line limit in repository tooling", () => {
   );
 }, 30_000);
 
+it("rejects functions with more than five parameters in check:code", () => {
+  withSource(
+    "parameters.ts",
+    "export const total = (a: number, b: number, c: number, d: number, e: number, f: number) =>\n  a + b + c + d + e + f;\n",
+    (path) => {
+      const result = run(["run", "--no-cache", "check:code", path]);
+      const output = result.stdout + result.stderr;
+
+      expect(result.status, output).toBe(1);
+      expect(output).toContain("eslint(max-params)");
+    },
+  );
+}, 30_000);
+
 it.each([
   ["length.test.ts", "interfaces/product/src"],
   ["length.stories.tsx", "interfaces/product/src"],

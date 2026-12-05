@@ -8,10 +8,13 @@ import {
   providerAdmissionRefusal,
 } from "@merit/organizations/provider-admission";
 
-import type { CheckpointIntent, CheckpointView } from "../../../domain/checkpoint";
 import { turnCount } from "../../../domain/state";
 import type { AssistantExecution } from "../../../domain/tools";
-import type { AssistantRuntimeCatalog, LockedTurnOperation } from "../../../domain/turn-execution";
+import type {
+  AssistantRuntimeCatalog,
+  LockedTurnOperation,
+  LockedTurnUpdate,
+} from "../../../domain/turn-execution";
 import type { CheckpointOperation } from "../assistant-conversations";
 import { readWorkerObservation } from "../observations";
 import type { createAssistantStore } from "./store";
@@ -120,13 +123,10 @@ export const bindAssistantTurnStore = ({ store, catalog, prepareAttempt }: Depen
       actor: Actor,
       workspace: string,
       id: string,
-      revision: number | "latest",
-      update: LockedTurnOperation,
-      intent: CheckpointIntent,
-      view: CheckpointView,
+      { update, ...options }: LockedTurnUpdate,
     ) =>
       commit([actor, workspace, id], update, (operation) =>
-        store.runLocked(actor, workspace, id, revision, operation, intent, view),
+        store.runLocked(actor, workspace, id, { ...options, update: operation }),
       ),
     remove: (actor: Actor, workspace: string, id: string, update: LockedTurnOperation) =>
       commit([actor, workspace, id], update, (operation) =>

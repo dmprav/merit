@@ -6,15 +6,23 @@ import { receipt } from "../receipt";
 import type { Access, WritePreview } from "../registration";
 import { PreviewProblem } from "./preview-records";
 
-export const prepareWrite = async <Input>(
-  context: AssistantContext,
-  name: WorkspaceToolName,
-  access: Access,
-  steps: WritePreview<Input>,
-  input: Record<string, unknown>,
-  parsed: Input,
-  refresh: boolean,
-) => {
+export const prepareWrite = async <Input>({
+  context,
+  name,
+  access,
+  steps,
+  input,
+  parsed,
+  refresh,
+}: {
+  context: AssistantContext;
+  name: WorkspaceToolName;
+  access: Access;
+  steps: WritePreview<Input>;
+  input: Record<string, unknown>;
+  parsed: Input;
+  refresh: boolean;
+}) => {
   const ctx = { ...context, refresh };
   const preview: AssistantPreview = { name, input: { ...input }, targets: [], effects: [] };
   const dependencies: AssistantDependency[] = [{ kind: access }];

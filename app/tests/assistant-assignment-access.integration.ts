@@ -142,12 +142,9 @@ it("invalidates the chat when revocation races its first saved assignment depend
   const chat = await s.store.create(reviewer, workspaceSlug);
   let cancellation: ReturnType<typeof s.manage> | undefined;
   try {
-    await s.store.runLocked(
-      reviewer,
-      workspaceSlug,
-      chat.id,
-      chat.revision,
-      async (tx, current) => {
+    await s.store.runLocked(reviewer, workspaceSlug, chat.id, {
+      revision: chat.revision,
+      update: async (tx, current) => {
         const session = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
         const pid = session.rows[0]?.pid;
         assert(pid);
@@ -170,8 +167,8 @@ it("invalidates the chat when revocation races its first saved assignment depend
           },
         };
       },
-      "workspace",
-    );
+      intent: "workspace",
+    });
   } finally {
     expect(await cancellation).toMatchObject({ status: "ok" });
   }
@@ -186,12 +183,9 @@ it("commits an authorized conflict report while closing the chat that used assig
 }) => {
   expect(await s.respond("accept", 0)).toMatchObject({ status: "ok" });
   const chat = await s.chat(true);
-  const saved = await s.store.runLocked(
-    reviewer,
-    workspaceSlug,
-    chat.id,
-    chat.revision,
-    async (tx, current) => {
+  const saved = await s.store.runLocked(reviewer, workspaceSlug, chat.id, {
+    revision: chat.revision,
+    update: async (tx, current) => {
       const report = await s.respond("report_conflict", 1, (operation) => operation(tx));
       assert(report.status === "ok");
       const result = { status: report.status, phase: "execution" };
@@ -214,7 +208,7 @@ it("commits an authorized conflict report while closing the chat that used assig
       });
       return { status: "completed", state: current.state };
     },
-  );
+  });
   expect(saved).toMatchObject({
     status: "unavailable",
     state: {

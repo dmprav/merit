@@ -23,7 +23,7 @@ const model = createProviderAdapter(config).assistant;
 const answer = { choices: [{ finish_reason: "stop", message: { content: "Answer" } }] };
 
 const send = (attempt: ProviderAttempt, signal?: AbortSignal, text?: string) =>
-  model(text ? [{ role: "user", text }] : [], [], undefined, signal, attempt);
+  model({ messages: text ? [{ role: "user", text }] : [], tools: [], signal, attempt });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -142,7 +142,7 @@ it("keeps Claude token usage when the reply reports null cache counters", async 
     }),
   );
 
-  await createProviderAdapter(config).assistant([], [], undefined, undefined, attempt);
+  await createProviderAdapter(config).assistant({ messages: [], tools: [], attempt });
   await attempt.finish("succeeded");
 
   expect(persist).toHaveBeenCalledExactlyOnceWith(

@@ -73,27 +73,31 @@ const refuseSecondRunningConversation = async (
   }
 };
 
+export type ConversationUpdate<Update = AssistantCheckpoint | CheckpointOperation> = {
+  revision: number | "latest";
+  update: Update;
+  intent?: CheckpointIntent;
+  view?: CheckpointView;
+};
+
 export const updateConversation = async (
   tx: Transaction,
   owner: AssistantOwner,
   id: string,
-  revision: number | "latest",
-  change: AssistantCheckpoint | CheckpointOperation,
-  intent?: CheckpointIntent,
-  view: CheckpointView = "full",
+  { revision, update, intent, view = "full" }: ConversationUpdate,
 ) => {
   const member = await lockAssistantOwner(
     tx,
     owner,
     "read_workspace",
-    typeof change === "function" && intent !== "conversation" ? "update" : "share",
+    typeof update === "function" && intent !== "conversation" ? "update" : "share",
   );
   if (!member) {
     return null;
   }
   const halting =
-    typeof change !== "function" &&
-    (change.status === "stopped" || change.status === "unavailable");
+    typeof update !== "function" &&
+    (update.status === "stopped" || update.status === "unavailable");
   if (intent !== "stop" && !halting && !(await hasAssistantConsent(tx, member.organizationId))) {
     return null;
   }
@@ -118,7 +122,7 @@ export const updateConversation = async (
   });
   applyConsentStop(before, current.stoppedByConsent);
   const checkpoint =
-    typeof change === "function" ? await change(tx, before, current.organizationId) : change;
+    typeof update === "function" ? await update(tx, before, current.organizationId) : update;
   if (!checkpoint) {
     return readCheckpoint(tx, current, owner.slug, view, previous);
   }

@@ -66,7 +66,14 @@ const closeOutstandingCaseReviews = async (
 
   const outstanding = await readOutstandingCaseReviews(tx, caseId);
   for (const { request, assignment } of outstanding) {
-    await updateParticipatingRequest(tx, caseId, request.id, "cancelled", actor, name, cause);
+    await updateParticipatingRequest(tx, {
+      caseId,
+      requestId: request.id,
+      status: "cancelled",
+      actor,
+      name,
+      cause,
+    });
     const [state] = await tx
       .select({ revision: reviewStates.revision })
       .from(reviewStates)

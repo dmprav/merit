@@ -56,14 +56,21 @@ const original = applicationView(
   }),
 );
 
-const renderIntake = (
+const renderIntake = ({
   refresh = vi.fn<IntakeData["refresh"]>().mockResolvedValue(undefined),
-  storageScope?: string,
-  messages: ResourceLanguage = grantmakingMessages,
+  storageScope,
+  messages = grantmakingMessages,
   base = original,
-  editor?: ReactNode,
-  decisions?: IntakeState["decisions"],
-) => {
+  editor,
+  decisions,
+}: {
+  refresh?: IntakeData["refresh"];
+  storageScope?: string;
+  messages?: ResourceLanguage;
+  base?: typeof original;
+  editor?: ReactNode;
+  decisions?: IntakeState["decisions"];
+} = {}) => {
   const calls = vi.fn<IntakeData["save"]>();
 
   const Harness = () => {
@@ -202,13 +209,15 @@ it.each([true, false])("presents read-only intake with recorded material: %s", (
 });
 
 it("translates the requested-amount rule and permits a corrected draft", async () => {
-  const { user, calls } = renderIntake(undefined, undefined, {
-    ...grantmakingMessages,
-    applicationIntake: {
-      ...grantmakingMessages.applicationIntake,
-      intake: {
-        ...grantmakingMessages.applicationIntake.intake,
-        amountInvalid: "Translated amount rule",
+  const { user, calls } = renderIntake({
+    messages: {
+      ...grantmakingMessages,
+      applicationIntake: {
+        ...grantmakingMessages.applicationIntake,
+        intake: {
+          ...grantmakingMessages.applicationIntake.intake,
+          amountInvalid: "Translated amount rule",
+        },
       },
     },
   });
@@ -272,15 +281,14 @@ it.each([false, true])(
   async (editingRecommendation) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const refresh = vi.fn<IntakeData["refresh"]>().mockRejectedValue(new Error("Offline"));
-    const { user, calls } = renderIntake(
+    const { user, calls } = renderIntake({
       refresh,
-      undefined,
-      grantmakingMessages,
-      original,
-      editingRecommendation ? (
+      messages: grantmakingMessages,
+      base: original,
+      editor: editingRecommendation ? (
         <textarea aria-label="Recommendation draft" defaultValue="Keep this reasoning" />
       ) : undefined,
-    );
+    });
     await user.click(await screen.findByRole("button", { name: "Application actions" }));
     await user.click(await screen.findByRole("menuitem", { name: "Start revised submission" }));
 
@@ -413,7 +421,7 @@ it("returns focus to the section's edit button once the save's refresh re-enable
         finishRefresh = resolve;
       }),
   );
-  const { user, calls } = renderIntake(refresh);
+  const { user, calls } = renderIntake({ refresh });
   await user.click(await screen.findByRole("button", { name: "Edit summary" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Staff summary" }), {
     target: { value: "Updated staff interpretation." },
@@ -448,7 +456,7 @@ it("leaves focus where the person moved it while the save's refresh was pending"
         finishRefresh = resolve;
       }),
   );
-  const { user } = renderIntake(refresh);
+  const { user } = renderIntake({ refresh });
   await user.click(await screen.findByRole("button", { name: "Edit summary" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Staff summary" }), {
     target: { value: "Updated staff interpretation." },
@@ -625,13 +633,13 @@ it("discards one editor while keeping another section's draft", async () => {
 
 it("recovers section drafts after remounting in the same account scope", async () => {
   const scope = "intake-recovery-test";
-  const first = renderIntake(undefined, scope);
+  const first = renderIntake({ storageScope: scope });
   await first.user.click(await screen.findByRole("button", { name: "Edit summary" }));
   fireEvent.change(await screen.findByRole("textbox", { name: "Staff summary" }), {
     target: { value: "Unfinished summary across reload" },
   });
   first.unmount();
-  const second = renderIntake(undefined, scope);
+  const second = renderIntake({ storageScope: scope });
   await second.user.click(await screen.findByRole("button", { name: "Continue editing summary" }));
 
   expect(await screen.findByRole("textbox", { name: "Staff summary" })).toHaveValue(
@@ -645,7 +653,7 @@ it("recovers section drafts after remounting in the same account scope", async (
 it("preserves a title correction when the committed start cannot refresh", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const refresh = vi.fn<IntakeData["refresh"]>().mockRejectedValue(new Error("Offline"));
-  const { user, calls } = renderIntake(refresh);
+  const { user, calls } = renderIntake({ refresh });
   await user.click(await screen.findByRole("button", { name: original.title }));
   fireEvent.change(await screen.findByRole("textbox", { name: "Correct application title" }), {
     target: { value: "Recovered correction" },
@@ -780,7 +788,7 @@ it.each([
     false,
   ],
 ] as const)("offers deletion according to recorded work: %s", async (_, application, canDelete) => {
-  const { user } = renderIntake(undefined, undefined, undefined, applicationView(application));
+  const { user } = renderIntake({ base: applicationView(application) });
   await user.click(await screen.findByRole("button", { name: "Application actions" }));
   expect(await screen.findByRole("menuitem", { name: "Withdraw application" })).toBeVisible();
   expect(Boolean(screen.queryByRole("menuitem", { name: "Delete application" }))).toBe(canDelete);
@@ -794,7 +802,7 @@ it("states how many outstanding review requests will close", async () => {
       requests: [outstandingRequest("one"), outstandingRequest("two")],
     },
   });
-  const { user } = renderIntake(undefined, undefined, undefined, withRequests);
+  const { user } = renderIntake({ base: withRequests });
 
   expect(await openWithdrawal(user)).toHaveAccessibleDescription(
     /The application, its material, reviews, recommendation, and committee decision are kept\. 2 outstanding review requests will close, and their reviewers’ access will end\./,
@@ -802,9 +810,11 @@ it("states how many outstanding review requests will close", async () => {
 });
 
 it("explains a committed decision without offering withdrawal", async () => {
-  const { user, calls } = renderIntake(undefined, undefined, undefined, undefined, undefined, {
-    hasDecision: true,
-    hasCommitment: true,
+  const { user, calls } = renderIntake({
+    decisions: {
+      hasDecision: true,
+      hasCommitment: true,
+    },
   });
   const dialog = within(await openWithdrawal(user));
 

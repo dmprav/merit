@@ -9,16 +9,10 @@ const configured = createProviderAdapter({
   model: "merit-test",
 }).assistant;
 
-const model = (
-  messages: Parameters<typeof configured>[0],
-  tools: Parameters<typeof configured>[1],
-) =>
-  configured(
-    messages,
-    tools,
-    undefined,
-    undefined,
-    observeProviderAttempt(
+const model = (input: Parameters<typeof configured>[0]) =>
+  configured({
+    ...input,
+    attempt: observeProviderAttempt(
       {
         organizationId: "workspace",
         attemptId: "attempt",
@@ -30,7 +24,7 @@ const model = (
       },
       async () => {},
     ),
-  );
+  });
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,8 +36,8 @@ it("rejects truncated provider generations and oversized response bodies", async
     )
     .mockResolvedValueOnce(new Response(" ".repeat(1_048_577)));
   vi.stubGlobal("fetch", fetch);
-  await expect(model([], [])).rejects.toThrow();
-  await expect(model([], [])).rejects.toThrow("exceeded its limit");
+  await expect(model({ messages: [], tools: [] })).rejects.toThrow();
+  await expect(model({ messages: [], tools: [] })).rejects.toThrow("exceeded its limit");
 });
 
 it.each([
@@ -57,7 +51,7 @@ it.each([
   { finish_reason: "tool_calls", message: { content: "Unexpected answer" } },
 ])("rejects an OpenAI choice whose $finish_reason disagrees with its payload", async (choice) => {
   vi.stubGlobal("fetch", async () => Response.json({ choices: [choice] }));
-  await expect(model([], [])).rejects.toThrow();
+  await expect(model({ messages: [], tools: [] })).rejects.toThrow();
 });
 
 it("forwards the configured model and evidence history with provider storage disabled", async () => {
@@ -81,10 +75,14 @@ it("forwards the configured model and evidence history with provider storage dis
   );
   vi.stubGlobal("fetch", fetch);
   await expect(
-    model(
-      [{ role: "tool", name: "find", input: {}, result: { status: "ok" }, citations: [] }],
-      [{ name: "inspect", description: "Inspect", inputSchema: { type: "object" }, write: false }],
-    ),
+    model({
+      messages: [
+        { role: "tool", name: "find", input: {}, result: { status: "ok" }, citations: [] },
+      ],
+      tools: [
+        { name: "inspect", description: "Inspect", inputSchema: { type: "object" }, write: false },
+      ],
+    }),
   ).resolves.toEqual({ kind: "calls", calls: [{ name: "inspect", input: { id: "A" } }] });
   const body = fetch.mock.calls[0]?.[1]?.body;
   assert(typeof body === "string");
@@ -125,7 +123,10 @@ it("pauses for clarification when a parallel reply also requests a workspace too
     }),
   );
   vi.stubGlobal("fetch", fetch);
-  await expect(model([], [])).resolves.toEqual({ kind: "clarification", text: question });
+  await expect(model({ messages: [], tools: [] })).resolves.toEqual({
+    kind: "clarification",
+    text: question,
+  });
 });
 
 it("keeps the current request, citations and recent action outcomes within a bounded history", async () => {
@@ -135,7 +136,7 @@ it("keeps the current request, citations and recent action outcomes within a bou
     }),
   );
   vi.stubGlobal("fetch", fetch);
-  const history: Parameters<typeof model>[0] = Array.from({ length: 200 }, (_, i) => ({
+  const history: Parameters<typeof model>[0]["messages"] = Array.from({ length: 200 }, (_, i) => ({
     role: "user",
     text: `Earlier message ${i}: ${"x".repeat(4000)}`,
   }));
@@ -158,7 +159,7 @@ it("keeps the current request, citations and recent action outcomes within a bou
       ],
     },
   );
-  await model(history, []);
+  await model({ messages: history, tools: [] });
   const body = fetch.mock.calls[0]?.[1]?.body;
   assert(typeof body === "string");
   expect(Buffer.byteLength(body)).toBeLessThan(170_000);
@@ -209,8 +210,8 @@ it.each(haikuModels)("sends native Messages with paired evidence for %s", async 
     anthropicWorkspaceId: "wrkspc_test",
     model,
   }).assistant;
-  const decision = await claude(
-    [
+  const decision = await claude({
+    messages: [
       { role: "user", text: "What changed?" },
       {
         role: "tool",
@@ -220,7 +221,7 @@ it.each(haikuModels)("sends native Messages with paired evidence for %s", async 
         citations: [],
       },
     ],
-    [
+    tools: [
       {
         name: "read_application",
         description: "Read",
@@ -228,10 +229,9 @@ it.each(haikuModels)("sends native Messages with paired evidence for %s", async 
         write: false,
       },
     ],
-    "Check the evidence",
-    undefined,
+    guidance: "Check the evidence",
     attempt,
-  );
+  });
   expect(decision).toEqual({
     kind: "calls",
     calls: [{ name: "read_application", input: { id: "A" } }],
@@ -283,8 +283,8 @@ it("budgets Claude history in native bytes and pairs retained receipts by conver
     model: "claude-haiku-5-5",
   }).assistant;
   const quoted = '"'.repeat(12_000);
-  await claude(
-    [
+  await claude({
+    messages: [
       {
         role: "tool",
         name: "invite",
@@ -303,10 +303,8 @@ it("budgets Claude history in native bytes and pairs retained receipts by conver
         ],
       },
     ],
-    [],
-    undefined,
-    undefined,
-    observeProviderAttempt(
+    tools: [],
+    attempt: observeProviderAttempt(
       {
         provider: "anthropic",
         feature: "assistant",
@@ -318,8 +316,8 @@ it("budgets Claude history in native bytes and pairs retained receipts by conver
       },
       async () => {},
     ),
-    { total: 130, positions: [4, 128, 129], turns: 2 },
-  );
+    historyWindow: { total: 130, positions: [4, 128, 129], turns: 2 },
+  });
 
   const request = fetch.mock.calls[0]?.[1]?.body;
   assert(typeof request === "string");
@@ -418,12 +416,10 @@ it("accepts complete Claude answers or clarifications and rejects partial or inc
   }).assistant;
 
   const run = () =>
-    model(
-      [{ role: "user", text: "Check" }],
-      [],
-      undefined,
-      undefined,
-      observeProviderAttempt(
+    model({
+      messages: [{ role: "user", text: "Check" }],
+      tools: [],
+      attempt: observeProviderAttempt(
         {
           provider: "anthropic",
           feature: "assistant",
@@ -435,7 +431,7 @@ it("accepts complete Claude answers or clarifications and rejects partial or inc
         },
         async () => {},
       ),
-    );
+    });
 
   await expect(run()).resolves.toEqual({ kind: "answer", text: "The invitation is pending [E1]." });
   await expect(run()).resolves.toEqual({ kind: "clarification", text: "Which application?" });

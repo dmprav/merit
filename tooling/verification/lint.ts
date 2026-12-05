@@ -42,6 +42,7 @@ export const lint = defineConfig({
         "error",
         { max: 80, skipBlankLines: true, skipComments: true, IIFEs: true },
       ],
+      "max-params": ["error", 5],
       curly: ["error", "all"],
       "prefer-const": "error",
       "no-var": "error",

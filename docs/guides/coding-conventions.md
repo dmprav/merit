@@ -72,6 +72,10 @@ Immediately invoked functions are checked too, and repository tooling
 (`tooling/`) follows the same limit. Generated code, tests, stories, fixtures,
 and mocks are excluded from this size rule.
 
+`max-params` limits functions and function types to five parameters, including in
+tests and tooling. Group related inputs in a named parameter object when a
+function needs more.
+
 Run `vp run check:code` to enforce the limit. Extract meaningful responsibilities
 into local helpers, components, or hooks while preserving state lifetimes, failure
 handling, and verification. Keep readable formatting and explanations; shortening

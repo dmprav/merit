@@ -115,14 +115,13 @@ const applyManagerAction = async (
   } else if (request.action === "retry_notification") {
     await retrySubmissionMessage(tx, assignment.id);
   } else {
-    return changeReviewerParticipation(
-      tx,
+    return changeReviewerParticipation(tx, {
       assignment,
       actor,
       name,
-      request.action,
-      decision.status,
-    );
+      action: request.action,
+      status: decision.status,
+    });
   }
   return { status: "ok", revision: assignment.revision } as const;
 };
