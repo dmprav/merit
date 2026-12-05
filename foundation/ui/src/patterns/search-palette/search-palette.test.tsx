@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
@@ -62,6 +62,15 @@ const Palette = (props: Partial<React.ComponentProps<typeof SearchPalette>>) => 
 };
 
 describe("search palette", () => {
+  it("does not dismiss on Escape during IME composition", () => {
+    const onEscape = vi.fn();
+    render(<Palette onEscape={onEscape} />);
+
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape", isComposing: true });
+
+    expect(onEscape).not.toHaveBeenCalled();
+  });
+
   it("renders each group under its heading with real links and a note below its rows", () => {
     render(<Palette />);
     const list = screen.getByRole("listbox", { name: "Results" });
