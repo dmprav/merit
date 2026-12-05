@@ -89,7 +89,7 @@ export default {
     "keyframe-block-no-duplicate-selectors": true,
     "media-feature-name-no-unknown": true,
     "no-duplicate-selectors": true,
-    "property-no-unknown": true,
+    "property-no-unknown": [true, { ignoreProperties: ["composes"] }],
     "selector-pseudo-class-no-unknown": [true, { ignorePseudoClasses: ["global", "local"] }],
     "selector-pseudo-element-no-unknown": true,
     "unit-no-unknown": true,
