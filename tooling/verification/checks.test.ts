@@ -255,6 +255,55 @@ it("rejects functions with more than five parameters in check:code", () => {
   );
 }, 30_000);
 
+const contractMembers = (count: number) =>
+  Array.from({ length: count }, (_, index) => `  member${index}: string;\n`);
+
+const serviceContract = (count: number) =>
+  `export interface FooService {\n${contractMembers(count).join("")}}\n`;
+
+const exportedContracts = (count: number) => {
+  const members = contractMembers(count);
+  return `${serviceContract(count)}
+export type FooOperations = {
+${members.slice(0, 6).join("")}} & {
+${members.slice(6).join("")}};
+
+type FooDependencies = {
+${members.join("")}};
+
+export type { FooDependencies };
+`;
+};
+
+it("caps exported contract members at twelve in check:code", () => {
+  withSource("contracts.ts", exportedContracts(13), (path) => {
+    const task = ["run", "--no-cache", "check:code", path];
+    const rejected = run(task);
+    const output = rejected.stdout + rejected.stderr;
+
+    expect(rejected.status, output).toBe(1);
+    expect(output.match(/merit\(max-contract-members\)/g), output).toHaveLength(3);
+    expect(output).toContain("FooService has 13 top-level members (maximum 12)");
+    expect(output).toContain("FooOperations has 13 top-level members (maximum 12)");
+    expect(output).toContain("FooDependencies has 13 top-level members (maximum 12)");
+
+    writeFileSync(path, exportedContracts(12));
+    const accepted = run(task);
+    expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
+  });
+}, 65_000);
+
+it.each(["contracts.test.ts", "contracts.stories.tsx", "contracts.fixtures.ts"])(
+  "excludes %s from the contract member cap",
+  (name) => {
+    withSource(name, serviceContract(13), (path) => {
+      const result = run(["lint", "--format", "json", path]);
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+    });
+  },
+  30_000,
+);
+
 it("rejects module let and allows local let and module const in server files", () => {
   withSource(
     "state.ts",
