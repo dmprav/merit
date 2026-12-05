@@ -801,14 +801,11 @@ it("settles a delivery Stop left unconfirmed after a new turn starts, without re
   expect(waiting?.groups[0]?.actions[0]?.canRetry).toBe(false);
 });
 
-it("keeps settling an unconfirmed delivery after the new turn completes", async () => {
+it("retries a delivery Stop left unconfirmed after the new turn completes without calling the model", async () => {
   const ctx = await fixture();
+  const delivery = { kind: "invitation", assignmentId: "A", messageId: "only" } as const;
   ctx.model.mockResolvedValueOnce(calls("invite", "only")).mockResolvedValueOnce(answer("Done."));
-  ctx.catalog.execute.mockImplementation(async () => ({
-    ...ok,
-    kind: "delivering",
-    delivery: { kind: "invitation", assignmentId: "A", messageId: "only" },
-  }));
+  ctx.catalog.execute.mockResolvedValue({ ...ok, kind: "delivering", delivery });
   ctx.catalog.deliver.mockResolvedValue("pending");
   await ctx.run();
   const group = (await ctx.open())?.groups[0];
@@ -821,12 +818,27 @@ it("keeps settling an unconfirmed delivery after the new turn completes", async 
   expect((await ctx.open())?.status).toBe("completed");
   // The conversation is done, but the email is not accounted for: it waits instead of finishing.
   expect(await ctx.turns.advance(...address)).toBe("waiting");
+  ctx.catalog.deliver.mockResolvedValue("failed");
+  expect(await ctx.turns.advance(...address)).toBe("progressed");
+  const action = (await ctx.open())?.groups[0]?.actions[0];
+  assert.isDefined(action);
+  expect(action).toMatchObject({ status: "failed", canRetry: true });
+
+  await expect(
+    ctx.turns.retry(...address, { previewId: group.id, actionId: action.id }),
+  ).resolves.toMatchObject({ status: "completed", pendingDelivery: true });
+  expect(ctx.catalog.retryDelivery).toHaveBeenCalledExactlyOnceWith(delivery);
   ctx.catalog.deliver.mockResolvedValue("sent");
   expect(await ctx.turns.advance(...address)).toBe("progressed");
   const chat = await ctx.open();
   expect(chat?.status).toBe("completed");
-  expect(chat?.groups[0]?.actions[0]?.status).toBe("succeeded");
+  expect(chat?.groups[0]?.actions[0]).toMatchObject({
+    status: "succeeded",
+    result: { delivery: "sent" },
+  });
   expect(await ctx.turns.advance(...address)).toBe("finished");
+  expect(ctx.model).toHaveBeenCalledTimes(2);
+  expect(ctx.catalog.execute).toHaveBeenCalledTimes(1);
 });
 
 it("advances the new turn from the saved chat when settling a stopped delivery only saved a read error", async () => {

@@ -18,6 +18,9 @@ const deliveryOutcome = (
   status: Exclude<DeliveryOutcome, "pending">,
 ) => {
   const wasPending = action.status === "delivering";
+  if (action.status === "stopped" && status === "failed") {
+    action.resendOnly = true;
+  }
   delete action.deliveryAttempt;
   action.result = { ...action.result, delivery: status };
   action.status = status === "sent" ? "succeeded" : "failed";
