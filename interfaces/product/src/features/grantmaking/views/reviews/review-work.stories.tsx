@@ -529,6 +529,11 @@ export const ConcurrentChanges: Story = {
     await waitFor(async () =>
       expect(await dialog.findByRole("button", { name: "Save my assessment" })).toBeVisible(),
     );
+    await expect(
+      await within(context.canvasElement.ownerDocument.body).findByRole("alertdialog", {
+        name: "The review changed before your assessment could be saved. Your draft is still here.",
+      }),
+    ).toBeVisible();
     await expect(dialog.getByRole("textbox", { name: "Assessment text" })).toHaveValue(
       "The revised venue costs are supported by a written quote.",
     );

@@ -31,6 +31,8 @@ export const en = {
   refreshReadError: "The latest reviews could not be loaded.",
   conflict: "The review changed. Your draft is still here.",
   assessmentNotSaved: "The assessment wasn’t saved. Your draft is still here.",
+  assessmentNotSavedReviewChanged:
+    "The review changed before your assessment could be saved. Your draft is still here.",
   accessLost: "This workspace is no longer available to you.",
   error: "Could not save. Your changes are preserved; please try again.",
   invalidContact: "Enter a name or a valid email address.",
