@@ -21,6 +21,8 @@ const resultSchema = z.object({
 });
 const source = "capabilities/grantmaking/web/src/views/probe.ts";
 const schemaImportMessage = "Business persistence schemas can only be imported from persistence";
+const appDemoEntryMessage =
+  "Application server code accesses capability demo entries through app demo modules";
 const contactPackage = {
   name: "@merit/contacts",
   type: "module",
@@ -206,6 +208,8 @@ const check = async (files: Record<string, string>, message?: string, viaVp = fa
       ["@tanstack/ai-mcp", "interfaces/mcp"],
       ["@tanstack/react-query", "interfaces/admin"],
       ["@tanstack/react-router", "interfaces/product"],
+      ["@tanstack/react-start", "app"],
+      ["pg", "foundation/db"],
       ["react-aria-components", "foundation/ui"],
       ["posthog-js", "foundation/analytics"],
       ["@temporalio/workflow", "app"],
@@ -399,6 +403,73 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       report.diagnostics.filter(({ code }) => code === "boundaries(dependencies)"),
     ).toHaveLength(3);
   });
+
+  test.each(["server", "worker"])("keeps database libraries out of app/src/%s", async (area) => {
+    const report = await check(
+      {
+        [`app/src/${area}/nested/probe.server.ts`]: [
+          'export { eq } from "drizzle-orm";',
+          'export type { PgTable } from "drizzle-orm/pg-core";',
+          'export const load = () => import("pg");',
+        ].join("\n"),
+      },
+      "Application server and worker code use owned database interfaces",
+    );
+    expect(
+      report.diagnostics.filter(({ message }) => message.includes("database interfaces")),
+    ).toHaveLength(3);
+  });
+
+  test("only demo modules and runtime entry points can import app demo implementation", async () => {
+    const report = await check(
+      {
+        "app/src/server/demo/probe.server.ts": "export const value = 1;",
+        "app/src/server/demo/peer.server.ts": 'export { value } from "./probe.server";',
+        "app/src/server/web-runtime.server.ts": 'export { value } from "./demo/probe.server";',
+        "app/src/server/mcp.server.ts": 'export { value } from "./demo/probe.server";',
+        "app/src/server/assistant/mcp.server.ts": 'export { value } from "../demo/probe.server";',
+        "app/src/worker/probe.ts": 'export { value } from "../server/demo/probe.server";',
+      },
+      "Demo implementation is private to demo modules and their runtime entry points",
+    );
+    expect(report.diagnostics).toHaveLength(2);
+  });
+
+  test("web and MCP runtimes cannot import capability demo entries directly", async () => {
+    const report = await check(
+      {
+        ...grantmakingFiles,
+        "app/src/server/demo/demo.server.ts":
+          'export { value } from "@merit/grantmaking/server/demo";',
+        "app/src/server/web-runtime.server.ts":
+          'export { value } from "@merit/grantmaking/server/demo";',
+        "app/src/server/mcp.server.ts": 'export { value } from "@merit/grantmaking/server/demo";',
+      },
+      appDemoEntryMessage,
+    );
+    expect(
+      report.diagnostics.filter(({ message }) => message.includes(appDemoEntryMessage)),
+    ).toHaveLength(2);
+  });
+
+  test.each(["assistant/operations", "application-pdfs/upload"])(
+    "keeps app %s transport-free",
+    async (operation) => {
+      const report = await check(
+        {
+          "app/src/server/assistant/http.server.ts": "export type Value = number;",
+          "app/src/server/http/request-host.server.ts": "export const value = 1;",
+          [`app/src/server/${operation}.server.ts`]: [
+            'export type { Value } from "../assistant/http.server";',
+            'export { value } from "../http/request-host.server";',
+            'export const load = () => import("@tanstack/react-start/server");',
+          ].join("\n"),
+        },
+        "Transport-free operations cannot depend on HTTP adapters or React Start",
+      );
+      expect(report.diagnostics).toHaveLength(3);
+    },
+  );
 
   test("rejects unclassified business server files even without imports", async () => {
     const report = await check(
@@ -1685,7 +1756,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     ["app/src/server.ts", "@merit/contacts/server"],
     ["app/src/server/mcp.server.ts", "@merit/contacts/server"],
     ["interfaces/mcp/src/feature.ts", "@merit/contacts/server"],
-    ["app/src/server/services.server.ts", "@merit/organizations/server/demo"],
+    ["app/src/server/services.server.ts", "@merit/organizations/server/demo", appDemoEntryMessage],
     ["app/src/server/demo/demo.server.ts", "@merit/grantmaking/server/integrations"],
     ["app/scripts/ordinary-task.ts", "@merit/contacts/server/demo"],
     [
@@ -1819,11 +1890,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       "@merit/organizations/locks",
       crossCapabilityMessage,
     ],
-    [
-      "app/src/server/services.server.ts",
-      "@merit/new-capability/server/demo",
-      crossCapabilityMessage,
-    ],
+    ["app/src/server/services.server.ts", "@merit/new-capability/server/demo", appDemoEntryMessage],
     [
       "capabilities/new-capability/business/src/domain/probe.ts",
       "@merit/grantmaking/examples",

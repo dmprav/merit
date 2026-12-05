@@ -48,6 +48,28 @@ TypeScript configuration, including inherited aliases. For `@merit/` imports it
 also resolves the package without aliases and requires the same exported file.
 Local aliases can remain local; they cannot replace a package's public API.
 
+## Application server seams
+
+The [dependency policies](../../tooling/verification/architecture/dependency-policies.ts)
+enforce these boundaries within application assembly. They apply to type imports,
+re-exports, and resolvable dynamic imports as well as static imports.
+
+- Code in `app/src/server/` and `app/src/worker/` uses owned database interfaces.
+  Direct imports of `drizzle-orm` and `pg`, including subpaths, are rejected.
+- Within `app/src/`, only `server/demo/`, `server/web-runtime.server.ts`, and
+  `server/mcp.server.ts` may import app demo modules. Within `app/src/server/`,
+  only `demo/` may use capability `@merit/*/server/demo` exports, subject to
+  the approved consumers in the server allowlist. The operator cleanup script
+  in `app/scripts/` calls the demo cleanup entry from outside `app/src/`.
+- `server/assistant/operations.server.ts` and `server/application-pdfs/upload.server.ts`
+  are transport-free. They cannot import `http.server.ts` adapters, shared app
+  server HTTP helpers, or `@tanstack/react-start` and its subpaths.
+
+The [PR Review Packet](verification-tooling.md#rule-enforcement) flags added
+lines in `permitServer(...)` entries and additions to file allowlists such as the
+`pure` role and lint exclusions. Review the consumer, provider, and scope before
+approving an exception.
+
 ## Extend business code without crossing roles
 
 Choose the source role by what the code does. The [architecture config](../../tooling/verification/architecture/config.ts)

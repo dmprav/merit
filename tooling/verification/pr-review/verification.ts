@@ -1,3 +1,5 @@
+import { parseSync, Visitor } from "vite-plus";
+
 import { findProtectedPaths } from "../agent-policy.ts";
 import type { MatchedMechanism } from "../architecture/mechanisms.ts";
 import { coverageRangeHint, coverageNodeHint } from "../coverage.ts";
@@ -13,6 +15,14 @@ import {
 } from "./diff.ts";
 
 const MAX_LIST_ITEMS = 12;
+
+const ARCHITECTURE_SERVER_IMPORTS = "tooling/verification/architecture/server-imports.ts";
+const ARCHITECTURE_CONFIG = "tooling/verification/architecture/config.ts";
+export const ARCHITECTURE_ALLOWLIST_PATHS = [
+  ARCHITECTURE_SERVER_IMPORTS,
+  ARCHITECTURE_CONFIG,
+] as const;
+const FILE_ALLOWLISTS = new Set(["pure", "excludeFiles", "ignorePatterns"]);
 
 const SUPPRESSION_PATTERNS = {
   code: [
@@ -278,6 +288,57 @@ const scanAddedLines = (addedLines: readonly AddedDiffLine[]) => {
   return { suppressions, testWeakenings };
 };
 
+const addedArchitectureAllowlistEntries = (input: ReviewPacketInput): string[] => {
+  const entries = new Set<string>();
+  for (const path of ARCHITECTURE_ALLOWLIST_PATHS) {
+    const source = input.architectureAllowlistSources?.[path];
+    const added = input.addedLines.filter(
+      (line) => line.path === path && !/^\s*(?:$|\/\/|\/\*|\*)/u.test(line.text),
+    );
+    if (!source || added.length === 0) {
+      continue;
+    }
+
+    // The zero-context diff can omit both the call opener and the file allowlist name.
+    const record = (label: string, { start, end }: { start: number; end: number }) => {
+      const firstLine = source.slice(0, start).split("\n").length;
+      const lastLine = firstLine + source.slice(start, end).split("\n").length - 1;
+      const match = added.find(({ line }) => line >= firstLine && line <= lastLine);
+      if (match) {
+        entries.add(`${label} at ${path}:${match.line}`);
+      }
+    };
+
+    const { program } = parseSync(path, source);
+    new Visitor({
+      CallExpression(node) {
+        if (
+          path === ARCHITECTURE_SERVER_IMPORTS &&
+          node.callee.type === "Identifier" &&
+          node.callee.name === "permitServer"
+        ) {
+          record("permitServer", node);
+        }
+      },
+      Property({ key, value }) {
+        if (path !== ARCHITECTURE_CONFIG || value.type !== "ArrayExpression") {
+          return;
+        }
+        const name =
+          key.type === "Identifier" ? key.name : key.type === "Literal" ? key.value : null;
+        if (typeof name === "string" && FILE_ALLOWLISTS.has(name)) {
+          for (const entry of value.elements) {
+            if (entry) {
+              record(name, entry);
+            }
+          }
+        }
+      },
+    }).visit(program);
+  }
+  return [...entries];
+};
+
 /** Renders a bullet per non-empty list, in the given order. */
 const listBullets = (
   rows: ReadonlyArray<readonly [string, readonly string[], (items: readonly string[]) => string]>,
@@ -287,10 +348,10 @@ const listBullets = (
     .map(([label, items, format]) => `- **${label}:** ${format(items)}`);
 
 export const renderVerificationIntegritySection = (
-  changedFiles: readonly ChangedFile[],
-  addedLines: readonly AddedDiffLine[],
+  input: ReviewPacketInput,
   recordSections: Map<string, string>,
 ): string[] => {
+  const { changedFiles, addedLines } = input;
   const paths = [...new Set(changedFiles.map((file) => file.path))];
   const deletedTests = changedFiles
     .filter((file) => file.status === "deleted" && isTestPath(file.path))
@@ -302,6 +363,11 @@ export const renderVerificationIntegritySection = (
     ["Protected paths touched", findProtectedPaths(paths), summarizePaths],
     ["CI / coverage / health config", paths.filter(isCiOrCoverageConfigPath), summarizePaths],
     ["Added suppressions / overrides", suppressions, formatCappedList],
+    [
+      "Added architecture allowlist entries",
+      addedArchitectureAllowlistEntries(input),
+      formatCappedList,
+    ],
     ["Deleted test files", deletedTests, formatCappedList],
     ["Added skipped/focused tests", testWeakenings, formatCappedList],
   ]);

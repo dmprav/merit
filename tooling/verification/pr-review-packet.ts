@@ -23,6 +23,7 @@ import {
   fitCommentBody,
 } from "./pr-review/publish.ts";
 import {
+  ARCHITECTURE_ALLOWLIST_PATHS,
   renderVerificationIntegritySection,
   renderDbSection,
   renderContractsSection,
@@ -67,6 +68,7 @@ export type ReviewPacketInput = {
   changedFiles: readonly ChangedFile[];
   numstat: readonly NumstatEntry[];
   addedLines: readonly AddedDiffLine[];
+  architectureAllowlistSources?: Readonly<Record<string, string>>;
   baseMigrationSql: string;
   headMigrationSql: string;
   baseRuntimeGrantsSql?: string;
@@ -83,7 +85,7 @@ const reviewPacketBlocks = (input: ReviewPacketInput): string[][] => {
     ? extractRecordSections(input.recordContent)
     : new Map<string, string>();
   return [
-    renderVerificationIntegritySection(input.changedFiles, input.addedLines, recordSections),
+    renderVerificationIntegritySection(input, recordSections),
     renderDbSection(input),
     renderContractsSection(
       input.changedFiles,
@@ -314,6 +316,11 @@ const runCli = async () => {
   const input: ReviewPacketInput = {
     ...diff,
     ...readDatabaseSql(hasDbChanges, diff.mergeBase, options.headRef),
+    architectureAllowlistSources: Object.fromEntries(
+      ARCHITECTURE_ALLOWLIST_PATHS.filter((path) =>
+        diff.addedLines.some((line) => line.path === path),
+      ).map((path) => [path, readGitFileOrEmpty(REPO_ROOT, options.headRef, path)]),
+    ),
     recordContent: record.content,
     recordFilePath: record.path,
     screenshotManifest: readScreenshotManifest(options.screenshotsManifest),
