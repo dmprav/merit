@@ -5,11 +5,13 @@ import {
   advanceRun,
   buildContext,
   buildDue,
+  startNextRun,
   startRuns,
 } from "./scout/commands.ts";
 import { createScoutPorts } from "./scout/ports.ts";
 
 const DUE_USAGE = "Usage: scout.ts due";
+const NEXT_USAGE = "Usage: scout.ts next";
 const CONTEXT_USAGE = "Usage: scout.ts context --run <run id>";
 const ADVANCE_USAGE =
   "Usage: scout.ts advance --run <run id> --commit <sha> --claim <claim id> [--pr <n>] [--skipped <what, where, why minor> ...]";
@@ -57,6 +59,7 @@ const parseAdvanceArgs = (args: readonly string[]): AdvanceOptions => {
 
 export type ScoutCommand =
   | { command: "due" }
+  | { command: "next" }
   | { command: "context"; runId: string }
   | { command: "start"; runIds: string[] }
   | { command: "advance"; options: AdvanceOptions };
@@ -66,6 +69,10 @@ export const parseScoutArgs = (args: readonly string[]): ScoutCommand => {
   const [command, ...rest] = stripLeadingSeparator(args);
   if (command === "due") {
     parseCliArgs(rest, { options: {}, usage: DUE_USAGE });
+    return { command };
+  }
+  if (command === "next") {
+    parseCliArgs(rest, { options: {}, usage: NEXT_USAGE });
     return { command };
   }
   if (command === "context") {
@@ -89,7 +96,7 @@ export const parseScoutArgs = (args: readonly string[]): ScoutCommand => {
     return { command, options: parseAdvanceArgs(rest) };
   }
   throw new Error(
-    `Unknown scout command "${command ?? ""}". Expected "due", "context", "start", or "advance".`,
+    `Unknown scout command "${command ?? ""}". Expected "due", "next", "context", "start", or "advance".`,
   );
 };
 
@@ -99,6 +106,10 @@ const runCli = () => {
 
   if (command.command === "due") {
     console.log(JSON.stringify(buildDue(ports), null, 2));
+    return;
+  }
+  if (command.command === "next") {
+    console.log(JSON.stringify(startNextRun(ports), null, 2));
     return;
   }
   if (command.command === "context") {

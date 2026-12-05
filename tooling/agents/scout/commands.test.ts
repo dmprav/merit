@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
 
 import type { IssueListItem, IssueListQuery } from "../github.ts";
-import { advanceRun, buildContext, buildDue, startRuns } from "./commands.ts";
+import { advanceRun, buildContext, buildDue, startNextRun, startRuns } from "./commands.ts";
 import type { CheckoutState } from "./git.ts";
 import type { ScoutPorts } from "./ports.ts";
-import { SCOUT_RUN_POLICY } from "./runs.ts";
+import { SCOUT_RUN_POLICY, scoutHoldReason } from "./runs.ts";
 import { formatStateComment, readStateHead } from "./state-comments.ts";
 import { SCOUT_STATE_ISSUE_TITLE } from "./state-marker.ts";
 import { MAX_STATE_WRITE_ATTEMPTS } from "./state-store.ts";
@@ -1408,6 +1408,85 @@ describe("starting runs", () => {
         new RegExp(`State comment ${commentCount + 1} was posted .* unknown`),
       );
       expect(fake.pauses).toEqual([1]);
+    });
+  });
+});
+
+describe("starting the next run", () => {
+  const AREA = "area:tooling/agents";
+  const UI_AREA = "area:foundation/ui";
+
+  const openIssue = (number: number): IssueListItem => ({
+    number,
+    title: `Open ${number}`,
+    state: "OPEN",
+    body: "",
+    labels: [],
+    comments: [],
+  });
+
+  test("claims the most overdue due run for the calling session", () => {
+    const { ports, state } = createFakePorts();
+    expect(startNextRun(ports, { newClaim: sequentialClaims() })).toEqual({
+      status: "started",
+      run: { id: AREA, kind: "area", target: "tooling/agents", metric: 3100, threshold: 3000 },
+      claim: "claim-0001",
+    });
+    expect(state()).toEqual({ [AREA]: { startedAt: NOW, claim: "claim-0001" } });
+  });
+
+  test("starts nothing while the open agent:ready backlog reaches its hold", () => {
+    const { holdAtOpen } = SCOUT_RUN_POLICY.check;
+    const { ports, calls } = createFakePorts();
+    ports.issues.listIssues = ({ state, label }) =>
+      state === "open" && label === "agent:ready"
+        ? Array.from({ length: holdAtOpen.ready }, (_, index) => openIssue(index + 1))
+        : [];
+    expect(startNextRun(ports)).toEqual({
+      status: "held",
+      reason: scoutHoldReason({ ready: holdAtOpen.ready, proposed: 0 }),
+    });
+    expect(calls).not.toContain("git.fetchScanRef");
+    expect(calls).not.toContain("comments.post");
+  });
+
+  test("is idle without writing when no run is due", () => {
+    const { ports, calls } = createFakePorts();
+    ports.git.churnSince = () => [];
+    expect(startNextRun(ports)).toEqual({ status: "idle", scanTipSha: "tip1234567" });
+    expect(calls).not.toContain("comments.post");
+  });
+
+  test("is idle when a rival session fills the in-flight limit before the claim", () => {
+    const { maxRunsInFlight } = SCOUT_RUN_POLICY.check;
+    expect(maxRunsInFlight).toBe(3);
+    const { ports, repo, state } = createFakePorts({
+      state: startedState(["records", "change-batch"]),
+    });
+    repo.interleave = () => {
+      start(createFakePorts({ repo }).ports, [UI_AREA], sequentialClaims("rival"));
+    };
+    expect(startNextRun(ports)).toEqual({ status: "idle", scanTipSha: "tip1234567" });
+    expect(state()).toMatchObject({ [UI_AREA]: { claim: "rival-0001" } });
+    expect(state()[AREA]).toBeUndefined();
+  });
+
+  test("claims the next due run when another session claimed the first one meanwhile", () => {
+    const { ports, repo, state } = createFakePorts();
+    ports.git.churnSince = () => [
+      { path: "foundation/ui/src/button.tsx", additions: 4000, deletions: 0 },
+      { path: "tooling/agents/scout.ts", additions: 3100, deletions: 0 },
+    ];
+    repo.interleave = () => {
+      start(createFakePorts({ repo }).ports, [UI_AREA], sequentialClaims("rival"));
+    };
+    expect(startNextRun(ports, { newClaim: sequentialClaims() })).toMatchObject({
+      status: "started",
+      run: { id: AREA },
+    });
+    expect(state()).toMatchObject({
+      [UI_AREA]: { claim: "rival-0001" },
+      [AREA]: { startedAt: NOW },
     });
   });
 });

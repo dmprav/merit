@@ -1,10 +1,10 @@
 # Review agent maintenance work after it is built
 
 Accepted 28 November 2026. Replaces the earlier scheduled scout and queue
-worker with a [check](../../.agents/tasks/check.md) that starts the
-[maintenance scout](../../.agents/tasks/scout.md) and one
-[work session](../../.agents/tasks/work-session.md) per issue. The check and
-sessions are implemented; the check runs every two hours once the maintainer
+worker with a [check](../../.agents/tasks/check.md) that starts one
+[work session](../../.agents/tasks/work-session.md) per issue, and a scheduled
+[maintenance scout](../../.agents/tasks/scout.md) session that claims its own run. The check and
+sessions are implemented; each runs every two hours once the maintainer
 creates its scheduled task, and until then only when started by hand.
 
 Agents find maintenance work, prove it, build it, and carry each pull request to
@@ -101,7 +101,10 @@ start, so the dispatcher creates them without reading the protocol. Each entry n
 model the session runs on, because a started session otherwise inherits the dispatcher's: a
 Haiku dispatcher, tried to cut its cost, started Haiku sessions and stopped for the
 maintainer's approval of each session tool call, so the dispatcher stays on Opus. Scouts
-also stay on Opus, because a scout decides what is worth building. Work sessions and takeovers
+also stay on Opus, because a scout decides what is worth building. The check no longer starts
+scouts: a session a scheduled task starts fresh cannot create other sessions, and a dispatcher
+run that way reserved work for sessions it could never start. A scheduled scout session needs
+no session tools, so it claims the most overdue run with `scout.ts next` and audits it itself. Work sessions and takeovers
 run on Sonnet: on Opus they cost $2 to $7 per pull request, and most of that work is coordinating
 the builder and reviewer, which their skill starts on their own models. Each work session builds through
 [implement-proposal](../../.agents/skills/implement-proposal/SKILL.md) with a

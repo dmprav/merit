@@ -7,15 +7,12 @@ import { type GitHubRestClient, createGitHubRestClient } from "./github.ts";
 import { type QueueCommandName, type QueueCommandOf, parseQueueArgs } from "./queue/arguments.ts";
 import { applyAutoMerge } from "./queue/auto-merge-apply.ts";
 import { type CheckReport, runCheck } from "./queue/check.ts";
-import { notPullRequests, readIssue } from "./queue/dispatch-state.ts";
+import { readIssue } from "./queue/dispatch-state.ts";
 import { takePr, buildReadyReport, takeIssues } from "./queue/dispatch.ts";
 import { openAgentPr } from "./queue/open-pr.ts";
 import { findStalePrs, closedAgentTags } from "./queue/stale.ts";
 import { sweepDispatches } from "./queue/sweep.ts";
 import { updateDesk, escalate } from "./queue/update-desk.ts";
-import { buildDue, startRuns } from "./scout/commands.ts";
-import { type ScoutPorts, createScoutPorts } from "./scout/ports.ts";
-import { scoutHoldReason } from "./scout/runs.ts";
 
 export {
   MAX_OPEN_AGENT_PRS,
@@ -64,8 +61,6 @@ export type QueueDeps = {
   changedFiles: (base: string, head: string) => ChangedFile[];
   /** Writes a diagnostic line to standard error. */
   warn: (line: string) => void;
-  /** The scout's git and state ports, built only when `check` asks for the scout's runs. */
-  scoutPorts: () => ScoutPorts;
 };
 
 /** Why auto-merge is held back for every pull request, or null when the switch is on and the gate passed. */
@@ -78,11 +73,11 @@ const autoMergeBlockedBy = (desk: { autoMergeSwitch: boolean; gatePassed: boolea
 
 /**
  * Everything the scheduled check does except starting sessions, in the order its protocol always
- * ran. Reads the scout's runs through `scout.ts`'s own functions, which fetch `origin/main` first.
+ * ran. Scout runs are not part of it: each scheduled scout session claims its own with `scout.ts next`.
  */
 const runDispatchCheck = (
   { apply }: { apply: boolean },
-  { client, now, scoutPorts, warn }: QueueDeps,
+  { client, now, warn }: QueueDeps,
 ): CheckReport =>
   runCheck(
     {
@@ -93,13 +88,6 @@ const runDispatchCheck = (
       closedTags: () => closedAgentTags(client, now()),
       ready: () => buildReadyReport(client),
       take: (numbers) => takeIssues(client, numbers, now()),
-      scoutHold: () =>
-        scoutHoldReason({
-          ready: notPullRequests(client.listOpenIssues(AGENT_LABELS.ready)).length,
-          proposed: notPullRequests(client.listOpenIssues(AGENT_LABELS.proposed)).length,
-        }),
-      scoutDue: () => buildDue(scoutPorts()),
-      scoutStart: (runIds) => startRuns(scoutPorts(), { runIds }),
       desk: (applied) => updateDesk(client, { apply: applied, nowMs: now() }),
       autoMerge: (state, applied) =>
         applyAutoMerge(client, { apply: applied, blockedBy: autoMergeBlockedBy(state) }),
@@ -177,7 +165,6 @@ const runCli = () => {
     readFile: (path) => readFileSync(path, "utf8"),
     changedFiles: (base, head) => readChangedFiles(REPO_ROOT, `origin/${base}...${head}`),
     warn: console.error,
-    scoutPorts: () => createScoutPorts(REPO_ROOT),
   });
   console.log(output);
 };

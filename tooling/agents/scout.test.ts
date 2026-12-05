@@ -12,7 +12,7 @@ describe("scout commands", () => {
 
   test.each([[[]], [["prune"]]])("rejects the unknown command in %j", (args) => {
     expect(() => parseScoutArgs(args)).toThrow(
-      /Unknown scout command ".*"\. Expected "due", "context", "start", or "advance"/,
+      /Unknown scout command ".*"\. Expected "due", "next", "context", "start", or "advance"/,
     );
   });
 });
@@ -21,6 +21,13 @@ describe("due arguments", () => {
   test("takes no flags", () => {
     expect(parseScoutArgs(["due"])).toEqual({ command: "due" });
     expect(() => parseScoutArgs(["due", "--run", "records"])).toThrow("Unknown option '--run'");
+  });
+});
+
+describe("next arguments", () => {
+  test("takes no flags", () => {
+    expect(parseScoutArgs(["next"])).toEqual({ command: "next" });
+    expect(() => parseScoutArgs(["next", "--run", "records"])).toThrow("Unknown option '--run'");
   });
 });
 

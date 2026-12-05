@@ -25,12 +25,6 @@ const createSteps = (over: Partial<CheckSteps> = {}) => {
       calls.push(`take ${numbers.join(",")}`);
       return { dispatchedAt: DISPATCHED_AT, taken: numbers, failed: [] };
     },
-    scoutHold: () => undefined,
-    scoutDue: () => ({ status: "idle" }),
-    scoutStart: (runIds) => {
-      calls.push(`start ${runIds.join(",")}`);
-      return { runs: runIds.map((id) => ({ id, claim: "3f9c2a1e-aaaa" })) };
-    },
     desk: (apply) => {
       calls.push(`desk ${apply}`);
       return { duplicates: [], autoMergeSwitch: false, gatePassed: false };
@@ -47,7 +41,6 @@ const createSteps = (over: Partial<CheckSteps> = {}) => {
 const busy: Partial<CheckSteps> = {
   stale: () => [{ number: 130, headRefName: "claude/issue-30" }],
   ready: () => ({ status: "ready", issues: [{ number: 12, title: "Tidy docs" }] }),
-  scoutDue: () => ({ status: "due", runs: [{ id: "area:tooling/agents" }] }),
 };
 
 describe("runCheck", () => {
@@ -57,18 +50,11 @@ describe("runCheck", () => {
     expect(calls).toEqual(["sweep true", "desk true", "auto-merge true"]);
   });
 
-  test("lists a takeover, a work session, and a scout run with their prompts, branches, and tags", () => {
+  test("lists a takeover and a work session with their prompts, branches, and tags", () => {
     const { steps, calls } = createSteps(busy);
     const { sessions, notes } = runCheck(steps, { apply: true });
     expect(notes).toEqual([]);
-    expect(calls).toEqual([
-      "sweep true",
-      "take-pr 130",
-      "take 12",
-      "start area:tooling/agents",
-      "desk true",
-      "auto-merge true",
-    ]);
+    expect(calls).toEqual(["sweep true", "take-pr 130", "take 12", "desk true", "auto-merge true"]);
     expect(sessions).toEqual([
       {
         title: "Take over PR #130",
@@ -85,15 +71,6 @@ describe("runCheck", () => {
         tags: ["merit-agent", "issue:12"],
         source_url: "https://github.com/dmprav/merit",
         model: "sonnet",
-      },
-      {
-        title: "Scout: area:tooling/agents",
-        prompt:
-          "Follow .agents/tasks/scout.md run protocol for run area:tooling/agents with claim 3f9c2a1e-aaaa",
-        outcome_branch: "claude/scout-area-tooling-agents-3f9c2a1e",
-        tags: ["merit-agent", "scout"],
-        source_url: "https://github.com/dmprav/merit",
-        model: "opus",
       },
     ]);
   });
@@ -125,7 +102,7 @@ describe("runCheck", () => {
       }),
     });
     const { sessions, notes } = runCheck(steps, { apply: true });
-    expect(sessions.map((s) => s.tags)).toEqual([["merit-agent", "scout"]]);
+    expect(sessions).toEqual([]);
     expect(notes).toEqual(["take #12 failed: HTTP 500"]);
   });
 
@@ -138,8 +115,6 @@ describe("runCheck", () => {
       sweep: failing("sweep"),
       stale: failing("stale"),
       ready: failing("ready"),
-      scoutHold: failing("hold"),
-      scoutDue: failing("scout"),
       closedTags: failing("tags"),
       desk: failing("desk"),
       autoMerge: failing("auto-merge"),
@@ -151,43 +126,10 @@ describe("runCheck", () => {
         "sweep failed: sweep down",
         "stale failed: stale down",
         "ready failed: ready down",
-        "scout hold failed: hold down",
-        "scout due failed: scout down",
         "desk failed: desk down",
         "auto-merge failed: auto-merge down",
         "closed tags failed: tags down",
       ],
-    });
-  });
-
-  test("starts no scout run while the queue is backed up, and still starts the other sessions", () => {
-    const { steps, calls } = createSteps({
-      ...busy,
-      scoutHold: () => "scout held: 43 agent:ready (hold at 15) open",
-      scoutDue: () => {
-        throw new Error("due must not run while held");
-      },
-    });
-    const report = runCheck(steps, { apply: true });
-    expect(report.sessions.map(({ title }) => title)).toEqual([
-      "Take over PR #130",
-      "Issue #12: Tidy docs",
-    ]);
-    expect(report.notes).toEqual(["scout held: 43 agent:ready (hold at 15) open"]);
-    expect(calls).not.toContain("start area:tooling/agents");
-  });
-
-  test("starts no scout session when start fails", () => {
-    const { steps } = createSteps({
-      scoutDue: busy.scoutDue as CheckSteps["scoutDue"],
-      scoutStart: () => {
-        throw new Error("state comment lost the race");
-      },
-    });
-    expect(runCheck(steps, { apply: true })).toEqual({
-      sessions: [],
-      closedTags: [],
-      notes: ["scout start failed: state comment lost the race"],
     });
   });
 
@@ -240,7 +182,6 @@ describe("runCheck", () => {
     expect(sessions.map((s) => s.tags)).toEqual([
       ["merit-agent", "pr:130"],
       ["merit-agent", "issue:12"],
-      ["merit-agent", "scout"],
     ]);
   });
 });

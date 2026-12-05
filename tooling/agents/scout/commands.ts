@@ -12,6 +12,7 @@ import {
   measuresEntryWeights,
   resolveRunTarget,
   SCOUT_RUN_POLICY,
+  scoutHoldReason,
   type ScoutRunTarget,
 } from "./runs.ts";
 import { readSkippedLines, readStateLinks, winningChain } from "./state-comments.ts";
@@ -214,6 +215,11 @@ export const advanceRun = (
 
 export type StartedRun = { id: string; claim: string };
 
+/** `start` refused because the runs would exceed `check.maxRunsInFlight`; nothing was written. */
+class RunLimitError extends Error {
+  override name = "RunLimitError";
+}
+
 /**
  * Records that sessions were started for `runIds` in their cursors in the state comments, so
  * the next check does not list them again until they advance or time out. Each started run gets a
@@ -248,7 +254,7 @@ export const startRuns = (
       const runs = unique.filter((runId) => !alreadyStarted.includes(runId));
       const inFlight = countInFlight(state, startedAt);
       if (runs.length > 0 && inFlight + runs.length > maxRunsInFlight) {
-        throw new Error(
+        throw new RunLimitError(
           `Refusing to start ${runs.length} run(s): ${inFlight} already in flight, and at most ${maxRunsInFlight} may be.`,
         );
       }
@@ -270,4 +276,49 @@ export const startRuns = (
     ...(alreadyStarted.length > 0 ? { alreadyStarted } : {}),
     startedAt: startedAtIso,
   };
+};
+
+export type NextReport =
+  | { status: "held"; reason: string }
+  | { status: "idle"; scanTipSha: string }
+  | { status: "started"; run: DueRun; claim: string };
+
+/**
+ * Claims the most overdue due run for the session that calls it, which then audits that run itself,
+ * so a scheduled scout session starts its own work instead of waiting for a dispatcher to start it.
+ * Starts nothing while the open `agent:ready` or `agent:proposed` backlog reaches its hold. When a
+ * concurrent session claimed a listed run first, tries the next one, and reports `idle` when none
+ * is left or concurrent claims filled the in-flight limit.
+ */
+export const startNextRun = (
+  ports: ScoutPorts,
+  { newClaim = () => randomUUID() }: { newClaim?: () => string } = {},
+): NextReport => {
+  const reason = scoutHoldReason({
+    ready: ports.issues.listIssues({ state: "open", label: AGENT_LABELS.ready }).length,
+    proposed: ports.issues.listIssues({ state: "open", label: AGENT_LABELS.proposed }).length,
+  });
+  if (reason) {
+    return { status: "held", reason };
+  }
+  const due = buildDue(ports);
+  if (due.status === "idle") {
+    return due;
+  }
+  const idle = { status: "idle", scanTipSha: due.scanTipSha } as const;
+  for (const run of due.runs) {
+    let started: StartedRun | undefined;
+    try {
+      started = startRuns(ports, { runIds: [run.id], newClaim }).runs[0];
+    } catch (error) {
+      if (error instanceof RunLimitError) {
+        return idle;
+      }
+      throw error;
+    }
+    if (started) {
+      return { status: "started", run, claim: started.claim };
+    }
+  }
+  return idle;
 };
