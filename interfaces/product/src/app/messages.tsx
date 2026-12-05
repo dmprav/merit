@@ -21,6 +21,25 @@ export const webTranslator = (locale: LocaleSettings) =>
     "meritAi",
   ]);
 
+export const grantWorkPageHead = (
+  locale: LocaleSettings,
+  page:
+    | { navigation: "navigation.activity" | "navigation.applications" }
+    | { title: string | undefined; fallback: "page.workspace" | "page.round" },
+) => {
+  const t = webTranslator(locale);
+
+  const formatTitle = (title: string) => t("common:pageTitle", { title });
+
+  const title =
+    "navigation" in page
+      ? formatTitle(t(page.navigation))
+      : page.title
+        ? formatTitle(page.title)
+        : t(page.fallback);
+  return { meta: [{ title }] };
+};
+
 declare module "@merit/i18n/core" {
   interface Messages {
     web: typeof web;

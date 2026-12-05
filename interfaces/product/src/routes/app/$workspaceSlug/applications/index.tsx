@@ -6,7 +6,7 @@ import { ApplicationsOverview } from "@merit/grantmaking-web/rounds";
 import { PageHeader } from "@merit/ui/page-header";
 
 import { AppPage } from "../../../../app/app-shell";
-import { webTranslator } from "../../../../app/messages";
+import { grantWorkPageHead } from "../../../../app/messages";
 import { WorkspaceStatusPage } from "../../../../app/workspace-status-page";
 import {
   applicationsListSorting,
@@ -139,15 +139,8 @@ export const Route = createFileRoute("/_product/app/$workspaceSlug/applications/
   staleTime: 0,
   gcTime: 0,
   headers: () => ({ "Cache-Control": "private, no-store" }),
-  head: ({ match: { context } }) => ({
-    meta: [
-      {
-        title: webTranslator(context.locale)("common:pageTitle", {
-          title: webTranslator(context.locale)("navigation.applications"),
-        }),
-      },
-    ],
-  }),
+  head: ({ match: { context } }) =>
+    grantWorkPageHead(context.locale, { navigation: "navigation.applications" }),
   component: WorkspaceApplications,
   pendingComponent: () => <WorkspaceStatusPage resource="applications" status="loading" />,
   errorComponent: () => <WorkspaceStatusPage resource="applications" status="unavailable" />,

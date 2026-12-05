@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, type QueryKey } from "@tanstack/react-query";
 
 /** Create per SSR request, and retain for the lifetime of the browser router. */
 export const createQueryClient = () =>
@@ -30,3 +30,23 @@ export const available = <T extends { status: string }>(result: T): T => {
 
 // Private entries belong to one browser account session. Account changes clear the client.
 export const privateKey = ["private"] as const;
+
+const isSaved = <T extends { status: string }>(result: T): result is Extract<T, { status: "ok" }> =>
+  result.status === "ok";
+
+/** Apply a successful save to a loaded query and mark related data stale for its next read. */
+export const updateQueryAfterSave = async <T, TResult extends { status: string }>(
+  client: QueryClient,
+  keys: { queryKey: QueryKey; relatedScope: QueryKey },
+  result: TResult,
+  applySaved: (cached: T, saved: Extract<TResult, { status: "ok" }>) => T,
+): Promise<TResult> => {
+  if (isSaved(result)) {
+    await client.cancelQueries({ queryKey: keys.queryKey });
+    client.setQueryData<T>(keys.queryKey, (cached) =>
+      cached === undefined ? cached : applySaved(cached, result),
+    );
+    await client.invalidateQueries({ queryKey: keys.relatedScope, refetchType: "none" });
+  }
+  return result;
+};

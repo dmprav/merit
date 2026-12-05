@@ -14,6 +14,7 @@
     "@merit/audit": "workspace:*",
     "@merit/auth": "workspace:*",
     "@merit/contacts": "workspace:*",
+    "@merit/crypto": "workspace:*",
     "@merit/db": "workspace:*",
     "@merit/decisions": "workspace:*",
     "@merit/drafts": "workspace:*",

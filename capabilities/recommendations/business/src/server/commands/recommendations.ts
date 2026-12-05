@@ -1,4 +1,8 @@
-import { lockApplicationCase, type LockedApplicationCase } from "@merit/applications/locks";
+import {
+  lockApplicationForFunding,
+  type lockApplicationCase,
+  type LockedApplicationCase,
+} from "@merit/applications/locks";
 import type { Database, Transaction } from "@merit/db";
 import { actorProvenance, type Actor } from "@merit/identity";
 import { compare } from "@merit/money";
@@ -52,17 +56,11 @@ export const saveFundingRecommendation = async (
   const request = parsed.data;
 
   return writeObservedWorkspace(db, actor, request, onCommitted, async (tx, changed) => {
-    const identity = await lockApplicationCase(tx, actor.userId, request, "update");
-    if (!identity) {
-      return { status: "not_found" } as const;
+    const locked = await lockApplicationForFunding(tx, actor.userId, request);
+    if (locked.status !== "ok") {
+      return locked;
     }
-
-    if (identity.roundEnded) {
-      return { status: "invalid", error: "round_ended" } as const;
-    }
-    if (identity.withdrawn) {
-      return { status: "invalid", error: "application_withdrawn" } as const;
-    }
+    const { identity } = locked;
 
     const row = await readRecommendationState(tx, identity.organizationId, request.publicId);
     if (!row) {

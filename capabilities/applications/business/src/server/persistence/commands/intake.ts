@@ -14,6 +14,7 @@ import { workingRevisionSchema, type prepareIntakeChange } from "../../../domain
 import type { IntakeApplication } from "../../../domain/model";
 import {
   activeCase,
+  currentApplicationMaterialJoin,
   readIntakeApplicationsMap,
   readWorkingRevisionsMap,
   requestedMoneyData,
@@ -25,7 +26,7 @@ import {
   materialDrafts,
   materialDraftAnswers,
 } from "../schema";
-import { recordApplicationChange } from "./intake-history";
+import { recordApplicationChange } from "./audit-events";
 import type { LockedApplicationCase } from "./locks";
 import { insertMaterialVersionRows } from "./material-versions";
 
@@ -221,13 +222,7 @@ export const readRequestedAmounts = async ({ tx, organizationId, roundId }: Lock
       requestedCurrency: materialVersions.requestedCurrency,
     })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
     .where(
       and(
         eq(applicationCases.organizationId, organizationId),

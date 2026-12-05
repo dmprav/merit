@@ -21,6 +21,8 @@ const resultSchema = z.object({
 });
 const source = "capabilities/grantmaking/web/src/views/probe.ts";
 const schemaImportMessage = "Business persistence schemas can only be imported from persistence";
+const appDemoEntryMessage =
+  "Application server code accesses capability demo entries through app demo modules";
 const contactPackage = {
   name: "@merit/contacts",
   type: "module",
@@ -206,6 +208,8 @@ const check = async (files: Record<string, string>, message?: string, viaVp = fa
       ["@tanstack/ai-mcp", "interfaces/mcp"],
       ["@tanstack/react-query", "interfaces/admin"],
       ["@tanstack/react-router", "interfaces/product"],
+      ["@tanstack/react-start", "app"],
+      ["pg", "foundation/db"],
       ["react-aria-components", "foundation/ui"],
       ["posthog-js", "foundation/analytics"],
       ["@temporalio/workflow", "app"],
@@ -297,6 +301,83 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     });
   });
 
+  describe("shared crypto boundary", () => {
+    test.each([
+      ['export { createHash as makeHash } from "node:crypto";', "eslint(no-restricted-imports)"],
+      ['export { hash } from "crypto";', "eslint(no-restricted-imports)"],
+      [
+        'export const value = crypto.subtle.digest("SHA-256", new Uint8Array());',
+        "merit-architecture(subtle-digest)",
+      ],
+      [
+        'export const value = globalThis.crypto["subtle"]["digest"]("SHA-256", new Uint8Array());',
+        "merit-architecture(subtle-digest)",
+      ],
+    ])("rejects direct hashing in %s", async (code, rule) => {
+      const report = await check(
+        { "tooling/probe.ts": code },
+        "Use sha256Hex from @merit/crypto or sha256HexSync from @merit/crypto/node.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain(rule);
+    });
+
+    const cryptoFiles = {
+      "foundation/crypto/package.json": JSON.stringify({
+        name: "@merit/crypto",
+        type: "module",
+        exports: { ".": "./src/index.ts", "./node": "./src/node.server.ts" },
+      }),
+      "foundation/crypto/src/index.ts":
+        'export const value = crypto.subtle.digest("SHA-256", new Uint8Array());',
+      "foundation/crypto/src/node.server.ts": 'export { createHash } from "node:crypto";',
+    };
+
+    test("allows hashing in its owning package and public imports across the right runtimes", async () => {
+      await check({
+        ...cryptoFiles,
+        [source]: 'export { value } from "@merit/crypto";',
+        "app/src/server/probe.server.ts": 'export { createHash } from "@merit/crypto/node";',
+      });
+    });
+
+    test.each([
+      [source, "Browser code cannot import server implementation"],
+      [
+        "capabilities/contacts/business/src/domain/probe.ts",
+        "Business rules and contracts cannot depend on UI or infrastructure",
+      ],
+    ])("keeps the synchronous entry out of %s", async (path, message) => {
+      await check(
+        { ...cryptoFiles, [path]: 'export { createHash } from "@merit/crypto/node";' },
+        message,
+      );
+    });
+  });
+
+  describe("viewport media query boundary", () => {
+    test.each([
+      ["foundation/ui/src/patterns/probe.ts", "window.matchMedia"],
+      ["app/src/shell/probe.ts", "globalThis.matchMedia"],
+      ["interfaces/site/src/routes/probe.ts", "window['matchMedia']"],
+      [source, "matchMedia"],
+    ])("rejects %s using %s", async (path, call) => {
+      const report = await check(
+        { [path]: `export const value = ${call}("(width: 600px)");` },
+        "Use the shared media query helpers in foundation/ui/src/foundations/viewport.ts.",
+      );
+      expect(report.diagnostics.map(({ code }) => code)).toContain("eslint(no-restricted-globals)");
+    });
+
+    test("allows viewport helpers and test doubles to access the browser API", async () => {
+      await check({
+        "foundation/ui/src/foundations/viewport.ts":
+          'export const value = window.matchMedia("(width: 600px)");',
+        "foundation/ui/src/foundations/viewport.test.ts":
+          "export const original = window.matchMedia;",
+      });
+    });
+  });
+
   test("applies the boundaries configuration through vp lint", async () => {
     await check(
       { [source]: 'export { server } from "@merit/contacts/server";' },
@@ -322,6 +403,73 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       report.diagnostics.filter(({ code }) => code === "boundaries(dependencies)"),
     ).toHaveLength(3);
   });
+
+  test.each(["server", "worker"])("keeps database libraries out of app/src/%s", async (area) => {
+    const report = await check(
+      {
+        [`app/src/${area}/nested/probe.server.ts`]: [
+          'export { eq } from "drizzle-orm";',
+          'export type { PgTable } from "drizzle-orm/pg-core";',
+          'export const load = () => import("pg");',
+        ].join("\n"),
+      },
+      "Application server and worker code use owned database interfaces",
+    );
+    expect(
+      report.diagnostics.filter(({ message }) => message.includes("database interfaces")),
+    ).toHaveLength(3);
+  });
+
+  test("only demo modules and runtime entry points can import app demo implementation", async () => {
+    const report = await check(
+      {
+        "app/src/server/demo/probe.server.ts": "export const value = 1;",
+        "app/src/server/demo/peer.server.ts": 'export { value } from "./probe.server";',
+        "app/src/server/web-runtime.server.ts": 'export { value } from "./demo/probe.server";',
+        "app/src/server/mcp.server.ts": 'export { value } from "./demo/probe.server";',
+        "app/src/server/assistant/mcp.server.ts": 'export { value } from "../demo/probe.server";',
+        "app/src/worker/probe.ts": 'export { value } from "../server/demo/probe.server";',
+      },
+      "Demo implementation is private to demo modules and their runtime entry points",
+    );
+    expect(report.diagnostics).toHaveLength(2);
+  });
+
+  test("web and MCP runtimes cannot import capability demo entries directly", async () => {
+    const report = await check(
+      {
+        ...grantmakingFiles,
+        "app/src/server/demo/demo.server.ts":
+          'export { value } from "@merit/grantmaking/server/demo";',
+        "app/src/server/web-runtime.server.ts":
+          'export { value } from "@merit/grantmaking/server/demo";',
+        "app/src/server/mcp.server.ts": 'export { value } from "@merit/grantmaking/server/demo";',
+      },
+      appDemoEntryMessage,
+    );
+    expect(
+      report.diagnostics.filter(({ message }) => message.includes(appDemoEntryMessage)),
+    ).toHaveLength(2);
+  });
+
+  test.each(["assistant/operations", "application-pdfs/upload"])(
+    "keeps app %s transport-free",
+    async (operation) => {
+      const report = await check(
+        {
+          "app/src/server/assistant/http.server.ts": "export type Value = number;",
+          "app/src/server/http/request-host.server.ts": "export const value = 1;",
+          [`app/src/server/${operation}.server.ts`]: [
+            'export type { Value } from "../assistant/http.server";',
+            'export { value } from "../http/request-host.server";',
+            'export const load = () => import("@tanstack/react-start/server");',
+          ].join("\n"),
+        },
+        "Transport-free operations cannot depend on HTTP adapters or React Start",
+      );
+      expect(report.diagnostics).toHaveLength(3);
+    },
+  );
 
   test("rejects unclassified business server files even without imports", async () => {
     const report = await check(
@@ -1512,27 +1660,42 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     },
   );
 
-  test.each(["applications", "rounds", "reviews", "recommendations", "organizations"])(
-    "%s commands call the shared audit writer directly",
+  test.each(["applications", "rounds", "reviews", "recommendations", "decisions", "organizations"])(
+    "%s records through its command persistence audit recorder",
     async (name) => {
       await check({
         ...auditFiles,
-        [`capabilities/${name}/business/src/server/commands/probe.ts`]:
+        [`capabilities/${name}/business/src/server/persistence/commands/audit-events.ts`]:
           'export { value } from "@merit/audit/server/record";',
       });
     },
   );
 
   test.each([
-    [`${grantmakingRoot}/src/server/commands/probe.ts`, "@merit/audit/server/record"],
-    [`${grantmakingRoot}/src/server/queries/probe.ts`, "@merit/audit/server/record"],
+    "capabilities/rounds/business/src/server/persistence/commands/preparation.ts",
+    "capabilities/rounds/business/src/server/commands/audit-events.ts",
+    "capabilities/organizations/business/tests/probe.integration.ts",
+    "capabilities/audit/business/tests/probe.integration.ts",
+    `${grantmakingRoot}/src/server/commands/probe.ts`,
+    `${grantmakingRoot}/src/server/queries/probe.ts`,
+    "app/src/server/services.server.ts",
+  ])("restricts the shared audit writer at %s", async (path) => {
+    await check(
+      {
+        ...auditFiles,
+        [path]: 'import { value } from "@merit/audit/server/record"; export const event = value;',
+      },
+      "Import the shared audit writer only from a capability's command persistence audit-events.ts.",
+    );
+  });
+
+  test.each([
     [`${grantmakingRoot}/src/server/commands/probe.ts`, "@merit/audit/server"],
     [`${grantmakingRoot}/src/server/commands/probe.ts`, "@merit/audit/server/demo"],
     [`${grantmakingRoot}/src/server/commands/probe.ts`, "@merit/audit/server/read"],
     [`${grantmakingRoot}/src/server/persistence/queries/probe.ts`, "@merit/audit/server/read"],
     [`${contactsRoot}/src/server/commands/probe.ts`, "@merit/audit/server/read"],
     ["app/src/server/services.server.ts", "@merit/audit/server/read"],
-    ["app/src/server/services.server.ts", "@merit/audit/server/record"],
     ["app/scripts/ordinary-task.ts", "@merit/audit/server/demo"],
     ["capabilities/audit/business/src/server/queries/probe.ts", "@merit/grantmaking/server"],
     [
@@ -1593,7 +1756,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
     ["app/src/server.ts", "@merit/contacts/server"],
     ["app/src/server/mcp.server.ts", "@merit/contacts/server"],
     ["interfaces/mcp/src/feature.ts", "@merit/contacts/server"],
-    ["app/src/server/services.server.ts", "@merit/organizations/server/demo"],
+    ["app/src/server/services.server.ts", "@merit/organizations/server/demo", appDemoEntryMessage],
     ["app/src/server/demo/demo.server.ts", "@merit/grantmaking/server/integrations"],
     ["app/scripts/ordinary-task.ts", "@merit/contacts/server/demo"],
     [
@@ -1706,7 +1869,9 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       "capabilities/new-capability/business/src/domain/probe.ts":
         'export type { Value } from "@merit/organizations/api";',
       "capabilities/new-capability/business/src/server/commands/probe.ts":
-        'export { value as audit } from "@merit/audit/server/record"; export { value as lock } from "@merit/organizations/locks";',
+        'export { value as lock } from "@merit/organizations/locks";',
+      "capabilities/new-capability/business/src/server/persistence/commands/audit-events.ts":
+        'export { value } from "@merit/audit/server/record";',
       "capabilities/new-capability/business/src/server/queries/probe.ts":
         'export { value } from "@merit/audit/server/read";',
       "capabilities/new-capability/business/src/server/persistence/projections.ts":
@@ -1725,11 +1890,7 @@ describe.concurrent("architecture rules", { timeout: checkTimeout() }, () => {
       "@merit/organizations/locks",
       crossCapabilityMessage,
     ],
-    [
-      "app/src/server/services.server.ts",
-      "@merit/new-capability/server/demo",
-      crossCapabilityMessage,
-    ],
+    ["app/src/server/services.server.ts", "@merit/new-capability/server/demo", appDemoEntryMessage],
     [
       "capabilities/new-capability/business/src/domain/probe.ts",
       "@merit/grantmaking/examples",

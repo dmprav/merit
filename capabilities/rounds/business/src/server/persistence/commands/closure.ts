@@ -1,11 +1,11 @@
 import { and, eq, sql } from "drizzle-orm";
 
-import { recordAuditEvent } from "@merit/audit/server/record";
 import { actorProvenance, type Actor } from "@merit/identity";
 
 import type { RoundClosureSummary } from "../../../domain/closure";
 import { roundAuditActions } from "../../../domain/preparation";
 import { fundingRounds } from "../schema";
+import { recordRoundAuditEvent } from "./audit-events";
 import type { LockedFundingRound } from "./locks";
 
 export const readRoundForClosure = async ({
@@ -44,7 +44,7 @@ export const recordRoundClosure = async (
     .update(fundingRounds)
     .set({ endedAt, revision: sql`${fundingRounds.revision} + 1` })
     .where(and(eq(fundingRounds.organizationId, organizationId), eq(fundingRounds.id, roundId)));
-  await recordAuditEvent(tx, {
+  await recordRoundAuditEvent(tx, {
     organizationId,
     actor: { userId: actor.userId, name, provenance: actorProvenance(actor) },
     action: roundAuditActions.end,

@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 
 import { applicationCases, materialVersions } from "@merit/applications/schema";
+import { currentApplicationMaterialJoin } from "@merit/applications/scope";
 import type { Database } from "@merit/db";
 import { fundingRounds } from "@merit/rounds/schema";
 
@@ -27,13 +28,7 @@ export const readActivityRecords = async (
       : await db
           .select({ id: applicationCases.id, title: materialVersions.title })
           .from(applicationCases)
-          .innerJoin(
-            materialVersions,
-            and(
-              eq(materialVersions.caseId, applicationCases.id),
-              eq(materialVersions.version, applicationCases.materialVersion),
-            ),
-          )
+          .innerJoin(materialVersions, currentApplicationMaterialJoin)
           .where(
             and(
               eq(applicationCases.organizationId, organizationId),

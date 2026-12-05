@@ -11,6 +11,7 @@
     "./report": "./src/report.ts"
   },
   "dependencies": {
+    "@merit/crypto": "workspace:*",
     "zod": "catalog:"
   }
 }

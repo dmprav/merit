@@ -2,6 +2,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 
 import type { Database } from "@merit/db";
 
+import { currentApplicationMaterialJoin } from "../case-funding";
 import { applicationCases, materialVersions } from "../schema";
 
 /** Applications whose current applicant contact is set, with their current recorded title. */
@@ -14,13 +15,7 @@ export const applicantContactLinks = async (db: Database, organizationId: string
       position: applicationCases.position,
     })
     .from(applicationCases)
-    .innerJoin(
-      materialVersions,
-      and(
-        eq(materialVersions.caseId, applicationCases.id),
-        eq(materialVersions.version, applicationCases.materialVersion),
-      ),
-    )
+    .innerJoin(materialVersions, currentApplicationMaterialJoin)
     .where(
       and(
         eq(applicationCases.organizationId, organizationId),

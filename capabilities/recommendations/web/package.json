@@ -21,6 +21,7 @@
     "@merit/forms": "workspace:*",
     "@merit/i18n": "workspace:*",
     "@merit/money": "workspace:*",
+    "@merit/query": "workspace:*",
     "@merit/recommendations": "workspace:*",
     "@merit/rounds": "workspace:*",
     "@merit/ui": "workspace:*",

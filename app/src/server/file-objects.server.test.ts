@@ -1,8 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { AwsClient } from "aws4fetch";
 import { expect, it, vi } from "vite-plus/test";
 
+import { sha256HexSync } from "@merit/crypto/node";
 import { createFileStorage } from "@merit/storage";
 
 import { localFileStorage as local } from "../../tests/local-file-storage";
@@ -12,7 +13,7 @@ it("rejects an invalid key before uploading to storage", async () => {
   using fetch = vi.spyOn(AwsClient.prototype, "fetch").mockResolvedValue(new Response());
   const objects = createFileObjects(local);
   const bytes = new Uint8Array();
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const sha256 = sha256HexSync(bytes);
   await expect(objects.put("files/invalid", bytes, sha256)).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
 });

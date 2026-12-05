@@ -4,6 +4,7 @@ import {
   importRules,
   allowImports,
   processImports,
+  cryptoHashImports,
   telemetryImports,
   temporalImports,
   posthogImports,
@@ -350,6 +351,10 @@ export const imports = {
     {
       files: ["**/foundation/dates/**"],
       rules: forbidImports(`^(${frameworks}|${serverLibraries})`, allowImports(dateImports)),
+    },
+    {
+      files: ["**/foundation/crypto/src/**"],
+      rules: importRules(allowImports(cryptoHashImports)),
     },
     {
       // Last, so it replaces the rules of the source area the workflow module sits in.

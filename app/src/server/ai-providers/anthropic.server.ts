@@ -8,7 +8,6 @@ import {
   type AssistantModel,
 } from "@merit/assistant/model";
 import { providerModelFamily } from "@merit/organizations/domain/provider-attempt";
-import type { AiReviewer } from "@merit/reviews/domain";
 
 import { anthropicHistory } from "../assistant/context.server";
 import type { AiProviderConfig } from "../runtime-config.server";
@@ -18,7 +17,7 @@ import {
   receiptCount,
   tokenCount,
 } from "./provider-request.server";
-import { readReviewJson, reviewOutputTokens, reviewPrompt } from "./review-payload.server";
+import { createProviderReview } from "./review-payload.server";
 
 const anthropicMetadata = z.object({
   model: z.string().regex(providerIdentifier).optional().catch(undefined),
@@ -135,27 +134,20 @@ export const createAnthropicProvider = (config: AiProviderConfig) => {
       ),
     );
 
-  const review: AiReviewer["review"] = async (input) => {
-    const { outputSchema, signal, attempt } = input;
-    const { system, user } = reviewPrompt(input);
-    const reply = await request(
-      {
-        system,
-        messages: [user],
-        output_config: { format: { type: "json_schema", schema: outputSchema } },
-      },
-      signal,
-      attempt,
-      reviewOutputTokens,
-    );
-    return readReviewJson(attempt, () =>
+  const review = createProviderReview(
+    request,
+    ({ system, user }, outputSchema) => ({
+      system,
+      messages: [user],
+      output_config: { format: { type: "json_schema", schema: outputSchema } },
+    }),
+    (reply) =>
       reviewReply
         .parse(reply)
         .content.filter((block) => block.type === "text")
         .map((block) => block.text)
         .join(""),
-    );
-  };
+  );
 
   return { assistant, review };
 };

@@ -1,6 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { z } from "zod";
+
+import { sha256HexSync } from "@merit/crypto/node";
 
 const maxFileBytes = 25 * 1024 * 1024;
 const fileBytes = z
@@ -29,8 +31,6 @@ export type FileObjectMaintenance = Pick<FileObjects, "delete"> & {
   list(): AsyncIterable<{ key: string; modifiedAt: Date }>;
 };
 
-const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-
 /** Objects with no attachment row, old enough that an in-flight upload has finished or been reserved. */
 export const orphanedFileMinAgeMs = 24 * 60 * 60 * 1000;
 
@@ -50,7 +50,7 @@ export const orphanedFileKeys = (
 
 const describedFile = (bytes: Uint8Array) => {
   const body = new Uint8Array(fileBytes.parse(bytes));
-  return { body, byteLength: body.byteLength, sha256: digest(body) };
+  return { body, byteLength: body.byteLength, sha256: sha256HexSync(body) };
 };
 
 export const createFileStorage = (objects: FileObjects) => ({
@@ -94,7 +94,7 @@ export const createFileStorage = (objects: FileObjects) => ({
   async readFile(reference: FileReference) {
     const { objectKey, byteLength, sha256 } = fileReference.parse(reference);
     const bytes = await objects.get(objectKey, byteLength);
-    if (bytes.byteLength !== byteLength || digest(bytes) !== sha256) {
+    if (bytes.byteLength !== byteLength || sha256HexSync(bytes) !== sha256) {
       throw new Error("Stored file content does not match its reference.");
     }
     return bytes;

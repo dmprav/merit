@@ -1,6 +1,7 @@
 import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { encodeMoney } from "@merit/money";
+import { updateQueryAfterSave } from "@merit/query";
 
 import type {
   RecommendationData,
@@ -41,15 +42,12 @@ export const createRecommendationData = <TApplication, TKey extends QueryKey>(
           reasoning: recommendation.reasoning,
         },
       });
-      if (response.status === "ok") {
-        await client.cancelQueries({ queryKey: application.queryKey });
-        client.setQueryData<TApplication>(application.queryKey, (cached) =>
-          cached === undefined ? cached : applySaved(cached, response),
-        );
-        await client.invalidateQueries({ queryKey: roundScope, refetchType: "none" });
-      }
-
-      return response;
+      return updateQueryAfterSave(
+        client,
+        { queryKey: application.queryKey, relatedScope: roundScope },
+        response,
+        applySaved,
+      );
     },
   };
 };

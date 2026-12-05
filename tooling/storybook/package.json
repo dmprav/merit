@@ -5,6 +5,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "devDependencies": {
+    "@merit/crypto": "workspace:*",
     "@merit/forms": "workspace:*",
     "@merit/i18n": "workspace:*",
     "@merit/tables": "workspace:*",

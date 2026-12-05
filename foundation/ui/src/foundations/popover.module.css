@@ -25,6 +25,19 @@
   font-size: var(--popover-font-size, var(--text-body));
 }
 
+/* Tooltips and press-triggered hints share the same presentation. */
+.hint {
+  --popover-font-size: var(--text-detail);
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 32px));
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-sans);
+  font-weight: var(--weight-regular);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
 /* The shared focus bar along the bottom divider of a search that heads a list. */
 .focusBar:has(input:focus) {
   box-shadow: inset 0 -2px var(--focus);

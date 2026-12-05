@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { assert, expect } from "vite-plus/test";
 
 import type { TeamAccess } from "@merit/access";
-import { recordAuditEvent } from "@merit/audit/server/record";
+import { auditEvents } from "@merit/audit/schema";
 import type { Database } from "@merit/db";
 import { createInlineOrganizationService } from "@merit/organizations/server/testing";
 import { actor, workspaceTest as it, workspaceSlug } from "@merit/organizations/testing/workspace";
@@ -33,6 +33,29 @@ const invite = async (db: Database, email: string, issuer = actor) => {
     role: "program_manager",
   });
   assert(result.status === "ok");
+};
+
+const seedHiddenEvents = async (db: Database) => {
+  await db.insert(auditEvents).values([
+    {
+      organizationId: "alder",
+      actorUserId: actor.userId,
+      provenance: { interface: "web" },
+      action: "round.renamed",
+      targetType: "round",
+      targetId: randomUUID(),
+      targetRevision: 1,
+      details: { after: { name: "Private round" } },
+    },
+    {
+      organizationId: "birch",
+      actorUserId: "birch-manager",
+      provenance: { interface: "web" },
+      action: "organization.renamed",
+      targetType: "organization",
+      targetId: "birch",
+    },
+  ]);
 };
 
 it("restricts invitations, team history and event content to current administrators", async ({
@@ -105,21 +128,7 @@ it("pages team history newest first without other capabilities' or workspaces' e
   for (const email of ["first@example.test", "second@example.test", "third@example.test"]) {
     await invite(db, email);
   }
-  await db.transaction(async (tx) => {
-    // Later events outside team subjects or in another workspace stay out of this history.
-    await recordAuditEvent(tx, {
-      organizationId: "alder",
-      actor: { userId: actor.userId, provenance: { interface: "web" } },
-      action: "round.renamed",
-      target: { type: "round", id: randomUUID(), revision: 1 },
-    });
-    await recordAuditEvent(tx, {
-      organizationId: "birch",
-      actor: { userId: "birch-manager", provenance: { interface: "web" } },
-      action: "organization.renamed",
-      target: { type: "organization", id: "birch", revision: null },
-    });
-  });
+  await seedHiddenEvents(db);
   const service = serviceFor(db);
 
   const first = await service.teamHistoryPage(actor, { workspaceSlug, limit: 2 });
@@ -166,21 +175,7 @@ it("reads a team event's content in bounded chunks and conceals events outside t
   }
   expect(JSON.parse(content)).toEqual(details);
 
-  await db.transaction(async (tx) => {
-    await recordAuditEvent(tx, {
-      organizationId: "alder",
-      actor: { userId: actor.userId, provenance: { interface: "web" } },
-      action: "round.renamed",
-      target: { type: "round", id: randomUUID(), revision: 1 },
-      details: { after: { name: "Private round" } },
-    });
-    await recordAuditEvent(tx, {
-      organizationId: "birch",
-      actor: { userId: "birch-manager", provenance: { interface: "web" } },
-      action: "organization.renamed",
-      target: { type: "organization", id: "birch", revision: null },
-    });
-  });
+  await seedHiddenEvents(db);
   const { rows } = await database.client.query<{ id: string }>(
     "SELECT id FROM audit_events WHERE action IN ('round.renamed', 'organization.renamed')",
   );
