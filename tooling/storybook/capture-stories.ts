@@ -5,8 +5,7 @@ import { extname, join, relative, resolve } from "node:path";
 import type { Browser } from "@playwright/test";
 import { z } from "zod";
 
-import { errorMessage, parseCliArgs, parseWholeNumber } from "../cli.ts";
-import { REPO_ROOT } from "../paths.ts";
+import { errorMessage } from "../cli.ts";
 import {
   captureScreenshot,
   contextOptionsFor,
@@ -36,10 +35,6 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   ".woff2": "font/woff2",
 };
 
-const selectionFileSchema = z.object({
-  storyIds: z.array(z.string().min(1)),
-});
-
 const storybookIndexIdsSchema = z.object({
   entries: z.record(z.string(), z.object({ type: z.string().optional() })),
 });
@@ -56,9 +51,6 @@ export type StoryCaptureReport = {
   baseAvailable: boolean;
   captures: CapturedStoryEntry[];
 };
-
-const USAGE =
-  "Usage: capture-stories.ts --head-dist <dir> --out <dir> (--selection <json> | --stories <id1,id2>) [--base-dist <dir>] [--concurrency <n>]";
 
 type StaticLookup =
   | { kind: "ok"; filePath: string }
@@ -277,61 +269,3 @@ export const captureStories = async ({
     await headServer?.close();
   }
 };
-
-const readRequestedStoryIds = (
-  repoRoot: string,
-  selectionFlag: string | undefined,
-  storiesFlag: string | undefined,
-): string[] => {
-  if (selectionFlag) {
-    const parsed = selectionFileSchema.parse(
-      JSON.parse(readFileSync(resolve(repoRoot, selectionFlag), "utf8")),
-    );
-    return parsed.storyIds;
-  }
-  if (storiesFlag) {
-    return storiesFlag
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
-  }
-  throw new Error(`Expected --selection or --stories.\n${USAGE}`);
-};
-
-const runCli = async () => {
-  const { values } = parseCliArgs(process.argv.slice(2), {
-    options: {
-      "head-dist": { type: "string" },
-      "base-dist": { type: "string" },
-      selection: { type: "string" },
-      stories: { type: "string" },
-      out: { type: "string" },
-      concurrency: { type: "string" },
-    },
-    usage: USAGE,
-  });
-  if (!values["head-dist"] || !values.out) {
-    throw new Error(`Missing required --head-dist or --out.\n${USAGE}`);
-  }
-  const storyIds = readRequestedStoryIds(REPO_ROOT, values.selection, values.stories);
-  const concurrency =
-    values.concurrency === undefined
-      ? DEFAULT_CONCURRENCY
-      : Math.min(4, Math.max(1, parseWholeNumber(values.concurrency, "--concurrency")));
-  const report = await captureStories({
-    headDist: resolve(REPO_ROOT, values["head-dist"]),
-    baseDist: values["base-dist"] ? resolve(REPO_ROOT, values["base-dist"]) : undefined,
-    storyIds,
-    outDir: resolve(REPO_ROOT, values.out),
-    concurrency,
-  });
-  const capturedHead = report.captures.filter((entry) => entry.headPath).length;
-  const capturedBase = report.captures.filter((entry) => entry.basePath).length;
-  process.stdout.write(
-    `Captured ${capturedHead}/${storyIds.length} head and ${capturedBase} base desktop screenshots.\n`,
-  );
-};
-
-if (import.meta.main) {
-  await runCli();
-}

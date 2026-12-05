@@ -23,7 +23,6 @@ export type VerificationRecordEntry = {
 };
 
 export type PruneCliOptions = {
-  pathsOnly: boolean;
   retentionDays: number;
   ref: string;
 };
@@ -31,8 +30,7 @@ export type PruneCliOptions = {
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const PRUNE_USAGE =
-  "Usage: prune-verifications.ts [--paths] [--retention-days <days>] [--ref <revision>]";
+const PRUNE_USAGE = "Usage: prune-verifications.ts [--retention-days <days>] [--ref <revision>]";
 
 // This file runs before dependencies are installed, so it uses `util.parseArgs` directly.
 const readPruneFlags = (args: readonly string[]) => {
@@ -40,7 +38,6 @@ const readPruneFlags = (args: readonly string[]) => {
     return parseArgs({
       args: args[0] === "--" ? args.slice(1) : [...args],
       options: {
-        paths: { type: "boolean" },
         "retention-days": { type: "string" },
         ref: { type: "string" },
       },
@@ -67,7 +64,7 @@ export const parsePruneCliArgs = (args: readonly string[]): PruneCliOptions => {
   if (values.ref === "") {
     throw new Error("--ref must be a non-empty git revision.");
   }
-  return { pathsOnly: values.paths ?? false, retentionDays, ref: values.ref ?? "HEAD" };
+  return { retentionDays, ref: values.ref ?? "HEAD" };
 };
 
 export const selectPrunableVerifications = ({
@@ -242,20 +239,13 @@ export const readPrunePlan = ({
 };
 
 const runCli = () => {
-  const { pathsOnly, retentionDays, ref } = parsePruneCliArgs(process.argv.slice(2));
+  const { retentionDays, ref } = parsePruneCliArgs(process.argv.slice(2));
   const plan = readPrunePlan({
     repoRoot: REPO_ROOT,
     gh: runGh(REPO_ROOT),
     ref,
     retentionDays,
   });
-
-  if (pathsOnly) {
-    for (const filePath of plan.prunable) {
-      console.log(filePath);
-    }
-    return;
-  }
 
   console.log(JSON.stringify(plan, null, 2));
 };

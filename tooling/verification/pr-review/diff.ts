@@ -53,7 +53,7 @@ const isStoryPath = (path: string) => path.endsWith(".stories.tsx");
 
 /**
  * Whether the Storybook preview may bundle a changed path, so the screenshot job should run.
- * `pr-screenshots.ts select` then decides from the build's import graph which stories it reaches.
+ * `pr-screenshot-capture.ts` then uses the build's import graph to select the affected stories.
  */
 export const mayAffectStorybook = (path: string) =>
   isStoryPath(path) ||
