@@ -191,6 +191,23 @@ it("checks contributor docs against their area, decision, and workspace contract
   expect(invalid.output.match(/Start the first paragraph with a status and date/g)).toHaveLength(2);
 }, 30_000);
 
+it("requires a guide link for each foundation package", () => {
+  const result = checkDocs({
+    "docs/guides/README.md": "[Shared primitives](shared-primitives.md)",
+    "docs/guides/shared-primitives.md":
+      "# Shared primitives\n\n[Indexed](../../foundation/indexed/package.json)\n\n[Helper](../../foundation/missing/helper.ts)",
+    "foundation/indexed/package.json": '{"name":"@merit/indexed"}',
+    "foundation/missing/package.json": '{"name":"@merit/missing"}',
+    "foundation/missing/helper.ts": "export const example = true;",
+  });
+
+  expect(result.status, result.output).toBe(1);
+  expect(result.output).toContain("docs/guides/shared-primitives.md");
+  expect(result.output).toContain("Link foundation package foundation/missing from this guide");
+  expect(result.output).toContain("foundation-index");
+  expect(result.output).not.toContain("Link foundation package foundation/indexed");
+});
+
 it("keeps AGENTS.md within its concise routing-map budget", () => {
   const contents = readFileSync(join(REPO_ROOT, "AGENTS.md"), "utf8");
   const lines = contents.trimEnd().split(/\r?\n/);
