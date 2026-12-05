@@ -84,14 +84,10 @@ describe("prune-verifications", () => {
 
   test("validates CLI arguments strictly and rejects malformed values or unknown flags", () => {
     expect(parsePruneCliArgs([])).toEqual({
-      pathsOnly: false,
       retentionDays: RETENTION_DAYS,
       ref: "HEAD",
     });
-    expect(
-      parsePruneCliArgs(["--paths", "--retention-days", "45", "--ref", "origin/main"]),
-    ).toEqual({
-      pathsOnly: true,
+    expect(parsePruneCliArgs(["--retention-days", "45", "--ref", "origin/main"])).toEqual({
       retentionDays: 45,
       ref: "origin/main",
     });
@@ -105,9 +101,11 @@ describe("prune-verifications", () => {
     expect(() => parsePruneCliArgs(["--retention-days", "14.5"])).toThrow(/positive integer/);
     expect(() => parsePruneCliArgs(["--retention-days", "-5"])).toThrow(/argument is ambiguous/);
     expect(() => parsePruneCliArgs(["--ref"])).toThrow(/Option '--ref <value>' argument missing/);
-    expect(() => parsePruneCliArgs(["--ref", "--paths"])).toThrow(/argument is ambiguous/);
+    expect(() => parsePruneCliArgs(["--ref", "--retention-days"])).toThrow(/argument is ambiguous/);
     expect(() => parsePruneCliArgs(["--ref="])).toThrow(/non-empty git revision/);
-    expect(() => parsePruneCliArgs(["--paths", "extra"])).toThrow(/Unexpected argument 'extra'/);
+    expect(() => parsePruneCliArgs(["--ref", "HEAD", "extra"])).toThrow(
+      /Unexpected argument 'extra'/,
+    );
   });
 
   describe("legacy body marker", () => {

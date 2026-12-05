@@ -19,8 +19,8 @@ import {
 import { buildImporterGraph } from "./pr-screenshot/import-graph.ts";
 import { prScreenshotCapturePaths } from "./pr-screenshot/paths.ts";
 import { publishDiffManifest, publishHeadOnlyManifest } from "./pr-screenshot/publish.ts";
-import { MAX_CANDIDATE_STORIES, selectStoriesForPr, isStoryFile } from "./pr-screenshot/select.ts";
-import { resolvePrRange, readChangedFiles } from "./verification-record.ts";
+import { selectStoriesForPr, isStoryFile } from "./pr-screenshot/select.ts";
+import { readChangedFiles } from "./verification-record.ts";
 
 export { prScreenshotCapturePaths } from "./pr-screenshot/paths.ts";
 export {
@@ -73,38 +73,17 @@ export {
   buildImporterGraph,
 } from "./pr-screenshot/import-graph.ts";
 
-const DEFAULT_STORYBOOK_INDEX = "tooling/storybook/dist/index.json";
-const DEFAULT_PREVIEW_STATS = "tooling/storybook/dist/preview-stats.json";
-
-const SELECT_USAGE =
-  "Usage: pr-screenshots.ts select [--base <ref>] [--head <ref>] [--index <path>] [--stats <path>] [--max <count>]";
-
-/** Reads `select` flags strictly, falling back to the pull request refs CI sets. */
-export const parseSelectArgs = (args: readonly string[], env: NodeJS.ProcessEnv = process.env) => {
-  const { values } = parseCliArgs(args, {
-    options: {
-      base: { type: "string" },
-      head: { type: "string" },
-      index: { type: "string" },
-      stats: { type: "string" },
-      max: { type: "string" },
-    },
-    usage: SELECT_USAGE,
-  });
-  const { base, head } = resolvePrRange(env, values);
-  return {
-    baseRef: base,
-    headRef: head,
-    index: values.index ?? DEFAULT_STORYBOOK_INDEX,
-    stats: values.stats ?? DEFAULT_PREVIEW_STATS,
-    maxStories:
-      values.max === undefined ? MAX_CANDIDATE_STORIES : parseWholeNumber(values.max, "--max"),
-  };
+type SelectPrStoriesOptions = {
+  baseRef: string;
+  headRef: string;
+  index: string;
+  stats: string;
+  maxStories: number;
 };
 
 export const selectPrStories = (
   repoRoot: string,
-  { baseRef, headRef, index, stats, maxStories }: ReturnType<typeof parseSelectArgs>,
+  { baseRef, headRef, index, stats, maxStories }: SelectPrStoriesOptions,
 ): PrStorySelection => {
   const indexPath = resolve(repoRoot, index);
   const statsPath = resolve(repoRoot, stats);
@@ -134,7 +113,7 @@ const readPrNumber = (flag: string | undefined, env: NodeJS.ProcessEnv): number 
 };
 
 const PUBLISH_USAGE =
-  "Usage: pr-screenshots.ts publish (--capture-dir <dir> | --capture <capture.json> --selection <selection.json> --out-manifest <path> [--base-index <path>] [--head-index <path>] [--fallback-reason <text>]) [--pr <number>] [--repo <owner/name>]";
+  "Usage: pr-screenshots.ts publish --capture-dir <dir> [--pr <number>] [--repo <owner/name>]";
 
 /** Reads `publish` flags strictly; the pull request and repository may come from CI's environment. */
 export const parsePublishArgs = (args: readonly string[], env: NodeJS.ProcessEnv = process.env) => {
@@ -143,63 +122,25 @@ export const parsePublishArgs = (args: readonly string[], env: NodeJS.ProcessEnv
       pr: { type: "string" },
       repo: { type: "string" },
       "capture-dir": { type: "string" },
-      capture: { type: "string" },
-      selection: { type: "string" },
-      "base-index": { type: "string" },
-      "head-index": { type: "string" },
-      "fallback-reason": { type: "string" },
-      "out-manifest": { type: "string" },
     },
     usage: PUBLISH_USAGE,
   });
   const prNumber = readPrNumber(values.pr, env);
   const repo = values.repo ?? env.GITHUB_REPOSITORY ?? "";
-  const { capture, selection, "out-manifest": outManifest, "capture-dir": captureDir } = values;
-  if (!prNumber || !repo) {
+  const captureDir = values["capture-dir"];
+  if (!prNumber || !repo || !captureDir) {
     throw new Error(
-      `publish requires --pr, --repo (or GITHUB_REPOSITORY), and the capture artifacts.\n${PUBLISH_USAGE}`,
+      `publish requires --pr, --repo (or PR_NUMBER, GITHUB_REPOSITORY), and --capture-dir.\n${PUBLISH_USAGE}`,
     );
   }
-  const baseIndex = values["base-index"];
-  const headIndex = values["head-index"];
-  const fallbackReason = values["fallback-reason"];
-  if (captureDir) {
-    if (
-      [capture, selection, outManifest, baseIndex, headIndex, fallbackReason].some(
-        (value) => value !== undefined,
-      )
-    ) {
-      throw new Error(
-        `--capture-dir cannot be combined with individual artifact flags.\n${PUBLISH_USAGE}`,
-      );
-    }
-    return { prNumber, repo, ...prScreenshotCapturePaths(captureDir) };
-  }
-  if (!capture || !selection || !outManifest) {
-    throw new Error(
-      `publish requires --capture-dir or --capture, --selection, and --out-manifest.\n${PUBLISH_USAGE}`,
-    );
-  }
-  return {
-    prNumber,
-    repo,
-    capture,
-    selection,
-    baseIndex,
-    headIndex,
-    fallbackReason: fallbackReason?.trim() || undefined,
-    outManifest,
-  };
+  return { prNumber, repo, ...prScreenshotCapturePaths(captureDir) };
 };
 
 const readOptionalIndex = (
   repoRoot: string,
-  flag: string | undefined,
+  indexPath: string,
 ): Record<string, StorybookIndexEntry> | undefined => {
-  if (!flag) {
-    return undefined;
-  }
-  const abs = resolve(repoRoot, flag);
+  const abs = resolve(repoRoot, indexPath);
   if (!existsSync(abs)) {
     return undefined;
   }
@@ -230,18 +171,14 @@ const runPublishCli = (repoRoot: string, args: readonly string[]) => {
     return;
   }
 
-  const reasonPath =
-    "fallbackReasonFile" in options ? resolve(repoRoot, options.fallbackReasonFile) : undefined;
+  const reasonPath = resolve(repoRoot, options.fallbackReasonFile);
   publishHeadOnlyManifest({
     repoRoot,
     repo: options.repo,
     prNumber: options.prNumber,
     selection,
     capture,
-    fallbackReason:
-      reasonPath && existsSync(reasonPath)
-        ? readFileSync(reasonPath, "utf8").trim()
-        : options.fallbackReason,
+    fallbackReason: existsSync(reasonPath) ? readFileSync(reasonPath, "utf8").trim() : undefined,
     outManifest,
   });
 };
@@ -274,11 +211,6 @@ const runCleanupCli = (repoRoot: string, args: readonly string[]) => {
 
 const runCli = () => {
   const [command, ...rest] = process.argv.slice(2);
-  if (command === "select") {
-    const selection = selectPrStories(REPO_ROOT, parseSelectArgs(rest));
-    process.stdout.write(`${JSON.stringify(selection, null, 2)}\n`);
-    return;
-  }
   if (command === "publish") {
     runPublishCli(REPO_ROOT, rest);
     return;
@@ -287,7 +219,7 @@ const runCli = () => {
     runCleanupCli(REPO_ROOT, rest);
     return;
   }
-  throw new Error(`Unknown command "${command ?? ""}". Expected select, publish, or cleanup.`);
+  throw new Error(`Unknown command "${command ?? ""}". Expected publish or cleanup.`);
 };
 
 if (import.meta.main) {
