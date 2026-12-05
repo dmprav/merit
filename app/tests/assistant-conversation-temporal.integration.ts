@@ -649,6 +649,7 @@ it(
       [workspaceSlug, actor.userId],
     );
     expect(rows).toEqual([{ finished: true }]);
+    expect((await s.command({ action: "delete", id })).status).toBe(404);
   },
 );
 
