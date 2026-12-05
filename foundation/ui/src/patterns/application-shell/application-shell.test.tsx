@@ -43,7 +43,12 @@ const shell = (
     brand={<a href="/">merit</a>}
     contextLabel="Alder Foundation"
     identity={<p>Alder Foundation</p>}
-    navigation={<a href="#main">Funding rounds</a>}
+    navigation={
+      <>
+        <a href="#main">Funding rounds</a>
+        <a href="#main">Contacts</a>
+      </>
+    }
     navigationLabel="Main navigation"
     skipLabel="Skip to content"
     openNavigationLabel="Open navigation"
@@ -294,6 +299,68 @@ const changeViewport = (changes: { compact?: boolean; wide?: boolean }) =>
     wide = changes.wide ?? wide;
     listeners.forEach((listener) => listener());
   });
+
+it("focuses the matching sidebar link when widening removes the open drawer", async () => {
+  const user = userEvent.setup();
+  render(shell);
+  await user.click(screen.getByRole("button", { name: "Open navigation" }));
+  const drawer = screen.getByRole("dialog", { name: "Main navigation" });
+  within(drawer).getByRole("link", { name: "Contacts" }).focus();
+
+  changeViewport({ compact: false });
+
+  expect(drawer).not.toBeInTheDocument();
+  const navigation = screen.getByRole("navigation", { name: "Main navigation" });
+  await waitFor(() =>
+    expect(within(navigation).getByRole("link", { name: "Contacts" })).toHaveFocus(),
+  );
+});
+
+it("focuses main when widening removes the focused drawer close button", async () => {
+  const user = userEvent.setup();
+  render(shell);
+  await user.click(screen.getByRole("button", { name: "Open navigation" }));
+  screen.getByRole("button", { name: "Close navigation" }).focus();
+
+  changeViewport({ compact: false });
+
+  await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+});
+
+it.each([false, true])(
+  "focuses main without opening the drawer when narrowing removes a sidebar link (blur before removal: %s)",
+  async (blurBeforeRemoval) => {
+    compact = false;
+    render(shell);
+    const link = screen.getByRole("link", { name: "Funding rounds" });
+    link.focus();
+
+    if (blurBeforeRemoval) {
+      // A browser can hide and blur the link before it notifies the shell of the media change.
+      compact = true;
+      link.blur();
+    }
+    changeViewport({ compact: true });
+
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Open navigation" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  },
+);
+
+it("keeps focus outside navigation when the viewport crosses the compact breakpoint", async () => {
+  render(shell);
+  const skipLink = screen.getByRole("link", { name: "Skip to content" });
+  skipLink.focus();
+
+  changeViewport({ compact: false });
+  changeViewport({ compact: true });
+
+  await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+  expect(skipLink).toHaveFocus();
+});
 
 const Companion = ({
   onWidthChange,
